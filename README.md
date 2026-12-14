@@ -44,12 +44,14 @@ A profile holds what one game needs. `generic` is the default; any other profile
 | Key | generic | peon-kin | detailed |
 | --- | --- | --- | --- |
 | `concept.style` | low-poly game model, full body, A-pose, plain background | the same, chibi proportions, bold colours | stylized concept art, no low-poly ask |
+| `shape.candidates` (TripoSG seeds tried; the one whose silhouettes best match the views is kept) | 3 | 3 | 3 |
 | `game.height` (m) | 1.8 | 1.2 | 1.8 |
 | `game.triangles` | 2000 | 2000 | 10000 |
 | `game.texture_size` | 1024 | 512 | 1024 |
 | `game.normal_map` (baked from the raw TripoSG mesh) | true | true | false |
 | `game.outline` (inverted-hull shell, metres; 0 = off) | 0.006 | 0.006 | 0 |
 | `game.view_sharpness` (how sharply each texel picks its closest view) | 3.0 | 3.0 | 3.0 |
+| `game.min_facing` (texels no view faces this squarely take the colour of the nearest well-seen surface) | 0.3 | 0.3 | 0.3 |
 | `game.texture_median` (median filter on the baked texture, px; 0 = off) | 5 | 5 | 0 |
 | `game.colours` (flat palette instead of the texture; 0 = off) | 0 | 0 | 0 |
 | `game.rig` | humanoid | humanoid | humanoid |
@@ -64,7 +66,7 @@ The outline is a second, single-sided material in the same skinned mesh, so it f
 | concept, redrawing an image | FLUX.2 klein 4B, edit | 121 s | 4.4 GiB |
 | views (back, left, right) | FLUX.2 klein 4B, edit | 312 s | 4.4 GiB |
 | cutout | BiRefNet | 6 s | |
-| shape | TripoSG 1.5B, fp16 | 71–76 s | 5.6 GiB |
+| shape | TripoSG 1.5B, fp16, 3 candidates | 222–273 s | 5.6 GiB |
 | game | Blender 5.3 (bpy), CPU | 24–33 s | |
 
 ## Models and licences
