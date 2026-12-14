@@ -25,7 +25,41 @@ image  ─┘  FLUX.2      written by   Blender (bpy)    Blender (bpy) Workbench
                           └──── the agent reads the renders ──┘
 ```
 
-Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale.
+Each stage runs as its own process, so the GPU is free between stages. Re-running a stage marks the later ones stale.
+
+## Where outputs live
+
+Every asset lives in one folder under a stable data root, never in the checkout:
+
+```text
+~/.local/share/assetgen/            root: --root, else $ASSETGEN_DATA, else $XDG_DATA_HOME/assetgen
+└── peon-dark/                      project: --project, else the profile's store.project
+    └── brute/                      asset (its name, slugged)
+        ├── asset.json              the manifest
+        ├── source.png              inputs: the --image, and model.py on the code route
+        ├── model.py
+        ├── concept/concept.png  concept.log
+        ├── model/model.glb  model.log
+        ├── review/review_front.png  review_three_quarter.png  review_side.png  review_back.png
+        │          clip_<name>.png  review.log
+        └── page/page.html
+```
+
+Each stage empties `<asset>/<stage>/` before it runs and writes only there: its outputs and its `<stage>.log`. On the image route the stage folders are `concept`, `views`, `cutout`, `shape` (`raw.glb`, `raw_preview.glb`) and `game` (`game.glb`, `texture.png`, `normal.png`, `preview_*.png`). `generic` and `detailed` put assets in the `default` project, `peon-kin` in `peon-dark`.
+
+Commands that take an asset accept its folder, `<project>/<asset>` or a bare `<asset>` name under the root.
+
+### The manifest
+
+`asset.json` holds what is needed to re-make or check every output:
+
+- `prompt`, `profile`, `route`, `params` (seeds included), and `files` with the sha256 of `source.png`.
+- `provenance`: the assetgen commit and whether the checkout was dirty, the Python, bpy, torch, diffusers and transformers versions of the latest run.
+- per stage: `status`, `params` it ran with, `metrics`, `seconds`, `finished`, the assetgen commit it ran on, `files` (`"<stage>/<file>": sha256` for every file in the stage folder), and `model` and `revision` for the stages that run a pinned model (concept, views, cutout, shape; shape also records the TripoSG code commit in `metrics.code`).
+- `inputs` for files a stage reads that no stage made: the model script (model stage) and each `review.clip_sources` glb (review stage), each with its sha256 and, when it sits in a git repository, that repository's commit and dirty flag.
+- `page`: the sha256 of the page and of every `--extra` glb.
+
+`assetgen verify <asset>` recomputes every recorded sha256 and prints `{"ok", "mismatched", "missing"}`; it exits non-zero when a file changed or is gone. Editing `model.py` after a model run shows up as a mismatch until the stage runs again.
 
 ## Install
 
@@ -43,9 +77,10 @@ uv run assetgen setup          # TripoSG code + weights (about 30 GB in ~/.cache
 ```sh
 uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
 uv run assetgen new berserker --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
-uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
-uv run assetgen run work/dwarf --from game                     # then the stages after it
-uv run assetgen show work/dwarf                                # status, params, metrics (JSON)
+uv run assetgen stage shape dwarf --set shape.seed=7          # re-run one stage with a new param
+uv run assetgen run dwarf --from game                          # then the stages after it
+uv run assetgen show dwarf                                     # status, params, metrics (JSON)
+uv run assetgen verify dwarf                                   # check every output against its sha256
 uv run assetgen ui                                             # web interface on http://127.0.0.1:7860
 ```
 
@@ -54,11 +89,11 @@ Every command prints JSON. `assetgen --help` lists them all.
 The code route:
 
 ```sh
-uv run assetgen new goblin --route code --prompt "a sneaky goblin with a big nose"   # writes work/goblin/model.py
-uv run assetgen stage concept work/goblin                                            # optional, needs the GPU
-uv run assetgen stage model work/goblin                                              # runs model.py -> model.glb
-uv run assetgen stage review work/goblin                                             # review_*.png, clip_<name>.png
-uv run assetgen page work/goblin --extra old=old_goblin.glb                         # work/goblin/page.html
+uv run assetgen new goblin --route code --prompt "a sneaky goblin with a big nose"   # writes default/goblin/model.py
+uv run assetgen stage concept goblin                                                 # optional, needs the GPU
+uv run assetgen stage model goblin                                                   # runs model.py -> model/model.glb
+uv run assetgen stage review goblin                                                  # review/review_*.png, clip_<name>.png
+uv run assetgen page goblin --extra old=old_goblin.glb                              # page/page.html
 ```
 
 `STYLE.md` holds the rules for writing a model and lists the parts library (`src/assetgen/parts/`). The scaffolded `model.py` builds a placeholder character with idle, walk, attack, hit and death clips.
@@ -67,7 +102,7 @@ uv run assetgen page work/goblin --extra old=old_goblin.glb                     
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`.
 
-Paths in `model.script`, `model.output` and `review.clip_sources` are templates: `{asset}` is the asset folder, `{name}` the asset name, and every key of the profile's `[paths]` section is a variable too, set with `--set paths.<key>=<value>`. A relative path is relative to the asset folder.
+Paths in `model.script`, `model.output` and `review.clip_sources` are templates: `{asset}` is the asset folder, `{name}` the asset name, and every key of the profile's `[paths]` section is a variable too, set with `--set paths.<key>=<value>`. A relative path is relative to the asset folder. The model stage runs the script with the asset folder as its first argument, from `<asset>/model/`.
 
 | Key | generic | peon-kin | detailed |
 | --- | --- | --- | --- |
@@ -81,13 +116,14 @@ Paths in `model.script`, `model.output` and `review.clip_sources` are templates:
 | `game.rig` | humanoid | humanoid | humanoid |
 | `paths.game` (the game's checkout) | | set with `--set` | |
 | `model.script` (the generator the model stage runs) | `{asset}/model.py` | `{game}/tools/blender/kin/{name}.py` | `{asset}/model.py` |
-| `model.output` (the glb it writes, copied to `model.glb`) | `{asset}/model.glb` | `{game}/assets/models/kin/{name}.glb` | `{asset}/model.glb` |
+| `model.output` (the glb it writes, copied to `model/model.glb`) | `{asset}/model/model.glb` | `{game}/assets/models/kin/{name}.glb` | `{asset}/model/model.glb` |
 | `model.triangles` (budget) | 10000 | 8000 | 10000 |
 | `model.parts` (budget, mesh objects) | 40 | 24 | 40 |
 | `review.clip_sources` (glbs whose clips play on the model's rig by bone name; clips of one name from several sources play together, and a clip the model carries itself wins) | none | the game's shared `anim_upper.glb` and `anim_legs.glb` | none |
 | `review.engine` | workbench | workbench | workbench |
 | `review.resolution` (px per frame), `review.frames` (per clip sheet) | 384, 6 | 384, 6 | 384, 6 |
 | `style.notes` (extra rules for the agent) | none | chibi kin, shared clips | none |
+| `store.project` (the project folder under the root) | default | peon-dark | default |
 
 The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
 

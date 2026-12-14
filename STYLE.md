@@ -2,7 +2,7 @@
 
 Rules for an agent writing or editing a `model.py` on the code route. The asset's profile can add its own rules in `params.style.notes` of `asset.json`; read them first.
 
-1. Silhouette first. The model must read as black fill against the sky at game zoom. Check `review_front.png` and `review_side.png` for that before any detail.
+1. Silhouette first. The model must read as black fill against the sky at game zoom. Check `<asset>/review/review_front.png` and `review_side.png` for that before any detail.
 2. Few big shapes. Build from a handful of blobs, tapered cylinders and beveled boxes. One shape per body mass beats three small ones.
 3. Chunky. Thick limbs, big hands and feet, a big head. Thin parts vanish at game zoom.
 4. Flat colours from a small palette. Keep 4 to 8 colours in one `PALETTE` dict and use `parts.toon(colour)` for each. No textures, no gradients.
@@ -10,7 +10,7 @@ Rules for an agent writing or editing a `model.py` on the code route. The asset'
 6. Drop any detail smaller than about 3% of the height. It costs triangles and reads as noise.
 7. Stay under the profile budget: `model.triangles` and `model.parts`. The model stage reports `over_budget`.
 8. Every part is rigid on one bone. Pass each part to `parts.bind(part, rig, bone)`: weight 1 on one bone, no blending. Build the left side, then `parts.mirror` it.
-9. Check every clip. Read every `clip_<name>.png` sheet. Fix parts that clip through each other, float away from the body or sink below the ground.
+9. Check every clip. Read every `<asset>/review/clip_<name>.png` sheet. Fix parts that clip through each other, float away from the body or sink below the ground.
 
 ## The parts library
 
