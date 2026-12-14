@@ -1,6 +1,9 @@
 # assetgen
 
-Turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
+Turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. Open weights only; no paid service or account. Two routes:
+
+- **image** (default): a simple mesh (2,000 triangles by default) from TripoSG that carries its detail in a texture, a normal map and an outline.
+- **code**: a coding agent (a Claude Code session using the skill) writes the model as Blender Python from rigid parts on a humanoid rig, with keyed clips. assetgen runs the script, renders review images and builds a viewer page; it calls no language model itself.
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
@@ -9,6 +12,17 @@ image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): smooth,
                                                       from the raw mesh, outline shell, humanoid rig
            (redraws   edit:                           previews: front, three-quarter, side, back
            an image)  back, left, right
+```
+
+```text
+code route
+prompt ──► concept ──► model.py ──► model ─────────► review ────────────────► page
+image  ─┘  FLUX.2      written by   Blender (bpy)    Blender (bpy) Workbench   page.html: three.js,
+           klein 4B    the agent    runs the script  front, three-quarter,     orbit controls,
+                       with the     ──► model.glb    side, back, and one       a button per clip
+                       parts lib                     frame sheet per clip
+                          ▲                                   │
+                          └──── the agent reads the renders ──┘
 ```
 
 Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale.
@@ -37,9 +51,23 @@ uv run assetgen ui                                             # web interface o
 
 Every command prints JSON. `assetgen --help` lists them all.
 
+The code route:
+
+```sh
+uv run assetgen new goblin --route code --prompt "a sneaky goblin with a big nose"   # writes work/goblin/model.py
+uv run assetgen stage concept work/goblin                                            # optional, needs the GPU
+uv run assetgen stage model work/goblin                                              # runs model.py -> model.glb
+uv run assetgen stage review work/goblin                                             # review_*.png, clip_<name>.png
+uv run assetgen page work/goblin --extra old=old_goblin.glb                         # work/goblin/page.html
+```
+
+`STYLE.md` holds the rules for writing a model and lists the parts library (`src/assetgen/parts/`). The scaffolded `model.py` builds a placeholder character with idle, walk, attack, hit and death clips.
+
 ## Profiles
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`.
+
+Paths in `model.script`, `model.output` and `review.clip_sources` are templates: `{asset}` is the asset folder, `{name}` the asset name, and every key of the profile's `[paths]` section is a variable too, set with `--set paths.<key>=<value>`. A relative path is relative to the asset folder.
 
 | Key | generic | peon-kin | detailed |
 | --- | --- | --- | --- |
@@ -51,6 +79,15 @@ A profile holds what one game needs. `generic` is the default; any other profile
 | `game.outline` (inverted-hull shell, metres; 0 = off) | 0.006 | 0.006 | 0 |
 | `game.colours` (flat palette instead of the texture; 0 = off) | 0 | 0 | 0 |
 | `game.rig` | humanoid | humanoid | humanoid |
+| `paths.game` (the game's checkout) | | set with `--set` | |
+| `model.script` (the generator the model stage runs) | `{asset}/model.py` | `{game}/tools/blender/kin/{name}.py` | `{asset}/model.py` |
+| `model.output` (the glb it writes, copied to `model.glb`) | `{asset}/model.glb` | `{game}/assets/models/kin/{name}.glb` | `{asset}/model.glb` |
+| `model.triangles` (budget) | 10000 | 8000 | 10000 |
+| `model.parts` (budget, mesh objects) | 40 | 24 | 40 |
+| `review.clip_sources` (glbs whose clips are played on the model's rig by bone name) | none | the game's shared `anim_upper.glb` and `anim_legs.glb` | none |
+| `review.engine` | workbench | workbench | workbench |
+| `review.resolution` (px per frame), `review.frames` (per clip sheet) | 384, 6 | 384, 6 | 384, 6 |
+| `style.notes` (extra rules for the agent) | none | chibi kin, shared clips | none |
 
 The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
 
@@ -64,6 +101,10 @@ The outline is a second, single-sided material in the same skinned mesh, so it f
 | cutout | BiRefNet | 6 s | |
 | shape | TripoSG 1.5B, fp16 | 71–76 s | 5.6 GiB |
 | game | Blender 5.3 (bpy), CPU | 24–33 s | |
+| model (scaffold) | Blender 5.3 (bpy), CPU | 2 s | |
+| review (scaffold, 5 clips) | Blender 5.3 (bpy) Workbench, CPU | 7 s | |
+
+The review renders with Workbench: EEVEE runs headless but took 30–33 s a frame here without a display (software OpenGL). `review.engine = "eevee"` switches it on.
 
 ## Models and licences
 
@@ -86,4 +127,4 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 uv run pytest
 ```
 
-The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline.
+The tests run the game stage and the UI on a generated fixture, and the code route (new, model, review, page) end to end, on the CPU. The GPU stages are proven by running the pipeline.
