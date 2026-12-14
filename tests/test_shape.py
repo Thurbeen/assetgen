@@ -46,3 +46,24 @@ def test_the_extracted_surface_faces_outward_after_triposg_flips_it(outside_sign
 
     flipped_by_triposg = faces.numpy()[:, ::-1]
     assert trimesh.Trimesh(vertices.numpy(), flipped_by_triposg).volume > 0
+
+
+def test_a_field_with_no_known_value_says_so():
+    from assetgen.stages.shape import mesh_from
+
+    with pytest.raises(RuntimeError, match="no mesh"):
+        mesh_from(None)
+
+
+@pytest.mark.parametrize("outside_sign", [1.0, -1.0])
+def test_a_surface_known_only_in_a_band_faces_outward_after_triposg_flips_it(outside_sign):
+    import trimesh
+
+    axis = np.linspace(-1, 1, 96)
+    x, y, z = np.meshgrid(axis, axis, axis, indexing="ij")
+    distance = np.sqrt(x**2 + y**2 + z**2) - 0.6
+    sdf = np.where(np.abs(distance) < 0.05, outside_sign * distance * 0.3, np.nan).astype(np.float32)
+
+    vertices, faces = MarchingCubes()(torch.from_numpy(sdf))
+
+    assert trimesh.Trimesh(vertices.numpy(), faces.numpy()[:, ::-1]).volume > 0

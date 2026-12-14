@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -189,3 +190,34 @@ def test_an_inside_out_mesh_still_takes_the_back_view_on_its_back(shaped_asset: 
 
     colours = run_cli("inspect", str(shaped_asset), "--colour-by-facing")
     assert colours["back"][1] > colours["back"][0] + 60
+
+
+def test_a_new_crash_replaces_an_earlier_failure(shaped_asset: Path):
+    state = asset.load(shaped_asset)
+    asset.record(shaped_asset, "game", "failed", {"error": "an earlier failure"}, 0.0, state["params"]["game"])
+    (shaped_asset / "raw.glb").write_bytes(b"not a model")
+
+    run_cli_raw("stage", "game", str(shaped_asset))
+
+    error = asset.load(shaped_asset)["stages"]["game"]["metrics"]["error"]
+    assert "earlier" not in error
+    assert error.startswith("exit code")
+
+
+def test_an_interrupted_stage_is_recorded_as_failed(shaped_asset: Path):
+    import signal
+    import time
+
+    process = subprocess.Popen(
+        [sys.executable, "-m", "assetgen.cli", "stage", "game", str(shaped_asset)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    time.sleep(4)
+    os.killpg(process.pid, signal.SIGINT)
+    process.wait(timeout=60)
+
+    game = asset.load(shaped_asset)["stages"]["game"]
+    assert game["status"] == "failed"
+    assert "interrupted" in game["metrics"]["error"]

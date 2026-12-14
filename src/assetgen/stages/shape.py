@@ -16,7 +16,6 @@ HOME = Path(os.environ.get("ASSETGEN_HOME", Path.home() / ".cache" / "assetgen")
 
 def run(folder: Path, state: dict, params: dict) -> dict:
     load_triposg()
-    import trimesh
     from huggingface_hub import snapshot_download
     from image_process import prepare_image
     from triposg.pipelines.pipeline_triposg import TripoSGPipeline
@@ -39,7 +38,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         guidance_scale=params["guidance"],
         flash_octree_depth=params["octree_depth"],
     ).samples[0]
-    mesh = trimesh.Trimesh(result[0].astype(np.float32), np.ascontiguousarray(result[1]))
+    mesh = mesh_from(result)
     mesh.export(folder / "raw.glb")
     preview(mesh, params.get("preview_faces", 150000)).export(folder / "raw_preview.glb")
     return {
@@ -84,31 +83,42 @@ def restore_removed_diffusers_names() -> None:
         normalization.LayerNorm = torch.nn.LayerNorm
 
 
-def filled_from_nearest(grid: np.ndarray, outside: float) -> np.ndarray:
+def mesh_from(result):
+    import trimesh
+
+    if not result:
+        raise RuntimeError("TripoSG returned no mesh; its marching-cubes error is printed earlier in shape.log")
+    return trimesh.Trimesh(result[0].astype(np.float32), np.ascontiguousarray(result[1]))
+
+
+def known_box(grid: np.ndarray) -> tuple[slice, ...]:
+    known = np.nonzero(np.isfinite(grid))
+    if not known[0].size:
+        raise ValueError("the SDF grid has no known value")
+    return tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in known)
+
+
+def filled_from_nearest(grid: np.ndarray, box: tuple[slice, ...], outside: float) -> np.ndarray:
     from scipy import ndimage
 
-    known = np.isfinite(grid)
-    if known.all():
-        return grid
-    box = tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in np.nonzero(known))
     crop = grid[box]
+    unknown = ~np.isfinite(crop)
+    if not unknown.any() and crop.shape == grid.shape:
+        return grid
     filled = np.full(grid.shape, outside, dtype=np.float32)
     nearest = np.empty((3, *crop.shape), dtype=np.int32)
-    ndimage.distance_transform_edt(~np.isfinite(crop), return_distances=False, return_indices=True, indices=nearest)
+    ndimage.distance_transform_edt(unknown, return_distances=False, return_indices=True, indices=nearest)
     filled[box] = crop[tuple(nearest)]
     return filled
 
 
-def outside_value(grid: np.ndarray) -> float:
-    known = np.isfinite(grid)
-    box = tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in np.nonzero(known))
-    crop = grid[box]
-    rims = []
-    for axis in range(3):
-        for end in (0, 1, -2, -1):
-            rim = np.take(crop, end, axis=axis)
-            rims.append(rim[np.isfinite(rim)])
-    return float(np.sign(np.median(np.concatenate(rims))) * np.abs(grid[known]).max())
+def outside_sign(crop: np.ndarray) -> float:
+    rims = [np.take(crop, end, axis=axis) for axis in range(3) for end in (0, -1)]
+    known = np.concatenate([rim[np.isfinite(rim)] for rim in rims])
+    if not known.size:
+        rims = [np.take(crop, end, axis=axis) for axis in range(3) for end in (1, -2)]
+        known = np.concatenate([rim[np.isfinite(rim)] for rim in rims])
+    return -1.0 if np.median(known) < 0 else 1.0
 
 
 class MarchingCubes(torch.nn.Module):
@@ -119,8 +129,9 @@ class MarchingCubes(torch.nn.Module):
         from skimage import measure
 
         grid = sdf.detach().float().cpu().numpy()
-        outside = outside_value(grid)
-        vertices, faces, _, _ = measure.marching_cubes(filled_from_nearest(grid, outside), 0.0, method="lewiner")
+        box = known_box(grid)
+        outside = outside_sign(grid[box])
+        vertices, faces, _, _ = measure.marching_cubes(filled_from_nearest(grid, box, outside), 0.0, method="lewiner")
         if outside > 0:
             faces = faces[:, ::-1]
         return torch.from_numpy(vertices.copy()), torch.from_numpy(faces.copy())

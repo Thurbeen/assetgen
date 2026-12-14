@@ -21,17 +21,30 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
         text=True,
     )
     lines = []
-    for line in process.stdout:
-        lines.append(line)
-        if log:
-            log(line)
-    process.wait()
+    try:
+        for line in process.stdout:
+            lines.append(line)
+            if log:
+                log(line)
+        process.wait()
+    except KeyboardInterrupt:
+        process.kill()
+        process.wait()
+        record_failure(folder, stage, "interrupted", lines)
+        raise
+    if process.returncode != 0:
+        return record_failure(folder, stage, f"exit code {process.returncode}", lines)
     (Path(folder) / f"{stage}.log").write_text("".join(lines))
+    return asset.load(folder)
+
+
+def record_failure(folder: Path, stage: str, cause: str, lines: list[str]) -> dict:
+    (Path(folder) / f"{stage}.log").write_text("".join(lines))
+    last_words = next((line.strip() for line in reversed(lines) if line.strip()), "")
     state = asset.load(folder)
-    if process.returncode != 0 and state["stages"][stage]["status"] != "failed":
-        error = {"error": f"exit code {process.returncode}: {lines[-1].strip() if lines else ''}"[-500:]}
-        state = asset.record(folder, stage, "failed", error, 0.0, state["params"][stage])
-    return state
+    return asset.record(
+        folder, stage, "failed", {"error": f"{cause}: {last_words[-500:]}"}, 0.0, state["params"][stage]
+    )
 
 
 def run_from(folder: Path, first: str, last: str = "game", log=None) -> tuple[dict, list[str]]:
