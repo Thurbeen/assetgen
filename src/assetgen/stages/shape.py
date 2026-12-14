@@ -86,14 +86,23 @@ def filled_from_nearest(grid: np.ndarray) -> np.ndarray:
     known = np.isfinite(grid)
     if known.all():
         return grid
-    outside = np.abs(grid[known]).max()
-    filled = np.full(grid.shape, outside, dtype=np.float32)
     box = tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in np.nonzero(known))
     crop = grid[box]
+    filled = np.full(grid.shape, outside_value(crop), dtype=np.float32)
     nearest = np.empty((3, *crop.shape), dtype=np.int32)
     ndimage.distance_transform_edt(~np.isfinite(crop), return_distances=False, return_indices=True, indices=nearest)
     filled[box] = crop[tuple(nearest)]
     return filled
+
+
+def outside_value(crop: np.ndarray) -> float:
+    rims = []
+    for axis in range(3):
+        for end in (1, -2):
+            rim = np.take(crop, end, axis=axis)
+            rims.append(rim[np.isfinite(rim)])
+    rim = np.concatenate(rims)
+    return float(np.sign(np.median(rim)) * np.abs(crop[np.isfinite(crop)]).max())
 
 
 class MarchingCubes(torch.nn.Module):
