@@ -84,7 +84,7 @@ Paths in `model.script`, `model.output` and `review.clip_sources` are templates:
 | `model.output` (the glb it writes, copied to `model.glb`) | `{asset}/model.glb` | `{game}/assets/models/kin/{name}.glb` | `{asset}/model.glb` |
 | `model.triangles` (budget) | 10000 | 8000 | 10000 |
 | `model.parts` (budget, mesh objects) | 40 | 24 | 40 |
-| `review.clip_sources` (glbs whose clips are played on the model's rig by bone name) | none | the game's shared `anim_upper.glb` and `anim_legs.glb` | none |
+| `review.clip_sources` (glbs whose clips play on the model's rig by bone name; clips of one name from several sources play together, and a clip the model carries itself wins) | none | the game's shared `anim_upper.glb` and `anim_legs.glb` | none |
 | `review.engine` | workbench | workbench | workbench |
 | `review.resolution` (px per frame), `review.frames` (per clip sheet) | 384, 6 | 384, 6 | 384, 6 |
 | `style.notes` (extra rules for the agent) | none | chibi kin, shared clips | none |

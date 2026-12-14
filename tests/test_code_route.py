@@ -84,6 +84,7 @@ def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_pa
             parts.bind(body, rig, "chest")
             head = parts.blob("head", (0, 0, 1.5), (0.2, 0.2, 0.2), parts.toon("#e0b080"))
             parts.bind(head, rig, "head")
+            parts.clip(rig, "stride", 12, {"head": [(0, (0, 0, 0)), (6, (20, 0, 0)), (12, (0, 0, 0))]})
             out = Path(sys.argv[1]).parents[1] / "game/assets/models/kin/brute.glb"
             out.parent.mkdir(parents=True, exist_ok=True)
             parts.export(out)
@@ -92,16 +93,17 @@ def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_pa
     )
     shared = game / "assets/models/kin/shared"
     shared.mkdir(parents=True)
-    for clip, bone in (("swing", "shoulder.R"), ("stride", "thigh.L")):
+    for library, bone in (("anim_upper", "shoulder.R"), ("anim_legs", "thigh.L")):
         run_blender_script(
-            tmp_path / f"{clip}.py",
+            tmp_path / f"{library}.py",
             f"""
             from assetgen import parts
 
             parts.reset()
             rig = parts.humanoid_armature()
-            parts.clip(rig, "{clip}", 12, {{"{bone}": [(0, (0, 0, 0)), (6, (60, 0, 0)), (12, (0, 0, 0))]}})
-            parts.export("{shared / ("anim_upper.glb" if clip == "swing" else "anim_legs.glb")}")
+            for clip in ("swing", "stride"):
+                parts.clip(rig, clip, 12, {{"{bone}": [(0, (0, 0, 0)), (6, (60, 0, 0)), (12, (0, 0, 0))]}})
+            parts.export("{shared / library}.glb")
             """,
         )
 
@@ -115,12 +117,15 @@ def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_pa
     assert model["status"] == "done", model
     assert (folder / "model.glb").read_bytes() == (game / "assets/models/kin/brute.glb").read_bytes()
     assert model["metrics"]["parts"] == 2
-    assert model["metrics"]["clips"] == []
+    assert model["metrics"]["clips"] == ["stride"]
 
     review = run_cli("stage", "review", str(folder))["stages"]["review"]
     assert review["status"] == "done", review
-    assert set(review["metrics"]["clips"]) == {"anim_upper.swing", "anim_legs.stride"}
-    assert (folder / "clip_anim_upper.swing.png").exists() and (folder / "clip_anim_legs.stride.png").exists()
+    clips = review["metrics"]["clips"]
+    assert set(clips) == {"swing", "stride"}
+    assert clips["swing"]["sources"] == ["anim_upper", "anim_legs"]
+    assert clips["stride"]["sources"] == ["model"]
+    assert (folder / "clip_swing.png").exists() and (folder / "clip_stride.png").exists()
 
 
 def test_the_image_route_stays_the_default(tmp_path: Path):
