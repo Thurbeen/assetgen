@@ -7,8 +7,11 @@ from .errors import AssetError
 
 
 def run_stage(folder: Path, stage: str, log=None) -> dict:
-    if stage not in asset.STAGES:
-        raise AssetError(f"unknown stage {stage!r}; stages: {', '.join(asset.STAGES)}")
+    state = asset.load(folder)
+    if stage not in asset.stages(state):
+        raise AssetError(
+            f"stage {stage!r} is not on the {state['route']} route; its stages: {', '.join(asset.stages(state))}"
+        )
     problems = asset.unready_inputs(folder, stage)
     if problems:
         raise AssetError(
@@ -47,9 +50,13 @@ def record_failure(folder: Path, stage: str, cause: str, lines: list[str]) -> di
     )
 
 
-def run_from(folder: Path, first: str, last: str = "game", log=None) -> tuple[dict, list[str]]:
+def run_from(folder: Path, first: str, last: str | None = None, log=None) -> tuple[dict, list[str]]:
+    order = asset.stages(asset.load(folder))
+    for stage in (first, last):
+        if stage and stage not in order:
+            raise AssetError(f"stage {stage!r} is not on this asset's route; its stages: {', '.join(order)}")
     ran = []
-    for stage in asset.STAGES[asset.STAGES.index(first) : asset.STAGES.index(last) + 1]:
+    for stage in order[order.index(first) : order.index(last or order[-1]) + 1]:
         state = run_stage(folder, stage, log)
         ran.append(stage)
         if state["stages"][stage]["status"] != "done":

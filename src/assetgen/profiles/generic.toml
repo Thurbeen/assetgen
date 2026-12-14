@@ -40,3 +40,10 @@ colours = 0
 normal_map = true
 outline = 0.006
 rig = "humanoid"
+
+[model]
+script = "{asset}/model.py"
+output = "{asset}/model.glb"
+triangles = 10000
+parts = 40
+

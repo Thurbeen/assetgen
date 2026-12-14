@@ -3,6 +3,7 @@
 Every command prints JSON on stdout, so a script or a Claude Code session can drive it.
 
   assetgen new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile peon-kin] [--set game.triangles=6000]
+  assetgen new <name> --route code [--prompt ..] [--image ..] [--profile ..] [--set paths.game=../my-game]
   assetgen run <asset dir> [--from shape] [--to game]
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>
@@ -11,10 +12,10 @@ Every command prints JSON on stdout, so a script or a Claude Code session can dr
   assetgen setup [--models flux2-klein-4b z-image-turbo]
   assetgen ui [--work work] [--port 7860]
 
-Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
-cutout (-> cutout*.png),
-shape (-> raw.glb), game (-> game.glb and previews). Outputs live in the asset dir
-next to asset.json, which holds the params, status, metrics and timings of each stage.
+Image route (default), in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
+cutout (-> cutout*.png), shape (-> raw.glb), game (-> game.glb and previews).
+Code route: concept, model (runs model.py in Blender -> model.glb), review (-> review_*.png, clip_<name>.png).
+Outputs live in the asset dir next to asset.json, which holds the params, status, metrics and timings of each stage.
 """
 
 import argparse
@@ -44,6 +45,7 @@ def command(argv=None) -> None:
     new.add_argument("--prompt", default="")
     new.add_argument("--image", type=Path, help="a concept image to start from instead of a prompt")
     new.add_argument("--profile", default="generic", choices=profiles.names())
+    new.add_argument("--route", default="image", choices=asset.ROUTES, help="image: image to 3D; code: a model.py")
     new.add_argument("--work", type=Path, default=Path("work"))
     new.add_argument("--set", action="append", default=[], metavar="STAGE.KEY=VALUE")
     new.add_argument("--run", action="store_true", help="run every stage after creating it")
@@ -51,7 +53,7 @@ def command(argv=None) -> None:
     run = commands.add_parser("run", help="run stages in order")
     run.add_argument("dir", type=Path)
     run.add_argument("--from", dest="first", default="concept", choices=asset.STAGES)
-    run.add_argument("--to", dest="last", default="game", choices=asset.STAGES)
+    run.add_argument("--to", dest="last", choices=asset.STAGES, help="default: the route's last stage")
 
     stage = commands.add_parser("stage", help="run one stage, with optional param changes")
     stage.add_argument("stage", choices=asset.STAGES)
@@ -78,7 +80,7 @@ def command(argv=None) -> None:
     args = parser.parse_args(argv)
     log = lambda line: print(line, end="", file=sys.stderr)
     if args.command == "new":
-        folder = asset.create(args.work, args.name, args.prompt, args.profile, args.set, args.image)
+        folder = asset.create(args.work, args.name, args.prompt, args.profile, args.set, args.image, args.route)
         state, ran = runner.run_from(folder, "concept", log=log) if args.run else (asset.load(folder), [])
         emit(folder, state, ran)
     elif args.command == "run":
