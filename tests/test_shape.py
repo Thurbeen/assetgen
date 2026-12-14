@@ -67,3 +67,22 @@ def test_a_surface_known_only_in_a_band_faces_outward_after_triposg_flips_it(out
     vertices, faces = MarchingCubes()(torch.from_numpy(sdf))
 
     assert trimesh.Trimesh(vertices.numpy(), faces.numpy()[:, ::-1]).volume > 0
+
+
+def test_the_candidate_whose_silhouettes_match_the_views_wins(tmp_path):
+    import trimesh
+    from PIL import Image
+
+    from assetgen.stages.shape import silhouette, view_fit
+
+    clean = trimesh.creation.box(extents=[0.6, 1.8, 0.4])
+    lump = trimesh.creation.box(extents=[0.15, 0.6, 0.2])
+    lump.apply_translation([0, 0.3, -0.28])
+    braided = trimesh.util.concatenate([clean, lump])
+    for side, name in (("front", "cutout.png"), ("back", "cutout_back.png"), ("left", "cutout_left.png")):
+        alpha = Image.fromarray(silhouette(clean, side).astype(np.uint8) * 255)
+        picture = Image.new("RGBA", alpha.size, (200, 50, 50, 0))
+        picture.putalpha(alpha)
+        picture.save(tmp_path / name)
+
+    assert view_fit(clean, tmp_path)["mean"] > view_fit(braided, tmp_path)["mean"] + 0.05

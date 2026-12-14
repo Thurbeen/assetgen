@@ -31,22 +31,70 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     repo, revision = TRIPOSG_WEIGHTS
     pipe = TripoSGPipeline.from_pretrained(snapshot_download(repo, revision=revision)).to("cuda", torch.float16)
     image = prepare_image(str(folder / "cutout.png"), bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=None)
-    result = pipe(
-        image=image,
-        generator=torch.Generator(device="cuda").manual_seed(params["seed"]),
-        num_inference_steps=params["steps"],
-        guidance_scale=params["guidance"],
-        flash_octree_depth=params["octree_depth"],
-    ).samples[0]
-    mesh = mesh_from(result)
+    best, tried = None, {}
+    for seed in range(params["seed"], params["seed"] + params["candidates"]):
+        result = pipe(
+            image=image,
+            generator=torch.Generator(device="cuda").manual_seed(seed),
+            num_inference_steps=params["steps"],
+            guidance_scale=params["guidance"],
+            flash_octree_depth=params["octree_depth"],
+        ).samples[0]
+        candidate = mesh_from(result)
+        fit = view_fit(preview(candidate, 50000), folder)
+        tried[seed] = fit["mean"]
+        if best is None or fit["mean"] > best[0]["mean"]:
+            best = (fit, seed, candidate)
+    fit, chosen, mesh = best
     mesh.export(folder / "raw.glb")
     preview(mesh, params.get("preview_faces", 150000)).export(folder / "raw_preview.glb")
     return {
         "model": f"{repo}@{revision[:8]}",
+        "seed": chosen,
+        "view_fit": fit,
+        "candidates": tried,
         "faces": len(mesh.faces),
         "watertight": bool(mesh.is_watertight),
         "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
     }
+
+
+VIEW_ACROSS = {"front": (1.0, 0.0, 0.0), "back": (-1.0, 0.0, 0.0), "left": (0.0, 0.0, -1.0), "right": (0.0, 0.0, 1.0)}
+FIT_SIZE = (192, 256)
+
+
+def silhouette(mesh, side: str) -> np.ndarray:
+    from PIL import Image, ImageDraw
+
+    across = mesh.vertices @ np.array(VIEW_ACROSS[side])
+    up = mesh.vertices[:, 1]
+    u = (across - across.min()) / np.ptp(across) * (FIT_SIZE[0] - 1)
+    v = (up.max() - up) / np.ptp(up) * (FIT_SIZE[1] - 1)
+    picture = Image.new("1", FIT_SIZE)
+    draw = ImageDraw.Draw(picture)
+    for face in mesh.faces:
+        draw.polygon([(u[i], v[i]) for i in face], fill=1)
+    return np.asarray(picture)
+
+
+def view_fit(mesh, folder: Path) -> dict:
+    from PIL import Image
+
+    fit = {}
+    for side in VIEW_ACROSS:
+        path = folder / ("cutout.png" if side == "front" else f"cutout_{side}.png")
+        if not path.exists():
+            continue
+        alpha = Image.open(path).getchannel("A").point(lambda a: 255 if a > 128 else 0)
+        view = np.asarray(alpha.crop(alpha.getbbox()).resize(FIT_SIZE)) > 0
+        shape = silhouette(mesh, side)
+        fit[side] = round(max(overlap(shape, view), overlap(shape, view[:, ::-1])), 3)
+    fit["mean"] = round(sum(fit.values()) / len(fit), 3)
+    return fit
+
+
+def overlap(a: np.ndarray, b: np.ndarray) -> float:
+    return float((a & b).sum() / (a | b).sum())
 
 
 def preview(mesh, faces: int):
