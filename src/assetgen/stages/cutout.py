@@ -22,15 +22,20 @@ def run(folder: Path, state: dict, params: dict) -> dict:
             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
         ]
     )
-    rgb = Image.open(folder / "concept.png").convert("RGB")
-    with torch.no_grad():
-        mask = net(prepare(rgb).unsqueeze(0).to("cuda").half())[-1].sigmoid()[0, 0]
-    alpha = transforms.functional.to_pil_image(mask.float().cpu()).resize(rgb.size)
-    rgba = rgb.copy()
-    rgba.putalpha(alpha)
-    rgba.save(folder / "cutout.png")
-    box = alpha.point(lambda a: 255 if a > 127 else 0).getbbox()
-    return {"model": f"{repo}@{revision[:8]}", "subject_box": box}
+    boxes = {}
+    for source, target in (("concept.png", "cutout.png"), ("concept_back.png", "cutout_back.png")):
+        if not (folder / source).exists():
+            (folder / target).unlink(missing_ok=True)
+            continue
+        rgb = Image.open(folder / source).convert("RGB")
+        with torch.no_grad():
+            mask = net(prepare(rgb).unsqueeze(0).to("cuda").half())[-1].sigmoid()[0, 0]
+        alpha = transforms.functional.to_pil_image(mask.float().cpu()).resize(rgb.size)
+        rgba = rgb.copy()
+        rgba.putalpha(alpha)
+        rgba.save(folder / target)
+        boxes[target] = alpha.point(lambda a: 255 if a > 127 else 0).getbbox()
+    return {"model": f"{repo}@{revision[:8]}", "subject_box": boxes}
 
 
 if __name__ == "__main__":

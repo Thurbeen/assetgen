@@ -13,3 +13,13 @@ def colour_by_height(glb: Path) -> dict:
         "top": colours[height > high].mean(axis=0).round().tolist(),
         "bottom": colours[height < low].mean(axis=0).round().tolist(),
     }
+
+
+def colour_by_facing(glb: Path) -> dict:
+    mesh = next(iter(trimesh.load(glb).geometry.values()))
+    colours = mesh.visual.to_color().vertex_colors[:, :3].astype(float)
+    facing = mesh.vertex_normals[:, 2]
+    return {
+        "front": colours[facing > 0.7].mean(axis=0).round().tolist(),
+        "back": colours[facing < -0.7].mean(axis=0).round().tolist(),
+    }

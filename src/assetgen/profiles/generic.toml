@@ -10,6 +10,11 @@ quant = "nf4"
 encoder_quant = "int8"
 dtype = "float16"
 
+[back]
+enabled = true
+prompt = "Show this exact character from behind: back view, the same standing A-pose, full body from head to feet, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+seed = 2
+
 [cutout]
 model = "birefnet"
 

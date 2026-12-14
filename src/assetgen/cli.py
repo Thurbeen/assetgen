@@ -6,11 +6,12 @@ Every command prints JSON on stdout, so a script or a Claude Code session can dr
   assetgen run <asset dir> [--from shape] [--to game]
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>
-  assetgen inspect <asset dir> --colour-by-height
+  assetgen inspect <asset dir> --colour-by-height | --colour-by-facing
   assetgen profiles
   assetgen ui [--work work] [--port 7860]
 
-Stages, in order: concept (text or image -> concept.png), cutout (-> cutout.png),
+Stages, in order: concept (text or image -> concept.png), back (-> concept_back.png),
+cutout (-> cutout.png, cutout_back.png),
 shape (-> raw.glb), game (-> game.glb and previews). Outputs live in the asset dir
 next to asset.json, which holds the params, status, metrics and timings of each stage.
 """
@@ -52,6 +53,7 @@ def main(argv=None) -> None:
     inspect = commands.add_parser("inspect", help="measure the game model")
     inspect.add_argument("dir", type=Path)
     inspect.add_argument("--colour-by-height", action="store_true")
+    inspect.add_argument("--colour-by-facing", action="store_true")
 
     commands.add_parser("profiles", help="list profiles and their params")
 
@@ -76,7 +78,8 @@ def main(argv=None) -> None:
     elif args.command == "inspect":
         from . import inspect as measure
 
-        print(json.dumps(measure.colour_by_height(args.dir / "game.glb")))
+        glb = args.dir / "game.glb"
+        print(json.dumps(measure.colour_by_facing(glb) if args.colour_by_facing else measure.colour_by_height(glb)))
     elif args.command == "profiles":
         print(json.dumps({name: profiles.load(name) for name in profiles.names()}, indent=2))
     elif args.command == "ui":

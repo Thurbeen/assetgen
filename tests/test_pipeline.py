@@ -87,6 +87,18 @@ def test_texture_follows_the_concept_from_the_front(shaped_asset: Path):
     assert colours["bottom"][2] > colours["bottom"][0]
 
 
+def test_back_facing_surfaces_take_the_back_view(shaped_asset: Path):
+    green = np.asarray(red_top_blue_bottom()).copy()
+    green[..., :3] = [30, 200, 30]
+    Image.fromarray(green).save(shaped_asset / "cutout_back.png")
+
+    run_cli("stage", "game", str(shaped_asset))
+
+    colours = run_cli("inspect", str(shaped_asset), "--colour-by-facing")
+    assert colours["back"][1] > colours["back"][0] + 60
+    assert colours["front"][1] < colours["front"][0] or colours["front"][1] < colours["front"][2]
+
+
 def test_rerunning_a_stage_marks_the_later_ones_stale(shaped_asset: Path):
     run_cli("stage", "game", str(shaped_asset))
 

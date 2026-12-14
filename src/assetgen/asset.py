@@ -6,15 +6,17 @@ from pathlib import Path
 
 from . import profiles
 
-STAGES = ("concept", "cutout", "shape", "game")
+STAGES = ("concept", "back", "cutout", "shape", "game")
 OUTPUTS = {
     "concept": ["concept.png"],
-    "cutout": ["cutout.png"],
+    "back": ["concept_back.png"],
+    "cutout": ["cutout.png", "cutout_back.png"],
     "shape": ["raw.glb"],
     "game": ["game.glb", "preview_front.png", "preview_three_quarter.png", "preview_back.png"],
 }
 INPUTS = {
     "concept": [],
+    "back": ["concept.png"],
     "cutout": ["concept.png"],
     "shape": ["cutout.png"],
     "game": ["raw.glb", "cutout.png"],
@@ -53,7 +55,12 @@ def load(folder: Path) -> dict:
     path = Path(folder) / MANIFEST
     if not path.exists():
         raise SystemExit(f"{folder} holds no {MANIFEST}; create one with `assetgen new`")
-    return json.loads(path.read_text())
+    state = json.loads(path.read_text())
+    defaults = profiles.load(state["profile"])
+    for stage in STAGES:
+        state["stages"].setdefault(stage, {"status": "pending"})
+        state["params"].setdefault(stage, defaults.get(stage, {}))
+    return state
 
 
 def save(folder: Path, state: dict) -> None:

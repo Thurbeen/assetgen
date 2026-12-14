@@ -21,7 +21,10 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     remesh(body, params["voxel"] * height, params["smooth"])
     decimate(body, params["triangles"])
     unwrap(body)
-    texture = bake_projection(body, folder, folder / "cutout.png", params["texture_size"], params["posterize"])
+    views = [("front", folder / "cutout.png")]
+    if (folder / "cutout_back.png").exists() and params.get("back_view", True):
+        views.append(("back", folder / "cutout_back.png"))
+    texture = bake_projection(body, folder, views, params["texture_size"], params["posterize"])
     bones = rig(body, params) if params["rig"] == "humanoid" else 0
     shade(body, texture)
     bpy.ops.export_scene.gltf(filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False)
@@ -144,47 +147,68 @@ def unwrap(obj) -> None:
     bpy.ops.object.shade_smooth()
 
 
-def projection_image(cutout: Path, folder: Path) -> tuple[Path, tuple[int, int, int, int]]:
+def projection_image(cutout: Path, folder: Path, side: str) -> tuple[Path, tuple[int, int, int, int]]:
     rgba = np.asarray(Image.open(cutout).convert("RGBA"))
     solid = ndimage.binary_erosion(rgba[..., 3] > 127, iterations=2)
     rows, cols = np.flatnonzero(solid.any(axis=1)), np.flatnonzero(solid.any(axis=0))
     box = (cols[0], rows[0], cols[-1] + 1, rows[-1] + 1)
     _, nearest = ndimage.distance_transform_edt(~solid, return_indices=True)
     filled = rgba[..., :3][nearest[0], nearest[1]]
-    path = folder / "projection.png"
+    path = folder / f"projection_{side}.png"
     Image.fromarray(filled).save(path)
     return path, box
 
 
-def projection_uvs(obj, box, size) -> None:
+def projection_uvs(obj, box, size, side: str) -> None:
     width, height = size
     x0, y0, x1, y1 = box
     co = coords(obj)
     low, high = co.min(axis=0), co.max(axis=0)
-    u = (x0 + (co[:, 0] - low[0]) / (high[0] - low[0]) * (x1 - x0)) / width
+    across = (co[:, 0] - low[0]) / (high[0] - low[0])
+    if side == "back":
+        across = 1.0 - across
+    u = (x0 + across * (x1 - x0)) / width
     v = 1.0 - (y0 + (high[2] - co[:, 2]) / (high[2] - low[2]) * (y1 - y0)) / height
-    layer = obj.data.uv_layers.new(name="projection")
+    layer = obj.data.uv_layers.new(name=f"projection_{side}")
     loops = np.empty(len(obj.data.loops), dtype=np.int64)
     obj.data.loops.foreach_get("vertex_index", loops)
     layer.data.foreach_set("uv", np.stack([u[loops], v[loops]], axis=1).ravel())
 
 
-def bake_projection(obj, folder: Path, cutout: Path, size: int, posterize: int) -> Path:
-    source, box = projection_image(cutout, folder)
-    concept = bpy.data.images.load(str(source))
-    projection_uvs(obj, box, concept.size)
-    obj.data.uv_layers.active = obj.data.uv_layers["UVMap"]
-
+def bake_projection(obj, folder: Path, views: list[tuple[str, Path]], size: int, posterize: int) -> Path:
     material = bpy.data.materials.new("bake")
     material.use_nodes = True
     nodes, links = material.node_tree.nodes, material.node_tree.links
     bsdf = nodes["Principled BSDF"]
-    lookup = nodes.new("ShaderNodeUVMap")
-    lookup.uv_map = "projection"
-    painted = nodes.new("ShaderNodeTexImage")
-    painted.image = concept
-    links.new(lookup.outputs["UV"], painted.inputs["Vector"])
-    links.new(painted.outputs["Color"], bsdf.inputs["Base Color"])
+    colours = {}
+    for side, cutout in views:
+        source, box = projection_image(cutout, folder, side)
+        picture = bpy.data.images.load(str(source))
+        projection_uvs(obj, box, picture.size, side)
+        lookup = nodes.new("ShaderNodeUVMap")
+        lookup.uv_map = f"projection_{side}"
+        painted = nodes.new("ShaderNodeTexImage")
+        painted.image = picture
+        painted.extension = "EXTEND"
+        links.new(lookup.outputs["UV"], painted.inputs["Vector"])
+        colours[side] = painted.outputs["Color"]
+    obj.data.uv_layers.active = obj.data.uv_layers["UVMap"]
+    if "back" in colours:
+        facing = nodes.new("ShaderNodeNewGeometry")
+        axes = nodes.new("ShaderNodeSeparateXYZ")
+        ramp = nodes.new("ShaderNodeMapRange")
+        ramp.inputs["From Min"].default_value = -0.2
+        ramp.inputs["From Max"].default_value = 0.2
+        mix = nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        links.new(facing.outputs["Normal"], axes.inputs["Vector"])
+        links.new(axes.outputs["Y"], ramp.inputs["Value"])
+        links.new(ramp.outputs["Result"], mix.inputs["Factor"])
+        links.new(colours["front"], mix.inputs["A"])
+        links.new(colours["back"], mix.inputs["B"])
+        links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+    else:
+        links.new(colours["front"], bsdf.inputs["Base Color"])
     target = nodes.new("ShaderNodeTexImage")
     target.image = bpy.data.images.new("texture", size, size)
     nodes.active = target
@@ -204,7 +228,8 @@ def bake_projection(obj, folder: Path, cutout: Path, size: int, posterize: int) 
     if posterize:
         baked = baked.quantize(colors=posterize, method=Image.Quantize.MEDIANCUT).convert("RGB")
     baked.save(path)
-    obj.data.uv_layers.remove(obj.data.uv_layers["projection"])
+    for side, _ in views:
+        obj.data.uv_layers.remove(obj.data.uv_layers[f"projection_{side}"])
     obj.data.materials.clear()
     bpy.data.materials.remove(material)
     return path
