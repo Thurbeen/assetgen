@@ -12,7 +12,7 @@ OUTPUTS = {
     "back": ["concept_back.png"],
     "cutout": ["cutout.png", "cutout_back.png"],
     "shape": ["raw.glb"],
-    "game": ["game.glb", "preview_front.png", "preview_three_quarter.png", "preview_back.png"],
+    "game": ["game.glb", "preview_front.png", "preview_three_quarter.png", "preview_side.png", "preview_back.png"],
 }
 INPUTS = {
     "concept": [],

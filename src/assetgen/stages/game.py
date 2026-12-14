@@ -8,7 +8,7 @@ from scipy import ndimage
 
 from . import main
 
-PREVIEWS = {"front": 0.0, "three_quarter": 35.0, "back": 180.0}
+PREVIEWS = {"front": 0.0, "three_quarter": 35.0, "side": 90.0, "back": 180.0}
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:
