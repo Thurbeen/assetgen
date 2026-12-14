@@ -3,12 +3,13 @@ from pathlib import Path
 import torch
 from PIL import Image
 
+from .. import asset
 from . import main
 
 BIREFNET = ("ZhengPeng7/BiRefNet", "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4")
 
 
-def run(folder: Path, state: dict, params: dict) -> dict:
+def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
     from torchvision import transforms
     from transformers import AutoModelForImageSegmentation
 
@@ -27,18 +28,17 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         (f"concept_{side}.png", f"cutout_{side}.png") for side in ("back", "left", "right")
     ]
     for source, target in pairs:
-        if not (folder / source).exists():
-            (folder / target).unlink(missing_ok=True)
+        if not asset.path(folder, source).exists():
             continue
-        rgb = Image.open(folder / source).convert("RGB")
+        rgb = Image.open(asset.path(folder, source)).convert("RGB")
         with torch.no_grad():
             mask = net(prepare(rgb).unsqueeze(0).to("cuda").half())[-1].sigmoid()[0, 0]
         alpha = transforms.functional.to_pil_image(mask.float().cpu()).resize(rgb.size)
         rgba = rgb.copy()
         rgba.putalpha(alpha)
-        rgba.save(folder / target)
+        rgba.save(out / target)
         boxes[target] = alpha.point(lambda a: 255 if a > 127 else 0).getbbox()
-    return {"model": f"{repo}@{revision[:8]}", "subject_box": boxes}
+    return {"model": repo, "revision": revision, "subject_box": boxes}
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .. import asset
 from . import main
 
 TRIPOSG_WEIGHTS = ("VAST-AI/TripoSG", "2c1c516d22d58db486a058d98d31bb6177344e06")
@@ -14,7 +15,7 @@ TRIPOSG_CODE = ("https://github.com/VAST-AI-Research/TripoSG.git", "fc5c40990181
 HOME = Path(os.environ.get("ASSETGEN_HOME", Path.home() / ".cache" / "assetgen"))
 
 
-def run(folder: Path, state: dict, params: dict) -> dict:
+def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
     load_triposg()
     from huggingface_hub import snapshot_download
     from image_process import prepare_image
@@ -30,7 +31,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     torch.cuda.reset_peak_memory_stats()
     repo, revision = TRIPOSG_WEIGHTS
     pipe = TripoSGPipeline.from_pretrained(snapshot_download(repo, revision=revision)).to("cuda", torch.float16)
-    image = prepare_image(str(folder / "cutout.png"), bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=None)
+    image = prepare_image(str(asset.path(folder, "cutout.png")), bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=None)
     result = pipe(
         image=image,
         generator=torch.Generator(device="cuda").manual_seed(params["seed"]),
@@ -39,10 +40,12 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         flash_octree_depth=params["octree_depth"],
     ).samples[0]
     mesh = mesh_from(result)
-    mesh.export(folder / "raw.glb")
-    preview(mesh, params.get("preview_faces", 150000)).export(folder / "raw_preview.glb")
+    mesh.export(out / "raw.glb")
+    preview(mesh, params.get("preview_faces", 150000)).export(out / "raw_preview.glb")
     return {
-        "model": f"{repo}@{revision[:8]}",
+        "model": repo,
+        "revision": revision,
+        "code": "@".join(TRIPOSG_CODE),
         "faces": len(mesh.faces),
         "watertight": bool(mesh.is_watertight),
         "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),

@@ -12,22 +12,26 @@ MODELS = {
 }
 
 
-def run(folder: Path, state: dict, params: dict) -> dict:
+def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
     source = state.get("source_image")
     reference = Image.open(folder / source).convert("RGB") if source else None
     if reference and params.get("redraw") is False:
-        reference.save(folder / "concept.png")
-        return {"model": "none", "redrawn": False}
+        reference.save(out / "concept.png")
+        return {"redrawn": False}
     prompt = compose_prompt(state["prompt"], params, reference is not None)
     torch.cuda.reset_peak_memory_stats()
     image = generate(params, prompt, reference)
-    image.save(folder / "concept.png")
+    image.save(out / "concept.png")
     return {
-        "model": params["model"],
-        "revision": MODELS[params["model"]][1],
+        **pinned(params["model"]),
         "prompt": prompt,
         "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
     }
+
+
+def pinned(name: str) -> dict:
+    repo, revision = MODELS[name]
+    return {"model": repo, "revision": revision}
 
 
 def compose_prompt(prompt: str, params: dict, editing: bool) -> str:

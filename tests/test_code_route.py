@@ -1,5 +1,7 @@
 import base64
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +12,7 @@ import pytest
 from PIL import Image
 
 CLIPS = {"idle", "walk", "attack", "hit", "death"}
+REPO = Path(__file__).resolve().parents[1]
 
 
 def run_cli_raw(*args) -> subprocess.CompletedProcess:
@@ -18,6 +21,14 @@ def run_cli_raw(*args) -> subprocess.CompletedProcess:
 
 def run_cli(*args) -> dict:
     out = run_cli_raw(*args)
+    assert out.returncode == 0, out.stderr[-3000:]
+    return json.loads(out.stdout)
+
+
+def run_cli_env(env: dict, *args) -> dict:
+    out = subprocess.run(
+        [sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True, check=False, env=env
+    )
     assert out.returncode == 0, out.stderr[-3000:]
     return json.loads(out.stdout)
 
@@ -33,9 +44,11 @@ def embedded_glbs(html: str) -> list[bytes]:
 
 
 def test_a_scaffolded_code_asset_runs_model_review_and_page(tmp_path: Path):
-    created = run_cli("new", "goblin", "--route", "code", "--prompt", "a goblin", "--work", str(tmp_path))
+    created = run_cli("new", "goblin", "--route", "code", "--prompt", "a goblin", "--root", str(tmp_path))
     folder = Path(created["dir"])
 
+    assert folder == tmp_path / "default" / "goblin"
+    assert created["project"] == "default"
     assert created["route"] == "code"
     assert list(created["stages"]) == ["concept", "model", "review"]
     assert (folder / "model.py").exists()
@@ -43,28 +56,84 @@ def test_a_scaffolded_code_asset_runs_model_review_and_page(tmp_path: Path):
     model = run_cli("stage", "model", str(folder))["stages"]["model"]
     assert model["status"] == "done", model
     metrics = model["metrics"]
-    assert (folder / "model.glb").exists()
+    assert (folder / "model" / "model.glb").exists()
+    assert (folder / "model" / "model.log").exists()
     assert metrics["bones"] >= 16
     assert metrics["parts"] >= 6
     assert 0 < metrics["triangles"] <= 10000
     assert set(metrics["clips"]) == CLIPS
 
-    review = run_cli("stage", "review", str(folder))["stages"]["review"]
+    review = run_cli("stage", "review", "default/goblin", "--root", str(tmp_path))["stages"]["review"]
     assert review["status"] == "done", review
     for view in ("front", "three_quarter", "side", "back"):
-        assert Image.open(folder / f"review_{view}.png").size[0] > 0
+        assert Image.open(folder / "review" / f"review_{view}.png").size[0] > 0
     for clip in CLIPS:
-        sheet = Image.open(folder / f"clip_{clip}.png")
+        sheet = Image.open(folder / "review" / f"clip_{clip}.png")
         assert sheet.size[0] >= sheet.size[1] * 5
     assert set(review["metrics"]["clips"]) == CLIPS
+    assert {p.parent.name for p in folder.rglob("*.png")} == {"review"}
 
-    page = tmp_path / "goblin.html"
-    run_cli("page", str(folder), "--out", str(page), "--extra", f"old={folder / 'model.glb'}")
+    page = Path(
+        run_cli("page", "goblin", "--root", str(tmp_path), "--extra", f"old={folder / 'model/model.glb'}")["page"]
+    )
+    assert page == folder / "page" / "page.html"
     html = page.read_text()
     assert "importmap" in html and "three@0.187.0" in html
     glbs = embedded_glbs(html)
     assert len(glbs) == 2 and all(g[:4] == b"glTF" for g in glbs)
     assert "old" in html
+    assert sorted(p.name for p in folder.iterdir()) == ["asset.json", "model", "model.py", "page", "review"]
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_the_manifest_fingerprints_every_output_and_verify_catches_tampering(tmp_path: Path):
+    folder = Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"])
+    run_cli("stage", "model", str(folder))
+    run_cli("stage", "review", str(folder))
+    run_cli("page", str(folder))
+
+    state = json.loads((folder / "asset.json").read_text())
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=REPO, check=True
+    ).stdout.strip()
+    assert state["provenance"]["assetgen"]["commit"] == commit
+    assert isinstance(state["provenance"]["assetgen"]["dirty"], bool)
+    assert state["provenance"]["bpy"].startswith("5.")
+    model = state["stages"]["model"]
+    assert model["files"]["model/model.glb"] == sha256(folder / "model" / "model.glb")
+    assert "model/model.log" in model["files"]
+    script = model["inputs"][str((folder / "model.py").resolve())]
+    assert script["sha256"] == sha256(folder / "model.py")
+    review = state["stages"]["review"]["files"]
+    assert set(review) == {f"review/{p.name}" for p in (folder / "review").iterdir()}
+    assert state["page"]["files"]["page/page.html"] == sha256(folder / "page" / "page.html")
+
+    assert run_cli("verify", str(folder)) == {"ok": True, "mismatched": [], "missing": []}
+
+    (folder / "review" / "review_front.png").write_bytes(b"tampered")
+    (folder / "review" / "clip_idle.png").unlink()
+    out = run_cli_raw("verify", str(folder))
+    assert out.returncode != 0
+    assert json.loads(out.stdout) == {
+        "ok": False,
+        "mismatched": ["review/review_front.png"],
+        "missing": ["review/clip_idle.png"],
+    }
+
+
+def test_the_data_root_defaults_to_the_xdg_data_home(tmp_path: Path):
+    env = {**os.environ, "XDG_DATA_HOME": str(tmp_path / "xdg")}
+    env.pop("ASSETGEN_DATA", None)
+    created = run_cli_env(env, "new", "lamp")
+    assert Path(created["dir"]) == tmp_path / "xdg" / "assetgen" / "default" / "lamp"
+
+    env["ASSETGEN_DATA"] = str(tmp_path / "data")
+    created = run_cli_env(env, "new", "lamp", "--project", "props")
+    assert Path(created["dir"]) == tmp_path / "data" / "props" / "lamp"
+    assert run_cli_env(env, "show", "props/lamp")["project"] == "props"
 
 
 def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_path: Path):
@@ -85,7 +154,7 @@ def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_pa
             head = parts.blob("head", (0, 0, 1.5), (0.2, 0.2, 0.2), parts.toon("#e0b080"))
             parts.bind(head, rig, "head")
             parts.clip(rig, "stride", 12, {"head": [(0, (0, 0, 0)), (6, (20, 0, 0)), (12, (0, 0, 0))]})
-            out = Path(sys.argv[1]).parents[1] / "game/assets/models/kin/brute.glb"
+            out = Path(sys.argv[1]).parents[2] / "game/assets/models/kin/brute.glb"
             out.parent.mkdir(parents=True, exist_ok=True)
             parts.export(out)
             """
@@ -108,14 +177,15 @@ def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_pa
         )
 
     created = run_cli(
-        "new", "brute", "--route", "code", "--profile", "peon-kin", "--work", str(tmp_path / "work"),
+        "new", "brute", "--route", "code", "--profile", "peon-kin", "--root", str(tmp_path / "work"),
         "--set", f"paths.game={game}",
     )  # fmt: skip
     folder = Path(created["dir"])
+    assert folder == tmp_path / "work" / "peon-dark" / "brute"
 
     model = run_cli("stage", "model", str(folder))["stages"]["model"]
     assert model["status"] == "done", model
-    assert (folder / "model.glb").read_bytes() == (game / "assets/models/kin/brute.glb").read_bytes()
+    assert (folder / "model" / "model.glb").read_bytes() == (game / "assets/models/kin/brute.glb").read_bytes()
     assert model["metrics"]["parts"] == 2
     assert model["metrics"]["clips"] == ["stride"]
 
@@ -125,11 +195,15 @@ def test_a_game_generator_writing_elsewhere_and_shared_clips_are_reviewed(tmp_pa
     assert set(clips) == {"swing", "stride"}
     assert clips["swing"]["sources"] == ["anim_upper", "anim_legs"]
     assert clips["stride"]["sources"] == ["model"]
-    assert (folder / "clip_swing.png").exists() and (folder / "clip_stride.png").exists()
+    assert (folder / "review" / "clip_swing.png").exists() and (folder / "review" / "clip_stride.png").exists()
+    sources = review["inputs"]
+    for library in ("anim_upper", "anim_legs"):
+        path = shared / f"{library}.glb"
+        assert sources[str(path)]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def test_the_image_route_stays_the_default(tmp_path: Path):
-    created = run_cli("new", "lamp", "--prompt", "a lamp", "--work", str(tmp_path))
+    created = run_cli("new", "lamp", "--prompt", "a lamp", "--root", str(tmp_path))
 
     assert created["route"] == "image"
     assert list(created["stages"]) == ["concept", "views", "cutout", "shape", "game"]
@@ -137,7 +211,7 @@ def test_the_image_route_stays_the_default(tmp_path: Path):
 
 
 def test_a_model_stage_without_a_game_path_names_the_missing_param(tmp_path: Path):
-    created = run_cli("new", "brute", "--route", "code", "--profile", "peon-kin", "--work", str(tmp_path))
+    created = run_cli("new", "brute", "--route", "code", "--profile", "peon-kin", "--root", str(tmp_path))
 
     out = run_cli_raw("stage", "model", created["dir"])
 
@@ -147,7 +221,7 @@ def test_a_model_stage_without_a_game_path_names_the_missing_param(tmp_path: Pat
 
 @pytest.mark.parametrize("route", ["image", "code"])
 def test_a_route_refuses_stages_of_the_other_route(tmp_path: Path, route: str):
-    created = run_cli("new", "x", "--route", route, "--work", str(tmp_path))
+    created = run_cli("new", "x", "--route", route, "--root", str(tmp_path))
     foreign = "game" if route == "code" else "model"
 
     out = run_cli_raw("stage", foreign, created["dir"])

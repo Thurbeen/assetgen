@@ -6,7 +6,7 @@ import numpy as np
 from mathutils import Vector
 from PIL import Image, ImageDraw
 
-from .. import asset
+from .. import asset, provenance
 from . import main
 from .game import PREVIEWS, shoot, studio
 from .model import load_glb
@@ -15,17 +15,18 @@ BACKGROUND = (0.82, 0.84, 0.87)
 CLIP_VIEW = PREVIEWS["three_quarter"]
 
 
-def run(folder: Path, state: dict, params: dict) -> dict:
+def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    objects = load_glb(folder / "model.glb")
+    objects = load_glb(asset.path(folder, "model.glb"))
     meshes = [o for o in objects if o.type == "MESH"]
     rig = next((o for o in objects if o.type == "ARMATURE"), None)
     own = {a.name: [a] for a in bpy.data.actions}
     for action in bpy.data.actions:
         action.use_fake_user = True
     borrowed: dict[str, list] = {}
-    for source in params["clip_sources"]:
-        for name, action in borrow_clips(asset.resolve(source, folder, state)):
+    libraries = [asset.resolve(source, folder, state) for source in params["clip_sources"]]
+    for library in libraries:
+        for name, action in borrow_clips(library):
             borrowed.setdefault(name, []).append(action)
     groups = {**borrowed, **own} if rig else {}
     light_evenly(params["engine"])
@@ -33,13 +34,11 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     pose(rig, [])
     centre, size = framing(meshes)
     for name, angle in PREVIEWS.items():
-        shoot(camera, sun, angle, centre, size, folder / f"review_{name}.png")
-    for old in folder.glob("clip_*.png"):
-        old.unlink()
+        shoot(camera, sun, angle, centre, size, out / f"review_{name}.png")
     clips = {}
     for name in sorted(groups):
         actions = groups[name]
-        frames = contact_sheet(rig, name, actions, meshes, camera, sun, params["frames"], folder)
+        frames = contact_sheet(rig, name, actions, meshes, camera, sun, params["frames"], out)
         sources = ["model"] if name in own else [a["assetgen_source"] for a in actions]
         clips[name] = {"frames": frames, "sources": sources}
     pose(rig, [])
@@ -48,6 +47,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         "views": [f"review_{name}.png" for name in PREVIEWS],
         "clips": clips,
         "clip_sources": params["clip_sources"],
+        "inputs": {str(library): provenance.fingerprint(library) for library in libraries},
     }
 
 
@@ -134,7 +134,7 @@ def framing(meshes, frames=(None,)) -> tuple[Vector, float]:
     return Vector((low + high) / 2), float(max(span[2], np.hypot(span[0], span[1]))) * 1.1
 
 
-def contact_sheet(rig, name, actions, meshes, camera, sun, count: int, folder: Path) -> list[int]:
+def contact_sheet(rig, name, actions, meshes, camera, sun, count: int, out: Path) -> list[int]:
     pose(rig, actions)
     start = min(a.frame_range[0] for a in actions)
     end = max(a.frame_range[1] for a in actions)
@@ -143,7 +143,7 @@ def contact_sheet(rig, name, actions, meshes, camera, sun, count: int, folder: P
     pictures = []
     for frame in frames:
         bpy.context.scene.frame_set(frame)
-        still = folder / f"clip_frame_{frame}.png"
+        still = out / f"clip_frame_{frame}.png"
         shoot(camera, sun, CLIP_VIEW, centre, size, still)
         picture = Image.open(still).convert("RGB")
         still.unlink()
@@ -152,7 +152,7 @@ def contact_sheet(rig, name, actions, meshes, camera, sun, count: int, folder: P
     sheet = Image.new("RGB", (sum(p.width for p in pictures), pictures[0].height))
     for index, picture in enumerate(pictures):
         sheet.paste(picture, (index * picture.width, 0))
-    sheet.save(folder / f"clip_{re.sub(r'[^\w.-]+', '_', name)}.png")
+    sheet.save(out / f"clip_{re.sub(r'[^\w.-]+', '_', name)}.png")
     return frames
 
 

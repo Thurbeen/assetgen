@@ -3,6 +3,7 @@ import html
 import json
 from pathlib import Path
 
+from . import asset
 from .errors import AssetError
 
 THREE = "https://cdn.jsdelivr.net/npm/three@0.187.0"
@@ -107,10 +108,12 @@ def data_url(path: Path) -> str:
 
 def write(folder: Path, out: Path | None, extras: dict[str, Path]) -> Path:
     folder = Path(folder)
-    out = out or folder / "page.html"
-    models = {folder.resolve().name: data_url(folder / "model.glb")}
+    out = out or asset.stage_dir(folder, "page") / "page.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    models = {folder.resolve().name: data_url(asset.path(folder, "model.glb"))}
     models |= {name: data_url(path) for name, path in extras.items()}
     title = html.escape(folder.resolve().name)
     page = TEMPLATE.replace("__THREE__", THREE).replace("__TITLE__", title)
     out.write_text(page.replace("__MODELS__", json.dumps(models).replace("<", "\\u003c")))
+    asset.record_page(folder, out, extras)
     return out

@@ -1,11 +1,12 @@
 import json
+import os
 import re
 import shutil
 import time
 from importlib import resources
 from pathlib import Path
 
-from . import profiles
+from . import profiles, provenance
 from .errors import AssetError
 
 ROUTES = {
@@ -23,6 +24,7 @@ PRODUCER = {
     "cutout_left.png": "cutout",
     "cutout_right.png": "cutout",
     "raw.glb": "shape",
+    "game.glb": "game",
     "model.glb": "model",
 }
 INPUTS = {
@@ -35,6 +37,32 @@ INPUTS = {
     "review": (["model.glb"], []),
 }
 MANIFEST = "asset.json"
+LIFTED = ("model", "revision", "inputs")
+
+
+def data_root() -> Path:
+    if os.environ.get("ASSETGEN_DATA"):
+        return Path(os.environ["ASSETGEN_DATA"])
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "assetgen"
+
+
+def find(target: Path, root: Path) -> Path:
+    if target.exists():
+        return target
+    direct = root / target / MANIFEST
+    matches = [direct] if direct.exists() else sorted(root.glob(f"*/{target}/{MANIFEST}"))
+    if len(matches) != 1:
+        found = ", ".join(str(m.parent) for m in matches) or "none"
+        raise AssetError(f"{target} is not an asset folder; matches under {root}: {found}")
+    return matches[0].parent
+
+
+def path(folder: Path, name: str) -> Path:
+    return Path(folder) / PRODUCER[name] / name
+
+
+def stage_dir(folder: Path, stage: str) -> Path:
+    return Path(folder) / stage
 
 
 def slug(text: str) -> str:
@@ -42,27 +70,38 @@ def slug(text: str) -> str:
 
 
 def create(
-    work: Path, name: str, prompt: str, profile: str, overrides: list[str], image: Path | None, route: str = "image"
+    root: Path,
+    name: str,
+    prompt: str,
+    profile: str,
+    overrides: list[str],
+    image: Path | None,
+    route: str = "image",
+    project: str | None = None,
 ) -> Path:
-    folder = work / slug(name)
-    if (folder / MANIFEST).exists():
-        raise AssetError(f"{folder} already exists; pick another name or use `assetgen stage`")
     params = profiles.load(profile)
     for text in overrides:
         stage, key, value = profiles.parse_override(text, params)
         params[stage][key] = value
+    project = slug(project or params["store"]["project"])
+    folder = root / project / slug(name)
+    if (folder / MANIFEST).exists():
+        raise AssetError(f"{folder} already exists; pick another name or use `assetgen stage`")
     folder.mkdir(parents=True, exist_ok=True)
     state = {
         "name": folder.name,
+        "project": project,
         "prompt": prompt,
         "profile": profile,
         "route": route,
         "params": params,
         "stages": {s: {"status": "pending"} for s in ROUTES[route]},
+        "provenance": provenance.environment(),
     }
     if image:
         shutil.copyfile(image, folder / "source.png")
         state["source_image"] = "source.png"
+        state["files"] = {"source.png": provenance.sha256(folder / "source.png")}
     if route == "code" and not (folder / "model.py").exists():
         (folder / "model.py").write_text((resources.files("assetgen.parts") / "scaffold.py").read_text())
     save(folder, state)
@@ -139,8 +178,10 @@ def record(folder: Path, stage: str, status: str, metrics: dict, seconds: float,
     following = order[order.index(stage) + 1 :]
     if following:
         mark_stale_from(state, following[0])
+    lifted = {key: metrics.pop(key) for key in LIFTED if key in metrics}
     state["stages"][stage] = {
         "status": status,
+        **lifted,
         "metrics": metrics,
         "seconds": round(seconds, 1),
         "finished": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -155,8 +196,8 @@ def record(folder: Path, stage: str, status: str, metrics: dict, seconds: float,
 def unready_inputs(folder: Path, stage: str) -> list[str]:
     state = load(folder)
     required, optional = INPUTS[stage]
-    problems = [f"{name} is missing" for name in required if not (Path(folder) / name).exists()]
-    present = [name for name in required + optional if (Path(folder) / name).exists()]
+    problems = [f"{name} is missing" for name in required if not path(folder, name).exists()]
+    present = [name for name in required + optional if path(folder, name).exists()]
     for producer in dict.fromkeys(PRODUCER[name] for name in present):
         status = state["stages"][producer]["status"]
         if status != "done":
@@ -166,7 +207,44 @@ def unready_inputs(folder: Path, stage: str) -> list[str]:
 
 def adopt(folder: Path, stage: str, files: dict[str, Path]) -> dict:
     for name, source in files.items():
-        target = Path(folder) / name
+        target = path(folder, name)
+        target.parent.mkdir(exist_ok=True)
         if Path(source).resolve() != target.resolve():
             shutil.copyfile(source, target)
-    return record(folder, stage, "done", {"adopted": sorted(files)}, 0.0, load(folder)["params"][stage])
+    record(folder, stage, "done", {"adopted": sorted(files)}, 0.0, load(folder)["params"][stage])
+    return seal(folder, stage)
+
+
+def seal(folder: Path, stage: str) -> dict:
+    state = load(folder)
+    state["provenance"] = provenance.environment()
+    state["stages"][stage]["files"] = provenance.files_in(Path(folder), stage_dir(folder, stage))
+    state["stages"][stage]["assetgen"] = state["provenance"]["assetgen"]
+    save(folder, state)
+    return state
+
+
+def record_page(folder: Path, page: Path, extras: dict[str, Path]) -> None:
+    state = load(folder)
+    state["page"] = {
+        "finished": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "files": {shown(folder, page): provenance.sha256(page)},
+        "inputs": {str(Path(p).resolve()): provenance.fingerprint(Path(p)) for p in extras.values()},
+    }
+    save(folder, state)
+
+
+def shown(folder: Path, file: Path) -> str:
+    folder, file = Path(folder).resolve(), Path(file).resolve()
+    return file.relative_to(folder).as_posix() if file.is_relative_to(folder) else str(file)
+
+
+def verify(folder: Path) -> dict:
+    state = load(folder)
+    recorded = {}
+    for entry in [state, state.get("page") or {}, *state["stages"].values()]:
+        recorded |= {Path(folder) / name: digest for name, digest in entry.get("files", {}).items()}
+        recorded |= {Path(name): info["sha256"] for name, info in entry.get("inputs", {}).items()}
+    missing = sorted(shown(folder, p) for p in recorded if not p.is_file())
+    mismatched = sorted(shown(folder, p) for p, d in recorded.items() if p.is_file() and provenance.sha256(p) != d)
+    return {"ok": not missing and not mismatched, "mismatched": mismatched, "missing": missing}

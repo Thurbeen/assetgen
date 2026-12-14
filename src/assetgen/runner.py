@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,9 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
         raise AssetError(
             f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `assetgen run {folder} --from <stage>`"
         )
+    out = asset.stage_dir(folder, stage)
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
     process = subprocess.Popen(
         [sys.executable, "-m", f"assetgen.stages.{stage}", str(folder)],
         stdout=subprocess.PIPE,
@@ -37,17 +41,20 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
         raise
     if process.returncode != 0:
         return record_failure(folder, stage, f"exit code {process.returncode}", lines)
-    (Path(folder) / f"{stage}.log").write_text("".join(lines))
-    return asset.load(folder)
+    log_path(folder, stage).write_text("".join(lines))
+    return asset.seal(folder, stage)
+
+
+def log_path(folder: Path, stage: str) -> Path:
+    return asset.stage_dir(folder, stage) / f"{stage}.log"
 
 
 def record_failure(folder: Path, stage: str, cause: str, lines: list[str]) -> dict:
-    (Path(folder) / f"{stage}.log").write_text("".join(lines))
+    log_path(folder, stage).write_text("".join(lines))
     last_words = next((line.strip() for line in reversed(lines) if line.strip()), "")
     state = asset.load(folder)
-    return asset.record(
-        folder, stage, "failed", {"error": f"{cause}: {last_words[-500:]}"}, 0.0, state["params"][stage]
-    )
+    asset.record(folder, stage, "failed", {"error": f"{cause}: {last_words[-500:]}"}, 0.0, state["params"][stage])
+    return asset.seal(folder, stage)
 
 
 def run_from(folder: Path, first: str, last: str | None = None, log=None) -> tuple[dict, list[str]]:

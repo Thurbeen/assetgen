@@ -6,14 +6,16 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+from .. import asset
 from . import main
 
 PREVIEWS = {"front": 0.0, "three_quarter": 35.0, "side": 90.0, "back": 180.0}
 
 
-def run(folder: Path, state: dict, params: dict) -> dict:
+def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    body = import_mesh(folder / "raw.glb")
+    raw = asset.path(folder, "raw.glb")
+    body = import_mesh(raw)
     body.name = body.data.name = "asset"
     height = params["height"]
     placement = stand_on_ground(body, height)
@@ -23,17 +25,17 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     decimate(body, params["triangles"])
     face_outward(body)
     unwrap(body)
-    views = {"front": folder / "cutout.png"}
+    views = {"front": asset.path(folder, "cutout.png")}
     for side in ("back", "left", "right"):
-        if (folder / f"cutout_{side}.png").exists():
-            views[side] = folder / f"cutout_{side}.png"
+        if asset.path(folder, f"cutout_{side}.png").exists():
+            views[side] = asset.path(folder, f"cutout_{side}.png")
     texture, fits = bake_projection(
-        body, folder, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0)
+        body, out, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0)
     )
     if params["colours"]:
         texture = paint_flat(body, texture, params["colours"])
     normal_map = (
-        bake_normal_map(body, folder, placement, params["texture_size"], height, params["keep_fraction"])
+        bake_normal_map(body, raw, out, placement, params["texture_size"], height, params["keep_fraction"])
         if params["normal_map"] and not params["colours"]
         else None
     )
@@ -56,9 +58,9 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         add_outline(body, params["outline"])
     metrics["outline_triangles"] = triangle_count(body) - metrics["triangles"]
     bpy.ops.export_scene.gltf(
-        filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False
+        filepath=str(out / "game.glb"), export_format="GLB", export_apply=False, export_animations=False
     )
-    render_previews(body, folder)
+    render_previews(body, out)
     return metrics
 
 
@@ -214,7 +216,7 @@ def overlap(a: np.ndarray, b: np.ndarray) -> float:
     return float((a & b).sum() / max((a | b).sum(), 1))
 
 
-def projection_image(obj, cutout: Path, folder: Path, side: str) -> tuple[Path, tuple[int, int, int, int], float, bool]:
+def projection_image(obj, cutout: Path, out: Path, side: str) -> tuple[Path, tuple[int, int, int, int], float, bool]:
     rgba, solid, box = subject(cutout)
     x0, y0, x1, y1 = box
     crop = Image.fromarray(solid[y0:y1, x0:x1]).resize((128, 256))
@@ -227,7 +229,7 @@ def projection_image(obj, cutout: Path, folder: Path, side: str) -> tuple[Path, 
     if flipped:
         filled = filled[:, ::-1]
         box = (rgba.shape[1] - x1, y0, rgba.shape[1] - x0, y1)
-    path = folder / f"projection_{side}.png"
+    path = out / f"projection_{side}.png"
     Image.fromarray(np.ascontiguousarray(filled)).save(path)
     return path, box, round(flipped_fit if flipped else fit, 3), flipped
 
@@ -322,7 +324,7 @@ def visible(positions: np.ndarray, surface: np.ndarray, side: str, cells: int = 
 
 
 def bake_projection(
-    obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float
+    obj, out: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float
 ) -> tuple[Path, dict]:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -343,7 +345,7 @@ def bake_projection(
 
     colours, fits = {}, {}
     for side, cutout in views.items():
-        source, box, fit, flipped = projection_image(obj, cutout, folder, side)
+        source, box, fit, flipped = projection_image(obj, cutout, out, side)
         picture = bpy.data.images.load(str(source))
         projection_uvs(obj, box, picture.size, side)
         obj.data.uv_layers.active = obj.data.uv_layers["UVMap"]
@@ -367,7 +369,7 @@ def bake_projection(
     blended = sum(colours[side] * weights[side][..., None] for side in colours)
     blended = np.where(total[..., None] > 1e-6, blended / np.maximum(total, 1e-6)[..., None], colours["front"])
 
-    path = folder / "texture.png"
+    path = out / "texture.png"
     baked = Image.fromarray((np.clip(blended, 0, 1) * 255).astype(np.uint8))
     if posterize:
         baked = baked.quantize(colors=posterize, method=Image.Quantize.MEDIANCUT).convert("RGB")
@@ -436,8 +438,8 @@ def weighted_kmeans(points: np.ndarray, weights: np.ndarray, k: int, rounds: int
     return centres, labels
 
 
-def bake_normal_map(body, folder: Path, placement, size: int, height: float, keep_fraction: float) -> Path:
-    high = import_mesh(folder / "raw.glb")
+def bake_normal_map(body, raw: Path, out: Path, placement, size: int, height: float, keep_fraction: float) -> Path:
+    high = import_mesh(raw)
     place(high, placement)
     drop_small_pieces(high, keep_fraction)
 
@@ -464,7 +466,7 @@ def bake_normal_map(body, folder: Path, placement, size: int, height: float, kee
         margin=8,
         uv_layer="UVMap",
     )
-    path = folder / "normal.png"
+    path = out / "normal.png"
     target.image.filepath_raw = str(path)
     target.image.file_format = "PNG"
     target.image.save()
@@ -630,7 +632,7 @@ def cull_outline_for_cycles() -> None:
     links.new(mix.outputs["Shader"], output.inputs["Surface"])
 
 
-def render_previews(obj, folder: Path) -> None:
+def render_previews(obj, out: Path) -> None:
     cull_outline_for_cycles()
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -644,7 +646,7 @@ def render_previews(obj, folder: Path) -> None:
     camera, sun = studio(512)
     centre = (0.0, 0.0, obj.dimensions.z / 2)
     for name, angle in PREVIEWS.items():
-        shoot(camera, sun, angle, centre, max(obj.dimensions) * 1.15, folder / f"preview_{name}.png")
+        shoot(camera, sun, angle, centre, max(obj.dimensions) * 1.15, out / f"preview_{name}.png")
 
 
 def studio(resolution: int) -> tuple[bpy.types.Object, bpy.types.Object]:

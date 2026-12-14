@@ -21,3 +21,6 @@ clip_sources = ["{game}/assets/models/kin/shared/anim_upper.glb", "{game}/assets
 
 [style]
 notes = "Chibi kin: big head, short stubby limbs, bold colours. Clips live in the shared upper and leg animation files, so bone names must match the game's kin rig."
+
+[store]
+project = "peon-dark"

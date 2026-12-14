@@ -43,7 +43,7 @@ rig = "humanoid"
 
 [model]
 script = "{asset}/model.py"
-output = "{asset}/model.glb"
+output = "{asset}/model/model.glb"
 triangles = 10000
 parts = 40
 
@@ -55,3 +55,6 @@ frames = 6
 
 [style]
 notes = ""
+
+[store]
+project = "default"

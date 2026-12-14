@@ -8,30 +8,31 @@ from . import asset, profiles, runner
 from .errors import AssetError
 
 IMAGES = [
-    ("concept.png", "concept"),
-    ("concept_back.png", "back view"),
-    ("concept_left.png", "left view"),
-    ("concept_right.png", "right view"),
-    ("cutout.png", "cutout"),
-    ("preview_front.png", "render front"),
-    ("preview_three_quarter.png", "render three-quarter"),
-    ("preview_side.png", "render side"),
-    ("preview_back.png", "render back"),
-    ("review_front.png", "review front"),
-    ("review_three_quarter.png", "review three-quarter"),
-    ("review_side.png", "review side"),
-    ("review_back.png", "review back"),
+    ("concept/concept.png", "concept"),
+    ("views/concept_back.png", "back view"),
+    ("views/concept_left.png", "left view"),
+    ("views/concept_right.png", "right view"),
+    ("cutout/cutout.png", "cutout"),
+    ("game/preview_front.png", "render front"),
+    ("game/preview_three_quarter.png", "render three-quarter"),
+    ("game/preview_side.png", "render side"),
+    ("game/preview_back.png", "render back"),
+    ("review/review_front.png", "review front"),
+    ("review/review_three_quarter.png", "review three-quarter"),
+    ("review/review_side.png", "review side"),
+    ("review/review_back.png", "review back"),
 ]
 
 
-def launch(work: Path, port: int) -> None:
-    work.mkdir(parents=True, exist_ok=True)
-    build(work).launch(server_port=port, allowed_paths=[str(work.resolve())])
+def launch(root: Path, port: int) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    build(root).launch(server_port=port, allowed_paths=[str(root.resolve())])
 
 
-def assets_in(work: Path) -> list[str]:
-    found = [p.parent for p in work.glob(f"*/{asset.MANIFEST}")]
-    return [p.name for p in sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)]
+def assets_in(root: Path) -> list[str]:
+    found = [p.parent for p in root.glob(f"*/*/{asset.MANIFEST}")]
+    newest = sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+    return [p.relative_to(root).as_posix() for p in newest]
 
 
 def shown_errors(handler):
@@ -45,20 +46,22 @@ def shown_errors(handler):
     return guarded
 
 
-def show(work: Path, name: str | None):
+def show(root: Path, name: str | None):
     if not name:
         return [], None, None, "", "{}", ""
-    folder = work / name
+    folder = root / name
     state = asset.load(folder)
     images = [(str(folder / f), label) for f, label in IMAGES if (folder / f).exists()]
-    raw = folder / "raw_preview.glb"
-    game = folder / "game.glb"
+    raw = folder / "shape" / "raw_preview.glb"
+    game = asset.path(folder, "game.glb")
     status = "\n".join(
         f"{stage:8} {info['status']:8} {info.get('seconds') or '':>6} s  {json.dumps(info.get('metrics') or {})[:300]}"
         for stage, info in state["stages"].items()
     )
     logs = "".join(
-        (folder / f"{stage}.log").read_text()[-3000:] for stage in asset.STAGES if (folder / f"{stage}.log").exists()
+        runner.log_path(folder, stage).read_text()[-3000:]
+        for stage in asset.STAGES
+        if runner.log_path(folder, stage).exists()
     )
     return (
         images,
@@ -70,14 +73,14 @@ def show(work: Path, name: str | None):
     )
 
 
-def build(work: Path) -> gr.Blocks:
+def build(root: Path) -> gr.Blocks:
     with gr.Blocks(title="assetgen") as app:
         gr.Markdown("## assetgen: prompt or concept image to game-ready 3D")
         with gr.Row():
             with gr.Column(scale=1):
-                picked = gr.Dropdown(assets_in(work), label="Asset", value=next(iter(assets_in(work)), None))
+                picked = gr.Dropdown(assets_in(root), label="Asset", value=next(iter(assets_in(root)), None))
                 refresh = gr.Button("Refresh list")
-                with gr.Accordion("New asset", open=not assets_in(work)):
+                with gr.Accordion("New asset", open=not assets_in(root)):
                     name = gr.Textbox(label="Name")
                     prompt = gr.Textbox(
                         label="Prompt", lines=3, placeholder="a stocky dwarf blacksmith with a leather apron"
@@ -105,32 +108,32 @@ def build(work: Path) -> gr.Blocks:
         def on_create(n, p, src, prof):
             if not n:
                 raise AssetError("give the asset a name")
-            folder = asset.create(work, n, p or "", prof, [], Path(src) if src else None)
-            return gr.Dropdown(choices=assets_in(work), value=folder.name)
+            folder = asset.create(root, n, p or "", prof, [], Path(src) if src else None)
+            return gr.Dropdown(choices=assets_in(root), value=folder.relative_to(root).as_posix())
 
         @shown_errors
         def on_save(n, text):
             if not n:
                 raise AssetError("pick an asset first")
-            asset.replace_params(work / n, json.loads(text))
-            return show(work, n)
+            asset.replace_params(root / n, json.loads(text))
+            return show(root, n)
 
         @shown_errors
         def on_run(n, s, onward_run):
             if not n:
                 raise AssetError("pick an asset first")
             if onward_run:
-                runner.run_from(work / n, s)
+                runner.run_from(root / n, s)
             else:
-                runner.run_stage(work / n, s)
-            return show(work, n)
+                runner.run_stage(root / n, s)
+            return show(root, n)
 
         @shown_errors
         def on_pick(n):
-            return show(work, n)
+            return show(root, n)
 
         picked.change(on_pick, picked, outputs)
-        refresh.click(lambda: gr.Dropdown(choices=assets_in(work)), None, picked)
+        refresh.click(lambda: gr.Dropdown(choices=assets_in(root)), None, picked)
         create.click(on_create, [name, prompt, source, profile], picked)
         save.click(on_save, [picked, params], outputs)
         only.click(

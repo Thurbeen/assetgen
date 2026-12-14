@@ -6,30 +6,31 @@ from pathlib import Path
 
 import bpy
 
-from .. import asset
+from .. import asset, provenance
 from . import main
 
 
-def run(folder: Path, state: dict, params: dict) -> dict:
+def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
     script = asset.resolve(params["script"], folder, state)
     output = asset.resolve(params["output"], folder, state)
     if not script.exists():
         raise SystemExit(f"model script {script} does not exist; write it or set model.script")
     started, began = time.time(), time.monotonic()
-    ran = subprocess.run([sys.executable, str(script), str(folder.resolve())], cwd=folder, check=False)
+    ran = subprocess.run([sys.executable, str(script), str(folder.resolve())], cwd=out, check=False)
     seconds = time.monotonic() - began
     if ran.returncode != 0:
         raise SystemExit(f"{script} exited with code {ran.returncode}")
     if not output.exists() or output.stat().st_mtime < started - 1:
         raise SystemExit(f"{script} ran but did not write {output}; set model.output to the glb it writes")
-    if output != (folder / "model.glb").resolve():
-        shutil.copyfile(output, folder / "model.glb")
-    measured = measure(folder / "model.glb")
+    if output != (out / "model.glb").resolve():
+        shutil.copyfile(output, out / "model.glb")
+    measured = measure(out / "model.glb")
     over = [key for key in ("triangles", "parts") if measured[key] > params[key]]
     return {
         **measured,
         "script": str(script),
         "output": str(output),
+        "inputs": {str(script): provenance.fingerprint(script)},
         "seconds": round(seconds, 1),
         "budget": {key: params[key] for key in ("triangles", "parts")},
         "over_budget": over,
