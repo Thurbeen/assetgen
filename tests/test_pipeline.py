@@ -339,3 +339,54 @@ def test_a_palette_asset_reports_no_uv_coverage(shaped_asset: Path):
     result = run_cli("stage", "game", str(shaped_asset), "--set", "game.colours=6")
 
     assert result["stages"]["game"]["metrics"]["uv_coverage"] is None
+
+
+def test_a_surface_no_view_faces_takes_its_colour_from_well_seen_neighbours(shaped_asset: Path):
+    box = trimesh.creation.box(extents=[0.6, 1.8, 0.8])
+    for _ in range(4):
+        box = box.subdivide()
+    box.export(shaped_asset / "raw.glb")
+    asset.adopt(shaped_asset, "shape", {"raw.glb": shaped_asset / "raw.glb"})
+    front = np.zeros((512, 384, 4), np.uint8)
+    front[:, 40:-40] = [220, 30, 30, 255]
+    front[:50, 40:-40] = [30, 200, 30, 255]
+    Image.fromarray(front).save(shaped_asset / "cutout.png")
+    plain = front.copy()
+    plain[:50, 40:-40] = [220, 30, 30, 255]
+    for side in ("back", "left", "right"):
+        Image.fromarray(plain).save(shaped_asset / f"cutout_{side}.png")
+
+    run_cli(
+        "stage",
+        "game",
+        str(shaped_asset),
+        "--set",
+        "game.rig=none",
+        "--set",
+        "game.texture_median=0",
+        "--set",
+        "game.smooth=0",
+    )
+
+    mesh = next(iter(trimesh.load(shaped_asset / "game.glb", process=False).geometry.values()))
+    top = mesh.face_normals[:, 1] > 0.9
+    corners = mesh.visual.to_color().vertex_colors[mesh.faces[top]][..., :3].reshape(-1, 3).astype(float)
+    assert len(corners) > 30
+    assert corners[:, 0].mean() > corners[:, 1].mean(), corners.mean(axis=0)
+
+
+def test_decimating_a_dense_mesh_to_a_tiny_budget_keeps_its_height(shaped_asset: Path):
+    dense = figure_mesh().subdivide().subdivide()
+    v = dense.vertices
+    off_axis = np.hypot(v[:, 0], v[:, 2])
+    tip = (v[:, 1] > 1.7) & (off_axis < 0.08)
+    v[tip, 1] += 0.4 * (1 - off_axis[tip] / 0.08)
+    dense.vertices = v
+    dense.export(shaped_asset / "raw.glb")
+    asset.adopt(shaped_asset, "shape", {"raw.glb": shaped_asset / "raw.glb"})
+
+    result = run_cli("stage", "game", str(shaped_asset), "--set", "game.triangles=300", "--set", "game.rig=none")
+
+    game = result["stages"]["game"]["metrics"]
+    assert game["triangles"] <= 300
+    assert game["height_m"] > 0.97 * 1.8

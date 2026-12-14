@@ -30,15 +30,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     for side in ("back", "left", "right"):
         if (folder / f"cutout_{side}.png").exists():
             views[side] = folder / f"cutout_{side}.png"
-    texture, fits, disagreement = bake_projection(
-        body,
-        folder,
-        views,
-        params["texture_size"],
-        params["posterize"],
-        params["view_sharpness"],
-        params["texture_median"],
-    )
+    texture, fits, disagreement = bake_projection(body, folder, views, params)
     if params["colours"]:
         texture = paint_flat(body, texture, params["colours"])
     normal_map = (
@@ -173,14 +165,23 @@ def remesh(obj, voxel: float, smooth: int) -> None:
 
 
 def decimate(obj, triangles: int) -> None:
+    import pymeshlab
+
     apply_modifier(obj, "TRIANGULATE")
-    for _ in range(4):
-        current = triangle_count(obj)
-        if current <= triangles:
-            return
-        apply_modifier(
-            obj, "DECIMATE", decimate_type="COLLAPSE", ratio=triangles / current * 0.995, use_collapse_triangulate=True
-        )
+    if triangle_count(obj) <= triangles:
+        return
+    faces = np.empty(len(obj.data.polygons) * 3, dtype=np.int64)
+    obj.data.polygons.foreach_get("vertices", faces)
+    meshes = pymeshlab.MeshSet()
+    meshes.add_mesh(pymeshlab.Mesh(coords(obj), faces.reshape(-1, 3)))
+    meshes.meshing_decimation_quadric_edge_collapse(
+        targetfacenum=triangles, preservenormal=True, optimalplacement=True, qualitythr=0.5
+    )
+    small = meshes.current_mesh()
+    mesh = obj.data
+    mesh.clear_geometry()
+    mesh.from_pydata(small.vertex_matrix().tolist(), [], small.face_matrix().tolist())
+    mesh.update()
 
 
 def unwrap(obj) -> None:
@@ -332,9 +333,8 @@ def visible(positions: np.ndarray, surface: np.ndarray, side: str, cells: int = 
     return seen.reshape(positions.shape[:2]).astype(float)
 
 
-def bake_projection(
-    obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float, median: int
-) -> tuple[Path, dict, float]:
+def bake_projection(obj, folder: Path, views: dict[str, Path], params: dict) -> tuple[Path, dict, float]:
+    size, sharpness = params["texture_size"], params["view_sharpness"]
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -370,22 +370,24 @@ def bake_projection(
     normals = bake(obj, material, normal_target, "NORMAL") * 2.0 - 1.0
     positions = bake_positions(obj, material, normal_target)
     surface = surface_points(obj)
-    weights = {
-        side: np.clip(normals @ VIEW_AXES[side][1], 0, None) ** sharpness * visible(positions, surface, side)
-        for side in colours
+    facing = {
+        side: np.clip(normals @ VIEW_AXES[side][1], 0, None) * visible(positions, surface, side) for side in colours
     }
+    weights = {side: facing[side] ** sharpness for side in colours}
     total = sum(weights.values())
     blended = sum(colours[side] * weights[side][..., None] for side in colours)
     blended = np.where(total[..., None] > 1e-6, blended / np.maximum(total, 1e-6)[..., None], colours["front"])
     written = np.abs(np.linalg.norm(normals, axis=-1) - 1) < 0.2
     disagreement = view_disagreement(colours, weights, blended, written)
+    best_facing = np.max(list(facing.values()), axis=0)
+    blended = fill_from_well_seen(blended, positions, written, best_facing >= params["min_facing"])
 
     path = folder / "texture.png"
     baked = Image.fromarray((np.clip(blended, 0, 1) * 255).astype(np.uint8))
-    if median:
-        baked = baked.filter(ImageFilter.MedianFilter(median))
-    if posterize:
-        baked = baked.quantize(colors=posterize, method=Image.Quantize.MEDIANCUT).convert("RGB")
+    if params["texture_median"]:
+        baked = baked.filter(ImageFilter.MedianFilter(params["texture_median"]))
+    if params["posterize"]:
+        baked = baked.quantize(colors=params["posterize"], method=Image.Quantize.MEDIANCUT).convert("RGB")
     baked.save(path)
     obj.data.materials.clear()
     bpy.data.materials.remove(material)
@@ -522,6 +524,21 @@ def uv_coverage(obj) -> float:
     a, b, c = (uv.reshape(-1, 2)[corners[:, i]] for i in range(3))
     ab, ac = b - a, c - a
     return round(float(np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]).sum() / 2), 3)
+
+
+def fill_from_well_seen(
+    colours: np.ndarray, positions: np.ndarray, written: np.ndarray, seen: np.ndarray
+) -> np.ndarray:
+    from scipy.spatial import cKDTree
+
+    trusted = written & seen
+    doubtful = written & ~seen
+    if not trusted.any() or not doubtful.any():
+        return colours
+    _, nearest = cKDTree(positions[trusted]).query(positions[doubtful])
+    filled = colours.copy()
+    filled[doubtful] = colours[trusted][nearest]
+    return filled
 
 
 def view_disagreement(colours: dict, weights: dict, blended: np.ndarray, written: np.ndarray) -> float:

@@ -26,6 +26,7 @@ model = "triposg"
 steps = 50
 guidance = 7.0
 seed = 42
+candidates = 3
 octree_depth = 9
 
 [game]
@@ -38,6 +39,7 @@ texture_size = 1024
 posterize = 0
 view_sharpness = 3.0
 texture_median = 5
+min_facing = 0.3
 colours = 0
 normal_map = true
 outline = 0.006
