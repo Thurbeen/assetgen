@@ -49,6 +49,7 @@ A profile holds what one game needs. `generic` is the default; any other profile
 | `game.texture_size` | 1024 | 512 | 1024 |
 | `game.normal_map` (baked from the raw TripoSG mesh) | true | true | false |
 | `game.outline` (inverted-hull shell, metres; 0 = off) | 0.006 | 0.006 | 0 |
+| `game.view_sharpness` (how sharply each texel picks its closest view) | 3.0 | 3.0 | 3.0 |
 | `game.texture_median` (median filter on the baked texture, px; 0 = off) | 5 | 5 | 0 |
 | `game.colours` (flat palette instead of the texture; 0 = off) | 0 | 0 | 0 |
 | `game.rig` | humanoid | humanoid | humanoid |

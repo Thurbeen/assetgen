@@ -286,6 +286,20 @@ def test_the_outline_only_shows_around_the_silhouette_in_the_previews(shaped_ass
     assert (body.max(axis=1) > 60).mean() > 0.6
 
 
+def test_an_agreeing_right_view_halves_at_most_a_clashing_left_views_score(shaped_asset: Path):
+    green = np.asarray(red_top_blue_bottom()).copy()
+    green[..., :3] = [30, 200, 30]
+    Image.fromarray(green).save(shaped_asset / "cutout_left.png")
+    run_cli("stage", "game", str(shaped_asset), "--set", "game.texture_median=0")
+    left_only = asset.load(shaped_asset)["stages"]["game"]["metrics"]["view_disagreement"]
+
+    red_top_blue_bottom().save(shaped_asset / "cutout_right.png")
+    run_cli("stage", "game", str(shaped_asset), "--set", "game.texture_median=0")
+    with_right = asset.load(shaped_asset)["stages"]["game"]["metrics"]["view_disagreement"]
+
+    assert with_right > left_only * 0.35
+
+
 def test_views_that_disagree_on_colour_score_a_higher_view_disagreement(shaped_asset: Path):
     red_top_blue_bottom().save(shaped_asset / "cutout_left.png")
     run_cli("stage", "game", str(shaped_asset))
@@ -312,3 +326,16 @@ def test_the_texture_median_removes_speckles_from_a_noisy_view(shaped_asset: Pat
         return int((texture.min(axis=-1) > 230).sum())
 
     assert white_texels(5) < white_texels(0) / 4
+
+
+def test_an_even_texture_median_is_refused_by_name(shaped_asset: Path):
+    out = run_cli_raw("stage", "game", str(shaped_asset), "--set", "game.texture_median=4")
+
+    assert out.returncode != 0
+    assert "game.texture_median" in asset.load(shaped_asset)["stages"]["game"]["metrics"]["error"]
+
+
+def test_a_palette_asset_reports_no_uv_coverage(shaped_asset: Path):
+    result = run_cli("stage", "game", str(shaped_asset), "--set", "game.colours=6")
+
+    assert result["stages"]["game"]["metrics"]["uv_coverage"] is None

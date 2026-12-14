@@ -12,6 +12,9 @@ PREVIEWS = {"front": 0.0, "three_quarter": 35.0, "side": 90.0, "back": 180.0}
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:
+    median = params["texture_median"]
+    if median != 0 and (not isinstance(median, int) or median < 1 or median % 2 == 0):
+        raise ValueError(f"game.texture_median must be 0 or an odd whole number of pixels, got {median!r}")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     body = import_mesh(folder / "raw.glb")
     body.name = body.data.name = "asset"
@@ -58,7 +61,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         "normal_map": normal_map is not None,
         "view_fit": fits,
         "view_disagreement": disagreement,
-        "uv_coverage": uv_coverage(body),
+        "uv_coverage": None if params["colours"] else uv_coverage(body),
     }
     if params["outline"]:
         add_outline(body, params["outline"])
@@ -374,7 +377,8 @@ def bake_projection(
     total = sum(weights.values())
     blended = sum(colours[side] * weights[side][..., None] for side in colours)
     blended = np.where(total[..., None] > 1e-6, blended / np.maximum(total, 1e-6)[..., None], colours["front"])
-    disagreement = view_disagreement(colours, weights, blended)
+    written = np.abs(np.linalg.norm(normals, axis=-1) - 1) < 0.2
+    disagreement = view_disagreement(colours, weights, blended, written)
 
     path = folder / "texture.png"
     baked = Image.fromarray((np.clip(blended, 0, 1) * 255).astype(np.uint8))
@@ -520,11 +524,11 @@ def uv_coverage(obj) -> float:
     return round(float(np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]).sum() / 2), 3)
 
 
-def view_disagreement(colours: dict, weights: dict, blended: np.ndarray) -> float:
+def view_disagreement(colours: dict, weights: dict, blended: np.ndarray, written: np.ndarray) -> float:
     total = sum(weights.values())
     spread = sum(weights[side] * np.abs(colours[side] - blended).mean(axis=-1) for side in colours)
     strongest = np.max(list(weights.values()), axis=0)
-    contested = (total > 1e-6) & (strongest < 0.9 * total)
+    contested = written & (total > 1e-6) & (strongest < 0.9 * total)
     if not contested.any():
         return 0.0
     return round(float(spread[contested].sum() / total[contested].sum() * 255), 2)
