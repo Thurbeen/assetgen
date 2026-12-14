@@ -1,0 +1,9 @@
+[concept]
+style = "one character, full body from head to feet, facing the viewer, symmetrical standing A-pose with the arms held slightly away from the body, empty hands, plain white background, even flat lighting, no shadow, no scenery, clean stylized game concept art"
+edit_style = "Redraw this character alone on a plain white background: full body from head to feet, facing the viewer, symmetrical standing A-pose with the arms slightly away from the body, empty hands, even flat lighting, no glow, no shadow, no scenery. Keep the outfit, colours and proportions."
+
+[game]
+triangles = 10000
+colours = 0
+normal_map = false
+outline = 0.0

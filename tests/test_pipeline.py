@@ -59,6 +59,8 @@ def shaped_asset(tmp_path: Path) -> Path:
         "a test figure",
         "--work",
         str(tmp_path / "work"),
+        "--profile",
+        "detailed",
         "--set",
         "game.triangles=3000",
         "--set",
@@ -221,3 +223,47 @@ def test_an_interrupted_stage_is_recorded_as_failed(shaped_asset: Path):
     game = asset.load(shaped_asset)["stages"]["game"]
     assert game["status"] == "failed"
     assert "interrupted" in game["metrics"]["error"]
+
+
+def test_a_palette_asset_is_faceted_with_one_flat_colour_per_face(shaped_asset: Path):
+    run_cli("stage", "game", str(shaped_asset), "--set", "game.triangles=800", "--set", "game.colours=6")
+
+    mesh = next(iter(trimesh.load(shaped_asset / "game.glb", process=False).geometry.values()))
+    assert len(mesh.faces) <= 800
+    palette = np.asarray(mesh.visual.material.baseColorTexture.convert("RGB")).reshape(-1, 3)
+    assert len(np.unique(palette, axis=0)) <= 6
+    per_corner = mesh.visual.to_color().vertex_colors[mesh.faces][..., :3]
+    assert (per_corner == per_corner[:, :1]).all()
+    colours = run_cli("inspect", str(shaped_asset), "--colour-by-height")
+    assert colours["top"][0] > colours["top"][2]
+    assert colours["bottom"][2] > colours["bottom"][0]
+
+
+def test_a_normal_map_baked_from_the_raw_mesh_ships_in_the_glb(shaped_asset: Path):
+    run_cli("stage", "game", str(shaped_asset), "--set", "game.triangles=600", "--set", "game.normal_map=true")
+
+    mesh = next(iter(trimesh.load(shaped_asset / "game.glb", process=False).geometry.values()))
+    assert len(mesh.faces) <= 600
+    normals = np.asarray(mesh.visual.material.normalTexture.convert("RGB"), dtype=float)
+    assert normals[..., 2].mean() > 200
+    assert normals[..., :2].std() > 2
+
+
+def test_an_outline_shell_ships_in_the_glb_and_follows_the_rig(shaped_asset: Path):
+    result = run_cli("stage", "game", str(shaped_asset), "--set", "game.triangles=600", "--set", "game.outline=0.01")
+
+    game = result["stages"]["game"]["metrics"]
+    assert game["triangles"] <= 600
+    assert game["outline_triangles"] == game["triangles"]
+    gltf = trimesh.load(shaped_asset / "game.glb", process=False)
+    outline = [g for g in gltf.geometry.values() if g.visual.material.name == "outline"]
+    assert outline and not outline[0].visual.material.doubleSided
+    assert game["unweighted_vertices"] == 0
+
+
+def test_the_outline_only_shows_around_the_silhouette_in_the_previews(shaped_asset: Path):
+    run_cli("stage", "game", str(shaped_asset), "--set", "game.triangles=600", "--set", "game.outline=0.01")
+
+    preview = np.asarray(Image.open(shaped_asset / "preview_front.png").convert("RGBA"), dtype=float)
+    body = preview[preview[..., 3] > 250][..., :3]
+    assert (body.max(axis=1) > 60).mean() > 0.6

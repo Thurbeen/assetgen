@@ -15,7 +15,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     body = import_mesh(folder / "raw.glb")
     height = params["height"]
-    stand_on_ground(body, height)
+    placement = stand_on_ground(body, height)
     raw_triangles = triangle_count(body)
     drop_small_pieces(body, params["keep_fraction"])
     remesh(body, params["voxel"] * height, params["smooth"])
@@ -29,20 +29,33 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     texture, fits = bake_projection(
         body, folder, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0)
     )
+    if params["colours"]:
+        texture = paint_flat(body, texture, params["colours"])
+    normal_map = (
+        bake_normal_map(body, folder, placement, params["texture_size"], height)
+        if params["normal_map"] and not params["colours"]
+        else None
+    )
+    shade(body, texture, nearest=bool(params["colours"]), normal_map=normal_map)
+    triangles = triangle_count(body)
+    if params["outline"]:
+        add_outline(body, params["outline"])
     bones = rig(body, params) if params["rig"] == "humanoid" else 0
-    shade(body, texture)
     bpy.ops.export_scene.gltf(
         filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False
     )
     render_previews(body, folder)
     return {
         "raw_triangles": raw_triangles,
-        "triangles": triangle_count(body),
+        "triangles": triangles,
+        "outline_triangles": triangle_count(body) - triangles,
         "vertices": len(body.data.vertices),
         "bones": bones,
         "unweighted_vertices": unweighted(body) if bones else None,
         "height_m": round(body.dimensions.z, 3),
         "texture_size": params["texture_size"],
+        "colours": params["colours"],
+        "normal_map": normal_map is not None,
         "view_fit": fits,
     }
 
@@ -85,13 +98,18 @@ def triangle_count(obj) -> int:
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
-def stand_on_ground(obj, height: float) -> None:
+def stand_on_ground(obj, height: float) -> tuple[np.ndarray, float]:
     co = coords(obj)
     low, high = co.min(axis=0), co.max(axis=0)
     scale = height / (high[2] - low[2])
-    centre = (low + high) / 2
-    co = (co - [centre[0], centre[1], low[2]]) * scale
-    set_coords(obj, co)
+    origin = np.array([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]])
+    place(obj, (origin, scale))
+    return origin, scale
+
+
+def place(obj, placement: tuple[np.ndarray, float]) -> None:
+    origin, scale = placement
+    set_coords(obj, (coords(obj) - origin) * scale)
 
 
 def face_outward(obj) -> None:
@@ -356,7 +374,136 @@ def bake_projection(
     return path, fits
 
 
-def shade(obj, texture: Path) -> None:
+PALETTE_CELL = 4
+FACE_SAMPLES = np.array([[1, 1, 1], [4, 1, 1], [1, 4, 1], [1, 1, 4]], dtype=np.float32) / np.array([[3], [6], [6], [6]])
+
+
+def paint_flat(obj, texture: Path, colours: int) -> Path:
+    mesh = obj.data
+    image = np.asarray(Image.open(texture).convert("RGB"), dtype=np.float32)
+    size = image.shape[0]
+    corners = face_corner_loops(mesh)
+    uv = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+    mesh.uv_layers["UVMap"].data.foreach_get("uv", uv)
+    corner_uv = uv.reshape(-1, 2)[corners]
+    points = np.einsum("sc,fcd->fsd", FACE_SAMPLES, corner_uv)
+    x = np.clip((points[..., 0] * size).astype(int), 0, size - 1)
+    y = np.clip(((1 - points[..., 1]) * size).astype(int), 0, size - 1)
+    face_colours = image[y, x].mean(axis=1)
+    areas = np.empty(len(mesh.polygons), dtype=np.float32)
+    mesh.polygons.foreach_get("area", areas)
+    palette, labels = weighted_kmeans(face_colours, areas, colours)
+
+    width = len(palette) * PALETTE_CELL
+    cells = np.repeat(np.repeat(palette[None].round().astype(np.uint8), PALETTE_CELL, axis=1), PALETTE_CELL, axis=0)
+    path = texture.with_name("palette.png")
+    Image.fromarray(cells).save(path)
+    uv = uv.reshape(-1, 2)
+    uv[corners] = np.stack([(labels * PALETTE_CELL + PALETTE_CELL / 2) / width, np.full(len(labels), 0.5)], axis=1)[
+        :, None
+    ]
+    mesh.uv_layers["UVMap"].data.foreach_set("uv", uv.ravel())
+    for polygon in mesh.polygons:
+        polygon.use_smooth = False
+    return path
+
+
+def face_corner_loops(mesh) -> np.ndarray:
+    starts = np.empty(len(mesh.polygons), dtype=np.int64)
+    mesh.polygons.foreach_get("loop_start", starts)
+    return starts[:, None] + np.arange(3)
+
+
+def weighted_kmeans(points: np.ndarray, weights: np.ndarray, k: int, rounds: int = 30) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(0)
+    centres = [points[rng.choice(len(points), p=weights / weights.sum())]]
+    for _ in range(1, k):
+        nearest = np.min([((points - c) ** 2).sum(axis=1) for c in centres], axis=0) * weights
+        if not nearest.sum():
+            break
+        centres.append(points[rng.choice(len(points), p=nearest / nearest.sum())])
+    centres = np.array(centres)
+    for _ in range(rounds):
+        labels = ((points[:, None] - centres[None]) ** 2).sum(axis=2).argmin(axis=1)
+        for i in range(len(centres)):
+            mine = labels == i
+            if mine.any():
+                centres[i] = np.average(points[mine], axis=0, weights=weights[mine])
+    return centres, labels
+
+
+def bake_normal_map(body, folder: Path, placement, size: int, height: float) -> Path:
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(folder / "raw.glb"))
+    imported = [o for o in bpy.data.objects if o not in before]
+    high = next(o for o in imported if o.type == "MESH")
+    for other in imported:
+        if other is not high:
+            bpy.data.objects.remove(other)
+    select_only(high)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    place(high, placement)
+
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1
+    material = bpy.data.materials.new("normal_bake")
+    material.use_nodes = True
+    target = material.node_tree.nodes.new("ShaderNodeTexImage")
+    target.image = bpy.data.images.new("normal_map", size, size)
+    target.image.colorspace_settings.name = "Non-Color"
+    material.node_tree.nodes.active = target
+    body.data.materials.append(material)
+    select_only(body)
+    high.select_set(True)
+    bpy.ops.object.shade_smooth()
+    bpy.ops.object.bake(
+        type="NORMAL",
+        normal_space="TANGENT",
+        use_selected_to_active=True,
+        cage_extrusion=0.03 * height,
+        max_ray_distance=0.06 * height,
+        margin=8,
+        uv_layer="UVMap",
+    )
+    path = folder / "normal.png"
+    target.image.filepath_raw = str(path)
+    target.image.file_format = "PNG"
+    target.image.save()
+    bpy.data.objects.remove(high)
+    body.data.materials.clear()
+    bpy.data.materials.remove(material)
+    return path
+
+
+def add_outline(body, thickness: float) -> None:
+    material = bpy.data.materials.new("outline")
+    material.use_nodes = True
+    bsdf = material.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (0.02, 0.02, 0.02, 1.0)
+    bsdf.inputs["Roughness"].default_value = 1.0
+    material.use_backface_culling = True
+    shell = body.copy()
+    shell.data = body.data.copy()
+    bpy.context.collection.objects.link(shell)
+    normals = np.empty(len(shell.data.vertices) * 3)
+    shell.data.vertices.foreach_get("normal", normals)
+    set_coords(shell, coords(shell) + normals.reshape(-1, 3) * thickness)
+    shell.data.materials.clear()
+    shell.data.materials.append(material)
+    select_only(shell)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.flip_normals()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    select_only(shell)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+
+
+def shade(obj, texture: Path, nearest: bool = False, normal_map: Path | None = None) -> None:
     material = bpy.data.materials.new("mat_asset")
     material.use_nodes = True
     nodes, links = material.node_tree.nodes, material.node_tree.links
@@ -364,6 +511,15 @@ def shade(obj, texture: Path) -> None:
     bsdf.inputs["Roughness"].default_value = 0.85
     image = nodes.new("ShaderNodeTexImage")
     image.image = bpy.data.images.load(str(texture))
+    if nearest:
+        image.interpolation = "Closest"
+    if normal_map:
+        bumps = nodes.new("ShaderNodeTexImage")
+        bumps.image = bpy.data.images.load(str(normal_map))
+        bumps.image.colorspace_settings.name = "Non-Color"
+        mapped = nodes.new("ShaderNodeNormalMap")
+        links.new(bumps.outputs["Color"], mapped.inputs["Color"])
+        links.new(mapped.outputs["Normal"], bsdf.inputs["Normal"])
     links.new(image.outputs["Color"], bsdf.inputs["Base Color"])
     obj.data.materials.append(material)
 
@@ -454,7 +610,29 @@ def unweighted(obj) -> int:
     return sum(1 for v in obj.data.vertices if not any(g.weight > 0 for g in v.groups))
 
 
+def cull_outline_for_cycles() -> None:
+    material = bpy.data.materials.get("outline")
+    if not material:
+        return
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    output = nodes["Material Output"]
+    front = nodes.new("ShaderNodeMath")
+    front.operation = "SUBTRACT"
+    front.inputs[0].default_value = 1.0
+    links.new(nodes.new("ShaderNodeNewGeometry").outputs["Backfacing"], front.inputs[1])
+    seen = nodes.new("ShaderNodeMath")
+    seen.operation = "MULTIPLY"
+    links.new(front.outputs["Value"], seen.inputs[0])
+    links.new(nodes.new("ShaderNodeLightPath").outputs["Is Camera Ray"], seen.inputs[1])
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(seen.outputs["Value"], mix.inputs["Fac"])
+    links.new(nodes.new("ShaderNodeBsdfTransparent").outputs["BSDF"], mix.inputs[1])
+    links.new(nodes["Principled BSDF"].outputs["BSDF"], mix.inputs[2])
+    links.new(mix.outputs["Shader"], output.inputs["Surface"])
+
+
 def render_previews(obj, folder: Path) -> None:
+    cull_outline_for_cycles()
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
