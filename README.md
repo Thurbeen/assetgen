@@ -56,7 +56,7 @@ root = "/path/to/peon-dark assets"
 
 Its assets then live in `<that root>/<asset>/<stage>/`, with no project level. Projects without a `root` stay in `<data root>/<project>/`. `--root` overrides both for one command. Paths may contain spaces.
 
-Commands that take an asset accept its folder, `<project>/<asset>` or a bare `<asset>` name, looked up in the data root and every configured project root.
+Commands that take an asset accept its folder (one holding `asset.json`), `<project>/<asset>` or a bare `<asset>` name, looked up in the data root and every configured project root; a name two projects share is refused with both candidates. `new` refuses a folder that already holds files.
 
 ### The manifest
 
