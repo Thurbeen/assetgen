@@ -83,11 +83,17 @@ def restore_removed_diffusers_names() -> None:
 def filled_from_nearest(grid: np.ndarray) -> np.ndarray:
     from scipy import ndimage
 
-    unknown = np.isnan(grid)
-    if not unknown.any():
+    known = np.isfinite(grid)
+    if known.all():
         return grid
-    _, nearest = ndimage.distance_transform_edt(unknown, return_indices=True)
-    return grid[tuple(nearest)]
+    outside = np.abs(grid[known]).max()
+    filled = np.full(grid.shape, outside, dtype=np.float32)
+    box = tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in np.nonzero(known))
+    crop = grid[box]
+    nearest = np.empty((3, *crop.shape), dtype=np.int32)
+    ndimage.distance_transform_edt(~np.isfinite(crop), return_distances=False, return_indices=True, indices=nearest)
+    filled[box] = crop[tuple(nearest)]
+    return filled
 
 
 class MarchingCubes(torch.nn.Module):
