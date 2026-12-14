@@ -14,6 +14,7 @@ PREVIEWS = {"front": 0.0, "three_quarter": 35.0, "side": 90.0, "back": 180.0}
 def run(folder: Path, state: dict, params: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     body = import_mesh(folder / "raw.glb")
+    body.name = body.data.name = "asset"
     height = params["height"]
     placement = stand_on_ground(body, height)
     raw_triangles = triangle_count(body)
@@ -32,25 +33,18 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     if params["colours"]:
         texture = paint_flat(body, texture, params["colours"])
     normal_map = (
-        bake_normal_map(body, folder, placement, params["texture_size"], height)
+        bake_normal_map(body, folder, placement, params["texture_size"], height, params["keep_fraction"])
         if params["normal_map"] and not params["colours"]
         else None
     )
     shade(body, texture, nearest=bool(params["colours"]), normal_map=normal_map)
-    triangles = triangle_count(body)
-    if params["outline"]:
-        add_outline(body, params["outline"])
-    bones = rig(body, params) if params["rig"] == "humanoid" else 0
-    bpy.ops.export_scene.gltf(
-        filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False
-    )
-    render_previews(body, folder)
-    return {
+    bones, weighting = rig(body, params) if params["rig"] == "humanoid" else (0, None)
+    metrics = {
         "raw_triangles": raw_triangles,
-        "triangles": triangles,
-        "outline_triangles": triangle_count(body) - triangles,
+        "triangles": triangle_count(body),
         "vertices": len(body.data.vertices),
         "bones": bones,
+        "weighting": weighting,
         "unweighted_vertices": unweighted(body) if bones else None,
         "height_m": round(body.dimensions.z, 3),
         "texture_size": params["texture_size"],
@@ -58,23 +52,32 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         "normal_map": normal_map is not None,
         "view_fit": fits,
     }
+    if params["outline"]:
+        add_outline(body, params["outline"])
+    metrics["outline_triangles"] = triangle_count(body) - metrics["triangles"]
+    bpy.ops.export_scene.gltf(
+        filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False
+    )
+    render_previews(body, folder)
+    return metrics
 
 
 def import_mesh(path: Path) -> bpy.types.Object:
+    before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(path))
-    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-    for other in [o for o in bpy.data.objects if o.type != "MESH"]:
+    imported = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in imported if o.type == "MESH"]
+    for other in [o for o in imported if o.type != "MESH"]:
         bpy.data.objects.remove(other)
     select_only(meshes[0])
     for o in meshes:
         o.select_set(True)
     if len(meshes) > 1:
         bpy.ops.object.join()
-    body = bpy.context.view_layer.objects.active
+    mesh = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    body.data.materials.clear()
-    body.name = body.data.name = "asset"
-    return body
+    mesh.data.materials.clear()
+    return mesh
 
 
 def select_only(obj) -> None:
@@ -416,6 +419,7 @@ def face_corner_loops(mesh) -> np.ndarray:
 
 def weighted_kmeans(points: np.ndarray, weights: np.ndarray, k: int, rounds: int = 30) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(0)
+    weights = weights + 1e-9
     centres = [points[rng.choice(len(points), p=weights / weights.sum())]]
     for _ in range(1, k):
         nearest = np.min([((points - c) ** 2).sum(axis=1) for c in centres], axis=0) * weights
@@ -432,17 +436,10 @@ def weighted_kmeans(points: np.ndarray, weights: np.ndarray, k: int, rounds: int
     return centres, labels
 
 
-def bake_normal_map(body, folder: Path, placement, size: int, height: float) -> Path:
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(folder / "raw.glb"))
-    imported = [o for o in bpy.data.objects if o not in before]
-    high = next(o for o in imported if o.type == "MESH")
-    for other in imported:
-        if other is not high:
-            bpy.data.objects.remove(other)
-    select_only(high)
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+def bake_normal_map(body, folder: Path, placement, size: int, height: float, keep_fraction: float) -> Path:
+    high = import_mesh(folder / "raw.glb")
     place(high, placement)
+    drop_small_pieces(high, keep_fraction)
 
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -462,8 +459,8 @@ def bake_normal_map(body, folder: Path, placement, size: int, height: float) -> 
         type="NORMAL",
         normal_space="TANGENT",
         use_selected_to_active=True,
-        cage_extrusion=0.03 * height,
-        max_ray_distance=0.06 * height,
+        cage_extrusion=0.01 * height,
+        max_ray_distance=0.03 * height,
         margin=8,
         uv_layer="UVMap",
     )
@@ -471,7 +468,7 @@ def bake_normal_map(body, folder: Path, placement, size: int, height: float) -> 
     target.image.filepath_raw = str(path)
     target.image.file_format = "PNG"
     target.image.save()
-    bpy.data.objects.remove(high)
+    bpy.data.meshes.remove(high.data)
     body.data.materials.clear()
     bpy.data.materials.remove(material)
     return path
@@ -562,7 +559,7 @@ def joints(obj, params: dict) -> dict:
     return found
 
 
-def rig(obj, params: dict) -> int:
+def rig(obj, params: dict) -> tuple[int, str]:
     at = joints(obj, params)
     chain = [
         ("hips", "hips", "spine", None),
@@ -598,12 +595,14 @@ def rig(obj, params: dict) -> int:
     armature.select_set(True)
     bpy.context.view_layer.objects.active = armature
     bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    weighting = "bone heat"
     if unweighted(obj) > len(obj.data.vertices) * 0.05:
         obj.vertex_groups.clear()
         bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
+        weighting = "envelope"
     if unweighted(obj) > len(obj.data.vertices) * 0.05:
         raise RuntimeError(f"rigging left {unweighted(obj)} of {len(obj.data.vertices)} vertices without weights")
-    return len(chain)
+    return len(chain), weighting
 
 
 def unweighted(obj) -> int:

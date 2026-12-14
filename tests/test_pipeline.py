@@ -206,9 +206,25 @@ def test_a_new_crash_replaces_an_earlier_failure(shaped_asset: Path):
     assert error.startswith("exit code")
 
 
+def wait_for_stage_process(folder: Path, stage: str, seconds: float = 30) -> None:
+    import time
+
+    wanted = f"assetgen.stages.{stage}\0{folder}".encode()
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+            try:
+                if wanted in cmdline.read_bytes():
+                    time.sleep(1)
+                    return
+            except OSError:
+                continue
+        time.sleep(0.1)
+    raise AssertionError(f"no {stage} stage process started")
+
+
 def test_an_interrupted_stage_is_recorded_as_failed(shaped_asset: Path):
     import signal
-    import time
 
     process = subprocess.Popen(
         [sys.executable, "-m", "assetgen.cli", "stage", "game", str(shaped_asset)],
@@ -216,7 +232,7 @@ def test_an_interrupted_stage_is_recorded_as_failed(shaped_asset: Path):
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
-    time.sleep(4)
+    wait_for_stage_process(shaped_asset, "game")
     os.killpg(process.pid, signal.SIGINT)
     process.wait(timeout=60)
 
@@ -259,6 +275,7 @@ def test_an_outline_shell_ships_in_the_glb_and_follows_the_rig(shaped_asset: Pat
     outline = [g for g in gltf.geometry.values() if g.visual.material.name == "outline"]
     assert outline and not outline[0].visual.material.doubleSided
     assert game["unweighted_vertices"] == 0
+    assert game["weighting"] == "bone heat"
 
 
 def test_the_outline_only_shows_around_the_silhouette_in_the_previews(shaped_asset: Path):
