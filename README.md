@@ -1,11 +1,12 @@
 # assetgen
 
-Turns a text prompt, or a concept image, into a game-ready 3D model on one local GPU. Open weights only; no paid service or account.
+Turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
 image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): smooth, decimate to budget,
-           klein 4B   klein     (each view) 1.5B      UV unwrap, 4-view texture bake, humanoid rig
+           klein 4B   klein     (each view) 1.5B      UV unwrap, 4-view texture bake, normal map
+                                                      from the raw mesh, outline shell, humanoid rig
            (redraws   edit:                           previews: front, three-quarter, side, back
            an image)  back, left, right
 ```
@@ -40,14 +41,18 @@ Every command prints JSON. `assetgen --help` lists them all.
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`.
 
-| Key | generic | peon-kin |
-| --- | --- | --- |
-| `concept.style` | full body, A-pose, plain background | the same, chibi proportions, bold flat colours |
-| `game.height` (m) | 1.8 | 1.2 |
-| `game.triangles` | 10000 | 5200 |
-| `game.texture_size` | 1024 | 512 |
-| `game.posterize` (colours, 0 = off) | 0 | 12 |
-| `game.rig` | humanoid | humanoid |
+| Key | generic | peon-kin | detailed |
+| --- | --- | --- | --- |
+| `concept.style` | low-poly game model, full body, A-pose, plain background | the same, chibi proportions, bold colours | stylized concept art, no low-poly ask |
+| `game.height` (m) | 1.8 | 1.2 | 1.8 |
+| `game.triangles` | 2000 | 2000 | 10000 |
+| `game.texture_size` | 1024 | 512 | 1024 |
+| `game.normal_map` (baked from the raw TripoSG mesh) | true | true | false |
+| `game.outline` (inverted-hull shell, metres; 0 = off) | 0.006 | 0.006 | 0 |
+| `game.colours` (flat palette instead of the texture; 0 = off) | 0 | 0 | 0 |
+| `game.rig` | humanoid | humanoid | humanoid |
+
+The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
 
 ## Measured on an RTX 2080 (8 GB)
 
@@ -58,7 +63,7 @@ A profile holds what one game needs. `generic` is the default; any other profile
 | views (back, left, right) | FLUX.2 klein 4B, edit | 312 s | 4.4 GiB |
 | cutout | BiRefNet | 6 s | |
 | shape | TripoSG 1.5B, fp16 | 71–76 s | 5.6 GiB |
-| game | Blender 5.3 (bpy), CPU | 20–25 s | |
+| game | Blender 5.3 (bpy), CPU | 24–33 s | |
 
 ## Models and licences
 
