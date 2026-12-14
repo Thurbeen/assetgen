@@ -168,3 +168,18 @@ def test_a_surface_behind_another_is_hidden_from_that_view():
 
     assert from_front.tolist() == [[1.0, 0.0]]
     assert from_back.tolist() == [[0.0, 1.0]]
+
+
+def test_an_inside_out_mesh_still_takes_the_back_view_on_its_back(shaped_asset: Path):
+    inside_out = figure_mesh()
+    inside_out.invert()
+    inside_out.export(shaped_asset / "raw.glb")
+    asset.adopt(shaped_asset, "shape", {"raw.glb": shaped_asset / "raw.glb"})
+    green = np.asarray(red_top_blue_bottom()).copy()
+    green[..., :3] = [30, 200, 30]
+    Image.fromarray(green).save(shaped_asset / "cutout_back.png")
+
+    run_cli("stage", "game", str(shaped_asset))
+
+    colours = run_cli("inspect", str(shaped_asset), "--colour-by-facing")
+    assert colours["back"][1] > colours["back"][0] + 60

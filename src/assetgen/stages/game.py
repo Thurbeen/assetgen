@@ -20,6 +20,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     drop_small_pieces(body, params["keep_fraction"])
     remesh(body, params["voxel"] * height, params["smooth"])
     decimate(body, params["triangles"])
+    face_outward(body)
     unwrap(body)
     views = {"front": folder / "cutout.png"}
     for side in ("back", "left", "right"):
@@ -87,6 +88,14 @@ def stand_on_ground(obj, height: float) -> None:
     centre = (low + high) / 2
     co = (co - [centre[0], centre[1], low[2]]) * scale
     set_coords(obj, co)
+
+
+def face_outward(obj) -> None:
+    select_only(obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.normals_make_consistent(inside=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def drop_small_pieces(obj, keep_fraction: float) -> None:

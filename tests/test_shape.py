@@ -32,3 +32,17 @@ def test_a_surface_known_only_in_a_band_makes_one_shell(outside_sign):
 
     radius = np.linalg.norm(vertices.numpy() / 95 * 2 - 1, axis=1)
     assert np.abs(radius - 0.6).max() < 0.01
+
+
+@pytest.mark.parametrize("outside_sign", [1.0, -1.0])
+def test_the_extracted_surface_faces_outward_after_triposg_flips_it(outside_sign):
+    import trimesh
+
+    axis = np.linspace(-1, 1, 64)
+    x, y, z = np.meshgrid(axis, axis, axis, indexing="ij")
+    sdf = (outside_sign * (np.sqrt(x**2 + y**2 + z**2) - 0.6)).astype(np.float32)
+
+    vertices, faces = MarchingCubes()(torch.from_numpy(sdf))
+
+    flipped_by_triposg = faces.numpy()[:, ::-1]
+    assert trimesh.Trimesh(vertices.numpy(), flipped_by_triposg).volume > 0

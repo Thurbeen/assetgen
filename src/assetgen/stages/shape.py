@@ -80,7 +80,7 @@ def restore_removed_diffusers_names() -> None:
         normalization.LayerNorm = torch.nn.LayerNorm
 
 
-def filled_from_nearest(grid: np.ndarray) -> np.ndarray:
+def filled_from_nearest(grid: np.ndarray, outside: float) -> np.ndarray:
     from scipy import ndimage
 
     known = np.isfinite(grid)
@@ -88,21 +88,23 @@ def filled_from_nearest(grid: np.ndarray) -> np.ndarray:
         return grid
     box = tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in np.nonzero(known))
     crop = grid[box]
-    filled = np.full(grid.shape, outside_value(crop), dtype=np.float32)
+    filled = np.full(grid.shape, outside, dtype=np.float32)
     nearest = np.empty((3, *crop.shape), dtype=np.int32)
     ndimage.distance_transform_edt(~np.isfinite(crop), return_distances=False, return_indices=True, indices=nearest)
     filled[box] = crop[tuple(nearest)]
     return filled
 
 
-def outside_value(crop: np.ndarray) -> float:
+def outside_value(grid: np.ndarray) -> float:
+    known = np.isfinite(grid)
+    box = tuple(slice(max(i.min() - 1, 0), i.max() + 2) for i in np.nonzero(known))
+    crop = grid[box]
     rims = []
     for axis in range(3):
-        for end in (1, -2):
+        for end in (0, 1, -2, -1):
             rim = np.take(crop, end, axis=axis)
             rims.append(rim[np.isfinite(rim)])
-    rim = np.concatenate(rims)
-    return float(np.sign(np.median(rim)) * np.abs(crop[np.isfinite(crop)]).max())
+    return float(np.sign(np.median(np.concatenate(rims))) * np.abs(grid[known]).max())
 
 
 class MarchingCubes(torch.nn.Module):
@@ -112,9 +114,12 @@ class MarchingCubes(torch.nn.Module):
     def forward(self, sdf, deform=None, return_quads=False, normalize=False):
         from skimage import measure
 
-        grid = filled_from_nearest(sdf.detach().float().cpu().numpy())
-        vertices, faces, _, _ = measure.marching_cubes(grid, 0.0, method="lewiner")
-        return torch.from_numpy(vertices.copy()), torch.from_numpy(faces[:, ::-1].copy())
+        grid = sdf.detach().float().cpu().numpy()
+        outside = outside_value(grid)
+        vertices, faces, _, _ = measure.marching_cubes(filled_from_nearest(grid, outside), 0.0, method="lewiner")
+        if outside > 0:
+            faces = faces[:, ::-1]
+        return torch.from_numpy(vertices.copy()), torch.from_numpy(faces.copy())
 
 
 if __name__ == "__main__":
