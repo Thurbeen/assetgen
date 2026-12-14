@@ -53,3 +53,5 @@ engine = "workbench"
 resolution = 384
 frames = 6
 
+[style]
+notes = ""

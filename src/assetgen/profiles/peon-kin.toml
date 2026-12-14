@@ -6,3 +6,18 @@ height = 1.2
 triangles = 2000
 texture_size = 512
 rig = "humanoid"
+
+[paths]
+game = ""
+
+[model]
+script = "{game}/tools/blender/kin/{name}.py"
+output = "{game}/assets/models/kin/{name}.glb"
+triangles = 8000
+parts = 24
+
+[review]
+clip_sources = ["{game}/assets/models/kin/shared/anim_upper.glb", "{game}/assets/models/kin/shared/anim_legs.glb"]
+
+[style]
+notes = "Chibi kin: big head, short stubby limbs, bold colours. Clips live in the shared upper and leg animation files, so bone names must match the game's kin rig."
