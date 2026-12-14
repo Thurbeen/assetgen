@@ -47,3 +47,9 @@ output = "{asset}/model.glb"
 triangles = 10000
 parts = 40
 
+[review]
+clip_sources = []
+engine = "workbench"
+resolution = 384
+frames = 6
+

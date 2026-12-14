@@ -17,6 +17,10 @@ IMAGES = [
     ("preview_three_quarter.png", "render three-quarter"),
     ("preview_side.png", "render side"),
     ("preview_back.png", "render back"),
+    ("review_front.png", "review front"),
+    ("review_three_quarter.png", "review three-quarter"),
+    ("review_side.png", "review side"),
+    ("review_back.png", "review back"),
 ]
 
 
