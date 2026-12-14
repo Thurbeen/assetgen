@@ -329,7 +329,6 @@ def render_previews(obj, folder: Path) -> None:
     scene.view_settings.view_transform = "Standard"
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     sun.data.energy = 2.5
-    sun.rotation_euler = (math.radians(50), 0, math.radians(-30))
     bpy.context.collection.objects.link(sun)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     camera.data.type = "ORTHO"
@@ -342,6 +341,7 @@ def render_previews(obj, folder: Path) -> None:
         turn = math.radians(angle)
         camera.location = (math.sin(turn) * 10, -math.cos(turn) * 10, centre_z)
         camera.rotation_euler = (math.radians(90), 0, turn)
+        sun.rotation_euler = (math.radians(55), 0, turn + math.radians(-30))
         scene.render.filepath = str(folder / f"preview_{name}.png")
         bpy.ops.render.render(write_still=True)
 
