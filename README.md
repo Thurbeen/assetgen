@@ -4,7 +4,7 @@ Turns a text prompt, or a concept image, into a game-ready 3D model on one local
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
-image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): remesh, decimate to budget,
+image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): smooth, decimate to budget,
            klein 4B   klein     (each view) 1.5B      UV unwrap, 4-view texture bake, humanoid rig
            (redraws   edit:                           previews: front, three-quarter, side, back
            an image)  back, left, right
@@ -69,7 +69,7 @@ A profile holds what one game needs. `generic` is the default; any other profile
 | [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | MIT | e2bf8e44 |
 | [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | MIT | weights 2c1c516d, code fc5c4099 |
 
-TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed.
+TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed. TripoSG evaluates its field only in a band around the surface; the stand-in fills the other cells from the nearest evaluated value and takes the outside sign from the band's outer rim. A constant far-field fill (as the first stand-in did) draws the octree's blocks as stair-steps.
 
 ## Driving it from Claude Code
 

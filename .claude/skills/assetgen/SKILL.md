@@ -13,7 +13,7 @@ Run every command from the repository root with `uv run assetgen ...`. Each prin
    - concept: change the prompt wording or `concept.seed`.
    - views: `views.seed`; the view prompts are in `asset.json` under `params.views`.
    - shape: `shape.seed`, `shape.steps`, `shape.guidance`.
-   - game: `game.triangles`, `game.voxel` (a fraction of the height), `game.smooth`, `game.texture_size`, `game.posterize`, `game.view_sharpness`.
+   - game: `game.triangles`, `game.voxel` (a fraction of the height; 0 skips the voxel remesh), `game.smooth`, `game.texture_size`, `game.posterize`, `game.view_sharpness`.
    Run `uv run assetgen stage <stage> work/<name> --set <stage>.<key>=<value>`, then `uv run assetgen run work/<name> --from <next stage>`.
 4. Read `uv run assetgen show work/<name>` for each stage's status, metrics, time and VRAM. A failed stage names its log: `work/<name>/<stage>.log`.
 
