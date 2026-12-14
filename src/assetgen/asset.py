@@ -84,14 +84,15 @@ def catalogue(root: Path | None = None) -> dict[str, Path]:
 
 
 def find(target: Path, root: Path | None = None) -> Path:
-    if target.exists():
+    if (target / MANIFEST).is_file():
         return target
-    known = catalogue(root)
-    matches = [folder for key, folder in known.items() if key == str(target) or key.split("/")[1] == str(target)]
-    if len(matches) != 1:
-        found = ", ".join(str(m) for m in matches) or "none"
-        raise AssetError(f"{target} is not an asset folder; matching assets: {found}")
-    return matches[0]
+    matches = {key: folder for key, folder in catalogue(root).items() if str(target) in (key, key.split("/")[1])}
+    if not matches:
+        raise AssetError(f"{target} is neither an asset folder nor a catalogued asset")
+    if len(matches) > 1:
+        found = ", ".join(f"{key} ({folder})" for key, folder in matches.items())
+        raise AssetError(f"{target} is ambiguous; name one of: {found}")
+    return next(iter(matches.values()))
 
 
 def path(folder: Path, name: str) -> Path:

@@ -346,3 +346,30 @@ def test_a_changed_path_marks_the_stages_that_resolve_it_stale(tmp_path: Path):
         "model": "stale",
         "review": "stale",
     }
+
+
+def test_a_folder_in_the_working_directory_does_not_shadow_a_catalogued_asset(tmp_path: Path):
+    root = tmp_path / "root"
+    folder = Path(run_cli("new", "imp", "--route", "code", "--root", str(root))["dir"])
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "imp").mkdir(parents=True)
+
+    out = subprocess.run(
+        [sys.executable, "-m", "assetgen.cli", "show", "imp", "--root", str(root)],
+        capture_output=True, text=True, check=False, cwd=elsewhere,
+    )  # fmt: skip
+
+    assert out.returncode == 0, out.stderr
+    assert Path(json.loads(out.stdout)["dir"]) == folder
+
+
+def test_an_ambiguous_asset_name_lists_its_candidates(tmp_path: Path):
+    first = run_cli("new", "imp", "--route", "code", "--project", "a", "--root", str(tmp_path))["dir"]
+    second = run_cli("new", "imp", "--route", "code", "--project", "b", "--root", str(tmp_path))["dir"]
+
+    out = run_cli_raw("show", "imp", "--root", str(tmp_path))
+
+    assert out.returncode != 0
+    assert "imp is ambiguous" in out.stderr
+    assert "a/imp" in out.stderr and "b/imp" in out.stderr
+    assert first in out.stderr and second in out.stderr
