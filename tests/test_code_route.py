@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -105,13 +106,19 @@ def test_the_manifest_fingerprints_every_output_and_verify_catches_tampering(tmp
     model = state["stages"]["model"]
     assert model["files"]["model/model.glb"] == sha256(folder / "model" / "model.glb")
     assert "model/model.log" in model["files"]
-    script = model["inputs"][str((folder / "model.py").resolve())]
+    script = model["inputs"]["model.py"]
     assert script["sha256"] == sha256(folder / "model.py")
     review = state["stages"]["review"]["files"]
     assert set(review) == {f"review/{p.name}" for p in (folder / "review").iterdir()}
     assert state["page"]["files"]["page/page.html"] == sha256(folder / "page" / "page.html")
 
     assert run_cli("verify", str(folder)) == {"ok": True, "mismatched": [], "missing": []}
+
+    moved = tmp_path / "moved elsewhere" / "imp"
+    moved.parent.mkdir()
+    shutil.move(folder, moved)
+    assert run_cli("verify", str(moved)) == {"ok": True, "mismatched": [], "missing": []}
+    folder = moved
 
     (folder / "review" / "review_front.png").write_bytes(b"tampered")
     (folder / "review" / "clip_idle.png").unlink()
@@ -253,3 +260,19 @@ def test_a_project_root_from_the_user_config_holds_its_assets_directly(tmp_path:
         Path(run_cli_env(env, "new", "imp", "--project", "peon-dark", "--root", str(once))["dir"])
         == once / "peon-dark" / "imp"
     )
+
+
+def test_a_stage_never_clears_files_it_did_not_write(tmp_path: Path):
+    folder = Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"])
+    run_cli("stage", "model", str(folder))
+    foreign = folder / "review" / "someone_elses.png"
+    foreign.parent.mkdir(exist_ok=True)
+    foreign.write_bytes(b"not assetgen's")
+
+    out = run_cli_raw("stage", "review", str(folder))
+
+    assert out.returncode != 0
+    assert "someone_elses.png" in out.stderr
+    assert foreign.read_bytes() == b"not assetgen's"
+    run_cli("stage", "model", str(folder))
+    assert (folder / "model" / "model.glb").exists()

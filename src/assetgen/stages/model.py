@@ -30,7 +30,7 @@ def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
         **measured,
         "script": str(script),
         "output": str(output),
-        "inputs": {str(script): provenance.fingerprint(script)},
+        "inputs": {asset.shown(folder, script): provenance.fingerprint(script)},
         "seconds": round(seconds, 1),
         "budget": {key: params[key] for key in ("triangles", "parts")},
         "over_budget": over,

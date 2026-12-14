@@ -18,9 +18,7 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
         raise AssetError(
             f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `assetgen run {folder} --from <stage>`"
         )
-    out = asset.stage_dir(folder, stage)
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    clear_own_files(folder, stage, state)
     process = subprocess.Popen(
         [sys.executable, "-m", f"assetgen.stages.{stage}", str(folder)],
         stdout=subprocess.PIPE,
@@ -47,6 +45,21 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
 
 def log_path(folder: Path, stage: str) -> Path:
     return asset.stage_dir(folder, stage) / f"{stage}.log"
+
+
+def clear_own_files(folder: Path, stage: str, state: dict) -> Path:
+    out = asset.stage_dir(folder, stage)
+    own = set(state["stages"][stage].get("files", {}))
+    present = {p.relative_to(folder).as_posix() for p in out.rglob("*") if p.is_file()} if out.exists() else set()
+    foreign = sorted(present - own)
+    if foreign:
+        raise AssetError(
+            f"stage {stage} would overwrite files assetgen did not write: {', '.join(foreign)}. "
+            "Move them out of the stage folder, or use another asset folder"
+        )
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    return out
 
 
 def record_failure(folder: Path, stage: str, cause: str, lines: list[str]) -> dict:

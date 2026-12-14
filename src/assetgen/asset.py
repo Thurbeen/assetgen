@@ -265,7 +265,7 @@ def record_page(folder: Path, page: Path, extras: dict[str, Path]) -> None:
     state["page"] = {
         "finished": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "files": {shown(folder, page): provenance.sha256(page)},
-        "inputs": {str(Path(p).resolve()): provenance.fingerprint(Path(p)) for p in extras.values()},
+        "inputs": {shown(folder, Path(p)): provenance.fingerprint(Path(p)) for p in extras.values()},
     }
     save(folder, state)
 
@@ -280,7 +280,7 @@ def verify(folder: Path) -> dict:
     recorded = {}
     for entry in [state, state.get("page") or {}, *state["stages"].values()]:
         recorded |= {Path(folder) / name: digest for name, digest in entry.get("files", {}).items()}
-        recorded |= {Path(name): info["sha256"] for name, info in entry.get("inputs", {}).items()}
+        recorded |= {Path(folder) / name: info["sha256"] for name, info in entry.get("inputs", {}).items()}
     missing = sorted(shown(folder, p) for p in recorded if not p.is_file())
     mismatched = sorted(shown(folder, p) for p, d in recorded.items() if p.is_file() and provenance.sha256(p) != d)
     return {"ok": not missing and not mismatched, "mismatched": mismatched, "missing": missing}

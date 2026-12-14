@@ -47,7 +47,7 @@ def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
         "views": [f"review_{name}.png" for name in PREVIEWS],
         "clips": clips,
         "clip_sources": params["clip_sources"],
-        "inputs": {str(library): provenance.fingerprint(library) for library in libraries},
+        "inputs": {asset.shown(folder, library): provenance.fingerprint(library) for library in libraries},
     }
 
 
