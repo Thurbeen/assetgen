@@ -5,7 +5,7 @@ from PIL import Image
 
 from . import concept, main
 
-SIDES = ("back", "left", "right")
+SIDES = ("back", "left", "right", "top")
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:

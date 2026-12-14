@@ -13,6 +13,8 @@ image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): smooth,
 
 Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale.
 
+`views.sides` picks the views to draw, from `back`, `left`, `right` and `top` (seen from directly above). The default is the three side views; later stages use only those three, so `top` is a reference image for modelling.
+
 ## Install
 
 Linux with an NVIDIA GPU (measured on an RTX 2080, 8 GB), [uv](https://docs.astral.sh/uv/) and git.
@@ -39,7 +41,7 @@ Every command prints JSON. `assetgen --help` lists them all.
 
 ## Profiles
 
-A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`.
+A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`. `peon-dark` changes only the concept and views wording: a dark, hellish fantasy look on a plain light grey background, with view prompts that fit any subject, not only characters.
 
 | Key | generic | peon-kin | detailed |
 | --- | --- | --- | --- |
