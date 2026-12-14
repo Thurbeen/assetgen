@@ -37,6 +37,7 @@ INPUTS = {
     "model": ([], []),
     "review": (["model.glb"], []),
 }
+RESOLVES_PATHS = ("model", "review")
 MANIFEST = "asset.json"
 LIFTED = ("model", "revision", "inputs")
 
@@ -194,8 +195,9 @@ def replace_params(folder: Path, params: dict) -> dict:
     state = load(folder)
     if not isinstance(params, dict) or set(params) != set(state["params"]):
         raise AssetError(f"params must be an object with the sections {', '.join(state['params'])}")
+    paths_changed = params.get("paths") != state["params"].get("paths")
     for stage in stages(state):
-        if params[stage] != state["params"][stage]:
+        if params[stage] != state["params"][stage] or (paths_changed and stage in RESOLVES_PATHS):
             mark_stale_from(state, stage)
             break
     state["params"] = params

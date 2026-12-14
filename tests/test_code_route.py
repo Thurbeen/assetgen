@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from assetgen import asset
+
 CLIPS = {"idle", "walk", "attack", "hit", "death"}
 REPO = Path(__file__).resolve().parents[1]
 
@@ -324,3 +326,23 @@ def test_new_accepts_an_empty_existing_folder(tmp_path: Path):
     folder.mkdir(parents=True)
 
     assert Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"]) == folder
+
+
+def test_a_changed_path_marks_the_stages_that_resolve_it_stale(tmp_path: Path):
+    folder = Path(
+        run_cli("new", "brute", "--route", "code", "--profile", "peon-kin", "--root", str(tmp_path),
+                "--set", "paths.game=/game")["dir"]
+    )  # fmt: skip
+    state = json.loads((folder / "asset.json").read_text())
+    for stage in ("concept", "model", "review"):
+        state["stages"][stage]["status"] = "done"
+    (folder / "asset.json").write_text(json.dumps(state))
+
+    asset.set_params(folder, ["paths.game=/other"])
+
+    stages = run_cli("show", str(folder))["stages"]
+    assert {name: stage["status"] for name, stage in stages.items()} == {
+        "concept": "done",
+        "model": "stale",
+        "review": "stale",
+    }
