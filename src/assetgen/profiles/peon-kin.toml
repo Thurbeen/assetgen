@@ -1,0 +1,8 @@
+[concept]
+style = "one chibi fantasy character as a simple low-poly 3D game model with a big head and short stubby limbs, full body from head to feet, facing the viewer, symmetrical standing A-pose with the arms held slightly away from the body, empty hands, chunky simple shapes, flat-shaded facets, a few large areas of bold solid colour, no texture detail, no small ornaments, plain white background, even flat lighting, no shadow, no scenery"
+
+[game]
+height = 1.2
+triangles = 2000
+texture_size = 512
+rig = "humanoid"

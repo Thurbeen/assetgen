@@ -1,0 +1,42 @@
+[concept]
+model = "flux2-klein-4b"
+style = "one character as a simple low-poly 3D game model, full body from head to feet, facing the viewer, symmetrical standing A-pose with the arms held slightly away from the body, empty hands, chunky simple shapes, flat-shaded facets, a few large areas of solid colour, no texture detail, no small ornaments, plain white background, even flat lighting, no shadow, no scenery"
+edit_style = "Redraw this character alone as a simple low-poly 3D game model on a plain white background: full body from head to feet, facing the viewer, symmetrical standing A-pose with the arms slightly away from the body, empty hands, chunky simple shapes, flat-shaded facets, a few large areas of solid colour, no texture detail, no small ornaments, even flat lighting, no glow, no shadow, no scenery. Keep the outfit, colours and proportions."
+width = 768
+height = 1024
+steps = 4
+seed = 1
+quant = "nf4"
+encoder_quant = "int8"
+dtype = "float16"
+
+[views]
+sides = ["back", "left", "right"]
+seed = 2
+consistency = "Same person, same outfit, same colours: draw only what the reference image shows, seen from this new angle, and add nothing that is not in the reference."
+back_prompt = "Show this exact character from behind: back view, the same standing A-pose, full body from head to feet, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+left_prompt = "Show this exact character in a strict side profile view of its left side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+right_prompt = "Show this exact character in a strict side profile view of its right side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+
+[cutout]
+model = "birefnet"
+
+[shape]
+model = "triposg"
+steps = 50
+guidance = 7.0
+seed = 42
+octree_depth = 9
+
+[game]
+height = 1.8
+keep_fraction = 0.02
+voxel = 0.0
+smooth = 2
+triangles = 2000
+texture_size = 1024
+posterize = 0
+colours = 0
+normal_map = true
+outline = 0.006
+rig = "humanoid"

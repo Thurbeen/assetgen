@@ -1,0 +1,43 @@
+[project]
+name = "assetgen"
+version = "0.1.0"
+description = "Local text or image to game-ready 3D asset pipeline"
+requires-python = "==3.13.*"
+dependencies = [
+    "accelerate",
+    "bitsandbytes>=0.51.0",
+    "bpy==5.3.*",
+    "diffusers",
+    "einops",
+    "gradio",
+    "huggingface-hub",
+    "jaxtyping",
+    "kornia",
+    "numpy",
+    "omegaconf",
+    "opencv-python-headless",
+    "peft",
+    "pillow",
+    "pymeshlab",
+    "scikit-image",
+    "scipy",
+    "timm",
+    "torch",
+    "torchvision",
+    "transformers",
+    "trimesh",
+    "typeguard",
+]
+
+[project.scripts]
+assetgen = "assetgen.cli:main"
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 120
