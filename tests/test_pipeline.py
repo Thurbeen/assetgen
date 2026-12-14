@@ -390,3 +390,10 @@ def test_decimating_a_dense_mesh_to_a_tiny_budget_keeps_its_height(shaped_asset:
     game = result["stages"]["game"]["metrics"]
     assert game["triangles"] <= 300
     assert game["height_m"] > 0.97 * 1.8
+
+
+def test_zero_shape_candidates_is_refused_by_name(shaped_asset: Path):
+    out = run_cli_raw("stage", "shape", str(shaped_asset), "--set", "shape.candidates=0")
+
+    assert out.returncode != 0
+    assert "shape.candidates" in asset.load(shaped_asset)["stages"]["shape"]["metrics"]["error"]

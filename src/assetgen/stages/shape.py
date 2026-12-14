@@ -15,6 +15,8 @@ HOME = Path(os.environ.get("ASSETGEN_HOME", Path.home() / ".cache" / "assetgen")
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:
+    if params["candidates"] < 1:
+        raise ValueError(f"shape.candidates must be at least 1, got {params['candidates']}")
     load_triposg()
     from huggingface_hub import snapshot_download
     from image_process import prepare_image
@@ -59,37 +61,53 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     }
 
 
-VIEW_ACROSS = {"front": (1.0, 0.0, 0.0), "back": (-1.0, 0.0, 0.0), "left": (0.0, 0.0, -1.0), "right": (0.0, 0.0, 1.0)}
-FIT_SIZE = (192, 256)
+ACROSS_AXIS = {"front": 0, "back": 0, "left": 2, "right": 2}
+FIT_SIZE = 256
 
 
 def silhouette(mesh, side: str) -> np.ndarray:
     from PIL import Image, ImageDraw
 
-    across = mesh.vertices @ np.array(VIEW_ACROSS[side])
+    across = mesh.vertices[:, ACROSS_AXIS[side]]
     up = mesh.vertices[:, 1]
-    u = (across - across.min()) / np.ptp(across) * (FIT_SIZE[0] - 1)
-    v = (up.max() - up) / np.ptp(up) * (FIT_SIZE[1] - 1)
-    picture = Image.new("1", FIT_SIZE)
+    scale = (FIT_SIZE - 1) / np.ptp(up)
+    u = (across - (across.min() + across.max()) / 2) * scale + FIT_SIZE / 2
+    v = (up.max() - up) * scale
+    picture = Image.new("1", (FIT_SIZE, FIT_SIZE))
     draw = ImageDraw.Draw(picture)
     for face in mesh.faces:
         draw.polygon([(u[i], v[i]) for i in face], fill=1)
     return np.asarray(picture)
 
 
-def view_fit(mesh, folder: Path) -> dict:
+def view_silhouette(path: Path) -> np.ndarray | None:
     from PIL import Image
 
+    picture = Image.open(path)
+    if "A" not in picture.getbands():
+        return None
+    alpha = picture.getchannel("A").point(lambda a: 255 if a > 128 else 0)
+    box = alpha.getbbox()
+    if box is None:
+        return None
+    subject = alpha.crop(box)
+    width = max(1, round(subject.width * FIT_SIZE / subject.height))
+    subject = subject.resize((width, FIT_SIZE))
+    framed = Image.new("L", (FIT_SIZE, FIT_SIZE))
+    framed.paste(subject, ((FIT_SIZE - width) // 2, 0))
+    return np.asarray(framed) > 0
+
+
+def view_fit(mesh, folder: Path) -> dict:
     fit = {}
-    for side in VIEW_ACROSS:
+    for side in ACROSS_AXIS:
         path = folder / ("cutout.png" if side == "front" else f"cutout_{side}.png")
-        if not path.exists():
+        view = view_silhouette(path) if path.exists() else None
+        if view is None:
             continue
-        alpha = Image.open(path).getchannel("A").point(lambda a: 255 if a > 128 else 0)
-        view = np.asarray(alpha.crop(alpha.getbbox()).resize(FIT_SIZE)) > 0
         shape = silhouette(mesh, side)
         fit[side] = round(max(overlap(shape, view), overlap(shape, view[:, ::-1])), 3)
-    fit["mean"] = round(sum(fit.values()) / len(fit), 3)
+    fit["mean"] = round(sum(fit.values()) / len(fit), 3) if fit else 0.0
     return fit
 
 

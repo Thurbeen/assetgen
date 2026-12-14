@@ -23,7 +23,7 @@ INPUTS = {
     "concept": ([], []),
     "views": (["concept.png"], []),
     "cutout": (["concept.png"], ["concept_back.png", "concept_left.png", "concept_right.png"]),
-    "shape": (["cutout.png"], []),
+    "shape": (["cutout.png"], ["cutout_back.png", "cutout_left.png", "cutout_right.png"]),
     "game": (["raw.glb", "cutout.png"], ["cutout_back.png", "cutout_left.png", "cutout_right.png"]),
 }
 MANIFEST = "asset.json"
