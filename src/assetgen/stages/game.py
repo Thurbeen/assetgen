@@ -121,7 +121,8 @@ def apply_modifier(obj, kind: str, **settings) -> None:
 
 
 def remesh(obj, voxel: float, smooth: int) -> None:
-    apply_modifier(obj, "REMESH", mode="VOXEL", voxel_size=voxel, use_smooth_shade=True)
+    if voxel > 0:
+        apply_modifier(obj, "REMESH", mode="VOXEL", voxel_size=voxel, use_smooth_shade=True)
     if smooth:
         apply_modifier(obj, "LAPLACIANSMOOTH", iterations=smooth, lambda_factor=0.5, use_volume_preserve=True)
 

@@ -80,18 +80,14 @@ def restore_removed_diffusers_names() -> None:
         normalization.LayerNorm = torch.nn.LayerNorm
 
 
-def filled_far_field(grid: np.ndarray) -> np.ndarray:
+def filled_from_nearest(grid: np.ndarray) -> np.ndarray:
     from scipy import ndimage
 
     unknown = np.isnan(grid)
-    regions, _ = ndimage.label(unknown)
-    faces = [regions[[0, -1], :, :], regions[:, [0, -1], :], regions[:, :, [0, -1]]]
-    border = np.unique(np.concatenate([f.ravel() for f in faces]))
-    outside = np.isin(regions, border[border > 0])
-    filled = grid.copy()
-    filled[unknown] = -1.0
-    filled[outside] = 1.0
-    return filled
+    if not unknown.any():
+        return grid
+    _, nearest = ndimage.distance_transform_edt(unknown, return_indices=True)
+    return grid[tuple(nearest)]
 
 
 class MarchingCubes(torch.nn.Module):
@@ -101,7 +97,7 @@ class MarchingCubes(torch.nn.Module):
     def forward(self, sdf, deform=None, return_quads=False, normalize=False):
         from skimage import measure
 
-        grid = filled_far_field(sdf.detach().float().cpu().numpy())
+        grid = filled_from_nearest(sdf.detach().float().cpu().numpy())
         vertices, faces, _, _ = measure.marching_cubes(grid, 0.0, method="lewiner")
         return torch.from_numpy(vertices.copy()), torch.from_numpy(faces[:, ::-1].copy())
 
