@@ -13,10 +13,11 @@ dtype = "float16"
 [views]
 sides = ["back", "left", "right"]
 seed = 2
+facing_redraws = 2
 consistency = "Same person, same outfit, same colours: draw only what the reference image shows, seen from this new angle, and add nothing that is not in the reference."
 back_prompt = "Show this exact character from behind: back view, the same standing A-pose, full body from head to feet, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
-left_prompt = "Show this exact character in a strict side profile view of its left side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
-right_prompt = "Show this exact character in a strict side profile view of its right side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+left_prompt = "Show this exact character in a strict side profile view of its left side, turned 90 degrees so that it faces the left edge of the image, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+right_prompt = "Show this exact character in a strict side profile view of its right side, turned 90 degrees so that it faces the right edge of the image, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
 top_prompt = "Show this exact character seen from directly above, a top-down view looking straight down at it, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
 
 [cutout]

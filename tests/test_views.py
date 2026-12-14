@@ -46,3 +46,46 @@ def test_the_peon_dark_profile_keeps_every_view_prompt_and_its_style():
         assert params["views"][f"{side}_prompt"]
     assert "hellish" in params["concept"]["style"]
     assert "character" not in params["views"]["consistency"]
+
+
+def facing_left(size=(40, 60)) -> Image.Image:
+    image = Image.new("RGB", size, (200, 200, 200))
+    for x in range(4, 14):
+        for y in range(10, 50):
+            image.putpixel((x, y), (20, 20, 20))
+    for x in range(14, 22):
+        for y in range(10, 50):
+            image.putpixel((x, y), (20, 20, 20))
+    return image
+
+
+def test_a_right_view_facing_the_same_way_as_the_left_one_is_redrawn(tmp_path: Path, monkeypatch):
+    left = facing_left()
+    drawn = []
+
+    def generate_many(params, prompts, reference):
+        drawn.append((params["seed"], len(prompts)))
+        if len(prompts) == 2:
+            return [left, left]
+        return [left.transpose(Image.Transpose.FLIP_LEFT_RIGHT)]
+
+    monkeypatch.setattr(views.concept, "generate_many", generate_many)
+    monkeypatch.setattr(views.torch.cuda, "reset_peak_memory_stats", lambda: None)
+    monkeypatch.setattr(views.torch.cuda, "max_memory_allocated", lambda: 0)
+    folder = asset_with_front(tmp_path, "generic", ["left", "right"])
+    state = asset.load(folder)
+
+    metrics = views.run(folder, state, state["params"]["views"])
+
+    right = Image.open(folder / "concept_right.png")
+    assert right.getpixel((35, 30)) == (20, 20, 20)
+    assert metrics["right_redraws"] == 1
+    assert metrics["sides_face_opposite"] is True
+    assert drawn[1][0] == drawn[0][0] + 1
+
+
+def test_side_prompts_name_the_image_edge_they_face():
+    for profile in ("generic", "peon-dark"):
+        params = profiles.load(profile)["views"]
+        assert "left edge of the image" in params["left_prompt"]
+        assert "right edge of the image" in params["right_prompt"]
