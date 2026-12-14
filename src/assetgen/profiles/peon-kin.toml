@@ -1,0 +1,9 @@
+[concept]
+style = "one chibi fantasy warrior character with a big head and short stubby limbs, full body from head to feet, facing the viewer, symmetrical standing A-pose with the arms held slightly away from the body, empty hands, plain white background, even flat lighting, no shadow, no scenery, clean toon game concept art with bold flat colours"
+
+[game]
+height = 1.2
+triangles = 5200
+texture_size = 512
+posterize = 12
+rig = "humanoid"
