@@ -636,30 +636,39 @@ def render_previews(obj, folder: Path) -> None:
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 16
-    scene.render.resolution_x = scene.render.resolution_y = 512
     scene.render.film_transparent = True
     world = bpy.data.worlds.new("flat")
     world.use_nodes = True
     world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
     scene.world = world
+    camera, sun = studio(512)
+    centre = (0.0, 0.0, obj.dimensions.z / 2)
+    for name, angle in PREVIEWS.items():
+        shoot(camera, sun, angle, centre, max(obj.dimensions) * 1.15, folder / f"preview_{name}.png")
+
+
+def studio(resolution: int) -> tuple[bpy.types.Object, bpy.types.Object]:
+    scene = bpy.context.scene
+    scene.render.resolution_x = scene.render.resolution_y = resolution
     scene.view_settings.view_transform = "Standard"
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     sun.data.energy = 2.5
     bpy.context.collection.objects.link(sun)
     camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     camera.data.type = "ORTHO"
-    size = max(obj.dimensions) * 1.15
-    camera.data.ortho_scale = size
     bpy.context.collection.objects.link(camera)
     scene.camera = camera
-    centre_z = obj.dimensions.z / 2
-    for name, angle in PREVIEWS.items():
-        turn = math.radians(angle)
-        camera.location = (math.sin(turn) * 10, -math.cos(turn) * 10, centre_z)
-        camera.rotation_euler = (math.radians(90), 0, turn)
-        sun.rotation_euler = (math.radians(55), 0, turn + math.radians(-30))
-        scene.render.filepath = str(folder / f"preview_{name}.png")
-        bpy.ops.render.render(write_still=True)
+    return camera, sun
+
+
+def shoot(camera, sun, angle: float, centre, size: float, path: Path) -> None:
+    turn = math.radians(angle)
+    camera.data.ortho_scale = size
+    camera.location = (centre[0] + math.sin(turn) * 10, centre[1] - math.cos(turn) * 10, centre[2])
+    camera.rotation_euler = (math.radians(90), 0, turn)
+    sun.rotation_euler = (math.radians(55), 0, turn + math.radians(-30))
+    bpy.context.scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
 
 
 if __name__ == "__main__":
