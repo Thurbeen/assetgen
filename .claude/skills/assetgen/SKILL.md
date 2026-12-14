@@ -30,7 +30,7 @@ Only one GPU stage can run at a time on an 8 GB card: never start two runs at on
 1. Create: `uv run assetgen new <name> --route code --prompt "<what it is>" [--image <concept.png>] [--profile <profile>] [--set paths.game=<game repo>]`. This writes `<asset>/model.py`, a placeholder character that already runs end to end.
 2. Concept (needs the GPU): `uv run assetgen stage concept <name>`, then Read `<asset>/concept/concept.png`. Skip it when the user gave you an image to work from.
 3. Read `STYLE.md` and `params.style.notes` in `<asset>/asset.json`.
-4. Write or edit the model script: `params.model.script` in `asset.json` (default `<asset>/model.py`; a game profile can point it at the game's own generator). Build it from `from assetgen import parts`.
+4. Write or edit the model script: `params.model.script` in `asset.json` (default `<asset>/model.py`). Build it from `from assetgen import parts`. A game profile such as `peon-kin` points it at the game's own generator: there, use the game's own library and rig, not `assetgen.parts`.
 5. `uv run assetgen stage model <name>`. Read its metrics: `triangles`, `parts`, `bones`, `clips` and `over_budget`. A failed run names its log, `<asset>/model/model.log`.
 6. `uv run assetgen stage review <name>`. Read `<asset>/review/review_front.png`, `review_three_quarter.png`, `review_side.png`, `review_back.png` and every `clip_<name>.png` sheet. Compare them with the concept. Read `metrics.warnings`: a clip with `bones_matched` 0 drives no bone of the model, so its bone names do not match the rig.
 7. Fix what looks wrong in the script, then repeat from step 5. Stop when the silhouette matches the concept and no clip sheet shows parts clipping, floating or sinking.

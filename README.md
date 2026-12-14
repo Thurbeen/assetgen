@@ -45,7 +45,7 @@ Every asset lives in one folder under a stable data root, never in the checkout:
         └── page/page.html
 ```
 
-Each stage empties `<asset>/<stage>/` before it runs and writes only there: its outputs and its `<stage>.log`. It removes only files its manifest records; if the folder holds anything else, such as another tool's files in a shared or synced folder, the stage stops and names them. On the image route the stage folders are `concept`, `views`, `cutout`, `shape` (`raw.glb`, `raw_preview.glb`) and `game` (`game.glb`, `texture.png`, `normal.png`, `preview_*.png`). `generic` and `detailed` put assets in the `default` project, `peon-kin` in `peon-dark`.
+Each stage empties `<asset>/<stage>/` before it runs and writes only there: its outputs and its `<stage>.log`. It removes only files its manifest records with the sha256 it recorded; if the folder holds anything else, a changed file or a symlink, such as another tool's files in a shared or synced folder, the stage stops and names them. On the image route the stage folders are `concept`, `views`, `cutout`, `shape` (`raw.glb`, `raw_preview.glb`) and `game` (`game.glb`, `texture.png`, `normal.png`, `preview_*.png`). `generic` and `detailed` put assets in the `default` project, `peon-kin` in `peon-dark`.
 
 A project can keep its assets at a root of its own, set in the user config file `$ASSETGEN_CONFIG`, else `$XDG_CONFIG_HOME/assetgen/config.toml` (`~/.config/assetgen/config.toml`). It is never part of this repository:
 
@@ -105,7 +105,7 @@ uv run assetgen stage review goblin                                             
 uv run assetgen page goblin --extra old=old_goblin.glb                              # page/page.html
 ```
 
-`STYLE.md` holds the rules for writing a model and lists the parts library (`src/assetgen/parts/`). The scaffolded `model.py` builds a placeholder character with idle, walk, attack, hit and death clips.
+`STYLE.md` holds the rules for writing a model and lists the parts library (`src/assetgen/parts/`). A game profile such as `peon-kin` points `model.script` at the game's own generator, which builds on the game's own library and rig instead. The scaffolded `model.py` builds a placeholder character with idle, walk, attack, hit and death clips.
 
 ## Profiles
 

@@ -1,6 +1,6 @@
 # Writing a model as code
 
-Rules for an agent writing or editing a `model.py` on the code route. The asset's profile can add its own rules in `params.style.notes` of `asset.json`; read them first.
+Rules for an agent writing or editing a `model.py` on the code route. A game profile such as `peon-kin` points `model.script` at the game's own generator: there, build with the game's own library and rig, and use the parts library below only where the game's generator does. The asset's profile can add its own rules in `params.style.notes` of `asset.json`; read them first.
 
 1. Silhouette first. The model must read as black fill against the sky at game zoom. Check `<asset>/review/review_front.png` and `review_side.png` for that before any detail.
 2. Few big shapes. Build from a handful of blobs, tapered cylinders and beveled boxes. One shape per body mass beats three small ones.
@@ -27,7 +27,7 @@ Rules for an agent writing or editing a `model.py` on the code route. The asset'
 | `tube(name, points, radius, material, taper=1.0)` | a tube along points |
 | `horn(name, points, radius, material)` | a tube tapering to a point |
 | `mirror(part)` | the right-side twin of a `.L` part, bound to the `.R` bone |
-| `humanoid_armature(height, moved={})` | root, hips, chest, neck, head, shoulder/elbow/hand, thigh/knee/foot `.L`/`.R`; `moved` sets a bone's head and tail |
+| `humanoid_armature(height, moved=None)` | root, hips, chest, neck, head, shoulder/elbow/hand, thigh/knee/foot `.L`/`.R`; `moved` sets a bone's head and tail |
 | `bind(part, rig, bone)` | parents the part rigidly to one bone |
 | `clip(rig, name, frames, turns, moves)` | one keyed clip as an action on its own NLA track |
 | `humanoid_clips(rig)` | idle, walk, attack, hit and death for the humanoid armature |
