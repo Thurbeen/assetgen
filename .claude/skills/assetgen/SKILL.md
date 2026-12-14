@@ -7,7 +7,7 @@ description: Generate a game-ready 3D asset (.glb) from a text prompt or a conce
 
 Run every command from the repository root with `uv run assetgen ...`. Each prints JSON on stdout and progress on stderr.
 
-Every asset lives in `<root>/<project>/<name>/`: the root is `~/.local/share/assetgen` (or `$ASSETGEN_DATA`), the project comes from the profile (`default`, or `peon-dark` for `peon-kin`) unless you pass `--project`. The `dir` field of each command's JSON is that folder; below it is written `<asset>`. Each stage writes into `<asset>/<stage>/`. Commands take the folder, `<project>/<name>` or just `<name>`. Never copy outputs into a scratch or temporary folder: give the user paths under `<asset>`.
+Every asset lives in `<root>/<project>/<name>/`: the root is `~/.local/share/assetgen` (or `$ASSETGEN_DATA`), the project comes from the profile (`default`, or `peon-dark` for `peon-kin`) unless you pass `--project`. A project listed in the user config (`~/.config/assetgen/config.toml`, or `$ASSETGEN_CONFIG`) as `[projects.<name>] root = "/path/to/dir"` keeps its assets in `<that root>/<name>/` instead. Do not edit that file unless the user asks. The `dir` field of each command's JSON is that folder; below it is written `<asset>`. Each stage writes into `<asset>/<stage>/`. Commands take the folder, `<project>/<name>` or just `<name>`. Never copy outputs into a scratch or temporary folder: give the user paths under `<asset>`.
 
 There are two routes. The image route (default) turns a concept image into a mesh with TripoSG. The code route has you write the model as Blender Python; prefer it for characters. assetgen calls no language model: on the code route, you are the modeller.
 

@@ -47,7 +47,16 @@ Every asset lives in one folder under a stable data root, never in the checkout:
 
 Each stage empties `<asset>/<stage>/` before it runs and writes only there: its outputs and its `<stage>.log`. On the image route the stage folders are `concept`, `views`, `cutout`, `shape` (`raw.glb`, `raw_preview.glb`) and `game` (`game.glb`, `texture.png`, `normal.png`, `preview_*.png`). `generic` and `detailed` put assets in the `default` project, `peon-kin` in `peon-dark`.
 
-Commands that take an asset accept its folder, `<project>/<asset>` or a bare `<asset>` name under the root.
+A project can keep its assets at a root of its own, set in the user config file `$ASSETGEN_CONFIG`, else `$XDG_CONFIG_HOME/assetgen/config.toml` (`~/.config/assetgen/config.toml`). It is never part of this repository:
+
+```toml
+[projects.peon-dark]
+root = "/path/to/peon-dark assets"
+```
+
+Its assets then live in `<that root>/<asset>/<stage>/`, with no project level. Projects without a `root` stay in `<data root>/<project>/`. `--root` overrides both for one command. Paths may contain spaces.
+
+Commands that take an asset accept its folder, `<project>/<asset>` or a bare `<asset>` name, looked up in the data root and every configured project root.
 
 ### The manifest
 
