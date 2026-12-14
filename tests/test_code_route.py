@@ -373,3 +373,30 @@ def test_an_ambiguous_asset_name_lists_its_candidates(tmp_path: Path):
     assert "imp is ambiguous" in out.stderr
     assert "a/imp" in out.stderr and "b/imp" in out.stderr
     assert first in out.stderr and second in out.stderr
+
+
+def test_review_warns_about_a_clip_that_drives_no_bone_of_the_model(tmp_path: Path):
+    library = tmp_path / "tails.glb"
+    run_blender_script(
+        tmp_path / "tails.py",
+        f"""
+        from assetgen import parts
+
+        parts.reset()
+        rig = parts.armature("rig", {{"tail": (None, (0, 0, 0), (0, 0, 0.3))}})
+        parts.clip(rig, "wag", 12, {{"tail": [(0, (0, 0, 0)), (6, (0, 0, 40)), (12, (0, 0, 0))]}})
+        parts.export("{library}")
+        """,
+    )
+    created = run_cli(
+        "new", "imp", "--route", "code", "--root", str(tmp_path / "root"),
+        "--set", f'review.clip_sources=["{library}"]',
+    )  # fmt: skip
+    run_cli("stage", "model", created["dir"])
+
+    review = run_cli("stage", "review", created["dir"])["stages"]["review"]
+
+    clips = review["metrics"]["clips"]
+    assert clips["wag"]["bones_matched"] == 0
+    assert clips["walk"]["bones_matched"] > 0
+    assert review["metrics"]["warnings"] == ["clip wag drives no bone of the model; its bone names do not match the rig"]

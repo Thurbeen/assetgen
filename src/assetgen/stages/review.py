@@ -40,12 +40,18 @@ def run(folder: Path, out: Path, state: dict, params: dict) -> dict:
         actions = groups[name]
         frames = contact_sheet(rig, name, actions, meshes, camera, sun, params["frames"], out)
         sources = ["model"] if name in own else [a["assetgen_source"] for a in actions]
-        clips[name] = {"frames": frames, "sources": sources}
+        driven = set().union(*(animated_bones(a) for a in actions))
+        clips[name] = {"frames": frames, "sources": sources, "bones_matched": len(driven & set(rig.pose.bones.keys()))}
     pose(rig, [])
     return {
         "engine": params["engine"],
         "views": [f"review_{name}.png" for name in PREVIEWS],
         "clips": clips,
+        "warnings": [
+            f"clip {name} drives no bone of the model; its bone names do not match the rig"
+            for name, clip in clips.items()
+            if clip["bones_matched"] == 0
+        ],
         "clip_sources": params["clip_sources"],
         "inputs": {asset.shown(folder, library): provenance.fingerprint(library) for library in libraries},
     }
@@ -65,6 +71,17 @@ def borrow_clips(path: Path) -> list[tuple[str, bpy.types.Action]]:
         action.use_fake_user = True
         out.append((clip, action))
     return out
+
+
+def animated_bones(action: bpy.types.Action) -> set[str]:
+    paths = (
+        curve.data_path
+        for layer in action.layers
+        for strip in layer.strips
+        for bag in strip.channelbags
+        for curve in bag.fcurves
+    )
+    return {match[1] for path in paths if (match := re.match(r'pose\.bones\["(.+?)"\]', path))}
 
 
 def light_evenly(engine: str) -> None:
