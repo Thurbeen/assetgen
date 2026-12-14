@@ -276,3 +276,29 @@ def test_a_stage_never_clears_files_it_did_not_write(tmp_path: Path):
     assert foreign.read_bytes() == b"not assetgen's"
     run_cli("stage", "model", str(folder))
     assert (folder / "model" / "model.glb").exists()
+
+
+def test_a_stage_never_clears_an_own_file_that_was_changed_since(tmp_path: Path):
+    folder = Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"])
+    run_cli("stage", "model", str(folder))
+    edited = folder / "model" / "model.glb"
+    edited.write_bytes(b"edited by another tool")
+
+    out = run_cli_raw("stage", "model", str(folder))
+
+    assert out.returncode != 0
+    assert "model/model.glb" in out.stderr
+    assert edited.read_bytes() == b"edited by another tool"
+
+
+def test_a_stage_never_clears_a_symlink_it_did_not_write(tmp_path: Path):
+    folder = Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"])
+    run_cli("stage", "model", str(folder))
+    link = folder / "model" / "dangling.glb"
+    link.symlink_to(tmp_path / "nowhere.glb")
+
+    out = run_cli_raw("stage", "model", str(folder))
+
+    assert out.returncode != 0
+    assert "dangling.glb" in out.stderr
+    assert link.is_symlink()

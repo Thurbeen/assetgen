@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import asset
+from . import asset, provenance
 from .errors import AssetError
 
 
@@ -49,17 +49,22 @@ def log_path(folder: Path, stage: str) -> Path:
 
 def clear_own_files(folder: Path, stage: str, state: dict) -> Path:
     out = asset.stage_dir(folder, stage)
-    own = set(state["stages"][stage].get("files", {}))
-    present = {p.relative_to(folder).as_posix() for p in out.rglob("*") if p.is_file()} if out.exists() else set()
-    foreign = sorted(present - own)
+    own = state["stages"][stage].get("files", {})
+    present = [p for p in out.rglob("*") if p.is_symlink() or not p.is_dir()] if out.exists() else []
+    foreign = sorted(p.relative_to(folder).as_posix() for p in present if not written_by_assetgen(folder, p, own))
     if foreign:
         raise AssetError(
-            f"stage {stage} would overwrite files assetgen did not write: {', '.join(foreign)}. "
+            f"stage {stage} would overwrite files assetgen did not write or that changed since it wrote them: {', '.join(foreign)}. "
             "Move them out of the stage folder, or use another asset folder"
         )
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     return out
+
+
+def written_by_assetgen(folder: Path, file: Path, own: dict[str, str]) -> bool:
+    name = file.relative_to(folder).as_posix()
+    return name in own and not file.is_symlink() and provenance.sha256(file) == own[name]
 
 
 def record_failure(folder: Path, stage: str, cause: str, lines: list[str]) -> dict:
