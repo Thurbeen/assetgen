@@ -23,9 +23,17 @@ import sys
 from pathlib import Path
 
 from . import asset, profiles, runner
+from .errors import AssetError
 
 
 def main(argv=None) -> None:
+    try:
+        command(argv)
+    except AssetError as error:
+        sys.exit(f"assetgen: {error}")
+
+
+def command(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="assetgen", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -69,16 +77,16 @@ def main(argv=None) -> None:
     log = lambda line: print(line, end="", file=sys.stderr)
     if args.command == "new":
         folder = asset.create(args.work, args.name, args.prompt, args.profile, args.set, args.image)
-        state = runner.run_from(folder, "concept", log=log) if args.run else asset.load(folder)
-        emit(folder, state)
+        state, ran = runner.run_from(folder, "concept", log=log) if args.run else (asset.load(folder), [])
+        emit(folder, state, ran)
     elif args.command == "run":
-        emit(args.dir, runner.run_from(args.dir, args.first, args.last, log=log))
+        emit(args.dir, *runner.run_from(args.dir, args.first, args.last, log=log))
     elif args.command == "stage":
         if args.set:
             asset.set_params(args.dir, args.set)
-        emit(args.dir, runner.run_stage(args.dir, args.stage, log=log))
+        emit(args.dir, runner.run_stage(args.dir, args.stage, log=log), [args.stage])
     elif args.command == "show":
-        emit(args.dir, asset.load(args.dir))
+        emit(args.dir, asset.load(args.dir), [])
     elif args.command == "inspect":
         from . import inspect as measure
 
@@ -96,9 +104,9 @@ def main(argv=None) -> None:
         interface.launch(args.work, args.port)
 
 
-def emit(folder: Path, state: dict) -> None:
+def emit(folder: Path, state: dict, ran: list[str]) -> None:
     print(json.dumps({"dir": str(Path(folder).resolve()), **state}, indent=2))
-    failed = [s for s, v in state["stages"].items() if v["status"] == "failed"]
+    failed = [s for s in ran if state["stages"][s]["status"] == "failed"]
     if failed:
         sys.exit(f"stage {failed[0]} failed: {state['stages'][failed[0]]['metrics'].get('error')}; see {Path(folder) / failed[0]}.log")
 

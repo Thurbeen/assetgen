@@ -3,14 +3,15 @@ import sys
 from pathlib import Path
 
 from . import asset
+from .errors import AssetError
 
 
 def run_stage(folder: Path, stage: str, log=None) -> dict:
     if stage not in asset.STAGES:
-        raise SystemExit(f"unknown stage {stage!r}; stages: {', '.join(asset.STAGES)}")
-    missing = [name for name in asset.INPUTS[stage] if not (Path(folder) / name).exists()]
-    if missing:
-        raise SystemExit(f"stage {stage} needs {', '.join(missing)}: run the stage before it first (`assetgen run {folder}`)")
+        raise AssetError(f"unknown stage {stage!r}; stages: {', '.join(asset.STAGES)}")
+    problems = asset.unready_inputs(folder, stage)
+    if problems:
+        raise AssetError(f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `assetgen run {folder} --from <stage>`")
     process = subprocess.Popen(
         [sys.executable, "-m", f"assetgen.stages.{stage}", str(folder)],
         stdout=subprocess.PIPE,
@@ -24,14 +25,18 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
             log(line)
     process.wait()
     (Path(folder) / f"{stage}.log").write_text("".join(lines))
-    return asset.load(folder)
-
-
-def run_from(folder: Path, first: str, last: str = "game", log=None) -> dict:
-    stages = asset.STAGES[asset.STAGES.index(first) : asset.STAGES.index(last) + 1]
     state = asset.load(folder)
-    for stage in stages:
+    if process.returncode != 0 and state["stages"][stage]["status"] != "failed":
+        error = {"error": f"exit code {process.returncode}: {''.join(lines[-3:]).strip()[-500:]}"}
+        state = asset.record(folder, stage, "failed", error, 0.0, state["params"][stage])
+    return state
+
+
+def run_from(folder: Path, first: str, last: str = "game", log=None) -> tuple[dict, list[str]]:
+    ran = []
+    for stage in asset.STAGES[asset.STAGES.index(first) : asset.STAGES.index(last) + 1]:
         state = run_stage(folder, stage, log)
+        ran.append(stage)
         if state["stages"][stage]["status"] != "done":
             break
-    return state
+    return state, ran

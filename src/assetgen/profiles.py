@@ -2,6 +2,8 @@ import tomllib
 from importlib import resources
 from pathlib import Path
 
+from .errors import AssetError
+
 
 def names() -> list[str]:
     return sorted(p.name.removesuffix(".toml") for p in _folder().iterdir() if p.name.endswith(".toml"))
@@ -15,21 +17,19 @@ def load(name: str) -> dict:
     return params
 
 
-def parse_override(text: str) -> tuple[str, str, object]:
+def parse_override(text: str, params: dict) -> tuple[str, str, object]:
     key, _, raw = text.partition("=")
     stage, _, name = key.partition(".")
     if not name or not raw:
-        raise SystemExit(f"--set wants stage.key=value, got {text!r}")
-    value = tomllib.loads(f"v = {raw}")["v"] if _is_toml_literal(raw) else raw
-    return stage, name, value
-
-
-def _is_toml_literal(raw: str) -> bool:
+        raise AssetError(f"--set wants stage.key=value, got {text!r}")
+    if name not in params.get(stage, {}):
+        known = ", ".join(f"{stage}.{k}" for k in params.get(stage, {})) or f"stages are {', '.join(params)}"
+        raise AssetError(f"unknown param {stage}.{name}; known: {known}")
     try:
-        tomllib.loads(f"v = {raw}")
+        value = tomllib.loads(f"v = {raw}")["v"]
     except tomllib.TOMLDecodeError:
-        return False
-    return True
+        value = raw
+    return stage, name, value
 
 
 def _folder():
@@ -39,5 +39,5 @@ def _folder():
 def _read(name: str) -> dict:
     path = _folder() / f"{name}.toml"
     if not path.is_file():
-        raise SystemExit(f"unknown profile {name!r}; profiles: {', '.join(names())}")
+        raise AssetError(f"unknown profile {name!r}; profiles: {', '.join(names())}")
     return tomllib.loads(Path(str(path)).read_text())

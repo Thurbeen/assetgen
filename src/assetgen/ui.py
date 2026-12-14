@@ -3,7 +3,10 @@ from pathlib import Path
 
 import gradio as gr
 
+import functools
+
 from . import asset, profiles, runner
+from .errors import AssetError
 
 IMAGES = [
     ("concept.png", "concept"),
@@ -26,6 +29,17 @@ def launch(work: Path, port: int) -> None:
 def assets_in(work: Path) -> list[str]:
     found = [p.parent for p in work.glob(f"*/{asset.MANIFEST}")]
     return [p.name for p in sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)]
+
+
+def shown_errors(handler):
+    @functools.wraps(handler)
+    def guarded(*args):
+        try:
+            return handler(*args)
+        except (AssetError, json.JSONDecodeError) as error:
+            raise gr.Error(str(error))
+
+    return guarded
 
 
 def show(work: Path, name: str | None):
@@ -80,36 +94,39 @@ def build(work: Path) -> gr.Blocks:
 
         outputs = [gallery, raw, game, status, params, log]
 
+        @shown_errors
         def on_create(n, p, src, prof):
             if not n:
-                raise gr.Error("Give the asset a name.")
+                raise AssetError("give the asset a name")
             folder = asset.create(work, n, p or "", prof, [], Path(src) if src else None)
             return gr.Dropdown(choices=assets_in(work), value=folder.name)
 
+        @shown_errors
         def on_save(n, text):
-            state = asset.load(work / n)
-            new = json.loads(text)
-            for stage_name in asset.STAGES:
-                if new.get(stage_name) != state["params"].get(stage_name):
-                    asset.mark_stale_from(state, stage_name)
-                    break
-            state["params"] = new
-            asset.save(work / n, state)
+            if not n:
+                raise AssetError("pick an asset first")
+            asset.replace_params(work / n, json.loads(text))
             return show(work, n)
 
+        @shown_errors
         def on_run(n, s, onward_run):
-            run = runner.run_from if onward_run else runner.run_stage
-            try:
-                run(work / n, s)
-            except SystemExit as stop:
-                raise gr.Error(str(stop))
+            if not n:
+                raise AssetError("pick an asset first")
+            if onward_run:
+                runner.run_from(work / n, s)
+            else:
+                runner.run_stage(work / n, s)
             return show(work, n)
 
-        picked.change(lambda n: show(work, n), picked, outputs)
+        @shown_errors
+        def on_pick(n):
+            return show(work, n)
+
+        picked.change(on_pick, picked, outputs)
         refresh.click(lambda: gr.Dropdown(choices=assets_in(work)), None, picked)
         create.click(on_create, [name, prompt, source, profile], picked)
         save.click(on_save, [picked, params], outputs)
-        only.click(lambda n, s: on_run(n, s, False), [picked, stage], outputs)
-        onward.click(lambda n, s: on_run(n, s, True), [picked, stage], outputs)
-        app.load(lambda n: show(work, n), picked, outputs)
+        only.click(lambda n, s: on_run(n, s, False), [picked, stage], outputs, concurrency_id="gpu", concurrency_limit=1)
+        onward.click(lambda n, s: on_run(n, s, True), [picked, stage], outputs, concurrency_id="gpu", concurrency_limit=1)
+        app.load(on_pick, picked, outputs)
     return app

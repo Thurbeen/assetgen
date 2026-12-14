@@ -22,7 +22,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     decimate(body, params["triangles"])
     unwrap(body)
     views = {"front": folder / "cutout.png"}
-    for side in params.get("views", ["back", "left", "right"]):
+    for side in ("back", "left", "right"):
         if (folder / f"cutout_{side}.png").exists():
             views[side] = folder / f"cutout_{side}.png"
     texture, fits = bake_projection(body, folder, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0))
@@ -53,7 +53,6 @@ def import_mesh(path: Path) -> bpy.types.Object:
     if len(meshes) > 1:
         bpy.ops.object.join()
     body = bpy.context.view_layer.objects.active
-    body.parent = None
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     body.data.materials.clear()
     body.name = body.data.name = "asset"
@@ -92,27 +91,23 @@ def stand_on_ground(obj, height: float) -> None:
 
 def drop_small_pieces(obj, keep_fraction: float) -> None:
     import bmesh
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
 
+    edges = np.empty(len(obj.data.edges) * 2, dtype=np.int64)
+    obj.data.edges.foreach_get("vertices", edges)
+    edges = edges.reshape(-1, 2)
+    count = len(obj.data.vertices)
+    graph = coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(count, count))
+    _, piece = connected_components(graph, directed=False)
+    sizes = np.bincount(piece)
+    doomed = np.flatnonzero(sizes[piece] < keep_fraction * count)
+    if not len(doomed):
+        return
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    seen, doomed = set(), []
-    total = len(bm.verts)
-    for start in bm.verts:
-        if start.index in seen:
-            continue
-        piece, stack = [], [start]
-        seen.add(start.index)
-        while stack:
-            v = stack.pop()
-            piece.append(v)
-            for edge in v.link_edges:
-                other = edge.other_vert(v)
-                if other.index not in seen:
-                    seen.add(other.index)
-                    stack.append(other)
-        if len(piece) < keep_fraction * total:
-            doomed.extend(piece)
-    bmesh.ops.delete(bm, geom=doomed, context="VERTS")
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in doomed], context="VERTS")
     bm.to_mesh(obj.data)
     bm.free()
 
@@ -197,7 +192,7 @@ def projection_image(obj, cutout: Path, folder: Path, side: str) -> tuple[Path, 
         box = (rgba.shape[1] - x1, y0, rgba.shape[1] - x0, y1)
     path = folder / f"projection_{side}.png"
     Image.fromarray(np.ascontiguousarray(filled)).save(path)
-    return path, box, round(max(fit, flipped_fit) if flipped else fit, 3), flipped
+    return path, box, round(flipped_fit if flipped else fit, 3), flipped
 
 
 def projection_uvs(obj, box, size, side: str) -> None:
@@ -219,10 +214,70 @@ def bake(obj, material, target, kind: str) -> np.ndarray:
     select_only(obj)
     if kind == "NORMAL":
         bpy.ops.object.bake(type="NORMAL", normal_space="OBJECT", margin=8, uv_layer="UVMap")
+    elif kind == "EMIT":
+        bpy.ops.object.bake(type="EMIT", margin=8, uv_layer="UVMap")
     else:
         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=8, uv_layer="UVMap")
     size = target.image.size[0]
-    return np.array(target.image.pixels[:]).reshape(size, size, 4)[::-1, :, :3]
+    pixels = np.empty(size * size * 4, dtype=np.float32)
+    target.image.pixels.foreach_get(pixels)
+    return pixels.reshape(size, size, 4)[::-1, :, :3]
+
+
+def bake_positions(obj, material, target) -> np.ndarray:
+    co = coords(obj)
+    low, span = co.min(axis=0), np.ptp(co, axis=0)
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    output = nodes["Material Output"]
+    shader = output.inputs["Surface"].links[0].from_socket
+    geometry = nodes.new("ShaderNodeNewGeometry")
+    shift = nodes.new("ShaderNodeVectorMath")
+    shift.operation = "SUBTRACT"
+    shift.inputs[1].default_value = tuple(low)
+    scale = nodes.new("ShaderNodeVectorMath")
+    scale.operation = "DIVIDE"
+    scale.inputs[1].default_value = tuple(span)
+    glow = nodes.new("ShaderNodeEmission")
+    links.new(geometry.outputs["Position"], shift.inputs[0])
+    links.new(shift.outputs["Vector"], scale.inputs[0])
+    links.new(scale.outputs["Vector"], glow.inputs["Color"])
+    links.new(glow.outputs["Emission"], output.inputs["Surface"])
+    baked = bake(obj, material, target, "EMIT")
+    links.new(shader, output.inputs["Surface"])
+    return low + baked * span
+
+
+def surface_points(obj, per_triangle: int = 12) -> np.ndarray:
+    co = coords(obj)
+    triangles = np.array([p.vertices[:] for p in obj.data.polygons if len(p.vertices) == 3])
+    rng = np.random.default_rng(0)
+    a, b = rng.random((2, len(triangles), per_triangle, 1))
+    fold = a + b > 1
+    a, b = np.where(fold, 1 - a, a), np.where(fold, 1 - b, b)
+    corners = co[triangles]
+    points = corners[:, None, 0] + a * (corners[:, None, 1] - corners[:, None, 0]) + b * (corners[:, None, 2] - corners[:, None, 0])
+    return np.concatenate([co, points.reshape(-1, 3)])
+
+
+def visible(positions: np.ndarray, surface: np.ndarray, side: str, cells: int = 160) -> np.ndarray:
+    across_axis, toward = VIEW_AXES[side]
+    height = np.ptp(surface[:, 2])
+    cell = height / cells
+
+    def grid(points):
+        return np.floor((points @ across_axis) / cell).astype(int), np.floor(points[:, 2] / cell).astype(int)
+
+    u, v = grid(surface)
+    u0, v0 = u.min(), v.min()
+    depth = np.full((u.max() - u0 + 1, v.max() - v0 + 1), -np.inf)
+    np.maximum.at(depth, (u - u0, v - v0), surface @ toward)
+    depth = ndimage.grey_dilation(depth, size=3)
+    flat = positions.reshape(-1, 3)
+    tu, tv = grid(flat)
+    tu = np.clip(tu - u0, 0, depth.shape[0] - 1)
+    tv = np.clip(tv - v0, 0, depth.shape[1] - 1)
+    seen = flat @ toward >= depth[tu, tv] - height * 0.02
+    return seen.reshape(positions.shape[:2]).astype(float)
 
 
 def bake_projection(obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float) -> tuple[Path, dict]:
@@ -259,7 +314,12 @@ def bake_projection(obj, folder: Path, views: dict[str, Path], size: int, poster
     normal_target.image = bpy.data.images.new("normals", size, size, float_buffer=True)
     normal_target.image.colorspace_settings.name = "Non-Color"
     normals = bake(obj, material, normal_target, "NORMAL") * 2.0 - 1.0
-    weights = {side: np.clip(normals @ VIEW_AXES[side][1], 0, None) ** sharpness for side in colours}
+    positions = bake_positions(obj, material, normal_target)
+    surface = surface_points(obj)
+    weights = {
+        side: np.clip(normals @ VIEW_AXES[side][1], 0, None) ** sharpness * visible(positions, surface, side)
+        for side in colours
+    }
     total = sum(weights.values())
     blended = sum(colours[side] * weights[side][..., None] for side in colours)
     blended = np.where(total[..., None] > 1e-6, blended / np.maximum(total, 1e-6)[..., None], colours["front"])
@@ -347,6 +407,8 @@ def rig(obj, params: dict) -> int:
     if unweighted(obj) > len(obj.data.vertices) * 0.05:
         obj.vertex_groups.clear()
         bpy.ops.object.parent_set(type="ARMATURE_ENVELOPE")
+    if unweighted(obj) > len(obj.data.vertices) * 0.05:
+        raise RuntimeError(f"rigging left {unweighted(obj)} of {len(obj.data.vertices)} vertices without weights")
     return len(chain)
 
 

@@ -57,11 +57,17 @@ def preview(mesh, faces: int):
     return trimesh.Trimesh(small.vertex_matrix(), small.face_matrix())
 
 
+def triposg_commit(code: Path) -> str:
+    import subprocess
+
+    done = subprocess.run(["git", "-C", str(code), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return done.stdout.strip()
+
+
 def load_triposg() -> None:
     code = HOME / "TripoSG"
-    if not (code / "triposg").is_dir():
-        url, commit = TRIPOSG_CODE
-        raise SystemExit(f"TripoSG code missing: git clone {url} {code} && git -C {code} checkout {commit}  (or run `assetgen setup`)")
+    if triposg_commit(code) != TRIPOSG_CODE[1]:
+        raise SystemExit(f"TripoSG code at {code} is missing or not at {TRIPOSG_CODE[1][:8]}: run `assetgen setup`")
     sys.path[:0] = [str(code), str(code / "scripts")]
     sys.modules["diso"] = types.SimpleNamespace(DiffDMC=MarchingCubes)
     restore_removed_diffusers_names()

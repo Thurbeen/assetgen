@@ -13,7 +13,7 @@ dtype = "float16"
 [views]
 sides = ["back", "left", "right"]
 seed = 2
-consistency = "It is the same person in the same outfit: every helmet, hat, hood, mask, armour piece, fur, strap and accessory visible from the front is still worn and seen from this angle, with the same shape, material and colour. Nothing is removed or added."
+consistency = "Same person, same outfit, same colours: draw only what the reference image shows, seen from this new angle, and add nothing that is not in the reference."
 back_prompt = "Show this exact character from behind: back view, the same standing A-pose, full body from head to feet, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
 left_prompt = "Show this exact character in a strict side profile view of its left side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
 right_prompt = "Show this exact character in a strict side profile view of its right side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."

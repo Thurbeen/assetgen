@@ -58,8 +58,8 @@ def shaped_asset(tmp_path: Path) -> Path:
         "--set", "game.triangles=3000", "--set", "game.rig=humanoid",
     )
     folder = Path(created["dir"])
-    asset.adopt(folder, "shape", {"raw.glb": raw})
     asset.adopt(folder, "cutout", {"cutout.png": cutout})
+    asset.adopt(folder, "shape", {"raw.glb": raw})
     return folder
 
 
@@ -107,3 +107,64 @@ def test_rerunning_a_stage_marks_the_later_ones_stale(shaped_asset: Path):
     state = run_cli("show", str(shaped_asset))
     assert state["stages"]["shape"]["status"] == "done"
     assert state["stages"]["game"]["status"] == "stale"
+
+
+def run_cli_raw(*args) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True)
+
+
+def test_a_crashed_stage_is_recorded_as_failed_and_the_command_fails(shaped_asset: Path):
+    (shaped_asset / "raw.glb").write_bytes(b"not a model")
+
+    out = run_cli_raw("stage", "game", str(shaped_asset))
+
+    assert out.returncode != 0
+    assert "game" in out.stderr
+    assert asset.load(shaped_asset)["stages"]["game"]["status"] == "failed"
+
+
+def test_an_old_failure_does_not_fail_a_later_command(shaped_asset: Path):
+    state = asset.load(shaped_asset)
+    state["stages"]["concept"]["status"] = "failed"
+    asset.save(shaped_asset, state)
+
+    assert run_cli_raw("show", str(shaped_asset)).returncode == 0
+    assert run_cli_raw("stage", "game", str(shaped_asset)).returncode == 0
+
+
+def test_a_stage_refuses_inputs_from_a_stale_stage(shaped_asset: Path):
+    out = run_cli_raw("stage", "game", str(shaped_asset), "--set", "shape.seed=7")
+
+    assert out.returncode != 0
+    assert "shape" in out.stderr and "stale" in out.stderr
+    assert asset.load(shaped_asset)["stages"]["game"]["status"] != "done"
+
+
+def test_an_unknown_param_is_refused(tmp_path: Path):
+    out = run_cli_raw("new", "x", "--work", str(tmp_path), "--set", "game.triangle=6000")
+
+    assert out.returncode != 0
+    assert "game.triangle" in out.stderr and "triangles" in out.stderr
+    assert not (tmp_path / "x").exists()
+
+
+def test_a_stage_records_the_params_it_started_with(shaped_asset: Path):
+    run_cli("stage", "game", str(shaped_asset), "--set", "game.triangles=2000")
+
+    state = asset.load(shaped_asset)
+    assert state["stages"]["game"]["params"]["triangles"] == 2000
+
+
+def test_a_surface_behind_another_is_hidden_from_that_view():
+    from assetgen.stages.game import visible
+
+    grid = np.stack(np.meshgrid(np.linspace(-0.5, 0.5, 200), np.linspace(0, 1, 200)), -1).reshape(-1, 2)
+    near = np.column_stack([grid[:, 0], np.full(len(grid), -0.4), grid[:, 1]])
+    far = near + [0, 0.8, 0]
+    texels = np.array([[[0.0, -0.4, 0.5], [0.0, 0.4, 0.5]]])
+
+    from_front = visible(texels, np.concatenate([near, far]), "front")
+    from_back = visible(texels, np.concatenate([near, far]), "back")
+
+    assert from_front.tolist() == [[1.0, 0.0]]
+    assert from_back.tolist() == [[0.0, 1.0]]
