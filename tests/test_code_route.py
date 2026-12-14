@@ -82,9 +82,10 @@ def test_a_scaffolded_code_asset_runs_model_review_and_page(tmp_path: Path):
     assert page == folder / "page" / "page.html"
     html = page.read_text()
     assert "importmap" in html and "three@0.187.0" in html
+    models = json.loads(re.search(r"const MODELS = (\{.*?\});", html)[1])
+    assert list(models) == ["goblin", "old"]
     glbs = embedded_glbs(html)
     assert len(glbs) == 2 and all(g[:4] == b"glTF" for g in glbs)
-    assert "old" in html
     assert sorted(p.name for p in folder.iterdir()) == ["asset.json", "model", "model.py", "page", "review"]
 
 
@@ -399,7 +400,9 @@ def test_review_warns_about_a_clip_that_drives_no_bone_of_the_model(tmp_path: Pa
     clips = review["metrics"]["clips"]
     assert clips["wag"]["bones_matched"] == 0
     assert clips["walk"]["bones_matched"] > 0
-    assert review["metrics"]["warnings"] == ["clip wag drives no bone of the model; its bone names do not match the rig"]
+    assert review["metrics"]["warnings"] == [
+        "clip wag drives no bone of the model; its bone names do not match the rig"
+    ]
 
 
 def test_page_refuses_an_extra_named_like_the_asset(tmp_path: Path):
