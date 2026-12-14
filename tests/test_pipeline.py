@@ -284,3 +284,31 @@ def test_the_outline_only_shows_around_the_silhouette_in_the_previews(shaped_ass
     preview = np.asarray(Image.open(shaped_asset / "preview_front.png").convert("RGBA"), dtype=float)
     body = preview[preview[..., 3] > 250][..., :3]
     assert (body.max(axis=1) > 60).mean() > 0.6
+
+
+def test_views_that_disagree_on_colour_score_a_higher_view_disagreement(shaped_asset: Path):
+    red_top_blue_bottom().save(shaped_asset / "cutout_left.png")
+    run_cli("stage", "game", str(shaped_asset))
+    agreeing = asset.load(shaped_asset)["stages"]["game"]["metrics"]["view_disagreement"]
+
+    green = np.asarray(red_top_blue_bottom()).copy()
+    green[..., :3] = [30, 200, 30]
+    Image.fromarray(green).save(shaped_asset / "cutout_left.png")
+    run_cli("stage", "game", str(shaped_asset))
+    clashing = asset.load(shaped_asset)["stages"]["game"]["metrics"]["view_disagreement"]
+
+    assert clashing > agreeing + 10
+
+
+def test_the_texture_median_removes_speckles_from_a_noisy_view(shaped_asset: Path):
+    noisy = np.asarray(red_top_blue_bottom()).copy()
+    salt = np.random.default_rng(5).random(noisy.shape[:2]) < 0.05
+    noisy[salt & (noisy[..., 3] > 0), :3] = 255
+    Image.fromarray(noisy).save(shaped_asset / "cutout.png")
+
+    def white_texels(median: int) -> int:
+        run_cli("stage", "game", str(shaped_asset), "--set", f"game.texture_median={median}")
+        texture = np.asarray(Image.open(shaped_asset / "texture.png").convert("RGB"))
+        return int((texture.min(axis=-1) > 230).sum())
+
+    assert white_texels(5) < white_texels(0) / 4

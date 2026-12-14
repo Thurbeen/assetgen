@@ -3,7 +3,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 from scipy import ndimage
 
 from . import main
@@ -27,8 +27,14 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     for side in ("back", "left", "right"):
         if (folder / f"cutout_{side}.png").exists():
             views[side] = folder / f"cutout_{side}.png"
-    texture, fits = bake_projection(
-        body, folder, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0)
+    texture, fits, disagreement = bake_projection(
+        body,
+        folder,
+        views,
+        params["texture_size"],
+        params["posterize"],
+        params["view_sharpness"],
+        params["texture_median"],
     )
     if params["colours"]:
         texture = paint_flat(body, texture, params["colours"])
@@ -51,6 +57,8 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         "colours": params["colours"],
         "normal_map": normal_map is not None,
         "view_fit": fits,
+        "view_disagreement": disagreement,
+        "uv_coverage": uv_coverage(body),
     }
     if params["outline"]:
         add_outline(body, params["outline"])
@@ -322,8 +330,8 @@ def visible(positions: np.ndarray, surface: np.ndarray, side: str, cells: int = 
 
 
 def bake_projection(
-    obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float
-) -> tuple[Path, dict]:
+    obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float, median: int
+) -> tuple[Path, dict, float]:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -366,15 +374,18 @@ def bake_projection(
     total = sum(weights.values())
     blended = sum(colours[side] * weights[side][..., None] for side in colours)
     blended = np.where(total[..., None] > 1e-6, blended / np.maximum(total, 1e-6)[..., None], colours["front"])
+    disagreement = view_disagreement(colours, weights, blended)
 
     path = folder / "texture.png"
     baked = Image.fromarray((np.clip(blended, 0, 1) * 255).astype(np.uint8))
+    if median:
+        baked = baked.filter(ImageFilter.MedianFilter(median))
     if posterize:
         baked = baked.quantize(colors=posterize, method=Image.Quantize.MEDIANCUT).convert("RGB")
     baked.save(path)
     obj.data.materials.clear()
     bpy.data.materials.remove(material)
-    return path, fits
+    return path, fits, disagreement
 
 
 PALETTE_CELL = 4
@@ -498,6 +509,25 @@ def add_outline(body, thickness: float) -> None:
     body.select_set(True)
     bpy.context.view_layer.objects.active = body
     bpy.ops.object.join()
+
+
+def uv_coverage(obj) -> float:
+    corners = face_corner_loops(obj.data)
+    uv = np.empty(len(obj.data.loops) * 2, dtype=np.float64)
+    obj.data.uv_layers["UVMap"].data.foreach_get("uv", uv)
+    a, b, c = (uv.reshape(-1, 2)[corners[:, i]] for i in range(3))
+    ab, ac = b - a, c - a
+    return round(float(np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]).sum() / 2), 3)
+
+
+def view_disagreement(colours: dict, weights: dict, blended: np.ndarray) -> float:
+    total = sum(weights.values())
+    spread = sum(weights[side] * np.abs(colours[side] - blended).mean(axis=-1) for side in colours)
+    strongest = np.max(list(weights.values()), axis=0)
+    contested = (total > 1e-6) & (strongest < 0.9 * total)
+    if not contested.any():
+        return 0.0
+    return round(float(spread[contested].sum() / total[contested].sum() * 255), 2)
 
 
 def shade(obj, texture: Path, nearest: bool = False, normal_map: Path | None = None) -> None:

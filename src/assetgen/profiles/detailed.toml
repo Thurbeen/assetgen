@@ -7,3 +7,4 @@ triangles = 10000
 colours = 0
 normal_map = false
 outline = 0.0
+texture_median = 0
