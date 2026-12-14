@@ -58,7 +58,7 @@ def shaped_asset(tmp_path: Path) -> Path:
         "--prompt",
         "a test figure",
         "--root",
-        str(tmp_path / "work"),
+        str(tmp_path / "data root"),
         "--profile",
         "detailed",
         "--set",

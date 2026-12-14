@@ -24,15 +24,16 @@ IMAGES = [
 ]
 
 
-def launch(root: Path, port: int) -> None:
-    root.mkdir(parents=True, exist_ok=True)
-    build(root).launch(server_port=port, allowed_paths=[str(root.resolve())])
+def launch(root: Path | None, port: int) -> None:
+    base = root or asset.data_root()
+    base.mkdir(parents=True, exist_ok=True)
+    allowed = [base, *([] if root else asset.configured_roots().values())]
+    build(root).launch(server_port=port, allowed_paths=[str(p.resolve()) for p in allowed])
 
 
-def assets_in(root: Path) -> list[str]:
-    found = [p.parent for p in root.glob(f"*/*/{asset.MANIFEST}")]
-    newest = sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
-    return [p.relative_to(root).as_posix() for p in newest]
+def assets_in(root: Path | None) -> list[str]:
+    known = asset.catalogue(root)
+    return sorted(known, key=lambda key: known[key].stat().st_mtime, reverse=True)
 
 
 def shown_errors(handler):
@@ -46,10 +47,10 @@ def shown_errors(handler):
     return guarded
 
 
-def show(root: Path, name: str | None):
+def show(root: Path | None, name: str | None):
     if not name:
         return [], None, None, "", "{}", ""
-    folder = root / name
+    folder = asset.find(Path(name), root)
     state = asset.load(folder)
     images = [(str(folder / f), label) for f, label in IMAGES if (folder / f).exists()]
     raw = folder / "shape" / "raw_preview.glb"
@@ -73,7 +74,7 @@ def show(root: Path, name: str | None):
     )
 
 
-def build(root: Path) -> gr.Blocks:
+def build(root: Path | None) -> gr.Blocks:
     with gr.Blocks(title="assetgen") as app:
         gr.Markdown("## assetgen: prompt or concept image to game-ready 3D")
         with gr.Row():
@@ -109,13 +110,13 @@ def build(root: Path) -> gr.Blocks:
             if not n:
                 raise AssetError("give the asset a name")
             folder = asset.create(root, n, p or "", prof, [], Path(src) if src else None)
-            return gr.Dropdown(choices=assets_in(root), value=folder.relative_to(root).as_posix())
+            return gr.Dropdown(choices=assets_in(root), value=f"{asset.load(folder)['project']}/{folder.name}")
 
         @shown_errors
         def on_save(n, text):
             if not n:
                 raise AssetError("pick an asset first")
-            asset.replace_params(root / n, json.loads(text))
+            asset.replace_params(asset.find(Path(n), root), json.loads(text))
             return show(root, n)
 
         @shown_errors
@@ -123,9 +124,9 @@ def build(root: Path) -> gr.Blocks:
             if not n:
                 raise AssetError("pick an asset first")
             if onward_run:
-                runner.run_from(root / n, s)
+                runner.run_from(asset.find(Path(n), root), s)
             else:
-                runner.run_stage(root / n, s)
+                runner.run_stage(asset.find(Path(n), root), s)
             return show(root, n)
 
         @shown_errors

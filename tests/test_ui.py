@@ -1,3 +1,4 @@
+import os
 import socket
 import subprocess
 import sys
@@ -12,17 +13,18 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def test_ui_serves_the_asset_list(tmp_path: Path):
-    subprocess.run(
-        [sys.executable, "-m", "assetgen.cli", "new", "lamp", "--prompt", "a lamp", "--root", str(tmp_path)],
-        check=True,
-        capture_output=True,
-    )
+def test_ui_serves_the_asset_list_from_the_data_root_and_project_roots(tmp_path: Path):
+    config = tmp_path / "config.toml"
+    config.write_text(f'[projects.peon-dark]\nroot = "{tmp_path / "peon assets"}"\n')
+    env = {**os.environ, "ASSETGEN_CONFIG": str(config), "ASSETGEN_DATA": str(tmp_path / "ui root")}
+    for args in (["lamp", "--prompt", "a lamp"], ["imp", "--project", "peon-dark"]):
+        subprocess.run([sys.executable, "-m", "assetgen.cli", "new", *args], check=True, capture_output=True, env=env)
     port = free_port()
     server = subprocess.Popen(
-        [sys.executable, "-m", "assetgen.cli", "ui", "--root", str(tmp_path), "--port", str(port)],
+        [sys.executable, "-m", "assetgen.cli", "ui", "--port", str(port)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=env,
     )
     try:
         for _ in range(120):
@@ -34,6 +36,7 @@ def test_ui_serves_the_asset_list(tmp_path: Path):
         else:
             raise AssertionError("the UI never answered")
         assert '"default/lamp"' in config
+        assert '"peon-dark/imp"' in config
         assert "Run from here" in config
     finally:
         server.terminate()

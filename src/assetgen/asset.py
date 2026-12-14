@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import time
+import tomllib
 from importlib import resources
 from pathlib import Path
 
@@ -46,15 +47,50 @@ def data_root() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "assetgen"
 
 
-def find(target: Path, root: Path) -> Path:
+def config_path() -> Path:
+    if os.environ.get("ASSETGEN_CONFIG"):
+        return Path(os.environ["ASSETGEN_CONFIG"])
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetgen" / "config.toml"
+
+
+def configured_roots() -> dict[str, Path]:
+    path = config_path()
+    try:
+        projects = tomllib.loads(path.read_text()).get("projects", {}) if path.is_file() else {}
+    except tomllib.TOMLDecodeError as error:
+        raise AssetError(f"{path} is not valid TOML: {error}") from error
+    return {name: Path(info["root"]).expanduser() for name, info in projects.items() if info.get("root")}
+
+
+def project_dir(project: str, root: Path | None = None) -> Path:
+    if root:
+        return root / project
+    return configured_roots().get(project) or data_root() / project
+
+
+def project_dirs(root: Path | None = None) -> dict[str, Path]:
+    base = root or data_root()
+    found = {p.name: p for p in sorted(base.iterdir()) if p.is_dir()} if base.is_dir() else {}
+    return found if root else found | configured_roots()
+
+
+def catalogue(root: Path | None = None) -> dict[str, Path]:
+    return {
+        f"{project}/{manifest.parent.name}": manifest.parent
+        for project, folder in project_dirs(root).items()
+        for manifest in sorted(folder.glob(f"*/{MANIFEST}"))
+    }
+
+
+def find(target: Path, root: Path | None = None) -> Path:
     if target.exists():
         return target
-    direct = root / target / MANIFEST
-    matches = [direct] if direct.exists() else sorted(root.glob(f"*/{target}/{MANIFEST}"))
+    known = catalogue(root)
+    matches = [folder for key, folder in known.items() if key == str(target) or key.split("/")[1] == str(target)]
     if len(matches) != 1:
-        found = ", ".join(str(m.parent) for m in matches) or "none"
-        raise AssetError(f"{target} is not an asset folder; matches under {root}: {found}")
-    return matches[0].parent
+        found = ", ".join(str(m) for m in matches) or "none"
+        raise AssetError(f"{target} is not an asset folder; matching assets: {found}")
+    return matches[0]
 
 
 def path(folder: Path, name: str) -> Path:
@@ -70,7 +106,7 @@ def slug(text: str) -> str:
 
 
 def create(
-    root: Path,
+    root: Path | None,
     name: str,
     prompt: str,
     profile: str,
@@ -84,7 +120,7 @@ def create(
         stage, key, value = profiles.parse_override(text, params)
         params[stage][key] = value
     project = slug(project or params["store"]["project"])
-    folder = root / project / slug(name)
+    folder = project_dir(project, root) / slug(name)
     if (folder / MANIFEST).exists():
         raise AssetError(f"{folder} already exists; pick another name or use `assetgen stage`")
     folder.mkdir(parents=True, exist_ok=True)

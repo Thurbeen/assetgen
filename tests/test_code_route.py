@@ -228,3 +228,28 @@ def test_a_route_refuses_stages_of_the_other_route(tmp_path: Path, route: str):
 
     assert out.returncode != 0
     assert route in out.stderr
+
+
+def test_a_project_root_from_the_user_config_holds_its_assets_directly(tmp_path: Path):
+    home = tmp_path / "peon assets"
+    config = tmp_path / "my config" / "config.toml"
+    config.parent.mkdir()
+    config.write_text(f'[projects.peon-dark]\nroot = "{home}"\n')
+    env = {**os.environ, "ASSETGEN_CONFIG": str(config), "ASSETGEN_DATA": str(tmp_path / "data root")}
+
+    folder = Path(run_cli_env(env, "new", "imp", "--route", "code", "--project", "peon-dark")["dir"])
+    assert folder == home / "imp"
+    assert run_cli_env(env, "stage", "model", "peon-dark/imp")["stages"]["model"]["status"] == "done"
+    assert run_cli_env(env, "stage", "review", "imp")["stages"]["review"]["status"] == "done"
+    assert Path(run_cli_env(env, "page", "imp")["page"]) == home / "imp" / "page" / "page.html"
+    assert run_cli_env(env, "verify", "imp")["ok"]
+    assert (home / "imp" / "review" / "review_front.png").exists()
+
+    other = Path(run_cli_env(env, "new", "lamp")["dir"])
+    assert other == tmp_path / "data root" / "default" / "lamp"
+
+    once = tmp_path / "one off"
+    assert (
+        Path(run_cli_env(env, "new", "imp", "--project", "peon-dark", "--root", str(once))["dir"])
+        == once / "peon-dark" / "imp"
+    )
