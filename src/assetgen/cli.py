@@ -8,6 +8,7 @@ Every command prints JSON on stdout, so a script or a Claude Code session can dr
   assetgen show <asset dir>
   assetgen inspect <asset dir> --colour-by-height | --colour-by-facing
   assetgen profiles
+  assetgen setup [--models flux2-klein-4b z-image-turbo]
   assetgen ui [--work work] [--port 7860]
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
@@ -57,6 +58,9 @@ def main(argv=None) -> None:
 
     commands.add_parser("profiles", help="list profiles and their params")
 
+    setup = commands.add_parser("setup", help="fetch the TripoSG code and every model's weights")
+    setup.add_argument("--models", nargs="+", default=["flux2-klein-4b"], help="concept models to fetch")
+
     ui = commands.add_parser("ui", help="start the web interface")
     ui.add_argument("--work", type=Path, default=Path("work"))
     ui.add_argument("--port", type=int, default=7860)
@@ -82,6 +86,10 @@ def main(argv=None) -> None:
         print(json.dumps(measure.colour_by_facing(glb) if args.colour_by_facing else measure.colour_by_height(glb)))
     elif args.command == "profiles":
         print(json.dumps({name: profiles.load(name) for name in profiles.names()}, indent=2))
+    elif args.command == "setup":
+        from . import setup as installer
+
+        print(json.dumps(installer.run(args.models), indent=2))
     elif args.command == "ui":
         from . import ui as interface
 

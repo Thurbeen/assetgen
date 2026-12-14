@@ -37,12 +37,24 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     ).samples[0]
     mesh = trimesh.Trimesh(result[0].astype(np.float32), np.ascontiguousarray(result[1]))
     mesh.export(folder / "raw.glb")
+    preview(mesh, params.get("preview_faces", 150000)).export(folder / "raw_preview.glb")
     return {
         "model": f"{repo}@{revision[:8]}",
         "faces": int(len(mesh.faces)),
         "watertight": bool(mesh.is_watertight),
         "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
     }
+
+
+def preview(mesh, faces: int):
+    import pymeshlab
+    import trimesh
+
+    meshes = pymeshlab.MeshSet()
+    meshes.add_mesh(pymeshlab.Mesh(mesh.vertices, mesh.faces))
+    meshes.meshing_decimation_quadric_edge_collapse(targetfacenum=faces, preservenormal=True)
+    small = meshes.current_mesh()
+    return trimesh.Trimesh(small.vertex_matrix(), small.face_matrix())
 
 
 def load_triposg() -> None:

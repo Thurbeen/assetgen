@@ -1,0 +1,84 @@
+# assetgen
+
+Turns a text prompt, or a concept image, into a game-ready 3D model on one local GPU. Open weights only; no paid service or account.
+
+```text
+prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
+image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): remesh, decimate to budget,
+           klein 4B   klein     (each view) 1.5B      UV unwrap, 4-view texture bake, humanoid rig
+           (redraws   edit:                           previews: front, three-quarter, side, back
+           an image)  back, left, right
+```
+
+Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale.
+
+## Install
+
+Linux with an NVIDIA GPU (measured on an RTX 2080, 8 GB), [uv](https://docs.astral.sh/uv/) and git.
+
+```sh
+uv sync
+uv run assetgen setup          # TripoSG code + weights (about 30 GB in ~/.cache)
+```
+
+`ASSETGEN_HOME` moves the TripoSG checkout (default `~/.cache/assetgen`); weights use the Hugging Face cache.
+
+## Use
+
+```sh
+uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv run assetgen new berserker --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
+uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
+uv run assetgen run work/dwarf --from game                     # then the stages after it
+uv run assetgen show work/dwarf                                # status, params, metrics (JSON)
+uv run assetgen ui                                             # web interface on http://127.0.0.1:7860
+```
+
+Every command prints JSON. `assetgen --help` lists them all.
+
+## Profiles
+
+A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`.
+
+| Key | generic | peon-kin |
+| --- | --- | --- |
+| `concept.style` | full body, A-pose, plain background | the same, chibi proportions, bold flat colours |
+| `game.height` (m) | 1.8 | 1.2 |
+| `game.triangles` | 10000 | 5200 |
+| `game.texture_size` | 1024 | 512 |
+| `game.posterize` (colours, 0 = off) | 0 | 12 |
+| `game.rig` | humanoid | humanoid |
+
+## Measured on an RTX 2080 (8 GB)
+
+| Stage | Model | Time | Peak VRAM |
+| --- | --- | --- | --- |
+| concept, from a prompt | FLUX.2 klein 4B, nf4, fp16 compute | 35 s | 4.4 GiB |
+| concept, redrawing an image | FLUX.2 klein 4B, edit | 121 s | 4.4 GiB |
+| views (back, left, right) | FLUX.2 klein 4B, edit | 312 s | 4.4 GiB |
+| cutout | BiRefNet | 6 s | |
+| shape | TripoSG 1.5B, fp16 | 71–76 s | 5.6 GiB |
+| game | Blender 5.3 (bpy), CPU | 20–25 s | |
+
+## Models and licences
+
+| Model | Licence | Revision |
+| --- | --- | --- |
+| [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Apache 2.0 | e7b7dc27 |
+| [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (optional: `concept.model`) | Apache 2.0 | f332072a |
+| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | MIT | e2bf8e44 |
+| [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | MIT | weights 2c1c516d, code fc5c4099 |
+
+TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed.
+
+## Driving it from Claude Code
+
+`.claude/skills/assetgen/SKILL.md` tells a Claude Code session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.
+
+## Tests
+
+```sh
+uv run pytest
+```
+
+The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline.

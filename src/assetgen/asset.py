@@ -11,7 +11,7 @@ OUTPUTS = {
     "concept": ["concept.png"],
     "views": ["concept_back.png", "concept_left.png", "concept_right.png"],
     "cutout": ["cutout.png", "cutout_back.png", "cutout_left.png", "cutout_right.png"],
-    "shape": ["raw.glb"],
+    "shape": ["raw.glb", "raw_preview.glb"],
     "game": ["game.glb", "preview_front.png", "preview_three_quarter.png", "preview_side.png", "preview_back.png"],
 }
 INPUTS = {
