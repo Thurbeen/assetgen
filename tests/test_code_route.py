@@ -400,3 +400,14 @@ def test_review_warns_about_a_clip_that_drives_no_bone_of_the_model(tmp_path: Pa
     assert clips["wag"]["bones_matched"] == 0
     assert clips["walk"]["bones_matched"] > 0
     assert review["metrics"]["warnings"] == ["clip wag drives no bone of the model; its bone names do not match the rig"]
+
+
+def test_page_refuses_an_extra_named_like_the_asset(tmp_path: Path):
+    folder = Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"])
+    run_cli("stage", "model", str(folder))
+
+    out = run_cli_raw("page", str(folder), "--extra", f"imp={folder / 'model/model.glb'}")
+
+    assert out.returncode != 0
+    assert "--extra" in out.stderr and "imp" in out.stderr
+    assert not (folder / "page").exists()

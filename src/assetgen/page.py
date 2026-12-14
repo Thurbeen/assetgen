@@ -108,6 +108,10 @@ def data_url(path: Path) -> str:
 
 def write(folder: Path, out: Path | None, extras: dict[str, Path]) -> Path:
     folder = Path(folder)
+    if folder.resolve().name in extras:
+        raise AssetError(
+            f"--extra {folder.resolve().name} would hide the asset's own model; give the extra another name"
+        )
     out = out or asset.stage_dir(folder, "page") / "page.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     models = {folder.resolve().name: data_url(asset.path(folder, "model.glb"))}

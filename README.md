@@ -3,7 +3,7 @@
 Turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. Open weights only; no paid service or account. Two routes:
 
 - **image** (default): a simple mesh (2,000 triangles by default) from TripoSG that carries its detail in a texture, a normal map and an outline.
-- **code**: a coding agent (a Claude Code session using the skill) writes the model as Blender Python from rigid parts on a humanoid rig, with keyed clips. assetgen runs the script, renders review images and builds a viewer page; it calls no language model itself.
+- **code**: a coding agent (a Claude Code session using the skill) writes the model as Blender Python from rigid parts on a humanoid rig, with keyed clips. assetgen runs the script, renders review images and builds a single-file viewer page (three.js from jsDelivr); it calls no language model itself.
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb

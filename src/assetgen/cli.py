@@ -17,7 +17,7 @@ Every command prints JSON on stdout, so a script or a Claude Code session can dr
 Every asset lives in <root>/<project>/<asset>/. The root is --root, else $ASSETGEN_DATA, else
 $XDG_DATA_HOME/assetgen (~/.local/share/assetgen). A project with a root in the user config
 ($ASSETGEN_CONFIG or ~/.config/assetgen/config.toml: [projects.<name>] root = "...") keeps its assets
-in <that root>/<asset>/ unless --root is given. <asset> is a folder path, <project>/<asset> or <asset>.
+in <that root>/<asset>/ unless --root is given. <asset> is a folder holding asset.json, <project>/<asset> or <asset>.
 Image route (default), in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png), shape (-> raw.glb), game (-> game.glb and previews).
 Code route: concept, model (runs model.py in Blender -> model.glb), review (-> review_*.png, clip_<name>.png).
@@ -80,7 +80,9 @@ def command(argv=None) -> None:
     inspect.add_argument("--colour-by-height", action="store_true")
     inspect.add_argument("--colour-by-facing", action="store_true")
 
-    page = commands.add_parser("page", parents=[rooted], help="write one self-contained HTML viewer of model.glb")
+    page = commands.add_parser(
+        "page", parents=[rooted], help="write a single-file HTML viewer of model.glb (three.js from jsDelivr)"
+    )
     page.add_argument("dir", type=Path)
     page.add_argument("--out", type=Path, help="default: <asset>/page/page.html")
     page.add_argument("--extra", action="append", default=[], metavar="NAME=PATH.glb", help="another glb to compare")

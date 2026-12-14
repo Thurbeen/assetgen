@@ -34,7 +34,7 @@ Only one GPU stage can run at a time on an 8 GB card: never start two runs at on
 5. `uv run assetgen stage model <name>`. Read its metrics: `triangles`, `parts`, `bones`, `clips` and `over_budget`. A failed run names its log, `<asset>/model/model.log`.
 6. `uv run assetgen stage review <name>`. Read `<asset>/review/review_front.png`, `review_three_quarter.png`, `review_side.png`, `review_back.png` and every `clip_<name>.png` sheet. Compare them with the concept. Read `metrics.warnings`: a clip with `bones_matched` 0 drives no bone of the model, so its bone names do not match the rig.
 7. Fix what looks wrong in the script, then repeat from step 5. Stop when the silhouette matches the concept and no clip sheet shows parts clipping, floating or sinking.
-8. `uv run assetgen page <name> [--extra old=<previous.glb>]` writes `<asset>/page/page.html`: one HTML file with the model, orbit controls and a button per clip. Give the user its path.
+8. `uv run assetgen page <name> [--extra old=<previous.glb>]` writes `<asset>/page/page.html`: a single-file page (three.js from jsDelivr) with the model embedded, orbit controls and a button per clip. An `--extra` cannot take the asset's own name. Give the user its path.
 9. `uv run assetgen verify <name>` checks every output against the sha256 that `asset.json` recorded for it.
 
 Paths in `model.script`, `model.output` and `review.clip_sources` take `{asset}` (the asset folder), `{name}` (the asset name) and any key of the profile's `[paths]` section, such as `{game}`, set with `--set paths.game=<absolute dir>` (a relative path is read from the asset folder).
