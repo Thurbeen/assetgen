@@ -29,7 +29,7 @@ uv run assetgen setup          # TripoSG code + weights (about 30 GB in ~/.cache
 ```sh
 uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
 uv run assetgen new berserker --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
-uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
+uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param (tries seeds 7, 8, 9)
 uv run assetgen run work/dwarf --from game                     # then the stages after it
 uv run assetgen show work/dwarf                                # status, params, metrics (JSON)
 uv run assetgen ui                                             # web interface on http://127.0.0.1:7860
@@ -44,7 +44,7 @@ A profile holds what one game needs. `generic` is the default; any other profile
 | Key | generic | peon-kin | detailed |
 | --- | --- | --- | --- |
 | `concept.style` | low-poly game model, full body, A-pose, plain background | the same, chibi proportions, bold colours | stylized concept art, no low-poly ask |
-| `shape.candidates` (TripoSG seeds tried; the one whose silhouettes best match the views is kept) | 3 | 3 | 3 |
+| `shape.candidates` (TripoSG seeds tried from `shape.seed` on; the one whose silhouettes best match the views is kept; 1 reproduces a reported seed) | 3 | 3 | 3 |
 | `game.height` (m) | 1.8 | 1.2 | 1.8 |
 | `game.triangles` | 2000 | 2000 | 10000 |
 | `game.texture_size` | 1024 | 512 | 1024 |
