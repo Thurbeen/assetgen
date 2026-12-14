@@ -13,9 +13,17 @@ def free_port() -> int:
 
 
 def test_ui_serves_the_asset_list(tmp_path: Path):
-    subprocess.run([sys.executable, "-m", "assetgen.cli", "new", "lamp", "--prompt", "a lamp", "--work", str(tmp_path)], check=True, capture_output=True)
+    subprocess.run(
+        [sys.executable, "-m", "assetgen.cli", "new", "lamp", "--prompt", "a lamp", "--work", str(tmp_path)],
+        check=True,
+        capture_output=True,
+    )
     port = free_port()
-    server = subprocess.Popen([sys.executable, "-m", "assetgen.cli", "ui", "--work", str(tmp_path), "--port", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    server = subprocess.Popen(
+        [sys.executable, "-m", "assetgen.cli", "ui", "--work", str(tmp_path), "--port", str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         for _ in range(120):
             try:

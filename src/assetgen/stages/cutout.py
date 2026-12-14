@@ -23,7 +23,9 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         ]
     )
     boxes = {}
-    pairs = [("concept.png", "cutout.png")] + [(f"concept_{side}.png", f"cutout_{side}.png") for side in ("back", "left", "right")]
+    pairs = [("concept.png", "cutout.png")] + [
+        (f"concept_{side}.png", f"cutout_{side}.png") for side in ("back", "left", "right")
+    ]
     for source, target in pairs:
         if not (folder / source).exists():
             (folder / target).unlink(missing_ok=True)

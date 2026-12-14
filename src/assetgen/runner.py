@@ -11,7 +11,9 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
         raise AssetError(f"unknown stage {stage!r}; stages: {', '.join(asset.STAGES)}")
     problems = asset.unready_inputs(folder, stage)
     if problems:
-        raise AssetError(f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `assetgen run {folder} --from <stage>`")
+        raise AssetError(
+            f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `assetgen run {folder} --from <stage>`"
+        )
     process = subprocess.Popen(
         [sys.executable, "-m", f"assetgen.stages.{stage}", str(folder)],
         stdout=subprocess.PIPE,
@@ -27,7 +29,7 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
     (Path(folder) / f"{stage}.log").write_text("".join(lines))
     state = asset.load(folder)
     if process.returncode != 0 and state["stages"][stage]["status"] != "failed":
-        error = {"error": f"exit code {process.returncode}: {''.join(lines[-3:]).strip()[-500:]}"}
+        error = {"error": f"exit code {process.returncode}: {lines[-1].strip() if lines else ''}"[-500:]}
         state = asset.record(folder, stage, "failed", error, 0.0, state["params"][stage])
     return state
 

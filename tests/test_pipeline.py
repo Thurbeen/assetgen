@@ -40,9 +40,7 @@ def red_top_blue_bottom(size=(384, 512)) -> Image.Image:
 
 
 def run_cli(*args) -> dict:
-    out = subprocess.run(
-        [sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True
-    )
+    out = subprocess.run([sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True, check=False)
     assert out.returncode == 0, out.stderr[-3000:]
     return json.loads(out.stdout)
 
@@ -54,8 +52,16 @@ def shaped_asset(tmp_path: Path) -> Path:
     cutout = tmp_path / "cutout.png"
     red_top_blue_bottom().save(cutout)
     created = run_cli(
-        "new", "fixture", "--prompt", "a test figure", "--work", str(tmp_path / "work"),
-        "--set", "game.triangles=3000", "--set", "game.rig=humanoid",
+        "new",
+        "fixture",
+        "--prompt",
+        "a test figure",
+        "--work",
+        str(tmp_path / "work"),
+        "--set",
+        "game.triangles=3000",
+        "--set",
+        "game.rig=humanoid",
     )
     folder = Path(created["dir"])
     asset.adopt(folder, "cutout", {"cutout.png": cutout})
@@ -110,7 +116,7 @@ def test_rerunning_a_stage_marks_the_later_ones_stale(shaped_asset: Path):
 
 
 def run_cli_raw(*args) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True, check=False)
 
 
 def test_a_crashed_stage_is_recorded_as_failed_and_the_command_fails(shaped_asset: Path):

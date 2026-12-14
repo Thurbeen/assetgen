@@ -1,9 +1,8 @@
+import functools
 import json
 from pathlib import Path
 
 import gradio as gr
-
-import functools
 
 from . import asset, profiles, runner
 from .errors import AssetError
@@ -54,7 +53,9 @@ def show(work: Path, name: str | None):
         f"{stage:8} {info['status']:8} {info.get('seconds') or '':>6} s  {json.dumps(info.get('metrics') or {})[:300]}"
         for stage, info in state["stages"].items()
     )
-    logs = "".join((folder / f"{stage}.log").read_text()[-3000:] for stage in asset.STAGES if (folder / f"{stage}.log").exists())
+    logs = "".join(
+        (folder / f"{stage}.log").read_text()[-3000:] for stage in asset.STAGES if (folder / f"{stage}.log").exists()
+    )
     return (
         images,
         str(raw) if raw.exists() else None,
@@ -74,7 +75,9 @@ def build(work: Path) -> gr.Blocks:
                 refresh = gr.Button("Refresh list")
                 with gr.Accordion("New asset", open=not assets_in(work)):
                     name = gr.Textbox(label="Name")
-                    prompt = gr.Textbox(label="Prompt", lines=3, placeholder="a stocky dwarf blacksmith with a leather apron")
+                    prompt = gr.Textbox(
+                        label="Prompt", lines=3, placeholder="a stocky dwarf blacksmith with a leather apron"
+                    )
                     source = gr.Image(label="Concept image (optional)", type="filepath")
                     profile = gr.Dropdown(profiles.names(), value="generic", label="Profile")
                     create = gr.Button("Create", variant="primary")
@@ -126,7 +129,11 @@ def build(work: Path) -> gr.Blocks:
         refresh.click(lambda: gr.Dropdown(choices=assets_in(work)), None, picked)
         create.click(on_create, [name, prompt, source, profile], picked)
         save.click(on_save, [picked, params], outputs)
-        only.click(lambda n, s: on_run(n, s, False), [picked, stage], outputs, concurrency_id="gpu", concurrency_limit=1)
-        onward.click(lambda n, s: on_run(n, s, True), [picked, stage], outputs, concurrency_id="gpu", concurrency_limit=1)
+        only.click(
+            lambda n, s: on_run(n, s, False), [picked, stage], outputs, concurrency_id="gpu", concurrency_limit=1
+        )
+        onward.click(
+            lambda n, s: on_run(n, s, True), [picked, stage], outputs, concurrency_id="gpu", concurrency_limit=1
+        )
         app.load(on_pick, picked, outputs)
     return app

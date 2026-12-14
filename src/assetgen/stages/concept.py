@@ -44,12 +44,12 @@ def generate_many(params: dict, prompts: list[str], reference: Image.Image | Non
     if name not in MODELS:
         raise SystemExit(f"unknown concept model {name!r}; models: {', '.join(MODELS)}")
     if reference is not None and name != "flux2-klein-4b":
-        raise SystemExit("redrawing a source image needs concept.model = \"flux2-klein-4b\"")
+        raise SystemExit('redrawing a source image needs concept.model = "flux2-klein-4b"')
     repo, revision = MODELS[name]
     embeds = encode(name, repo, revision, prompts, params.get("encoder_quant", "int8"))
     dtype = getattr(torch, params.get("dtype", "float16"))
     pipe = load_denoiser(name, repo, revision, params.get("quant", "nf4"), dtype)
-    settings = dict(width=params["width"], height=params["height"], num_inference_steps=params["steps"])
+    settings = {"width": params["width"], "height": params["height"], "num_inference_steps": params["steps"]}
     if name == "flux2-klein-4b":
         settings["guidance_scale"] = 1.0
         if reference is not None:
@@ -59,7 +59,9 @@ def generate_many(params: dict, prompts: list[str], reference: Image.Image | Non
     latents = []
     for embed in embeds:
         generator = torch.Generator("cuda").manual_seed(params["seed"])
-        latents.append(pipe(**settings, prompt_embeds=embed.to(dtype), generator=generator, output_type="latent").images.cpu())
+        latents.append(
+            pipe(**settings, prompt_embeds=embed.to(dtype), generator=generator, output_type="latent").images.cpu()
+        )
     return decode(pipe, name, latents)
 
 
@@ -112,11 +114,20 @@ def encode(name: str, repo: str, revision: str, prompts: list[str], quant: str) 
 
     tokenizer = AutoTokenizer.from_pretrained(repo, subfolder="tokenizer", revision=revision)
     encoder = AutoModelForCausalLM.from_pretrained(
-        repo, subfolder="text_encoder", revision=revision, dtype=torch.bfloat16,
-        quantization_config=quantization(quant, "transformers"), device_map="cuda",
+        repo,
+        subfolder="text_encoder",
+        revision=revision,
+        dtype=torch.bfloat16,
+        quantization_config=quantization(quant, "transformers"),
+        device_map="cuda",
     )
     pipe = pipeline_class(name).from_pretrained(
-        repo, revision=revision, text_encoder=encoder, tokenizer=tokenizer, transformer=None, vae=None,
+        repo,
+        revision=revision,
+        text_encoder=encoder,
+        tokenizer=tokenizer,
+        transformer=None,
+        vae=None,
     )
     embeds = []
     with torch.no_grad():
@@ -136,11 +147,20 @@ def load_denoiser(name: str, repo: str, revision: str, quant: str, dtype: torch.
     from diffusers import AutoModel
 
     transformer = AutoModel.from_pretrained(
-        repo, subfolder="transformer", revision=revision, torch_dtype=dtype,
-        quantization_config=quantization(quant, "diffusers", dtype), device_map="cuda",
+        repo,
+        subfolder="transformer",
+        revision=revision,
+        torch_dtype=dtype,
+        quantization_config=quantization(quant, "diffusers", dtype),
+        device_map="cuda",
     )
     pipe = pipeline_class(name).from_pretrained(
-        repo, revision=revision, transformer=transformer, text_encoder=None, tokenizer=None, torch_dtype=dtype,
+        repo,
+        revision=revision,
+        transformer=transformer,
+        text_encoder=None,
+        tokenizer=None,
+        torch_dtype=dtype,
     )
     return pipe
 

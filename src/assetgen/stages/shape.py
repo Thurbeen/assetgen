@@ -21,7 +21,11 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     from image_process import prepare_image
     from triposg.pipelines.pipeline_triposg import TripoSGPipeline
 
-    for component in ("schedulers.scheduling_rectified_flow", "models.autoencoders.autoencoder_kl_triposg", "models.transformers.triposg_transformer"):
+    for component in (
+        "schedulers.scheduling_rectified_flow",
+        "models.autoencoders.autoencoder_kl_triposg",
+        "models.transformers.triposg_transformer",
+    ):
         importlib.import_module(f"triposg.{component}")
 
     torch.cuda.reset_peak_memory_stats()
@@ -40,7 +44,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     preview(mesh, params.get("preview_faces", 150000)).export(folder / "raw_preview.glb")
     return {
         "model": f"{repo}@{revision[:8]}",
-        "faces": int(len(mesh.faces)),
+        "faces": len(mesh.faces),
         "watertight": bool(mesh.is_watertight),
         "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
     }
@@ -60,7 +64,7 @@ def preview(mesh, faces: int):
 def triposg_commit(code: Path) -> str:
     import subprocess
 
-    done = subprocess.run(["git", "-C", str(code), "rev-parse", "HEAD"], capture_output=True, text=True)
+    done = subprocess.run(["git", "-C", str(code), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
     return done.stdout.strip()
 
 

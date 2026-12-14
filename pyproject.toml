@@ -38,3 +38,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 120

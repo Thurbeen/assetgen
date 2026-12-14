@@ -26,10 +26,14 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     for side in ("back", "left", "right"):
         if (folder / f"cutout_{side}.png").exists():
             views[side] = folder / f"cutout_{side}.png"
-    texture, fits = bake_projection(body, folder, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0))
+    texture, fits = bake_projection(
+        body, folder, views, params["texture_size"], params["posterize"], params.get("view_sharpness", 3.0)
+    )
     bones = rig(body, params) if params["rig"] == "humanoid" else 0
     shade(body, texture)
-    bpy.ops.export_scene.gltf(filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False)
+    bpy.ops.export_scene.gltf(
+        filepath=str(folder / "game.glb"), export_format="GLB", export_apply=False, export_animations=False
+    )
     render_previews(body, folder)
     return {
         "raw_triangles": raw_triangles,
@@ -142,7 +146,9 @@ def decimate(obj, triangles: int) -> None:
         current = triangle_count(obj)
         if current <= triangles:
             return
-        apply_modifier(obj, "DECIMATE", decimate_type="COLLAPSE", ratio=triangles / current * 0.995, use_collapse_triangulate=True)
+        apply_modifier(
+            obj, "DECIMATE", decimate_type="COLLAPSE", ratio=triangles / current * 0.995, use_collapse_triangulate=True
+        )
 
 
 def unwrap(obj) -> None:
@@ -265,7 +271,11 @@ def surface_points(obj, per_triangle: int = 12) -> np.ndarray:
     fold = a + b > 1
     a, b = np.where(fold, 1 - a, a), np.where(fold, 1 - b, b)
     corners = co[triangles]
-    points = corners[:, None, 0] + a * (corners[:, None, 1] - corners[:, None, 0]) + b * (corners[:, None, 2] - corners[:, None, 0])
+    points = (
+        corners[:, None, 0]
+        + a * (corners[:, None, 1] - corners[:, None, 0])
+        + b * (corners[:, None, 2] - corners[:, None, 0])
+    )
     return np.concatenate([co, points.reshape(-1, 3)])
 
 
@@ -290,7 +300,9 @@ def visible(positions: np.ndarray, surface: np.ndarray, side: str, cells: int = 
     return seen.reshape(positions.shape[:2]).astype(float)
 
 
-def bake_projection(obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float) -> tuple[Path, dict]:
+def bake_projection(
+    obj, folder: Path, views: dict[str, Path], size: int, posterize: int, sharpness: float
+) -> tuple[Path, dict]:
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -359,10 +371,20 @@ def shade(obj, texture: Path) -> None:
 def joints(obj, params: dict) -> dict:
     co = coords(obj)
     top = co[:, 2].max()
-    hips, chest, neck, shoulder = (params.get(k, d) * top for k, d in (("rig_hips", 0.5), ("rig_chest", 0.7), ("rig_neck", 0.82), ("rig_shoulder", 0.78)))
+    hips, chest, neck, shoulder = (
+        params.get(k, d) * top
+        for k, d in (("rig_hips", 0.5), ("rig_chest", 0.7), ("rig_neck", 0.82), ("rig_shoulder", 0.78))
+    )
     arm_band = co[(co[:, 2] > hips * 0.8) & (co[:, 2] < shoulder)]
     feet = co[co[:, 2] < top * 0.08]
-    found = {"hips": (0, 0, hips), "spine": (0, 0, (hips + chest) / 2), "chest": (0, 0, chest), "neck": (0, 0, neck), "head": (0, 0, neck + (top - neck) * 0.25), "head_end": (0, 0, top)}
+    found = {
+        "hips": (0, 0, hips),
+        "spine": (0, 0, (hips + chest) / 2),
+        "chest": (0, 0, chest),
+        "neck": (0, 0, neck),
+        "head": (0, 0, neck + (top - neck) * 0.25),
+        "head_end": (0, 0, top),
+    }
     for side, sign in (("L", 1), ("R", -1)):
         reach = arm_band[np.argmax(arm_band[:, 0] * sign)]
         hand = np.array([reach[0] * 0.9, 0.0, reach[2]])
@@ -386,7 +408,13 @@ def joints(obj, params: dict) -> dict:
 
 def rig(obj, params: dict) -> int:
     at = joints(obj, params)
-    chain = [("hips", "hips", "spine", None), ("spine", "spine", "chest", "hips"), ("chest", "chest", "neck", "spine"), ("neck", "neck", "head", "chest"), ("head", "head", "head_end", "neck")]
+    chain = [
+        ("hips", "hips", "spine", None),
+        ("spine", "spine", "chest", "hips"),
+        ("chest", "chest", "neck", "spine"),
+        ("neck", "neck", "head", "chest"),
+        ("head", "head", "head_end", "neck"),
+    ]
     for s in ("L", "R"):
         chain += [
             (f"clavicle.{s}", f"clavicle.{s}", f"upper_arm.{s}", "chest"),

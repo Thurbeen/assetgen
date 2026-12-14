@@ -34,7 +34,9 @@ def main(argv=None) -> None:
 
 
 def command(argv=None) -> None:
-    parser = argparse.ArgumentParser(prog="assetgen", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        prog="assetgen", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     new = commands.add_parser("new", help="create an asset folder")
@@ -108,7 +110,9 @@ def emit(folder: Path, state: dict, ran: list[str]) -> None:
     print(json.dumps({"dir": str(Path(folder).resolve()), **state}, indent=2))
     failed = [s for s in ran if state["stages"][s]["status"] == "failed"]
     if failed:
-        sys.exit(f"stage {failed[0]} failed: {state['stages'][failed[0]]['metrics'].get('error')}; see {Path(folder) / failed[0]}.log")
+        sys.exit(
+            f"stage {failed[0]} failed: {state['stages'][failed[0]]['metrics'].get('error')}; see {Path(folder) / failed[0]}.log"
+        )
 
 
 if __name__ == "__main__":
