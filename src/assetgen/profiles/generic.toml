@@ -6,6 +6,9 @@ width = 768
 height = 1024
 steps = 4
 seed = 1
+quant = "nf4"
+encoder_quant = "int8"
+dtype = "float16"
 
 [cutout]
 model = "birefnet"
