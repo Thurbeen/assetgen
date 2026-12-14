@@ -36,35 +36,34 @@ def compose_prompt(prompt: str, params: dict, editing: bool) -> str:
 
 
 def generate(params: dict, prompt: str, reference: Image.Image | None) -> Image.Image:
+    return generate_many(params, [prompt], reference)[0]
+
+
+def generate_many(params: dict, prompts: list[str], reference: Image.Image | None) -> list[Image.Image]:
     name = params["model"]
     if name not in MODELS:
         raise SystemExit(f"unknown concept model {name!r}; models: {', '.join(MODELS)}")
     if reference is not None and name != "flux2-klein-4b":
         raise SystemExit("redrawing a source image needs concept.model = \"flux2-klein-4b\"")
     repo, revision = MODELS[name]
-    embeds = encode(name, repo, revision, prompt, params.get("encoder_quant", "int8"))
+    embeds = encode(name, repo, revision, prompts, params.get("encoder_quant", "int8"))
     dtype = getattr(torch, params.get("dtype", "float16"))
     pipe = load_denoiser(name, repo, revision, params.get("quant", "nf4"), dtype)
-    generator = torch.Generator("cuda").manual_seed(params["seed"])
-    settings = dict(
-        prompt_embeds=embeds.to(dtype),
-        width=params["width"],
-        height=params["height"],
-        num_inference_steps=params["steps"],
-        generator=generator,
-    )
+    settings = dict(width=params["width"], height=params["height"], num_inference_steps=params["steps"])
     if name == "flux2-klein-4b":
         settings["guidance_scale"] = 1.0
         if reference is not None:
             settings["image"] = [fit(reference, params["width"], params["height"])]
     else:
         settings["guidance_scale"] = 0.0
-    latents = pipe(**settings, output_type="latent").images
+    latents = []
+    for embed in embeds:
+        generator = torch.Generator("cuda").manual_seed(params["seed"])
+        latents.append(pipe(**settings, prompt_embeds=embed.to(dtype), generator=generator, output_type="latent").images.cpu())
     return decode(pipe, name, latents)
 
 
-def decode(pipe, name: str, latents: torch.Tensor) -> Image.Image:
-    latents = latents.cpu()
+def decode(pipe, name: str, latents: list[torch.Tensor]) -> list[Image.Image]:
     vae, processor = pipe.vae.cpu(), pipe.image_processor
     del pipe
     gc.collect()
@@ -73,12 +72,15 @@ def decode(pipe, name: str, latents: torch.Tensor) -> Image.Image:
     vae.enable_tiling()
     vae.tile_sample_min_size = 512
     vae.tile_latent_min_size = 512 // 8
-    latents = latents.to("cuda", vae.dtype)
-    if name == "z-image-turbo":
-        latents = latents / vae.config.scaling_factor + vae.config.shift_factor
-    with torch.no_grad():
-        image = vae.decode(latents, return_dict=False)[0]
-    return processor.postprocess(image, output_type="pil")[0]
+    images = []
+    for latent in latents:
+        latent = latent.to("cuda", vae.dtype)
+        if name == "z-image-turbo":
+            latent = latent / vae.config.scaling_factor + vae.config.shift_factor
+        with torch.no_grad():
+            image = vae.decode(latent, return_dict=False)[0]
+        images.append(processor.postprocess(image, output_type="pil")[0])
+    return images
 
 
 def fit(image: Image.Image, width: int, height: int) -> Image.Image:
@@ -105,7 +107,7 @@ def pipeline_class(name: str):
     return Flux2KleinPipeline if name == "flux2-klein-4b" else ZImagePipeline
 
 
-def encode(name: str, repo: str, revision: str, prompt: str, quant: str) -> torch.Tensor:
+def encode(name: str, repo: str, revision: str, prompts: list[str], quant: str) -> list[torch.Tensor]:
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(repo, subfolder="tokenizer", revision=revision)
@@ -116,11 +118,14 @@ def encode(name: str, repo: str, revision: str, prompt: str, quant: str) -> torc
     pipe = pipeline_class(name).from_pretrained(
         repo, revision=revision, text_encoder=encoder, tokenizer=tokenizer, transformer=None, vae=None,
     )
+    embeds = []
     with torch.no_grad():
-        if name == "flux2-klein-4b":
-            embeds, _ = pipe.encode_prompt(prompt, device="cuda")
-        else:
-            embeds, _ = pipe.encode_prompt(prompt, device="cuda", do_classifier_free_guidance=False)
+        for prompt in prompts:
+            if name == "flux2-klein-4b":
+                embed, _ = pipe.encode_prompt(prompt, device="cuda")
+            else:
+                embed, _ = pipe.encode_prompt(prompt, device="cuda", do_classifier_free_guidance=False)
+            embeds.append(embed)
     del pipe, encoder
     gc.collect()
     torch.cuda.empty_cache()

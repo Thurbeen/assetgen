@@ -10,10 +10,13 @@ quant = "nf4"
 encoder_quant = "int8"
 dtype = "float16"
 
-[back]
-enabled = true
-prompt = "Show this exact character from behind: back view, the same standing A-pose, full body from head to feet, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+[views]
+sides = ["back", "left", "right"]
 seed = 2
+consistency = "It is the same person in the same outfit: every helmet, hat, hood, mask, armour piece, fur, strap and accessory visible from the front is still worn and seen from this angle, with the same shape, material and colour. Nothing is removed or added."
+back_prompt = "Show this exact character from behind: back view, the same standing A-pose, full body from head to feet, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+left_prompt = "Show this exact character in a strict side profile view of its left side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
+right_prompt = "Show this exact character in a strict side profile view of its right side, turned 90 degrees, full body from head to feet, arms relaxed at its sides, plain white background, even flat lighting, no shadow. Keep the outfit, colours and proportions."
 
 [cutout]
 model = "birefnet"

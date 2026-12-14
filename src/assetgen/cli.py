@@ -10,8 +10,8 @@ Every command prints JSON on stdout, so a script or a Claude Code session can dr
   assetgen profiles
   assetgen ui [--work work] [--port 7860]
 
-Stages, in order: concept (text or image -> concept.png), back (-> concept_back.png),
-cutout (-> cutout.png, cutout_back.png),
+Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
+cutout (-> cutout*.png),
 shape (-> raw.glb), game (-> game.glb and previews). Outputs live in the asset dir
 next to asset.json, which holds the params, status, metrics and timings of each stage.
 """

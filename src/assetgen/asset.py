@@ -6,17 +6,17 @@ from pathlib import Path
 
 from . import profiles
 
-STAGES = ("concept", "back", "cutout", "shape", "game")
+STAGES = ("concept", "views", "cutout", "shape", "game")
 OUTPUTS = {
     "concept": ["concept.png"],
-    "back": ["concept_back.png"],
-    "cutout": ["cutout.png", "cutout_back.png"],
+    "views": ["concept_back.png", "concept_left.png", "concept_right.png"],
+    "cutout": ["cutout.png", "cutout_back.png", "cutout_left.png", "cutout_right.png"],
     "shape": ["raw.glb"],
     "game": ["game.glb", "preview_front.png", "preview_three_quarter.png", "preview_side.png", "preview_back.png"],
 }
 INPUTS = {
     "concept": [],
-    "back": ["concept.png"],
+    "views": ["concept.png"],
     "cutout": ["concept.png"],
     "shape": ["cutout.png"],
     "game": ["raw.glb", "cutout.png"],
