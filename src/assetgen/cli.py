@@ -8,6 +8,7 @@ Every command prints JSON on stdout, so a script or a Claude Code session can dr
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>
   assetgen inspect <asset dir> --colour-by-height | --colour-by-facing
+  assetgen page <asset dir> [--out page.html] [--extra old=old.glb]
   assetgen profiles
   assetgen setup [--models flux2-klein-4b z-image-turbo]
   assetgen ui [--work work] [--port 7860]
@@ -68,6 +69,11 @@ def command(argv=None) -> None:
     inspect.add_argument("--colour-by-height", action="store_true")
     inspect.add_argument("--colour-by-facing", action="store_true")
 
+    page = commands.add_parser("page", help="write one self-contained HTML viewer of model.glb")
+    page.add_argument("dir", type=Path)
+    page.add_argument("--out", type=Path, help="default: <asset dir>/page.html")
+    page.add_argument("--extra", action="append", default=[], metavar="NAME=PATH.glb", help="another glb to compare")
+
     commands.add_parser("profiles", help="list profiles and their params")
 
     setup = commands.add_parser("setup", help="fetch the TripoSG code and every model's weights")
@@ -96,6 +102,11 @@ def command(argv=None) -> None:
 
         glb = args.dir / "game.glb"
         print(json.dumps(measure.colour_by_facing(glb) if args.colour_by_facing else measure.colour_by_height(glb)))
+    elif args.command == "page":
+        from . import page as viewer
+
+        extras = dict(extra_glb(text) for text in args.extra)
+        print(json.dumps({"page": str(viewer.write(args.dir, args.out, extras).resolve())}))
     elif args.command == "profiles":
         print(json.dumps({name: profiles.load(name) for name in profiles.names()}, indent=2))
     elif args.command == "setup":
@@ -106,6 +117,13 @@ def command(argv=None) -> None:
         from . import ui as interface
 
         interface.launch(args.work, args.port)
+
+
+def extra_glb(text: str) -> tuple[str, Path]:
+    name, _, path = text.partition("=")
+    if not name or not path:
+        raise AssetError(f"--extra wants name=path.glb, got {text!r}")
+    return name, Path(path)
 
 
 def emit(folder: Path, state: dict, ran: list[str]) -> None:
