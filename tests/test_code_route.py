@@ -302,3 +302,25 @@ def test_a_stage_never_clears_a_symlink_it_did_not_write(tmp_path: Path):
     assert out.returncode != 0
     assert "dangling.glb" in out.stderr
     assert link.is_symlink()
+
+
+def test_new_refuses_a_folder_that_already_holds_files(tmp_path: Path):
+    folder = tmp_path / "default" / "imp"
+    folder.mkdir(parents=True)
+    (folder / "model.py").write_text("someone else's generator")
+    image = tmp_path / "concept.png"
+    Image.new("RGB", (4, 4)).save(image)
+
+    out = run_cli_raw("new", "imp", "--route", "code", "--image", str(image), "--root", str(tmp_path))
+
+    assert out.returncode != 0
+    assert str(folder) in out.stderr
+    assert sorted(p.name for p in folder.iterdir()) == ["model.py"]
+    assert (folder / "model.py").read_text() == "someone else's generator"
+
+
+def test_new_accepts_an_empty_existing_folder(tmp_path: Path):
+    folder = tmp_path / "default" / "imp"
+    folder.mkdir(parents=True)
+
+    assert Path(run_cli("new", "imp", "--route", "code", "--root", str(tmp_path))["dir"]) == folder

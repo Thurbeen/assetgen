@@ -123,6 +123,8 @@ def create(
     folder = project_dir(project, root) / slug(name)
     if (folder / MANIFEST).exists():
         raise AssetError(f"{folder} already exists; pick another name or use `assetgen stage`")
+    if folder.is_dir() and any(folder.iterdir()):
+        raise AssetError(f"{folder} already holds files that are not an asset; pick another name or move them")
     folder.mkdir(parents=True, exist_ok=True)
     state = {
         "name": folder.name,
@@ -138,7 +140,7 @@ def create(
         shutil.copyfile(image, folder / "source.png")
         state["source_image"] = "source.png"
         state["files"] = {"source.png": provenance.sha256(folder / "source.png")}
-    if route == "code" and not (folder / "model.py").exists():
+    if route == "code":
         (folder / "model.py").write_text((resources.files("assetgen.parts") / "scaffold.py").read_text())
     save(folder, state)
     return folder
