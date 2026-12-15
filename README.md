@@ -90,6 +90,8 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 
 `core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and `assetgen verify`, which checks every file of a store against the sha256 its manifest records. See [docs/store-contract.md](docs/store-contract.md); its tests are `cd core && npm test`.
 
+`core/src/mesh/` holds the quality checks: `assetgen check mesh|uv|texture|silhouette|lod` measures a glTF model or PNG images and judges the numbers against the thresholds passed in. See [docs/quality-checks.md](docs/quality-checks.md).
+
 ## Driving it from Claude Code
 
 `.claude/skills/assetgen/SKILL.md` tells a Claude Code session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.
