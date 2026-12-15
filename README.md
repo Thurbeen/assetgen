@@ -57,7 +57,15 @@ Every command prints JSON. `assetgen --help` lists them all.
 - **Review**, `/review`: a person approves an asset's current views or comments on them. A comment names views with tags in its text: `@front`, `@back`, `@left`, `@right` or `@top`, among the views the asset has. Each tag applies to the text after it, up to the next tag. Consecutive tags share one text, and text before the first tag is about the whole asset. Typing `@` offers the asset's views, an unknown tag is flagged before sending, and clicking a thumbnail while a comment is being written inserts its tag. It is keyboard-driven: `A` approves, `C` comments, `J`/`K` move between assets, `1`–`5` switch views, `F` opens the lightbox and `U` undoes within 10 s. `/review/waiting` and `/review/approved` list the decided assets;
 - **Fleet**, `/fleet`: Tasks, their open Questions and results, served only when the config names a Fleet command.
 
-The page updates live over server-sent events. It works on a phone, with a bottom tab bar.
+The page updates live over server-sent events. Its layout follows the screen:
+
+| Screen | Navigation |
+| --- | --- |
+| Wider than 1100 px | A 240 px sidebar; `[` or its last button collapses it to a 64 px rail, and the choice is kept. |
+| 761 to 1100 px wide, or at most 500 px tall (a phone held sideways) | The rail. |
+| At most 760 px wide | A bottom tab bar; the Review tab carries a switch between To review, Waiting and Approved. |
+
+On a touch screen every control is at least 44 px, a sideways swipe on the review image changes the view, and the comment box moves to the top of the screen so it stays above the keyboard.
 
 It needs Node 26 or later, which runs the TypeScript server directly. There is no runtime dependency; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build.
 
@@ -196,4 +204,4 @@ python3 scripts/private_content.py check --range origin/main..HEAD
 
 The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline. The last command keeps a private project's names out of this public repository; see [docs/private-content.md](docs/private-content.md).
 
-The dashboard has its own tests: `cd dashboard && npm test`.
+The dashboard has its own tests: `cd dashboard && npm test`. They include browser checks at six screen sizes, which drive an installed Chromium over the DevTools protocol and are skipped when none is found; `CHROME_BIN` names another browser.
