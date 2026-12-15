@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/approvals.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "entries"
+  ],
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "asset",
+          "round",
+          "views",
+          "decision",
+          "comment",
+          "view_comments",
+          "at"
+        ],
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "round": {
+            "type": "string"
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "decision": {
+            "enum": [
+              "approved",
+              "comment"
+            ]
+          },
+          "comment": {
+            "type": "string"
+          },
+          "view_comments": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "type": "string"
+              }
+            }
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}",
+            "description": "ISO 8601 date and time"
+          },
+          "text": {
+            "type": "string"
+          },
+          "notified": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "title": "Approvals",
+  "description": "_pipeline/approvals.json: a log where the latest entry of an asset and round wins"
+}

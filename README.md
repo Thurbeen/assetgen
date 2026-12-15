@@ -86,6 +86,10 @@ The outline is a second, single-sided material in the same skinned mesh, so it f
 
 TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed. TripoSG evaluates its field only in a band around the surface; the stand-in fills the other cells from the nearest evaluated value and takes the outside sign from the band's outer rim. A constant far-field fill (as the first stand-in did) draws the octree's blocks as stair-steps.
 
+## Store contract
+
+`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and `assetgen verify`, which checks every file of a store against the sha256 its manifest records. See [core/README.md](core/README.md); its tests are `cd core && npm test`.
+
 ## Driving it from Claude Code
 
 `.claude/skills/assetgen/SKILL.md` tells a Claude Code session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.

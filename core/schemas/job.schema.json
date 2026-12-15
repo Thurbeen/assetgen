@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/job.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "job_key",
+    "asset",
+    "round",
+    "stage",
+    "inputs",
+    "params",
+    "tool",
+    "image",
+    "seed",
+    "assetgen_commit",
+    "output_dir"
+  ],
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 2
+    },
+    "job_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256 of a file's bytes, lower-case hex"
+    },
+    "asset": {
+      "type": "string"
+    },
+    "round": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "object",
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
+              "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "sha256 of a file's bytes, lower-case hex"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "params": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {}
+      }
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "image": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "digest of a worker's container image"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null for a stage that runs in the core's own process"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "assetgen_commit": {
+      "type": "string"
+    },
+    "output_dir": {
+      "type": "string",
+      "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
+      "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Job",
+  "description": "job.json: what a worker receives for one stage of one asset"
+}

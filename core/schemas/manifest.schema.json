@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/manifest.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "project",
+    "id",
+    "kind",
+    "rounds"
+  ],
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 2
+    },
+    "project": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "rounds": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "object",
+          "required": [
+            "created_at",
+            "stages"
+          ],
+          "properties": {
+            "created_at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}",
+              "description": "ISO 8601 date and time"
+            },
+            "label": {
+              "type": "string"
+            },
+            "redo_of": {
+              "type": "string",
+              "description": "the round this one redraws"
+            },
+            "comment": {
+              "type": "string",
+              "description": "the redo comment this round answers"
+            },
+            "stages": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "job_key",
+                    "inputs",
+                    "params",
+                    "tool",
+                    "image",
+                    "outputs",
+                    "metrics",
+                    "provenance"
+                  ],
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "produced",
+                        "checked",
+                        "qa-passed",
+                        "approved",
+                        "redo"
+                      ]
+                    },
+                    "job_key": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "description": "sha256 of a file's bytes, lower-case hex"
+                    },
+                    "inputs": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^.*$": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$",
+                          "description": "sha256 of a file's bytes, lower-case hex"
+                        }
+                      },
+                      "description": "input files by name, each named by its sha256"
+                    },
+                    "params": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^.*$": {}
+                      }
+                    },
+                    "tool": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "version"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "image": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^sha256:[0-9a-f]{64}$",
+                          "description": "digest of a worker's container image"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "null for a stage that runs in the core's own process"
+                    },
+                    "outputs": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$",
+                          "description": "sha256 of a file's bytes, lower-case hex"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "files by path, each with its sha256"
+                    },
+                    "metrics": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^.*$": {}
+                      }
+                    },
+                    "provenance": {
+                      "type": "object",
+                      "required": [
+                        "model_revision",
+                        "tool_versions",
+                        "seed",
+                        "assetgen_commit"
+                      ],
+                      "properties": {
+                        "model_revision": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tool_versions": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^.*$": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "seed": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "assetgen_commit": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "description": "rounds by name; a round is never rewritten once its outputs are produced"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Asset manifest",
+  "description": "<asset>/manifest.json, store contract version 2"
+}
