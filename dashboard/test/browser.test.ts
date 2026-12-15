@@ -459,6 +459,11 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     await browser.until(READY["/review/all"], "the list");
     assert.equal(await browser.evaluate("document.querySelector('[data-filter=status][data-value=to-review]').getAttribute('aria-pressed')"), "true", "the filters survive the visit");
 
+    await browser.open(`${base}/review/all?status=approved&asset=armchair`, ASSET_READY);
+    assert.equal(await browser.evaluate(shownAsset), "armchair", "an asset outside the filters still opens as itself");
+    await browser.open(`${base}/review/all?asset=no_such_asset`, "document.querySelector('main .empty')");
+    assert.equal(await browser.evaluate("document.querySelector('[data-action=approve]')"), null, "an unknown asset never shows another one in its place");
+
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, ONE_ASSET);
       assert.match(await browser.evaluate<string>("document.querySelector('.asset-findings').textContent"), /the crack does not continue on the back/, viewport.name);

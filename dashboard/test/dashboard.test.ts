@@ -458,10 +458,13 @@ describe("assetgen dashboard", () => {
     const reopened = (await state()).commented.find((i) => i.asset === "gem");
     assert.deepEqual(viewsApproved(reopened), { front: true, top: false });
     const message = sent().slice(sentBefore).map((call) => call[2]).find((m) => m.includes("asset gem,"));
-    assert.match(String(message), /Redraw only the top view\. The front view stays approved: do not redraw it\./);
+    assert.match(String(message), /The approved top view is reopened for a redraw\. The front view stays approved: do not redraw it\./);
 
     assert.equal((await post({ ...gem, decision: "comment", text: "@front add a crack" })).status, 200);
     assert.deepEqual(decisions().at(-1)?.reopens, ["front"]);
+    const second = String(sent().map((call) => call[2]).findLast((m) => m.includes("asset gem,")));
+    assert.match(second, /The approved front view is reopened for a redraw\.$|The approved front view is reopened for a redraw\. Recorded/);
+    assert.doesNotMatch(second, /stays? approved/, "top was reopened by the comment before: it is not called approved");
     assert.deepEqual(viewsApproved((await state()).commented.find((i) => i.asset === "gem")), { front: false, top: false });
 
     assert.equal((await post({ ...gem, decision: "approve" })).status, 200);

@@ -291,20 +291,21 @@ const oneLine = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
 
 const viewList = (views: string[]) => `${views.join(", ")} ${views.length === 1 ? "view" : "views"}`;
 
-function redrawScope(entry: Decision): string {
+function redrawScope(entry: Decision, stillApproved: string[]): string {
   const reopened = entry.reopens ?? [];
-  const kept = entry.views.filter((view) => !reopened.includes(view));
-  if (!reopened.length || !kept.length) return "";
-  return `Redraw only the ${viewList(reopened)}. The ${viewList(kept)} ${kept.length === 1 ? "stays" : "stay"} approved: do not redraw ${kept.length === 1 ? "it" : "them"}.`;
+  if (!reopened.length) return "";
+  const one = stillApproved.length === 1;
+  const kept = stillApproved.length ? ` The ${viewList(stillApproved)} ${one ? "stays" : "stay"} approved: do not redraw ${one ? "it" : "them"}.` : "";
+  return `The approved ${viewList(reopened)} ${reopened.length === 1 ? "is" : "are"} reopened for a redraw.${kept}`;
 }
 
-export function reviewMessage(entry: Decision, decisionsFile: string): string {
+export function reviewMessage(entry: Decision, decisionsFile: string, stillApproved: string[] = []): string {
   const perView = Object.entries(entry.view_comments).map(([view, text]) => `${view}: ${oneLine(text)}`).join("; ");
   return [
     `Review comment on asset ${entry.asset}, round ${entry.round}: not approved.`,
     entry.comment ? `Comment: ${oneLine(entry.comment)}.` : "",
     perView ? `Per view: ${perView}.` : "",
-    redrawScope(entry),
+    redrawScope(entry, stillApproved),
     `Recorded in ${basename(decisionsFile)}.`,
   ]
     .filter(Boolean)
@@ -327,7 +328,7 @@ export async function notifyAll(commands: Notify[], summary: string): Promise<Re
   return Object.fromEntries(results);
 }
 
-const notify = (config: Config, entry: Decision) => notifyAll(config.review.notify, reviewMessage(entry, config.review.decisions ?? ""));
+const notify = (config: Config, entry: Decision, stillApproved: string[]) => notifyAll(config.review.notify, reviewMessage(entry, config.review.decisions ?? "", stillApproved));
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -390,7 +391,8 @@ async function decide(config: Config, body: unknown): Promise<Decision> {
   const entries = [...decisionsToExtend(file), entry];
   writeAtomically(file, entries);
   if (entry.decision === "comment") {
-    entry.notified = await notify(config, entry);
+    const stillApproved = views.filter((view) => item.views[view].approved && !entry.reopens?.includes(view));
+    entry.notified = await notify(config, entry, stillApproved);
     try {
       writeAtomically(file, entries);
     } catch (error) {

@@ -141,15 +141,18 @@ async function getJson<T>(path: string): Promise<T> {
 
 async function load(force = false) {
   const r = route();
-  if ((r === "qa" || r === "monitor" || r === "review" || r === "all") && (force || !state.findings)) state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
+  if ((r === "qa" || r === "monitor") && (force || !state.findings)) state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if (REVIEW_ROUTES.includes(r) && (force || !state.review)) state.review = await getJson<Review>("/api/review");
+  if ((r === "review" || r === "all") && (force || !state.findings)) state.findings = await getJson<{ items: Finding[] }>("/api/findings").then((found) => found.items, () => state.findings);
   if (r === "overview" && state.summary?.palette && (force || !state.palette)) state.palette = await getJson<PaletteState>("/api/palette");
   if (r === "fleet" && (force || !state.fleet)) state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
   render();
 }
 
+let shownRoute: Route | undefined;
 function onRoute() {
-  state.findingsShown = FINDINGS_PAGE;
+  if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
+  shownRoute = route();
   render();
   load().catch((error) => toast(String(error), "error"));
 }
@@ -512,15 +515,23 @@ function assetHref(asset?: string): string {
   return `${ROUTE_PATH.all}${params.size ? `?${params}` : ""}`;
 }
 
+function filteredWithOpenAsset(): Asset[] {
+  const matches = filteredAssets();
+  const wanted = openAsset();
+  const outside = wanted !== null && !matches.some((a) => a.asset === wanted) ? allAssets().find((a) => a.asset === wanted) : undefined;
+  return outside ? [...matches, outside].sort((a, b) => a.asset.localeCompare(b.asset)) : matches;
+}
+
 function reviewQueue(): ReviewItem[] {
-  if (route() === "all") return filteredAssets();
+  if (route() === "all") return filteredWithOpenAsset();
   const pending = state.pending;
   return (state.review?.toReview ?? []).filter((i) => !(pending && pending.asset === i.asset && pending.round === i.round));
 }
 
 function showAsset(asset: string, round: string) {
   state.reviewKey = `${asset}|${round}`;
-  if (openAsset() !== null) history.replaceState(null, "", assetHref(asset));
+  const open = openAsset();
+  if (open !== null && open !== asset) history.replaceState(null, "", assetHref(asset));
 }
 
 const reviewKey = (item: ReviewItem) => `${item.asset}|${item.round}`;
@@ -536,6 +547,7 @@ function currentItem(): ReviewItem | undefined {
   if (!queue.length) return undefined;
   const wanted = openAsset();
   const kept = queue.findIndex((i) => (wanted === null ? reviewKey(i) === state.reviewKey : i.asset === wanted));
+  if (wanted !== null && kept < 0) return undefined;
   state.reviewIndex = kept >= 0 ? kept : Math.min(Math.max(state.reviewIndex, 0), queue.length - 1);
   const item = queue[state.reviewIndex];
   showAsset(item.asset, item.round);
@@ -577,7 +589,7 @@ function reviewView(): string {
     : "";
   const header = titled(stepper);
   const banner = state.review.error ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>` : "";
-  if (!item && all) return `${header}${banner}<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
+  if (!item && all) return `${header}${banner}<div class="empty">${icon("empty")}<p>${esc(openAsset())} is not a drawn asset in this store.</p></div>`;
   if (!item) {
     return `${header}${banner}<div class="empty">${icon("empty")}<p>Nothing waits for review.</p><p class="mono">${state.review.waitingQa.length} assets wait for QA · ${state.review.openFindings.length} have open findings</p></div>`;
   }
@@ -600,7 +612,7 @@ function reviewView(): string {
         <button class="chip zoom" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">${icon("fullscreen", "sm")} fullscreen <kbd>F</kbd></button>
       </div>
       <div class="views" role="group" aria-label="Views">${views
-        .map((v, n) => `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok" title="approved">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`)
+        .map((v, n) => `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`)
         .join("")}</div>
     </div>
     <div class="panel">
