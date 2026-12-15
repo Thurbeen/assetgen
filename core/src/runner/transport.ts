@@ -14,14 +14,16 @@ const ERROR_TAIL_CHARACTERS = 500;
 const DEFAULT_POLL_MS = 1000;
 const LEFT_WORKER_POLL_MS = 50;
 
+const ZOMBIE = "Z";
+
 export class JobFailure extends Error {}
 
 export type JobRun = { dir: string; job: Job };
 
 function startTimeOf(pid: number): string | undefined {
   try {
-    const afterName = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1) ?? "";
-    return afterName.split(" ")[19];
+    const [state, ...rest] = (readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1) ?? "").split(" ");
+    return state === ZOMBIE ? undefined : rest[18];
   } catch {
     return undefined;
   }

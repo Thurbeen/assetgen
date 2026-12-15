@@ -7,11 +7,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { addToQueue } from "../../src/runner/queue.ts";
 import { runQueue } from "../../src/runner/runner.ts";
-import { batch, capture, idleGpu, makeWorld, readManifestJson, stage, type World } from "./support.ts";
+import type { GpuProbe } from "../../src/runner/gpu.ts";
+import { batch, capture, cliStartWith, fakeWorker, idleGpu, makeWorld, readManifestJson, stage, started, until, type World } from "./support.ts";
 
 type Posted = { job_key: string; asset: string; stage: string; output_dir: string };
 
 function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer?: (job: Posted) => object }) {
+  const gate = { open: true };
   const jobs = new Map<string, { job: Posted; polls: number }>();
   const posts: string[] = [];
   const server: Server = createServer((request, response) => {
@@ -30,7 +32,7 @@ function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer
     const known = jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return reply(404, { error: "no such job" });
     known.polls += 1;
-    if (known.polls <= options.pollsBeforeDone) return reply(202, { job_key: known.job.job_key });
+    if (!gate.open || known.polls <= options.pollsBeforeDone) return reply(202, { job_key: known.job.job_key });
     if (options.answer) return reply(200, options.answer(known.job));
     const dir = join(world.store, "_pipeline", "jobs", known.job.job_key);
     const bytes = `${known.job.stage} of ${known.job.asset} over http`;
@@ -38,7 +40,7 @@ function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer
     writeFileSync(join(dir, known.job.output_dir, "made.txt"), bytes);
     reply(200, { version: 2, job_key: known.job.job_key, status: "ok", outputs: { "made.txt": createHash("sha256").update(bytes).digest("hex") }, metrics: {}, model_revision: "rev-1", tool_versions: {} });
   });
-  return { server, posts, listen: () => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))) };
+  return { server, posts, gate, listen: () => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))) };
 }
 
 const httpBatch = (world: World, url: string) =>
@@ -82,4 +84,37 @@ test("a worker that cannot be reached fails the job and says where", async () =>
   addToQueue(world.store, httpBatch(world, "http://127.0.0.1:9"));
   const report = await run(world);
   assert.match(report.failed[0]?.error ?? "", /http:\/\/127\.0\.0\.1:9/);
+});
+
+test("a job posted by a killed runner is not posted again, even from another commit", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0 });
+  worker.gate.open = false;
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    const first = cliStartWith(world, {}, "run");
+    await until(() => worker.posts.length === 1, "the job to be posted");
+    first.child.kill("SIGKILL");
+    await first.exited;
+    worker.gate.open = true;
+
+    assert.equal(await cliStartWith(world, { ASSETGEN_COMMIT: "a-later-commit" }, "run").exited, 0);
+
+    assert.deepEqual(worker.posts, ["anvil/concept"]);
+    const record = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"];
+    assert.equal(record?.state, "checked");
+    assert.equal(record?.provenance["assetgen_commit"], "testcommit");
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a GPU job is not started when the card cannot be probed once the lock is held", async () => {
+  const world = makeWorld();
+  addToQueue(world.store, batch(world, "b1", ["anvil"], [stage("shape")], { workers: { fake: fakeWorker(world, 6000) } }));
+  const answers = [{ total_vram_mib: 8192, users: [] }, { total_vram_mib: null, users: [] }];
+  const flaky: GpuProbe = async () => answers.shift() ?? { total_vram_mib: null, users: [] };
+  const report = await runQueue({ store: world.store, publish: capture().publish, gpu: flaky, gpuLock: world.env["ASSETGEN_GPU_LOCK"] ?? "", commit: "testcommit" });
+  assert.match(report.failed[0]?.error ?? "", /no local card was found/);
+  assert.deepEqual(started(world), []);
 });

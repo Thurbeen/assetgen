@@ -7,12 +7,13 @@ export type GpuState = { total_vram_mib: number | null; users: GpuUser[] };
 export type GpuProbe = () => Promise<GpuState>;
 
 export const IDLE_BELOW_MIB = 256;
+const PROBE_TIMEOUT_MS = 10_000;
 
 const NO_GPU: GpuState = { total_vram_mib: null, users: [] };
 
 function nvidiaSmi(query: string, env: NodeJS.ProcessEnv): Promise<string[][] | undefined> {
   return new Promise((resolve) => {
-    execFile("nvidia-smi", [query, "--format=csv,noheader,nounits"], { env }, (error, stdout) => {
+    execFile("nvidia-smi", [query, "--format=csv,noheader,nounits"], { env, timeout: PROBE_TIMEOUT_MS }, (error, stdout) => {
       if (error) return resolve(undefined);
       resolve(stdout.split("\n").filter((line) => line.trim()).map((line) => line.split(",").map((cell) => cell.trim())));
     });

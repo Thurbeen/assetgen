@@ -5,7 +5,7 @@ import { type Manifest, parseReviews, type Review, type StageRecord, type StageS
 import { readJson, readManifest } from "../store.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
-import { PIPELINE, Refusal } from "./queue.ts";
+import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 
 const RANK: Record<StageState, number> = { queued: 0, running: 0, failed: 0, redo: 0, produced: 1, checked: 2, "qa-passed": 3, approved: 4 };
@@ -21,6 +21,19 @@ export function loadManifest(store: string, asset: string): Manifest | undefined
   const stored = readManifest(store, asset);
   if (stored.contract === "v1") throw new Refusal(`${asset}/manifest.json is a version 1 manifest, written by the Python pipeline: the runner does not write to it`);
   return stored.manifest;
+}
+
+export function entryProblems(store: string, batch: Batch): string[] {
+  const versionOne = batch.assets.flatMap(({ id }) => {
+    try {
+      loadManifest(store, id);
+      return [];
+    } catch (error) {
+      if (error instanceof Refusal) return [error.message];
+      throw error;
+    }
+  });
+  return [...batchProblems(batch), ...versionOne];
 }
 
 export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
@@ -100,7 +113,7 @@ export type Todo = {
 export type StagePlan = { batch: Batch; asset: string; stage: string } & (
   | { kind: "done"; record: StageRecord; round: string }
   | Todo
-  | { kind: "failed"; record: StageRecord; round: string }
+  | { kind: "failed"; error: string }
   | { kind: "waiting"; reason: string }
 );
 
@@ -123,7 +136,9 @@ const NEW_ASSET = 2;
 
 const fileWithinRound = (path: string) => path.split("/").slice(2).join("/");
 
-function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manifest | undefined, decisions: Reviewed["decisions"], attempted: ReadonlySet<string>): StagePlan[] {
+export type FailedInThisRun = ReadonlyMap<string, string>;
+
+function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manifest | undefined, decisions: Reviewed["decisions"], failed: FailedInThisRun): StagePlan[] {
   const plans = new Map<string, StagePlan>();
   const underWay = Object.values(manifest?.rounds ?? {}).some(({ stages }) => Object.values(stages).some((record) => isProduced(record) || record.state === "redo"));
   for (const definition of batch.stages) {
@@ -158,7 +173,7 @@ function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manife
     }
     const key = jobKey(identity);
     if (found && isProduced(found.record)) plans.set(definition.stage, { ...at, kind: "done", ...found });
-    else if (found && found.record.state === "failed" && attempted.has(key)) plans.set(definition.stage, { ...at, kind: "failed", ...found });
+    else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
       plans.set(definition.stage, { ...at, kind: "runnable", key, identity, inputs, round: freeRound(manifest, definition.stage, batch.round), priority, ...(redo ? { redo } : {}), ...(found ? { previous: found.record } : {}) });
@@ -167,8 +182,8 @@ function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manife
   return [...plans.values()];
 }
 
-export function planBatch(batch: Batch, manifests: Manifests, decisions: Reviewed["decisions"], attempted: ReadonlySet<string> = new Set()): StagePlan[] {
-  return batch.assets.flatMap((spec) => planAsset(batch, spec, manifests.get(spec.id), decisions, attempted));
+export function planBatch(batch: Batch, manifests: Manifests, decisions: Reviewed["decisions"], failed: FailedInThisRun = new Map()): StagePlan[] {
+  return batch.assets.flatMap((spec) => planAsset(batch, spec, manifests.get(spec.id), decisions, failed));
 }
 
 export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {

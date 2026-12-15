@@ -1,4 +1,4 @@
-import { applyReviews, loadManifests, planBatch, readReviews, type StagePlan } from "./plan.ts";
+import { applyReviews, entryProblems, loadManifests, planBatch, readReviews, type StagePlan } from "./plan.ts";
 import { readQueue } from "./queue.ts";
 import type { BatchState } from "./schema.ts";
 
@@ -20,7 +20,8 @@ function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | unde
   const noted = note ? { note } : {};
   if (plan.kind === "waiting") return { stage: plan.stage, state: "queued", waiting: plan.reason };
   if (plan.kind === "done") return { stage: plan.stage, state: plan.record.state, round: plan.round, job_key: plan.record.job_key, ...noted };
-  const previous = plan.kind === "failed" ? plan.record : plan.previous;
+  if (plan.kind === "failed") return { stage: plan.stage, state: "failed", error: plan.error };
+  const previous = plan.previous;
   if (previous?.state === "failed") return { stage: plan.stage, state: "failed", round: plan.round, job_key: previous.job_key, error: previous.error ?? "" };
   if (previous?.state === "running") return { stage: plan.stage, state: "running", round: plan.round, job_key: previous.job_key };
   return { stage: plan.stage, state: "queued", ...(plan.kind === "runnable" && plan.redo ? { note: `redo of ${plan.redo.of}: ${plan.redo.comment}` } : {}) };
@@ -28,17 +29,19 @@ function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | unde
 
 export function statusReport(store: string): StatusReport {
   const entries = readQueue(store);
-  const manifests = loadManifests(store, entries);
+  const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
+  const manifests = loadManifests(store, entries.filter((entry) => !refusals.get(entry)));
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const noteOf = (plan: StagePlan) => (plan.kind === "done" ? decisions.get(plan.record)?.note : undefined);
   return {
     store,
     batches: entries.map((entry) => {
-      const plans = entry.state === "refused" ? [] : planBatch(entry.batch, manifests, decisions);
+      const refusal = refusals.get(entry);
+      const plans = refusal ? [] : planBatch(entry.batch, manifests, decisions);
       return {
         name: entry.batch.name,
-        state: entry.state,
-        ...(entry.refusal ? { refusal: entry.refusal } : {}),
+        state: refusal ? "refused" : entry.state,
+        ...(refusal ? { refusal } : {}),
         assets: entry.batch.assets.map(({ id }) => ({ id, stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf)) })),
       };
     }),

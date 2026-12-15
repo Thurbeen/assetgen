@@ -72,7 +72,7 @@ export function batch(world: World, name: string, assets: (string | Batch["asset
 export type CliResult = { code: number | null; stdout: string; stderr: string };
 
 export function cli(world: World, ...args: string[]): CliResult {
-  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], { env: world.env, encoding: "utf8" });
+  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], { env: world.env, encoding: "utf8", timeout: 60_000 });
   return { code: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 
@@ -86,7 +86,11 @@ export function cliJson<Report>(world: World, ...args: string[]): { code: number
 }
 
 export function cliStart(world: World, ...args: string[]) {
-  const child = spawn(process.execPath, [CLI, ...args, "--store", world.store], { env: world.env, stdio: "ignore" });
+  return cliStartWith(world, {}, ...args);
+}
+
+export function cliStartWith(world: World, env: NodeJS.ProcessEnv, ...args: string[]) {
+  const child = spawn(process.execPath, [CLI, ...args, "--store", world.store], { env: { ...world.env, ...env }, stdio: "ignore" });
   const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
   return { child, exited };
 }

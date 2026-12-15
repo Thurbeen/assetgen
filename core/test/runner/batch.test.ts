@@ -97,6 +97,24 @@ test("a worker that dies without a result fails its job with the end of its outp
   assert.match(run.report.failed[0]?.error ?? "", /exit code 3/);
 });
 
+test("two batches that fail the same stage of an asset in one round each fail once and the run ends", () => {
+  const world = makeWorld();
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { fail: "one" } })]));
+  addBatch(world, batch(world, "b2", ["anvil"], [stage("concept", { params: { fail: "two" } })]));
+  const run = cliJson<RunReport>(world, "run");
+  assert.equal(run.code, 1);
+  assert.deepEqual(run.report.failed.map((f) => `${f.batch}: ${f.error}`), ["b1: one", "b2: two"]);
+  assert.equal(started(world).length, 2);
+});
+
+test("a job two batches share counts once as run and once as skipped", () => {
+  const world = makeWorld();
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept")]));
+  addBatch(world, batch(world, "b2", ["anvil"], [stage("concept")]));
+  const run = cliJson<RunReport>(world, "run");
+  assert.deepEqual([run.report.ran, run.report.skipped], [1, 1]);
+});
+
 test("a failed job is tried again by the next run", () => {
   const world = makeWorld();
   const spec = batch(world, "b1", ["anvil"], [stage("concept", { params: { crash: true } })]);
@@ -278,11 +296,13 @@ test("a batch that names an asset with a version 1 manifest is refused and the m
   mkdirSync(join(world.store, "hero"));
   writeFileSync(path, JSON.stringify(heroManifest()));
   addBatch(world, batch(world, "b1", ["hero"], [stage("concept")]));
-  const run = cli(world, "run");
+  addBatch(world, batch(world, "b2", ["anvil"], [stage("concept")]));
+  const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 1);
-  assert.match(run.stderr, /hero\/manifest.json is a version 1 manifest/);
+  assert.match(run.report.refused[0]?.reason ?? "", /hero\/manifest.json is a version 1 manifest/);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), heroManifest());
-  assert.deepEqual(started(world), []);
+  assert.deepEqual(started(world), ["anvil/concept"]);
+  assert.match(cli(world, "status").stdout, /batch b1: refused/);
 });
 
 test("a second runner on the same store is refused while the first one works", async () => {

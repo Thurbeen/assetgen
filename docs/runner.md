@@ -92,10 +92,10 @@ plan every queued batch ──► pick the next job ──► GPU job? take the 
 ```
 
 - **Order.** A redo request runs first. Then jobs of an asset that already has a produced stage, because finishing it brings the next thing to review. Then the first stages of new assets. Within one class: queue order, then the batch's asset order, then stage order.
-- **Round.** Outputs go to the batch's round. When that round already holds a produced record of the stage, they go to `<round>-2`, then `<round>-3`: a produced record is never rewritten. A redo round records `redo_of` and the `comment`.
+- **Round.** Outputs go to the batch's round. When that round already holds a produced record of the stage, they go to `<round>-2`, then `<round>-3`: a produced record is never rewritten. A round created for a redo records `redo_of` and the `comment`.
 - **Writing.** Each output file and each manifest is written to a temporary file, synced, renamed over its name, and the folder is synced.
-- **Failure.** A failed job is recorded in the manifest as `failed` with its `error`. The later stages of that asset wait; the other assets go on. The next `run` tries a failed job again.
-- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` is the job it planned, and starts the worker only when there is none. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
+- **Failure.** A failed job is recorded in the manifest as `failed` with its `error`. The later stages of that asset wait; the other assets go on. A job is tried once per run; the next `run` tries a failed job again.
+- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` has the key of the job it planned, and starts the worker only when there is none; an HTTP worker is asked for the job first and is not posted it again while it knows it. The record keeps the commit the job was started from. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
 
 ### Stage states
 
@@ -146,7 +146,7 @@ _pipeline/jobs/<job key>/
 ## The GPU
 
 - **One lock.** A GPU job holds the lock named by `ASSETGEN_GPU_LOCK` (default `assetgen-gpu`) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
-- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes, the runner treats the card as absent and fails the GPU job.
+- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The lock is taken before the probe and before a left job is taken up.
 
 ## Events
 
@@ -192,6 +192,9 @@ Decisions this unit took, each open to a reviewer:
 - A long-running service: `run` ends when no job can start.
 - A time limit per job, and stopping a worker when the runner gets a signal.
 - Removing a batch from the queue.
+- Waiting for an HTTP worker whose job left the plan (its input was sent back for a redo): the job folder is removed while the worker may still write to it.
+- A second look at the reviews after a wait for the GPU lock: a review filed during that wait counts from the next job on.
+- Keeping `worker.pid` out of the worker's reach: it lies in the job folder.
 - A check of a subprocess worker's tool version: the batch declares it and the key trusts it. For a wrapped Python stage, the profiles and the stage code it reads are not in the key.
 - A GPU worker that stays loaded between jobs, such as a model server behind the HTTP transport: the probe sees its memory and holds every GPU job. The probe also sees compute processes only.
 - One round for a whole redo: after two redos of one stage, a later stage can land in a round with a lower number than its input's.
