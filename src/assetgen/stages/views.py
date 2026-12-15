@@ -38,6 +38,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     torch.cuda.reset_peak_memory_stats()
     front = Image.open(folder / "concept.png").convert("RGB")
     prompts = {side: side_prompt(params, side, state["prompt"]) for side in wanted}
+    concept.warm(settings, list(prompts.values()))
     shaped = {
         side: Image.open(folder / params[f"{side}_shape"]).convert("RGB")
         for side in wanted
@@ -52,8 +53,9 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     images = {side: images[side] for side in wanted}
     metrics = {}
     if "left" in images and "right" in images:
+        right_reference = [front, shaped["right"]] if "right" in shaped else front
         metrics = redraw_right_until_opposite(
-            settings, prompts["right"], front, images, params.get("facing_redraws", 2)
+            settings, prompts["right"], right_reference, images, params.get("facing_redraws", 2)
         )
     for side, image in images.items():
         image.save(folder / f"concept_{side}.png")
@@ -70,12 +72,14 @@ def side_prompt(params: dict, side: str, prompt: str) -> str:
     return f"{params[f'{side}_prompt']} {params['consistency']} {prompt}".strip()
 
 
-def redraw_right_until_opposite(settings: dict, prompt: str, front: Image.Image, images: dict, limit: int) -> dict:
+def redraw_right_until_opposite(
+    settings: dict, prompt: str, reference: Image.Image | list[Image.Image], images: dict, limit: int
+) -> dict:
     redraws = 0
     while not faces_opposite(images["left"], images["right"]) and redraws < limit:
         redraws += 1
         retry = {**settings, "seed": settings["seed"] + redraws}
-        images["right"] = concept.generate_many(retry, [prompt], front)[0]
+        images["right"] = concept.generate_many(retry, [prompt], reference)[0]
     return {"right_redraws": redraws, "sides_face_opposite": faces_opposite(images["left"], images["right"])}
 
 

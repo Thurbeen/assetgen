@@ -134,3 +134,34 @@ def test_the_vae_is_on_the_gpu_before_the_first_denoise(monkeypatch):
     concept.release()
 
     assert events.index("vae to cuda") < events.index("denoise")
+
+
+def test_a_config_error_in_one_asset_is_recorded_and_the_batch_goes_on(tmp_path: Path, monkeypatch):
+    broken = asset.create(tmp_path, "broken", "a broken thing", "generic", [], None)
+    fine = asset.create(tmp_path, "fine", "a fine thing", "generic", [], None)
+
+    def run(folder, state, params):
+        if folder == broken:
+            raise SystemExit("unknown concept model 'nope'")
+        return {"model": "fake"}
+
+    def warm_everything(assets):
+        raise SystemExit("unknown concept model 'nope'")
+
+    monkeypatch.setattr(sys, "argv", ["concept", str(broken), str(fine)])
+
+    with pytest.raises(SystemExit) as exit_code:
+        main("concept", run, warm_everything)
+
+    assert exit_code.value.code == 1
+    assert "unknown concept model" in asset.load(broken)["stages"]["concept"]["metrics"]["error"]
+    assert asset.load(fine)["stages"]["concept"]["status"] == "done"
+
+
+def test_no_folder_is_a_usage_error(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["concept"])
+
+    with pytest.raises(SystemExit) as exit_code:
+        main("concept", lambda folder, state, params: {})
+
+    assert "folder" in str(exit_code.value.code)

@@ -16,6 +16,7 @@ def fake_flux(monkeypatch):
         return [Image.new("RGB", (8, 8), (i * 40, 0, 0)) for i, _ in enumerate(prompts)]
 
     monkeypatch.setattr(views.concept, "generate_many", generate_many)
+    monkeypatch.setattr(views.concept, "warm", lambda params, prompts: None)
     monkeypatch.setattr(views.torch.cuda, "reset_peak_memory_stats", lambda: None)
     monkeypatch.setattr(views.torch.cuda, "max_memory_allocated", lambda: 0)
     return calls
@@ -70,6 +71,7 @@ def test_a_right_view_facing_the_same_way_as_the_left_one_is_redrawn(tmp_path: P
         return [left.transpose(Image.Transpose.FLIP_LEFT_RIGHT)]
 
     monkeypatch.setattr(views.concept, "generate_many", generate_many)
+    monkeypatch.setattr(views.concept, "warm", lambda params, prompts: None)
     monkeypatch.setattr(views.torch.cuda, "reset_peak_memory_stats", lambda: None)
     monkeypatch.setattr(views.torch.cuda, "max_memory_allocated", lambda: 0)
     folder = asset_with_front(tmp_path, "generic", ["left", "right"])
@@ -99,6 +101,7 @@ def test_a_side_with_a_shape_image_is_drawn_from_the_front_and_that_shape(tmp_pa
         return [Image.new("RGB", (8, 8)) for _ in prompts]
 
     monkeypatch.setattr(views.concept, "generate_many", generate_many)
+    monkeypatch.setattr(views.concept, "warm", lambda params, prompts: None)
     monkeypatch.setattr(views.torch.cuda, "reset_peak_memory_stats", lambda: None)
     monkeypatch.setattr(views.torch.cuda, "max_memory_allocated", lambda: 0)
     folder = asset_with_front(tmp_path, "generic", ["left", "top"])
@@ -110,3 +113,31 @@ def test_a_side_with_a_shape_image_is_drawn_from_the_front_and_that_shape(tmp_pa
 
     assert [type(r) for r in references] == [Image.Image, list]
     assert references[1][1].getpixel((0, 0)) == (9, 9, 9)
+
+
+def test_a_redrawn_right_view_keeps_its_shape_image(tmp_path: Path, monkeypatch):
+    left = facing_left()
+    references = []
+
+    def generate_many(params, prompts, reference):
+        references.append(reference)
+        if not isinstance(reference, list):
+            return [left for _ in prompts]
+        if len(references) == 2:
+            return [left]
+        return [left.transpose(Image.Transpose.FLIP_LEFT_RIGHT)]
+
+    monkeypatch.setattr(views.concept, "generate_many", generate_many)
+    monkeypatch.setattr(views.concept, "warm", lambda params, prompts: None)
+    monkeypatch.setattr(views.torch.cuda, "reset_peak_memory_stats", lambda: None)
+    monkeypatch.setattr(views.torch.cuda, "max_memory_allocated", lambda: 0)
+    folder = asset_with_front(tmp_path, "generic", ["left", "right"])
+    Image.new("RGB", (8, 8), (9, 9, 9)).save(folder / "right_shape.png")
+    asset.set_params(folder, ["views.right_shape=right_shape.png"])
+    state = asset.load(folder)
+
+    metrics = views.run(folder, state, state["params"]["views"])
+
+    assert metrics["right_redraws"] == 1
+    assert isinstance(references[2], list)
+    assert references[2][1].getpixel((0, 0)) == (9, 9, 9)
