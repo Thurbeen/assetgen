@@ -34,7 +34,7 @@ type Finding = {
 type Decision = { asset: string; round: string; views: string[]; decision: "approved" | "comment"; comment: string; view_comments: Record<string, string>; at: string; notified?: Record<string, boolean>; reopens?: string[] };
 type ReviewItem = { asset: string; kind?: string; round: string; views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>; newest: number; last?: Decision; history: Decision[] };
 type Review = { toReview: ReviewItem[]; approved: ReviewItem[]; commented: ReviewItem[]; openFindings: ReviewItem[]; waitingQa: ReviewItem[]; error?: string };
-type Timeline = { asset: string; kind: string; round?: string; rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[] };
+type Timeline = { asset: string; kind: string; round?: string; current: { view: string; path: string; round: string }[]; rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[] };
 type FleetTask = {
   name: string; phase: string; request: string; questions: string[]; paused: boolean; needsAttention: boolean;
   result?: { outcome: string; generation: number; summary: string }; changes: string[];
@@ -52,7 +52,7 @@ const state = {
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
-  timeline: undefined as Timeline | "missing" | undefined,
+  timeline: undefined as Timeline | "missing" | "failed" | undefined,
   timelineOf: undefined as string | undefined,
   palette: undefined as PaletteState | undefined,
   device: undefined as Device | undefined,
@@ -144,17 +144,25 @@ async function getJson<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function loadTimeline(force: boolean) {
+  const wanted = galleryAsset();
+  if (wanted === null || (!force && state.timelineOf === wanted && state.timeline !== "failed")) return;
+  const timeline = await fetch(`/api/asset?id=${encodeURIComponent(wanted)}`).then(
+    async (res) => (res.ok ? ((await res.json()) as Timeline) : res.status === 404 ? "missing" : "failed"),
+    () => "failed" as const,
+  );
+  if (galleryAsset() !== wanted) return;
+  state.timeline = timeline;
+  state.timelineOf = wanted;
+  render();
+}
+
 async function load(force = false) {
   const r = route();
+  void loadTimeline(force);
   if ((r === "qa" || r === "monitor") && (force || !state.findings)) state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if ((REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review)) state.review = await getJson<Review>("/api/review");
   if ((r === "review" || r === "all" || r === "gallery") && (force || !state.findings)) state.findings = await getJson<{ items: Finding[] }>("/api/findings").then((found) => found.items, () => state.findings);
-  const shown = galleryAsset();
-  if (shown !== null && (force || state.timelineOf !== shown)) {
-    const res = await fetch(`/api/asset?id=${encodeURIComponent(shown)}`);
-    state.timeline = res.ok ? ((await res.json()) as Timeline) : "missing";
-    state.timelineOf = shown;
-  }
   if (r === "overview" && state.summary?.palette && (force || !state.palette)) state.palette = await getJson<PaletteState>("/api/palette");
   if (r === "fleet" && (force || !state.fleet)) state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
   render();
@@ -692,16 +700,17 @@ function galleryAssetView(): string {
   const id = galleryAsset() ?? "";
   const back = `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}">${icon("back")} Back to the gallery</a></div>`;
   const timeline = state.timelineOf === id ? state.timeline : undefined;
+  if (timeline === "failed") return `${head("gallery", "Gallery")}${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
   if (timeline === "missing") return `${head("gallery", "Gallery")}${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
   if (!timeline) return `${head("gallery", "Gallery")}${back}${waitingFor("gallery", "Loading the asset…")}`;
   const asset = allAssets().find((a) => a.asset === id);
-  const current = timeline.rounds.flatMap((r) => r.images.filter((i) => i.current).map((i) => ({ ...i, round: r.round }))).sort((a, b) => VIEWS.indexOf(a.view) - VIEWS.indexOf(b.view));
+  const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
   const rounds = timeline.rounds
     .map((r, n) => {
       lightboxGroups[`round-${n}`] = r.images.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${r.round}` }));
       return `<li data-round="${esc(r.round)}"><div class="label">${icon("history", "sm")} ${esc(r.round)} <span class="faint">· ${esc(new Date(r.at).toLocaleString())}</span>${r.current ? ` <span class="chip new current">current</span>` : ""}</div>
-        <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt="${esc(i.view)}, round ${esc(r.round)}"><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
+        <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
   return `${head("gallery", "Gallery")}${back}
@@ -712,7 +721,7 @@ function galleryAssetView(): string {
       ${asset ? `<a class="btn to-review" data-nav href="${ROUTE_PATH.all}?asset=${encodeURIComponent(id)}">${icon("review")} Review this asset</a>` : ""}
     </div>
     <div class="gallery-views">${current
-      .map((i, n) => `<button class="thumb" data-lightbox="gallery" data-index="${n}" data-view="${esc(i.view)}"><img loading="${n ? "lazy" : "eager"}" decoding="async" width="640" height="640" src="${small(i.path, 640)}" srcset="${small(i.path, 320)} 320w, ${small(i.path, 640)} 640w" sizes="(max-width: 760px) 92vw, 380px" alt="${esc(id)} ${esc(i.view)}"><span class="tag">${esc(i.view)} · ${esc(i.round)}</span></button>`)
+      .map((i, n) => `<button class="thumb" data-lightbox="gallery" data-index="${n}" data-view="${esc(i.view)}" aria-label="${esc(id)}, ${esc(i.view)}, round ${esc(i.round)}"><img loading="${n ? "lazy" : "eager"}" decoding="async" width="640" height="640" src="${small(i.path, 640)}" srcset="${small(i.path, 320)} 320w, ${small(i.path, 640)} 640w" sizes="(max-width: 760px) 92vw, 380px" alt=""><span class="tag">${esc(i.view)} · ${esc(i.round)}</span></button>`)
       .join("")}</div>
     <h2 class="label">${icon("history", "sm")} Rounds, newest first</h2>
     <ol class="timeline">${rounds}</ol>

@@ -2,6 +2,7 @@ import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const SIGNATURE = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
 const CHANNELS_BY_COLOUR_TYPE: Record<number, number> = { 2: 3, 6: 4 };
+const MOST_PIXELS_DECODED = 2048 * 2048;
 
 export type Bitmap = { width: number; height: number; channels: number; pixels: Buffer };
 
@@ -52,9 +53,10 @@ export function decodePng(png: Buffer): Bitmap | undefined {
     const height = header.readUInt32BE(4);
     const channels = CHANNELS_BY_COLOUR_TYPE[header[9]];
     const eightBitAndNotInterlaced = header[8] === 8 && header[12] === 0;
-    if (!channels || !eightBitAndNotInterlaced || !width || !height) return undefined;
-    const rows = inflateSync(Buffer.concat(found.get("IDAT") ?? []));
-    if (rows.length < height * (width * channels + 1)) return undefined;
+    if (!channels || !eightBitAndNotInterlaced || !width || !height || width * height > MOST_PIXELS_DECODED) return undefined;
+    const expected = height * (width * channels + 1);
+    const rows = inflateSync(Buffer.concat(found.get("IDAT") ?? []), { maxOutputLength: expected });
+    if (rows.length < expected) return undefined;
     return { width, height, channels, pixels: unfilter(rows, width, height, channels) };
   } catch {
     return undefined;
@@ -104,5 +106,5 @@ function encodePng(image: Bitmap): Buffer {
 export function thumbnail(png: Buffer, width: number): Buffer {
   const image = decodePng(png);
   const factor = image ? Math.floor(image.width / width) : 0;
-  return image && factor >= 2 ? encodePng(shrink(image, factor)) : png;
+  return image && factor >= 2 && image.height >= factor ? encodePng(shrink(image, factor)) : png;
 }

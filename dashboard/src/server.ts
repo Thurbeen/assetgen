@@ -67,9 +67,10 @@ function sendThumbnail(config: Config, res: ServerResponse, relativePath: string
   const path = storeImage(config, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
   const key = `${path}|${statSync(path).mtimeMs}|${width}`;
-  const small = thumbnails.get(key) ?? thumbnail(readFileSync(path), width);
+  const original = thumbnails.has(key) ? undefined : readFileSync(path);
+  const small = thumbnails.get(key) ?? thumbnail(original as Buffer, width);
   thumbnails.delete(key);
-  thumbnails.set(key, small);
+  if (small !== original) thumbnails.set(key, small);
   if (thumbnails.size > THUMBNAILS_KEPT) thumbnails.delete(thumbnails.keys().next().value as string);
   send(res, 200, "image/png", small, { "Cache-Control": `max-age=${THUMBNAIL_MAX_AGE_S}` });
 }

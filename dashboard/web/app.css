@@ -355,13 +355,12 @@ details.prompt p { margin: 0 0 10px; }
 
 @media (max-height: 500px) {
   :root { --pad: 14px; }
-  .side { padding-top: calc(6px + var(--safe-top)); padding-bottom: calc(6px + var(--safe-bottom)); }
   .rail .brand, .rail .nav .group { display: none; }
   .rail .nav ul { gap: 0; }
   .side { padding-top: var(--safe-top); padding-bottom: var(--safe-bottom); }
   .filter-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
   .filter-row > * { flex: none; }
-  .rail .side-foot { position: absolute; top: calc(4px + var(--safe-top)); right: 4px; padding: 0; border: 0; pointer-events: none; }
+  .rail .side-foot { position: absolute; top: calc(2px + var(--safe-top)); left: calc(2px + var(--safe-left)); padding: 0; border: 0; }
   .rail .side-foot .status { padding: 0; min-height: 0; background: none; border: 0; }
   .main { padding-top: calc(10px + var(--safe-top)); padding-bottom: 24px; }
   .topbar { margin-bottom: 8px; }

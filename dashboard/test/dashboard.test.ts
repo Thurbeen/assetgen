@@ -33,6 +33,7 @@ function buildStore(root: string): string {
       { id: "hex", kind: "floorpiece", status: "covered", round: "h1+h1-top+h1-left", present: ["front", "top", "left"] },
       { id: "lamp", kind: "prop", status: "covered", round: "c1+c2+c3-top", present: ["front", "back", "top"] },
       { id: "lamp-d", kind: "prop", status: "covered", round: "d1+d1-left", present: ["front", "back", "left"] },
+      { id: "urn", kind: "prop", status: "covered", round: "u2", present: ["front", "back"] },
       { id: "broken", round: 5, present: "front" },
       null,
     ],
@@ -54,6 +55,12 @@ function buildStore(root: string): string {
       "views/c2/concept_back.png": "sha-back",
       "views/c2/concept_top.png": "sha-top",
       "concept/c3-top/concept.png": "sha-front",
+    },
+    urn: {
+      "concept/u1/concept.png": "sha-urn-first-front",
+      "views/u1/concept_back.png": "sha-urn-back",
+      "concept/u2/concept.png": "sha-urn-second-front",
+      "views/u2/concept_back.png": "sha-urn-back",
     },
     "lamp-d": {
       "concept/d1/concept.png": "",
@@ -486,6 +493,9 @@ describe("assetgen dashboard", () => {
     assert.equal(lamp.rounds[1].images[0].path, "lamp/concept/c1/concept.png");
     const vase = await get<Timeline>("/api/asset?id=vase");
     assert.deepEqual(vase.rounds.map((r) => [r.round, r.current]), [["v2", true], ["v1-back", false], ["v1-top", false], ["v1", false]]);
+    const urn = await get<Timeline & { current: { view: string; path: string }[] }>("/api/asset?id=urn");
+    assert.deepEqual(urn.current.map((i) => [i.view, i.path]), [["front", "urn/concept/u2/concept.png"], ["back", "urn/views/u2/concept_back.png"]], "a view copied from an earlier round is still a current view");
+    assert.deepEqual(urn.rounds.map((r) => [r.round, r.images.map((i) => i.view)]), [["u2", ["front"]], ["u1", ["front", "back"]]]);
     for (const id of ["nothing", "..%2Fqa", ""]) assert.equal((await fetch(`${base}/api/asset?id=${id}`)).status, 404, id);
     assert.equal((await fetch(`${base}/gallery`)).status, 200);
   });
