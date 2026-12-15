@@ -140,3 +140,11 @@ test("a UV that is not a number is refused", async () => {
   const broken = triangle(0, [[0, 0], [Infinity, 0.5], [Infinity, 0.5]]);
   await assert.rejects(checkUvs(await writeGlb(scratchFolder(), "broken", [broken]), {}, TEXTURE_64), (error: unknown) => error instanceof ModelError && /TEXCOORD_0/.test(error.message));
 });
+
+test("a sixth island on one place is paired with the first four, and a fold is counted once", async () => {
+  const flat = [0, 3, 6, 9, 12].map((z) => quad([0, 0, z], 1, [0, 0], [1, 1]));
+  const folded: Shape = { positions: [[0, 0, 15], [1, 0, 15], [1, 1, 15], [2, 0, 15]], uvs: [[0, 0], [1, 0], [1, 1], [1, 0]], triangles: [[0, 1, 2], [0, 2, 3]] };
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "six", [...flat, folded]), {}, TEXTURE_64);
+  assert.deepEqual([metrics.islands, metrics.overlapPixels, metrics.overlappingIslandPairs], [6, 64 * 64, 14]);
+  assert.deepEqual(metrics.overlaps.filter((pair) => pair.islands[1] === 5).map((pair) => pair.pixels), [2016, 2016, 2016, 2016]);
+});

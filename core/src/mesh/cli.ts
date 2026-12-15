@@ -67,8 +67,9 @@ type Values = ReturnType<typeof parse>["values"];
 const DECIMAL_NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 
 function number(text: string, what: string): number {
-  if (!DECIMAL_NUMBER.test(text)) throw new UsageError(`${what} is not a number`);
-  return Number(text);
+  const value = Number(text);
+  if (!DECIMAL_NUMBER.test(text) || !Number.isFinite(value)) throw new UsageError(`${what} is not a number`);
+  return value;
 }
 
 function thresholdsFor<Name extends string>(given: string[] = [], rules: Record<Name, unknown>): Partial<Record<Name, number>> {

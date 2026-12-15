@@ -94,6 +94,9 @@ test("a value that is not one number, an option of another check, or a size too 
   const hexadecimal = assetgen("check", "mesh", file, "--threshold", "maxTriangles=0x10");
   assert.equal(hexadecimal.status, 2);
   assert.match(hexadecimal.stderr, /0x10/);
+  const overflowing = assetgen("check", "mesh", file, "--threshold", "maxTriangles=1e999");
+  assert.equal(overflowing.status, 2);
+  assert.match(overflowing.stderr, /1e999/);
   const foreignOption = assetgen("check", "mesh", file, "--padding", "4");
   assert.equal(foreignOption.status, 2);
   assert.match(foreignOption.stderr, /--padding.*check mesh/);

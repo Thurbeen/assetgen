@@ -158,22 +158,25 @@ function scatter(count: number, seed: number, stray: boolean): Float64Array {
   return positions;
 }
 
-function mirrorErrorByComparingEveryPair(positions: Float64Array, planeX: number): number {
-  let largest = 0;
+function mirrorErrorByComparingEveryPair(positions: Float64Array, planeX: number): { maxError: number; meanError: number } {
+  let maxError = 0;
+  let total = 0;
   for (let vertex = 0; vertex < positions.length; vertex += 3) {
     let nearest = Infinity;
     for (let other = 0; other < positions.length; other += 3) {
       nearest = Math.min(nearest, ((positions[other] ?? 0) - (2 * planeX - (positions[vertex] ?? 0))) ** 2 + ((positions[other + 1] ?? 0) - (positions[vertex + 1] ?? 0)) ** 2 + ((positions[other + 2] ?? 0) - (positions[vertex + 2] ?? 0)) ** 2);
     }
-    largest = Math.max(largest, Math.sqrt(nearest));
+    maxError = Math.max(maxError, Math.sqrt(nearest));
+    total += Math.sqrt(nearest);
   }
-  return largest;
+  return { maxError, meanError: total / (positions.length / 3) };
 }
 
-test("the symmetry search finds the same distance as comparing every pair of vertices", () => {
-  for (const [count, seed, stray, planeX] of [[1, 1, false, 0.5], [2, 2, false, 0], [300, 3, false, 0.5], [300, 4, false, -40], [300, 5, true, 0.5], [301, 6, true, 2000]] as const) {
+test("the symmetry search finds the same distances as comparing every pair of vertices", () => {
+  for (const [count, seed, stray, planeX] of [[1, 1, false, 0.5], [2, 2, false, 0], [300, 3, false, 0.5], [300, 4, false, -40], [300, 5, true, 0.5], [301, 6, true, 2000], [3000, 7, false, 0.5]] as const) {
     const positions = scatter(count, seed, stray);
-    assert.equal(mirrorError(positions, planeX).maxError, mirrorErrorByComparingEveryPair(positions, planeX), `${count} vertices, plane ${planeX}`);
+    positions.copyWithin(3, 0, 3);
+    assert.deepEqual(mirrorError(positions, planeX), mirrorErrorByComparingEveryPair(positions, planeX), `${count} vertices, plane ${planeX}`);
   }
   assert.deepEqual(mirrorError(new Float64Array(0), 0), { maxError: 0, meanError: 0 });
   assert.equal(boundsOf(new Float64Array(0)).diagonal, 0);

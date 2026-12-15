@@ -77,7 +77,7 @@ Not measured here:
 
 - **Self-intersection.** It needs a triangle-against-triangle test over a spatial tree. The design gives it to the Blender worker (BVH overlap), unit 6.
 - **Non-manifold vertices** (two fans that meet at one point). Only edges are counted.
-- Symmetry compares vertices with vertices, not with the surface. A mirrored shape with different vertex positions on each side reports an error.
+- Symmetry compares vertices with vertices, not with the surface. A mirrored shape with different vertex positions on each side reports an error. The search is fast on a model centred on the plane (under 1 s for 200,000 vertices) and slow on one far from it (17 s for 100,000 vertices): pass `--symmetry-plane-x` for a model whose pivot is not on its mirror plane.
 
 A model whose index list names a vertex it does not have, or with a position or UV that is not a finite number, is refused.
 
@@ -103,7 +103,7 @@ Stretch follows Sander, Snyder, Gortler and Hoppe, "Texture mapping progressive 
 
 A plane whose UVs are stretched by a factor k reports `anisotropyMax = k`, `stretchLinf = √k` and `stretchL2 = √((k + 1/k)/2)`.
 
-Islands are sets of triangles joined through vertices that share a position and a UV. Each island is drawn into a grid of the texture size, per material; a pixel belongs to an island when its centre is inside one of its triangles. A centre that lies exactly on an edge two triangles share belongs to one of them, so two islands that only touch do not overlap. The gap between two islands is the number of empty pixels between them, counted along rows, columns and diagonals. `overlaps` and `closeIslands` list the 20 worst pairs; the counts cover all of them. A pixel keeps the first four islands drawn on it: a fifth island and later ones are paired with those four, not with each other.
+Islands are sets of triangles joined through vertices that share a position and a UV. Each island is drawn into a grid of the texture size, per material; a pixel belongs to an island when its centre is inside one of its triangles. A centre that lies exactly on an edge two triangles share belongs to one of them, so two islands that only touch do not overlap. The gap between two islands is the number of empty pixels between them, counted along rows, columns and diagonals. `overlaps` and `closeIslands` list the 20 worst pairs; the counts cover all of them. A pixel keeps the four islands with the lowest numbers that cover it: a fifth island and later ones are paired with those four, not with each other, so `overlappingIslandPairs` is a lower bound once six islands share a pixel.
 
 Not measured here:
 

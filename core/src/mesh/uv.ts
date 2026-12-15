@@ -240,7 +240,7 @@ function covers(corners: readonly [Corner, Corner, Corner], x: number, y: number
 
 export const ISLANDS_KEPT_PER_PIXEL = 4;
 
-type Raster = { layers: Int32Array[]; overlapPixels: number };
+type Raster = { layers: Int32Array[]; lastIslandNotKept: Int32Array | null; overlapPixels: number };
 
 function addToPixel(raster: Raster, pixel: number, island: number, pixels: number, overlapPixelsOfPair: Map<string, number>): void {
   const kept: number[] = [];
@@ -249,6 +249,11 @@ function addToPixel(raster: Raster, pixel: number, island: number, pixels: numbe
     if (there === island) return;
     if (there === NO_ISLAND) break;
     kept.push(there);
+  }
+  if (kept.length === ISLANDS_KEPT_PER_PIXEL) {
+    raster.lastIslandNotKept ??= new Int32Array(pixels).fill(NO_ISLAND);
+    if (raster.lastIslandNotKept[pixel] === island) return;
+    raster.lastIslandNotKept[pixel] = island;
   }
   for (const other of kept) overlapPixelsOfPair.set(pairKey(other, island), (overlapPixelsOfPair.get(pairKey(other, island)) ?? 0) + 1);
   if (kept.length === 1) raster.overlapPixels += 1;
@@ -261,8 +266,9 @@ function addToPixel(raster: Raster, pixel: number, island: number, pixels: numbe
 function rasterise(triangles: MappedTriangle[], size: TextureSize, overlapPixelsOfPair: Map<string, number>): { owner: Int32Array; overlapPixels: number } {
   const pixels = size.width * size.height;
   const owner = new Int32Array(pixels).fill(NO_ISLAND);
-  const raster: Raster = { layers: [owner], overlapPixels: 0 };
-  for (const { island, pixels: [x1, y1, x2, y2, x3, y3] } of triangles) {
+  const raster: Raster = { layers: [owner], lastIslandNotKept: null, overlapPixels: 0 };
+  const islandByIsland = [...triangles].sort((a, b) => a.island - b.island);
+  for (const { island, pixels: [x1, y1, x2, y2, x3, y3] } of islandByIsland) {
     const turnsLeft = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1) > 0;
     const corners: [Corner, Corner, Corner] = turnsLeft ? [[x1, y1], [x2, y2], [x3, y3]] : [[x1, y1], [x3, y3], [x2, y2]];
     const firstColumn = Math.max(0, Math.floor(Math.min(x1, x2, x3)));
