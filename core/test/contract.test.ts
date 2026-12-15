@@ -188,7 +188,6 @@ test("a job, its result, stage reviews and QA findings are validated on read", (
     params: { sides: ["back"] },
     tool: { name: "klein", version: "1.0.0" },
     image: `sha256:${SHA}`,
-    seed: 11,
     assetgen_commit: "00d5050",
     output_dir: "views/r2",
   };

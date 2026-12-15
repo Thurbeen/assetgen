@@ -3,11 +3,11 @@ import { FreeForm, HashedFiles, ImageDigest, MapOf, Sha256, StorePath, Timestamp
 
 const closed = { additionalProperties: false } as const;
 
-export const StageState = Type.Enum(["queued", "running", "produced", "checked", "qa-passed", "approved", "redo"]);
+export const StageState = Type.Enum(["queued", "running", "failed", "produced", "checked", "qa-passed", "approved", "redo"]);
 
-const Tool = Type.Object({ name: Type.String(), version: Type.String() }, closed);
+export const Tool = Type.Object({ name: Type.String(), version: Type.String() }, { ...closed, description: "a worker's tool, pinned to one version" });
 
-const WorkerImage = Type.Union([ImageDigest, Type.Null()], { description: "null for a stage that runs in the core's own process" });
+export const WorkerImage = Type.Union([ImageDigest, Type.Null()], { description: "null for a stage that runs in the core's own process" });
 
 const Provenance = Type.Object(
   {
@@ -19,10 +19,12 @@ const Provenance = Type.Object(
   closed,
 );
 
+export const JobKey = Type.Unsafe<string>({ ...Sha256, description: "sha256 of the canonical JSON of the job's stage, asset, inputs (name to sha256), params, tool (name and version) and image" });
+
 const Stage = Type.Object(
   {
     state: StageState,
-    job_key: Sha256,
+    job_key: JobKey,
     inputs: MapOf(Sha256, { description: "input files by name, each named by its sha256" }),
     params: FreeForm,
     tool: Tool,
@@ -30,6 +32,7 @@ const Stage = Type.Object(
     outputs: HashedFiles,
     metrics: FreeForm,
     provenance: Provenance,
+    error: Type.Optional(Type.String({ description: "why the job failed; present when the state is failed" })),
   },
   closed,
 );
@@ -61,9 +64,9 @@ const Review = Type.Object(
     asset: Type.String(),
     round: Type.String(),
     stage: Type.String(),
-    decision: Type.Enum(["approved", "redo"]),
+    decision: Type.Enum(["approved", "redo", "qa-passed"]),
     comment: Type.String(),
-    outputs: Type.Record(StorePath, Sha256, { additionalProperties: false, description: "the output hashes the decision is tied to; it is void once one changes" }),
+    outputs: Type.Unsafe<Record<string, string>>({ ...HashedFiles, description: "the output files this entry decides, each with the sha256 that was reviewed; the decision on a file is void once its bytes differ" }),
     by: Type.String(),
     at: Timestamp,
   },
@@ -72,7 +75,7 @@ const Review = Type.Object(
 
 export const Reviews = Type.Object(
   { version: Version(2), entries: Type.Array(Review) },
-  { ...closed, title: "Stage approvals", description: "approvals and redo requests per stage, store contract version 2; the latest entry of an asset, round and stage wins" },
+  { ...closed, title: "Stage approvals", description: "_pipeline/reviews.json: QA passes, approvals and redo requests per output file of a stage, store contract version 2; for each file the latest entry that names it wins" },
 );
 
 const Finding = Type.Object(
@@ -98,12 +101,12 @@ export const Findings = Type.Object(
   { ...closed, title: "QA findings", description: "findings opened by a failed check, a QA agent or a person" },
 );
 
-const JobInput = Type.Object({ path: StorePath, sha256: Sha256 }, closed);
+const JobInput = Type.Object({ path: StorePath, sha256: Sha256 }, { ...closed, description: "an input file, at a path relative to the job folder" });
 
 export const Job = Type.Object(
   {
     version: Version(2),
-    job_key: Sha256,
+    job_key: JobKey,
     asset: Type.String(),
     round: Type.String(),
     stage: Type.String(),
@@ -111,23 +114,22 @@ export const Job = Type.Object(
     params: FreeForm,
     tool: Tool,
     image: WorkerImage,
-    seed: Type.Union([Type.Integer(), Type.Null()]),
     assetgen_commit: Type.String(),
-    output_dir: StorePath,
+    output_dir: Type.Unsafe<string>({ ...StorePath, description: "where the worker writes its output files, relative to the job folder" }),
   },
-  { ...closed, title: "Job", description: "job.json: what a worker receives for one stage of one asset" },
+  { ...closed, title: "Job", description: "job.json: what a worker receives for one stage of one asset; its paths are relative to the folder that holds it" },
 );
 
 export const JobResult = Type.Object(
   {
     version: Version(2),
-    job_key: Sha256,
+    job_key: JobKey,
     status: Type.Enum(["ok", "failed"]),
-    outputs: HashedFiles,
+    outputs: Type.Unsafe<Record<string, string>>({ ...HashedFiles, description: "the files the worker wrote, by path relative to the job's output_dir, each with its sha256" }),
     metrics: FreeForm,
     model_revision: Type.Union([Type.String(), Type.Null()]),
     tool_versions: MapOf(Type.String()),
     error: Type.Optional(Type.String()),
   },
-  { ...closed, title: "Job result", description: "what a worker returns for a job" },
+  { ...closed, title: "Job result", description: "result.json: what a worker returns for a job" },
 );

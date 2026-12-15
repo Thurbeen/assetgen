@@ -12,7 +12,6 @@
     "params",
     "tool",
     "image",
-    "seed",
     "assetgen_commit",
     "output_dir"
   ],
@@ -22,9 +21,7 @@
       "const": 2
     },
     "job_key": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$",
-      "description": "sha256 of a file's bytes, lower-case hex"
+      "$ref": "common.schema.json#/$defs/job_key"
     },
     "asset": {
       "type": "string"
@@ -45,17 +42,14 @@
         ],
         "properties": {
           "path": {
-            "type": "string",
-            "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
-            "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
+            "$ref": "common.schema.json#/$defs/store_path"
           },
           "sha256": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "description": "sha256 of a file's bytes, lower-case hex"
+            "$ref": "common.schema.json#/$defs/sha256"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "an input file, at a path relative to the job folder"
       }
     },
     "params": {
@@ -63,27 +57,12 @@
       "additionalProperties": {}
     },
     "tool": {
-      "type": "object",
-      "required": [
-        "name",
-        "version"
-      ],
-      "properties": {
-        "name": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false
+      "$ref": "common.schema.json#/$defs/tool"
     },
     "image": {
       "anyOf": [
         {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$",
-          "description": "digest of a worker's container image"
+          "$ref": "common.schema.json#/$defs/image_digest"
         },
         {
           "type": "null"
@@ -91,26 +70,16 @@
       ],
       "description": "null for a stage that runs in the core's own process"
     },
-    "seed": {
-      "anyOf": [
-        {
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "assetgen_commit": {
       "type": "string"
     },
     "output_dir": {
       "type": "string",
       "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
-      "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
+      "description": "where the worker writes its output files, relative to the job folder"
     }
   },
   "additionalProperties": false,
   "title": "Job",
-  "description": "job.json: what a worker receives for one stage of one asset"
+  "description": "job.json: what a worker receives for one stage of one asset; its paths are relative to the folder that holds it"
 }

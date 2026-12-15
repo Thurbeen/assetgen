@@ -1,0 +1,89 @@
+import Type, { type Static } from "typebox";
+import { FreeForm, MapOf, Timestamp, Version } from "../schema/common.ts";
+import { Tool, WorkerImage } from "../schema/store-v2.ts";
+
+const closed = { additionalProperties: false } as const;
+
+export const Name = Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]*$", description: "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen" });
+
+const SubprocessTransport = Type.Object(
+  { kind: Type.Enum(["subprocess"]), argv: Type.Array(Type.String(), { minItems: 1, description: "the command; the runner appends the path of job.json" }) },
+  closed,
+);
+
+const HttpTransport = Type.Object(
+  {
+    kind: Type.Enum(["http"]),
+    url: Type.String({ description: "the worker's base URL: POST <url>/jobs takes a job, GET <url>/jobs/<job_key> answers 202 while it runs and 200 with its result" }),
+    poll_ms: Type.Optional(Type.Integer({ minimum: 1 })),
+  },
+  closed,
+);
+
+const Variant = Type.Object({ min_vram_mib: Type.Integer({ minimum: 0, description: "the VRAM this variant needs; 0 for a job that uses no GPU" }) }, closed);
+
+export const Worker = Type.Object(
+  {
+    transport: Type.Union([SubprocessTransport, HttpTransport]),
+    tool: Tool,
+    image: WorkerImage,
+    variants: MapOf(Variant, { description: "the variants the worker can run, by name; a job picks one with params.variant, else default" }),
+  },
+  closed,
+);
+
+export const Gate = Type.Enum(["checks", "qa", "owner"], { description: "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved" });
+
+export const Placement = Type.Enum(["local", "rented", "auto"]);
+
+const BatchStage = Type.Object(
+  {
+    stage: Name,
+    worker: Type.String(),
+    needs: Type.Array(Name, { description: "the earlier stages whose outputs are this stage's inputs" }),
+    params: FreeForm,
+    gate: Gate,
+    placement: Placement,
+  },
+  closed,
+);
+
+const BatchAsset = Type.Object({ id: Name, kind: Type.String(), params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }) }, closed);
+
+export const Batch = Type.Object(
+  {
+    version: Version(2),
+    name: Name,
+    project: Type.String(),
+    round: Name,
+    workers: MapOf(Worker),
+    stages: Type.Array(BatchStage, { minItems: 1 }),
+    assets: Type.Array(BatchAsset, { minItems: 1 }),
+  },
+  { ...closed, title: "Batch", description: "the stages to run for a list of assets, with the workers that run them" },
+);
+
+export const BatchState = Type.Enum(["queued", "running", "waiting", "done", "failed", "refused"]);
+
+export const QueueEntry = Type.Object(
+  { version: Version(2), state: BatchState, added_at: Timestamp, batch: Batch, refusal: Type.Optional(Type.String()) },
+  { ...closed, title: "Queue entry", description: "_pipeline/queue/<name>.json: a batch and where the runner is with it" },
+);
+
+export const RunnerEvent = Type.Object(
+  {
+    type: Type.String({ pattern: "^assetgen\\.(stage|batch)\\.[a-z-]+$" }),
+    subject: Type.String({ description: "<asset>/<stage> for a stage event, the batch name for a batch event" }),
+    key: Type.String({ description: "the same for a publish that is tried again" }),
+    correlation: Type.String({ description: "the batch name" }),
+    data: FreeForm,
+  },
+  { ...closed, title: "Runner event", description: "an assetgen.stage.* or assetgen.batch.* event the runner publishes" },
+);
+
+export type Batch = Static<typeof Batch>;
+export type Worker = Static<typeof Worker>;
+export type BatchState = Static<typeof BatchState>;
+export type QueueEntry = Static<typeof QueueEntry>;
+export type RunnerEvent = Static<typeof RunnerEvent>;
+export type Gate = Static<typeof Gate>;

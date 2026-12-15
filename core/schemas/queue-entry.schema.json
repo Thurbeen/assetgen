@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/queue-entry.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "state",
+    "added_at",
+    "batch"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "running",
+        "waiting",
+        "done",
+        "failed",
+        "refused"
+      ]
+    },
+    "added_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "batch": {
+      "type": "object",
+      "required": [
+        "version",
+        "name",
+        "project",
+        "round",
+        "workers",
+        "stages",
+        "assets"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 2
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+          "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+        },
+        "project": {
+          "type": "string"
+        },
+        "round": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+          "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+        },
+        "workers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "transport",
+              "tool",
+              "image",
+              "variants"
+            ],
+            "properties": {
+              "transport": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "argv"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "subprocess"
+                        ]
+                      },
+                      "argv": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "description": "the command; the runner appends the path of job.json"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "url"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "http"
+                        ]
+                      },
+                      "url": {
+                        "type": "string",
+                        "description": "the worker's base URL: POST <url>/jobs takes a job, GET <url>/jobs/<job_key> answers 202 while it runs and 200 with its result"
+                      },
+                      "poll_ms": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "tool": {
+                "$ref": "common.schema.json#/$defs/tool"
+              },
+              "image": {
+                "anyOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/image_digest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "null for a stage that runs in the core's own process"
+              },
+              "variants": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": [
+                    "min_vram_mib"
+                  ],
+                  "properties": {
+                    "min_vram_mib": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "the VRAM this variant needs; 0 for a job that uses no GPU"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "the variants the worker can run, by name; a job picks one with params.variant, else default"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "stage",
+              "worker",
+              "needs",
+              "params",
+              "gate",
+              "placement"
+            ],
+            "properties": {
+              "stage": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+              },
+              "worker": {
+                "type": "string"
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                  "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                },
+                "description": "the earlier stages whose outputs are this stage's inputs"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "gate": {
+                "enum": [
+                  "checks",
+                  "qa",
+                  "owner"
+                ],
+                "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
+              },
+              "placement": {
+                "enum": [
+                  "local",
+                  "rented",
+                  "auto"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "params"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": {}
+                },
+                "description": "params by stage, laid over the stage's own"
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "title": "Batch",
+      "description": "the stages to run for a list of assets, with the workers that run them"
+    },
+    "refusal": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Queue entry",
+  "description": "_pipeline/queue/<name>.json: a batch and where the runner is with it"
+}

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { test } from "node:test";
+import { addToQueue } from "../../src/runner/queue.ts";
+import { runQueue } from "../../src/runner/runner.ts";
+import { batch, capture, idleGpu, makeWorld, readManifestJson, stage, type World } from "./support.ts";
+
+type Posted = { job_key: string; asset: string; stage: string; output_dir: string };
+
+function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer?: (job: Posted) => object }) {
+  const jobs = new Map<string, { job: Posted; polls: number }>();
+  const posts: string[] = [];
+  const server: Server = createServer((request, response) => {
+    const reply = (status: number, body: object) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (request.method === "POST" && request.url === "/jobs") {
+      let text = "";
+      request.on("data", (chunk) => (text += chunk));
+      request.on("end", () => {
+        const job = JSON.parse(text) as Posted;
+        posts.push(`${job.asset}/${job.stage}`);
+        jobs.set(job.job_key, { job, polls: 0 });
+        reply(202, { job_key: job.job_key });
+      });
+      return;
+    }
+    const known = jobs.get(request.url?.replace("/jobs/", "") ?? "");
+    if (!known) return reply(404, { error: "no such job" });
+    known.polls += 1;
+    if (known.polls <= options.pollsBeforeDone) return reply(202, { job_key: known.job.job_key });
+    if (options.answer) return reply(200, options.answer(known.job));
+    const dir = join(world.store, "_pipeline", "jobs", known.job.job_key);
+    const bytes = `${known.job.stage} of ${known.job.asset} over http`;
+    mkdirSync(join(dir, known.job.output_dir), { recursive: true });
+    writeFileSync(join(dir, known.job.output_dir, "made.txt"), bytes);
+    reply(200, { version: 2, job_key: known.job.job_key, status: "ok", outputs: { "made.txt": createHash("sha256").update(bytes).digest("hex") }, metrics: {}, model_revision: "rev-1", tool_versions: {} });
+  });
+  return { server, posts, listen: () => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))) };
+}
+
+const httpBatch = (world: World, url: string) =>
+  batch(world, "b1", ["anvil"], [stage("concept", { worker: "remote" })], {
+    workers: { remote: { transport: { kind: "http", url, poll_ms: 5 }, tool: { name: "remote", version: "2.0.0" }, image: `sha256:${"a".repeat(64)}`, variants: { default: { min_vram_mib: 0 } } } },
+  });
+
+const run = (world: World) => runQueue({ store: world.store, publish: capture().publish, gpu: idleGpu, gpuLock: world.env["ASSETGEN_GPU_LOCK"] ?? "", commit: "testcommit" });
+
+test("an HTTP worker gets the job by POST and the runner polls for its result", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 2 });
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    const report = await run(world);
+    assert.equal(report.ok, true, JSON.stringify(report.failed));
+    assert.deepEqual(worker.posts, ["anvil/concept"]);
+    assert.equal(readFileSync(join(world.store, "anvil", "concept", "r1", "made.txt"), "utf8"), "concept of anvil over http");
+    const record = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"];
+    assert.equal(record?.state, "checked");
+    assert.equal(record?.provenance["model_revision"], "rev-1");
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a result that breaks the job-result schema fails the job with the field named", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0, answer: (job) => ({ version: 2, job_key: job.job_key, status: "ok", outputs: {}, metrics: {} }) });
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    const report = await run(world);
+    assert.match(report.failed[0]?.error ?? "", /\/model_revision is missing/);
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a worker that cannot be reached fails the job and says where", async () => {
+  const world = makeWorld();
+  addToQueue(world.store, httpBatch(world, "http://127.0.0.1:9"));
+  const report = await run(world);
+  assert.match(report.failed[0]?.error ?? "", /http:\/\/127\.0\.0\.1:9/);
+});
