@@ -12,7 +12,7 @@ import { paletteState, recordProposal } from "./palette.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const PAGES = ["/", "/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/fleet"];
+const PAGES = ["/", "/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/review/all", "/fleet"];
 const STATIC: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".txt": "text/plain" };
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;

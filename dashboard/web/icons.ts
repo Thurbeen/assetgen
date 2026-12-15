@@ -10,6 +10,8 @@ export const ICONS = {
   review: "stamp",
   waiting: "message-square-warning",
   approved: "circle-check",
+  all: "layout-grid",
+  back: "arrow-left",
   fleet: "radar",
   collapse: "panel-left-close",
   expand: "panel-left-open",

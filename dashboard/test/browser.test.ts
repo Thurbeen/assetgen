@@ -17,10 +17,15 @@ const READY: Record<string, string> = {
   "/review": "document.querySelector('.stage img')",
   "/review/waiting": "document.querySelector('.tile')",
   "/review/approved": "document.querySelector('.tile')",
+  "/review/all": "document.querySelector('.asset-card')",
 };
 const ROUTES = Object.keys(READY);
+const ASSET_READY = "document.querySelector('.stage img')";
+const ONE_ASSET = "/review/all?asset=cracked_vase";
+const PAGES = [...ROUTES, ONE_ASSET];
+const DRAWN_ASSETS = ["a_prop_with_a_very_long_identifier_that_must_wrap", "armchair", "cracked_vase", "floor_lamp", "paper_lantern", "rusted_gate", "round_table"];
 const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review"];
-const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved"];
+const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
 const MIN_TEXT_CONTRAST = 4.5;
@@ -62,7 +67,9 @@ const writeJson = (path: string, data: unknown) => {
 function buildFixture(root: string): string {
   const store = join(root, "store");
   const image = png();
-  const assets = ["round_table", "armchair", "floor_lamp", "paper_lantern", "a_prop_with_a_very_long_identifier_that_must_wrap"];
+  const kinds: Record<string, string> = { cracked_vase: "weapon" };
+  const notThroughQa = "rusted_gate";
+  const assets = ["round_table", "armchair", "floor_lamp", "paper_lantern", "a_prop_with_a_very_long_identifier_that_must_wrap", "cracked_vase", notThroughQa];
   const reviewed: { asset: string; view: string; round: string }[] = [];
   for (const asset of assets) {
     const files: Record<string, string> = { "concept/m1/concept.png": `sha-${asset}-front` };
@@ -72,12 +79,12 @@ function buildFixture(root: string): string {
       writeFileSync(join(store, asset, file), image);
     }
     writeJson(join(store, asset, "manifest.json"), { rounds: { m1: { stages: { concept: { files } } } } });
-    for (const view of ["front", ...SIDE_VIEWS]) reviewed.push({ asset, view, round: "m1" });
+    if (asset !== notThroughQa) for (const view of ["front", ...SIDE_VIEWS]) reviewed.push({ asset, view, round: "m1" });
   }
   writeJson(join(store, "_pipeline", "coverage.json"), {
     total: 9, covered: 5, partial: 1, missing: 3,
     rows: [
-      ...assets.map((id) => ({ id, kind: "prop", status: "covered", round: "m1", present: ["front", ...SIDE_VIEWS] })),
+      ...assets.map((id) => ({ id, kind: kinds[id] ?? "prop", status: "covered", round: "m1", present: ["front", ...SIDE_VIEWS] })),
       { id: "robot", kind: "folk", status: "partial" },
       { id: "axe", kind: "weapon", status: "missing" },
       { id: "banner", kind: "icon-status-effect-with-a-long-name", status: "missing" },
@@ -99,14 +106,14 @@ function buildFixture(root: string): string {
   });
   const qa = join(root, "qa");
   writeJson(join(qa, "sheets", "index-p1.json"), reviewed);
-  writeJson(
-    join(qa, "findings.json"),
-    ["major", "medium", "minor", "minor"].map((severity, n) => ({
+  writeJson(join(qa, "findings.json"), [
+    ...["major", "medium", "minor", "minor"].map((severity, n) => ({
       id: `finding-${n}-with-a-long-identifier`, asset: "robot", kind: "folk", view: "left", round: "m1", severity, status: n === 3 ? "closed" : "requested", pass: n,
       what: "the left hand has six fingers and the silhouette drifts away from the approved front view", fix: "redraw the hand with five fingers",
       file: "round_table/concept/m1/concept.png",
     })),
-  );
+    { id: "finding-vase", asset: "cracked_vase", kind: "weapon", view: "back", round: "m1", severity: "major", status: "requested", pass: 4, what: "the crack does not continue on the back", fix: "carry the crack around" },
+  ]);
   const config = join(root, "dashboard.json");
   writeJson(config, {
     store,
@@ -158,7 +165,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
   const at = async (viewport: Viewport, path: string) => {
     await browser.viewport(viewport);
     await browser.evaluate("(() => { try { localStorage.clear(); } catch {} })()");
-    await browser.open(base + path, READY[path]);
+    await browser.open(base + path, READY[path] ?? ASSET_READY);
   };
 
   before(async () => {
@@ -188,7 +195,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("no page scrolls sideways at any size", async () => {
     for (const viewport of VIEWPORTS) {
-      for (const route of ROUTES) {
+      for (const route of PAGES) {
         await at(viewport, route);
         const overflow = await browser.evaluate<string[]>(`(() => {
           const visible = ${VISIBLE};
@@ -203,7 +210,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("every touch target is at least 44 px on touch screens", async () => {
     for (const viewport of touchViewports) {
-      for (const route of ROUTES) {
+      for (const route of PAGES) {
         await at(viewport, route);
         const small = await browser.evaluate<string[]>(`(() => {
           const visible = ${VISIBLE}; const name = ${NAME};
@@ -404,5 +411,79 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     const moving = await browser.evaluate<string[]>("[...document.querySelectorAll('#app *')].filter((e) => { const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01) || parseFloat(s.transitionDuration) > 0.01; }).map((e) => e.className).slice(0, 5)");
     await browser.send("Emulation.setEmulatedMedia", { features: [] });
     assert.deepEqual(moving, []);
+  });
+
+  const cards = "[...document.querySelectorAll('.asset-card')].map((c) => c.dataset.asset)";
+  const shownAsset = "document.querySelector('.panel h2').textContent.trim()";
+  const press = (selector: string) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+
+  test("All lists every drawn asset whatever its state, and narrows by review status, QA status, kind and name", async () => {
+    for (const viewport of [desktop, phones[0]]) {
+      await at(viewport, "/review/all");
+      assert.deepEqual(await browser.evaluate(cards), DRAWN_ASSETS, viewport.name);
+      await press("[data-filter=status][data-value=approved]");
+      assert.deepEqual(await browser.evaluate(cards), ["floor_lamp"], viewport.name);
+      assert.deepEqual(await browser.evaluate("[document.querySelector('[data-filter=status][data-value=approved]').getAttribute('aria-pressed'), location.search]"), ["true", "?status=approved"]);
+      await press("[data-filter=status][data-value=approved]");
+      await press("[data-filter=status][data-value=not-ready]");
+      assert.deepEqual(await browser.evaluate(cards), ["cracked_vase", "rusted_gate"], viewport.name);
+      await press("[data-filter=qa][data-value=open]");
+      assert.deepEqual(await browser.evaluate(cards), ["cracked_vase"], viewport.name);
+      await press("[data-filter=qa][data-value=open]");
+      await press("[data-filter=status][data-value=not-ready]");
+      await browser.evaluate("(() => { const kind = document.querySelector('#asset-kind'); kind.value = 'weapon'; kind.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      assert.deepEqual(await browser.evaluate(cards), ["cracked_vase"], viewport.name);
+      await browser.evaluate("(() => { const kind = document.querySelector('#asset-kind'); kind.value = ''; kind.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await browser.evaluate("document.querySelector('#asset-search').focus()");
+      await browser.type("lantern");
+      assert.deepEqual(await browser.evaluate(cards), ["paper_lantern"], viewport.name);
+      assert.equal(await browser.evaluate("document.activeElement.id"), "asset-search", "typing keeps the search box");
+    }
+  });
+
+  test("any asset opens from All with its views, history and QA findings, and J and K walk the filtered list", async () => {
+    await at(desktop, "/review/all");
+    await press("[data-filter=status][data-value=to-review]");
+    await press(".asset-card");
+    await browser.until(ASSET_READY, "the asset to open");
+    assert.equal(await browser.evaluate(shownAsset), DRAWN_ASSETS[0]);
+    assert.match(await browser.evaluate<string>("document.querySelector('.stepper span').textContent"), /^1 of 3/);
+    await browser.key("j");
+    assert.deepEqual(await browser.evaluate(`[${shownAsset}, new URLSearchParams(location.search).get('asset')]`), ["armchair", "armchair"]);
+    await browser.key("j");
+    await browser.key("j");
+    assert.equal(await browser.evaluate(shownAsset), "round_table");
+    await browser.key("k");
+    assert.equal(await browser.evaluate(shownAsset), "armchair");
+    await press(".crumb a");
+    await browser.until(READY["/review/all"], "the list");
+    assert.equal(await browser.evaluate("document.querySelector('[data-filter=status][data-value=to-review]').getAttribute('aria-pressed')"), "true", "the filters survive the visit");
+
+    for (const viewport of [desktop, phones[0]]) {
+      await at(viewport, ONE_ASSET);
+      assert.match(await browser.evaluate<string>("document.querySelector('.asset-findings').textContent"), /the crack does not continue on the back/, viewport.name);
+      assert.deepEqual(await browser.evaluate("[document.querySelectorAll('.views .view').length, document.querySelector('[data-action=approve]').disabled]"), [4, false], viewport.name);
+      await at(viewport, "/review/all?asset=paper_lantern");
+      assert.match(await browser.evaluate<string>("document.querySelector('.history').textContent"), /the shade should be wider/, viewport.name);
+      await at(viewport, "/review/all?asset=floor_lamp");
+      assert.equal(await browser.evaluate("document.querySelector('[data-action=approve]').disabled"), true, `${viewport.name}: an approved asset has nothing left to approve`);
+    }
+  });
+
+  test("a comment on an approved asset reopens the view it tags and leaves the others approved", async () => {
+    await at(phones[1], "/review/all?asset=floor_lamp");
+    await browser.tap("[data-action=focus-comment]");
+    await browser.until("document.activeElement.id === 'comment-text'", "the comment box to take focus");
+    await browser.type("@back straighten the handle");
+    await press("[data-action=comment]");
+    await browser.open(`${base}/overview`, READY["/overview"]);
+    type Views = Record<string, { approved: boolean }>;
+    let views: Views | undefined;
+    for (let i = 0; i < 50 && !views; i++) {
+      const review = (await (await fetch(`${base}/api/review`)).json()) as { commented: { asset: string; views: Views }[] };
+      views = review.commented.find((item) => item.asset === "floor_lamp")?.views;
+      if (!views) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepEqual(Object.fromEntries(Object.entries(views ?? {}).map(([view, v]) => [view, v.approved])), { front: true, back: false, left: true, right: true });
   });
 });

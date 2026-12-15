@@ -428,4 +428,46 @@ describe("assetgen dashboard", () => {
     assert.match(text, /^event: update\ndata: /);
     assert.equal(JSON.parse(text.split("data: ")[1]).summary.counts.commented, 3);
   });
+
+  test("every drawn asset can be decided, and a comment on an approved one reopens only the views it names", async () => {
+    type Item = { asset: string; views: Record<string, { approved: boolean }> };
+    type State = { toReview: Item[]; approved: Item[]; commented: Item[]; openFindings: Item[]; waitingQa: Item[] };
+    const state = () => get<State>("/api/review");
+    const viewsApproved = (item: Item | undefined) => Object.fromEntries(Object.entries(item?.views ?? {}).map(([view, v]) => [view, v.approved]));
+    const gem = { asset: "gem", round: "g1+g1-top" };
+
+    assert.ok((await state()).waitingQa.some((i) => i.asset === "orb"), "orb has not been through QA");
+    assert.equal((await post({ asset: "orb", round: "o1", decision: "approve" })).status, 200);
+    assert.ok((await state()).approved.some((i) => i.asset === "orb"));
+    assert.ok((await state()).openFindings.some((i) => i.asset === "jar"), "jar has an open finding");
+    assert.equal((await post({ asset: "jar", round: "j1", decision: "comment", text: "the lid is missing" })).status, 200);
+    assert.ok((await state()).commented.some((i) => i.asset === "jar"));
+    assert.equal(decisions().at(-1)?.reopens, undefined, "nothing was approved, so nothing is reopened");
+
+    assert.equal((await post({ ...gem, decision: "approve" })).status, 200);
+    const again = await post({ ...gem, decision: "approve" });
+    assert.equal(again.status, 409);
+    assert.match(((await again.json()) as { error: string }).error, /already approved/);
+    const gone = await post({ asset: "gem", round: "g0", decision: "approve" });
+    assert.equal(gone.status, 409);
+    assert.match(((await gone.json()) as { error: string }).error, /not the current round/);
+
+    const sentBefore = sent().length;
+    assert.equal((await post({ ...gem, decision: "comment", text: "@top chip the corner" })).status, 200);
+    assert.deepEqual(decisions().at(-1)?.reopens, ["top"]);
+    const reopened = (await state()).commented.find((i) => i.asset === "gem");
+    assert.deepEqual(viewsApproved(reopened), { front: true, top: false });
+    const message = sent().slice(sentBefore).map((call) => call[2]).find((m) => m.includes("asset gem,"));
+    assert.match(String(message), /Redraw only the top view\. The front view stays approved: do not redraw it\./);
+
+    assert.equal((await post({ ...gem, decision: "comment", text: "@front add a crack" })).status, 200);
+    assert.deepEqual(decisions().at(-1)?.reopens, ["front"]);
+    assert.deepEqual(viewsApproved((await state()).commented.find((i) => i.asset === "gem")), { front: false, top: false });
+
+    assert.equal((await post({ ...gem, decision: "approve" })).status, 200);
+    assert.deepEqual(viewsApproved((await state()).approved.find((i) => i.asset === "gem")), { front: true, top: true });
+    assert.equal((await post({ ...gem, decision: "comment", text: "darker overall" })).status, 200);
+    assert.deepEqual(decisions().at(-1)?.reopens, ["front", "top"], "a comment that names no view reopens every view");
+    assert.equal((await fetch(`${base}/review/all`)).status, 200);
+  });
 });

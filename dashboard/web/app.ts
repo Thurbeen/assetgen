@@ -31,8 +31,8 @@ type Finding = {
   what?: string; fix?: string; open: boolean; image?: string;
   redraw?: { round: string; prompt?: string; promptSource?: string; image?: string };
 };
-type Decision = { asset: string; round: string; views: string[]; decision: "approved" | "comment"; comment: string; view_comments: Record<string, string>; at: string; notified?: Record<string, boolean> };
-type ReviewItem = { asset: string; kind?: string; round: string; views: Record<string, { round: string; path: string; new?: boolean }>; newest: number; last?: Decision; history: Decision[] };
+type Decision = { asset: string; round: string; views: string[]; decision: "approved" | "comment"; comment: string; view_comments: Record<string, string>; at: string; notified?: Record<string, boolean>; reopens?: string[] };
+type ReviewItem = { asset: string; kind?: string; round: string; views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>; newest: number; last?: Decision; history: Decision[] };
 type Review = { toReview: ReviewItem[]; approved: ReviewItem[]; commented: ReviewItem[]; openFindings: ReviewItem[]; waitingQa: ReviewItem[]; error?: string };
 type FleetTask = {
   name: string; phase: string; request: string; questions: string[]; paused: boolean; needsAttention: boolean;
@@ -112,18 +112,19 @@ const kindIcon = (kind: string | undefined) => {
   return `<span class="k-${style}" style="background:none" title="${esc(kind ?? "")}">${icon(style)}</span>`;
 };
 
-type Route = "overview" | "monitor" | "qa" | "review" | "waiting" | "approved" | "fleet";
+type Route = "overview" | "monitor" | "qa" | "review" | "waiting" | "approved" | "all" | "fleet";
 function route(): Route {
   const path = location.pathname;
   if (path === "/monitor/qa") return "qa";
   if (path === "/review") return "review";
   if (path === "/review/waiting") return "waiting";
   if (path === "/review/approved") return "approved";
+  if (path === "/review/all") return "all";
   if (path === "/fleet") return "fleet";
   if (path === "/monitor") return "monitor";
   return "overview";
 }
-const ROUTE_PATH: Record<Route, string> = { overview: "/overview", monitor: "/monitor", qa: "/monitor/qa", review: "/review", waiting: "/review/waiting", approved: "/review/approved", fleet: "/fleet" };
+const ROUTE_PATH: Record<Route, string> = { overview: "/overview", monitor: "/monitor", qa: "/monitor/qa", review: "/review", waiting: "/review/waiting", approved: "/review/approved", all: "/review/all", fleet: "/fleet" };
 
 function navigate(path: string) {
   history.pushState(null, "", path);
@@ -140,8 +141,8 @@ async function getJson<T>(path: string): Promise<T> {
 
 async function load(force = false) {
   const r = route();
-  if ((r === "qa" || r === "monitor") && (force || !state.findings)) state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
-  if ((r === "review" || r === "waiting" || r === "approved") && (force || !state.review)) state.review = await getJson<Review>("/api/review");
+  if ((r === "qa" || r === "monitor" || r === "review" || r === "all") && (force || !state.findings)) state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
+  if (REVIEW_ROUTES.includes(r) && (force || !state.review)) state.review = await getJson<Review>("/api/review");
   if (r === "overview" && state.summary?.palette && (force || !state.palette)) state.palette = await getJson<PaletteState>("/api/palette");
   if (r === "fleet" && (force || !state.fleet)) state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
   render();
@@ -153,6 +154,10 @@ function onRoute() {
   load().catch((error) => toast(String(error), "error"));
 }
 
+const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
+const openAsset = () => (route() === "all" ? filters().get("asset") : null);
+const reviewing = () => route() === "review" || openAsset() !== null;
+
 type NavItem = { route: Route; icon: IconKey; label: string; short: string; group: string; count?: number; tone?: string };
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
@@ -163,6 +168,7 @@ function navItems(): NavItem[] {
     { route: "review", icon: "review", label: "To review", short: "Review", group: "Review", count: c?.toReview, tone: "hot" },
     { route: "waiting", icon: "waiting", label: "Waiting on redraw", short: "Waiting", group: "Review", count: c?.commented, tone: "wait" },
     { route: "approved", icon: "approved", label: "Approved", short: "Approved", group: "Review", count: c?.approved },
+    { route: "all", icon: "all", label: "All assets", short: "All", group: "Review" },
   ];
   if (state.summary?.fleet) items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", group: "Agents" });
   return items;
@@ -210,8 +216,6 @@ function appBar(): string {
   return `<span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetgen")}</span>
     <span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
 }
-
-const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved"];
 
 function tabs(): string {
   const here = route();
@@ -281,16 +285,16 @@ function toggleSidebar() {
 }
 
 function render() {
-  const views: Record<Route, () => string> = { overview: overviewView, monitor: monitorView, qa: qaView, review: reviewView, waiting: () => decidedView("commented"), approved: () => decidedView("approved"), fleet: fleetView };
+  const views: Record<Route, () => string> = { overview: overviewView, monitor: monitorView, qa: qaView, review: reviewView, waiting: () => decidedView("commented"), approved: () => decidedView("approved"), all: allView, fleet: fleetView };
   const r = route();
-  app.classList.toggle("review-page", r === "review");
+  app.classList.toggle("review-page", reviewing());
   regions.main.setAttribute("aria-label", navItems().find((i) => i.route === r)?.label ?? "");
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
   patch(regions.tabs, tabs());
   refreshAgo();
-  if (r === "review") updateTagHints();
+  if (reviewing()) updateTagHints();
   document.title = `${state.summary?.title ?? "assetgen"} · ${navItems().find((i) => i.route === r)?.label ?? ""}`;
 }
 
@@ -469,9 +473,54 @@ function findingCard(x: Finding): string {
     </div></article>`;
 }
 
+type AssetStatus = "to-review" | "partly" | "waiting" | "approved" | "not-ready";
+type QaStatus = "open" | "closed" | "none";
+type Asset = ReviewItem & { status: AssetStatus; qa: QaStatus; qaReview: "passed" | "waiting" | "unknown" };
+const STATUS_LABEL: Record<AssetStatus, string> = { "to-review": "To review", partly: "Partly approved", waiting: "Waiting on a redraw", approved: "Approved", "not-ready": "Not through QA" };
+const QA_LABEL: Record<QaStatus, string> = { open: "Open findings", closed: "Findings closed", none: "No findings" };
+
+function allAssets(): Asset[] {
+  const review = state.review;
+  if (!review) return [];
+  const findingsOf = new Map<string, Finding[]>();
+  for (const f of state.findings ?? []) findingsOf.set(f.asset, [...(findingsOf.get(f.asset) ?? []), f]);
+  const tagged = (items: ReviewItem[], group: AssetStatus, qaReview: Asset["qaReview"] = "unknown"): Asset[] =>
+    items.map((item) => {
+      const found = findingsOf.get(item.asset) ?? [];
+      const someApproved = Object.values(item.views).some((v) => v.approved);
+      const status = someApproved && (group === "to-review" || group === "not-ready") ? "partly" : group;
+      return { ...item, status, qa: found.some((f) => f.open) ? "open" : found.length ? "closed" : "none", qaReview };
+    });
+  return [...tagged(review.toReview, "to-review", "passed"), ...tagged(review.approved, "approved"), ...tagged(review.commented, "waiting"), ...tagged(review.openFindings, "not-ready"), ...tagged(review.waitingQa, "not-ready", "waiting")].sort((a, b) =>
+    a.asset.localeCompare(b.asset),
+  );
+}
+
+function filteredAssets(): Asset[] {
+  const f = filters();
+  const status = f.get("status");
+  const qa = f.get("qa");
+  const kind = f.get("kind");
+  const query = (f.get("q") ?? "").toLowerCase();
+  return allAssets().filter((a) => (!status || a.status === status) && (!qa || a.qa === qa) && (!kind || a.kind === kind) && (!query || a.asset.toLowerCase().includes(query)));
+}
+
+function assetHref(asset?: string): string {
+  const params = filters();
+  if (asset) params.set("asset", asset);
+  else params.delete("asset");
+  return `${ROUTE_PATH.all}${params.size ? `?${params}` : ""}`;
+}
+
 function reviewQueue(): ReviewItem[] {
+  if (route() === "all") return filteredAssets();
   const pending = state.pending;
   return (state.review?.toReview ?? []).filter((i) => !(pending && pending.asset === i.asset && pending.round === i.round));
+}
+
+function showAsset(asset: string, round: string) {
+  state.reviewKey = `${asset}|${round}`;
+  if (openAsset() !== null) history.replaceState(null, "", assetHref(asset));
 }
 
 const reviewKey = (item: ReviewItem) => `${item.asset}|${item.round}`;
@@ -485,10 +534,11 @@ function draft() {
 function currentItem(): ReviewItem | undefined {
   const queue = reviewQueue();
   if (!queue.length) return undefined;
-  const kept = queue.findIndex((i) => reviewKey(i) === state.reviewKey);
+  const wanted = openAsset();
+  const kept = queue.findIndex((i) => (wanted === null ? reviewKey(i) === state.reviewKey : i.asset === wanted));
   state.reviewIndex = kept >= 0 ? kept : Math.min(Math.max(state.reviewIndex, 0), queue.length - 1);
   const item = queue[state.reviewIndex];
-  state.reviewKey = reviewKey(item);
+  showAsset(item.asset, item.round);
   return item;
 }
 
@@ -503,21 +553,41 @@ function historyList(history: Decision[]): string {
     .join("")}</ul></div>`;
 }
 
+function qaSummary(item: ReviewItem, asset: Asset | undefined): string {
+  const found = (state.findings ?? []).filter((f) => f.asset === item.asset);
+  const open = found.filter((f) => f.open);
+  const views = Object.keys(item.views).length;
+  const every = found.length ? `<a class="link-row" data-nav href="${ROUTE_PATH.qa}?status=all&q=${encodeURIComponent(item.asset)}">${found.length} QA ${found.length === 1 ? "finding" : "findings"} on this asset, ${open.length} open ${icon("next", "sm")}</a>` : "";
+  if (open.length) {
+    return `<div class="qa-warn">${icon("alert", "sm")} <span>${open.length} open QA ${open.length === 1 ? "finding" : "findings"}</span></div>
+      <ul class="asset-findings">${open.map((f) => `<li><span class="chip sev-${esc(f.severity)}">${esc(f.view ?? "all views")} · ${esc(f.severity ?? "")}</span> ${esc(f.what ?? "no description in the findings file")}</li>`).join("")}</ul>${every}`;
+  }
+  if (asset?.qaReview === "waiting") return `<div class="qa-warn">${icon("hourglass", "sm")} <span>QA has not reviewed every view yet</span></div>${every}`;
+  return `<div class="qa-ok">${icon("approved", "sm")} ${asset?.qaReview === "passed" ? `QA reviewed all ${views} views · no open finding` : "No open QA finding"}</div>${every}`;
+}
+
 function reviewView(): string {
-  if (!state.review) return `${head("review", "Review queue")}${reviewTabs()}${waitingFor("review", "Loading the review queue…")}`;
+  const all = route() === "all";
+  const titled = (tools = "") => `${all ? head("all", "All assets", tools) : head("review", "Review queue", tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : reviewTabs()}`;
+  if (!state.review) return `${titled()}${waitingFor("review", "Loading the review queue…")}`;
   const queue = reviewQueue();
   const item = currentItem();
   const stepper = queue.length
     ? `<div class="stepper"><button class="btn ghost icon" data-action="prev-asset" aria-label="Previous asset" ${state.reviewIndex === 0 ? "disabled" : ""}>${icon("prev")}</button><span aria-live="polite">${state.reviewIndex + 1} of ${queue.length}</span><div class="bar" title="newest first"><i style="width:${((state.reviewIndex + 1) / queue.length) * 100}%;background:var(--ember)"></i></div><button class="btn ghost icon" data-action="next-asset" aria-label="Next asset" ${state.reviewIndex >= queue.length - 1 ? "disabled" : ""}>${icon("next")}</button></div>`
     : "";
-  const header = `${head("review", "Review queue", stepper)}${reviewTabs()}`;
+  const header = titled(stepper);
   const banner = state.review.error ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>` : "";
+  if (!item && all) return `${header}${banner}<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
   if (!item) {
     return `${header}${banner}<div class="empty">${icon("empty")}<p>Nothing waits for review.</p><p class="mono">${state.review.waitingQa.length} assets wait for QA · ${state.review.openFindings.length} have open findings</p></div>`;
   }
   const views = Object.keys(item.views);
   if (!views.includes(state.reviewView)) state.reviewView = views[0];
   const shown = item.views[state.reviewView];
+  const asset = allAssets().find((a) => a.asset === item.asset);
+  const approvedViews = views.filter((v) => item.views[v].approved);
+  const recording = state.pending?.asset === item.asset;
+  const settled = asset?.status === "approved";
   lightboxGroups.review = views.map((v) => ({ src: img(item.views[v].path), label: `${item.asset} · ${v} · ${item.views[v].round}` }));
   return `${header}${banner}
   <div class="review">
@@ -530,20 +600,22 @@ function reviewView(): string {
         <button class="chip zoom" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">${icon("fullscreen", "sm")} fullscreen <kbd>F</kbd></button>
       </div>
       <div class="views" role="group" aria-label="Views">${views
-        .map((v, n) => `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : ""} <kbd>${n + 1}</kbd></button>`)
+        .map((v, n) => `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok" title="approved">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`)
         .join("")}</div>
     </div>
     <div class="panel">
       <h2>${kindIcon(item.kind)}${esc(item.asset)}</h2>
       <div class="meta">${esc(item.kind ?? "")} · round ${esc(item.round)} · ${views.length} views · drawn ${time(item.newest)}</div>
-      <div class="qa-ok">${icon("approved", "sm")} QA reviewed all ${views.length} views · no open finding</div>
+      ${asset ? `<div class="meta"><span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
+      ${qaSummary(item, asset)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
-        <button class="btn approve block" data-action="approve">${icon("approve")} Approve <kbd>A</kbd></button>
+        <button class="btn approve block" data-action="approve" ${settled || recording ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
-      <label class="label compose-label" for="comment-text">${icon("comment", "sm")} Not ok? Comment for a redraw <kbd aria-hidden="true">C</kbd></label>
-      <textarea id="comment-text" enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
+      <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
+      ${approvedViews.length ? `<p class="meta" id="reopen-rule">Only the views you tag with @ are redrawn: the other approved views stay as they are. A comment with no tag reopens every view.</p>` : ""}
+      <textarea id="comment-text" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
       <div class="tag-menu" id="tag-menu" hidden></div>
       <div class="tag-help" id="tag-help"></div>
       <button class="btn reject block" data-action="comment">${icon("comment")} Send comment <kbd>Ctrl ↵</kbd></button>
@@ -551,6 +623,37 @@ function reviewView(): string {
     </div>
   </div>
   <div class="kbar">${icon("keyboard")} <span><kbd>A</kbd> approve</span><span><kbd>C</kbd> comment</span><span><kbd>J</kbd>/<kbd>K</kbd> next / previous asset</span><span><kbd>1</kbd>–<kbd>${views.length}</kbd> or <kbd>←</kbd><kbd>→</kbd> view</span><span><kbd>F</kbd> fullscreen</span><span>${icon("undo", "sm")} <kbd>U</kbd> undo within 10 s</span></div>`;
+}
+
+function allView(): string {
+  if (openAsset() !== null) return reviewView();
+  const title = (tools = "") => `${head("all", "All assets", tools)}${reviewTabs()}`;
+  if (!state.review) return `${title()}${waitingFor("all", "Loading every asset…")}`;
+  const every = allAssets();
+  const matches = filteredAssets();
+  const f = filters();
+  const count = (pred: (a: Asset) => boolean) => every.filter(pred).length;
+  const kinds = [...new Set(every.map((a) => a.kind).filter(Boolean))].sort() as string[];
+  const shown = matches.slice(0, state.findingsShown);
+  const banner = state.review.error ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>` : "";
+  const card = (a: Asset) => {
+    const views = Object.keys(a.views);
+    return `<a class="tile asset-card" data-nav data-asset="${esc(a.asset)}" href="${esc(assetHref(a.asset))}">
+      <span class="thumb"><img loading="lazy" src="${img(a.views[views[0]].path)}" alt=""></span>
+      <span class="asset-name">${kindIcon(a.kind)}<span>${esc(a.asset)}</span></span>
+      <span class="asset-chips"><span class="chip st-${a.status}">${STATUS_LABEL[a.status]}</span>${a.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}<span class="mono">${views.length} ${views.length === 1 ? "view" : "views"}</span></span></a>`;
+  };
+  return `${title(`<span class="mono" role="status">${matches.length} of ${every.length}</span>`)}${banner}
+  <div class="filters">
+    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search by name" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
+    <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
+    ${(Object.keys(STATUS_LABEL) as AssetStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("status") === key}" data-filter="status" data-value="${key}">${STATUS_LABEL[key]} ${count((a) => a.status === key)}</button>`).join("")}</div>
+    <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status and kind">
+    ${(Object.keys(QA_LABEL) as QaStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("qa") === key}" data-filter="qa" data-value="${key}">${QA_LABEL[key]} ${count((a) => a.qa === key)}</button>`).join("")}
+    <select id="asset-kind" aria-label="Kind"><option value="">all kinds</option>${kinds.map((k) => `<option ${k === f.get("kind") ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+  </div>
+  ${shown.length ? `<div class="tiles asset-grid">${shown.map(card).join("")}</div>` : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`}
+  ${matches.length > shown.length ? `<div class="more"><button class="btn ghost" data-action="more">Show ${Math.min(FINDINGS_PAGE, matches.length - shown.length)} more</button></div>` : ""}`;
 }
 
 function decidedView(kind: "commented" | "approved"): string {
@@ -620,7 +723,7 @@ async function commit(pending: Pending) {
     toast(`Not recorded: ${pending.asset} could not reach the dashboard. Try again.`, "error");
   }
   if (recorded) delete state.drafts[`${pending.asset}|${pending.round}`];
-  else state.reviewKey = `${pending.asset}|${pending.round}`;
+  else showAsset(pending.asset, pending.round);
   if (state.pending === pending) state.pending = undefined;
   try {
     state.review = await getJson<Review>("/api/review");
@@ -639,6 +742,8 @@ function flushPending() {
 function decide(kind: "approve" | "comment") {
   const item = currentItem();
   if (!item) return;
+  const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
+  if (kind === "approve" && (settled || state.pending?.asset === item.asset)) return;
   const body: Record<string, unknown> = { asset: item.asset, round: item.round, decision: kind };
   if (kind === "comment") {
     const text = draft().text.trim();
@@ -664,12 +769,14 @@ function decide(kind: "approve" | "comment") {
   pending.timer = window.setTimeout(() => void commit(pending), UNDO_MS);
   state.pending = pending;
   state.reviewView = "front";
+  const next = reviewQueue()[state.reviewIndex + 1];
+  if (openAsset() !== null && next) showAsset(next.asset, next.round);
   toast(`${pending.label}: ${item.asset}`, "", {
     label: "Undo",
     run: () => {
       clearTimeout(pending.timer);
       if (state.pending === pending) state.pending = undefined;
-      state.reviewKey = `${pending.asset}|${pending.round}`;
+      showAsset(pending.asset, pending.round);
       render();
     },
   });
@@ -682,7 +789,7 @@ function undo() {
   if (!pending) return;
   clearTimeout(pending.timer);
   state.pending = undefined;
-  state.reviewKey = `${pending.asset}|${pending.round}`;
+  showAsset(pending.asset, pending.round);
   toasts.replaceChildren();
   toast(`Undone: ${pending.asset}`);
   render();
@@ -697,8 +804,11 @@ function stepView(delta: number) {
 }
 
 function stepAsset(delta: number) {
-  state.reviewIndex = Math.min(Math.max(state.reviewIndex + delta, 0), Math.max(reviewQueue().length - 1, 0));
+  const queue = reviewQueue();
+  state.reviewIndex = Math.min(Math.max(state.reviewIndex + delta, 0), Math.max(queue.length - 1, 0));
   state.reviewKey = undefined;
+  const target = queue[state.reviewIndex];
+  if (target) showAsset(target.asset, target.round);
   state.reviewView = "front";
   render();
 }
@@ -838,12 +948,12 @@ document.addEventListener("input", (event) => {
     state.caret = (target as HTMLTextAreaElement).selectionStart;
     updateTagHints();
   }
-  if (target.id === "finding-search") setFilter("q", (target as HTMLInputElement).value || undefined);
+  if (target.id === "finding-search" || target.id === "asset-search") setFilter("q", (target as HTMLInputElement).value || undefined);
 });
 
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
-  if (target.id === "finding-kind") setFilter("kind", (target as HTMLSelectElement).value || undefined);
+  if (target.id === "finding-kind" || target.id === "asset-kind") setFilter("kind", (target as HTMLSelectElement).value || undefined);
 });
 
 document.addEventListener("keydown", (event) => {
@@ -855,7 +965,7 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "[" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) return toggleSidebar();
-  if (route() !== "review") return;
+  if (!reviewing()) return;
   if (typing) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -970,10 +1080,10 @@ function connect() {
     const changed = !before || JSON.stringify(before) !== JSON.stringify(summary.counts);
     if (changed) {
       const r = route();
+      const composing = document.activeElement instanceof HTMLTextAreaElement;
       if (r === "qa") state.findings = undefined;
-
-      if (r === "waiting" || r === "approved" || (r === "review" && !(document.activeElement instanceof HTMLTextAreaElement))) state.review = undefined;
-      load().catch(() => undefined);
+      if (r === "waiting" || r === "approved" || (r === "review" && !composing)) state.review = undefined;
+      load(r === "all" && !composing).catch(() => undefined);
     }
     const active = document.activeElement;
     const typing = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement || active instanceof HTMLSelectElement;
