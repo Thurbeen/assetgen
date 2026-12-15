@@ -30,6 +30,25 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     }
 
 
+def warm_batch(planned: list[tuple[dict, str]]) -> None:
+    groups: dict[tuple, tuple[dict, list[str]]] = {}
+    for params, prompt in planned:
+        key = (params["model"], params.get("encoder_quant", "int8"))
+        groups.setdefault(key, (params, []))[1].append(prompt)
+    for params, prompts in groups.values():
+        warm(params, prompts)
+
+
+def planned_prompts(assets: list[tuple[Path, dict]]) -> None:
+    planned = []
+    for _, state in assets:
+        params = state["params"]["concept"]
+        editing = bool(state.get("source_image")) and params.get("redraw") is not False
+        if editing or not state.get("source_image"):
+            planned.append((params, compose_prompt(state["prompt"], params, editing)))
+    warm_batch(planned)
+
+
 def compose_prompt(prompt: str, params: dict, editing: bool) -> str:
     style = params["edit_style"] if editing else params["style"]
     return f"{style} {prompt}".strip() if editing else f"{prompt}. {style}"
@@ -39,41 +58,88 @@ def generate(params: dict, prompt: str, reference: Image.Image | None) -> Image.
     return generate_many(params, [prompt], reference)[0]
 
 
-def generate_many(params: dict, prompts: list[str], reference: Image.Image | None) -> list[Image.Image]:
+DEVICE = "cuda"
+LOADED: dict = {"embeds": {}, "denoiser": None, "denoiser_key": None}
+
+
+def release() -> None:
+    LOADED["embeds"].clear()
+    release_denoiser()
+
+
+def release_denoiser() -> None:
+    LOADED["denoiser"] = LOADED["denoiser_key"] = None
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def model_for(params: dict) -> tuple[str, str, str]:
     name = params["model"]
     if name not in MODELS:
         raise SystemExit(f"unknown concept model {name!r}; models: {', '.join(MODELS)}")
+    return name, *MODELS[name]
+
+
+def warm(params: dict, prompts: list[str]) -> list[torch.Tensor]:
+    name, repo, revision = model_for(params)
+    quant = params.get("encoder_quant", "int8")
+    key = lambda prompt: (name, revision, quant, prompt)
+    missing = list(dict.fromkeys(p for p in prompts if key(p) not in LOADED["embeds"]))
+    if missing:
+        release_denoiser()
+        for prompt, embed in zip(missing, encode(name, repo, revision, missing, quant)):
+            LOADED["embeds"][key(prompt)] = embed.cpu()
+    return [LOADED["embeds"][key(p)] for p in prompts]
+
+
+def denoiser(name: str, repo: str, revision: str, quant: str, dtype: torch.dtype):
+    key = (name, revision, quant, dtype)
+    if LOADED["denoiser_key"] != key:
+        release_denoiser()
+        pipe = load_denoiser(name, repo, revision, quant, dtype)
+        vae_on_gpu(pipe.vae)
+        LOADED["denoiser"], LOADED["denoiser_key"] = pipe, key
+    return LOADED["denoiser"]
+
+
+def vae_on_gpu(vae) -> None:
+    vae.to("cuda")
+    vae.enable_tiling()
+    vae.tile_sample_min_size = 512
+    vae.tile_latent_min_size = 512 // 8
+
+
+def generate_many(
+    params: dict, prompts: list[str], reference: Image.Image | list[Image.Image] | None
+) -> list[Image.Image]:
+    name, repo, revision = model_for(params)
     if reference is not None and name != "flux2-klein-4b":
         raise SystemExit('redrawing a source image needs concept.model = "flux2-klein-4b"')
-    repo, revision = MODELS[name]
-    embeds = encode(name, repo, revision, prompts, params.get("encoder_quant", "int8"))
+    embeds = warm(params, prompts)
     dtype = getattr(torch, params.get("dtype", "float16"))
-    pipe = load_denoiser(name, repo, revision, params.get("quant", "nf4"), dtype)
+    pipe = denoiser(name, repo, revision, params.get("quant", "nf4"), dtype)
     settings = {"width": params["width"], "height": params["height"], "num_inference_steps": params["steps"]}
     if name == "flux2-klein-4b":
         settings["guidance_scale"] = 1.0
         if reference is not None:
-            settings["image"] = [fit(reference, params["width"], params["height"])]
+            references = reference if isinstance(reference, list) else [reference]
+            settings["image"] = [fit(image, params["width"], params["height"]) for image in references]
     else:
         settings["guidance_scale"] = 0.0
     latents = []
     for embed in embeds:
         generator = torch.Generator("cuda").manual_seed(params["seed"])
         latents.append(
-            pipe(**settings, prompt_embeds=embed.to(dtype), generator=generator, output_type="latent").images.cpu()
+            pipe(
+                **settings, prompt_embeds=embed.to(DEVICE, dtype), generator=generator, output_type="latent"
+            ).images.cpu()
         )
     return decode(pipe, name, latents)
 
 
 def decode(pipe, name: str, latents: list[torch.Tensor]) -> list[Image.Image]:
-    vae, processor = pipe.vae.cpu(), pipe.image_processor
-    del pipe
-    gc.collect()
-    torch.cuda.empty_cache()
-    vae.to("cuda")
-    vae.enable_tiling()
-    vae.tile_sample_min_size = 512
-    vae.tile_latent_min_size = 512 // 8
+    vae, processor = pipe.vae, pipe.image_processor
     images = []
     for latent in latents:
         latent = latent.to("cuda", vae.dtype)
@@ -166,4 +232,4 @@ def load_denoiser(name: str, repo: str, revision: str, quant: str, dtype: torch.
 
 
 if __name__ == "__main__":
-    main("concept", run)
+    main("concept", run, planned_prompts)
