@@ -97,8 +97,17 @@ def denoiser(name: str, repo: str, revision: str, quant: str, dtype: torch.dtype
     key = (name, revision, quant, dtype)
     if LOADED["denoiser_key"] != key:
         release_denoiser()
-        LOADED["denoiser"], LOADED["denoiser_key"] = load_denoiser(name, repo, revision, quant, dtype), key
+        pipe = load_denoiser(name, repo, revision, quant, dtype)
+        vae_on_gpu(pipe.vae)
+        LOADED["denoiser"], LOADED["denoiser_key"] = pipe, key
     return LOADED["denoiser"]
+
+
+def vae_on_gpu(vae) -> None:
+    vae.to("cuda")
+    vae.enable_tiling()
+    vae.tile_sample_min_size = 512
+    vae.tile_latent_min_size = 512 // 8
 
 
 def generate_many(params: dict, prompts: list[str], reference: Image.Image | None) -> list[Image.Image]:
@@ -128,11 +137,6 @@ def generate_many(params: dict, prompts: list[str], reference: Image.Image | Non
 
 def decode(pipe, name: str, latents: list[torch.Tensor]) -> list[Image.Image]:
     vae, processor = pipe.vae, pipe.image_processor
-    if vae.device.type != "cuda":
-        vae.to("cuda")
-        vae.enable_tiling()
-        vae.tile_sample_min_size = 512
-        vae.tile_latent_min_size = 512 // 8
     images = []
     for latent in latents:
         latent = latent.to("cuda", vae.dtype)

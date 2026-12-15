@@ -10,6 +10,8 @@ from assetgen.stages import concept, main
 
 
 class FakePipe:
+    vae = type("Vae", (), {"to": lambda self, device: self, "enable_tiling": lambda self: None})()
+
     def __call__(self, **settings):
         return type("Out", (), {"images": torch.zeros(1, 4)})()
 
@@ -93,3 +95,42 @@ def test_a_single_asset_still_fails_loudly(tmp_path: Path, monkeypatch):
 
     with pytest.raises(RuntimeError):
         main("concept", run)
+
+
+class FakeVae:
+    def __init__(self, events):
+        self.events = events
+        self.device = torch.device("cpu")
+
+    def to(self, device):
+        self.events.append(f"vae to {device}")
+        return self
+
+    def enable_tiling(self):
+        self.events.append("vae tiling")
+
+
+def test_the_vae_is_on_the_gpu_before_the_first_denoise(monkeypatch):
+    events = []
+
+    class Pipe:
+        vae = FakeVae(events)
+
+        def __call__(self, **settings):
+            events.append("denoise")
+            return type("Out", (), {"images": torch.zeros(1, 4)})()
+
+    monkeypatch.setattr(
+        concept, "encode", lambda name, repo, revision, prompts, quant: [torch.zeros(1) for _ in prompts]
+    )
+    monkeypatch.setattr(concept, "load_denoiser", lambda *args: Pipe())
+    monkeypatch.setattr(concept, "decode", lambda pipe, name, latents: [Image.new("RGB", (8, 8)) for _ in latents])
+    monkeypatch.setattr(concept, "DEVICE", "cpu")
+    cpu_generator = torch.Generator
+    monkeypatch.setattr(concept.torch, "Generator", lambda device: cpu_generator())
+    concept.release()
+
+    concept.generate_many(PARAMS, ["a tile"], Image.new("RGB", (8, 8)))
+    concept.release()
+
+    assert events.index("vae to cuda") < events.index("denoise")
