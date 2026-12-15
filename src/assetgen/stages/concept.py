@@ -110,7 +110,9 @@ def vae_on_gpu(vae) -> None:
     vae.tile_latent_min_size = 512 // 8
 
 
-def generate_many(params: dict, prompts: list[str], reference: Image.Image | None) -> list[Image.Image]:
+def generate_many(
+    params: dict, prompts: list[str], reference: Image.Image | list[Image.Image] | None
+) -> list[Image.Image]:
     name, repo, revision = model_for(params)
     if reference is not None and name != "flux2-klein-4b":
         raise SystemExit('redrawing a source image needs concept.model = "flux2-klein-4b"')
@@ -121,7 +123,8 @@ def generate_many(params: dict, prompts: list[str], reference: Image.Image | Non
     if name == "flux2-klein-4b":
         settings["guidance_scale"] = 1.0
         if reference is not None:
-            settings["image"] = [fit(reference, params["width"], params["height"])]
+            references = reference if isinstance(reference, list) else [reference]
+            settings["image"] = [fit(image, params["width"], params["height"]) for image in references]
     else:
         settings["guidance_scale"] = 0.0
     latents = []

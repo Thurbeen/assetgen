@@ -89,3 +89,24 @@ def test_side_prompts_name_the_image_edge_they_face():
         params = profiles.load(profile)["views"]
         assert "left edge of the image" in params["left_prompt"]
         assert "right edge of the image" in params["right_prompt"]
+
+
+def test_a_side_with_a_shape_image_is_drawn_from_the_front_and_that_shape(tmp_path: Path, monkeypatch):
+    references = []
+
+    def generate_many(params, prompts, reference):
+        references.append(reference)
+        return [Image.new("RGB", (8, 8)) for _ in prompts]
+
+    monkeypatch.setattr(views.concept, "generate_many", generate_many)
+    monkeypatch.setattr(views.torch.cuda, "reset_peak_memory_stats", lambda: None)
+    monkeypatch.setattr(views.torch.cuda, "max_memory_allocated", lambda: 0)
+    folder = asset_with_front(tmp_path, "generic", ["left", "top"])
+    Image.new("RGB", (8, 8), (9, 9, 9)).save(folder / "top_shape.png")
+    asset.set_params(folder, ["views.top_shape=top_shape.png"])
+    state = asset.load(folder)
+
+    views.run(folder, state, state["params"]["views"])
+
+    assert [type(r) for r in references] == [Image.Image, list]
+    assert references[1][1].getpixel((0, 0)) == (9, 9, 9)

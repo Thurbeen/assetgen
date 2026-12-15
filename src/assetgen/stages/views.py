@@ -38,7 +38,18 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     torch.cuda.reset_peak_memory_stats()
     front = Image.open(folder / "concept.png").convert("RGB")
     prompts = {side: side_prompt(params, side, state["prompt"]) for side in wanted}
-    images = dict(zip(wanted, concept.generate_many(settings, list(prompts.values()), front)))
+    shaped = {
+        side: Image.open(folder / params[f"{side}_shape"]).convert("RGB")
+        for side in wanted
+        if params.get(f"{side}_shape")
+    }
+    plain = [side for side in wanted if side not in shaped]
+    images = (
+        dict(zip(plain, concept.generate_many(settings, [prompts[side] for side in plain], front))) if plain else {}
+    )
+    for side, shape in shaped.items():
+        images[side] = concept.generate_many(settings, [prompts[side]], [front, shape])[0]
+    images = {side: images[side] for side in wanted}
     metrics = {}
     if "left" in images and "right" in images:
         metrics = redraw_right_until_opposite(
