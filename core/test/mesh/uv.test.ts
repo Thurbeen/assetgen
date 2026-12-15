@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkUvs } from "../../src/mesh/index.ts";
-import { cube, grid, quad, scratchFolder, writeGlb } from "./shapes.ts";
+import { CheckError, checkUvs } from "../../src/mesh/index.ts";
+import { cube, grid, quad, scratchFolder, type Shape, writeGlb } from "./shapes.ts";
 
 const TEXTURE_64 = { textureSize: { width: 64, height: 64 }, paddingPx: 4 };
 
@@ -83,4 +83,34 @@ test("triangles squeezed to one point of the texture are counted, not measured",
   const swatch = quad([0, 0, 0], 1, [0.5, 0.5], [0, 0]);
   const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "swatch", [swatch]), {}, TEXTURE_64);
   assert.deepEqual([metrics.zeroAreaUvTriangles, metrics.stretchL2, metrics.texelDensityMean], [2, null, null]);
+});
+
+function triangle(z: number, uvs: Shape["uvs"]): Shape {
+  return { positions: [[0, 0, z], [1, 0, z], [0, 1, z]], triangles: [[0, 1, 2]], ...(uvs ? { uvs } : {}) };
+}
+
+test("two islands that share only an edge do not overlap", async () => {
+  const lower = triangle(0, [[0, 0], [0.5, 0], [0.5, 0.5]]);
+  const upper = triangle(3, [[0, 0], [0.5, 0.5], [0, 0.5]]);
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "abutting", [lower, upper]), {}, TEXTURE_64);
+  assert.deepEqual([metrics.islands, metrics.overlapPixels, metrics.overlappingIslandPairs], [2, 0, 0]);
+});
+
+test("three islands stacked on one place are three overlapping pairs", async () => {
+  const stacked = [0, 3, 6].map((z) => quad([0, 0, z], 1, [0.25, 0.25], [0.25, 0.25]));
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "stacked", stacked), {}, TEXTURE_64);
+  assert.deepEqual([metrics.islands, metrics.overlapPixels, metrics.overlappingIslandPairs], [3, 256, 3]);
+  assert.deepEqual(metrics.overlaps, [{ islands: [0, 1], pixels: 256 }, { islands: [0, 2], pixels: 256 }, { islands: [1, 2], pixels: 256 }]);
+});
+
+test("triangles with UVs outside 0 to 1 are counted", async () => {
+  const result = await checkUvs(await writeGlb(scratchFolder(), "tiled", [quad([0, 0, 0], 1, [1.1, 0], [0.4, 0.4])]), { maxUvTrianglesOutsideUnitSquare: 0 }, TEXTURE_64);
+  assert.deepEqual([result.metrics.uvTrianglesOutsideUnitSquare, result.passed], [2, false]);
+});
+
+test("a texture too large to draw, or a negative padding, is refused", async () => {
+  const file = await writeGlb(scratchFolder(), "cube", [cube()]);
+  await assert.rejects(checkUvs(file, {}, { textureSize: { width: 100000, height: 100000 }, paddingPx: 2 }), (error: unknown) => error instanceof CheckError && /100000x100000.*8192/.test(error.message));
+  await assert.rejects(checkUvs(file, {}, { textureSize: { width: 64, height: 0 }, paddingPx: 2 }), CheckError);
+  await assert.rejects(checkUvs(file, {}, { textureSize: { width: 64, height: 64 }, paddingPx: -1 }), CheckError);
 });

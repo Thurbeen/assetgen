@@ -147,25 +147,34 @@ function bucketVertices(positions: Float64Array, bounds: Bounds): Buckets {
   return { cell, size, start, order };
 }
 
-function distanceToNearestVertex(positions: Float64Array, bounds: Bounds, buckets: Buckets, x: number, y: number, z: number): number {
+function distanceToNearestVertex(positions: Float64Array, bounds: Bounds, buckets: Buckets, query: readonly [number, number, number]): number {
   const { cell, size, start, order } = buckets;
-  const clamp = (value: number, axis: 0 | 1 | 2) => Math.min(size[axis] - 1, Math.max(0, Math.floor((value - bounds.min[axis]) / cell)));
-  const home = [clamp(x, 0), clamp(y, 1), clamp(z, 2)] as const;
+  const axes = [0, 1, 2] as const;
+  const home = axes.map((axis) => Math.min(size[axis] - 1, Math.max(0, Math.floor((query[axis] - bounds.min[axis]) / cell)))) as [number, number, number];
+  const outsideSquared = axes.reduce<number>((sum, axis) => sum + Math.max(0, bounds.min[axis] - query[axis], query[axis] - bounds.max[axis]) ** 2, 0);
   const farthestRing = Math.max(...size);
   let nearestSquared = Infinity;
+  const visit = (i: number, j: number, k: number) => {
+    const bucket = (i * size[1] + j) * size[2] + k;
+    for (let slot = start[bucket] ?? 0; slot < (start[bucket + 1] ?? 0); slot++) {
+      const vertex = order[slot] ?? 0;
+      const squared = ((positions[vertex * 3] ?? 0) - query[0]) ** 2 + ((positions[vertex * 3 + 1] ?? 0) - query[1]) ** 2 + ((positions[vertex * 3 + 2] ?? 0) - query[2]) ** 2;
+      if (squared < nearestSquared) nearestSquared = squared;
+    }
+  };
   for (let ring = 0; ring <= farthestRing; ring++) {
-    if (ring > 0 && nearestSquared <= ((ring - 1) * cell) ** 2) break;
-    for (let i = Math.max(0, home[0] - ring); i <= Math.min(size[0] - 1, home[0] + ring); i++) {
-      for (let j = Math.max(0, home[1] - ring); j <= Math.min(size[1] - 1, home[1] + ring); j++) {
-        for (let k = Math.max(0, home[2] - ring); k <= Math.min(size[2] - 1, home[2] + ring); k++) {
-          if (Math.max(Math.abs(i - home[0]), Math.abs(j - home[1]), Math.abs(k - home[2])) !== ring) continue;
-          const bucket = (i * size[1] + j) * size[2] + k;
-          for (let slot = start[bucket] ?? 0; slot < (start[bucket + 1] ?? 0); slot++) {
-            const vertex = order[slot] ?? 0;
-            const squared = ((positions[vertex * 3] ?? 0) - x) ** 2 + ((positions[vertex * 3 + 1] ?? 0) - y) ** 2 + ((positions[vertex * 3 + 2] ?? 0) - z) ** 2;
-            if (squared < nearestSquared) nearestSquared = squared;
-          }
+    if (ring > 0 && nearestSquared <= outsideSquared + ((ring - 1) * cell) ** 2) break;
+    const low = axes.map((axis) => Math.max(0, home[axis] - ring)) as [number, number, number];
+    const high = axes.map((axis) => Math.min(size[axis] - 1, home[axis] + ring)) as [number, number, number];
+    for (let i = low[0]; i <= high[0]; i++) {
+      const onFaceI = Math.abs(i - home[0]) === ring;
+      for (let j = low[1]; j <= high[1]; j++) {
+        if (onFaceI || Math.abs(j - home[1]) === ring) {
+          for (let k = low[2]; k <= high[2]; k++) visit(i, j, k);
+          continue;
         }
+        if (home[2] - ring >= 0) visit(i, j, home[2] - ring);
+        if (ring > 0 && home[2] + ring < size[2]) visit(i, j, home[2] + ring);
       }
     }
   }
@@ -179,7 +188,7 @@ export function mirrorError(positions: Float64Array, bounds: Bounds, planeX: num
   let maxError = 0;
   let total = 0;
   for (let vertex = 0; vertex < count; vertex++) {
-    const distance = distanceToNearestVertex(positions, bounds, buckets, 2 * planeX - (positions[vertex * 3] ?? 0), positions[vertex * 3 + 1] ?? 0, positions[vertex * 3 + 2] ?? 0);
+    const distance = distanceToNearestVertex(positions, bounds, buckets, [2 * planeX - (positions[vertex * 3] ?? 0), positions[vertex * 3 + 1] ?? 0, positions[vertex * 3 + 2] ?? 0]);
     total += distance;
     if (distance > maxError) maxError = distance;
   }

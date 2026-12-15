@@ -60,11 +60,15 @@ function elements(accessor: Accessor, width: number): Float32Array {
   return values;
 }
 
-function triangleIndices(primitive: GltfPrimitive, vertices: number): Uint32Array {
+function triangleIndices(primitive: GltfPrimitive, vertices: number, file: string): Uint32Array {
   const indices = primitive.getIndices();
   const count = indices ? indices.getCount() : vertices;
   const triangles = new Uint32Array(count - (count % 3));
-  for (let corner = 0; corner < triangles.length; corner++) triangles[corner] = indices ? indices.getScalar(corner) : corner;
+  for (let corner = 0; corner < triangles.length; corner++) {
+    const vertex = indices ? indices.getScalar(corner) : corner;
+    if (vertex >= vertices) throw new ModelError(`${file} indexes vertex ${vertex} of a primitive that has ${vertices}`);
+    triangles[corner] = vertex;
+  }
   return triangles;
 }
 
@@ -115,7 +119,7 @@ export async function loadModel(file: string): Promise<Model> {
         node: node.getName() || mesh.getName(),
         material: index,
         positions: worldPositions(position, matrix),
-        triangles: triangleIndices(primitive, position.getCount()),
+        triangles: triangleIndices(primitive, position.getCount(), file),
         uvs: uv ? elements(uv, 2) : null,
         skinned: primitive.getAttribute("JOINTS_0") !== null && primitive.getAttribute("WEIGHTS_0") !== null,
         unweightedVertices: countUnweighted(primitive),

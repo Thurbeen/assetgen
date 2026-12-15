@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { checkMesh, type CheckResult, type MeshThresholds } from "../../src/mesh/index.ts";
-import { cube, cubeWithFinOnAnEdge, cubeWithFlippedTopFace, cubeWithoutTopFace, cubeWithZeroAreaTriangle, quad, scratchFolder, writeGlb } from "./shapes.ts";
+import { CheckError, checkMesh, type CheckResult, type MeshThresholds, ModelError } from "../../src/mesh/index.ts";
+import { type Shape, cube, cubeWithFinOnAnEdge, cubeWithFlippedTopFace, cubeWithoutTopFace, cubeWithZeroAreaTriangle, quad, scratchFolder, writeGlb } from "./shapes.ts";
 
 const STRICT: MeshThresholds = {
   maxNonManifoldEdges: 0,
@@ -51,7 +53,7 @@ test("a cube with one flipped face fails only the winding check", async () => {
 
 test("an edge shared by three faces fails the non-manifold check", async () => {
   const result = await checkMesh(await writeGlb(scratchFolder(), "fin", [cubeWithFinOnAnEdge()]), STRICT);
-  assert.ok(failed(result).includes("maxNonManifoldEdges"), failed(result).join(","));
+  assert.deepEqual(failed(result), ["maxNonManifoldEdges", "maxBoundaryEdges", "maxSymmetryRelativeError"]);
   assert.equal(result.metrics.nonManifoldEdges, 1);
   assert.equal(result.metrics.boundaryEdges, 2);
   assert.equal(result.metrics.manifold3d.agrees, true);
@@ -98,4 +100,48 @@ test("parts, materials and primitives are counted", async () => {
   const result = await checkMesh(await writeGlb(scratchFolder(), "two", [left, right]), { maxParts: 1, maxMaterials: 1, maxPrimitives: 1 });
   assert.deepEqual(failed(result), ["maxParts", "maxMaterials", "maxPrimitives"]);
   assert.deepEqual([result.metrics.parts, result.metrics.materials, result.metrics.primitives], [2, 2, 2]);
+});
+
+test("a node's translation and scale move the mesh before it is measured", async () => {
+  const result = await checkMesh(await writeGlb(scratchFolder(), "placed", [cube()], { translation: [5, 0, 0], scale: [2, 1, 1] }), STRICT, { symmetryPlaneX: 5 });
+  assert.deepEqual(failed(result), []);
+  assert.deepEqual([result.metrics.boundsMin, result.metrics.boundsMax], [[3, -1, -1], [7, 1, 1]]);
+});
+
+test("a mirror plane far from the mesh reports the exact distance to the mirror image", async () => {
+  const { metrics } = await checkMesh(await writeGlb(scratchFolder(), "cube", [cube()]), {}, { symmetryPlaneX: 5 });
+  assert.deepEqual([metrics.symmetryMaxError, metrics.symmetryMeanError], [10, 9]);
+});
+
+test("a primitive with no index list is read three vertices to a triangle", async () => {
+  const result = await checkMesh(await writeGlb(scratchFolder(), "soup", [{ ...cube(), withoutIndices: true }]), STRICT);
+  assert.deepEqual(failed(result), []);
+  assert.deepEqual([result.metrics.triangles, result.metrics.vertices, result.metrics.weldedVertices], [12, 36, 8]);
+});
+
+test("a weld tolerance closes a seam whose two sides are a hair apart", async () => {
+  const cracked = cube();
+  const [x = 0, y = 0, z = 0] = cracked.positions[0] ?? [];
+  cracked.positions[0] = [x, y + 1e-5, z];
+  const file = await writeGlb(scratchFolder(), "cracked", [cracked]);
+  assert.ok((await checkMesh(file)).metrics.boundaryEdges > 0);
+  assert.equal((await checkMesh(file, {}, { weldTolerance: 1e-3 })).metrics.boundaryEdges, 0);
+  await assert.rejects(checkMesh(file, {}, { weldTolerance: -1 }), CheckError);
+});
+
+test("two closed shells that touch along an edge: our pass reports the edge, manifold-3d accepts the mesh", async () => {
+  const second = cube();
+  second.positions = second.positions.map(([x, y, z]) => [x + 2, y + 2, z]);
+  const { metrics } = await checkMesh(await writeGlb(scratchFolder(), "touching", [cube(), second]));
+  assert.deepEqual([metrics.nonManifoldEdges, metrics.boundaryEdges, metrics.parts], [1, 0, 1]);
+  assert.deepEqual(metrics.manifold3d, { status: "NoError", agrees: false });
+});
+
+test("a model that requires an extension, or indexes a vertex it does not have, is refused", async () => {
+  const folder = scratchFolder();
+  const compressed = join(folder, "compressed.gltf");
+  writeFileSync(compressed, JSON.stringify({ asset: { version: "2.0" }, extensionsUsed: ["KHR_draco_mesh_compression"], extensionsRequired: ["KHR_draco_mesh_compression"] }));
+  await assert.rejects(checkMesh(compressed), (error: unknown) => error instanceof ModelError && /KHR_draco_mesh_compression/.test(error.message));
+  const broken: Shape = { positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 7]] };
+  await assert.rejects(checkMesh(await writeGlb(folder, "broken", [broken])), (error: unknown) => error instanceof ModelError && /vertex 7/.test(error.message));
 });

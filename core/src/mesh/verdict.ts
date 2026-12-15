@@ -1,3 +1,5 @@
+export class CheckError extends Error {}
+
 export type Verdict = {
   name: string;
   passed: boolean;

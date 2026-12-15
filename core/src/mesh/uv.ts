@@ -1,5 +1,5 @@
 import { loadModel, type Model, type Primitive } from "./model.ts";
-import { type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
+import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
 
 export type TextureSize = { width: number; height: number };
 
@@ -53,7 +53,7 @@ export type UvThresholds = Thresholds<typeof UV_RULES>;
 const LISTED_PAIRS = 20;
 const NO_AREA_RATIO = 1e-12;
 const UNIT_SQUARE_SLACK = 1e-6;
-const ON_THE_EDGE = -1e-9;
+export const LARGEST_TEXTURE_SIDE = 8192;
 const NO_ISLAND = -1;
 
 type MappedTriangle = {
@@ -219,38 +219,54 @@ function pairOf(key: string): [number, number] {
   return [first, second];
 }
 
+type Corner = readonly [number, number];
+
+function comesFirst(a: Corner, b: Corner): boolean {
+  return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+}
+
+function sideOfEdge(from: Corner, to: Corner, x: number, y: number): number {
+  if (!comesFirst(from, to)) return -sideOfEdge(to, from, x, y);
+  return (to[0] - from[0]) * (y - from[1]) - (x - from[0]) * (to[1] - from[1]);
+}
+
+function ownsItsPoints(from: Corner, to: Corner): boolean {
+  return comesFirst(from, to);
+}
+
+function covers(corners: readonly [Corner, Corner, Corner], x: number, y: number): boolean {
+  return corners.every((from, index) => {
+    const to = corners[(index + 1) % 3] ?? from;
+    const side = sideOfEdge(from, to, x, y);
+    return side > 0 || (side === 0 && ownsItsPoints(from, to));
+  });
+}
+
 function rasterise(triangles: MappedTriangle[], size: TextureSize, overlapPixelsOfPair: Map<string, number>): { owner: Int32Array; overlapPixels: number } {
   const owner = new Int32Array(size.width * size.height).fill(NO_ISLAND);
-  const lastOther = new Int32Array(size.width * size.height).fill(NO_ISLAND);
-  let overlapPixels = 0;
+  const islandsOfSharedPixel = new Map<number, number[]>();
   for (const { island, pixels: [x1, y1, x2, y2, x3, y3] } of triangles) {
-    const facing = Math.sign((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1));
+    const turnsLeft = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1) > 0;
+    const corners: [Corner, Corner, Corner] = turnsLeft ? [[x1, y1], [x2, y2], [x3, y3]] : [[x1, y1], [x3, y3], [x2, y2]];
     const firstColumn = Math.max(0, Math.floor(Math.min(x1, x2, x3)));
     const lastColumn = Math.min(size.width - 1, Math.ceil(Math.max(x1, x2, x3)));
     const firstRow = Math.max(0, Math.floor(Math.min(y1, y2, y3)));
     const lastRow = Math.min(size.height - 1, Math.ceil(Math.max(y1, y2, y3)));
     for (let row = firstRow; row <= lastRow; row++) {
-      const y = row + 0.5;
       for (let column = firstColumn; column <= lastColumn; column++) {
-        const x = column + 0.5;
-        const inside =
-          facing * ((x2 - x1) * (y - y1) - (x - x1) * (y2 - y1)) >= ON_THE_EDGE &&
-          facing * ((x3 - x2) * (y - y2) - (x - x2) * (y3 - y2)) >= ON_THE_EDGE &&
-          facing * ((x1 - x3) * (y - y3) - (x - x3) * (y1 - y3)) >= ON_THE_EDGE;
-        if (!inside) continue;
+        if (!covers(corners, column + 0.5, row + 0.5)) continue;
         const pixel = row * size.width + column;
         const first = owner[pixel] ?? NO_ISLAND;
         if (first === NO_ISLAND) owner[pixel] = island;
-        else if (first !== island && lastOther[pixel] !== island) {
-          if (lastOther[pixel] === NO_ISLAND) overlapPixels += 1;
-          lastOther[pixel] = island;
-          const key = pairKey(first, island);
-          overlapPixelsOfPair.set(key, (overlapPixelsOfPair.get(key) ?? 0) + 1);
-        }
+        if (first === NO_ISLAND || first === island) continue;
+        const sharing = islandsOfSharedPixel.get(pixel) ?? [first];
+        if (sharing.includes(island)) continue;
+        for (const other of sharing) overlapPixelsOfPair.set(pairKey(other, island), (overlapPixelsOfPair.get(pairKey(other, island)) ?? 0) + 1);
+        islandsOfSharedPixel.set(pixel, [...sharing, island]);
       }
     }
   }
-  return { owner, overlapPixels };
+  return { owner, overlapPixels: islandsOfSharedPixel.size };
 }
 
 function gapsWithinPadding(owner: Int32Array, size: TextureSize, paddingPx: number, gapOfPair: Map<string, number>): void {
@@ -285,7 +301,7 @@ function measureIslands(triangles: MappedTriangle[], options: UvOptions): Island
     overlapPixels += raster.overlapPixels;
     gapsWithinPadding(raster.owner, options.textureSize, options.paddingPx, gapOfPair);
   }
-  const overlaps = [...overlapPixelsOfPair].map(([key, pixels]) => ({ islands: pairOf(key), pixels })).sort((a, b) => b.pixels - a.pixels);
+  const overlaps = [...overlapPixelsOfPair].map(([key, pixels]) => ({ islands: pairOf(key), pixels })).sort((a, b) => b.pixels - a.pixels || a.islands[0] - b.islands[0] || a.islands[1] - b.islands[1]);
   const closeIslands = [...gapOfPair].map(([key, gapPx]) => ({ islands: pairOf(key), gapPx })).sort((a, b) => a.gapPx - b.gapPx);
   return {
     overlapPixels,
@@ -297,7 +313,15 @@ function measureIslands(triangles: MappedTriangle[], options: UvOptions): Island
   };
 }
 
+function refuseUndrawable({ textureSize: { width, height }, paddingPx }: UvOptions): void {
+  const sides = [width, height];
+  if (!sides.every((side) => Number.isInteger(side) && side > 0)) throw new CheckError(`a texture of ${width}x${height} is not a size in whole pixels`);
+  if (sides.some((side) => side > LARGEST_TEXTURE_SIDE)) throw new CheckError(`a texture of ${width}x${height} is too large to draw the islands: the longest side read is ${LARGEST_TEXTURE_SIDE} pixels`);
+  if (!(paddingPx >= 0)) throw new CheckError(`a padding of ${paddingPx} pixels is not a gap: pass 0 or more`);
+}
+
 export async function checkUvs(file: string, thresholds: UvThresholds, options: UvOptions): Promise<CheckResult<UvMetrics>> {
+  refuseUndrawable(options);
   const model = await loadModel(file);
   const mapping = mapModel(model, options.textureSize);
   const metrics: UvMetrics = {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { checkSilhouette, checkTextures, readPalette } from "../../src/mesh/index.ts";
+import { encode } from "fast-png";
+import { CheckError, checkSilhouette, checkTextures, readPalette } from "../../src/mesh/index.ts";
 import { quad, type Rgba, scratchFolder, writeGlb, writePalette, writePng } from "./shapes.ts";
 
 const RED: Rgba = [255, 0, 0, 255];
@@ -97,4 +99,33 @@ test("a model with two materials fails one material per asset, and its embedded 
 
 test("a palette file that is not a list of #rrggbb colours is refused", () => {
   assert.throws(() => readPalette(writePalette(scratchFolder(), ["red"])), /#rrggbb/);
+});
+
+test("an alpha cutoff outside 0 to 255 is refused", async () => {
+  const folder = scratchFolder();
+  const image = columns(folder, "render", 0, 4);
+  await assert.rejects(checkSilhouette(image, image, {}, { alphaCutoff: 300 }), CheckError);
+  await assert.rejects(checkSilhouette(image, image, {}, { alphaCutoff: 0.5 }), CheckError);
+});
+
+test("16-bit, grey with alpha and palette PNG files are read as the same colours", async () => {
+  const folder = scratchFolder();
+  const save = (name: string, png: Parameters<typeof encode>[0]) => {
+    const path = join(folder, `${name}.png`);
+    writeFileSync(path, encode(png));
+    return path;
+  };
+  const deep = save("deep", { width: 2, height: 1, depth: 16, channels: 4, data: new Uint16Array([65535, 0, 0, 65535, 0, 0, 65535, 0]) });
+  const grey = save("grey", { width: 2, height: 1, depth: 8, channels: 2, data: new Uint8Array([255, 255, 0, 0]) });
+  const indexed = save("indexed", { width: 2, height: 1, depth: 8, channels: 1, data: new Uint8Array([1, 0]), palette: [[0, 0, 255], [255, 0, 0]] });
+  const red = { palette: readPalette(writePalette(folder, ["#ff0000"])) };
+  const white = { palette: readPalette(writePalette(folder, ["#ffffff"])) };
+  const fromDeep = await checkTextures([deep], {}, red);
+  assert.deepEqual([fromDeep.metrics.maps[0]?.opaquePixels, fromDeep.metrics.paletteDistanceMax], [1, 0]);
+  const fromGrey = await checkTextures([grey], {}, white);
+  assert.deepEqual([fromGrey.metrics.maps[0]?.opaquePixels, fromGrey.metrics.paletteDistanceMax], [1, 0]);
+  const fromIndexed = await checkTextures([indexed], {}, red);
+  assert.equal(fromIndexed.metrics.maps[0]?.opaquePixels, 2);
+  assert.equal(fromIndexed.metrics.paletteDistanceMean, (fromIndexed.metrics.paletteDistanceMax ?? 0) / 2);
+  assert.ok((fromIndexed.metrics.paletteDistanceMax ?? 0) > 0.1);
 });

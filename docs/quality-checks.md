@@ -32,9 +32,12 @@ Add `--json` for the full result. `node src/cli.ts check --help` lists every thr
 | --- | --- |
 | 0 | every threshold passed in holds, or none was passed |
 | 1 | at least one threshold does not hold; each verdict names the value and the limit |
-| 2 | wrong usage, or a file that cannot be read |
+| 2 | wrong usage, an option of another check, a value out of range, or a file that cannot be read |
+| 3 | the check itself failed; the error is printed |
 
-A verdict reads `boundary edges 4 exceeds maxBoundaryEdges 0`. A threshold on a measure that could not be taken fails: `maxStretchL2` on a model with no UVs, for example.
+A verdict reads `boundary edges 4 exceeds maxBoundaryEdges 0`. A threshold on a measure that could not be taken fails: `maxStretchL2` on a model with no UVs, for example. A model with no triangle has nothing to count, so it passes every `max` threshold.
+
+An option with a negative value is written with `=`: `--symmetry-plane-x=-0.5`.
 
 From TypeScript:
 
@@ -76,9 +79,11 @@ Not measured here:
 - **Non-manifold vertices** (two fans that meet at one point). Only edges are counted.
 - Symmetry compares vertices with vertices, not with the surface. A mirrored shape with different vertex positions on each side reports an error.
 
+A model whose index list names a vertex it does not have is refused.
+
 ## UVs
 
-`check uv MODEL --texture-size N|WxH --padding PIXELS` reads `TEXCOORD_0`. Both options are required: every UV measure is in pixels of that texture.
+`check uv MODEL --texture-size N|WxH --padding PIXELS` reads `TEXCOORD_0`. Both options are required: every UV measure is in pixels of that texture. The longest side read is 8192 pixels, because the islands are drawn at that size in memory.
 
 | Metric | Meaning | Threshold |
 | --- | --- | --- |
@@ -98,9 +103,14 @@ Stretch follows Sander, Snyder, Gortler and Hoppe, "Texture mapping progressive 
 
 A plane whose UVs are stretched by a factor k reports `anisotropyMax = k`, `stretchLinf = √k` and `stretchL2 = √((k + 1/k)/2)`.
 
-Islands are sets of triangles joined through vertices that share a position and a UV. Each island is drawn into a grid of the texture size, per material; a pixel belongs to an island when its centre is inside one of its triangles. The gap between two islands is the number of empty pixels between them, counted along rows, columns and diagonals. `overlaps` and `closeIslands` list the 20 worst pairs; the counts cover all of them.
+Islands are sets of triangles joined through vertices that share a position and a UV. Each island is drawn into a grid of the texture size, per material; a pixel belongs to an island when its centre is inside one of its triangles. A centre that lies exactly on an edge two triangles share belongs to one of them, so two islands that only touch do not overlap. The gap between two islands is the number of empty pixels between them, counted along rows, columns and diagonals. `overlaps` and `closeIslands` list the 20 worst pairs; the counts cover all of them.
 
-Not measured here: a fold of one island over itself, and the gap between an island and the border of the texture.
+Not measured here:
+
+- a fold of one island over itself;
+- the gap between an island and the border of the texture;
+- anything outside 0 to 1. UVs are not wrapped: a triangle outside the unit square is counted in `uvTrianglesOutsideUnitSquare` and left out of overlap and padding;
+- an island so thin that it covers no pixel centre.
 
 ## Textures
 
@@ -122,14 +132,14 @@ Not built yet, from the design's texture row: baked-in lighting and seam contras
 
 ## Render against concept
 
-`check silhouette RENDER.png CONCEPT.png` compares two images of the same size. A pixel is inside a silhouette when its alpha is at least `--alpha-cutoff` (128 unless passed).
+`check silhouette RENDER.png CONCEPT.png` compares two images of the same size. A pixel is inside a silhouette when its alpha is at least `--alpha-cutoff`, a whole number from 0 to 255 (128 unless passed).
 
 | Metric | Meaning | Threshold |
 | --- | --- | --- |
 | `iou` | pixels inside both silhouettes divided by pixels inside either: 1 for the same shape, 0 for shapes that do not touch | `minIou` |
 | `paletteHistogramDistance` | with `--palette`: each inside pixel goes to its nearest palette colour, and the distance is half the sum of the differences between the two shares per colour. 0 is the same mix of colours, 1 is no colour in common | `maxPaletteHistogramDistance` |
 
-Two empty images overlap fully (`iou` 1). Images of different sizes are refused: the render and the cutout must come from the same camera.
+Two empty images overlap fully (`iou` 1); `renderPixels` and `conceptPixels` show that case. Images of different sizes are refused: the render and the cutout must come from the same camera.
 
 Not built here: the image-embedding similarity. It needs an ONNX image encoder.
 
@@ -165,4 +175,4 @@ PNG files with fewer than 8 bits per channel and no palette, or with one colour 
 
 ## Tests
 
-`npm test` in `core/` builds every mesh and image in code and writes it to a temporary folder: a cube, a cube with a face removed, a cube with a flipped face, a cube with a fin on one edge, a zero-area triangle, planes with uniform and stretched UVs, overlapping and close UV islands. No model or image file is committed.
+`npm test` in `core/` builds every mesh and image in code and writes it to a temporary folder: a cube, a cube with a face removed, a cube with a flipped face, a cube with a fin on one edge, two cubes that touch along an edge, a zero-area triangle, planes with uniform and stretched UVs, overlapping, touching, stacked and close UV islands. No model or image file is committed.

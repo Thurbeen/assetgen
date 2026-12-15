@@ -13,6 +13,8 @@ export type Shape = {
   triangles: Triangle[];
   uvs?: Uv[];
   skinned?: boolean;
+  unweightedVertex?: number;
+  withoutIndices?: boolean;
   material?: string;
   baseColourPng?: Uint8Array;
 };
@@ -116,12 +118,16 @@ export function grid(cells: number, extras: Pick<Shape, "skinned"> & { withUvs?:
   return { positions, triangles, ...(extras.withUvs === false ? {} : { uvs }), ...(extras.skinned ? { skinned: true } : {}) };
 }
 
-export async function writeGlb(folder: string, name: string, shapes: Shape[]): Promise<string> {
+export type Placement = { translation?: Point; scale?: Point };
+
+export async function writeGlb(folder: string, name: string, shapes: Shape[], placement: Placement = {}): Promise<string> {
   const document = new Document();
   const buffer = document.createBuffer();
   const scene = document.createScene();
   const mesh = document.createMesh(name);
   const node = document.createNode(name).setMesh(mesh);
+  if (placement.translation) node.setTranslation(placement.translation);
+  if (placement.scale) node.setScale(placement.scale);
   scene.addChild(node);
   const materials = new Map<string, ReturnType<Document["createMaterial"]>>();
   for (const shape of shapes) {
@@ -129,16 +135,19 @@ export async function writeGlb(folder: string, name: string, shapes: Shape[]): P
     const material = materials.get(materialName) ?? document.createMaterial(materialName);
     materials.set(materialName, material);
     if (shape.baseColourPng) material.setBaseColorTexture(document.createTexture(materialName).setImage(shape.baseColourPng).setMimeType("image/png"));
+    const corners = shape.withoutIndices ? shape.triangles.flat() : null;
+    const positions = corners ? corners.map((corner) => shape.positions[corner] ?? [0, 0, 0]) : shape.positions;
+    const uvs = corners && shape.uvs ? corners.map((corner) => shape.uvs?.[corner] ?? [0, 0]) : shape.uvs;
     const primitive = document
       .createPrimitive()
       .setMaterial(material)
-      .setIndices(document.createAccessor().setType("SCALAR").setArray(new Uint16Array(shape.triangles.flat())).setBuffer(buffer))
-      .setAttribute("POSITION", document.createAccessor().setType("VEC3").setArray(new Float32Array(shape.positions.flat())).setBuffer(buffer));
-    if (shape.uvs) primitive.setAttribute("TEXCOORD_0", document.createAccessor().setType("VEC2").setArray(new Float32Array(shape.uvs.flat())).setBuffer(buffer));
+      .setAttribute("POSITION", document.createAccessor().setType("VEC3").setArray(new Float32Array(positions.flat())).setBuffer(buffer));
+    if (!corners) primitive.setIndices(document.createAccessor().setType("SCALAR").setArray(new Uint16Array(shape.triangles.flat())).setBuffer(buffer));
+    if (uvs) primitive.setAttribute("TEXCOORD_0", document.createAccessor().setType("VEC2").setArray(new Float32Array(uvs.flat())).setBuffer(buffer));
     if (shape.skinned) {
-      const count = shape.positions.length;
+      const count = positions.length;
       const weights = new Float32Array(count * 4);
-      for (let vertex = 0; vertex < count; vertex++) weights[vertex * 4] = 1;
+      for (let vertex = 0; vertex < count; vertex++) weights[vertex * 4] = vertex === shape.unweightedVertex ? 0 : 1;
       primitive
         .setAttribute("JOINTS_0", document.createAccessor().setType("VEC4").setArray(new Uint8Array(count * 4)).setBuffer(buffer))
         .setAttribute("WEIGHTS_0", document.createAccessor().setType("VEC4").setArray(weights).setBuffer(buffer));

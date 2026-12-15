@@ -1,6 +1,6 @@
 import { type Image, ImageError, readPng } from "./image.ts";
 import { coloursOnPalette, type Palette } from "./palette.ts";
-import { type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
+import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
 
 export type SilhouetteMetrics = {
   render: string;
@@ -44,12 +44,13 @@ function histogramDistance(render: Image, concept: Image, palette: Palette, alph
 }
 
 export async function checkSilhouette(renderFile: string, conceptFile: string, thresholds: SilhouetteThresholds = {}, options: SilhouetteOptions = {}): Promise<CheckResult<SilhouetteMetrics>> {
+  const alphaCutoff = options.alphaCutoff ?? DEFAULT_ALPHA_CUTOFF;
+  if (!Number.isInteger(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 255) throw new CheckError(`an alpha cutoff of ${alphaCutoff} is not an alpha value: pass a whole number from 0 to 255`);
   const render = readPng(renderFile);
   const concept = readPng(conceptFile);
   if (render.width !== concept.width || render.height !== concept.height) {
     throw new ImageError(`${renderFile} is ${render.width}x${render.height} and ${conceptFile} is ${concept.width}x${concept.height}; a silhouette overlap needs two images of the same size`);
   }
-  const alphaCutoff = options.alphaCutoff ?? DEFAULT_ALPHA_CUTOFF;
   let renderPixels = 0;
   let conceptPixels = 0;
   let intersectionPixels = 0;

@@ -43,3 +43,10 @@ test("more budgets than LODs, or fewer, is refused", async () => {
   const folder = scratchFolder();
   await assert.rejects(checkLods([await writeGlb(folder, "lod0", [grid(4)])], { budgets: [32, 8] }), /2 budgets for 1 LOD/);
 });
+
+test("a LOD with a vertex that has no weight lost its skin weights", async () => {
+  const folder = scratchFolder();
+  const lod0 = await writeGlb(folder, "lod0", [grid(4, { skinned: true })]);
+  const result = await checkLods([lod0, await writeGlb(folder, "lod1", [{ ...grid(2, { skinned: true }), unweightedVertex: 3 }])], KEEP_ALL);
+  assert.deepEqual([result.metrics.lods[1]?.unweightedVertices, result.metrics.lodsWithoutSkinWeights, result.passed], [1, 1, false]);
+});

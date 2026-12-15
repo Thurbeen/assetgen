@@ -83,6 +83,25 @@ test("wrong usage exits 2 and says what is wrong", async () => {
   assert.equal(assetgen("check", "--help").status, 0);
 });
 
+test("a value that is not one number, an option of another check, or a size too large to draw is wrong usage", async () => {
+  const file = await writeGlb(scratchFolder(), "cube", [cube()]);
+  const twoValues = assetgen("check", "mesh", file, "--threshold", "maxTriangles=5=6");
+  assert.equal(twoValues.status, 2);
+  assert.match(twoValues.stderr, /maxTriangles=5=6/);
+  const foreignOption = assetgen("check", "mesh", file, "--padding", "4");
+  assert.equal(foreignOption.status, 2);
+  assert.match(foreignOption.stderr, /--padding.*check mesh/);
+  const unusedPalette = assetgen("check", "mesh", file, "--palette", join(scratchFolder(), "nothing.json"));
+  assert.equal(unusedPalette.status, 2);
+  assert.match(unusedPalette.stderr, /--palette.*check mesh/);
+  const huge = assetgen("check", "uv", file, "--texture-size", "100000", "--padding", "2");
+  assert.equal(huge.status, 2);
+  assert.match(huge.stderr, /100000x100000/);
+  const cutoff = assetgen("check", "silhouette", file, file, "--alpha-cutoff", "300");
+  assert.equal(cutoff.status, 2);
+  assert.match(cutoff.stderr, /300/);
+});
+
 test("verify still answers next to check", () => {
   const run = assetgen("verify", "--store", join(scratchFolder(), "missing"));
   assert.equal(run.status, 2);

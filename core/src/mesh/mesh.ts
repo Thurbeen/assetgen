@@ -1,7 +1,7 @@
 import { ACCEPTED_BY_MANIFOLD, manifoldStatus } from "./manifold.ts";
 import { loadModel, triangleCount } from "./model.ts";
 import { boundsOf, countEdges, mirrorError, weld } from "./topology.ts";
-import { type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
+import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
 
 export type MeshMetrics = {
   file: string;
@@ -49,8 +49,10 @@ export type MeshOptions = {
 export const DEFAULT_DEGENERATE_RATIO = 1e-12;
 
 export async function checkMesh(file: string, thresholds: MeshThresholds = {}, options: MeshOptions = {}): Promise<CheckResult<MeshMetrics>> {
+  const weldTolerance = options.weldTolerance ?? 0;
+  if (!(weldTolerance >= 0)) throw new CheckError(`a weld tolerance of ${weldTolerance} is not a distance: pass 0 or more`);
   const model = await loadModel(file);
-  const welded = weld(model, options.weldTolerance ?? 0);
+  const welded = weld(model, weldTolerance);
   const edges = countEdges(welded, options.degenerateRatio ?? DEFAULT_DEGENERATE_RATIO);
   const bounds = boundsOf(welded.positions);
   const symmetryPlaneX = options.symmetryPlaneX ?? 0;
