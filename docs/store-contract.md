@@ -1,6 +1,6 @@
-# assetgen core
+# Store contract
 
-The store contract of assetgen, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and `assetgen verify`.
+Unit 1 of the [plan](plan.md#the-17-units), built in `core/`: the store contract of assetgen, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and `assetgen verify`.
 
 It needs Node 26 or later, which runs the TypeScript directly. [TypeBox](https://github.com/sinclairzx81/typebox) is the one runtime dependency: it builds the JSON Schemas, derives the types and validates.
 
@@ -31,7 +31,7 @@ The JSON report holds `ok`, `assets`, `files`, `matched`, and the lists `mismatc
 
 ## Documents
 
-Every schema is defined once in `src/schema/` and written to `schemas/<name>.schema.json` (JSON Schema 2020-12), so another language can generate its types from the same files. A test fails when the committed files differ from the code.
+Every schema is defined once in `core/src/schema/` and written to `core/schemas/<name>.schema.json` (JSON Schema 2020-12), so another language can generate its types from the same files. A test fails when the committed files differ from the code.
 
 | Schema | Document | Written by |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ A version 2 review names the output hashes it decided on, so an approval is void
 
 ## Readers
 
-`src/store.ts` reads a store as it is laid out today and never writes to it:
+`core/src/store.ts` reads a store as it is laid out today and never writes to it:
 
 ```text
 <store>/

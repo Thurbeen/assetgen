@@ -88,7 +88,7 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 
 ## Store contract
 
-`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and `assetgen verify`, which checks every file of a store against the sha256 its manifest records. See [core/README.md](core/README.md); its tests are `cd core && npm test`.
+`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and `assetgen verify`, which checks every file of a store against the sha256 its manifest records. See [docs/store-contract.md](docs/store-contract.md); its tests are `cd core && npm test`.
 
 ## Driving it from Claude Code
 

@@ -16,6 +16,12 @@ The design is dated 15 December 2026 (revision 8). Nothing in it is built, rente
 | [Plan](plan.md) | The starting point, the 17 units with what proves each, and their dependency order. |
 | [Risks](risks.md) | What can go wrong and the design's answer. |
 
+Built so far:
+
+| Page | What it holds |
+| --- | --- |
+| [Store contract](store-contract.md) | Unit 1, in `core/`: the schema of each store document, the readers of today's store, and `assetgen verify`. |
+
 Diagrams:
 
 - [architecture.svg](architecture.svg): who talks to the core, and where Python lives.
