@@ -18,7 +18,7 @@
   ],
   "properties": {
     "version": {
-      "type": "number",
+      "type": "integer",
       "const": 2
     },
     "job_key": {
@@ -37,34 +37,30 @@
     },
     "inputs": {
       "type": "object",
-      "patternProperties": {
-        "^.*$": {
-          "type": "object",
-          "required": [
-            "path",
-            "sha256"
-          ],
-          "properties": {
-            "path": {
-              "type": "string",
-              "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
-              "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
-            },
-            "sha256": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{64}$",
-              "description": "sha256 of a file's bytes, lower-case hex"
-            }
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
+            "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
           },
-          "additionalProperties": false
-        }
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "sha256 of a file's bytes, lower-case hex"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "params": {
       "type": "object",
-      "patternProperties": {
-        "^.*$": {}
-      }
+      "additionalProperties": {}
     },
     "tool": {
       "type": "object",

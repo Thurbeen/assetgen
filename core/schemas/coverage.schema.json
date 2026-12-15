@@ -87,11 +87,9 @@
     },
     "review": {
       "type": "object",
-      "patternProperties": {
-        "^.*$": {
-          "type": "integer",
-          "minimum": 0
-        }
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
       }
     },
     "exceptions": {

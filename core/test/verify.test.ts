@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { VerifyReport } from "../src/verify.ts";
 import { makeStore } from "./fixture-store.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
@@ -11,6 +13,8 @@ function verify(args: string[], env: Record<string, string> = {}) {
   const run = spawnSync(process.execPath, [CLI, "verify", ...args], { encoding: "utf8", env: { ...process.env, ASSETGEN_STORE: "", ...env } });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
+
+const reportOf = (args: string[]): VerifyReport => JSON.parse(verify([...args, "--json"]).stdout);
 
 function flipFirstByte(path: string) {
   const bytes = readFileSync(path);
@@ -26,11 +30,7 @@ test("verify exits zero on an untouched store and counts what it checked", () =>
   const store = makeStore();
   const run = verify(["--store", store, "--json"]);
   assert.equal(run.code, 0, run.stderr + run.stdout);
-  const report = JSON.parse(run.stdout);
-  assert.deepEqual(
-    { ok: report.ok, assets: report.assets, files: report.files, matched: report.matched, mismatched: report.mismatched, missing: report.missing, invalid: report.invalid },
-    { ok: true, assets: 2, files: 3, matched: 3, mismatched: [], missing: [], invalid: [] },
-  );
+  assert.deepEqual(JSON.parse(run.stdout), { ok: true, store, assets: 2, files: 3, matched: 3, mismatched: [], missing: [], unreadable: [], invalid: [] });
 });
 
 test("verify exits non-zero and names the file when one byte changed", () => {
@@ -39,14 +39,12 @@ test("verify exits non-zero and names the file when one byte changed", () => {
   const text = verify(["--store", store]);
   assert.equal(text.code, 1);
   assert.match(text.stdout, /mismatch\s+hero\/views\/full\/concept_back\.png/);
-  const report = JSON.parse(verify(["--store", store, "--json"]).stdout);
+  const report = reportOf(["--store", store]);
   assert.equal(report.ok, false);
-  assert.equal(report.mismatched.length, 1);
-  assert.deepEqual(
-    { asset: report.mismatched[0].asset, round: report.mismatched[0].round, stage: report.mismatched[0].stage, file: report.mismatched[0].file },
-    { asset: "hero", round: "full", stage: "views", file: "views/full/concept_back.png" },
-  );
-  assert.notEqual(report.mismatched[0].actual, report.mismatched[0].expected);
+  const [mismatch, ...others] = report.mismatched;
+  assert.deepEqual(others, []);
+  assert.deepEqual([mismatch?.asset, mismatch?.round, mismatch?.stage, mismatch?.file], ["hero", "full", "views", "views/full/concept_back.png"]);
+  assert.notEqual(mismatch?.actual, mismatch?.expected);
 });
 
 test("verify exits non-zero and names a file the manifest lists but the store lacks", () => {
@@ -55,8 +53,7 @@ test("verify exits non-zero and names a file the manifest lists but the store la
   const text = verify(["--store", store]);
   assert.equal(text.code, 1);
   assert.match(text.stdout, /missing\s+crate\/concept\/r1\/concept\.png/);
-  const report = JSON.parse(verify(["--store", store, "--json"]).stdout);
-  assert.deepEqual(report.missing.map((m: { asset: string; file: string }) => [m.asset, m.file]), [["crate", "concept/r1/concept.png"]]);
+  assert.deepEqual(reportOf(["--store", store]).missing.map((m) => [m.asset, m.file]), [["crate", "concept/r1/concept.png"]]);
 });
 
 test("verify exits non-zero and names the field when a manifest breaks the contract", () => {
@@ -65,7 +62,7 @@ test("verify exits non-zero and names the field when a manifest breaks the contr
   writeFileSync(path, readFileSync(path, "utf8").replace(/"files": \{[^}]*\}/, '"files": ["concept/full/concept.png"]'));
   const run = verify(["--store", store]);
   assert.equal(run.code, 1);
-  assert.match(run.stdout, /invalid\s+hero\/manifest\.json.*\/rounds\/full\/stages\/concept\/files/);
+  assert.match(run.stdout, /invalid\s+\S*hero\/manifest\.json: \/rounds\/full\/stages\/concept\/files /);
 });
 
 test("verify takes the store from ASSETGEN_STORE and refuses to run without one", () => {
@@ -88,4 +85,51 @@ test("verify changes nothing in the store and runs on one it cannot write to", (
   } finally {
     for (const p of [store, ...paths]) if (statSync(p).isDirectory()) chmodSync(p, 0o755);
   }
+});
+
+test("verify lists a named file it cannot read and still reports every other problem", () => {
+  const store = makeStore();
+  const named = join(store, "crate", "concept", "r1", "concept.png");
+  rmSync(named);
+  mkdirSync(named);
+  flipFirstByte(join(store, "hero", "views", "full", "concept_back.png"));
+  const run = verify(["--store", store]);
+  assert.equal(run.code, 1);
+  assert.match(run.stdout, /unreadable\s+crate\/concept\/r1\/concept\.png.*EISDIR/);
+  assert.match(run.stdout, /mismatch\s+hero\/views\/full\/concept_back\.png/);
+  const report = reportOf(["--store", store]);
+  assert.deepEqual([report.unreadable.length, report.mismatched.length, report.matched], [1, 1, 1]);
+});
+
+test("verify counts a named file as missing when a folder on its path is a file", () => {
+  const store = makeStore();
+  rmSync(join(store, "crate", "concept", "r1"), { recursive: true });
+  writeFileSync(join(store, "crate", "concept", "r1"), "not a folder");
+  assert.deepEqual(reportOf(["--store", store]).missing.map((m) => m.file), ["concept/r1/concept.png"]);
+});
+
+test("verify refuses a named file that a link takes outside its asset folder", () => {
+  const store = makeStore();
+  const outside = mkdtempSync(join(tmpdir(), "assetgen-outside-"));
+  renameSync(join(store, "crate", "concept"), join(outside, "concept"));
+  symlinkSync(join(outside, "concept"), join(store, "crate", "concept"));
+  const run = verify(["--store", store]);
+  assert.equal(run.code, 1);
+  assert.match(run.stdout, /unreadable\s+crate\/concept\/r1\/concept\.png.*outside/);
+});
+
+test("verify checks an asset folder that is a link", () => {
+  const store = makeStore();
+  const elsewhere = mkdtempSync(join(tmpdir(), "assetgen-linked-"));
+  renameSync(join(store, "crate"), join(elsewhere, "crate"));
+  symlinkSync(join(elsewhere, "crate"), join(store, "crate"));
+  const report = reportOf(["--store", store]);
+  assert.deepEqual([report.ok, report.assets, report.matched], [true, 2, 3]);
+});
+
+test("verify exits non-zero on a folder that holds no manifest", () => {
+  const store = makeStore();
+  const run = verify(["--store", join(store, "_pipeline")]);
+  assert.equal(run.code, 1);
+  assert.match(run.stdout, /no manifest/);
 });

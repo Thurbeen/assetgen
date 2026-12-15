@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { linkSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -125,8 +125,16 @@ export function coverage() {
   };
 }
 
+function removeEvenIfReadOnly(dir: string) {
+  for (const path of [dir, ...readdirSync(dir, { recursive: true, encoding: "utf8" }).map((p) => join(dir, p))]) {
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) chmodSync(path, 0o755);
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
 export function makeStore(): string {
   const store = mkdtempSync(join(tmpdir(), "assetgen-store-"));
+  process.on("exit", () => removeEvenIfReadOnly(store));
   write(join(store, "hero", "work", "full", "concept.png"), IMAGES.heroConcept);
   write(join(store, "hero", "work", "full", "concept_back.png"), IMAGES.heroBack);
   link(join(store, "hero", "work", "full", "concept.png"), join(store, "hero", "concept", "full", "concept.png"));

@@ -13,7 +13,7 @@
   ],
   "properties": {
     "version": {
-      "type": "number",
+      "type": "integer",
       "const": 2
     },
     "job_key": {
@@ -41,9 +41,7 @@
     },
     "metrics": {
       "type": "object",
-      "patternProperties": {
-        "^.*$": {}
-      }
+      "additionalProperties": {}
     },
     "model_revision": {
       "anyOf": [
@@ -57,10 +55,8 @@
     },
     "tool_versions": {
       "type": "object",
-      "patternProperties": {
-        "^.*$": {
-          "type": "string"
-        }
+      "additionalProperties": {
+        "type": "string"
       }
     },
     "error": {

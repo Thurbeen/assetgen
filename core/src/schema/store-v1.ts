@@ -1,5 +1,5 @@
 import Type from "typebox";
-import { FreeForm, HashedFiles, Timestamp } from "./common.ts";
+import { FreeForm, HashedFiles, MapOf, Timestamp, Version } from "./common.ts";
 
 const Stage = Type.Object({
   status: Type.String({ description: "the Python pipeline's stage status: pending, done or failed today" }),
@@ -17,7 +17,7 @@ const Round = Type.Object({
   label: Type.String(),
   user_prompt: Type.String(),
   profile: Type.String(),
-  stages: Type.Record(Type.String(), Stage),
+  stages: MapOf(Stage),
 });
 
 export const ManifestV1 = Type.Object(
@@ -25,7 +25,7 @@ export const ManifestV1 = Type.Object(
     project: Type.String(),
     id: Type.String(),
     kind: Type.Union([Type.String(), Type.Null()]),
-    rounds: Type.Record(Type.String(), Round),
+    rounds: MapOf(Round),
   },
   { title: "Asset manifest, version 1", description: "<asset>/manifest.json as the Python pipeline writes it today" },
 );
@@ -36,14 +36,14 @@ const Approval = Type.Object({
   views: Type.Array(Type.String()),
   decision: Type.Enum(["approved", "comment"]),
   comment: Type.String(),
-  view_comments: Type.Record(Type.String(), Type.String()),
+  view_comments: MapOf(Type.String()),
   at: Timestamp,
   text: Type.Optional(Type.String()),
-  notified: Type.Optional(Type.Record(Type.String(), Type.Boolean())),
+  notified: Type.Optional(MapOf(Type.Boolean())),
 });
 
 export const Approvals = Type.Object(
-  { version: Type.Literal(1), entries: Type.Array(Approval) },
+  { version: Version(1), entries: Type.Array(Approval) },
   { title: "Approvals", description: "_pipeline/approvals.json: a log where the latest entry of an asset and round wins" },
 );
 
@@ -65,7 +65,7 @@ export const Coverage = Type.Object(
     partial: Type.Integer({ minimum: 0 }),
     missing: Type.Integer({ minimum: 0 }),
     rows: Type.Array(CoverageRow),
-    review: Type.Optional(Type.Record(Type.String(), Type.Integer({ minimum: 0 }))),
+    review: Type.Optional(MapOf(Type.Integer({ minimum: 0 }))),
     exceptions: Type.Optional(Type.Array(Type.Object({ what: Type.String(), reason: Type.String() }))),
   },
   { title: "Coverage", description: "_pipeline/coverage.json: which inventory items have their images" },
@@ -76,12 +76,12 @@ const PaletteProposal = Type.Object({
   at: Timestamp,
   status: Type.String({ description: "proposed, sampled, accepted or rejected today" }),
   note: Type.String(),
-  changes: Type.Array(Type.Record(Type.String(), Type.String())),
-  notified: Type.Optional(Type.Record(Type.String(), Type.Boolean())),
+  changes: Type.Array(MapOf(Type.String())),
+  notified: Type.Optional(MapOf(Type.Boolean())),
 });
 
 export const PaletteProposals = Type.Object(
-  { version: Type.Literal(1), proposals: Type.Array(PaletteProposal) },
+  { version: Version(1), proposals: Type.Array(PaletteProposal) },
   { title: "Palette proposals", description: "_pipeline/palette-proposals.json, written by the dashboard" },
 );
 

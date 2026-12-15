@@ -56,10 +56,35 @@ test("the readers load a store as it is laid out today", () => {
   assert.deepEqual(listLogs(store), ["full.log"]);
 });
 
-test("the latest approval entry of an asset and round wins whatever the file order", () => {
+test("the last approval entry written for an asset and round wins, each pair apart", () => {
   const store = makeStore();
-  edit(join(store, "_pipeline", "approvals.json"), (d) => (at(d).entries as unknown[]).reverse());
-  assert.equal(latestDecisions(readApprovals(store)).get("hero\u0000full")?.decision, "approved");
+  const path = join(store, "_pipeline", "approvals.json");
+  edit(path, (d) => {
+    const entries = at(d).entries as Record<string, unknown>[];
+    entries.push({ ...entries[1], asset: "crate", round: "r1" }, { ...entries[0], at: "2026-12-15T11:00:00+00:00" });
+  });
+  assert.deepEqual(
+    [...latestDecisions(readApprovals(store)).values()].map((e) => [e.asset, e.round, e.decision]),
+    [["hero", "full", "comment"], ["crate", "r1", "approved"]],
+  );
+  edit(path, (d) => (at(d, "entries", 0).at = "yesterday"));
+  rejects(() => readApprovals(store), "/entries/0/at");
+});
+
+test("a map key cannot slip a value past the contract", () => {
+  const store = makeStore();
+  edit(join(store, "hero", "manifest.json"), (d) => (at(d, "rounds", "full", "stages")["extra\n"] = "not a stage"));
+  rejects(() => readManifest(store, "hero"), "/rounds/full/stages/extra\n");
+  edit(join(store, "crate", "manifest.json"), (d) => (at(d, "rounds")["r2\n"] = 42));
+  rejects(() => readManifest(store, "crate"), "/rounds/r2\n");
+});
+
+test("a manifest that declares a version other than 2 is rejected on its version alone", () => {
+  const store = makeStore();
+  edit(join(store, "crate", "manifest.json"), (d) => (at(d).version = 3));
+  assert.throws(() => readManifest(store, "crate"), (error: unknown) => error instanceof ContractError && error.fields.join() === "/version");
+  edit(join(store, "hero", "manifest.json"), (d) => (at(d).version = 1));
+  assert.throws(() => readManifest(store, "hero"), (error: unknown) => error instanceof ContractError && error.fields.join() === "/version");
 });
 
 test("palette proposals are read when the file is there", () => {

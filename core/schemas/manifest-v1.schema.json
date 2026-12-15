@@ -27,110 +27,102 @@
     },
     "rounds": {
       "type": "object",
-      "patternProperties": {
-        "^.*$": {
-          "type": "object",
-          "required": [
-            "label",
-            "user_prompt",
-            "profile",
-            "stages"
-          ],
-          "properties": {
-            "label": {
-              "type": "string"
-            },
-            "user_prompt": {
-              "type": "string"
-            },
-            "profile": {
-              "type": "string"
-            },
-            "stages": {
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "label",
+          "user_prompt",
+          "profile",
+          "stages"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "user_prompt": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "stages": {
+            "type": "object",
+            "additionalProperties": {
               "type": "object",
-              "patternProperties": {
-                "^.*$": {
-                  "type": "object",
-                  "required": [
-                    "status",
-                    "prompt",
-                    "seed",
-                    "model",
-                    "model_revision",
-                    "params",
-                    "metrics",
-                    "assetgen_commit",
-                    "files"
-                  ],
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "description": "the Python pipeline's stage status: pending, done or failed today"
-                    },
-                    "prompt": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        }
-                      ]
-                    },
-                    "seed": {
-                      "type": "integer"
-                    },
-                    "model": {
+              "required": [
+                "status",
+                "prompt",
+                "seed",
+                "model",
+                "model_revision",
+                "params",
+                "metrics",
+                "assetgen_commit",
+                "files"
+              ],
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "description": "the Python pipeline's stage status: pending, done or failed today"
+                },
+                "prompt": {
+                  "anyOf": [
+                    {
                       "type": "string"
                     },
-                    "model_revision": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "params": {
-                      "type": "object",
-                      "patternProperties": {
-                        "^.*$": {}
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
-                    },
-                    "metrics": {
-                      "type": "object",
-                      "patternProperties": {
-                        "^.*$": {}
-                      }
-                    },
-                    "assetgen_commit": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "files": {
-                      "type": "object",
-                      "patternProperties": {
-                        "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
-                          "type": "string",
-                          "pattern": "^[0-9a-f]{64}$",
-                          "description": "sha256 of a file's bytes, lower-case hex"
-                        }
-                      },
-                      "additionalProperties": false,
-                      "description": "files by path, each with its sha256"
                     }
-                  }
+                  ]
+                },
+                "seed": {
+                  "type": "integer"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "model_revision": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "params": {
+                  "type": "object",
+                  "additionalProperties": {}
+                },
+                "metrics": {
+                  "type": "object",
+                  "additionalProperties": {}
+                },
+                "assetgen_commit": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "files": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "description": "sha256 of a file's bytes, lower-case hex"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "files by path, each with its sha256"
                 }
               }
             }

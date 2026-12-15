@@ -1,5 +1,5 @@
 import Type from "typebox";
-import { FreeForm, HashedFiles, ImageDigest, Sha256, StorePath, Timestamp } from "./common.ts";
+import { FreeForm, HashedFiles, ImageDigest, MapOf, Sha256, StorePath, Timestamp, Version } from "./common.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -12,7 +12,7 @@ const WorkerImage = Type.Union([ImageDigest, Type.Null()], { description: "null 
 const Provenance = Type.Object(
   {
     model_revision: Type.Union([Type.String(), Type.Null()]),
-    tool_versions: Type.Record(Type.String(), Type.String()),
+    tool_versions: MapOf(Type.String()),
     seed: Type.Union([Type.Integer(), Type.Null()]),
     assetgen_commit: Type.String(),
   },
@@ -23,7 +23,7 @@ const Stage = Type.Object(
   {
     state: StageState,
     job_key: Sha256,
-    inputs: Type.Record(Type.String(), Sha256, { description: "input files by name, each named by its sha256" }),
+    inputs: MapOf(Sha256, { description: "input files by name, each named by its sha256" }),
     params: FreeForm,
     tool: Tool,
     image: WorkerImage,
@@ -40,18 +40,18 @@ const Round = Type.Object(
     label: Type.Optional(Type.String()),
     redo_of: Type.Optional(Type.String({ description: "the round this one redraws" })),
     comment: Type.Optional(Type.String({ description: "the redo comment this round answers" })),
-    stages: Type.Record(Type.String(), Stage),
+    stages: MapOf(Stage),
   },
   closed,
 );
 
 export const Manifest = Type.Object(
   {
-    version: Type.Literal(2),
+    version: Version(2),
     project: Type.String(),
     id: Type.String(),
     kind: Type.String(),
-    rounds: Type.Record(Type.String(), Round, { description: "rounds by name; a round is never rewritten once its outputs are produced" }),
+    rounds: MapOf(Round, { description: "rounds by name; a round is never rewritten once its outputs are produced" }),
   },
   { ...closed, title: "Asset manifest", description: "<asset>/manifest.json, store contract version 2" },
 );
@@ -71,7 +71,7 @@ const Review = Type.Object(
 );
 
 export const Reviews = Type.Object(
-  { version: Type.Literal(2), entries: Type.Array(Review) },
+  { version: Version(2), entries: Type.Array(Review) },
   { ...closed, title: "Stage approvals", description: "approvals and redo requests per stage, store contract version 2; the latest entry of an asset, round and stage wins" },
 );
 
@@ -94,7 +94,7 @@ const Finding = Type.Object(
 );
 
 export const Findings = Type.Object(
-  { version: Type.Literal(2), findings: Type.Array(Finding) },
+  { version: Version(2), findings: Type.Array(Finding) },
   { ...closed, title: "QA findings", description: "findings opened by a failed check, a QA agent or a person" },
 );
 
@@ -102,12 +102,12 @@ const JobInput = Type.Object({ path: StorePath, sha256: Sha256 }, closed);
 
 export const Job = Type.Object(
   {
-    version: Type.Literal(2),
+    version: Version(2),
     job_key: Sha256,
     asset: Type.String(),
     round: Type.String(),
     stage: Type.String(),
-    inputs: Type.Record(Type.String(), JobInput),
+    inputs: MapOf(JobInput),
     params: FreeForm,
     tool: Tool,
     image: WorkerImage,
@@ -120,13 +120,13 @@ export const Job = Type.Object(
 
 export const JobResult = Type.Object(
   {
-    version: Type.Literal(2),
+    version: Version(2),
     job_key: Sha256,
     status: Type.Enum(["ok", "failed"]),
     outputs: HashedFiles,
     metrics: FreeForm,
     model_revision: Type.Union([Type.String(), Type.Null()]),
-    tool_versions: Type.Record(Type.String(), Type.String()),
+    tool_versions: MapOf(Type.String()),
     error: Type.Optional(Type.String()),
   },
   { ...closed, title: "Job result", description: "what a worker returns for a job" },

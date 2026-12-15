@@ -24,10 +24,10 @@ node src/cli.ts verify --store ~/assets --json
 | Exit code | Meaning |
 | --- | --- |
 | 0 | every named file is there and matches |
-| 1 | a file is missing, a file differs, or a manifest breaks the contract; each one is listed |
+| 1 | a file is missing, differs or cannot be read, a manifest breaks the contract, or the folder holds no manifest; each one is listed |
 | 2 | wrong usage, or the store is not a folder |
 
-The JSON report holds `ok`, `assets`, `files`, `matched`, and the lists `mismatched`, `missing` and `invalid`. A `mismatched` entry has the asset, round, stage, file, the sha256 in the manifest (`expected`) and the sha256 of the file (`actual`).
+The JSON report holds `ok`, `store`, `assets`, `files`, `matched`, and the lists `mismatched`, `missing`, `unreadable` and `invalid`. A file is `unreadable` when it is a folder, cannot be opened, or a link takes it outside its asset folder. A `mismatched` entry has the asset, round, stage, file, the sha256 in the manifest (`expected`) and the sha256 of the file (`actual`).
 
 ## Documents
 
@@ -74,9 +74,9 @@ A version 2 review names the output hashes it decided on, so an approval is void
 | `listAssets(store)` | the folders that hold a `manifest.json` |
 | `readManifest(store, asset)` | `{contract: "v1" \| "v2", manifest}`; the manifest's `id` must be the folder's name |
 | `namedFiles(stored)` | every file a manifest names, with its round, stage and sha256 |
-| `readApprovals(store)`, `latestDecisions(approvals)` | the log, and the latest entry of each asset and round |
+| `readApprovals(store)`, `latestDecisions(approvals)` | the log, and for each asset and round the entry written last |
 | `readCoverage(store)` | the coverage counts and rows |
 | `readPaletteProposals(store)` | the proposals, or `undefined` when the file is not there |
 | `readBatchManifests(store)`, `listLogs(store)` | the batch manifests and the log names |
 
-A document with a missing or mistyped field is refused with a `ContractError` that names the file and each field as a JSON pointer, for example `hero/manifest.json: /rounds/full/stages/concept/seed is missing`.
+A document with a missing or mistyped field is refused with a `ContractError` that names the file and each field as a JSON pointer, for example `/assets/hero/manifest.json: /rounds/full/stages/concept/seed is missing`.

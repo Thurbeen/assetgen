@@ -40,19 +40,23 @@ function readJson(path: string): unknown {
 
 export function listAssets(store: string): string[] {
   return readdirSync(store, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(store, entry.name, MANIFEST)))
+    .filter((entry) => existsSync(join(store, entry.name, MANIFEST)))
     .map((entry) => entry.name)
     .sort();
 }
 
-const declaresVersion2 = (document: unknown) => typeof document === "object" && document !== null && "version" in document;
+const declaredVersion = (document: unknown): unknown => (typeof document === "object" && document !== null && "version" in document ? document.version : undefined);
+
+function parseManifest(document: unknown, path: string): StoredManifest {
+  const version = declaredVersion(document);
+  if (version === undefined) return { contract: "v1", manifest: parseManifestV1(document, path) };
+  if (version === 2) return { contract: "v2", manifest: parseManifestV2(document, path) };
+  throw new ContractError(path, [{ field: "/version", message: "must be 2, or absent for a version 1 manifest" }]);
+}
 
 export function readManifest(store: string, asset: string): StoredManifest {
   const path = join(store, asset, MANIFEST);
-  const document = readJson(path);
-  const stored: StoredManifest = declaresVersion2(document)
-    ? { contract: "v2", manifest: parseManifestV2(document, path) }
-    : { contract: "v1", manifest: parseManifestV1(document, path) };
+  const stored = parseManifest(readJson(path), path);
   if (stored.manifest.id !== asset) throw new ContractError(path, [{ field: "/id", message: `must be the folder's name, ${asset}` }]);
   return stored;
 }
@@ -75,8 +79,7 @@ export const decisionKey = (asset: string, round: string) => `${asset}\u0000${ro
 
 export function latestDecisions(approvals: Approvals): Map<string, Approval> {
   const latest = new Map<string, Approval>();
-  const oldestFirst = approvals.entries.map((entry, index) => ({ entry, index })).sort((a, b) => Date.parse(a.entry.at) - Date.parse(b.entry.at) || a.index - b.index);
-  for (const { entry } of oldestFirst) latest.set(decisionKey(entry.asset, entry.round), entry);
+  for (const entry of approvals.entries) latest.set(decisionKey(entry.asset, entry.round), entry);
   return latest;
 }
 
