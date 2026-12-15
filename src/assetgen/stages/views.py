@@ -9,14 +9,32 @@ from . import concept, main
 SIDES = ("back", "left", "right", "top")
 
 
+def settings_for(state: dict, params: dict) -> dict:
+    return {**state["params"]["concept"], **params, "model": "flux2-klein-4b"}
+
+
+def wanted_sides(params: dict) -> list[str]:
+    return [side for side in SIDES if side in params.get("sides", SIDES)]
+
+
+def planned_prompts(assets: list[tuple[Path, dict]]) -> None:
+    planned = []
+    for _, state in assets:
+        params = state["params"]["views"]
+        planned += [
+            (settings_for(state, params), side_prompt(params, side, state["prompt"])) for side in wanted_sides(params)
+        ]
+    concept.warm_batch(planned)
+
+
 def run(folder: Path, state: dict, params: dict) -> dict:
-    wanted = [side for side in SIDES if side in params.get("sides", SIDES)]
+    wanted = wanted_sides(params)
     for side in SIDES:
         if side not in wanted:
             (folder / f"concept_{side}.png").unlink(missing_ok=True)
     if not wanted:
         return {"sides": []}
-    settings = {**state["params"]["concept"], **params, "model": "flux2-klein-4b"}
+    settings = settings_for(state, params)
     torch.cuda.reset_peak_memory_stats()
     front = Image.open(folder / "concept.png").convert("RGB")
     prompts = {side: side_prompt(params, side, state["prompt"]) for side in wanted}
@@ -64,4 +82,4 @@ def silhouette(image: Image.Image) -> np.ndarray:
 
 
 if __name__ == "__main__":
-    main("views", run)
+    main("views", run, planned_prompts)
