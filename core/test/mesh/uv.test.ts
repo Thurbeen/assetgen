@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checkUvs } from "../../src/mesh/index.ts";
+import { cube, grid, quad, scratchFolder, writeGlb } from "./shapes.ts";
+
+const TEXTURE_64 = { textureSize: { width: 64, height: 64 }, paddingPx: 4 };
+
+function near(actual: number | null, expected: number, tolerance = 1e-6) {
+  assert.ok(actual !== null && Math.abs(actual - expected) <= tolerance, `${actual} should be ${expected}`);
+}
+
+test("uniform UVs report a stretch of 1", async () => {
+  const { metrics, passed } = await checkUvs(await writeGlb(scratchFolder(), "plane", [quad([0, 0, 0], 2, [0, 0], [0.5, 0.5])]), { maxStretchL2: 1.001, maxStretchLinf: 1.001, maxAnisotropy: 1.001 }, TEXTURE_64);
+  near(metrics.stretchL2, 1);
+  near(metrics.stretchLinf, 1);
+  near(metrics.anisotropyMax, 1);
+  assert.equal(passed, true);
+});
+
+test("a plane whose UVs are stretched by 4 reports 4 as its stretch", async () => {
+  const result = await checkUvs(await writeGlb(scratchFolder(), "stretched", [quad([0, 0, 0], 1, [0, 0], [0.8, 0.2])]), { maxStretchL2: 1.2, maxStretchLinf: 1.5, maxAnisotropy: 2 }, TEXTURE_64);
+  near(result.metrics.anisotropyMax, 4, 1e-5);
+  near(result.metrics.anisotropyMean, 4, 1e-5);
+  near(result.metrics.stretchLinf, 2, 1e-5);
+  near(result.metrics.stretchL2, Math.sqrt((4 + 1 / 4) / 2), 1e-5);
+  assert.deepEqual(result.verdicts.map((verdict) => verdict.passed), [false, false, false]);
+});
+
+test("a cube unwrapped face by face at one scale has no stretch, no overlap and six islands", async () => {
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "cube", [cube()]), {}, { textureSize: { width: 256, height: 256 }, paddingPx: 2 });
+  near(metrics.stretchL2, 1, 1e-5);
+  near(metrics.anisotropyMax, 1, 1e-5);
+  assert.deepEqual([metrics.islands, metrics.overlapPixels, metrics.overlappingIslandPairs, metrics.islandPairsWithinPadding], [6, 0, 0, 0]);
+});
+
+test("texel density is pixels per unit of length, and its spread is zero at one scale", async () => {
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "plane", [quad([0, 0, 0], 2, [0, 0], [0.5, 0.5])]), {}, { textureSize: { width: 256, height: 256 }, paddingPx: 0 });
+  near(metrics.texelDensityMean, 64, 1e-4);
+  near(metrics.texelDensityMin, 64, 1e-4);
+  near(metrics.texelDensitySpread, 0, 1e-6);
+});
+
+test("two parts at different scales spread the texel density", async () => {
+  const dense = quad([0, 0, 0], 1, [0, 0], [0.4, 0.4]);
+  const sparse = quad([5, 0, 0], 1, [0.5, 0.5], [0.1, 0.1]);
+  const result = await checkUvs(await writeGlb(scratchFolder(), "scales", [dense, sparse]), { maxTexelDensitySpread: 0.1, minTexelDensity: 30 }, { textureSize: { width: 100, height: 100 }, paddingPx: 0 });
+  near(result.metrics.texelDensityMax, 40, 1e-4);
+  near(result.metrics.texelDensityMin, 10, 1e-4);
+  near(result.metrics.texelDensityMean, 25, 1e-4);
+  near(result.metrics.texelDensitySpread, 0.6, 1e-4);
+  assert.deepEqual(result.verdicts.filter((verdict) => !verdict.passed).map((verdict) => verdict.name).sort(), ["maxTexelDensitySpread", "minTexelDensity"]);
+});
+
+test("two overlapping UV islands are reported as overlapping", async () => {
+  const first = quad([0, 0, 0], 1, [0.1, 0.1], [0.4, 0.4]);
+  const second = quad([5, 0, 0], 1, [0.3, 0.3], [0.4, 0.4]);
+  const result = await checkUvs(await writeGlb(scratchFolder(), "overlap", [first, second]), { maxOverlapPixels: 0, maxOverlappingIslandPairs: 0 }, TEXTURE_64);
+  assert.equal(result.passed, false);
+  assert.deepEqual([result.metrics.islands, result.metrics.overlappingIslandPairs, result.metrics.overlapPixels], [2, 1, 169]);
+  assert.deepEqual(result.metrics.overlaps, [{ islands: [0, 1], pixels: 169 }]);
+});
+
+test("islands closer than the padding are reported, and islands at the padding are not", async () => {
+  const first = quad([0, 0, 0], 1, [0, 0], [0.25, 0.25]);
+  const second = quad([5, 0, 0], 1, [0.25 + 2 / 64, 0], [0.25, 0.25]);
+  const file = await writeGlb(scratchFolder(), "padding", [first, second]);
+  const tight = await checkUvs(file, { maxIslandPairsWithinPadding: 0 }, { ...TEXTURE_64, paddingPx: 4 });
+  assert.equal(tight.passed, false);
+  assert.deepEqual(tight.metrics.closeIslands, [{ islands: [0, 1], gapPx: 2 }]);
+  assert.deepEqual([tight.metrics.islandPairsWithinPadding, tight.metrics.minIslandGapPx, tight.metrics.overlapPixels], [1, 2, 0]);
+  const enough = await checkUvs(file, { maxIslandPairsWithinPadding: 0 }, { ...TEXTURE_64, paddingPx: 2 });
+  assert.equal(enough.passed, true);
+  assert.deepEqual([enough.metrics.islandPairsWithinPadding, enough.metrics.minIslandGapPx], [0, null]);
+});
+
+test("a mesh with no UVs cannot be measured, so a UV threshold fails on it", async () => {
+  const result = await checkUvs(await writeGlb(scratchFolder(), "bare", [grid(2, { withUvs: false })]), { maxStretchL2: 2, maxUnmappedTriangles: 0 }, TEXTURE_64);
+  assert.deepEqual([result.metrics.unmappedTriangles, result.metrics.stretchL2], [8, null]);
+  assert.deepEqual(result.verdicts.map((verdict) => verdict.passed), [false, false]);
+});
+
+test("triangles squeezed to one point of the texture are counted, not measured", async () => {
+  const swatch = quad([0, 0, 0], 1, [0.5, 0.5], [0, 0]);
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "swatch", [swatch]), {}, TEXTURE_64);
+  assert.deepEqual([metrics.zeroAreaUvTriangles, metrics.stretchL2, metrics.texelDensityMean], [2, null, null]);
+});
