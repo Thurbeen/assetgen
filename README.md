@@ -19,6 +19,10 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 The concept and views stages take several asset folders in one process: `python -m assetgen.stages.concept <folder>...`, then the same with `views`. The batch encodes every prompt with one text-encoder load and keeps the denoiser and VAE on the GPU for every asset and redraw. A failing asset is recorded as failed and the others go on. Once `assetgen setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check on every model load.
 
+## Design
+
+The production design, not built yet, is in [docs/](docs/README.md).
+
 ## Install
 
 Linux with an NVIDIA GPU (measured on an RTX 2080, 8 GB), [uv](https://docs.astral.sh/uv/) and git.

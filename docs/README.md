@@ -1,0 +1,22 @@
+# assetgen production design
+
+The approved design for turning assetgen into one production system: a TypeScript runner, store and dashboard, with model inference and Blender kept as isolated workers.
+
+The design is dated 15 December 2026 (revision 8). Nothing in it is built, rented or bought. Tool versions, licences and prices were read from their sources that day. No model was run for it, so every quality statement about a model is a judgement until the bake-off in unit 8 measures it. "Not verified" marks in these pages are the design's own.
+
+"The owner" in these pages is the person the design page addresses as "you": they review, approve and decide.
+
+| Page | What it holds |
+| --- | --- |
+| [Decisions](decisions.md) | The proposal in five decisions, the three questions put to the owner, the owner's answers, and what is still open. |
+| [Architecture](architecture.md) | The core, the store, the stage contract, Fleet, the typed-everywhere rules and the Python boundary. |
+| [Pipeline](pipeline.md) | The 14 stages, their checks and gates, local or rented placement, draft and final tiers. |
+| [Tools and licences](tools-and-licences.md) | Models and tools with versions and licences, excluded licences, the three 3D routes, quality measures. |
+| [Cloud](cloud.md) | Provider prices as read on 15 December 2026, cost arithmetic from those prices, rules for using a rented GPU. |
+| [Plan](plan.md) | The starting point, the 17 units with what proves each, and their dependency order. |
+| [Risks](risks.md) | What can go wrong and the design's answer. |
+
+Diagrams:
+
+- [architecture.svg](architecture.svg): who talks to the core, and where Python lives.
+- [plan-order.svg](plan-order.svg): which units depend on which.
