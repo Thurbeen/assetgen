@@ -473,4 +473,30 @@ describe("assetgen dashboard", () => {
     assert.deepEqual(decisions().at(-1)?.reopens, ["front", "top"], "a comment that names no view reopens every view");
     assert.equal((await fetch(`${base}/review/all`)).status, 200);
   });
+
+  test("an asset's rounds come as a timeline, newest first, and a copied front is never repeated", async () => {
+    type Timeline = { asset: string; kind: string; rounds: { round: string; current: boolean; images: { view: string; path: string }[] }[] };
+    const lamp = await get<Timeline>("/api/asset?id=lamp");
+    assert.equal(lamp.kind, "prop");
+    assert.deepEqual(
+      lamp.rounds.map((r) => [r.round, r.current, r.images.map((i) => i.view)]),
+      [["c2", true, ["back", "top"]], ["c1", true, ["front"]]],
+      "c3-top only repeats the front, so it adds nothing",
+    );
+    assert.equal(lamp.rounds[1].images[0].path, "lamp/concept/c1/concept.png");
+    const vase = await get<Timeline>("/api/asset?id=vase");
+    assert.deepEqual(vase.rounds.map((r) => [r.round, r.current]), [["v2", true], ["v1-back", false], ["v1-top", false], ["v1", false]]);
+    for (const id of ["nothing", "..%2Fqa", ""]) assert.equal((await fetch(`${base}/api/asset?id=${id}`)).status, 404, id);
+    assert.equal((await fetch(`${base}/gallery`)).status, 200);
+  });
+
+  test("thumbnails come from the store and nowhere else, and fall back to the image itself", async () => {
+    const thumb = await fetch(`${base}/thumb/robot/work/r1/concept.png?w=160`);
+    assert.equal(thumb.status, 200);
+    assert.equal(thumb.headers.get("content-type"), "image/png");
+    assert.match(thumb.headers.get("cache-control") ?? "", /max-age=\d+/);
+    assert.equal(Buffer.from(await thumb.arrayBuffer()).toString("latin1"), PNG.toString("latin1"));
+    assert.equal((await fetch(`${base}/thumb/..%2Fqa%2Ffindings.json?w=160`)).status, 404);
+    assert.equal((await fetch(`${base}/thumb/robot/work/r1/concept.png?w=99999`)).status, 400);
+  });
 });

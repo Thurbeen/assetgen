@@ -9,10 +9,11 @@ import { fleetTasks } from "./fleet.ts";
 import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
-import { findings, Refused, recordDecision, reviewState } from "./review.ts";
+import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
+import { thumbnail } from "./thumbnail.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const PAGES = ["/", "/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/review/all", "/fleet"];
+const PAGES = ["/", "/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/review/all", "/gallery", "/fleet"];
 const STATIC: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".txt": "text/plain" };
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
@@ -43,13 +44,34 @@ function summary(config: Config) {
   };
 }
 
-function sendImage(config: Config, res: ServerResponse, relativePath: string) {
+function storeImage(config: Config, relativePath: string): string | undefined {
   const root = realpathSync(config.store);
   const path = resolve(root, relativePath);
-  if (extname(path) !== ".png" || !path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile() || !realpathSync(path).startsWith(root + sep)) {
-    return send(res, 404, "text/plain", "not found");
-  }
+  const inStore = extname(path) === ".png" && path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile() && realpathSync(path).startsWith(root + sep);
+  return inStore ? path : undefined;
+}
+
+function sendImage(config: Config, res: ServerResponse, relativePath: string) {
+  const path = storeImage(config, relativePath);
+  if (!path) return send(res, 404, "text/plain", "not found");
   send(res, 200, "image/png", readFileSync(path), { "Cache-Control": "max-age=300" });
+}
+
+const THUMBNAIL_WIDTHS = [160, 320, 640];
+const THUMBNAILS_KEPT = 4000;
+const THUMBNAIL_MAX_AGE_S = 86400;
+const thumbnails = new Map<string, Buffer>();
+
+function sendThumbnail(config: Config, res: ServerResponse, relativePath: string, width: number) {
+  if (!THUMBNAIL_WIDTHS.includes(width)) return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
+  const path = storeImage(config, relativePath);
+  if (!path) return send(res, 404, "text/plain", "not found");
+  const key = `${path}|${statSync(path).mtimeMs}|${width}`;
+  const small = thumbnails.get(key) ?? thumbnail(readFileSync(path), width);
+  thumbnails.delete(key);
+  thumbnails.set(key, small);
+  if (thumbnails.size > THUMBNAILS_KEPT) thumbnails.delete(thumbnails.keys().next().value as string);
+  send(res, 200, "image/png", small, { "Cache-Control": `max-age=${THUMBNAIL_MAX_AGE_S}` });
 }
 
 function sharedSnapshot(config: Config, device: () => unknown) {
@@ -164,7 +186,12 @@ export function handler(config: Config, names: Set<string>, port: number) {
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
       if (path === "/api/fleet") return sendJson(res, 200, await fleetTasks(config));
       if (path === "/events") return events(snapshot, req, res);
+      if (path === "/api/asset") {
+        const timeline = assetTimeline(config, url.searchParams.get("id") ?? "");
+        return timeline ? sendJson(res, 200, timeline) : send(res, 404, "text/plain", "not found");
+      }
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
+      if (path.startsWith("/thumb/")) return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
       const file = path.slice(1);
       if (/^[\w.-]+$/.test(file) && STATIC[extname(file)] && existsSync(join(DIST, file))) {
         return send(res, 200, `${STATIC[extname(file)]}; charset=utf-8`, readFileSync(join(DIST, file)));

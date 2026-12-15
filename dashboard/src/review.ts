@@ -133,6 +133,26 @@ export function currentViews(config: Config, asset: string, roundSpec: string, p
   return Object.fromEntries(VIEW_ORDER.filter((v) => views[v]).map((v) => [v, views[v]]));
 }
 
+export function assetTimeline(config: Config, asset: string) {
+  const row = coverageRows(config).find((r) => r.id === asset);
+  if (!row) return undefined;
+  const manifest = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const current = new Set(Object.values(row.round ? currentViews(config, asset, row.round, row.present) : {}).map((v) => v.path));
+  const shown = new Set<string>();
+  const rounds = Object.entries(manifest).map(([round, { stages }]) => {
+    const files = Object.assign({}, ...Object.values(stages ?? {}).map((stage) => stage.files ?? {})) as Record<string, string>;
+    const candidates = roundCandidates(config, asset, round, files);
+    const images = VIEW_ORDER.flatMap((view) => {
+      const image = candidates.get(view);
+      if (!image || shown.has(image.sha)) return [];
+      shown.add(image.sha);
+      return [{ view, path: image.path, current: current.has(image.path) }];
+    });
+    return { round, current: images.some((i) => i.current), at: Math.max(0, ...images.map((i) => statSync(join(config.store, i.path)).mtimeMs)), images };
+  });
+  return { asset, kind: row.kind, round: row.round, rounds: rounds.filter((r) => r.images.length).reverse() };
+}
+
 function reviewedImages(config: Config): Set<string> {
   const pattern = config.qa.reviewed;
   if (!pattern) return new Set();

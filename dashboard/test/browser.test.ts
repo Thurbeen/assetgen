@@ -18,13 +18,16 @@ const READY: Record<string, string> = {
   "/review/waiting": "document.querySelector('.tile')",
   "/review/approved": "document.querySelector('.tile')",
   "/review/all": "document.querySelector('.asset-card')",
+  "/gallery": "document.querySelector('.gallery-tile img')",
 };
 const ROUTES = Object.keys(READY);
 const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
-const PAGES = [...ROUTES, ONE_ASSET];
+const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
+const GALLERY_ASSET = "/gallery?asset=round_table";
+const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
 const DRAWN_ASSETS = ["a_prop_with_a_very_long_identifier_that_must_wrap", "armchair", "cracked_vase", "floor_lamp", "paper_lantern", "rusted_gate", "round_table"];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review"];
+const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -78,7 +81,12 @@ function buildFixture(root: string): string {
       mkdirSync(join(store, asset, dirname(file)), { recursive: true });
       writeFileSync(join(store, asset, file), image);
     }
-    writeJson(join(store, asset, "manifest.json"), { rounds: { m1: { stages: { concept: { files } } } } });
+    const earlier = asset === "round_table" ? { m0: { stages: { concept: { files: { "concept/m0/concept.png": "sha-first-try" } } } } } : {};
+    if (asset === "round_table") {
+      mkdirSync(join(store, asset, "concept", "m0"), { recursive: true });
+      writeFileSync(join(store, asset, "concept", "m0", "concept.png"), image);
+    }
+    writeJson(join(store, asset, "manifest.json"), { rounds: { ...earlier, m1: { stages: { concept: { files } } } } });
     if (asset !== notThroughQa) for (const view of ["front", ...SIDE_VIEWS]) reviewed.push({ asset, view, round: "m1" });
   }
   writeJson(join(store, "_pipeline", "coverage.json"), {
@@ -165,7 +173,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
   const at = async (viewport: Viewport, path: string) => {
     await browser.viewport(viewport);
     await browser.evaluate("(() => { try { localStorage.clear(); } catch {} })()");
-    await browser.open(base + path, READY[path] ?? ASSET_READY);
+    await browser.open(base + path, READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY));
   };
 
   before(async () => {
@@ -472,6 +480,42 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
       assert.match(await browser.evaluate<string>("document.querySelector('.history').textContent"), /the shade should be wider/, viewport.name);
       await at(viewport, "/review/all?asset=floor_lamp");
       assert.equal(await browser.evaluate("document.querySelector('[data-action=approve]').disabled"), true, `${viewport.name}: an approved asset has nothing left to approve`);
+    }
+  });
+
+  test("the gallery shows every asset by kind with light thumbnails, and filters like All", async () => {
+    const tiles = "[...document.querySelectorAll('.gallery-tile')].map((t) => t.dataset.asset)";
+    for (const viewport of VIEWPORTS) {
+      await at(viewport, "/gallery");
+      assert.deepEqual((await browser.evaluate<string[]>(tiles)).sort(), DRAWN_ASSETS, viewport.name);
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.kind-group h2')].map((h) => h.textContent.trim().replace(/\\s+/g, ' '))"), ["prop 6", "weapon 1"], viewport.name);
+      const images = await browser.evaluate<{ lazy: boolean; thumb: boolean; sized: boolean }>("(() => { const all = [...document.querySelectorAll('.gallery-tile img')]; return { lazy: all.every((i) => i.loading === 'lazy'), thumb: all.every((i) => new URL(i.src).pathname.startsWith('/thumb/') && i.src.endsWith('w=160')), sized: all.every((i) => i.getAttribute('width') && i.getAttribute('height')) }; })()");
+      assert.deepEqual(images, { lazy: true, thumb: true, sized: true }, viewport.name);
+    }
+    await at(phones[0], "/gallery");
+    await press("[data-filter=status][data-value=approved]");
+    assert.deepEqual(await browser.evaluate(tiles), ["floor_lamp"]);
+    await press("[data-filter=status][data-value=approved]");
+    await browser.evaluate("document.querySelector('#asset-search').focus()");
+    await browser.type("vase");
+    assert.deepEqual(await browser.evaluate(tiles), ["cracked_vase"]);
+  });
+
+  test("a gallery asset shows its current views large, its earlier rounds, and a way to review it", async () => {
+    for (const viewport of [desktop, phones[0], landscapes[0]]) {
+      await at(viewport, "/gallery");
+      await press(".gallery-tile[data-asset=round_table]");
+      await browser.until(GALLERY_READY, "the asset page");
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.gallery-views [data-lightbox]')].map((b) => b.dataset.view)"), ["front", ...SIDE_VIEWS], viewport.name);
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.timeline li')].map((li) => [li.dataset.round, li.querySelectorAll('img').length, Boolean(li.querySelector('.current'))])"), [["m1", 4, true], ["m0", 1, false]], viewport.name);
+      await press(".gallery-views [data-lightbox]");
+      await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
+      assert.match(await browser.evaluate<string>("new URL(document.querySelector('#lightbox img').src).pathname"), /^\/img\/round_table\//, viewport.name);
+      await browser.key("Escape");
+      assert.equal(await browser.evaluate("document.querySelector('.gallery-asset [data-action=approve], .gallery-asset textarea')"), null, "the gallery only shows");
+      await press(".gallery-asset a.to-review");
+      await browser.until(ASSET_READY, "the review page of the asset");
+      assert.deepEqual(await browser.evaluate(`[location.pathname, ${shownAsset}]`), ["/review/all", "round_table"], viewport.name);
     }
   });
 

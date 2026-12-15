@@ -11,6 +11,8 @@ export const ICONS = {
   waiting: "message-square-warning",
   approved: "circle-check",
   all: "layout-grid",
+  gallery: "gallery-vertical-end",
+  history: "history",
   back: "arrow-left",
   fleet: "radar",
   collapse: "panel-left-close",
