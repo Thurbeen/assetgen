@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -82,4 +82,5 @@ for (const [name, bytes] of Object.entries(files)) {
   writeFileSync(join(dir, job.output_dir, name), bytes);
   outputs[name] = createHash("sha256").update(bytes).digest("hex");
 }
-writeFileSync(join(dir, "result.json"), JSON.stringify({ version: 2, job_key: job.job_key, status: "ok", outputs, metrics: {}, model_revision: null, tool_versions: {} }));
+writeFileSync(join(dir, "result.json.tmp"), JSON.stringify({ version: 2, job_key: job.job_key, status: "ok", outputs, metrics: {}, model_revision: null, tool_versions: {} }));
+renameSync(join(dir, "result.json.tmp"), join(dir, "result.json"));

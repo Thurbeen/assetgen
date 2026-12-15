@@ -1,7 +1,7 @@
 import type { Static, TSchema } from "typebox";
 import { parse } from "./contract.ts";
 import { Approvals, BatchManifest, Coverage, ManifestV1, PaletteProposals } from "./schema/store-v1.ts";
-import { Batch, QueueEntry, RunnerEvent } from "./runner/schema.ts";
+import { Batch, QueueEntry, RunnerEvent, StoreMarker } from "./runner/schema.ts";
 import { HashedFiles, ImageDigest, Sha256, StorePath, Timestamp } from "./schema/common.ts";
 import { Findings, Job, JobKey, JobResult, Manifest, Reviews, Tool } from "./schema/store-v2.ts";
 
@@ -34,6 +34,7 @@ export const SCHEMAS = {
   batch: Batch,
   "queue-entry": QueueEntry,
   event: RunnerEvent,
+  store: StoreMarker,
 } satisfies Record<string, TSchema>;
 
 const parser =
@@ -54,6 +55,7 @@ export const parseJobResult = parser(JobResult);
 export const parseBatch = parser(Batch);
 export const parseQueueEntry = parser(QueueEntry);
 export const parseRunnerEvent = parser(RunnerEvent);
+export const parseStoreMarker = parser(StoreMarker);
 
 export const SCHEMA_ID_BASE = "https://assetgen.invalid/schemas";
 

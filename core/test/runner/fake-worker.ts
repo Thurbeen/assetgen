@@ -8,7 +8,7 @@ type FakeJob = {
   asset: string;
   stage: string;
   inputs: Record<string, { path: string; sha256: string }>;
-  params: { sleep_ms?: number; fail?: string; crash?: boolean; files?: string[]; redo_comments?: string[] };
+  params: { sleep_ms?: number; fail?: string; crash?: boolean; files?: string[]; redo_comments?: string[]; half_result?: boolean; wrong_hash?: boolean; rewrite_round?: string };
   output_dir: string;
 };
 
@@ -32,6 +32,12 @@ if (!job.params.fail) {
     outputs[`${file}.txt`] = createHash("sha256").update(bytes).digest("hex");
   }
 }
+if (job.params.half_result) {
+  writeFileSync(join(dir, "result.json"), '{"version": 2, "job');
+  process.exit(0);
+}
+if (job.params.rewrite_round) writeFileSync(jobPath, JSON.stringify({ ...job, round: job.params.rewrite_round }));
+if (job.params.wrong_hash) for (const file of Object.keys(outputs)) outputs[file] = "0".repeat(64);
 const result = {
   version: 2,
   job_key: job.job_key,

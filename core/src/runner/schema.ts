@@ -1,10 +1,8 @@
 import Type, { type Static } from "typebox";
-import { FreeForm, MapOf, Timestamp, Version } from "../schema/common.ts";
+import { FreeForm, MapOf, Name, Timestamp, Version } from "../schema/common.ts";
 import { Tool, WorkerImage } from "../schema/store-v2.ts";
 
 const closed = { additionalProperties: false } as const;
-
-export const Name = Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]*$", description: "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen" });
 
 const SubprocessTransport = Type.Object(
   { kind: Type.Enum(["subprocess"]), argv: Type.Array(Type.String(), { minItems: 1, description: "the command; the runner appends the path of job.json" }) },
@@ -74,12 +72,14 @@ export const RunnerEvent = Type.Object(
   {
     type: Type.String({ pattern: "^assetgen\\.(stage|batch)\\.[a-z-]+$" }),
     subject: Type.String({ description: "<asset>/<stage> for a stage event, the batch name for a batch event" }),
-    key: Type.String({ description: "the same for a publish that is tried again" }),
+    key: Type.String({ description: "unique to the event" }),
     correlation: Type.String({ description: "the batch name" }),
     data: FreeForm,
   },
   { ...closed, title: "Runner event", description: "an assetgen.stage.* or assetgen.batch.* event the runner publishes" },
 );
+
+export const StoreMarker = Type.Object({ version: Version(2) }, { ...closed, title: "Store marker", description: "_pipeline/store.json: marks a store the runner may write, created by assetgen init" });
 
 export type Batch = Static<typeof Batch>;
 export type Worker = Static<typeof Worker>;

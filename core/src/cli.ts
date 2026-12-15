@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { ContractError } from "./contract.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
-import { addToQueue, Refusal } from "./runner/queue.ts";
+import { addToQueue, initStore, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { reportLines, verifyStore } from "./verify.ts";
@@ -14,6 +14,7 @@ const USAGE = `usage: assetgen <command> [--store PATH] [--json]
 
   verify             recompute the sha256 of every file a manifest names; exit 1 when a
                      file is missing, differs, or a manifest breaks the contract
+  init               mark an empty folder as a store the runner may write
   queue              list the batches in the queue
   queue add FILE     check a batch file and put it in the queue
   run [--batch NAME] run every job of the queued batches that can start; a job whose
@@ -93,6 +94,11 @@ async function main(): Promise<number> {
     const report = await verifyStore(store as string);
     print(report, () => reportLines(report));
     return report.ok ? 0 : EXIT_FAILED;
+  }
+  if (command === "init" && rest.length === 0) {
+    const outcome = initStore(store as string);
+    print({ store, marker: outcome }, () => [`${store}: runner store ${outcome}`]);
+    return 0;
   }
   if (command === "queue" && rest.length === 2 && rest[0] === "add") {
     const file = rest[1] as string;

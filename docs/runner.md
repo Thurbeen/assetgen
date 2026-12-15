@@ -2,7 +2,7 @@
 
 Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `assetgen run`, `status` and `queue`. It builds on the [store contract](store-contract.md).
 
-The runner does not write to the production store yet. It refuses any store that holds `_pipeline/approvals.json`, and any asset whose manifest is version 1: those are the marks of the Python pipeline and its dashboard. Every test runs on a store in a temporary folder.
+The runner does not write to the production store yet. It writes only to a store that holds `_pipeline/store.json`, which `assetgen init` creates and only in an empty folder. It also refuses a batch that names an asset whose manifest is version 1. Every test runs on a store in a temporary folder.
 
 ```sh
 cd core
@@ -14,6 +14,7 @@ npm run test:python    # the Python game stage behind the contract; needs `uv sy
 ## Commands
 
 ```sh
+node src/cli.ts init --store ~/assets                   # mark an empty folder as a runner store
 node src/cli.ts queue add batch.json --store ~/assets   # check a batch and queue it
 node src/cli.ts queue --store ~/assets                  # the batches and their states
 node src/cli.ts run --store ~/assets [--batch NAME]     # run every job that can start
@@ -48,7 +49,7 @@ A batch names its assets, its stages in order and the workers that run them. `qu
       "variants": { "default": { "min_vram_mib": 7500 }, "full": { "min_vram_mib": 24000 } }
     },
     "game": {
-      "transport": { "kind": "subprocess", "argv": ["node", "core/src/runner/workers/python-stage.ts", ".venv/bin/python"] },
+      "transport": { "kind": "subprocess", "argv": ["node", "/repo/core/src/runner/workers/python-stage.ts", "/repo/.venv/bin/python"] },
       "tool": { "name": "assetgen-python", "version": "0.1.0" },
       "image": null,
       "variants": { "default": { "min_vram_mib": 0 } }
@@ -94,7 +95,7 @@ plan every queued batch ──► pick the next job ──► GPU job? take the 
 - **Round.** Outputs go to the batch's round. When that round already holds a produced record of the stage, they go to `<round>-2`, then `<round>-3`: a produced record is never rewritten. A redo round records `redo_of` and the `comment`.
 - **Writing.** Each output file and each manifest is written to a temporary file, synced, renamed over its name, and the folder is synced.
 - **Failure.** A failed job is recorded in the manifest as `failed` with its `error`. The later stages of that asset wait; the other assets go on. The next `run` tries a failed job again.
-- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. After a kill, the next run finds the folder, waits for the worker if it is still alive, and takes its result. The worker is not started a second time.
+- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` is the job it planned, and starts the worker only when there is none. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
 
 ### Stage states
 
@@ -104,7 +105,7 @@ queued ─► running ─► produced ─► checked ─► qa-passed ─► app
              └─► failed (retried by the next run)
 ```
 
-The runner sets `running`, `failed`, `produced` and `checked`. No automatic check exists yet (unit 7 brings them), so `checked` follows `produced` once every output matches the sha256 its result names. `qa-passed`, `approved` and `redo` come from `_pipeline/reviews.json`, written from outside; the runner reads it at the start of each run and copies the outcome into the manifest.
+The runner sets `running`, `failed`, `produced` and `checked`. No automatic check exists yet (unit 7 brings them), so `checked` follows `produced` once every output matches the sha256 its result names. `qa-passed`, `approved` and `redo` come from `_pipeline/reviews.json`, written from outside; the runner reads it before each job and copies the outcome into the manifest. A result that says ok and names no output fails the job.
 
 ### Reviews
 
@@ -123,7 +124,7 @@ A redo request runs the stage again with the comments in `params.redo_comments`,
 
 ## Workers
 
-Both transports carry the same two documents: `job.json` (`core/schemas/job.schema.json`) and `result.json` (`core/schemas/job-result.schema.json`). Both are validated when read. The paths in a job are relative to the job folder, so a worker never opens the store:
+Both transports carry the same two documents: `job.json` (`core/schemas/job.schema.json`) and `result.json` (`core/schemas/job-result.schema.json`). Both are validated when read. The paths in a job are relative to the job folder, so a worker is given that folder and nothing else of the store:
 
 ```text
 _pipeline/jobs/<job key>/
@@ -135,7 +136,7 @@ _pipeline/jobs/<job key>/
 
 | Transport | How a job runs |
 | --- | --- |
-| `subprocess` | `<argv…> <path of job.json>`, with the job folder as working directory. The worker writes `result.json` beside `job.json` (write a temporary file, then rename). Its output goes to `worker.log`; the end of it is the error when the worker dies without a result. |
+| `subprocess` | `<argv…> <path of job.json>`, with the job folder as working directory, so the command's own paths are absolute. The worker writes `result.json` beside `job.json`, as a temporary file it then renames; a result that is not whole JSON fails the job. Its output goes to `worker.log`; the end of it is the error when the worker dies without a result. |
 | `http` | `POST <url>/jobs` with the job as body, then `GET <url>/jobs/<job key>` every `poll_ms` (default 1000): 202 while it runs, 200 with the result. The worker sees the job folders under the path it mounts them at. |
 
 **Placement.** A stage is `local`, `rented` or `auto`. Only `local` runs. `rented` is refused when the batch is added and again when it is run, with a message that says rentals are disabled. `auto` places the job on the local card when the variant fits it, and fails the job with the same message when it does not.
@@ -145,7 +146,7 @@ _pipeline/jobs/<job key>/
 ## The GPU
 
 - **One lock.** A GPU job holds the lock named by `ASSETGEN_GPU_LOCK` (default `assetgen-gpu`) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
-- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count.
+- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes, the runner treats the card as absent and fails the GPU job.
 
 ## Events
 
@@ -160,11 +161,11 @@ The runner publishes through a function it is given. `assetgen run` gives it one
 | `assetgen.batch.finished` | a batch ran a job or changed state | `batch`, `state`, `ran`, `failed`, `waiting` |
 | `assetgen.batch.refused` | a batch breaks a rule | `batch`, `state`, `reason` |
 
-The subject is `<asset>/<stage>` or the batch name, and the correlation is the batch name. A batch that has nothing to run publishes nothing.
+The subject is `<asset>/<stage>` or the batch name, the correlation is the batch name, and every event has a key of its own. A publish is given 10 seconds. A batch that has nothing to run publishes nothing.
 
 ## The Python stage worker
 
-`core/src/runner/workers/python-stage.ts` runs a stage of the existing Python pipeline unchanged: it builds the asset folder the stage expects from the job's inputs and params, runs `python -m assetgen.stages.<stage>`, and returns every file the stage wrote. Job params: `profile`, `prompt`, and any param of the stage. The effective params the stage recorded come back in the metrics.
+`core/src/runner/workers/python-stage.ts` runs a stage of the existing Python pipeline unchanged: it builds the asset folder the stage expects from the job's inputs and params, runs `python -m assetgen.stages.<stage>`, and returns every file the stage wrote at the top of the asset folder. Job params: `profile`, `prompt`, and any param of the stage. The effective params the stage recorded come back in the metrics.
 
 The test runs the `game` stage, the one Python stage that needs no GPU (Blender on the CPU), on a box mesh.
 
@@ -178,6 +179,7 @@ Decisions this unit took, each open to a reviewer:
 | A failed stage state | `failed`, with `error`, in the manifest. | A failure must survive the run that saw it, and must not stop the other assets. |
 | What the job key hashes | Stage, asset, inputs by sha256, params, tool name and version, image digest. Not the round, batch, placement or commit. | The same work in another batch or round is the same job; hashing the commit would rerun everything on each commit. |
 | Approvals per view | A review entry decides the files it names; the latest entry per file wins. | It is the shape of the live `approvals.json`, whose entries list their views. |
+| Which store the runner writes | One that holds `_pipeline/store.json`; `assetgen init` writes it only in an empty folder. | The production store must stay untouched until a later unit moves it. A marker the runner needs is safer than a list of signs of the Python pipeline. |
 | Where workers are defined | Inside the batch. | A queue entry then says everything about how it ran. A registry can follow when batches repeat themselves. |
 | Whose gate blocks a stage | The gate of the stage that produced the input. | It matches the Gate column of the [pipeline](pipeline.md#the-14-stages). |
 | "Stages that unblock a human gate" in the order | Jobs of an asset that already has a produced stage. | Every stage of the pipeline leads to an owner gate, so the path does not tell jobs apart; whether the asset is under way does. |
@@ -189,6 +191,10 @@ Decisions this unit took, each open to a reviewer:
 
 - A long-running service: `run` ends when no job can start.
 - A time limit per job, and stopping a worker when the runner gets a signal.
+- Removing a batch from the queue.
+- A check of a subprocess worker's tool version: the batch declares it and the key trusts it. For a wrapped Python stage, the profiles and the stage code it reads are not in the key.
+- A GPU worker that stays loaded between jobs, such as a model server behind the HTTP transport: the probe sees its memory and holds every GPU job. The probe also sees compute processes only.
+- One round for a whole redo: after two redos of one stage, a later stage can land in a round with a lower number than its input's.
 - Rented placement (unit 9) and the automatic checks behind `checked` (unit 7).
 - Moving the production store to contract version 2.
 - Generating the workers' Python types from the schema files.

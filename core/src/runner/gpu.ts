@@ -23,9 +23,10 @@ export function nvidiaSmiProbe(env: NodeJS.ProcessEnv = process.env): GpuProbe {
   return async () => {
     const cards = await nvidiaSmi("--query-gpu=memory.total", env);
     const total = Number(cards?.[0]?.[0]);
-    if (!cards || !Number.isFinite(total)) return NO_GPU;
-    const apps = (await nvidiaSmi("--query-compute-apps=pid,process_name,used_memory", env)) ?? [];
-    return { total_vram_mib: total, users: apps.map(([pid, name, used]) => ({ pid: Number(pid), name: name ?? "", used_mib: Number(used) || 0 })) };
+    const apps = await nvidiaSmi("--query-compute-apps=pid,process_name,used_memory", env);
+    if (!cards || !apps || !Number.isFinite(total)) return NO_GPU;
+    const usedOrWholeCard = (used: string | undefined) => (Number.isFinite(Number(used)) ? Number(used) : total);
+    return { total_vram_mib: total, users: apps.map(([pid, name, used]) => ({ pid: Number(pid), name: name ?? "", used_mib: usedOrWholeCard(used) })) };
   };
 }
 

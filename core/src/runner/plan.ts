@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
-import { readManifest } from "../store.ts";
+import { readJson, readManifest } from "../store.ts";
+import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
 import { PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
@@ -33,7 +34,7 @@ export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
 
 export function readReviews(store: string): Review[] {
   const path = join(store, PIPELINE, "reviews.json");
-  return existsSync(path) ? parseReviews(JSON.parse(readFileSync(path, "utf8")), path).entries : [];
+  return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
 }
 
 export type Decision = { state: StageState; comment: string; note?: string };
@@ -111,7 +112,7 @@ function recordByKey(manifest: Manifest | undefined, key: string): { record: Sta
 function freeRound(manifest: Manifest | undefined, stage: string, first: string): string {
   for (let attempt = 1; ; attempt += 1) {
     const round = attempt === 1 ? first : `${first}-${attempt}`;
-    const record = manifest?.rounds[round]?.stages[stage];
+    const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage);
     if (!isProduced(record) && record?.state !== "redo") return round;
   }
 }
@@ -141,9 +142,9 @@ function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manife
       plans.set(definition.stage, { ...at, kind: "waiting", reason: blockedBy });
       continue;
     }
-    const worker = batch.workers[definition.worker];
+    const worker = own(batch.workers, definition.worker);
     if (!worker) throw new Refusal(`batch ${batch.name}: stage ${definition.stage} names the worker ${definition.worker}, which the batch does not define`);
-    const params = { ...definition.params, ...spec.params[definition.stage] };
+    const params = { ...definition.params, ...own(spec.params, definition.stage) };
     const identity: JobIdentity = { stage: definition.stage, asset: spec.id, inputs: Object.fromEntries(inputs.map((input) => [input.name, input.sha256])), params, tool: worker.tool, image: worker.image };
     const comments: string[] = [];
     let redo: Todo["redo"];

@@ -24,13 +24,19 @@
       "$ref": "common.schema.json#/$defs/job_key"
     },
     "asset": {
-      "type": "string"
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
     },
     "round": {
-      "type": "string"
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
     },
     "stage": {
-      "type": "string"
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
     },
     "inputs": {
       "type": "object",

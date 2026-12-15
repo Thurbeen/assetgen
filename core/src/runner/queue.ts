@@ -1,20 +1,34 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { parseBatch, parseQueueEntry } from "../documents.ts";
-import { writeJsonAtomic } from "./files.ts";
+import { parseBatch, parseQueueEntry, parseStoreMarker } from "../documents.ts";
+import { readJson } from "../store.ts";
+import { own, writeJsonAtomic } from "./files.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
 
 export class Refusal extends Error {}
 
 export const PIPELINE = "_pipeline";
+const MARKER = `${PIPELINE}/store.json`;
+const MANIFEST = "manifest.json";
 
 const queueDir = (store: string) => join(store, PIPELINE, "queue");
 
 const entryPath = (store: string, name: string) => join(queueDir(store), `${name}.json`);
 
 export function assertRunnerStore(store: string) {
-  if (existsSync(join(store, PIPELINE, "approvals.json")))
-    throw new Refusal(`${store} holds ${PIPELINE}/approvals.json, so the Python pipeline and its dashboard write this store: the runner does not write to it. Run on a store of its own.`);
+  const marker = join(store, MARKER);
+  if (!existsSync(marker)) throw new Refusal(`${store} is not a runner store: it holds no ${MARKER}, so the runner does not write to it. Make a store in an empty folder with: assetgen init --store PATH`);
+  parseStoreMarker(readJson(marker), marker);
+}
+
+export function initStore(store: string): "created" | "already there" {
+  if (existsSync(join(store, MARKER))) {
+    assertRunnerStore(store);
+    return "already there";
+  }
+  if (readdirSync(store).length > 0) throw new Refusal(`${store} is not empty: the runner does not take over a store another program writes. Give it an empty folder.`);
+  writeJsonAtomic(join(store, MARKER), { version: 2 });
+  return "created";
 }
 
 export const RENTALS_DISABLED = "rentals are disabled until the owner enables them (docs/decisions.md)";
@@ -23,8 +37,9 @@ export function batchProblems(batch: Batch): string[] {
   const problems: string[] = [];
   const earlier = new Set<string>();
   for (const { stage, worker, needs, placement } of batch.stages) {
+    if (stage === MANIFEST) problems.push(`${MANIFEST} is not a stage name: the asset folder holds a file of that name`);
     if (earlier.has(stage)) problems.push(`stage ${stage} is listed twice`);
-    if (!(worker in batch.workers)) problems.push(`stage ${stage} names the worker ${worker}, which the batch does not define`);
+    if (!own(batch.workers, worker)) problems.push(`stage ${stage} names the worker ${worker}, which the batch does not define`);
     for (const need of needs) if (!earlier.has(need)) problems.push(`stage ${stage} needs ${need}, which is not a stage before it`);
     if (placement === "rented") problems.push(`stage ${stage} asks for a rented placement: ${RENTALS_DISABLED}. Use local.`);
     earlier.add(stage);
@@ -54,6 +69,6 @@ export function readQueue(store: string): QueueEntry[] {
   if (!existsSync(queueDir(store))) return [];
   return readdirSync(queueDir(store))
     .filter((file) => file.endsWith(".json"))
-    .map((file) => parseQueueEntry(JSON.parse(readFileSync(join(queueDir(store), file), "utf8")), join(queueDir(store), file)))
+    .map((file) => parseQueueEntry(readJson(join(queueDir(store), file)), join(queueDir(store), file)))
     .sort((a, b) => a.added_at.localeCompare(b.added_at) || a.batch.name.localeCompare(b.batch.name));
 }

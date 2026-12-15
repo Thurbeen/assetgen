@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Batch, RunnerEvent } from "../../src/runner/schema.ts";
@@ -22,17 +22,22 @@ function executable(path: string, script: string) {
   chmodSync(path, 0o755);
 }
 
-export function makeWorld(options: { fleet?: boolean; gpuLock?: string } = {}): World {
+export function makeWorld(options: { fleet?: boolean; gpuLock?: string; initialised?: boolean } = {}): World {
   const root = tempDir("runner");
   const bin = join(root, "bin");
   const world = { store: join(root, "store"), workerLog: join(root, "worker.log"), fleetLog: join(root, "fleet.log"), gpuUsers: join(root, "gpu-users.csv") };
   mkdirSync(world.store);
   mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "node"));
+  if (options.initialised ?? true) {
+    mkdirSync(join(world.store, "_pipeline"));
+    writeFileSync(join(world.store, "_pipeline", "store.json"), JSON.stringify({ version: 2 }));
+  }
   if (options.fleet ?? true) executable(join(bin, "fleet"), `#!/bin/sh\nfor a; do printf '%s\\t' "$a"; done >> "${world.fleetLog}"\necho >> "${world.fleetLog}"\n`);
   const printUsers = `[ -f "${world.gpuUsers}" ] && while IFS= read -r line; do echo "$line"; done < "${world.gpuUsers}"`;
   executable(join(bin, "nvidia-smi"), `#!/bin/sh\ncase "$*" in *compute-apps*) ${printUsers};; *) echo 8192;; esac\nexit 0\n`);
   const env = {
-    PATH: `${bin}:${dirname(process.execPath)}`,
+    PATH: bin,
     HOME: root,
     ASSETGEN_GPU_LOCK: options.gpuLock ?? `assetgen-test-gpu-${process.pid}-${Math.random().toString(36).slice(2)}`,
     ASSETGEN_COMMIT: "testcommit",

@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, type Manifest, parseJob, parseManifestV2, type StageRecord } from "../documents.ts";
+import { readJson } from "../store.ts";
 import { sha256OfFile } from "../verify.ts";
 import type { Publisher } from "./events.ts";
-import { copyFileAtomic, writeJsonAtomic } from "./files.ts";
+import { copyFileAtomic, own, writeJsonAtomic } from "./files.ts";
 import { busyUsers, type GpuProbe } from "./gpu.ts";
+import { canonicalJson } from "./key.ts";
 import { lock, type Lock, tryLock } from "./lock.ts";
-import { applyReviews, loadManifests, type Manifests, nextJob, planBatch, readReviews, type Reviewed, type StagePlan, type Todo } from "./plan.ts";
+import { applyReviews, isProduced, loadManifests, type Manifests, nextJob, planBatch, readReviews, type Reviewed, type StagePlan, type Todo } from "./plan.ts";
 import { assertRunnerStore, batchProblems, PIPELINE, readQueue, Refusal, RENTALS_DISABLED, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
-import { JOB_FILE, JobFailure, runOnWorker } from "./transport.ts";
+import { JOB_FILE, JobFailure, leftWorkerEnds, resultOfAnEarlierRun, runOnWorker } from "./transport.ts";
 
 export type RunOptions = {
   store: string;
@@ -41,7 +43,7 @@ const DEFAULT_VARIANT = "default";
 const OUTPUT_DIR = "out";
 const INPUT_DIR = "inputs";
 
-const jobDir = (store: string, key: string) => join(store, PIPELINE, "jobs", key);
+const jobsDir = (store: string) => join(store, PIPELINE, "jobs");
 
 function saveManifest(store: string, manifest: Manifest) {
   const path = join(store, manifest.id, "manifest.json");
@@ -51,29 +53,18 @@ function saveManifest(store: string, manifest: Manifest) {
 function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mib: number } {
   const asked = job.identity.params["variant"];
   const name = typeof asked === "string" ? asked : DEFAULT_VARIANT;
-  const variant = worker.variants[name];
+  const variant = own(worker.variants, name);
   if (!variant) throw new JobFailure(`the worker ${job.identity.tool.name} declares no variant ${name}; it has ${Object.keys(worker.variants).join(", ") || "none"}`);
   return { name, ...variant };
 }
 
-function stageInputs(store: string, job: PlannedJob, dir: string) {
-  for (const input of job.inputs) {
-    const from = join(store, job.asset, input.file);
-    const actual = existsSync(from) ? createHash("sha256").update(readFileSync(from)).digest("hex") : "missing";
-    if (actual !== input.sha256) throw new JobFailure(`the input ${input.file} is not the file its manifest names: it is ${actual}, the manifest says ${input.sha256}`);
-    mkdirSync(dirname(join(dir, INPUT_DIR, input.name)), { recursive: true });
-    copyFileSync(from, join(dir, INPUT_DIR, input.name));
-  }
-}
+const seedOf = (job: PlannedJob): number | null => {
+  const seed = job.identity.params["seed"];
+  return typeof seed === "number" && Number.isInteger(seed) ? seed : null;
+};
 
-function prepare(store: string, job: PlannedJob, worker: Worker, commit: string): { dir: string; job: Job; resumed: boolean } {
-  const dir = jobDir(store, job.key);
-  const path = join(dir, JOB_FILE);
-  if (existsSync(path)) return { dir, job: parseJob(JSON.parse(readFileSync(path, "utf8")), path), resumed: true };
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(join(dir, OUTPUT_DIR), { recursive: true });
-  stageInputs(store, job, dir);
-  const document: Job = {
+function jobDocument(job: PlannedJob, commit: string): Job {
+  return {
     version: 2,
     job_key: job.key,
     asset: job.asset,
@@ -82,21 +73,48 @@ function prepare(store: string, job: PlannedJob, worker: Worker, commit: string)
     inputs: Object.fromEntries(job.inputs.map((input) => [input.name, { path: `${INPUT_DIR}/${input.name}`, sha256: input.sha256 }])),
     params: job.identity.params,
     tool: job.identity.tool,
-    image: worker.image,
+    image: job.identity.image,
     assetgen_commit: commit,
     output_dir: OUTPUT_DIR,
   };
+}
+
+const whateverTheRound = (job: Job) => canonicalJson({ ...job, round: "" });
+
+function holdsTheSameJob(dir: string, planned: Job): boolean {
+  const path = join(dir, JOB_FILE);
+  if (!existsSync(path)) return false;
+  try {
+    return whateverTheRound(parseJob(readJson(path), path)) === whateverTheRound(planned);
+  } catch (error) {
+    if (error instanceof ContractError) return false;
+    throw error;
+  }
+}
+
+function prepareFolder(store: string, job: PlannedJob, document: Job, dir: string) {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(join(dir, OUTPUT_DIR), { recursive: true });
+  for (const input of job.inputs) {
+    const from = join(store, job.asset, input.file);
+    const actual = existsSync(from) ? createHash("sha256").update(readFileSync(from)).digest("hex") : "missing";
+    if (actual !== input.sha256) throw new JobFailure(`the input ${input.file} is not the file its manifest names: it is ${actual}, the manifest says ${input.sha256}`);
+    mkdirSync(dirname(join(dir, INPUT_DIR, input.name)), { recursive: true });
+    copyFileSync(from, join(dir, INPUT_DIR, input.name));
+  }
+  const path = join(dir, JOB_FILE);
   writeJsonAtomic(path, parseJob(document, path));
-  return { dir, job: document, resumed: false };
 }
 
 async function adoptOutputs(store: string, dir: string, job: Job, result: JobResult): Promise<Record<string, string>> {
-  const adopted: Record<string, string> = {};
+  if (Object.keys(result.outputs).length === 0) throw new JobFailure("the worker reported ok and named no output");
   for (const [file, named] of Object.entries(result.outputs)) {
     const written = join(dir, job.output_dir, file);
-    const actual = existsSync(written) ? await sha256OfFile(written) : "missing";
+    if (!lstatSync(written, { throwIfNoEntry: false })?.isFile()) throw new JobFailure(`the output ${file} is not a file in ${job.output_dir}/`);
+    const actual = await sha256OfFile(written);
     if (actual !== named) throw new JobFailure(`the output ${file} is not the file the result names: it is ${actual}, the result says ${named}`);
   }
+  const adopted: Record<string, string> = {};
   for (const [file, sha256] of Object.entries(result.outputs)) {
     const path = `${job.stage}/${job.round}/${file}`;
     copyFileAtomic(join(dir, job.output_dir, file), join(store, job.asset, path));
@@ -105,20 +123,30 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
   return adopted;
 }
 
-function removeJobFoldersNotIn(store: string, plans: StagePlan[]) {
+async function removeJobFoldersNotIn(store: string, plans: StagePlan[]) {
+  if (!existsSync(jobsDir(store))) return;
   const toRun = new Set(plans.flatMap((plan) => (plan.kind === "runnable" ? [plan.key] : [])));
-  const jobs = join(store, PIPELINE, "jobs");
-  if (!existsSync(jobs)) return;
-  for (const key of readdirSync(jobs)) if (!toRun.has(key)) rmSync(join(jobs, key), { recursive: true, force: true });
+  for (const key of readdirSync(jobsDir(store))) {
+    await leftWorkerEnds(join(jobsDir(store), key));
+    if (!toRun.has(key)) rmSync(join(jobsDir(store), key), { recursive: true, force: true });
+  }
 }
 
 export async function runQueue(options: RunOptions): Promise<RunReport> {
+  assertRunnerStore(options.store);
+  const holder = `runner pid ${process.pid}`;
+  const storeLock = await tryLock(`assetgen-runner-${createHash("sha256").update(realpathSync(options.store)).digest("hex")}`, holder);
+  if ("heldBy" in storeLock) throw new Refusal(`another runner is working on ${options.store} (${storeLock.heldBy}); wait for it to end`);
+  try {
+    return await runAsTheOnlyRunner(options, holder);
+  } finally {
+    await storeLock.release();
+  }
+}
+
+async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<RunReport> {
   const { store, gpu, commit } = options;
   const warn = options.warn ?? (() => {});
-  assertRunnerStore(store);
-  const holder = `runner pid ${process.pid}`;
-  const storeLock = await tryLock(`assetgen-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`, holder);
-  if ("heldBy" in storeLock) throw new Refusal(`another runner is working on ${store} (${storeLock.heldBy}); wait for it to end`);
 
   let publishingFailed = false;
   const publish = async (event: RunnerEvent) => {
@@ -129,9 +157,11 @@ export async function runQueue(options: RunOptions): Promise<RunReport> {
       publishingFailed = true;
     }
   };
+  const uniqueKey = (...parts: string[]) => [...parts, new Date().toISOString(), process.hrtime.bigint()].join("/");
 
   const report: RunReport = { ok: true, ran: 0, skipped: 0, failed: [], waiting: [], refused: [], batches: [] };
-  const entries = readQueue(store).filter((entry) => options.only === undefined || entry.batch.name === options.only);
+  const queue = readQueue(store);
+  const entries = queue.filter((entry) => options.only === undefined || entry.batch.name === options.only);
   if (options.only !== undefined && entries.length === 0) throw new Refusal(`no batch named ${options.only} is in the queue`);
   const attempted = new Set<string>();
   const held = new Map<string, string>();
@@ -149,7 +179,7 @@ export async function runQueue(options: RunOptions): Promise<RunReport> {
 
   const batchEvent = (entry: QueueEntry, what: string, data: object): RunnerEvent => {
     const name = entry.batch.name;
-    return { type: `assetgen.batch.${what}`, subject: name, key: `${name}/${what}/${new Date().toISOString()}`, correlation: name, data: { batch: name, ...data } };
+    return { type: `assetgen.batch.${what}`, subject: name, key: uniqueKey(name, what), correlation: name, data: { batch: name, ...data } };
   };
 
   const runnable: QueueEntry[] = [];
@@ -164,45 +194,74 @@ export async function runQueue(options: RunOptions): Promise<RunReport> {
     if (setState(entry, "refused", reason)) await publish(batchEvent(entry, "refused", { state: "refused", reason }));
   }
 
-  let manifests: Manifests = new Map();
+  const everyValidEntry = queue.filter((entry) => batchProblems(entry.batch).length === 0);
+  const manifests: Manifests = loadManifests(store, everyValidEntry);
   let reviewed: Reviewed = { changed: new Set(), decisions: new Map() };
+  const readTheReviews = () => {
+    reviewed = applyReviews(store, manifests, readReviews(store));
+    for (const asset of reviewed.changed) saveManifest(store, manifests.get(asset)!);
+  };
+  const plansOf = (entry: QueueEntry) => planBatch(entry.batch, manifests, reviewed.decisions, attempted);
 
-  const record = (job: PlannedJob, round: string, more: Partial<StageRecord> & { state: StageRecord["state"] }) => {
+  const record = (job: PlannedJob, more: Partial<StageRecord> & { state: StageRecord["state"] }) => {
     const manifest = manifests.get(job.asset) ?? { version: 2 as const, project: job.batch.project, id: job.asset, kind: job.batch.assets.find((asset) => asset.id === job.asset)?.kind ?? "", rounds: {} };
     manifests.set(job.asset, manifest);
-    const stages = (manifest.rounds[round] ??= { created_at: new Date().toISOString(), ...(job.redo ? { redo_of: job.redo.of, comment: job.redo.comment } : {}), stages: {} }).stages;
-    const seed = job.identity.params["seed"];
-    stages[job.stage] = {
-      job_key: job.key,
-      inputs: job.identity.inputs,
-      params: job.identity.params,
-      tool: job.identity.tool,
-      image: job.identity.image,
-      outputs: {},
-      metrics: {},
-      provenance: { model_revision: null, tool_versions: {}, seed: typeof seed === "number" && Number.isInteger(seed) ? seed : null, assetgen_commit: commit },
-      ...more,
+    const round = own(manifest.rounds, job.round) ?? { created_at: new Date().toISOString(), ...(job.redo ? { redo_of: job.redo.of, comment: job.redo.comment } : {}), stages: {} };
+    const before = own(round.stages, job.stage);
+    if (before && before.job_key !== job.key && (isProduced(before) || before.state === "redo")) throw new Error(`round ${job.round} of ${job.asset} already holds a produced ${job.stage}: it is not rewritten`);
+    manifest.rounds = { ...manifest.rounds, [job.round]: round };
+    round.stages = {
+      ...round.stages,
+      [job.stage]: {
+        job_key: job.key,
+        inputs: job.identity.inputs,
+        params: job.identity.params,
+        tool: job.identity.tool,
+        image: job.identity.image,
+        outputs: {},
+        metrics: {},
+        provenance: { model_revision: null, tool_versions: {}, seed: seedOf(job), assetgen_commit: commit },
+        ...more,
+      },
     };
     saveManifest(store, manifest);
   };
 
-  const stageEvent = (job: PlannedJob, round: string, state: string, more: object = {}): RunnerEvent => ({
+  const stageEvent = (job: PlannedJob, state: string, more: object = {}): RunnerEvent => ({
     type: `assetgen.stage.${state}`,
     subject: `${job.asset}/${job.stage}`,
-    key: `${job.batch.name}/${job.key}/${state}/${attempted.size}`,
+    key: uniqueKey(job.batch.name, job.key, state),
     correlation: job.batch.name,
-    data: { batch: job.batch.name, asset: job.asset, stage: job.stage, round, job_key: job.key, state, ...more },
+    data: { batch: job.batch.name, asset: job.asset, stage: job.stage, round: job.round, job_key: job.key, state, ...more },
   });
 
+  const finish = async (job: PlannedJob, dir: string, document: Job, result: JobResult): Promise<Outcome> => {
+    if (result.job_key !== job.key) throw new JobFailure(`the result is for job ${result.job_key}, not ${job.key}`);
+    if (result.status === "failed") throw new JobFailure(result.error ?? "the worker reported a failure and gave no error");
+    const outputs = await adoptOutputs(store, dir, document, result);
+    const produced = { outputs, metrics: result.metrics, provenance: { model_revision: result.model_revision, tool_versions: result.tool_versions, seed: seedOf(job), assetgen_commit: commit } };
+    record(job, { state: "produced", ...produced });
+    await publish(stageEvent(job, "produced"));
+    record(job, { state: "checked", ...produced });
+    await publish(stageEvent(job, "checked"));
+    return { state: "checked" };
+  };
+
   const execute = async (job: PlannedJob): Promise<Outcome> => {
-    const worker = job.batch.workers[job.batch.stages.find((stage) => stage.stage === job.stage)?.worker ?? ""];
+    const definition = job.batch.stages.find((stage) => stage.stage === job.stage);
+    const worker = own(job.batch.workers, definition?.worker ?? "");
     if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
-    const placement = job.batch.stages.find((stage) => stage.stage === job.stage)?.placement;
     const variant = variantOf(worker, job);
+    const dir = join(jobsDir(store), job.key);
+    const document = jobDocument(job, commit);
+    if (holdsTheSameJob(dir, document)) {
+      const left = await resultOfAnEarlierRun(worker, { dir, job: document });
+      if (left) return finish(job, dir, document, left);
+    }
     let gpuLock: Lock | undefined;
     if (variant.min_vram_mib > 0) {
       const card = await gpu();
-      const elsewhere = placement === "auto" ? `; it cannot go to a rented GPU, ${RENTALS_DISABLED}` : "";
+      const elsewhere = definition?.placement === "auto" ? `; it cannot go to a rented GPU, ${RENTALS_DISABLED}` : "";
       if (card.total_vram_mib === null) throw new JobFailure(`the worker ${job.identity.tool.name} variant ${variant.name} needs a GPU and no local card was found${elsewhere}`);
       if (variant.min_vram_mib > card.total_vram_mib)
         throw new JobFailure(`the worker ${job.identity.tool.name} variant ${variant.name} needs ${variant.min_vram_mib} MiB of VRAM, the local card has ${card.total_vram_mib}${elsewhere}`);
@@ -214,88 +273,64 @@ export async function runQueue(options: RunOptions): Promise<RunReport> {
       }
     }
     try {
-      const run = prepare(store, job, worker, commit);
-      const round = run.job.round;
-      if (!run.resumed) {
-        record(job, round, { state: "running" });
-        await publish(stageEvent(job, round, "running"));
-      }
-      const result = await runOnWorker(worker, run);
-      if (result.job_key !== job.key) throw new JobFailure(`the result is for job ${result.job_key}, not ${job.key}`);
-      if (result.status === "failed") throw new JobFailure(result.error ?? "the worker reported a failure and gave no error");
-      const outputs = await adoptOutputs(store, run.dir, run.job, result);
-      const seed = job.identity.params["seed"];
-      const produced = { outputs, metrics: result.metrics, provenance: { model_revision: result.model_revision, tool_versions: result.tool_versions, seed: typeof seed === "number" && Number.isInteger(seed) ? seed : null, assetgen_commit: run.job.assetgen_commit } };
-      record(job, round, { state: "produced", ...produced });
-      await publish(stageEvent(job, round, "produced"));
-      record(job, round, { state: "checked", ...produced });
-      await publish(stageEvent(job, round, "checked"));
-      return { state: "checked" };
+      prepareFolder(store, job, document, dir);
+      record(job, { state: "running" });
+      await publish(stageEvent(job, "running"));
+      return await finish(job, dir, document, await runOnWorker(worker, { dir, job: document }));
     } finally {
       await gpuLock?.release();
     }
   };
 
   const attempt = async (job: PlannedJob): Promise<Outcome> => {
-    try {
-      return await execute(job);
-    } catch (error) {
+    const outcome = await execute(job).catch(async (error: unknown): Promise<Outcome> => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
-      const message = error.message;
-      record(job, job.round, { state: "failed", error: message });
-      await publish(stageEvent(job, job.round, "failed", { error: message }));
-      return { state: "failed", error: message };
-    } finally {
-      rmSync(jobDir(store, job.key), { recursive: true, force: true });
-    }
+      record(job, { state: "failed", error: error.message });
+      await publish(stageEvent(job, "failed", { error: error.message }));
+      return { state: "failed", error: error.message };
+    });
+    if (outcome.state !== "held") rmSync(join(jobsDir(store), job.key), { recursive: true, force: true });
+    return outcome;
   };
 
-  try {
-    manifests = loadManifests(store, runnable);
-    reviewed = applyReviews(store, manifests, readReviews(store));
-    for (const asset of reviewed.changed) saveManifest(store, manifests.get(asset)!);
-
-    const plansOf = (entry: QueueEntry) => planBatch(entry.batch, manifests, reviewed.decisions, attempted);
-    removeJobFoldersNotIn(store, runnable.flatMap(plansOf));
-    for (;;) {
-      const job = nextJob(runnable.flatMap(plansOf), new Set(held.keys()));
-      if (!job) break;
-      const entry = runnable.find((candidate) => candidate.batch === job.batch)!;
-      const counts = countsOf(entry.batch.name);
-      if (!counts.touched) {
-        const before = entry.state;
-        counts.touched = true;
-        setState(entry, "running");
-        await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
-      }
-      const outcome = await attempt(job);
-      attempted.add(job.key);
-      if (outcome.state === "held") held.set(job.key, outcome.reason);
-      else if (outcome.state === "failed") counts.failed += 1;
-      else counts.ran += 1;
+  readTheReviews();
+  await removeJobFoldersNotIn(store, everyValidEntry.flatMap(plansOf));
+  for (;;) {
+    readTheReviews();
+    const job = nextJob(runnable.flatMap(plansOf), new Set(held.keys()));
+    if (!job) break;
+    const entry = runnable.find((candidate) => candidate.batch === job.batch)!;
+    const counts = countsOf(entry.batch.name);
+    if (!counts.touched) {
+      const before = entry.state;
+      counts.touched = true;
+      setState(entry, "running");
+      await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
     }
-
-    for (const entry of runnable) {
-      const name = entry.batch.name;
-      const plans = plansOf(entry);
-      const counts = countsOf(name);
-      for (const plan of plans) {
-        if (plan.kind === "done") report.skipped += 1;
-        else if (plan.kind === "failed") report.failed.push({ batch: name, asset: plan.asset, stage: plan.stage, error: plan.record.error ?? "" });
-        else if (plan.kind === "waiting") report.waiting.push({ batch: name, asset: plan.asset, stage: plan.stage, reason: plan.reason });
-        else report.waiting.push({ batch: name, asset: plan.asset, stage: plan.stage, reason: held.get(plan.key) ?? "not started" });
-      }
-      report.ran += counts.ran;
-      report.skipped -= counts.ran;
-      const state: BatchState = plans.some((plan) => plan.kind === "failed") ? "failed" : plans.some((plan) => plan.kind !== "done") ? "waiting" : "done";
-      const changed = setState(entry, state);
-      const waiting = plans.filter((plan) => plan.kind === "waiting" || plan.kind === "runnable").length;
-      if (changed || counts.touched) await publish(batchEvent(entry, "finished", { state, ran: counts.ran, failed: counts.failed, waiting }));
-    }
-    for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
-    report.ok = report.failed.length === 0 && report.refused.length === 0;
-    return report;
-  } finally {
-    await storeLock.release();
+    const outcome = await attempt(job);
+    attempted.add(job.key);
+    if (outcome.state === "held") held.set(job.key, outcome.reason);
+    else if (outcome.state === "failed") counts.failed += 1;
+    else counts.ran += 1;
   }
+
+  for (const entry of runnable) {
+    const name = entry.batch.name;
+    const plans = plansOf(entry);
+    const counts = countsOf(name);
+    for (const plan of plans) {
+      if (plan.kind === "failed") report.failed.push({ batch: name, asset: plan.asset, stage: plan.stage, error: plan.record.error ?? "" });
+      else if (plan.kind === "waiting") report.waiting.push({ batch: name, asset: plan.asset, stage: plan.stage, reason: plan.reason });
+      else if (plan.kind === "runnable") report.waiting.push({ batch: name, asset: plan.asset, stage: plan.stage, reason: held.get(plan.key) ?? "not started" });
+    }
+    report.ran += counts.ran;
+    report.skipped += plans.filter((plan) => plan.kind === "done").length - counts.ran;
+    const state: BatchState = plans.some((plan) => plan.kind === "failed") ? "failed" : plans.some((plan) => plan.kind !== "done") ? "waiting" : "done";
+    const changed = setState(entry, state);
+    const waiting = plans.filter((plan) => plan.kind === "waiting" || plan.kind === "runnable").length;
+    if (changed || counts.touched) await publish(batchEvent(entry, "finished", { state, ran: counts.ran, failed: counts.failed, waiting }));
+  }
+  for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
+  report.ok = report.failed.length === 0 && report.refused.length === 0;
+  return report;
 }

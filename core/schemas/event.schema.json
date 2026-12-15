@@ -20,7 +20,7 @@
     },
     "key": {
       "type": "string",
-      "description": "the same for a publish that is tried again"
+      "description": "unique to the event"
     },
     "correlation": {
       "type": "string",

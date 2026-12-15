@@ -1,5 +1,5 @@
 import Type from "typebox";
-import { FreeForm, HashedFiles, ImageDigest, MapOf, Sha256, StorePath, Timestamp, Version } from "./common.ts";
+import { FreeForm, HashedFiles, ImageDigest, MapOf, Name, Sha256, StorePath, Timestamp, Version } from "./common.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -107,9 +107,9 @@ export const Job = Type.Object(
   {
     version: Version(2),
     job_key: JobKey,
-    asset: Type.String(),
-    round: Type.String(),
-    stage: Type.String(),
+    asset: Name,
+    round: Name,
+    stage: Name,
     inputs: MapOf(JobInput),
     params: FreeForm,
     tool: Tool,
