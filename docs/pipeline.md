@@ -1,6 +1,6 @@
 # Pipeline
 
-Fourteen stages take an asset from a concept image to a change on the game. Each stage follows the [stage contract](architecture.md#the-stage-contract).
+Fourteen stages take an asset from concept to delivery. Each stage follows the [stage contract](architecture.md#the-stage-contract).
 
 ## Gates
 

@@ -36,7 +36,7 @@ The owner could name another ceiling if $50 was wrong.
 
 ## What the owner decided
 
-The owner answered after reading revision 8 of the design:
+The owner answered after the design page (revision 8):
 
 > Go ahead with full implementation, we can consider we are using runpod (we wont buy anything yet)
 

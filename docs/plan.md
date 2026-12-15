@@ -23,13 +23,17 @@ The arrows in the diagram, as text:
 2. Unit 2 (runner) needs unit 1.
 3. Units 3, 4 with 5, 6, 7 and 15 need unit 2.
 4. Unit 8 (bake-off) needs units 6 and 7.
-5. Units 9 with 10, 11, 12 with 13, 14 and 16 need unit 8. Removing the Python package (unit 16) is last.
+5. Units 9 with 10, 11, 12 with 13, 14 and 16 need unit 8.
+
+The diagram's description puts removing the Python package (unit 16) last; no arrow draws it.
 
 Unit 17 is not in the diagram. It is optional and waits on enough approved concepts.
 
 The owner chose this order: store contract and runner first, then the bake-off and the workers in parallel. See [decisions](decisions.md#what-the-owner-decided).
 
 ## The 17 units
+
+The design page wrote "Needs GPU spend" on unit 8. The owner's later decision runs every bake-off stage that fits on the local RTX 2080 and holds rented-GPU runs until they buy; see [decisions](decisions.md#what-the-owner-decided).
 
 | # | Unit | What changes | Proven by |
 | --- | --- | --- | --- |
@@ -52,5 +56,3 @@ The owner chose this order: store contract and runner first, then the bake-off a
 | 17 | Style training (optional) | A training worker behind the job endpoint: approved concepts in, a klein style adapter out, pinned by hash in later image jobs. Waits on enough approved concepts. | On a fixed prompt set, QA findings per image with the adapter against without it. |
 
 Running generation keeps working throughout: unit 1 only reads the live store, and unit 2 wraps the current stages before anything replaces them.
-
-The design page wrote "Needs GPU spend" on unit 8. The owner's later decision runs every bake-off stage that fits on the local RTX 2080 and holds rented-GPU runs until they buy; see [decisions](decisions.md#what-the-owner-decided).
