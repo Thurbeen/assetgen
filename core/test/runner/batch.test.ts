@@ -19,10 +19,10 @@ test("a batch killed mid-run finishes after a restart and no job runs twice", as
   assert.equal(addBatch(world, batch(world, "b1", ["anvil", "barrel", "crate"], twoStages({ sleep_ms: 150 }))).code, 0);
 
   const first = cliStart(world, "run");
-  await until(() => workerNotes(world).filter((n) => n.event === "end").length >= 2, "two jobs to end");
+  await until(() => started(world).length === 3, "the third job to start");
   first.child.kill("SIGKILL");
   await first.exited;
-  assert.ok(started(world).length < 6, "the runner was killed before the batch ended");
+  assert.equal(workerNotes(world).filter((n) => n.event === "end").length, 2, "the runner was killed while its third job ran");
 
   const second = cliJson<RunReport>(world, "run");
   assert.equal(second.code, 0, second.stderr);

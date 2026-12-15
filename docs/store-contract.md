@@ -31,7 +31,7 @@ The JSON report holds `ok`, `store`, `assets`, `files`, `matched`, and the lists
 
 ## Documents
 
-Every schema is defined once in `core/src/schema/` and written to `core/schemas/<name>.schema.json` (JSON Schema 2020-12), so another language can generate its types from the same files. A test fails when the committed files differ from the code.
+Every schema is defined once in `core/src/schema/` and written to `core/schemas/<name>.schema.json` (JSON Schema 2020-12), so another language can generate its types from the same files. The files share `sha256`, `job_key`, `store_path`, `timestamp`, `image_digest`, `hashed_files` and `tool` through `$ref` to `common.schema.json`. A test fails when the committed files differ from the code.
 
 | Schema | Document | Written by |
 | --- | --- | --- |
@@ -40,21 +40,24 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `coverage` | `_pipeline/coverage.json` | the Python pipeline |
 | `palette-proposals` | `_pipeline/palette-proposals.json`, when present | the dashboard |
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the Python pipeline |
-| `manifest` | `<asset>/manifest.json`, contract version 2 | the runner, once it exists |
-| `reviews` | approvals and redo requests per stage, version 2 | the runner |
+| `manifest` | `<asset>/manifest.json`, contract version 2 | the [runner](runner.md) |
+| `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file, version 2 | the dashboard and the QA agents, through the core |
 | `findings` | QA findings, version 2 | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
+| `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |
+| `event` | an `assetgen.stage.*` or `assetgen.batch.*` event | the runner |
+| `common` | the types the other files share, under `$defs` | |
 
 The version 1 schemas describe the files other programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
 
 A version 2 manifest declares `"version": 2`. Each stage of a round records:
 
-- `state`: `queued`, `running`, `produced`, `checked`, `qa-passed`, `approved` or `redo`;
+- `state`: `queued`, `running`, `failed`, `produced`, `checked`, `qa-passed`, `approved` or `redo`, and `error` when it failed;
 - `job_key`, `inputs` (name to sha256), `params`, `tool` (name and version) and `image` (the worker image digest, `null` for a stage that runs in the core's process);
 - `outputs` (path to sha256), `metrics`;
 - `provenance`: `model_revision`, `tool_versions`, `seed`, `assetgen_commit`.
 
-A version 2 review names the output hashes it decided on, so an approval is void once a file changes.
+A version 2 review names the output files it decides, each with its sha256, so an approval is void once a file changes. The [runner](runner.md#reviews) page says how the entries add up to a stage's state.
 
 ## Readers
 

@@ -21,6 +21,7 @@ Built so far:
 | Page | What it holds |
 | --- | --- |
 | [Store contract](store-contract.md) | Unit 1, in `core/`: the schema of each store document, the readers of today's store, and `assetgen verify`. |
+| [Runner](runner.md) | Unit 2, in `core/src/runner/`: batches and the queue, the job key, the worker transports, the GPU lock, events, and `assetgen run`, `status` and `queue`. |
 
 Diagrams:
 
