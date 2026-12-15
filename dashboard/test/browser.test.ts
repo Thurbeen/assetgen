@@ -10,10 +10,17 @@ import { deflateSync } from "node:zlib";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
-const ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved"];
+const READY: Record<string, string> = {
+  "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
+  "/monitor": "document.querySelector('.chart')",
+  "/monitor/qa": "document.querySelector('.finding')",
+  "/review": "document.querySelector('.stage img')",
+  "/review/waiting": "document.querySelector('.tile')",
+  "/review/approved": "document.querySelector('.tile')",
+};
+const ROUTES = Object.keys(READY);
 const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved"];
-const PHONE_MAX_WIDTH = 760;
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
 const MIN_TEXT_CONTRAST = 4.5;
@@ -148,12 +155,11 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
   let server: ChildProcess;
   let browser: Browser;
 
-  const at = async (viewport: Viewport, path: string, ready?: string) => {
+  const at = async (viewport: Viewport, path: string) => {
     await browser.viewport(viewport);
     await browser.evaluate("(() => { try { localStorage.clear(); } catch {} })()");
-    await browser.open(base + path, ready);
+    await browser.open(base + path, READY[path]);
   };
-  const reviewReady = "document.querySelector('.stage img')";
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "assetgen-dashboard-browser-"));
@@ -171,7 +177,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
       }
     }
     browser = await Browser.launch(chromium as string);
-    await browser.open(`${base}/overview`);
+    await browser.open(`${base}/overview`, READY["/overview"]);
   });
 
   after(async () => {
@@ -201,7 +207,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
         await at(viewport, route);
         const small = await browser.evaluate<string[]>(`(() => {
           const visible = ${VISIBLE}; const name = ${NAME};
-          return [...document.querySelectorAll("a, button, select, summary, textarea, input")].filter(visible).filter((e) => !e.closest("p, li, dd") || e.matches("button, input, select"))
+          return [...document.querySelectorAll("a, button, select, summary, textarea, input")].filter(visible).filter((e) => !e.closest("main p, main li, main dd") || e.matches("button, input, select"))
             .map((e) => { const r = e.getBoundingClientRect(); return { n: name(e), w: Math.round(r.width), h: Math.round(r.height) }; })
             .filter((x) => x.w < ${MIN_TOUCH_TARGET} || x.h < ${MIN_TOUCH_TARGET}).map((x) => x.n + " " + x.w + "x" + x.h);
         })()`);
@@ -220,7 +226,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
           const current = links.filter((a) => a.getAttribute("aria-current") === "page");
           return { reachable: [...new Set(links.map((a) => a.getAttribute("href")))].sort(), current: current.map((a) => a.getAttribute("href")), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
-        const bottomBar = viewport.width <= PHONE_MAX_WIDTH;
+        const bottomBar = phones.includes(viewport);
         const expected = bottomBar ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])] : ROUTES;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
@@ -253,15 +259,27 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     const collapsed = `(() => { const side = document.querySelector(".side"); const button = document.querySelector("[data-action=collapse]"); return { width: Math.round(side.getBoundingClientRect().width), expanded: button.getAttribute("aria-expanded"), names: [...side.querySelectorAll("a[data-nav]")].every((a) => a.textContent.trim().length > 2), badges: [...side.querySelectorAll(".count")].filter((c) => getComputedStyle(c).display !== "none").every((c) => { const r = c.getBoundingClientRect(); const s = side.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }) }; })()`;
     assert.deepEqual(await browser.evaluate(collapsed), { width: 64, expanded: "false", names: true, badges: true });
     assert.equal(await browser.evaluate<number>(titles), before);
-    await browser.open(`${base}/monitor`);
+    await browser.open(`${base}/monitor`, READY["/monitor"]);
     assert.equal((await browser.evaluate<{ width: number }>(collapsed)).width, 64);
   });
 
-  test("keyboard focus and the scroll position survive a live update", async () => {
-    await at(desktop, "/monitor");
-    await browser.evaluate("document.querySelector('.side a[href=\"/monitor/qa\"]').focus()");
-    await browser.evaluate("new Promise((done) => { const source = new EventSource('/events'); let n = 0; source.addEventListener('update', () => { if (++n === 2) { source.close(); setTimeout(done, 200); } }); })");
-    assert.equal(await browser.evaluate("document.activeElement.getAttribute('href')"), "/monitor/qa");
+  test("keyboard focus, a typed value and scroll positions survive a repaint", async () => {
+    await at(desktop, "/overview");
+    await browser.evaluate("(() => { const row = document.querySelector('a.device-row'); row.focus(); scrollTo(0, 240); window.focusedBefore = row; })()");
+    await browser.until("!window.focusedBefore.isConnected", "a live update to repaint the overview", 20000);
+    assert.deepEqual(await browser.evaluate("[document.activeElement.className, scrollY]"), ["card device-row", 240]);
+
+    await at(phones[0], "/monitor/qa");
+    await browser.evaluate("(() => { const row = document.querySelectorAll('.filter-row')[1]; row.scrollLeft = 120; })()");
+    await browser.evaluate("document.querySelector('[data-filter=redrawn]').click()");
+    assert.equal(await browser.evaluate("document.querySelectorAll('.filter-row')[1].scrollLeft"), 120);
+    await browser.evaluate("document.querySelector('[data-filter=redrawn]').click()");
+
+    await at(desktop, "/monitor/qa");
+    await browser.evaluate("(() => { const s = document.querySelector('details.prompt summary, .finding .thumb'); s.focus(); })()");
+    await browser.evaluate("document.querySelector('[data-filter=severity]').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+    assert.equal(await browser.evaluate("document.querySelector('#finding-search').value"), "");
+    assert.notEqual(await browser.evaluate("document.activeElement.id"), "finding-search");
   });
 
   test("the keyboard reaches the content first through a skip link, and a page change moves focus to its heading", async () => {
@@ -270,7 +288,9 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     assert.equal(await browser.evaluate("document.activeElement.getAttribute('href')"), "#main");
     await browser.evaluate("document.querySelector('.side a[href=\"/monitor\"]').click()");
     await browser.until("location.pathname === '/monitor'", "the monitor page");
-    assert.equal(await browser.evaluate("document.activeElement.tagName + ':' + document.activeElement.textContent.trim()"), "H1:Generation");
+    assert.equal(await browser.evaluate("document.activeElement.tagName + ':' + document.activeElement.getAttribute('aria-label')"), "MAIN:Generation");
+    await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+    assert.equal(await browser.evaluate("document.activeElement.tagName"), "MAIN");
     for (const route of ROUTES) {
       await at(desktop, route);
       assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"), 1, route);
@@ -279,7 +299,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("on a phone the image, the view strip and Approve fit one screen, in portrait and in landscape", async () => {
     for (const viewport of touchViewports) {
-      await at(viewport, "/review", reviewReady);
+      await at(viewport, "/review");
       const fit = await browser.evaluate<Record<string, boolean>>(`(() => {
         const inView = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; };
         return { image: inView(".stage"), approve: inView("[data-action=approve]"), comment: inView("[data-action=focus-comment], #comment-text") };
@@ -290,7 +310,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("a sideways swipe changes the view, a vertical drag does not, and the next asset is a tap away", async () => {
     const [phone] = phones;
-    await at(phone, "/review", reviewReady);
+    await at(phone, "/review");
     const view = "document.querySelector('.view[aria-pressed=true]').dataset.view";
     const stage = await browser.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
     assert.equal(await browser.evaluate(view), "front");
@@ -306,9 +326,17 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     assert.equal(await browser.evaluate(asset), first);
   });
 
+  test("a decision leaves the keyboard on the page, not on the next asset's Approve button", async () => {
+    await at(desktop, "/review");
+    await browser.evaluate("(() => { const b = document.querySelector('[data-action=approve]'); b.focus(); b.click(); })()");
+    assert.equal(await browser.evaluate("document.activeElement.tagName"), "MAIN");
+    await browser.key("u");
+    await browser.until("document.querySelector('.stepper span').textContent.startsWith('1 of 3')", "the undo");
+  });
+
   test("the comment box and the view tags stay above a phone keyboard", async () => {
     for (const viewport of phones) {
-      await at(viewport, "/review", reviewReady);
+      await at(viewport, "/review");
       await browser.tap("[data-action=focus-comment]");
       await browser.until("document.activeElement.id === 'comment-text'", "the comment box to take focus");
       await browser.type("too dark @");
@@ -329,7 +357,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
   });
 
   test("the fullscreen viewer is a dialog that traps focus and gives it back", async () => {
-    await at(desktop, "/review", reviewReady);
+    await at(desktop, "/review");
     await browser.evaluate("document.querySelector('.stage .zoom').focus()");
     await browser.key("Enter");
     await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
@@ -343,7 +371,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("the chart is readable: it names its scale and reads out the hour under a finger", async () => {
     for (const viewport of [desktop, phones[0]]) {
-      await at(viewport, "/monitor", "document.querySelector('.chart')");
+      await at(viewport, "/monitor");
       assert.match(await browser.evaluate<string>("document.querySelector('.chart-scale').textContent"), /\d+ \/ h/, viewport.name);
       assert.ok((await browser.evaluate<number>("document.querySelector('.chart').getBoundingClientRect().height")) >= 150, viewport.name);
       await browser.evaluate("document.querySelector('.chart .hit:nth-of-type(3)').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
@@ -352,7 +380,7 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
   });
 
   test("filters say whether they are pressed, and small text keeps a 4.5 to 1 contrast", async () => {
-    await at(desktop, "/monitor/qa", "document.querySelector('[data-filter]')");
+    await at(desktop, "/monitor/qa");
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-filter=status]')].map((c) => c.getAttribute('aria-pressed'))"), ["true", "false", "false", "false"]);
     for (const route of ["/monitor", "/overview", "/review"]) {
       await at(desktop, route);

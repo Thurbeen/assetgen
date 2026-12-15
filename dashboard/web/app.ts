@@ -60,7 +60,7 @@ const state = {
   live: false,
   lastUpdate: 0,
   chartRange: 24,
-  chartReadout: "",
+  chartPick: undefined as number | undefined,
   doneRowsOpen: false,
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
@@ -129,7 +129,7 @@ function navigate(path: string) {
   history.pushState(null, "", path);
   onRoute();
   scrollTo(0, 0);
-  regions.main.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  regions.main.focus({ preventScroll: true });
 }
 
 async function getJson<T>(path: string): Promise<T> {
@@ -195,7 +195,7 @@ function sidebar(): string {
   const link = connection();
   const toggle = narrowOrShort.matches
     ? ""
-    : `<button class="side-toggle" data-action="collapse" aria-expanded="${!rail}" aria-controls="side-nav" data-tip="${rail ? "Expand sidebar" : "Collapse sidebar"}">${icon(rail ? "expand" : "collapse")}<span class="nav-label">${rail ? "Expand sidebar" : "Collapse sidebar"}</span><kbd>[</kbd></button>`;
+    : `<button class="side-toggle" data-action="collapse" aria-expanded="${!rail}" data-tip="${rail ? "Expand sidebar" : "Collapse sidebar"}">${icon(rail ? "expand" : "collapse")}<span class="nav-label">${rail ? "Expand sidebar" : "Collapse sidebar"}</span><kbd>[</kbd></button>`;
   return `<div class="brand"><span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetgen")}</span></div>
     <nav class="nav" id="side-nav" aria-label="Sections">${lists}</nav>
     <div class="side-foot">
@@ -220,7 +220,7 @@ function tabs(): string {
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
     .filter((i) => shown.includes(i.route))
-    .map((i) => `<a href="${ROUTE_PATH[i.route]}" data-nav${current(i.route === here || (i.route === "review" && REVIEW_ROUTES.includes(here)))}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`)
+    .map((i) => `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === here ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`)
     .join("");
 }
 
@@ -232,37 +232,36 @@ function reviewTabs(): string {
     .join("")}</nav>`;
 }
 
-const head = (key: IconKey, title: string, tools = "") => `<div class="topbar"><h1 tabindex="-1">${icon(key, "lg")} ${title}</h1>${tools}</div>`;
+const head = (key: IconKey, title: string, tools = "") => `<div class="topbar"><h1>${icon(key, "lg")} ${title}</h1>${tools}</div>`;
 const waitingFor = (key: IconKey, message: string) => `<div class="empty" role="status">${icon(key)}<p>${message}</p></div>`;
 
 const painted = new WeakMap<HTMLElement, string>();
 const FOCUS_KEYS = ["href", "data-action", "data-view", "data-filter", "data-value", "data-range", "data-lightbox", "data-index", "data-lb", "data-tag", "data-accent", "data-adjust-name", "data-remove-name", "data-drop-change"];
 
-function focusSelector(el: Element): string {
+function focusSelector(el: Element): string | undefined {
   if (el.id) return `#${CSS.escape(el.id)}`;
   const quoted = (value: string) => value.replace(/["\\]/g, "\\$&");
-  return el.tagName.toLowerCase() + FOCUS_KEYS.filter((k) => el.hasAttribute(k)).map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("");
+  const keys = FOCUS_KEYS.filter((k) => el.hasAttribute(k));
+  return keys.length ? el.tagName.toLowerCase() + keys.map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("") : undefined;
 }
 
 function patch(region: HTMLElement, html: string) {
   if (painted.get(region) === html) return;
   const active = document.activeElement;
   const focused = active instanceof HTMLElement && active !== region && region.contains(active) ? active : undefined;
-  const field = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? { value: focused.value, caret: focused.selectionStart } : undefined;
   const selector = focused ? focusSelector(focused) : undefined;
+  const nth = focused && selector ? [...region.querySelectorAll(selector)].indexOf(focused) : -1;
+  const typed = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? { value: focused.value, caret: focused.selectionStart } : undefined;
   const scrolled = [...region.querySelectorAll<HTMLElement>("[data-keep-scroll]")].map((e) => ({ key: e.dataset.keepScroll, top: e.scrollTop, left: e.scrollLeft }));
   region.innerHTML = html;
   painted.set(region, html);
-  for (const was of scrolled) {
-    const again = region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`);
-    if (again) again.scrollTo(was.left, was.top);
-  }
-  const again = selector ? region.querySelector<HTMLElement>(selector) : undefined;
+  for (const was of scrolled) region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`)?.scrollTo(was.left, was.top);
+  const again = selector ? region.querySelectorAll<HTMLElement>(selector)[nth] : undefined;
   if (!again) return;
-  if (field && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
-    again.value = field.value;
+  if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
+    again.value = typed.value;
     again.focus({ preventScroll: true });
-    if (field.caret !== null) again.setSelectionRange(field.caret, field.caret);
+    if (typed.caret !== null) again.setSelectionRange(typed.caret, typed.caret);
   } else again.focus({ preventScroll: true });
 }
 
@@ -285,6 +284,7 @@ function render() {
   const views: Record<Route, () => string> = { overview: overviewView, monitor: monitorView, qa: qaView, review: reviewView, waiting: () => decidedView("commented"), approved: () => decidedView("approved"), fleet: fleetView };
   const r = route();
   app.classList.toggle("review-page", r === "review");
+  regions.main.setAttribute("aria-label", navItems().find((i) => i.route === r)?.label ?? "");
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
@@ -308,10 +308,13 @@ function chart(hourly: number[]): string {
   const { line, area } = sparkPath(values, width, height);
   const step = width / values.length;
   const peak = Math.max(...values, 0);
+  let picked = "";
   const hits = values
     .map((v, i) => {
-      const label = `${values.length - i - 1}–${values.length - i} h ago: ${v} images`;
-      return `<rect class="hit ${label === state.chartReadout ? "on" : ""}" data-readout="${label}" x="${(i * step).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${height}"><title>${label}</title></rect>`;
+      const hoursAgo = values.length - i - 1;
+      const label = `${hoursAgo}–${hoursAgo + 1} h ago: ${v} images`;
+      if (hoursAgo === state.chartPick) picked = label;
+      return `<rect class="hit ${hoursAgo === state.chartPick ? "on" : ""}" data-pick="${hoursAgo}" data-readout="${label}" x="${(i * step).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${height}"><title>${label}</title></rect>`;
     })
     .join("");
   return `<div class="chart-box"><svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Images per hour over the last ${state.chartRange === 24 ? "24 hours" : "7 days"}, peak ${peak} per hour">
@@ -320,7 +323,7 @@ function chart(hourly: number[]): string {
     <path class="area" d="${area}"/><path class="line" d="${line}"/>${hits}</svg>
     <span class="chart-scale mono">${peak} / h</span></div>
     <div class="axis mono"><span>${state.chartRange === 24 ? "24 h" : "7 days"} ago</span><span>now</span></div>
-    <div class="chart-readout mono">${esc(state.chartReadout || "Point at the chart to read one hour")}</div>`;
+    <div class="chart-readout mono">${esc(picked || "Point at the chart to read one hour")}</div>`;
 }
 
 function ring(fraction: number): string {
@@ -431,10 +434,10 @@ function qaView(): string {
   ${head("qa", "QA findings", `<span class="mono" role="status">${matches.length} of ${items.length}</span>`)}
   <div class="filters">
     <label class="search">${icon("search", "sm")}<input type="search" id="finding-search" aria-label="Search findings" placeholder="Search asset or text" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
-    <div class="filter-row" role="group" aria-label="Status">
+    <div class="filter-row" data-keep-scroll="status" role="group" aria-label="Status">
     ${[["open", "open & requested", (x: Finding) => x.open], ["closed", "closed", (x: Finding) => x.status === "closed"], ["accepted", "accepted", (x: Finding) => x.status === "accepted"], ["all", "all", () => true]]
       .map(([key, label, pred]) => `<button class="chip" aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred as (x: Finding) => boolean)}</button>`).join("")}</div>
-    <div class="filter-row" role="group" aria-label="Severity and kind">
+    <div class="filter-row" data-keep-scroll="severity" role="group" aria-label="Severity and kind">
     ${(["major", "medium", "minor"] as const).map((s) => `<button class="chip sev-${s}" aria-pressed="${severity === s}" data-filter="severity" data-value="${s}">${icon(s, "sm")} ${s} ${countBy((x) => x.severity === s && (status === "all" || statusOf(x) === status))}</button>`).join("")}
     <select id="finding-kind" aria-label="Kind"><option value="">${"all kinds"}</option>${kinds.map((k) => `<option ${k === kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>
     <button class="chip" aria-pressed="${redrawn}" data-filter="redrawn" data-value="1">${icon("eye", "sm")} redrawn only</button></div>
@@ -539,7 +542,7 @@ function reviewView(): string {
         <button class="btn approve block" data-action="approve">${icon("approve")} Approve <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
-      <label class="label compose-label" for="comment-text">${icon("comment", "sm")} Not ok? Comment for a redraw <kbd>C</kbd></label>
+      <label class="label compose-label" for="comment-text">${icon("comment", "sm")} Not ok? Comment for a redraw <kbd aria-hidden="true">C</kbd></label>
       <textarea id="comment-text" enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
       <div class="tag-menu" id="tag-menu" hidden></div>
       <div class="tag-help" id="tag-help"></div>
@@ -671,6 +674,7 @@ function decide(kind: "approve" | "comment") {
     },
   });
   render();
+  regions.main.focus({ preventScroll: true });
 }
 
 function undo() {
@@ -712,7 +716,8 @@ function openLightbox(group: string, index: number) {
 function closeLightbox() {
   state.lightbox = undefined;
   renderLightbox();
-  const opener = lightboxOpener?.isConnected ? lightboxOpener : lightboxOpener && regions.main.querySelector<HTMLElement>(focusSelector(lightboxOpener));
+  const selector = lightboxOpener && focusSelector(lightboxOpener);
+  const opener = lightboxOpener?.isConnected ? lightboxOpener : selector ? regions.main.querySelector<HTMLElement>(selector) : undefined;
   opener?.focus({ preventScroll: true });
   lightboxOpener = undefined;
 }
@@ -904,12 +909,12 @@ document.addEventListener("touchend", (event) => {
 
 function readChart(event: Event) {
   const hit = (event.target as Element).closest?.<SVGElement>(".chart .hit");
-  if (!hit || state.chartReadout === hit.dataset.readout) return;
-  state.chartReadout = hit.dataset.readout ?? "";
+  if (!hit || state.chartPick === Number(hit.dataset.pick)) return;
+  state.chartPick = Number(hit.dataset.pick);
   for (const other of document.querySelectorAll(".chart .hit.on")) other.classList.remove("on");
   hit.classList.add("on");
   const readout = document.querySelector(".chart-readout");
-  if (readout) readout.textContent = state.chartReadout;
+  if (readout) readout.textContent = hit.dataset.readout ?? "";
   painted.delete(regions.main);
 }
 document.addEventListener("pointerdown", readChart);

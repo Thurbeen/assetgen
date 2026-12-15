@@ -10,6 +10,7 @@ export const VIEWPORTS: Viewport[] = [
   { name: "laptop", width: 1280, height: 720, touch: false },
   { name: "phone-360", width: 360, height: 780, touch: true },
   { name: "phone-390", width: 390, height: 844, touch: true },
+  { name: "landscape-667", width: 667, height: 375, touch: true },
   { name: "landscape-780", width: 780, height: 360, touch: true },
   { name: "landscape-844", width: 844, height: 390, touch: true },
 ];
@@ -100,7 +101,7 @@ export class Browser {
     throw new Error(`timed out waiting for ${what}`);
   }
 
-  async open(url: string, ready = "document.querySelector('main h1')") {
+  async open(url: string, ready: string) {
     await this.send("Page.navigate", { url });
     await this.until(`document.readyState === 'complete' && ${ready}`, `${url} to render`);
   }
