@@ -15,6 +15,10 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 `views.sides` picks the views to draw, from `back`, `left`, `right` and `top` (seen from directly above). The default is the three side views; later stages use only those three, so `top` is a reference image for modelling.
 
+`views.<side>_shape` names an image in the asset folder, such as a plain outline of a hex tile seen from above. That side is then drawn from the front and the shape image together, so a rigid object keeps an exact outline in a view the model would not otherwise rotate to.
+
+The concept and views stages take several asset folders in one process: `python -m assetgen.stages.concept <folder>...`, then the same with `views`. The batch encodes every prompt with one text-encoder load and keeps the denoiser and VAE on the GPU for every asset and redraw. A failing asset is recorded as failed and the others go on. Once `assetgen setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check on every model load.
+
 ## Install
 
 Linux with an NVIDIA GPU (measured on an RTX 2080, 8 GB), [uv](https://docs.astral.sh/uv/) and git.
@@ -60,9 +64,9 @@ The outline is a second, single-sided material in the same skinned mesh, so it f
 
 | Stage | Model | Time | Peak VRAM |
 | --- | --- | --- | --- |
-| concept, from a prompt | FLUX.2 klein 4B, nf4, fp16 compute | 35 s | 4.4 GiB |
-| concept, redrawing an image | FLUX.2 klein 4B, edit | 121 s | 4.4 GiB |
-| views (back, left, right) | FLUX.2 klein 4B, edit | 312 s | 4.4 GiB |
+| concept, from a prompt | FLUX.2 klein 4B, nf4, fp16 compute | 23–26 s alone, 4.3 s per asset in a batch | 3.1 GiB |
+| concept, redrawing an image | FLUX.2 klein 4B, edit | 12.5 s per asset in a batch | 3.9 GiB |
+| views (back, left, right) | FLUX.2 klein 4B, edit | 45–63 s alone, 27–44 s per asset in a batch | 3.1 GiB |
 | cutout | BiRefNet | 6 s | |
 | shape | TripoSG 1.5B, fp16 | 71–76 s | 5.6 GiB |
 | game | Blender 5.3 (bpy), CPU | 24–33 s | |
