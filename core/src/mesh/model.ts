@@ -34,6 +34,12 @@ async function readDocument(file: string): Promise<Document> {
   }
 }
 
+function refuseValuesThatAreNotNumbers(values: ArrayLike<number>, attribute: string, file: string): void {
+  for (let index = 0; index < values.length; index++) {
+    if (!Number.isFinite(values[index])) throw new ModelError(`${file} has a ${attribute} value that is not a number`);
+  }
+}
+
 function worldPositions(accessor: Accessor, matrix: ArrayLike<number>): Float64Array {
   const count = accessor.getCount();
   const positions = new Float64Array(count * 3);
@@ -115,12 +121,16 @@ export async function loadModel(file: string): Promise<Model> {
         images.set(texture, { name: texture.getName() || texture.getURI() || `image ${images.size}`, mimeType: texture.getMimeType(), bytes });
       }
       const uv = primitive.getAttribute("TEXCOORD_0");
+      const positions = worldPositions(position, matrix);
+      const uvs = uv ? elements(uv, 2) : null;
+      refuseValuesThatAreNotNumbers(positions, "POSITION", file);
+      if (uvs) refuseValuesThatAreNotNumbers(uvs, "TEXCOORD_0", file);
       model.primitives.push({
         node: node.getName() || mesh.getName(),
         material: index,
-        positions: worldPositions(position, matrix),
+        positions,
         triangles: triangleIndices(primitive, position.getCount(), file),
-        uvs: uv ? elements(uv, 2) : null,
+        uvs,
         skinned: primitive.getAttribute("JOINTS_0") !== null && primitive.getAttribute("WEIGHTS_0") !== null,
         unweightedVertices: countUnweighted(primitive),
       });

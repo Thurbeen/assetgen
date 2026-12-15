@@ -226,25 +226,42 @@ function comesFirst(a: Corner, b: Corner): boolean {
 }
 
 function sideOfEdge(from: Corner, to: Corner, x: number, y: number): number {
-  if (!comesFirst(from, to)) return -sideOfEdge(to, from, x, y);
-  return (to[0] - from[0]) * (y - from[1]) - (x - from[0]) * (to[1] - from[1]);
-}
-
-function ownsItsPoints(from: Corner, to: Corner): boolean {
-  return comesFirst(from, to);
+  const [first, second, sign] = comesFirst(from, to) ? [from, to, 1] : [to, from, -1];
+  return sign * ((second[0] - first[0]) * (y - first[1]) - (x - first[0]) * (second[1] - first[1]));
 }
 
 function covers(corners: readonly [Corner, Corner, Corner], x: number, y: number): boolean {
   return corners.every((from, index) => {
     const to = corners[(index + 1) % 3] ?? from;
     const side = sideOfEdge(from, to, x, y);
-    return side > 0 || (side === 0 && ownsItsPoints(from, to));
+    return side > 0 || (side === 0 && comesFirst(from, to));
   });
 }
 
+export const ISLANDS_KEPT_PER_PIXEL = 4;
+
+type Raster = { layers: Int32Array[]; overlapPixels: number };
+
+function addToPixel(raster: Raster, pixel: number, island: number, pixels: number, overlapPixelsOfPair: Map<string, number>): void {
+  const kept: number[] = [];
+  for (const layer of raster.layers) {
+    const there = layer[pixel] ?? NO_ISLAND;
+    if (there === island) return;
+    if (there === NO_ISLAND) break;
+    kept.push(there);
+  }
+  for (const other of kept) overlapPixelsOfPair.set(pairKey(other, island), (overlapPixelsOfPair.get(pairKey(other, island)) ?? 0) + 1);
+  if (kept.length === 1) raster.overlapPixels += 1;
+  if (kept.length === ISLANDS_KEPT_PER_PIXEL) return;
+  if (kept.length === raster.layers.length) raster.layers.push(new Int32Array(pixels).fill(NO_ISLAND));
+  const layer = raster.layers[kept.length];
+  if (layer) layer[pixel] = island;
+}
+
 function rasterise(triangles: MappedTriangle[], size: TextureSize, overlapPixelsOfPair: Map<string, number>): { owner: Int32Array; overlapPixels: number } {
-  const owner = new Int32Array(size.width * size.height).fill(NO_ISLAND);
-  const islandsOfSharedPixel = new Map<number, number[]>();
+  const pixels = size.width * size.height;
+  const owner = new Int32Array(pixels).fill(NO_ISLAND);
+  const raster: Raster = { layers: [owner], overlapPixels: 0 };
   for (const { island, pixels: [x1, y1, x2, y2, x3, y3] } of triangles) {
     const turnsLeft = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1) > 0;
     const corners: [Corner, Corner, Corner] = turnsLeft ? [[x1, y1], [x2, y2], [x3, y3]] : [[x1, y1], [x3, y3], [x2, y2]];
@@ -254,23 +271,15 @@ function rasterise(triangles: MappedTriangle[], size: TextureSize, overlapPixels
     const lastRow = Math.min(size.height - 1, Math.ceil(Math.max(y1, y2, y3)));
     for (let row = firstRow; row <= lastRow; row++) {
       for (let column = firstColumn; column <= lastColumn; column++) {
-        if (!covers(corners, column + 0.5, row + 0.5)) continue;
-        const pixel = row * size.width + column;
-        const first = owner[pixel] ?? NO_ISLAND;
-        if (first === NO_ISLAND) owner[pixel] = island;
-        if (first === NO_ISLAND || first === island) continue;
-        const sharing = islandsOfSharedPixel.get(pixel) ?? [first];
-        if (sharing.includes(island)) continue;
-        for (const other of sharing) overlapPixelsOfPair.set(pairKey(other, island), (overlapPixelsOfPair.get(pairKey(other, island)) ?? 0) + 1);
-        islandsOfSharedPixel.set(pixel, [...sharing, island]);
+        if (covers(corners, column + 0.5, row + 0.5)) addToPixel(raster, row * size.width + column, island, pixels, overlapPixelsOfPair);
       }
     }
   }
-  return { owner, overlapPixels: islandsOfSharedPixel.size };
+  return { owner, overlapPixels: raster.overlapPixels };
 }
 
 function gapsWithinPadding(owner: Int32Array, size: TextureSize, paddingPx: number, gapOfPair: Map<string, number>): void {
-  const reach = Math.ceil(paddingPx);
+  const reach = Math.min(Math.ceil(paddingPx), Math.max(size.width, size.height));
   if (reach <= 0) return;
   const at = (column: number, row: number) => (column < 0 || row < 0 || column >= size.width || row >= size.height ? NO_ISLAND : (owner[row * size.width + column] ?? NO_ISLAND));
   for (let row = 0; row < size.height; row++) {

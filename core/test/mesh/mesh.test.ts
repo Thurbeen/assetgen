@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { CheckError, checkMesh, type CheckResult, type MeshThresholds, ModelError } from "../../src/mesh/index.ts";
+import { boundsOf, mirrorError } from "../../src/mesh/topology.ts";
 import { type Shape, cube, cubeWithFinOnAnEdge, cubeWithFlippedTopFace, cubeWithoutTopFace, cubeWithZeroAreaTriangle, quad, scratchFolder, writeGlb } from "./shapes.ts";
 
 const STRICT: MeshThresholds = {
@@ -144,4 +145,41 @@ test("a model that requires an extension, or indexes a vertex it does not have, 
   await assert.rejects(checkMesh(compressed), (error: unknown) => error instanceof ModelError && /KHR_draco_mesh_compression/.test(error.message));
   const broken: Shape = { positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 7]] };
   await assert.rejects(checkMesh(await writeGlb(folder, "broken", [broken])), (error: unknown) => error instanceof ModelError && /vertex 7/.test(error.message));
+});
+
+function scatter(count: number, seed: number, stray: boolean): Float64Array {
+  let state = seed;
+  const next = () => {
+    state = (state * 1664525 + 1013904223) % 4294967296;
+    return state / 4294967296;
+  };
+  const positions = Float64Array.from({ length: count * 3 }, (_, index) => (index % 3 === 2 ? next() * 0.01 : next()));
+  if (stray) positions.set([1000, 1000, 1000], 0);
+  return positions;
+}
+
+function mirrorErrorByComparingEveryPair(positions: Float64Array, planeX: number): number {
+  let largest = 0;
+  for (let vertex = 0; vertex < positions.length; vertex += 3) {
+    let nearest = Infinity;
+    for (let other = 0; other < positions.length; other += 3) {
+      nearest = Math.min(nearest, ((positions[other] ?? 0) - (2 * planeX - (positions[vertex] ?? 0))) ** 2 + ((positions[other + 1] ?? 0) - (positions[vertex + 1] ?? 0)) ** 2 + ((positions[other + 2] ?? 0) - (positions[vertex + 2] ?? 0)) ** 2);
+    }
+    largest = Math.max(largest, Math.sqrt(nearest));
+  }
+  return largest;
+}
+
+test("the symmetry search finds the same distance as comparing every pair of vertices", () => {
+  for (const [count, seed, stray, planeX] of [[1, 1, false, 0.5], [2, 2, false, 0], [300, 3, false, 0.5], [300, 4, false, -40], [300, 5, true, 0.5], [301, 6, true, 2000]] as const) {
+    const positions = scatter(count, seed, stray);
+    assert.equal(mirrorError(positions, planeX).maxError, mirrorErrorByComparingEveryPair(positions, planeX), `${count} vertices, plane ${planeX}`);
+  }
+  assert.deepEqual(mirrorError(new Float64Array(0), 0), { maxError: 0, meanError: 0 });
+  assert.equal(boundsOf(new Float64Array(0)).diagonal, 0);
+});
+
+test("a position that is not a number is refused", async () => {
+  const broken: Shape = { positions: [[0, 0, 0], [1, 0, 0], [0, NaN, 0]], triangles: [[0, 1, 2]] };
+  await assert.rejects(checkMesh(await writeGlb(scratchFolder(), "nan", [broken])), (error: unknown) => error instanceof ModelError && /POSITION/.test(error.message));
 });

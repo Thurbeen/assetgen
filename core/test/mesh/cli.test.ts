@@ -88,6 +88,12 @@ test("a value that is not one number, an option of another check, or a size too 
   const twoValues = assetgen("check", "mesh", file, "--threshold", "maxTriangles=5=6");
   assert.equal(twoValues.status, 2);
   assert.match(twoValues.stderr, /maxTriangles=5=6/);
+  const twice = assetgen("check", "mesh", file, "--threshold", "maxTriangles=1", "--threshold", "maxTriangles=99");
+  assert.equal(twice.status, 2);
+  assert.match(twice.stderr, /maxTriangles.*twice/);
+  const hexadecimal = assetgen("check", "mesh", file, "--threshold", "maxTriangles=0x10");
+  assert.equal(hexadecimal.status, 2);
+  assert.match(hexadecimal.stderr, /0x10/);
   const foreignOption = assetgen("check", "mesh", file, "--padding", "4");
   assert.equal(foreignOption.status, 2);
   assert.match(foreignOption.stderr, /--padding.*check mesh/);

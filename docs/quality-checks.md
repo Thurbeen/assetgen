@@ -35,9 +35,9 @@ Add `--json` for the full result. `node src/cli.ts check --help` lists every thr
 | 2 | wrong usage, an option of another check, a value out of range, or a file that cannot be read |
 | 3 | the check itself failed; the error is printed |
 
-A verdict reads `boundary edges 4 exceeds maxBoundaryEdges 0`. A threshold on a measure that could not be taken fails: `maxStretchL2` on a model with no UVs, for example. A model with no triangle has nothing to count, so it passes every `max` threshold.
+A verdict reads `boundary edges 4 exceeds maxBoundaryEdges 0`. A threshold on a measure that could not be taken fails: `maxStretchL2` on a model with no UVs, for example. A model with no triangle passes every `max` threshold on a count, and fails a threshold on stretch or texel density, which cannot be measured on it.
 
-An option with a negative value is written with `=`: `--symmetry-plane-x=-0.5`.
+An option with a negative value is written with `=`: `--symmetry-plane-x=-0.5`. Numbers are decimal, and a threshold is given once.
 
 From TypeScript:
 
@@ -79,7 +79,7 @@ Not measured here:
 - **Non-manifold vertices** (two fans that meet at one point). Only edges are counted.
 - Symmetry compares vertices with vertices, not with the surface. A mirrored shape with different vertex positions on each side reports an error.
 
-A model whose index list names a vertex it does not have is refused.
+A model whose index list names a vertex it does not have, or with a position or UV that is not a finite number, is refused.
 
 ## UVs
 
@@ -103,13 +103,13 @@ Stretch follows Sander, Snyder, Gortler and Hoppe, "Texture mapping progressive 
 
 A plane whose UVs are stretched by a factor k reports `anisotropyMax = k`, `stretchLinf = √k` and `stretchL2 = √((k + 1/k)/2)`.
 
-Islands are sets of triangles joined through vertices that share a position and a UV. Each island is drawn into a grid of the texture size, per material; a pixel belongs to an island when its centre is inside one of its triangles. A centre that lies exactly on an edge two triangles share belongs to one of them, so two islands that only touch do not overlap. The gap between two islands is the number of empty pixels between them, counted along rows, columns and diagonals. `overlaps` and `closeIslands` list the 20 worst pairs; the counts cover all of them.
+Islands are sets of triangles joined through vertices that share a position and a UV. Each island is drawn into a grid of the texture size, per material; a pixel belongs to an island when its centre is inside one of its triangles. A centre that lies exactly on an edge two triangles share belongs to one of them, so two islands that only touch do not overlap. The gap between two islands is the number of empty pixels between them, counted along rows, columns and diagonals. `overlaps` and `closeIslands` list the 20 worst pairs; the counts cover all of them. A pixel keeps the first four islands drawn on it: a fifth island and later ones are paired with those four, not with each other.
 
 Not measured here:
 
 - a fold of one island over itself;
 - the gap between an island and the border of the texture;
-- anything outside 0 to 1. UVs are not wrapped: a triangle outside the unit square is counted in `uvTrianglesOutsideUnitSquare` and left out of overlap and padding;
+- overlap and padding outside 0 to 1. UVs are not wrapped: a triangle with a corner outside the unit square is counted in `uvTrianglesOutsideUnitSquare`, and only the part of it inside the square is drawn. The whole triangle still counts for stretch and texel density;
 - an island so thin that it covers no pixel centre.
 
 ## Textures

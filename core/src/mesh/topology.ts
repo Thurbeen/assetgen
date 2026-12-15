@@ -124,71 +124,42 @@ export function boundsOf(positions: Float64Array): Bounds {
   return { min, max, diagonal: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) };
 }
 
-type Buckets = { cell: number; size: [number, number, number]; start: Uint32Array; order: Uint32Array };
+type Tree = { positions: Float64Array; order: Uint32Array };
 
-function bucketVertices(positions: Float64Array, bounds: Bounds): Buckets {
-  const count = positions.length / 3;
-  const cell = bounds.diagonal > 0 ? bounds.diagonal / Math.max(1, Math.cbrt(count)) : 1;
-  const size: [number, number, number] = [0, 1, 2].map((axis) => Math.floor(((bounds.max[axis] ?? 0) - (bounds.min[axis] ?? 0)) / cell) + 1) as [number, number, number];
-  const cellOf = (vertex: number) => {
-    const at = (axis: number) => Math.floor(((positions[vertex * 3 + axis] ?? 0) - (bounds.min[axis] ?? 0)) / cell);
-    return (at(0) * size[1] + at(1)) * size[2] + at(2);
-  };
-  const start = new Uint32Array(size[0] * size[1] * size[2] + 1);
-  for (let vertex = 0; vertex < count; vertex++) start[cellOf(vertex) + 1] = (start[cellOf(vertex) + 1] ?? 0) + 1;
-  for (let index = 1; index < start.length; index++) start[index] = (start[index] ?? 0) + (start[index - 1] ?? 0);
-  const filled = start.slice();
-  const order = new Uint32Array(count);
-  for (let vertex = 0; vertex < count; vertex++) {
-    const slot = filled[cellOf(vertex)] ?? 0;
-    order[slot] = vertex;
-    filled[cellOf(vertex)] = slot + 1;
-  }
-  return { cell, size, start, order };
+const AXES = 3;
+
+function sortIntoTree(tree: Tree, from: number, to: number, axis: number): void {
+  if (to - from < 2) return;
+  const { positions, order } = tree;
+  order.subarray(from, to).sort((a, b) => (positions[a * 3 + axis] ?? 0) - (positions[b * 3 + axis] ?? 0));
+  const middle = (from + to) >> 1;
+  sortIntoTree(tree, from, middle, (axis + 1) % AXES);
+  sortIntoTree(tree, middle + 1, to, (axis + 1) % AXES);
 }
 
-function distanceToNearestVertex(positions: Float64Array, bounds: Bounds, buckets: Buckets, query: readonly [number, number, number]): number {
-  const { cell, size, start, order } = buckets;
-  const axes = [0, 1, 2] as const;
-  const home = axes.map((axis) => Math.min(size[axis] - 1, Math.max(0, Math.floor((query[axis] - bounds.min[axis]) / cell)))) as [number, number, number];
-  const outsideSquared = axes.reduce<number>((sum, axis) => sum + Math.max(0, bounds.min[axis] - query[axis], query[axis] - bounds.max[axis]) ** 2, 0);
-  const farthestRing = Math.max(...size);
-  let nearestSquared = Infinity;
-  const visit = (i: number, j: number, k: number) => {
-    const bucket = (i * size[1] + j) * size[2] + k;
-    for (let slot = start[bucket] ?? 0; slot < (start[bucket + 1] ?? 0); slot++) {
-      const vertex = order[slot] ?? 0;
-      const squared = ((positions[vertex * 3] ?? 0) - query[0]) ** 2 + ((positions[vertex * 3 + 1] ?? 0) - query[1]) ** 2 + ((positions[vertex * 3 + 2] ?? 0) - query[2]) ** 2;
-      if (squared < nearestSquared) nearestSquared = squared;
-    }
-  };
-  for (let ring = 0; ring <= farthestRing; ring++) {
-    if (ring > 0 && nearestSquared <= outsideSquared + ((ring - 1) * cell) ** 2) break;
-    const low = axes.map((axis) => Math.max(0, home[axis] - ring)) as [number, number, number];
-    const high = axes.map((axis) => Math.min(size[axis] - 1, home[axis] + ring)) as [number, number, number];
-    for (let i = low[0]; i <= high[0]; i++) {
-      const onFaceI = Math.abs(i - home[0]) === ring;
-      for (let j = low[1]; j <= high[1]; j++) {
-        if (onFaceI || Math.abs(j - home[1]) === ring) {
-          for (let k = low[2]; k <= high[2]; k++) visit(i, j, k);
-          continue;
-        }
-        if (home[2] - ring >= 0) visit(i, j, home[2] - ring);
-        if (ring > 0 && home[2] + ring < size[2]) visit(i, j, home[2] + ring);
-      }
-    }
-  }
-  return Math.sqrt(nearestSquared);
+function nearestSquared(tree: Tree, query: readonly [number, number, number], from: number, to: number, axis: number, best: number): number {
+  if (from >= to) return best;
+  const middle = (from + to) >> 1;
+  const vertex = tree.order[middle] ?? 0;
+  const at = (component: number) => tree.positions[vertex * 3 + component] ?? 0;
+  const nearest = Math.min(best, (at(0) - query[0]) ** 2 + (at(1) - query[1]) ** 2 + (at(2) - query[2]) ** 2);
+  const across = (query[axis] ?? 0) - at(axis);
+  const next = (axis + 1) % AXES;
+  const [nearFrom, nearTo, farFrom, farTo] = across < 0 ? [from, middle, middle + 1, to] : [middle + 1, to, from, middle];
+  const onNearSide = nearestSquared(tree, query, nearFrom, nearTo, next, nearest);
+  return across ** 2 < onNearSide ? nearestSquared(tree, query, farFrom, farTo, next, onNearSide) : onNearSide;
 }
 
-export function mirrorError(positions: Float64Array, bounds: Bounds, planeX: number): Symmetry {
+export function mirrorError(positions: Float64Array, planeX: number): Symmetry {
   const count = positions.length / 3;
   if (count === 0) return { maxError: 0, meanError: 0 };
-  const buckets = bucketVertices(positions, bounds);
+  const tree: Tree = { positions, order: Uint32Array.from({ length: count }, (_, vertex) => vertex) };
+  sortIntoTree(tree, 0, count, 0);
   let maxError = 0;
   let total = 0;
   for (let vertex = 0; vertex < count; vertex++) {
-    const distance = distanceToNearestVertex(positions, bounds, buckets, [2 * planeX - (positions[vertex * 3] ?? 0), positions[vertex * 3 + 1] ?? 0, positions[vertex * 3 + 2] ?? 0]);
+    const mirrored = [2 * planeX - (positions[vertex * 3] ?? 0), positions[vertex * 3 + 1] ?? 0, positions[vertex * 3 + 2] ?? 0] as const;
+    const distance = Math.sqrt(nearestSquared(tree, mirrored, 0, count, 0, Infinity));
     total += distance;
     if (distance > maxError) maxError = distance;
   }

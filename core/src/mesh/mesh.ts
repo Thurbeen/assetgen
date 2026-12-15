@@ -56,7 +56,7 @@ export async function checkMesh(file: string, thresholds: MeshThresholds = {}, o
   const edges = countEdges(welded, options.degenerateRatio ?? DEFAULT_DEGENERATE_RATIO);
   const bounds = boundsOf(welded.positions);
   const symmetryPlaneX = options.symmetryPlaneX ?? 0;
-  const symmetry = mirrorError(welded.positions, bounds, symmetryPlaneX);
+  const symmetry = mirrorError(welded.positions, symmetryPlaneX);
   const status = await manifoldStatus(welded);
   const closedAndOriented = edges.nonManifoldEdges + edges.boundaryEdges + edges.inconsistentEdges === 0;
   const metrics: MeshMetrics = {

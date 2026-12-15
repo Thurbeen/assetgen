@@ -64,19 +64,22 @@ function parse(argv: string[]) {
 
 type Values = ReturnType<typeof parse>["values"];
 
+const DECIMAL_NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+
 function number(text: string, what: string): number {
-  const value = Number(text);
-  if (text.trim() === "" || !Number.isFinite(value)) throw new UsageError(`${what} is not a number`);
-  return value;
+  if (!DECIMAL_NUMBER.test(text)) throw new UsageError(`${what} is not a number`);
+  return Number(text);
 }
 
 function thresholdsFor<Name extends string>(given: string[] = [], rules: Record<Name, unknown>): Partial<Record<Name, number>> {
   const thresholds: Partial<Record<Name, number>> = {};
   for (const entry of given) {
-    const [name = "", value] = [entry.split("=", 1)[0], entry.includes("=") ? entry.slice(entry.indexOf("=") + 1) : undefined];
+    const cut = entry.indexOf("=");
+    const name = cut < 0 ? entry : entry.slice(0, cut);
     if (!Object.hasOwn(rules, name)) throw new UsageError(`unknown threshold ${name}; this check knows: ${Object.keys(rules).join(", ")}`);
-    if (value === undefined) throw new UsageError(`--threshold ${entry} has no value: write ${name}=VALUE`);
-    thresholds[name as Name] = number(value, `--threshold ${entry}`);
+    if (cut < 0) throw new UsageError(`--threshold ${entry} has no value: write ${name}=VALUE`);
+    if (Object.hasOwn(thresholds, name)) throw new UsageError(`--threshold ${name} is given twice`);
+    thresholds[name as Name] = number(entry.slice(cut + 1), `--threshold ${entry}`);
   }
   return thresholds;
 }
@@ -100,24 +103,30 @@ function files(positionals: string[], check: string, atLeast: number, atMost = I
   return positionals;
 }
 
-const OPTIONS_OF_CHECK: Record<string, string[]> = {
+const OPTIONS_OF_CHECK = {
   mesh: ["symmetry-plane-x", "weld-tolerance"],
   uv: ["texture-size", "padding"],
   texture: ["palette"],
   silhouette: ["palette", "alpha-cutoff"],
   lod: ["budgets"],
-};
+} satisfies Record<string, string[]>;
+
+type CheckName = keyof typeof OPTIONS_OF_CHECK;
+
+function isCheckName(name: string | undefined): name is CheckName {
+  return name !== undefined && Object.hasOwn(OPTIONS_OF_CHECK, name);
+}
 
 const OPTIONS_OF_EVERY_CHECK = ["threshold", "json", "help"];
 
-function refuseOptionsOfOtherChecks(check: string, values: Values): void {
-  const allowed = [...OPTIONS_OF_EVERY_CHECK, ...(OPTIONS_OF_CHECK[check] ?? [])];
+function refuseOptionsOfOtherChecks(check: CheckName, values: Values): void {
+  const allowed: string[] = [...OPTIONS_OF_EVERY_CHECK, ...OPTIONS_OF_CHECK[check]];
   const foreign = Object.entries(values).find(([name, value]) => value !== undefined && !allowed.includes(name));
   if (foreign) throw new UsageError(`--${foreign[0]} is not an option of check ${check}`);
 }
 
 async function run(check: string | undefined, positionals: string[], values: Values): Promise<CheckResult<object>> {
-  if (check === undefined || !Object.hasOwn(OPTIONS_OF_CHECK, check)) throw new UsageError(`unknown check: ${check ?? "(none)"}; the checks are ${Object.keys(OPTIONS_OF_CHECK).join(", ")}`);
+  if (!isCheckName(check)) throw new UsageError(`unknown check: ${check ?? "(none)"}; the checks are ${Object.keys(OPTIONS_OF_CHECK).join(", ")}`);
   refuseOptionsOfOtherChecks(check, values);
   const palette = values.palette === undefined ? undefined : readPalette(values.palette);
   switch (check) {
@@ -140,7 +149,7 @@ async function run(check: string | undefined, positionals: string[], values: Val
       const alphaCutoff = optional(values["alpha-cutoff"], "--alpha-cutoff");
       return checkSilhouette(render, concept, thresholdsFor(values.threshold, SILHOUETTE_RULES), { ...(palette ? { palette } : {}), ...(alphaCutoff === undefined ? {} : { alphaCutoff }) });
     }
-    default: {
+    case "lod": {
       const budgets = values.budgets?.split(",").map((budget) => number(budget, `--budgets ${values.budgets}`));
       return checkLods(files(positionals, check, 1), { ...thresholdsFor(values.threshold, LOD_RULES), ...(budgets ? { budgets } : {}) });
     }

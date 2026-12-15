@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CheckError, checkUvs } from "../../src/mesh/index.ts";
+import { CheckError, checkUvs, ModelError } from "../../src/mesh/index.ts";
 import { cube, grid, quad, scratchFolder, type Shape, writeGlb } from "./shapes.ts";
 
 const TEXTURE_64 = { textureSize: { width: 64, height: 64 }, paddingPx: 4 };
@@ -113,4 +113,30 @@ test("a texture too large to draw, or a negative padding, is refused", async () 
   await assert.rejects(checkUvs(file, {}, { textureSize: { width: 100000, height: 100000 }, paddingPx: 2 }), (error: unknown) => error instanceof CheckError && /100000x100000.*8192/.test(error.message));
   await assert.rejects(checkUvs(file, {}, { textureSize: { width: 64, height: 0 }, paddingPx: 2 }), CheckError);
   await assert.rejects(checkUvs(file, {}, { textureSize: { width: 64, height: 64 }, paddingPx: -1 }), CheckError);
+});
+
+test("a mirrored island that touches another along an edge does not overlap it", async () => {
+  const lower = triangle(0, [[0, 0], [0.5, 0], [0.5, 0.5]]);
+  const mirrored = triangle(3, [[0, 0], [0, 0.5], [0.5, 0.5]]);
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "mirrored", [lower, mirrored]), {}, TEXTURE_64);
+  assert.deepEqual([metrics.islands, metrics.overlapPixels, metrics.overlappingIslandPairs], [2, 0, 0]);
+});
+
+test("five islands stacked on one place are ten overlapping pairs", async () => {
+  const stacked = [0, 3, 6, 9, 12].map((z) => quad([0, 0, z], 1, [0, 0], [1, 1]));
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "stacked", stacked), {}, { textureSize: { width: 256, height: 256 }, paddingPx: 0 });
+  assert.deepEqual([metrics.overlapPixels, metrics.overlappingIslandPairs], [256 * 256, 10]);
+  assert.ok(metrics.overlaps.every((pair) => pair.pixels === 256 * 256));
+});
+
+test("a padding wider than the texture is searched no further than the texture", async () => {
+  const first = quad([0, 0, 0], 1, [0, 0], [0.25, 0.25]);
+  const second = quad([5, 0, 0], 1, [0.75, 0.75], [0.25, 0.25]);
+  const { metrics } = await checkUvs(await writeGlb(scratchFolder(), "far", [first, second]), {}, { ...TEXTURE_64, paddingPx: 1e7 });
+  assert.deepEqual(metrics.closeIslands, [{ islands: [0, 1], gapPx: 32 }]);
+});
+
+test("a UV that is not a number is refused", async () => {
+  const broken = triangle(0, [[0, 0], [Infinity, 0.5], [Infinity, 0.5]]);
+  await assert.rejects(checkUvs(await writeGlb(scratchFolder(), "broken", [broken]), {}, TEXTURE_64), (error: unknown) => error instanceof ModelError && /TEXCOORD_0/.test(error.message));
 });
