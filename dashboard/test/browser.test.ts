@@ -375,7 +375,11 @@ describe("assetgen dashboard in a browser", {
         `[...document.querySelectorAll(".tabs .count")].map((c) => { c.textContent = "507"; return Math.round(c.getBoundingClientRect().height / parseFloat(getComputedStyle(c).lineHeight)); })`,
       );
       assert.ok(lines.length > 0, `${viewport.name}: no count in the tabs`);
-      assert.deepEqual(lines, lines.map(() => 1), `${viewport.name}: lines per count`);
+      assert.deepEqual(
+        lines,
+        lines.map(() => 1),
+        `${viewport.name}: lines per count`,
+      );
     }
   });
 
