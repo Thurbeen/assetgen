@@ -68,7 +68,7 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 
 ## uv audit
 
-`orjson`, which `gradio` pulls in, has four advisories with no fixed version: `PYSEC-2026-4403`, `PYSEC-2026-4404`, `PYSEC-2026-4405` and `PYSEC-2026-4406`. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`: the recipe fails again as soon as a fixed version is published, and on any other advisory. Delete the list once `uv.lock` holds the fixed version.
+`orjson`, which `gradio` pulls in, has four advisories with no fixed version: `PYSEC-2026-4403`, `PYSEC-2026-4404`, `PYSEC-2026-4405` and `PYSEC-2026-4406`. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`: the recipe fails again as soon as a fixed version is published, and on any other advisory. Once `uv.lock` holds the fixed version, empty the list: `orjson_advisories_with_no_fixed_version := ""`.
 
 ## Type check
 
