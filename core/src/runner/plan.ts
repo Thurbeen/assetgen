@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { ContractError } from "../contract.ts";
 import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
+import { missingSetting, readSettings } from "../rental/settings.ts";
 import { readJson, readManifest } from "../store.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
@@ -40,7 +41,17 @@ export function loadManifest(store: string, asset: string): Manifest | undefined
   return stored.manifest;
 }
 
-export function entryProblems(store: string, batch: Batch): string[] {
+function rentalProblems(store: string, batch: Batch): string[] {
+  if (!batch.stages.some((stage) => stage.placement === "rented")) return [];
+  const missing = missingSetting(readSettings(store).rentals);
+  return missing === undefined ? [] : [`the batch places a stage on a rented GPU: ${missing}`];
+}
+
+export function entryProblems(
+  store: string,
+  batch: Batch,
+  { rentalGate = true }: { rentalGate?: boolean } = {},
+): string[] {
   const versionOne = batch.assets.flatMap(({ id }) => {
     try {
       loadManifest(store, id);
@@ -50,7 +61,7 @@ export function entryProblems(store: string, batch: Batch): string[] {
       throw error;
     }
   });
-  return [...batchProblems(batch), ...versionOne];
+  return [...batchProblems(batch), ...versionOne, ...(rentalGate ? rentalProblems(store, batch) : [])];
 }
 
 export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
@@ -139,7 +150,7 @@ export type StagePlan = { batch: Batch; asset: string; stage: string } & (
   | { kind: "done"; record: StageRecord; round: string }
   | Todo
   | { kind: "failed"; error: string }
-  | { kind: "waiting"; reason: string }
+  | { kind: "waiting"; reason: string; blockedByFailure?: true }
 );
 
 function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
@@ -179,9 +190,12 @@ function planAsset(
     const at = { batch, asset: spec.id, stage: definition.stage };
     const inputs: JobInput[] = [];
     let blockedBy: string | undefined;
+    let blockedByFailure = false;
     for (const need of definition.needs) {
       const upstream = plans.get(need);
       const gate = batch.stages.find((stage) => stage.stage === need)?.gate ?? "checks";
+      if (upstream?.kind === "failed" || (upstream?.kind === "waiting" && upstream.blockedByFailure))
+        blockedByFailure = true;
       if (upstream?.kind === "failed") blockedBy ??= `${need} failed`;
       else if (upstream?.kind !== "done") blockedBy ??= `${need} is not produced yet`;
       else if (RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]])
@@ -191,7 +205,12 @@ function planAsset(
           inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
     }
     if (blockedBy) {
-      plans.set(definition.stage, { ...at, kind: "waiting", reason: blockedBy });
+      plans.set(definition.stage, {
+        ...at,
+        kind: "waiting",
+        reason: blockedBy,
+        ...(blockedByFailure ? { blockedByFailure } : {}),
+      });
       continue;
     }
     const worker = own(batch.workers, definition.worker);

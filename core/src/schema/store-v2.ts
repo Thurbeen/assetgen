@@ -142,10 +142,11 @@ export const Reviews = Type.Object(
 const Finding = Type.Object(
   {
     id: Type.String(),
-    asset: Type.String(),
+    asset: Type.Optional(Type.String({ description: "absent for a finding about a whole batch" })),
+    batch: Type.Optional(Name),
     round: Type.String(),
     stage: Type.String(),
-    source: Type.Enum(["check", "qa", "person"]),
+    source: Type.Enum(["check", "qa", "person", "runner"]),
     severity: Type.Enum(["minor", "major", "blocker"]),
     status: Type.Enum(["open", "fixed", "closed"]),
     what: Type.String(),
@@ -208,7 +209,8 @@ export const JobResult = Type.Object(
     error: Type.Optional(Type.String()),
     gpu_samples: Type.Optional(
       Type.Array(GpuSample, {
-        description: "what the GPU did while the job ran, one sample per second; the runner does not keep them yet",
+        description:
+          "what the GPU did while the job ran, one sample per second; a rented batch's utilisation record is made from them",
       }),
     ),
   },

@@ -21,7 +21,7 @@ const ZOMBIE = "Z";
 
 export class JobFailure extends Error {}
 
-export type JobRun = { dir: string; job: Job; holdsGpu: boolean; workers: Batch["workers"] };
+export type JobRun = { dir: string; job: Job; holdsGpu: boolean; workers: Batch["workers"]; signal?: AbortSignal };
 
 function startTimeOf(pid: number): string | undefined {
   try {
@@ -99,10 +99,12 @@ async function pollHttp(
   pollMs: number,
   job: Job,
   unknownIsAnAnswer: boolean,
+  signal?: AbortSignal,
 ): Promise<JobResult | undefined> {
   const resultUrl = `${jobsUrl(url)}/${job.job_key}`;
   for (;;) {
-    const polled = await request(resultUrl);
+    if (signal?.aborted) throw new JobFailure(`the wait for ${resultUrl} was given up`);
+    const polled = await request(resultUrl, signal ? { signal } : undefined);
     if (polled.status === 404 && unknownIsAnAnswer) return undefined;
     if (polled.status === 200) {
       try {
@@ -113,15 +115,16 @@ async function pollHttp(
       }
     }
     if (polled.status !== 202) throw new JobFailure(`GET ${resultUrl} answered ${polled.status}: ${tail(polled.body)}`);
-    await sleep(pollMs);
+    await sleep(pollMs, undefined, signal ? { signal } : {}).catch(() => undefined);
   }
 }
 
-const postJson = async (url: string, body: unknown) => {
+const postJson = async (url: string, body: unknown, signal?: AbortSignal) => {
   const posted = await request(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
   if (posted.status < 200 || posted.status > 299)
     throw new JobFailure(`POST ${url} answered ${posted.status}: ${tail(posted.body)}`);
@@ -129,8 +132,8 @@ const postJson = async (url: string, body: unknown) => {
 
 const batchesUrl = (url: string) => `${url.replace(/\/+$/, "")}/batches`;
 
-export async function resultOverHttp(url: string, pollMs: number, job: Job): Promise<JobResult> {
-  const result = await pollHttp(url, pollMs, job, false);
+export async function resultOverHttp(url: string, pollMs: number, job: Job, signal?: AbortSignal): Promise<JobResult> {
+  const result = await pollHttp(url, pollMs, job, false, signal);
   if (!result) throw new JobFailure(`GET ${jobsUrl(url)}/${job.job_key} gave no result`);
   return result;
 }
@@ -183,8 +186,8 @@ export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): P
   const { transport } = worker;
   if (transport.kind === "in-process") return runInProcess(transport.stage, run);
   if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
-  const sent = alreadySent ? Promise.resolve() : postJson(jobsUrl(transport.url), run.job);
-  return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job));
+  const sent = alreadySent ? Promise.resolve() : postJson(jobsUrl(transport.url), run.job, run.signal);
+  return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run.signal));
 }
 
 export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise<JobResult | undefined> {

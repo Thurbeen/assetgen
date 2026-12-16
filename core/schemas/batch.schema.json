@@ -115,6 +115,79 @@
               "additionalProperties": false
             },
             "description": "the variants the worker can run, by name; a job picks one with params.variant, else default"
+          },
+          "rental": {
+            "type": "object",
+            "required": ["image", "gpu_type", "port", "startup_seconds", "seconds_per_job"],
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the worker's container image as the provider pulls it"
+              },
+              "gpu_type": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the provider's id of the GPU type, such as NVIDIA GeForce RTX 4090"
+              },
+              "gpu_count": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "GPUs on the instance; 1 when absent"
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535,
+                "description": "the port the worker's job endpoint listens on inside the instance"
+              },
+              "startup_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the estimate of the seconds from creation to the first job, for the projected cost"
+              },
+              "seconds_per_job": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the estimate of the seconds one job takes, for the projected cost"
+              },
+              "disk_gb": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cloud": {
+                "enum": ["SECURE", "COMMUNITY"],
+                "description": "the provider's cloud tier; the provider's own default when absent"
+              },
+              "volume": {
+                "type": "object",
+                "required": ["id", "path"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false,
+                "description": "the network volume that holds the model weights and where it is mounted"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "poll_ms": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false,
+            "description": "how a worker runs on a rented GPU; a stage placed rented needs it"
           }
         },
         "additionalProperties": false

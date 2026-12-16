@@ -1,0 +1,184 @@
+import Type, { type Static, type TSchema } from "typebox";
+import { ContractError, parse } from "../contract.ts";
+import { type Instance, type InstanceRequest, type InstanceStatus, type Provider, ProviderError } from "./provider.ts";
+import type { Cloud } from "./schema.ts";
+
+const REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_PAGE_SIZE = 1000;
+const NOT_FOUND = 404;
+const ERROR_TAIL_CHARACTERS = 500;
+
+const STATUS: Record<string, InstanceStatus> = {
+  PROVISIONING: "starting",
+  STARTING: "starting",
+  RUNNING: "running",
+  EXITED: "stopped",
+  ERROR: "failed",
+  TERMINATED: "deleted",
+};
+
+const Port = Type.Object({
+  private: Type.Integer(),
+  public: Type.Union([Type.Integer(), Type.Null()]),
+  ip: Type.Union([Type.String(), Type.Null()]),
+});
+
+const Pod = Type.Object({
+  id: Type.String({ minLength: 1 }),
+  name: Type.String(),
+  status: Type.Enum(Object.keys(STATUS)),
+  cost: Type.Number({ minimum: 0 }),
+  createdAt: Type.String(),
+  runtime: Type.Optional(Type.Union([Type.Object({ ports: Type.Optional(Type.Array(Port)) }), Type.Null()])),
+});
+
+const ListedPod = Type.Object({ id: Type.String({ minLength: 1 }), name: Type.String() });
+
+const PodList = Type.Object({
+  pods: Type.Array(ListedPod),
+  pagination: Type.Object({ nextCursor: Type.Union([Type.String(), Type.Null()]), hasNextPage: Type.Boolean() }),
+});
+
+const GpuType = Type.Object({
+  id: Type.String(),
+  price: Type.Object({ secure: Type.Number({ minimum: 0 }), community: Type.Number({ minimum: 0 }) }),
+});
+
+export type RunpodOptions = { baseUrl: string; apiKey: string; fetch?: typeof fetch; pageSize?: number };
+
+function instanceOf(pod: Static<typeof Pod>): Instance {
+  const endpoints: Record<number, string> = {};
+  for (const port of pod.runtime?.ports ?? [])
+    if (port.public !== null && port.ip !== null) endpoints[port.private] = `http://${port.ip}:${port.public}`;
+  return {
+    id: pod.id,
+    name: pod.name,
+    status: STATUS[pod.status] ?? "failed",
+    pricePerHour: pod.cost,
+    createdAt: pod.createdAt,
+    endpoints,
+  };
+}
+
+function listedInstanceOf(listed: Static<typeof ListedPod>): Instance {
+  try {
+    return instanceOf(parse(Pod, listed, "a listed pod"));
+  } catch (error) {
+    if (!(error instanceof ContractError)) throw error;
+    return { id: listed.id, name: listed.name, status: "failed", pricePerHour: 0, createdAt: "", endpoints: {} };
+  }
+}
+
+const createBody = ({ name, image, gpuType, gpuCount, port, diskGb, cloud, volume, env }: InstanceRequest) => ({
+  name,
+  image,
+  gpu: { id: gpuType, count: gpuCount },
+  ports: [`${port}/tcp`],
+  ...(cloud === undefined ? {} : { cloud }),
+  ...(diskGb === undefined ? {} : { disk: diskGb }),
+  ...(env === undefined ? {} : { env }),
+  ...(volume === undefined ? {} : { mounts: { network: [{ volumeId: volume.id, path: volume.path }] } }),
+});
+
+export function runpod(options: RunpodOptions): Provider {
+  const base = options.baseUrl.replace(/\/+$/, "");
+  const send = options.fetch ?? fetch;
+
+  const asProviderError = (error: unknown): never => {
+    throw error instanceof ProviderError
+      ? error
+      : new ProviderError(`a request to RunPod at ${base} did not complete: ${(error as Error).message}`);
+  };
+
+  const guarded =
+    <Args extends unknown[], Result>(ask: (...args: Args) => Promise<Result>) =>
+    (...args: Args): Promise<Result> =>
+      ask(...args).catch(asProviderError);
+
+  async function call(method: string, path: string, body?: object): Promise<Response> {
+    const url = `${base}${path}`;
+    try {
+      return await send(url, {
+        method,
+        headers: { authorization: `Bearer ${options.apiKey}`, ...(body ? { "content-type": "application/json" } : {}) },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch (error) {
+      const cause = (error as Error).cause;
+      throw new ProviderError(
+        `cannot reach RunPod at ${url}: ${cause instanceof Error ? cause.message : (error as Error).message}`,
+      );
+    }
+  }
+
+  async function refusal(method: string, path: string, response: Response): Promise<ProviderError> {
+    const text = (await response.text()).slice(-ERROR_TAIL_CHARACTERS);
+    let said = text;
+    try {
+      const problem = JSON.parse(text) as { detail?: unknown; title?: unknown; errors?: unknown };
+      said =
+        [problem.title, problem.detail, ...(Array.isArray(problem.errors) ? problem.errors : [])]
+          .filter((part) => typeof part === "string")
+          .join(": ") || text;
+    } catch {}
+    return new ProviderError(`RunPod answered ${response.status} to ${method} ${path}: ${said}`, response.status);
+  }
+
+  async function read<Schema extends TSchema>(
+    schema: Schema,
+    method: string,
+    path: string,
+    response: Response,
+  ): Promise<Static<Schema>> {
+    if (!response.ok) throw await refusal(method, path, response);
+    const text = await response.text();
+    try {
+      return parse(schema, JSON.parse(text), `${method} ${path}`);
+    } catch (error) {
+      if (error instanceof ContractError)
+        throw new ProviderError(`RunPod's answer is not the published one: ${error.message}`);
+      throw new ProviderError(
+        `RunPod answered ${method} ${path} with a body that is not JSON: ${text.slice(-ERROR_TAIL_CHARACTERS)}`,
+      );
+    }
+  }
+
+  return {
+    name: "runpod",
+
+    createInstance: guarded(async (request: InstanceRequest) =>
+      instanceOf(await read(Pod, "POST", "/pods", await call("POST", "/pods", createBody(request)))),
+    ),
+
+    getInstance: guarded(async (id: string) => {
+      const path = `/pods/${encodeURIComponent(id)}`;
+      const response = await call("GET", path);
+      return response.status === NOT_FOUND ? undefined : instanceOf(await read(Pod, "GET", path, response));
+    }),
+
+    listInstances: guarded(async () => {
+      const instances: Instance[] = [];
+      let cursor: string | null = null;
+      for (;;) {
+        const path: string = `/pods?limit=${options.pageSize ?? DEFAULT_PAGE_SIZE}${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
+        const page: Static<typeof PodList> = await read(PodList, "GET", path, await call("GET", path));
+        instances.push(...page.pods.map(listedInstanceOf));
+        if (!page.pagination.hasNextPage || page.pagination.nextCursor === null) return instances;
+        cursor = page.pagination.nextCursor;
+      }
+    }),
+
+    deleteInstance: guarded(async (id: string) => {
+      const path = `/pods/${encodeURIComponent(id)}`;
+      const response = await call("DELETE", path);
+      if (!response.ok && response.status !== NOT_FOUND) throw await refusal("DELETE", path, response);
+    }),
+
+    priceOf: guarded(async (gpuType: string, cloud: Cloud) => {
+      const path = `/catalog/gpus/${encodeURIComponent(gpuType)}`;
+      const { price } = await read(GpuType, "GET", path, await call("GET", path));
+      return cloud === "COMMUNITY" ? price.community : price.secure;
+    }),
+  };
+}

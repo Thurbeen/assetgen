@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/settings.schema.json",
+  "type": "object",
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "rentals": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "false when absent: nothing is rented"
+        },
+        "ceiling": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "the most this store may spend on rented instances, in USD; no default, and no instance is created without it"
+        },
+        "minComputeShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "a batch whose compute share of its billed seconds is under this opens a finding; no finding is opened when absent"
+        },
+        "idleWindowSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how long an instance with an empty queue is kept; 0 when absent"
+        },
+        "startTimeoutSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how long a new instance may take to answer before it is deleted; 600 when absent"
+        },
+        "maxInstanceSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the watchdog deletes an instance older than this even while its runner runs; no age limit when absent"
+        },
+        "pollMs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "how often a starting instance is asked for its state; 1000 when absent"
+        },
+        "baseUrl": {
+          "type": "string",
+          "description": "the provider's API; RunPod's published URL when absent and rentals are enabled, and nothing at all while they are disabled"
+        },
+        "prices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "the price table of a dry run: USD per hour for one GPU, by GPU type id"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "title": "Settings",
+  "description": "_pipeline/settings.json: what the owner sets for a store; absent means every default"
+}

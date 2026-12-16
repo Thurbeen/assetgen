@@ -1,5 +1,6 @@
 import Type, { type Static } from "typebox";
 import { FreeForm, MapOf, Name, Timestamp, Version } from "../schema/common.ts";
+import { RentalSpec } from "../rental/schema.ts";
 import { Tool, WorkerImage } from "../schema/store-v2.ts";
 
 const closed = { additionalProperties: false } as const;
@@ -62,6 +63,7 @@ export const Worker = Type.Object(
     variants: MapOf(Variant, {
       description: "the variants the worker can run, by name; a job picks one with params.variant, else default",
     }),
+    rental: Type.Optional(RentalSpec),
   },
   closed,
 );
@@ -120,8 +122,11 @@ export const QueueEntry = Type.Object(
 
 export const RunnerEvent = Type.Object(
   {
-    type: Type.String({ pattern: "^assetgen\\.(stage|batch)\\.[a-z-]+$" }),
-    subject: Type.String({ description: "<asset>/<stage> for a stage event, the batch name for a batch event" }),
+    type: Type.String({ pattern: "^assetgen\\.(stage|batch|rental)\\.[a-z-]+$" }),
+    subject: Type.String({
+      description:
+        "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, <batch>/<worker> for a refused rental",
+    }),
     key: Type.String({ description: "unique to the event" }),
     correlation: Type.String({ description: "the batch name" }),
     data: FreeForm,
@@ -129,16 +134,25 @@ export const RunnerEvent = Type.Object(
   {
     ...closed,
     title: "Runner event",
-    description: "an assetgen.stage.* or assetgen.batch.* event the runner publishes",
+    description: "an assetgen.stage.*, assetgen.batch.* or assetgen.rental.* event the runner publishes",
   },
 );
 
 export const StoreMarker = Type.Object(
-  { version: Version(2) },
+  {
+    version: Version(2),
+    id: Type.Optional(
+      Type.String({
+        pattern: "^[0-9a-f]{12}$",
+        description:
+          "the store's own random id; rented instances are named after it, so a store that moves keeps its instances; a copy of the store shares it",
+      }),
+    ),
+  },
   {
     ...closed,
     title: "Store marker",
-    description: "_pipeline/store.json: marks a store the runner may write, created by the init command",
+    description: "_pipeline/store.json: marks a store the runner may write, created by assetgen init",
   },
 );
 

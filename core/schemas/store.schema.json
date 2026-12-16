@@ -7,9 +7,14 @@
     "version": {
       "type": "integer",
       "const": 2
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{12}$",
+      "description": "the store's own random id; rented instances are named after it, so a store that moves keeps its instances; a copy of the store shares it"
     }
   },
   "additionalProperties": false,
   "title": "Store marker",
-  "description": "_pipeline/store.json: marks a store the runner may write, created by the init command"
+  "description": "_pipeline/store.json: marks a store the runner may write, created by assetgen init"
 }

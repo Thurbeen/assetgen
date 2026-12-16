@@ -1,0 +1,196 @@
+import Type, { type Static } from "typebox";
+import { MapOf, Name, Timestamp, Version } from "../schema/common.ts";
+import type { GpuSample as GpuSampleSchema } from "../schema/store-v2.ts";
+
+const closed = { additionalProperties: false } as const;
+
+const Seconds = Type.Number({ minimum: 0 });
+const Usd = Type.Number({ minimum: 0 });
+
+export const Cloud = Type.Enum(["SECURE", "COMMUNITY"], {
+  description: "the provider's cloud tier; the provider's own default when absent",
+});
+
+export const RentalSpec = Type.Object(
+  {
+    image: Type.String({ minLength: 1, description: "the worker's container image as the provider pulls it" }),
+    gpu_type: Type.String({
+      minLength: 1,
+      description: "the provider's id of the GPU type, such as NVIDIA GeForce RTX 4090",
+    }),
+    gpu_count: Type.Optional(Type.Integer({ minimum: 1, description: "GPUs on the instance; 1 when absent" })),
+    port: Type.Integer({
+      minimum: 1,
+      maximum: 65535,
+      description: "the port the worker's job endpoint listens on inside the instance",
+    }),
+    startup_seconds: Type.Unsafe<number>({
+      ...Seconds,
+      description: "the estimate of the seconds from creation to the first job, for the projected cost",
+    }),
+    seconds_per_job: Type.Unsafe<number>({
+      ...Seconds,
+      description: "the estimate of the seconds one job takes, for the projected cost",
+    }),
+    disk_gb: Type.Optional(Type.Integer({ minimum: 1 })),
+    cloud: Type.Optional(Cloud),
+    volume: Type.Optional(
+      Type.Object(
+        { id: Type.String({ minLength: 1 }), path: Type.String({ minLength: 1 }) },
+        { ...closed, description: "the network volume that holds the model weights and where it is mounted" },
+      ),
+    ),
+    env: Type.Optional(MapOf(Type.String())),
+    poll_ms: Type.Optional(Type.Integer({ minimum: 1 })),
+  },
+  { ...closed, description: "how a worker runs on a rented GPU; a stage placed rented needs it" },
+);
+
+const RentalSettings = Type.Object(
+  {
+    enabled: Type.Optional(Type.Boolean({ description: "false when absent: nothing is rented" })),
+    ceiling: Type.Optional(
+      Type.Number({
+        exclusiveMinimum: 0,
+        description:
+          "the most this store may spend on rented instances, in USD; no default, and no instance is created without it",
+      }),
+    ),
+    minComputeShare: Type.Optional(
+      Type.Number({
+        minimum: 0,
+        maximum: 1,
+        description:
+          "a batch whose compute share of its billed seconds is under this opens a finding; no finding is opened when absent",
+      }),
+    ),
+    idleWindowSeconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description: "how long an instance with an empty queue is kept; 0 when absent",
+      }),
+    ),
+    startTimeoutSeconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description: "how long a new instance may take to answer before it is deleted; 600 when absent",
+      }),
+    ),
+    maxInstanceSeconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description:
+          "the watchdog deletes an instance older than this even while its runner runs; no age limit when absent",
+      }),
+    ),
+    pollMs: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description: "how often a starting instance is asked for its state; 1000 when absent",
+      }),
+    ),
+    baseUrl: Type.Optional(
+      Type.String({
+        description:
+          "the provider's API; RunPod's published URL when absent and rentals are enabled, and nothing at all while they are disabled",
+      }),
+    ),
+    prices: Type.Optional(
+      MapOf(Usd, { description: "the price table of a dry run: USD per hour for one GPU, by GPU type id" }),
+    ),
+  },
+  closed,
+);
+
+export const Settings = Type.Object(
+  { version: Version(2), rentals: Type.Optional(RentalSettings) },
+  {
+    ...closed,
+    title: "Settings",
+    description: "_pipeline/settings.json: what the owner sets for a store; absent means every default",
+  },
+);
+
+export const Split = Type.Object(
+  { startup: Seconds, model_load: Seconds, compute: Seconds, waiting: Seconds, idle: Seconds },
+  { ...closed, description: "billed seconds by what the instance was doing; the five add up to the billed seconds" },
+);
+
+export const InstanceEnd = Type.Enum([
+  "drained",
+  "interrupted",
+  "refused",
+  "start-timeout",
+  "budget",
+  "stopped",
+  "watchdog",
+]);
+
+export const RentalInstance = Type.Object(
+  {
+    version: Version(2),
+    name: Name,
+    provider: Type.Enum(["runpod"]),
+    id: Type.Union([Type.String(), Type.Null()], {
+      description: "the provider's id; null until the provider answers the creation",
+    }),
+    batch: Name,
+    round: Name,
+    worker: Type.String(),
+    stages: Type.Array(Name),
+    gpu_type: Type.String(),
+    gpu_count: Type.Integer({ minimum: 1 }),
+    price_per_hour: Type.Unsafe<number>({
+      ...Usd,
+      description: "the listed price of the whole instance, in USD per hour",
+    }),
+    projected_seconds: Seconds,
+    created_at: Timestamp,
+    running_at: Type.Union([Timestamp, Type.Null()], { description: "when the worker first answered" }),
+    deleted_at: Type.Union([Timestamp, Type.Null()], {
+      description: "null while the instance may still exist: it is billed until this is set",
+    }),
+    ended: Type.Optional(InstanceEnd),
+    jobs: Type.Integer({ minimum: 0, description: "jobs that ran to a result on the instance" }),
+    sampled: Type.Object(
+      { model_load: Seconds, compute: Seconds, waiting: Seconds },
+      { ...closed, description: "seconds from the GPU samples the worker reported" },
+    ),
+  },
+  {
+    ...closed,
+    title: "Rented instance",
+    description:
+      "_pipeline/rentals/instances/<name>.json: one rented instance, written before it is created; spend is its seconds times its price",
+  },
+);
+
+export const RentalBatch = Type.Object(
+  {
+    version: Version(2),
+    batch: Name,
+    instances: Type.Array(Name),
+    jobs: Type.Integer({ minimum: 0 }),
+    billed_seconds: Seconds,
+    cost: Usd,
+    split: Split,
+    compute_share: Type.Union([Type.Number({ minimum: 0, maximum: 1 }), Type.Null()], {
+      description: "compute seconds over billed seconds; null when nothing was billed",
+    }),
+  },
+  {
+    ...closed,
+    title: "Rented batch",
+    description: "_pipeline/rentals/batches/<batch>.json: how the billed seconds of a batch's instances were used",
+  },
+);
+
+export type RentalSpec = Static<typeof RentalSpec>;
+export type RentalSettings = Static<typeof RentalSettings>;
+export type Settings = Static<typeof Settings>;
+export type Split = Static<typeof Split>;
+export type RentalInstance = Static<typeof RentalInstance>;
+export type RentalBatch = Static<typeof RentalBatch>;
+export type Cloud = Static<typeof Cloud>;
+
+export type GpuSample = Static<typeof GpuSampleSchema>;

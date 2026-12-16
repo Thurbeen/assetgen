@@ -2,6 +2,7 @@ import type { Static, TSchema } from "typebox";
 import { parse } from "./contract.ts";
 import { Batch, QueueEntry, RunnerEvent, StoreMarker } from "./runner/schema.ts";
 import { HashedFiles, ImageDigest, Sha256, StorePath, Timestamp } from "./schema/common.ts";
+import { RentalBatch, RentalInstance, Settings } from "./rental/schema.ts";
 import * as StoreV1 from "./schema/store-v1.ts";
 import * as StoreV2 from "./schema/store-v2.ts";
 import { KleinParams } from "./workers/klein/schema.ts";
@@ -40,6 +41,9 @@ export const SCHEMAS = {
   event: RunnerEvent,
   store: StoreMarker,
   "klein-params": KleinParams,
+  settings: Settings,
+  "rental-instance": RentalInstance,
+  "rental-batch": RentalBatch,
 } satisfies Record<string, TSchema>;
 
 const parser =

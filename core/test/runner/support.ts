@@ -170,9 +170,13 @@ export const started = (world: World) =>
     .filter((n) => n.event === "start")
     .map((n) => `${n.asset}/${n.stage}`);
 
-export async function until(condition: () => boolean, what: string, timeoutMs = 15000): Promise<void> {
+export async function until(
+  condition: () => boolean | Promise<boolean>,
+  what: string,
+  timeoutMs = 15000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
