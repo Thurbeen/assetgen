@@ -58,6 +58,14 @@ describe("device metrics", () => {
   let plain: ChildProcess;
   const proc = () => join(root, "proc");
   const device = async () => (await fetch(`${base}/api/device`)).json() as Promise<Device>;
+  const deviceWhen = async (ready: (d: Device) => boolean, deadlineMs = 15_000): Promise<Device> => {
+    const deadline = Date.now() + deadlineMs;
+    for (;;) {
+      const d = await device();
+      if (ready(d) || Date.now() > deadline) return d;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
   const nvidia = (mode: "error" | "ok" | "hang") => writeFileSync(join(root, "nvidia-mode"), mode);
 
   before(async () => {
@@ -145,8 +153,10 @@ describe("device metrics", () => {
   test("once nvidia-smi works, GPU metrics and a live history follow", async () => {
     nvidia("ok");
     put(join(proc(), "stat"), stat([150, 0, 150, 800, 0, 0, 0, 0], [400, 0, 100, 600, 0, 0, 0, 0]));
-    await new Promise((r) => setTimeout(r, 1600));
-    const d = await device();
+    const d = await deviceWhen(
+      (sample) =>
+        sample.gpu.available && sample.history.gpu.at(-1) === 87 && sample.cpu.cores.every((core) => core === 100),
+    );
     assert.equal(d.gpu.available, true);
     assert.deepEqual(
       {
