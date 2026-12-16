@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -25,19 +26,27 @@ AMBIENT, DIFFUSE = 0.3, 0.55
 
 def run(folder: Path, proxy: Proxy = "mesh") -> dict[str, str]:
     state = asset.load(folder)
-    params = state["params"]["views"]
-    wanted = [side for side in views.prompts_for(state, params) if side in CAMERAS]
+    params = json.loads(json.dumps(state["params"]))
+    wanted = list(views.prompts_for(state, params["views"]))
     mesh = proxy_mesh(folder, proxy)
-    size = Image.open(folder / "concept.png").size
+    size = concept_size(folder)
     scale = common_scale(mesh, wanted, size)
     written = {}
     for side in wanted:
         name = f"shape_{side}.png"
         draw(mesh, side, size, scale).save(folder / name)
-        params[f"{side}_shape"] = name
+        params["views"][f"{side}_shape"] = name
         written[side] = name
-    asset.save(folder, state)
+    asset.replace_params(folder, params)
     return written
+
+
+def concept_size(folder: Path) -> tuple[int, int]:
+    concept = folder / "concept.png"
+    if not concept.exists():
+        raise AssetError(f"no concept.png in {folder}: run the concept stage first")
+    with Image.open(concept) as image:
+        return image.size
 
 
 def proxy_mesh(folder: Path, proxy: Proxy) -> trimesh.Trimesh:
@@ -73,8 +82,6 @@ def draw(mesh: trimesh.Trimesh, side: str, size: tuple[int, int], scale: float) 
     picture = Image.new("RGB", size, BACKGROUND)
     pen = ImageDraw.Draw(picture)
     for face in np.argsort(depth):
-        if light[face] <= 0:
-            continue
-        shade = round(255 * (AMBIENT + DIFFUSE * light[face]))
+        shade = round(255 * (AMBIENT + DIFFUSE * abs(light[face])))
         pen.polygon([tuple(point) for point in points[mesh.faces[face]]], fill=(shade, shade, shade))
     return picture

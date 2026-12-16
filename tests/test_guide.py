@@ -69,7 +69,8 @@ def test_a_shape_guide_is_drawn_from_the_proxy_for_each_view_and_the_views_stage
 
     views.run(folder, state, state["params"]["views"])
     (prompt,) = [prompt for prompt in references if prompt != state["prompt"]]
-    assert len(references[prompt]) == 2
+    _, shape = references[prompt]
+    assert np.array_equal(np.asarray(shape), np.asarray(Image.open(folder / f"shape_{side}.png").convert("RGB")))
 
 
 def test_the_back_and_side_profiles_face_the_way_the_view_rules_say(tmp_path: Path):
@@ -103,3 +104,50 @@ def test_an_asset_with_no_proxy_mesh_gets_a_flat_slab_only_when_asked(tmp_path: 
     assert json.loads(capsys.readouterr().out) == {"top": "shape_top.png"}
     width, height = drawn_extent(folder / "shape_top.png")
     assert width == pytest.approx(height, rel=0.05)
+
+
+def test_a_new_guide_marks_the_views_and_every_later_stage_stale(tmp_path: Path):
+    folder = with_box_proxy(example_asset(tmp_path, "coin-token"))
+    state = asset.load(folder)
+    for stage in asset.STAGES:
+        state["stages"][stage]["status"] = "done"
+    asset.save(folder, state)
+
+    guide.run(folder)
+
+    stages = asset.load(folder)["stages"]
+    assert [stages[stage]["status"] for stage in asset.STAGES] == ["done", "stale", "stale", "stale", "stale"]
+
+
+def test_a_mesh_with_inward_faces_still_leaves_no_hole_in_the_guide(tmp_path: Path):
+    folder = example_asset(tmp_path, "coin-token")
+    box = trimesh.creation.box(extents=(1.0, 1.0, 1.0))
+    upward = box.face_normals[:, 1] > 0.5
+    faces = box.faces.copy()
+    faces[upward] = faces[upward][:, ::-1]
+    trimesh.Trimesh(box.vertices, faces, process=False).export(folder / "raw.glb")
+
+    guide.run(folder)
+
+    pixels = np.asarray(Image.open(folder / "shape_top.png").convert("L")) < 250
+    rows, columns = np.nonzero(pixels)
+    assert pixels[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1].all()
+
+
+def test_the_back_is_mirrored_from_the_front_and_the_top_has_the_front_at_the_bottom(tmp_path: Path):
+    folder = asset.create(tmp_path, "crate", "a crate", "generic", ["views.sides=['back', 'top']"], None)
+    Image.new("RGB", (256, 256), "white").save(folder / "concept.png")
+    marker = trimesh.creation.box(extents=(0.2, 0.2, 0.2))
+    marker.apply_translation((0.3, 0.4, 0.6))
+    trimesh.util.concatenate([trimesh.creation.box(extents=(1.0, 0.6, 1.0)), marker]).export(folder / "raw.glb")
+
+    guide.run(folder)
+
+    def marker_side(view: str, rows: slice) -> str:
+        pixels = np.asarray(Image.open(folder / f"shape_{view}.png").convert("L")) < 250
+        filled = np.nonzero(pixels.any(axis=1))[0]
+        edge = pixels[filled[rows]]
+        return "left" if np.nonzero(edge)[1].mean() < np.nonzero(pixels)[1].mean() else "right"
+
+    assert marker_side("back", slice(0, 3)) == "left"
+    assert marker_side("top", slice(-3, None)) == "right"
