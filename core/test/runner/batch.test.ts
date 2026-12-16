@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
@@ -319,10 +320,12 @@ test("a manifest that cannot be read refuses the batch that names it and the oth
 
 test("a second runner on the same store is refused while the first one works", async () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { sleep_ms: 600 } })]));
+  const release = join(mkdtempSync(join(tmpdir(), "assetgen-release-")), "go");
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { hold_until_file: release } })]));
   const first = cliStart(world, "run");
   await until(() => started(world).length === 1, "the job to start");
   const second = cli(world, "run");
+  writeFileSync(release, "");
   assert.equal(second.code, 1);
   assert.match(second.stderr, /another runner is working on .* \(runner pid \d+\)/);
   assert.equal(await first.exited, 0);

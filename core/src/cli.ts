@@ -11,6 +11,7 @@ import { queueLines, queueReport, statusLines, statusReport } from "./runner/sta
 import { reportLines, verifyStore } from "./verify.ts";
 
 const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
+       node core/src/cli.ts check mesh|uv|texture|silhouette|lod ...   (check --help)
 
   verify             recompute the sha256 of every file a manifest names; exit 1 when a
                      file is missing, differs, or a manifest breaks the contract
@@ -66,6 +67,11 @@ function runLines(report: RunReport): string[] {
     ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
     `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
   ];
+}
+
+if (process.argv[2] === "check") {
+  const { runCheck } = await import("./mesh/cli.ts");
+  process.exit(await runCheck(process.argv.slice(3)));
 }
 
 const { values, positionals } = options();

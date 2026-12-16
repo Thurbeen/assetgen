@@ -4,14 +4,14 @@ import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { addBatch, batch, cliJson, cliStart, fakeWorker, makeWorld, stage, started, workerNotes, type World } from "./support.ts";
 
-function gpuBatch(world: World, name: string, assets: string[], minVramMib: number) {
-  return batch(world, name, assets, [stage("shape", { params: { sleep_ms: 200 } })], { workers: { fake: fakeWorker(world, minVramMib) } });
+function gpuBatch(world: World, name: string, assets: string[], minVramMib: number, sleepMs = 200) {
+  return batch(world, name, assets, [stage("shape", { params: { sleep_ms: sleepMs } })], { workers: { fake: fakeWorker(world, minVramMib) } });
 }
 
-async function runTogether(minVramMib: number): Promise<{ start: number; end: number }[]> {
+async function runTogether(minVramMib: number, sleepMs?: number): Promise<{ start: number; end: number }[]> {
   const lock = `assetgen-test-shared-${process.pid}-${minVramMib}`;
   const worlds = [makeWorld({ gpuLock: lock }), makeWorld({ gpuLock: lock })];
-  for (const world of worlds) addBatch(world, gpuBatch(world, "b1", ["anvil", "barrel"], minVramMib));
+  for (const world of worlds) addBatch(world, gpuBatch(world, "b1", ["anvil", "barrel"], minVramMib, sleepMs));
   const codes = await Promise.all(worlds.map((world) => cliStart(world, "run").exited));
   assert.deepEqual(codes, [0, 0]);
   return worlds.flatMap((world) => {
@@ -29,7 +29,8 @@ test("two runners never run their GPU jobs at the same time", async () => {
 });
 
 test("jobs that need no GPU do overlap across runners", async () => {
-  const spans = await runTogether(0);
+  const longEnoughToOverlapOnABusyMachine = 1500;
+  const spans = await runTogether(0, longEnoughToOverlapOnABusyMachine);
   assert.equal(spans.length, 4);
   assert.ok(overlaps(spans) > 0);
 });

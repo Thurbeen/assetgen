@@ -15,6 +15,9 @@
     "test:python": "node --test \"test-python/**/*.test.ts\""
   },
   "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "fast-png": "8.0.0",
+    "manifold-3d": "4.0.0",
     "typebox": "1.4.9"
   },
   "devDependencies": {

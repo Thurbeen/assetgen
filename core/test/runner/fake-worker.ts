@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -8,7 +8,7 @@ type FakeJob = {
   asset: string;
   stage: string;
   inputs: Record<string, { path: string; sha256: string }>;
-  params: { sleep_ms?: number; fail?: string; crash?: boolean; files?: string[]; redo_comments?: string[]; half_result?: boolean; wrong_hash?: boolean; rewrite_round?: string };
+  params: { sleep_ms?: number; hold_until_file?: string; fail?: string; crash?: boolean; files?: string[]; redo_comments?: string[]; half_result?: boolean; wrong_hash?: boolean; rewrite_round?: string };
   output_dir: string;
 };
 
@@ -20,6 +20,7 @@ const note = (event: string) => appendFileSync(log, `${JSON.stringify({ event, j
 
 note("start");
 await sleep(job.params.sleep_ms ?? 0);
+while (job.params.hold_until_file && !existsSync(job.params.hold_until_file)) await sleep(20);
 if (job.params.crash) process.exit(3);
 
 const outputs: Record<string, string> = {};
