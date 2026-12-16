@@ -16,7 +16,13 @@ export const VIEWPORTS: Viewport[] = [
 ];
 
 export function findChromium(): string | undefined {
-  const candidates = [process.env.CHROME_BIN, "chromium", "chromium-browser", "google-chrome", "google-chrome-stable"].filter(Boolean) as string[];
+  const candidates = [
+    process.env.CHROME_BIN,
+    "chromium",
+    "chromium-browser",
+    "google-chrome",
+    "google-chrome-stable",
+  ].filter(Boolean) as string[];
   return candidates.find((name) => spawnSync(name, ["--version"], { stdio: "ignore" }).status === 0);
 }
 
@@ -26,7 +32,10 @@ type Reply = { id?: number; result?: Record<string, unknown>; error?: { message:
 
 export class Browser {
   private nextId = 1;
-  private readonly waiting = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
+  private readonly waiting = new Map<
+    number,
+    { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }
+  >();
   private session: string | undefined;
   private readonly chromium: ChildProcess;
   private readonly socket: WebSocket;
@@ -48,7 +57,19 @@ export class Browser {
 
   static async launch(executable: string): Promise<Browser> {
     const profile = mkdtempSync(join(tmpdir(), "assetgen-dashboard-chromium-"));
-    const chromium = spawn(executable, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+    const chromium = spawn(
+      executable,
+      [
+        "--headless=new",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profile}`,
+        "--no-first-run",
+        "--disable-gpu",
+        "--hide-scrollbars",
+        "about:blank",
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    );
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";
       chromium.stderr?.on("data", (chunk: Buffer) => {
@@ -75,7 +96,10 @@ export class Browser {
   send(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const overdue = setTimeout(() => reject(new Error(`${method} got no answer in ${REPLY_TIMEOUT_MS} ms`)), REPLY_TIMEOUT_MS);
+      const overdue = setTimeout(
+        () => reject(new Error(`${method} got no answer in ${REPLY_TIMEOUT_MS} ms`)),
+        REPLY_TIMEOUT_MS,
+      );
       this.waiting.set(id, {
         resolve: (value) => {
           clearTimeout(overdue);
@@ -91,13 +115,25 @@ export class Browser {
   }
 
   async viewport(v: Viewport) {
-    await this.send("Emulation.setDeviceMetricsOverride", { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: v.touch });
-    await this.send("Emulation.setTouchEmulationEnabled", v.touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    await this.send("Emulation.setDeviceMetricsOverride", {
+      width: v.width,
+      height: v.height,
+      deviceScaleFactor: 1,
+      mobile: v.touch,
+    });
+    await this.send(
+      "Emulation.setTouchEmulationEnabled",
+      v.touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false },
+    );
   }
 
   async evaluate<T>(expression: string): Promise<T> {
-    const reply = (await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { result: { value: T }; exceptionDetails?: { text: string; exception?: { description?: string } } };
-    if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+    const reply = (await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as {
+      result: { value: T };
+      exceptionDetails?: { text: string; exception?: { description?: string } };
+    };
+    if (reply.exceptionDetails)
+      throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
     return reply.result.value;
   }
 
@@ -118,8 +154,17 @@ export class Browser {
   async key(key: string, modifiers = 0) {
     const code: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 };
     const text = key.length === 1 ? key : key === "Enter" ? "\r" : undefined;
-    const base = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: code[key] ?? key.toUpperCase().charCodeAt(0), modifiers };
-    await this.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text } : {}) });
+    const base = {
+      key,
+      code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+      windowsVirtualKeyCode: code[key] ?? key.toUpperCase().charCodeAt(0),
+      modifiers,
+    };
+    await this.send("Input.dispatchKeyEvent", {
+      type: text ? "keyDown" : "rawKeyDown",
+      ...base,
+      ...(text ? { text } : {}),
+    });
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   }
 
@@ -138,7 +183,9 @@ export class Browser {
   }
 
   async tap(selector: string) {
-    const point = await this.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const point = await this.evaluate<{ x: number; y: number }>(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+    );
     await this.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await this.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }

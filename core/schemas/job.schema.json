@@ -39,10 +39,7 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": [
-          "path",
-          "sha256"
-        ],
+        "required": ["path", "sha256"],
         "properties": {
           "path": {
             "type": "string",
@@ -64,10 +61,7 @@
     },
     "tool": {
       "type": "object",
-      "required": [
-        "name",
-        "version"
-      ],
+      "required": ["name", "version"],
       "properties": {
         "name": {
           "type": "string"

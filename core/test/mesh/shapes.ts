@@ -34,7 +34,12 @@ export function cube(): Shape {
   let face = 0;
   for (const axis of [0, 1, 2]) {
     for (const side of [-1, 1]) {
-      const corners: Uv[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      const corners: Uv[] = [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ];
       if (side < 0) corners.reverse();
       const first = positions.length;
       for (const [u, v] of corners) {
@@ -43,7 +48,10 @@ export function cube(): Shape {
         point[(axis + 1) % 3] = u;
         point[(axis + 2) % 3] = v;
         positions.push(point);
-        uvs.push([FACE_UV_MARGIN + FACE_UV_CELL * (face % 3) + (FACE_UV_SIZE * (u + 1)) / 2, FACE_UV_MARGIN + FACE_UV_CELL * Math.floor(face / 3) + (FACE_UV_SIZE * (v + 1)) / 2]);
+        uvs.push([
+          FACE_UV_MARGIN + FACE_UV_CELL * (face % 3) + (FACE_UV_SIZE * (u + 1)) / 2,
+          FACE_UV_MARGIN + FACE_UV_CELL * Math.floor(face / 3) + (FACE_UV_SIZE * (v + 1)) / 2,
+        ]);
       }
       triangles.push([first, first + 1, first + 2], [first, first + 2, first + 3]);
       face += 1;
@@ -92,9 +100,22 @@ export function quad(origin: Point, size: number, uvOrigin: Uv, uvSize: Uv): Sha
   const [u, v] = uvOrigin;
   const [du, dv] = uvSize;
   return {
-    positions: [[x, y, z], [x + size, y, z], [x + size, y + size, z], [x, y + size, z]],
-    uvs: [[u, v], [u + du, v], [u + du, v + dv], [u, v + dv]],
-    triangles: [[0, 1, 2], [0, 2, 3]],
+    positions: [
+      [x, y, z],
+      [x + size, y, z],
+      [x + size, y + size, z],
+      [x, y + size, z],
+    ],
+    uvs: [
+      [u, v],
+      [u + du, v],
+      [u + du, v + dv],
+      [u, v + dv],
+    ],
+    triangles: [
+      [0, 1, 2],
+      [0, 2, 3],
+    ],
   };
 }
 
@@ -115,12 +136,22 @@ export function grid(cells: number, extras: Pick<Shape, "skinned"> & { withUvs?:
       triangles.push([corner, corner + 1, corner + side + 1], [corner, corner + side + 1, corner + side]);
     }
   }
-  return { positions, triangles, ...(extras.withUvs === false ? {} : { uvs }), ...(extras.skinned ? { skinned: true } : {}) };
+  return {
+    positions,
+    triangles,
+    ...(extras.withUvs === false ? {} : { uvs }),
+    ...(extras.skinned ? { skinned: true } : {}),
+  };
 }
 
 export type Placement = { translation?: Point; scale?: Point };
 
-export async function writeGlb(folder: string, name: string, shapes: Shape[], placement: Placement = {}): Promise<string> {
+export async function writeGlb(
+  folder: string,
+  name: string,
+  shapes: Shape[],
+  placement: Placement = {},
+): Promise<string> {
   const document = new Document();
   const buffer = document.createBuffer();
   const scene = document.createScene();
@@ -134,22 +165,42 @@ export async function writeGlb(folder: string, name: string, shapes: Shape[], pl
     const materialName = shape.material ?? "body";
     const material = materials.get(materialName) ?? document.createMaterial(materialName);
     materials.set(materialName, material);
-    if (shape.baseColourPng) material.setBaseColorTexture(document.createTexture(materialName).setImage(shape.baseColourPng).setMimeType("image/png"));
+    if (shape.baseColourPng)
+      material.setBaseColorTexture(
+        document.createTexture(materialName).setImage(shape.baseColourPng).setMimeType("image/png"),
+      );
     const corners = shape.withoutIndices ? shape.triangles.flat() : null;
     const positions = corners ? corners.map((corner) => shape.positions[corner] ?? [0, 0, 0]) : shape.positions;
     const uvs = corners && shape.uvs ? corners.map((corner) => shape.uvs?.[corner] ?? [0, 0]) : shape.uvs;
     const primitive = document
       .createPrimitive()
       .setMaterial(material)
-      .setAttribute("POSITION", document.createAccessor().setType("VEC3").setArray(new Float32Array(positions.flat())).setBuffer(buffer));
-    if (!corners) primitive.setIndices(document.createAccessor().setType("SCALAR").setArray(new Uint16Array(shape.triangles.flat())).setBuffer(buffer));
-    if (uvs) primitive.setAttribute("TEXCOORD_0", document.createAccessor().setType("VEC2").setArray(new Float32Array(uvs.flat())).setBuffer(buffer));
+      .setAttribute(
+        "POSITION",
+        document.createAccessor().setType("VEC3").setArray(new Float32Array(positions.flat())).setBuffer(buffer),
+      );
+    if (!corners)
+      primitive.setIndices(
+        document.createAccessor().setType("SCALAR").setArray(new Uint16Array(shape.triangles.flat())).setBuffer(buffer),
+      );
+    if (uvs)
+      primitive.setAttribute(
+        "TEXCOORD_0",
+        document.createAccessor().setType("VEC2").setArray(new Float32Array(uvs.flat())).setBuffer(buffer),
+      );
     if (shape.skinned) {
       const count = positions.length;
       const weights = new Float32Array(count * 4);
       for (let vertex = 0; vertex < count; vertex++) weights[vertex * 4] = vertex === shape.unweightedVertex ? 0 : 1;
       primitive
-        .setAttribute("JOINTS_0", document.createAccessor().setType("VEC4").setArray(new Uint8Array(count * 4)).setBuffer(buffer))
+        .setAttribute(
+          "JOINTS_0",
+          document
+            .createAccessor()
+            .setType("VEC4")
+            .setArray(new Uint8Array(count * 4))
+            .setBuffer(buffer),
+        )
         .setAttribute("WEIGHTS_0", document.createAccessor().setType("VEC4").setArray(weights).setBuffer(buffer));
       const joint = document.createNode("root-bone");
       scene.addChild(joint);
@@ -164,7 +215,13 @@ export async function writeGlb(folder: string, name: string, shapes: Shape[], pl
 
 export type Rgba = [number, number, number, number];
 
-export function writePng(folder: string, name: string, width: number, height: number, pixel: (x: number, y: number) => Rgba): string {
+export function writePng(
+  folder: string,
+  name: string,
+  width: number,
+  height: number,
+  pixel: (x: number, y: number) => Rgba,
+): string {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(pixel(x, y), (y * width + x) * 4);
   const path = join(folder, `${name}.png`);

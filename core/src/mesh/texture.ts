@@ -26,10 +26,22 @@ export type TextureMetrics = {
 };
 
 export const TEXTURE_RULES = {
-  maxPaletteDistanceMean: { bound: "max", measure: "mean distance to the palette", value: (metrics) => metrics.paletteDistanceMean },
-  maxPaletteDistanceMax: { bound: "max", measure: "largest distance to the palette", value: (metrics) => metrics.paletteDistanceMax },
+  maxPaletteDistanceMean: {
+    bound: "max",
+    measure: "mean distance to the palette",
+    value: (metrics) => metrics.paletteDistanceMean,
+  },
+  maxPaletteDistanceMax: {
+    bound: "max",
+    measure: "largest distance to the palette",
+    value: (metrics) => metrics.paletteDistanceMax,
+  },
   maxAtlasSize: { bound: "max", measure: "longest atlas side in pixels", value: (metrics) => metrics.atlasLongestSide },
-  minAtlasSize: { bound: "min", measure: "shortest atlas side in pixels", value: (metrics) => metrics.atlasShortestSide },
+  minAtlasSize: {
+    bound: "min",
+    measure: "shortest atlas side in pixels",
+    value: (metrics) => metrics.atlasShortestSide,
+  },
   maxMaterials: { bound: "max", measure: "materials", value: (metrics) => metrics.materials },
 } satisfies Rules<TextureMetrics>;
 
@@ -58,10 +70,22 @@ function measureMap(image: Image, palette: Palette | null): Measured {
     paletteDistanceMax = Math.max(paletteDistanceMax, nearest.distance);
   }
   const measured = opaquePixels > 0;
-  return { map: { ...size, opaquePixels, paletteDistanceMean: measured ? distanceSum / opaquePixels : null, paletteDistanceMax: measured ? paletteDistanceMax : null }, distanceSum };
+  return {
+    map: {
+      ...size,
+      opaquePixels,
+      paletteDistanceMean: measured ? distanceSum / opaquePixels : null,
+      paletteDistanceMax: measured ? paletteDistanceMax : null,
+    },
+    distanceSum,
+  };
 }
 
-export async function checkTextures(files: string[], thresholds: TextureThresholds, options: TextureOptions): Promise<CheckResult<TextureMetrics>> {
+export async function checkTextures(
+  files: string[],
+  thresholds: TextureThresholds,
+  options: TextureOptions,
+): Promise<CheckResult<TextureMetrics>> {
   const images: Image[] = [];
   let materials: number | null = null;
   for (const file of files) {
@@ -72,13 +96,17 @@ export async function checkTextures(files: string[], thresholds: TextureThreshol
     const model = await loadModel(file);
     materials = (materials ?? 0) + model.materials;
     for (const embedded of model.baseColourImages) {
-      if (embedded.mimeType !== PNG) throw new ImageError(`${file}: ${embedded.name} is ${embedded.mimeType}; only PNG maps are read`);
+      if (embedded.mimeType !== PNG)
+        throw new ImageError(`${file}: ${embedded.name} is ${embedded.mimeType}; only PNG maps are read`);
       images.push(decodePng(embedded.bytes, `${file}: ${embedded.name}`));
     }
   }
   const measured = images.map((image) => measureMap(image, options.palette));
   const maps = measured.map((each) => each.map);
-  const largest = maps.reduce<MapMetrics | null>((best, map) => (best && best.width * best.height >= map.width * map.height ? best : map), null);
+  const largest = maps.reduce<MapMetrics | null>(
+    (best, map) => (best && best.width * best.height >= map.width * map.height ? best : map),
+    null,
+  );
   const opaquePixels = maps.reduce((sum, map) => sum + map.opaquePixels, 0);
   const compared = options.palette !== null && opaquePixels > 0;
   const metrics: TextureMetrics = {

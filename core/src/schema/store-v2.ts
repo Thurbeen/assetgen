@@ -7,7 +7,9 @@ export const StageState = Type.Enum(["queued", "running", "produced", "checked",
 
 const Tool = Type.Object({ name: Type.String(), version: Type.String() }, closed);
 
-const WorkerImage = Type.Union([ImageDigest, Type.Null()], { description: "null for a stage that runs in the core's own process" });
+const WorkerImage = Type.Union([ImageDigest, Type.Null()], {
+  description: "null for a stage that runs in the core's own process",
+});
 
 const Provenance = Type.Object(
   {
@@ -63,7 +65,10 @@ const Review = Type.Object(
     stage: Type.String(),
     decision: Type.Enum(["approved", "redo"]),
     comment: Type.String(),
-    outputs: Type.Record(StorePath, Sha256, { additionalProperties: false, description: "the output hashes the decision is tied to; it is void once one changes" }),
+    outputs: Type.Record(StorePath, Sha256, {
+      additionalProperties: false,
+      description: "the output hashes the decision is tied to; it is void once one changes",
+    }),
     by: Type.String(),
     at: Timestamp,
   },
@@ -72,7 +77,12 @@ const Review = Type.Object(
 
 export const Reviews = Type.Object(
   { version: Version(2), entries: Type.Array(Review) },
-  { ...closed, title: "Stage approvals", description: "approvals and redo requests per stage, store contract version 2; the latest entry of an asset, round and stage wins" },
+  {
+    ...closed,
+    title: "Stage approvals",
+    description:
+      "approvals and redo requests per stage, store contract version 2; the latest entry of an asset, round and stage wins",
+  },
 );
 
 const Finding = Type.Object(

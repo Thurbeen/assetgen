@@ -27,11 +27,14 @@ const PIPELINE = "_pipeline";
 function readJson(path: string): unknown {
   let text: string;
   try {
-    if (!statSync(path).isFile()) throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: "is not a regular file" }]);
+    if (!statSync(path).isFile())
+      throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: "is not a regular file" }]);
     text = readFileSync(path, "utf8");
   } catch (error) {
     if (error instanceof ContractError) throw error;
-    throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: `cannot be read: ${(error as NodeJS.ErrnoException).code ?? String(error)}` }]);
+    throw new ContractError(path, [
+      { field: WHOLE_DOCUMENT, message: `cannot be read: ${(error as NodeJS.ErrnoException).code ?? String(error)}` },
+    ]);
   }
   try {
     return JSON.parse(text);
@@ -57,7 +60,8 @@ export function listAssets(store: string): string[] {
     .sort();
 }
 
-const declaredVersion = (document: unknown): unknown => (typeof document === "object" && document !== null && "version" in document ? document.version : undefined);
+const declaredVersion = (document: unknown): unknown =>
+  typeof document === "object" && document !== null && "version" in document ? document.version : undefined;
 
 function parseManifest(document: unknown, path: string): StoredManifest {
   const version = declaredVersion(document);
@@ -69,15 +73,24 @@ function parseManifest(document: unknown, path: string): StoredManifest {
 export function readManifest(store: string, asset: string): StoredManifest {
   const path = join(store, asset, MANIFEST);
   const stored = parseManifest(readJson(path), path);
-  if (stored.manifest.id !== asset) throw new ContractError(path, [{ field: "/id", message: `must be the folder's name, ${asset}` }]);
+  if (stored.manifest.id !== asset)
+    throw new ContractError(path, [{ field: "/id", message: `must be the folder's name, ${asset}` }]);
   return stored;
 }
 
 export function namedFiles(stored: StoredManifest): NamedFile[] {
-  const rounds: Record<string, { stages: Record<string, { files: Record<string, string> } | { outputs: Record<string, string> }> }> = stored.manifest.rounds;
+  const rounds: Record<
+    string,
+    { stages: Record<string, { files: Record<string, string> } | { outputs: Record<string, string> }> }
+  > = stored.manifest.rounds;
   return Object.entries(rounds).flatMap(([round, { stages }]) =>
     Object.entries(stages).flatMap(([stage, record]) =>
-      Object.entries("files" in record ? record.files : record.outputs).map(([file, sha256]) => ({ round, stage, file, sha256 })),
+      Object.entries("files" in record ? record.files : record.outputs).map(([file, sha256]) => ({
+        round,
+        stage,
+        file,
+        sha256,
+      })),
     ),
   );
 }
@@ -115,7 +128,10 @@ function filesOf(dir: string, extension: string): string[] {
 
 export function readBatchManifests(store: string): { name: string; manifest: BatchManifest }[] {
   const dir = join(store, PIPELINE, "manifests");
-  return filesOf(dir, ".json").map((file) => ({ name: basename(file, ".json"), manifest: parseBatchManifest(readJson(join(dir, file)), join(dir, file)) }));
+  return filesOf(dir, ".json").map((file) => ({
+    name: basename(file, ".json"),
+    manifest: parseBatchManifest(readJson(join(dir, file)), join(dir, file)),
+  }));
 }
 
 export function listLogs(store: string): string[] {

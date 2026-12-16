@@ -17,14 +17,16 @@ export function readJson<T>(path: string | undefined, fallback: T): T {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function records<T>(value: unknown, required: string[]): T[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item) => isRecord(item) && required.every((key) => typeof item[key] === "string")) as T[];
 }
 
-export const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+export const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
 type Process = { pid: number; args: string[] };
 
@@ -33,7 +35,10 @@ export function processes(): Process[] {
   for (const name of readdirSync("/proc")) {
     if (!/^\d+$/.test(name)) continue;
     try {
-      found.push({ pid: Number(name), args: readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0").filter(Boolean) });
+      found.push({
+        pid: Number(name),
+        args: readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0").filter(Boolean),
+      });
     } catch {}
   }
   return found;
@@ -42,7 +47,9 @@ export function processes(): Process[] {
 function processEnv(pid: number): Record<string, string> {
   try {
     const pairs = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
-    return Object.fromEntries(pairs.filter((p) => p.includes("=")).map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]));
+    return Object.fromEntries(
+      pairs.filter((p) => p.includes("=")).map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]),
+    );
   } catch {
     return {};
   }
@@ -55,7 +62,13 @@ export function generatedImages(config: Config): Image[] {
   for (const path of globSync("*/work/*/*.png", { cwd: config.store })) {
     try {
       const [asset, , round, file] = path.split("/");
-      images.push({ path, asset, round, view: viewOfFile(file) ?? basename(file, ".png"), mtime: statSync(join(config.store, path)).mtimeMs });
+      images.push({
+        path,
+        asset,
+        round,
+        view: viewOfFile(file) ?? basename(file, ".png"),
+        mtime: statSync(join(config.store, path)).mtimeMs,
+      });
     } catch {}
   }
   return images.sort((a, b) => b.mtime - a.mtime);
@@ -125,7 +138,13 @@ export const gpuUsers = (procs: Process[] = processes()) => {
       continue;
     }
     if (fds.some((fd) => safeReadlink(`/proc/${pid}/fd/${fd}`) === CUDA_DEVICE)) {
-      users.push({ pid, command: args.map((a) => basename(a)).join(" ").slice(0, 160) });
+      users.push({
+        pid,
+        command: args
+          .map((a) => basename(a))
+          .join(" ")
+          .slice(0, 160),
+      });
     }
   }
   return users;
@@ -138,11 +157,15 @@ export function gpuState(procs: Process[], askDriver = true) {
 
 function driverDetail(): string {
   try {
-    return execFileSync("nvidia-smi", ["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader"], {
-      timeout: 3000,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
+    return execFileSync(
+      "nvidia-smi",
+      ["--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader"],
+      {
+        timeout: 3000,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    ).trim();
   } catch (error) {
     const output = String((error as { stdout?: string }).stdout ?? "").trim();
     return output.split("\n")[0] || "nvidia-smi unavailable";
@@ -175,7 +198,13 @@ const count = (value: unknown): number => (typeof value === "number" ? value : 0
 function readCoverage(config: Config) {
   const data = readJson<Coverage | null>(config.progress.coverage, null);
   const rows = records<Record<string, unknown>>(data?.rows, ["id"]).map(
-    (row): CoverageRow => ({ id: row.id as string, kind: text(row.kind) ?? "other", status: text(row.status) ?? "missing", round: text(row.round), present: strings(row.present) }),
+    (row): CoverageRow => ({
+      id: row.id as string,
+      kind: text(row.kind) ?? "other",
+      status: text(row.status) ?? "missing",
+      round: text(row.round),
+      present: strings(row.present),
+    }),
   );
   return { data: data ?? {}, rows };
 }
@@ -189,7 +218,13 @@ export function coverage(config: Config) {
     byKind[row.kind] ??= { covered: 0, partial: 0, missing: 0 };
     byKind[row.kind][row.status] = (byKind[row.kind][row.status] ?? 0) + 1;
   }
-  return { total: count(data.total), covered: count(data.covered), partial: count(data.partial), missing: count(data.missing), byKind };
+  return {
+    total: count(data.total),
+    covered: count(data.covered),
+    partial: count(data.partial),
+    missing: count(data.missing),
+    byKind,
+  };
 }
 
 export function monitor(config: Config) {

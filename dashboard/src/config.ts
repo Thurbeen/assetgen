@@ -25,7 +25,13 @@ export type Config = {
 };
 
 export type Swatch = { role: string; name: string; hex: string };
-export type Palette = { colours: Swatch[]; accents: { name: string; hex: string }[]; assign?: "crc32"; proposals?: string; notify: Notify[] };
+export type Palette = {
+  colours: Swatch[];
+  accents: { name: string; hex: string }[];
+  assign?: "crc32";
+  proposals?: string;
+  notify: Notify[];
+};
 
 type Raw = {
   store?: string;
@@ -33,10 +39,20 @@ type Raw = {
   kinds?: Record<string, string>;
   progress?: Record<string, string>;
   qa?: Record<string, string>;
-  review?: { decisions?: string; views?: Record<string, string[]>; notify?: { name: string; command: string[]; intro?: string }[] };
+  review?: {
+    decisions?: string;
+    views?: Record<string, string[]>;
+    notify?: { name: string; command: string[]; intro?: string }[];
+  };
   fleet?: { command?: string[]; request_label?: string };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
-  palette?: { colours?: Swatch[]; accents?: { name: string; hex: string }[]; assign?: string; proposals?: string; notify?: { name: string; command: string[]; intro?: string }[] };
+  palette?: {
+    colours?: Swatch[];
+    accents?: { name: string; hex: string }[];
+    assign?: string;
+    proposals?: string;
+    notify?: { name: string; command: string[]; intro?: string }[];
+  };
 };
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
@@ -44,7 +60,7 @@ const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), pa
 export function loadConfig(configPath: string | undefined, storeFlag: string | undefined): Config {
   const raw: Raw = configPath ? JSON.parse(readFileSync(configPath, "utf8")) : {};
   const storeValue = storeFlag ?? process.env.ASSETGEN_STORE ?? raw.store;
-  if (!storeValue) throw new Error("the dashboard needs a store: --store, ASSETGEN_STORE or \"store\" in the config");
+  if (!storeValue) throw new Error('the dashboard needs a store: --store, ASSETGEN_STORE or "store" in the config');
   const store = expandHome(storeValue);
   const under = (value?: string) => {
     if (!value) return undefined;
@@ -72,7 +88,9 @@ export function loadConfig(configPath: string | undefined, storeFlag: string | u
       views: raw.review?.views ?? {},
       notify: (raw.review?.notify ?? []).map((n) => ({ name: n.name, command: n.command, intro: n.intro ?? "" })),
     },
-    fleet: raw.fleet?.command?.length ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label } : undefined,
+    fleet: raw.fleet?.command?.length
+      ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label }
+      : undefined,
     device: raw.device
       ? {
           proc: raw.device.proc ?? "/proc",

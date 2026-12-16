@@ -16,7 +16,9 @@ export const ACCEPTED_BY_MANIFOLD = "NoError";
 export async function manifoldStatus(welded: Welded): Promise<string> {
   const wasm = await load();
   try {
-    const manifold = new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: Float32Array.from(welded.positions), triVerts: welded.triangles }));
+    const manifold = new wasm.Manifold(
+      new wasm.Mesh({ numProp: 3, vertProperties: Float32Array.from(welded.positions), triVerts: welded.triangles }),
+    );
     const status = manifold.status();
     manifold.delete();
     return status;

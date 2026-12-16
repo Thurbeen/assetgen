@@ -4,7 +4,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { CheckError, checkMesh, type CheckResult, type MeshThresholds, ModelError } from "../../src/mesh/index.ts";
 import { boundsOf, mirrorError } from "../../src/mesh/topology.ts";
-import { type Shape, cube, cubeWithFinOnAnEdge, cubeWithFlippedTopFace, cubeWithoutTopFace, cubeWithZeroAreaTriangle, quad, scratchFolder, writeGlb } from "./shapes.ts";
+import {
+  type Shape,
+  cube,
+  cubeWithFinOnAnEdge,
+  cubeWithFlippedTopFace,
+  cubeWithoutTopFace,
+  cubeWithZeroAreaTriangle,
+  quad,
+  scratchFolder,
+  writeGlb,
+} from "./shapes.ts";
 
 const STRICT: MeshThresholds = {
   maxNonManifoldEdges: 0,
@@ -29,10 +39,21 @@ test("a closed cube passes every mesh check", async () => {
   assert.equal(result.verdicts.length, Object.keys(STRICT).length);
   const { metrics } = result;
   assert.deepEqual(
-    [metrics.triangles, metrics.vertices, metrics.weldedVertices, metrics.parts, metrics.materials, metrics.primitives, metrics.meshNodes],
+    [
+      metrics.triangles,
+      metrics.vertices,
+      metrics.weldedVertices,
+      metrics.parts,
+      metrics.materials,
+      metrics.primitives,
+      metrics.meshNodes,
+    ],
     [12, 24, 8, 1, 1, 1, 1],
   );
-  assert.deepEqual([metrics.nonManifoldEdges, metrics.boundaryEdges, metrics.inconsistentEdges, metrics.degenerateTriangles], [0, 0, 0, 0]);
+  assert.deepEqual(
+    [metrics.nonManifoldEdges, metrics.boundaryEdges, metrics.inconsistentEdges, metrics.degenerateTriangles],
+    [0, 0, 0, 0],
+  );
   assert.equal(metrics.symmetryMaxError, 0);
   assert.deepEqual(metrics.manifold3d, { status: "NoError", agrees: true });
 });
@@ -68,7 +89,18 @@ test("a zero-area triangle fails only the degenerate check", async () => {
 });
 
 test("three points on one line are a degenerate triangle too", async () => {
-  const result = await checkMesh(await writeGlb(scratchFolder(), "sliver", [{ positions: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], triangles: [[0, 1, 2]] }]));
+  const result = await checkMesh(
+    await writeGlb(scratchFolder(), "sliver", [
+      {
+        positions: [
+          [0, 0, 0],
+          [1, 0, 0],
+          [2, 0, 0],
+        ],
+        triangles: [[0, 1, 2]],
+      },
+    ]),
+  );
   assert.equal(result.metrics.degenerateTriangles, 1);
 });
 
@@ -91,22 +123,38 @@ test("a shape that is not mirrored across the plane reports the distance to its 
   const result = await checkMesh(await writeGlb(scratchFolder(), "lopsided", [lopsided]), STRICT);
   assert.deepEqual(failed(result), ["maxSymmetryRelativeError"]);
   assert.ok(Math.abs(result.metrics.symmetryMaxError - 0.5) < 1e-6, String(result.metrics.symmetryMaxError));
-  const centred = await checkMesh(await writeGlb(scratchFolder(), "lopsided", [lopsided]), STRICT, { symmetryPlaneX: 0.25 });
+  const centred = await checkMesh(await writeGlb(scratchFolder(), "lopsided", [lopsided]), STRICT, {
+    symmetryPlaneX: 0.25,
+  });
   assert.deepEqual(failed(centred), []);
 });
 
 test("parts, materials and primitives are counted", async () => {
   const left = { ...quad([-2, 0, 0], 1, [0, 0], [0.2, 0.2]), material: "cloth" };
   const right = { ...quad([1, 0, 0], 1, [0.5, 0], [0.2, 0.2]), material: "metal" };
-  const result = await checkMesh(await writeGlb(scratchFolder(), "two", [left, right]), { maxParts: 1, maxMaterials: 1, maxPrimitives: 1 });
+  const result = await checkMesh(await writeGlb(scratchFolder(), "two", [left, right]), {
+    maxParts: 1,
+    maxMaterials: 1,
+    maxPrimitives: 1,
+  });
   assert.deepEqual(failed(result), ["maxParts", "maxMaterials", "maxPrimitives"]);
   assert.deepEqual([result.metrics.parts, result.metrics.materials, result.metrics.primitives], [2, 2, 2]);
 });
 
 test("a node's translation and scale move the mesh before it is measured", async () => {
-  const result = await checkMesh(await writeGlb(scratchFolder(), "placed", [cube()], { translation: [5, 0, 0], scale: [2, 1, 1] }), STRICT, { symmetryPlaneX: 5 });
+  const result = await checkMesh(
+    await writeGlb(scratchFolder(), "placed", [cube()], { translation: [5, 0, 0], scale: [2, 1, 1] }),
+    STRICT,
+    { symmetryPlaneX: 5 },
+  );
   assert.deepEqual(failed(result), []);
-  assert.deepEqual([result.metrics.boundsMin, result.metrics.boundsMax], [[3, -1, -1], [7, 1, 1]]);
+  assert.deepEqual(
+    [result.metrics.boundsMin, result.metrics.boundsMax],
+    [
+      [3, -1, -1],
+      [7, 1, 1],
+    ],
+  );
 });
 
 test("a mirror plane far from the mesh reports the exact distance to the mirror image", async () => {
@@ -115,7 +163,10 @@ test("a mirror plane far from the mesh reports the exact distance to the mirror 
 });
 
 test("a primitive with no index list is read three vertices to a triangle", async () => {
-  const result = await checkMesh(await writeGlb(scratchFolder(), "soup", [{ ...cube(), withoutIndices: true }]), STRICT);
+  const result = await checkMesh(
+    await writeGlb(scratchFolder(), "soup", [{ ...cube(), withoutIndices: true }]),
+    STRICT,
+  );
   assert.deepEqual(failed(result), []);
   assert.deepEqual([result.metrics.triangles, result.metrics.vertices, result.metrics.weldedVertices], [12, 36, 8]);
 });
@@ -141,10 +192,30 @@ test("two closed shells that touch along an edge: our pass reports the edge, man
 test("a model that requires an extension, or indexes a vertex it does not have, is refused", async () => {
   const folder = scratchFolder();
   const compressed = join(folder, "compressed.gltf");
-  writeFileSync(compressed, JSON.stringify({ asset: { version: "2.0" }, extensionsUsed: ["KHR_draco_mesh_compression"], extensionsRequired: ["KHR_draco_mesh_compression"] }));
-  await assert.rejects(checkMesh(compressed), (error: unknown) => error instanceof ModelError && /KHR_draco_mesh_compression/.test(error.message));
-  const broken: Shape = { positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 7]] };
-  await assert.rejects(checkMesh(await writeGlb(folder, "broken", [broken])), (error: unknown) => error instanceof ModelError && /vertex 7/.test(error.message));
+  writeFileSync(
+    compressed,
+    JSON.stringify({
+      asset: { version: "2.0" },
+      extensionsUsed: ["KHR_draco_mesh_compression"],
+      extensionsRequired: ["KHR_draco_mesh_compression"],
+    }),
+  );
+  await assert.rejects(
+    checkMesh(compressed),
+    (error: unknown) => error instanceof ModelError && /KHR_draco_mesh_compression/.test(error.message),
+  );
+  const broken: Shape = {
+    positions: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+    ],
+    triangles: [[0, 1, 7]],
+  };
+  await assert.rejects(
+    checkMesh(await writeGlb(folder, "broken", [broken])),
+    (error: unknown) => error instanceof ModelError && /vertex 7/.test(error.message),
+  );
 });
 
 function scatter(count: number, seed: number, stray: boolean): Float64Array {
@@ -158,13 +229,21 @@ function scatter(count: number, seed: number, stray: boolean): Float64Array {
   return positions;
 }
 
-function mirrorErrorByComparingEveryPair(positions: Float64Array, planeX: number): { maxError: number; meanError: number } {
+function mirrorErrorByComparingEveryPair(
+  positions: Float64Array,
+  planeX: number,
+): { maxError: number; meanError: number } {
   let maxError = 0;
   let total = 0;
   for (let vertex = 0; vertex < positions.length; vertex += 3) {
     let nearest = Infinity;
     for (let other = 0; other < positions.length; other += 3) {
-      nearest = Math.min(nearest, ((positions[other] ?? 0) - (2 * planeX - (positions[vertex] ?? 0))) ** 2 + ((positions[other + 1] ?? 0) - (positions[vertex + 1] ?? 0)) ** 2 + ((positions[other + 2] ?? 0) - (positions[vertex + 2] ?? 0)) ** 2);
+      nearest = Math.min(
+        nearest,
+        ((positions[other] ?? 0) - (2 * planeX - (positions[vertex] ?? 0))) ** 2 +
+          ((positions[other + 1] ?? 0) - (positions[vertex + 1] ?? 0)) ** 2 +
+          ((positions[other + 2] ?? 0) - (positions[vertex + 2] ?? 0)) ** 2,
+      );
     }
     maxError = Math.max(maxError, Math.sqrt(nearest));
     total += Math.sqrt(nearest);
@@ -173,18 +252,40 @@ function mirrorErrorByComparingEveryPair(positions: Float64Array, planeX: number
 }
 
 test("the symmetry search finds the same distances as comparing every pair of vertices", () => {
-  for (const [count, seed, stray, planeX] of [[1, 1, false, 0.5], [2, 2, false, 0], [300, 3, false, 0.5], [300, 4, false, -40], [300, 5, true, 0.5], [301, 6, true, 2000], [3000, 7, false, 0.5]] as const) {
+  for (const [count, seed, stray, planeX] of [
+    [1, 1, false, 0.5],
+    [2, 2, false, 0],
+    [300, 3, false, 0.5],
+    [300, 4, false, -40],
+    [300, 5, true, 0.5],
+    [301, 6, true, 2000],
+    [3000, 7, false, 0.5],
+  ] as const) {
     const positions = scatter(count, seed, stray);
     positions.copyWithin(3, 0, 3);
-    assert.deepEqual(mirrorError(positions, planeX), mirrorErrorByComparingEveryPair(positions, planeX), `${count} vertices, plane ${planeX}`);
+    assert.deepEqual(
+      mirrorError(positions, planeX),
+      mirrorErrorByComparingEveryPair(positions, planeX),
+      `${count} vertices, plane ${planeX}`,
+    );
   }
   assert.deepEqual(mirrorError(new Float64Array(0), 0), { maxError: 0, meanError: 0 });
   assert.equal(boundsOf(new Float64Array(0)).diagonal, 0);
 });
 
 test("a position that is not a number is refused", async () => {
-  const broken: Shape = { positions: [[0, 0, 0], [1, 0, 0], [0, NaN, 0]], triangles: [[0, 1, 2]] };
-  await assert.rejects(checkMesh(await writeGlb(scratchFolder(), "nan", [broken])), (error: unknown) => error instanceof ModelError && /POSITION/.test(error.message));
+  const broken: Shape = {
+    positions: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, NaN, 0],
+    ],
+    triangles: [[0, 1, 2]],
+  };
+  await assert.rejects(
+    checkMesh(await writeGlb(scratchFolder(), "nan", [broken])),
+    (error: unknown) => error instanceof ModelError && /POSITION/.test(error.message),
+  );
 });
 
 test("a vertex no triangle uses is left out of the bounds and the symmetry", async () => {
@@ -193,5 +294,8 @@ test("a vertex no triangle uses is left out of the bounds and the symmetry", asy
   withStray.uvs?.push([0, 0]);
   const result = await checkMesh(await writeGlb(scratchFolder(), "stray", [withStray]), STRICT);
   assert.deepEqual(failed(result), []);
-  assert.deepEqual([result.metrics.boundsMax, result.metrics.vertices, result.metrics.weldedVertices, result.metrics.symmetryMaxError], [[1, 1, 1], 25, 8, 0]);
+  assert.deepEqual(
+    [result.metrics.boundsMax, result.metrics.vertices, result.metrics.weldedVertices, result.metrics.symmetryMaxError],
+    [[1, 1, 1], 25, 8, 0],
+  );
 });
