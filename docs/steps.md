@@ -15,7 +15,7 @@ queue entry (batch, its stages)   manifest records    reviews.json, findings.jso
 
 ## The contract
 
-`stepsReport(store)` reads the store and writes nothing. A store with no `_pipeline/store.json` is not a runner store: the report says so and lists no asset, and its rentals are still read.
+`stepsReport(store)` reads the store and writes nothing. A store with no `_pipeline/store.json` is not a runner store. When it holds version 1 manifests or batch manifests, it is a live store and its steps come from the [live adapter](#live-stores) (`live: true`). Otherwise the report says it is not a runner store and lists no asset. Rentals are read either way.
 
 For each asset of each queued batch there is one run, and for each stage of the batch two steps, in the batch's order:
 
@@ -76,6 +76,25 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 ## Rented GPUs
 
 `core/src/rentals-report.ts` reads the instance records of the rental unit, `_pipeline/rentals/instances/<name>.json`, and `rentals.ceiling` in `_pipeline/settings.json`. For each instance it gives the pod id, GPU type and count, state (`starting`, `running`, `deleted`), seconds, cost at its listed price, and `forgotten`: not deleted while no runner holds the store or its batch is not running, so a pod left by a killed runner is flagged too. Whether a runner holds the store is read from `/proc/net/unix`, so the dashboard must run in the runner's network namespace: in a container of its own it would see every pod as forgotten. A record that cannot be read counts with the forgotten ones, since it may be a pod still billing. The total spent is set against the ceiling. A forgotten instance raises an alert on the Runs page and a count on the Monitor link of every page. The dashboard only reads these records; it calls no provider.
+
+## Live stores
+
+`core/src/live-steps.ts` maps what a live store's scripts and the Python pipeline already write onto the same steps. It reads and never writes. The dashboard passes it the project's `qa.findings` and `qa.reviewed` files.
+
+| Source | Gives |
+| --- | --- |
+| `_pipeline/manifests/<name>.json` | one run per asset and round, named after the batch; an asset not drawn yet is `queued` |
+| `<asset>/work/<round>/asset.json` | each stage's state, `metrics`, and `error` when it failed |
+| `<asset>/manifest.json` (version 1) | each stage's output files and their sha256 |
+| `_pipeline/logs/` | the log of a running or failed stage: its own `<stage>.log` in the work folder, else the newest `batch-<round>-<stage>-*.log`, else `<batch>.log`. `<batch>.done` marks a batch that ended |
+| `qa.findings`, `qa.reviewed` | the QA gate: `failed` while a finding about the round is open, `done` once the QA agent reviewed it. A finding whose `queued_as` names the round marks the run as its redraw |
+| `_pipeline/approvals.json` | the owner gate: the latest entry for the asset and round. `approved` is `done`, a comment is `failed` |
+
+Each run ends with two gates after its last stage: `<stage>.qa` and `<stage>.gate`. Approvals stay on the Review page: the Runs page links there and offers no runner review buttons for a live store.
+
+A stage's times come from `started_at` and `ended_at`, which the Python pipeline writes in UTC into each stage record of `asset.json` (`assetgen.stages.main`). A stage with a `started_at` and no later `ended_at` is running, unless its batch is marked done. Older records have neither: `ended_at` is then `finished` read as local time, and `started_at` is `seconds` before it.
+
+The dashboard keeps a live report for 4 seconds and sends `/api/steps` gzipped when the browser accepts it, since a large store gives several megabytes of steps.
 
 ## What the runner keeps for it
 

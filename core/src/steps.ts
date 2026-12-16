@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Review, StageRecord } from "./documents.ts";
+import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
 import { type RecordedEvent, readEvents, readLogTail } from "./runner/journal.ts";
 import {
@@ -69,8 +70,9 @@ export type Run = { batch: string; state: BatchState; round: string; refusal?: s
 export type AssetSteps = { id: string; kind: string; runs: Run[] };
 
 export type StepsReport =
-  | { store: string; runner: true; assets: AssetSteps[]; rentals: RentalsReport }
-  | { store: string; runner: false; reason: string; assets: []; rentals: RentalsReport };
+  | { store: string; runner: true; live: false; assets: AssetSteps[]; rentals: RentalsReport }
+  | { store: string; runner: false; live: true; assets: AssetSteps[]; rentals: RentalsReport }
+  | { store: string; runner: false; live: false; reason: string; assets: []; rentals: RentalsReport };
 
 const GATE_LABEL: Record<Gate, string> = { checks: "checks", qa: "QA review", owner: "owner approval" };
 const GATE_WAITS: Record<Gate, string> = {
@@ -290,12 +292,15 @@ const withPlacement = (step: Step, placement: Step["placement"], rental: StepRen
   ...(rental ? { rental } : {}),
 });
 
-export function stepsReport(store: string, now = Date.now()): StepsReport {
+export function stepsReport(store: string, now = Date.now(), live: LiveSources = {}): StepsReport {
   const rentals = rentalsReport(store, now);
+  if (!existsSync(join(store, PIPELINE, "store.json")) && hasLiveAssets(store))
+    return { store, runner: false, live: true, assets: liveSteps(store, live), rentals };
   if (!existsSync(join(store, PIPELINE, "store.json")))
     return {
       store,
       runner: false,
+      live: false,
       reason: `${store} is not a runner store: it holds no ${PIPELINE}/store.json`,
       assets: [],
       rentals,
@@ -347,5 +352,5 @@ export function stepsReport(store: string, now = Date.now()): StepsReport {
       assets.set(spec.id, asset);
     }
   }
-  return { store, runner: true, assets: [...assets.values()], rentals };
+  return { store, runner: true, live: false, assets: [...assets.values()], rentals };
 }
