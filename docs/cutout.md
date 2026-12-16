@@ -46,7 +46,7 @@ The stage never picks the GPU by itself. It asks ONNX Runtime for CUDA when the 
 | `cuda` | CUDA | `onnx/model_fp16.onnx` (16-bit floats) | the runner holds the job and `run` lists it as waiting |
 
 - A CUDA job that cannot load CUDA fails. It never falls back to the CPU, so `metrics.execution_provider` is always what ran.
-- The 32-bit file does not fit the RTX 2080: on its first image it failed to allocate with 7,784 MiB of the card's 8,192 MiB in use. The 16-bit file peaked at 5,917 MiB, of which 531 MiB belonged to the desktop. That is why the GPU variant uses it and declares 6,000 MiB.
+- The 32-bit file does not fit an 8 GB card: ONNX Runtime fails to allocate on the first image. The 16-bit file fits: on three synthetic images, the card's memory in use peaked at 4,967 MiB, of which 725 MiB belonged to other programs before the run. The GPU variant uses it and declares 6,000 MiB to leave room for larger convolution workspaces.
 - onnxruntime-node 1.31.1 downloads its CUDA provider when it is installed. The provider links to the CUDA 13 runtime (`libcublas.so.13`, `libcublasLt.so.13`, `libcudart.so.13`, `libcurand.so.10`) and cuDNN 9. They must be on the loader path, for example through `LD_LIBRARY_PATH`. The CI installs with `ONNXRUNTIME_NODE_INSTALL=skip` and runs on the CPU.
 - The session is made for one job and released when the job ends, so the card is free again when the lock is.
 
@@ -110,9 +110,9 @@ The stage follows the Python stage step by step so the mattes can be compared: P
 
 ## Not built in this unit
 
-- A session that stays loaded between jobs: each job hashes the cached file and loads the model again (the load alone measured 3.8 to 5.8 s on the GPU).
+- A session that stays loaded between jobs: each job hashes the cached file and loads the model again (the load alone took 5.1 to 6.9 s on an 8 GB GPU, on three synthetic images).
 - A person's override of a failed check.
 - A core-supplied version for an in-process stage, so the job key would follow the code without the batch's help.
 - Trying a failed check again only when something changed: the next `run` runs the job again, as it does for every failed job.
 - A tolerance test against PyTorch in the CI: it needs the weights. The parity script is the check, run by hand.
-- Moving the production store's cutouts: the runner does not write to that store yet.
+- Cutouts for a store the Python pipeline wrote: the runner does not write to such a store yet.
