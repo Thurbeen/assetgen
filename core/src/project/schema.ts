@@ -13,11 +13,13 @@ export type View = "front" | Side;
 
 const sideList = (description: string) => Type.Array(Side, { uniqueItems: true, description });
 
+export const Body = Type.Enum(["humanoid", "creature", "object"], {
+  description: "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs",
+});
+
 export const Kind = Type.Object(
   {
-    body: Type.Enum(["humanoid", "creature", "object"], {
-      description: "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs",
-    }),
+    body: Body,
     animated: Type.Optional(
       Type.Boolean({
         description: "the asset gets a skeleton: its source image and every view show the neutral rig-ready pose",
@@ -25,6 +27,9 @@ export const Kind = Type.Object(
     ),
     views: sideList("the views drawn after the front, which is the concept itself"),
     square: Type.Optional(Type.Boolean({ description: "drawn on a square canvas of canvas.square_side" })),
+    flat: Type.Optional(
+      Type.Boolean({ description: "a flat 2D image such as an icon: drawn from the front only, flat and centred" }),
+    ),
   },
   closed,
 );
@@ -44,7 +49,15 @@ export const ProjectConfig = Type.Object(
       },
       closed,
     ),
-    framing: Type.String({ description: "background, light and margin, added to the concept and every view" }),
+    framing: Type.String({
+      description: "background, light and margin, added to the concept and every view; shadows go in shadow",
+    }),
+    shadow: Type.Optional(
+      Type.Enum(["none", "ground"], {
+        description:
+          "none (the default): no cast shadow on the ground, only the subject's own shading; ground: a soft shadow under it",
+      }),
+    ),
     consistency: Type.Optional(
       Type.String({ description: "what else stays the same between views, added after the generic rule" }),
     ),
@@ -62,8 +75,15 @@ export const ProjectConfig = Type.Object(
     assets: Type.Optional(
       Type.Record(
         Type.String(),
-        Type.Object({ views: sideList("replaces the views of the asset's kind"), reason: Type.Optional(text) }, closed),
-        { description: "views of one asset that differ from its kind's" },
+        Type.Object(
+          {
+            views: Type.Optional(sideList("replaces the views of the asset's kind")),
+            body: Type.Optional(Body),
+            reason: Type.Optional(text),
+          },
+          closed,
+        ),
+        { description: "views or body of one asset that differ from its kind's" },
       ),
     ),
     view_wording: Type.Optional(

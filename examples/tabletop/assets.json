@@ -5,12 +5,28 @@
     "prompt": "A small scout meeple with a round hood and a satchel, facing the viewer",
     "seed": 3
   },
-  { "id": "dung-beetle", "kind": "beetle", "prompt": "A dung beetle with a glossy shell and six legs", "seed": 5 },
+  {
+    "id": "dung-beetle",
+    "kind": "beetle",
+    "prompt": "A dung beetle with a glossy shell and six legs",
+    "seed": 5
+  },
+  {
+    "id": "toad-guard",
+    "kind": "meeple",
+    "prompt": "A toad guard on four stubby legs with a tiny helmet",
+    "seed": 21
+  },
   {
     "id": "coin-token",
     "kind": "token",
     "prompt": "A round coin token with a star emblem, seen from the front",
     "seed": 8
   },
-  { "id": "paper-lamp", "kind": "lamp", "prompt": "A flat paper lamp on a short pole", "seed": 13 }
+  {
+    "id": "paper-lamp",
+    "kind": "lamp",
+    "prompt": "A flat paper lamp on a short pole",
+    "seed": 13
+  }
 ]

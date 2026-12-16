@@ -52,11 +52,12 @@ test("views come in a fixed order, the front first, and an asset's own views rep
 });
 
 test("only an animated humanoid or creature gets the rig-ready pose, in the pose the project picks", () => {
-  assert.match(poseRule(project, "gnome") ?? "", /A pose.*arms .* clear of the body.*legs apart.*hands open/);
-  assert.match(poseRule({ ...project, pose: { humanoid: "T" } }, "gnome") ?? "", /T pose/);
-  assert.match(poseRule(project, "snail") ?? "", /rest pose.*every limb visible and apart/);
-  assert.equal(poseRule(project, "statue"), undefined);
-  assert.equal(poseRule(project, "planter"), undefined);
+  const pose = (config: ProjectConfig, kind: string) => poseRule(config, { id: "one", kind });
+  assert.match(pose(project, "gnome") ?? "", /A pose.*arms .* clear of the body.*legs apart.*hands open/);
+  assert.match(pose({ ...project, pose: { humanoid: "T" } }, "gnome") ?? "", /T pose/);
+  assert.match(pose(project, "snail") ?? "", /rest pose.*every limb visible and apart/);
+  assert.equal(pose(project, "statue"), undefined);
+  assert.equal(pose(project, "planter"), undefined);
 });
 
 test("a project config with a view the rules do not define is refused", () => {
@@ -75,7 +76,10 @@ test("a redrawn concept keeps the front view rule, the pose and the framing", ()
   assert.match(prompt, /^Redraw in soft clay\. A gnome with a lantern\./);
   assert.match(prompt, /facing the viewer/);
   assert.match(prompt, /A pose/);
-  assert.match(prompt, /plain background$/);
+  assert.match(
+    prompt,
+    /plain background\. No cast shadow on the ground or the background: the subject shows only its own shading\.$/,
+  );
 });
 
 test("project rules prints the checklist of one asset as JSON", () => {
@@ -103,4 +107,61 @@ test("project prompts prints the concept, redraw and view prompts of one asset a
   assert.equal(prompts.concept, conceptPrompt(project, asset));
   assert.equal(prompts.redraw, redrawPrompt(project, asset));
   assert.deepEqual(prompts.views, { left: viewPrompt(project, asset, "left") });
+});
+
+const withCards: ProjectConfig = {
+  ...project,
+  kinds: { ...project.kinds, card: { body: "object", flat: true, views: [] } },
+  assets: { ...project.assets, toad: { body: "creature", reason: "a four-legged toad gnome" } },
+};
+
+test("an asset's own body replaces its kind's, so a four-legged gnome gets the creature pose", () => {
+  assert.match(poseRule(withCards, { id: "toad", kind: "gnome" }) ?? "", /rest pose.*every limb visible and apart/);
+  assert.match(poseRule(withCards, { id: "tom", kind: "gnome" }) ?? "", /A pose/);
+  assert.match(viewChecklist(withCards, { id: "toad", kind: "gnome" }).pose ?? "", /rest pose/);
+  assert.deepEqual(viewsOf(withCards, { id: "toad", kind: "gnome" }), ["front", "back", "left", "right"]);
+});
+
+test("a flat kind is drawn from the front only, flat and centred, and its rules are never refused", () => {
+  const card = { id: "ace", kind: "card", prompt: "A playing card with a mushroom" };
+  assert.deepEqual(viewsOf(withCards, card), ["front"]);
+  assert.match(conceptPrompt(withCards, card), /flat 2D image, seen straight on.*centred/);
+  assert.match(viewChecklist(withCards, card).flat ?? "", /flat 2D image/);
+  const rules = spawnSync(process.execPath, [CLI, "project", "rules", written(withCards), "ace", "card"], {
+    encoding: "utf8",
+  });
+  assert.equal(rules.status, 0, rules.stderr);
+  assert.match(conceptPrompt(withCards, { ...card, kind: "planter" }), /^(?!.*flat 2D)/);
+  const broken = { ...withCards, kinds: { card: { body: "object", flat: true, views: ["top"] } } };
+  const check = spawnSync(process.execPath, [CLI, "project", "check", written(broken)], { encoding: "utf8" });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /card is flat: it has no views besides the front/);
+});
+
+test("the shadow rule is structured: no cast shadow by default, a ground shadow only when asked", () => {
+  const asset = { id: "pot", kind: "planter", prompt: "A clay pot" };
+  assert.match(conceptPrompt(project, asset), /No cast shadow on the ground.*only its own shading/);
+  assert.match(viewPrompt(project, asset, "top"), /No cast shadow/);
+  assert.match(viewChecklist(project, asset).shadow, /No cast shadow/);
+  const shadowed = { ...project, shadow: "ground" as const };
+  assert.match(conceptPrompt(shadowed, asset), /soft shadow on the ground/);
+  const inFraming = { ...project, framing: "plain background, no cast shadow" };
+  const check = spawnSync(process.execPath, [CLI, "project", "check", written(inFraming)], { encoding: "utf8" });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /framing speaks of shadows: use the shadow field/);
+});
+
+test("project check with an asset list fails on every asset whose kind is not declared", () => {
+  const assets = join(tempDir("assets"), "assets.json");
+  writeFileSync(
+    assets,
+    JSON.stringify([
+      { id: "tom", kind: "gnome" },
+      { id: "spray", kind: "fountain" },
+      { id: "sign", kind: "banner" },
+    ]),
+  );
+  const check = spawnSync(process.execPath, [CLI, "project", "check", written(project), assets], { encoding: "utf8" });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /spray \(fountain\), sign \(banner\): kind not declared in Garden/);
 });

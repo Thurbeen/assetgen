@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type ProjectAsset, readProject, viewChecklist, viewsOf } from "../src/project/index.ts";
 import { type KleinAsset, kleinBatch } from "../src/workers/klein/index.ts";
-import { readManifestJson, type World } from "../test/runner/support.ts";
+import { readManifestJson, tempDir, type World } from "../test/runner/support.ts";
 import { queue, run, world as newWorld } from "./support.ts";
 
 const EXAMPLE = join(import.meta.dirname, "..", "..", "examples", "tabletop");
@@ -50,6 +51,11 @@ test("the example project runs through the pipeline with its own kinds, views, p
   assert.match(scoutConcept, /pastel mint/);
   assert.doesNotMatch(scoutConcept, /A pose/);
   assert.match(promptOf(world, "dung-beetle", "concept", "concept.png"), /rig-ready rest pose/);
+  const toadConcept = promptOf(world, "toad-guard", "concept", "concept.png");
+  assert.match(toadConcept, /rig-ready rest pose/, "an asset's own body wins over its kind's");
+  assert.doesNotMatch(toadConcept, /T pose/);
+  assert.match(promptOf(world, "toad-guard", "views-draw", "concept_left.png"), /rig-ready rest pose/);
+  assert.match(scoutConcept, /No cast shadow on the ground/, "the project's shadow rule reaches every prompt");
   assert.doesNotMatch(promptOf(world, "coin-token", "concept", "concept.png"), /pose/);
 
   const scoutLeft = promptOf(world, "scout", "views-draw", "concept_left.png");
@@ -70,4 +76,20 @@ test("the example project runs through the pipeline with its own kinds, views, p
     ["front", "top"],
   );
   assert.equal(checklist.pose, undefined);
+
+  const card = { id: "rule-card", kind: "card" };
+  assert.deepEqual(viewsOf(project, card), ["front"]);
+  assert.match(viewChecklist(project, card).flat ?? "", /flat 2D image/);
+});
+
+test("project check accepts the example batch and refuses an asset of a kind the project does not declare", () => {
+  const cli = join(import.meta.dirname, "..", "src", "cli.ts");
+  const check = (file: string) =>
+    spawnSync(process.execPath, [cli, "project", "check", join(EXAMPLE, "project.json"), file], { encoding: "utf8" });
+  assert.equal(check(join(EXAMPLE, "assets.json")).status, 0);
+  const stray = join(tempDir("example"), "assets.json");
+  writeFileSync(stray, JSON.stringify([...assets, { id: "dice-tower", kind: "tower", prompt: "A dice tower" }]));
+  const refused = check(stray);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /dice-tower \(tower\): kind not declared in Tabletop/);
 });
