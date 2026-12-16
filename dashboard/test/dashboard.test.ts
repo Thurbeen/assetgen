@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   globSync,
   mkdirSync,
+  fstatSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
   statSync,
@@ -543,8 +546,9 @@ describe("assetgen dashboard", () => {
     );
   });
 
-  test("a comment is written atomically and sent to every notify command", async () => {
-    const inode = statSync(decisionsPath()).ino;
+  test("a comment is written atomically and sent to every notify command", async (t) => {
+    const oldFile = openSync(decisionsPath(), "r");
+    t.after(() => closeSync(oldFile));
     const res = await post({
       asset: "idol",
       round: "i1",
@@ -558,7 +562,11 @@ describe("assetgen dashboard", () => {
     assert.equal(entry?.comment, "/compact make it bigger");
     assert.deepEqual(entry?.view_comments, { front: "crack the base" });
     assert.deepEqual(entry?.notified, { images: true, qa: true });
-    assert.notEqual(statSync(decisionsPath()).ino, inode, "written to a new file, then renamed over the old one");
+    assert.notEqual(
+      statSync(decisionsPath()).ino,
+      fstatSync(oldFile).ino,
+      "written to a new file, then renamed over the old one",
+    );
     assert.deepEqual(globSync("*.tmp", { cwd: join(store, "_pipeline") }), []);
     const messages = Object.fromEntries(sent().map(([, task, text]) => [task, text]));
     assert.deepEqual(Object.keys(messages).sort(), ["concept-images", "concept-qa"]);

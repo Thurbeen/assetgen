@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  fstatSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -189,8 +192,9 @@ describe("palette overview and proposals", () => {
     );
   });
 
-  test("a proposal is appended atomically, keeps the generator's statuses and sends one message", async () => {
-    const inode = statSync(proposalsPath()).ino;
+  test("a proposal is appended atomically, keeps the generator's statuses and sends one message", async (t) => {
+    const oldFile = openSync(proposalsPath(), "r");
+    t.after(() => closeSync(oldFile));
     const res = await propose({
       note: "/compact warmer bases",
       changes: [
@@ -219,7 +223,11 @@ describe("palette overview and proposals", () => {
     assert.equal(saved?.status, "proposed");
     assert.equal(saved?.changes.length, 7);
     assert.deepEqual(saved?.notified, { images: true });
-    assert.notEqual(statSync(proposalsPath()).ino, inode);
+    assert.notEqual(
+      statSync(proposalsPath()).ino,
+      fstatSync(oldFile).ino,
+      "written to a new file, then renamed over the old one",
+    );
     assert.deepEqual(
       readdirSync(join(store, "_pipeline")).filter((f) => f.endsWith(".tmp")),
       [],
