@@ -24,7 +24,7 @@ export type NamedFile = { round: string; stage: string; file: string; sha256: st
 const MANIFEST = "manifest.json";
 const PIPELINE = "_pipeline";
 
-function readJson(path: string): unknown {
+export function readJson(path: string): unknown {
   let text: string;
   try {
     if (!statSync(path).isFile()) throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: "is not a regular file" }]);

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/store.schema.json",
+  "type": "object",
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    }
+  },
+  "additionalProperties": false,
+  "title": "Store marker",
+  "description": "_pipeline/store.json: marks a store the runner may write, created by the init command"
+}

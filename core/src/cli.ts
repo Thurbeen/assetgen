@@ -1,20 +1,36 @@
 #!/usr/bin/env node
-import { statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { ContractError } from "./contract.ts";
+import { fleetPublisher, silent } from "./runner/events.ts";
+import { nvidiaSmiProbe } from "./runner/gpu.ts";
+import { addToQueue, initStore, Refusal } from "./runner/queue.ts";
+import { type RunReport, runQueue } from "./runner/runner.ts";
+import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { reportLines, verifyStore } from "./verify.ts";
 
-const USAGE = `usage: node core/src/cli.ts verify [--store PATH] [--json]
+const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
 
-  verify   recompute the sha256 of every file a manifest names; exit 1 when a
-           file is missing, differs, or a manifest breaks the contract
+  verify             recompute the sha256 of every file a manifest names; exit 1 when a
+                     file is missing, differs, or a manifest breaks the contract
+  init               mark an empty folder as a store the runner may write
+  queue              list the batches in the queue
+  queue add FILE     check a batch file and put it in the queue
+  run [--batch NAME] run every job of the queued batches that can start; a job whose
+                     key already has a produced record is skipped
+  status             the state of every stage of every asset of the queued batches
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
   --json         print the report as JSON
 
-example: node core/src/cli.ts verify --store ~/assets --json`;
+exit: 0 done, 1 a job failed, a batch was refused or verify found a difference, 2 wrong usage
+
+example: node core/src/cli.ts run --store ~/assets --json`;
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
+const DEFAULT_GPU_LOCK = "assetgen-gpu";
 
 function refuse(message: string): never {
   console.error(`assetgen: ${message}\n\n${USAGE}`);
@@ -23,10 +39,33 @@ function refuse(message: string): never {
 
 function options() {
   try {
-    return parseArgs({ allowPositionals: true, options: { store: { type: "string" }, json: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } } });
+    return parseArgs({
+      allowPositionals: true,
+      options: { store: { type: "string" }, batch: { type: "string" }, json: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } },
+    });
   } catch (error) {
     refuse((error as Error).message);
   }
+}
+
+function commit(): string {
+  const given = process.env["ASSETGEN_COMMIT"];
+  if (given) return given;
+  try {
+    return execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+function runLines(report: RunReport): string[] {
+  return [
+    ...report.refused.map((r) => `refused  batch ${r.batch}: ${r.reason}`),
+    ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${f.batch}): ${f.error}`),
+    ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${w.batch}): ${w.reason}`),
+    ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
+    `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
+  ];
 }
 
 const { values, positionals } = options();
@@ -34,15 +73,74 @@ if (values.help) {
   console.log(USAGE);
   process.exit(0);
 }
-if (positionals.length !== 1 || positionals[0] !== "verify") refuse(`unknown command: ${positionals.join(" ") || "(none)"}`);
+const [command, ...rest] = positionals;
 
 const store = values.store ?? (process.env["ASSETGEN_STORE"] || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 
-const report = await verifyStore(store).catch((error: NodeJS.ErrnoException) => {
-  if (error.code) refuse(`--store ${store} cannot be read: ${error.code}`);
-  throw error;
-});
-console.log(values.json ? JSON.stringify(report, null, 1) : reportLines(report).join("\n"));
-process.exitCode = report.ok ? 0 : EXIT_FAILED;
+const print = (report: unknown, lines: () => string[]) => console.log(values.json ? JSON.stringify(report, null, 1) : lines().join("\n"));
+
+function readBatchFile(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Refusal(`cannot read the batch file ${path}: ${(error as Error).message}`);
+  }
+}
+
+async function main(): Promise<number> {
+  if (command === "verify" && rest.length === 0) {
+    const report = await verifyStore(store as string).catch((error: NodeJS.ErrnoException) => {
+      if (error.code) refuse(`--store ${store} cannot be read: ${error.code}`);
+      throw error;
+    });
+    print(report, () => reportLines(report));
+    return report.ok ? 0 : EXIT_FAILED;
+  }
+  if (command === "init" && rest.length === 0) {
+    const outcome = initStore(store as string);
+    print({ store, marker: outcome }, () => [`${store}: runner store ${outcome}`]);
+    return 0;
+  }
+  if (command === "queue" && rest.length === 2 && rest[0] === "add") {
+    const file = rest[1] as string;
+    const entry = addToQueue(store as string, readBatchFile(file), file);
+    print({ added: entry.batch.name, state: entry.state }, () => [`added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`]);
+    return 0;
+  }
+  if (command === "queue" && rest.length === 0) {
+    const report = queueReport(store as string);
+    print(report, () => queueLines(report));
+    return 0;
+  }
+  if (command === "status" && rest.length === 0) {
+    const report = statusReport(store as string);
+    print(report, () => statusLines(report));
+    return 0;
+  }
+  if (command === "run" && rest.length === 0) {
+    const fleet = fleetPublisher();
+    if (!fleet) console.error("assetgen: fleet is not installed: events are not published");
+    const report = await runQueue({
+      store: store as string,
+      publish: fleet ?? silent,
+      gpu: nvidiaSmiProbe(),
+      gpuLock: process.env["ASSETGEN_GPU_LOCK"] || DEFAULT_GPU_LOCK,
+      commit: commit(),
+      warn: (message) => console.error(`assetgen: ${message}`),
+      ...(values.batch === undefined ? {} : { only: values.batch }),
+    });
+    print(report, () => runLines(report));
+    return report.ok ? 0 : EXIT_FAILED;
+  }
+  refuse(`unknown command: ${positionals.join(" ") || "(none)"}`);
+}
+
+try {
+  process.exitCode = await main();
+} catch (error) {
+  if (!(error instanceof Refusal) && !(error instanceof ContractError)) throw error;
+  console.error(`assetgen: ${error.message}`);
+  process.exitCode = EXIT_FAILED;
+}

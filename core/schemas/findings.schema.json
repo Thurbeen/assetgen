@@ -64,14 +64,10 @@
             "type": "string"
           },
           "at": {
-            "type": "string",
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
-            "description": "ISO 8601 date and time with its offset"
+            "$ref": "common.schema.json#/$defs/timestamp"
           },
           "file": {
-            "type": "string",
-            "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
-            "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
+            "$ref": "common.schema.json#/$defs/store_path"
           },
           "fix": {
             "type": "string"

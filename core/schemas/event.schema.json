@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/event.schema.json",
+  "type": "object",
+  "required": [
+    "type",
+    "subject",
+    "key",
+    "correlation",
+    "data"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "pattern": "^assetgen\\.(stage|batch)\\.[a-z-]+$"
+    },
+    "subject": {
+      "type": "string",
+      "description": "<asset>/<stage> for a stage event, the batch name for a batch event"
+    },
+    "key": {
+      "type": "string",
+      "description": "unique to the event"
+    },
+    "correlation": {
+      "type": "string",
+      "description": "the batch name"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": {}
+    }
+  },
+  "additionalProperties": false,
+  "title": "Runner event",
+  "description": "an assetgen.stage.* or assetgen.batch.* event the runner publishes"
+}
