@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import Type from "typebox";
+import { parse } from "../contract.ts";
 import {
   conceptPrompt,
   projectProblems,
@@ -18,17 +20,19 @@ const USAGE = `usage: node core/src/cli.ts project check FILE [ASSETS]
   rules   print the view and pose rules of one asset as JSON, for a reviewer
   prompts print the concept, redraw and view prompts of one asset as JSON, for the generator
 
-exit: 0 valid, 1 the config breaks the schema or names no such kind, 2 wrong usage`;
+exit: 0 valid, 1 the config or the asset list breaks the schema or the project rules, or names no such kind,
+      2 wrong usage`;
+
+const AssetList = Type.Array(Type.Object({ id: Type.String(), kind: Type.String() }));
 
 function assetList(path: string): { id: string; kind: string }[] {
-  const listed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const isRef = (entry: unknown) =>
-    typeof entry === "object" &&
-    entry !== null &&
-    typeof (entry as { id?: unknown }).id === "string" &&
-    typeof (entry as { kind?: unknown }).kind === "string";
-  if (!Array.isArray(listed) || !listed.every(isRef)) throw new Error(`${path}: not a list of {id, kind}`);
-  return listed;
+  let listed: unknown;
+  try {
+    listed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`${path}: ${(error as Error).message}`);
+  }
+  return parse(AssetList, listed, path);
 }
 
 export function runProject(args: string[]): number {

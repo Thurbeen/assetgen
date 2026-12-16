@@ -175,5 +175,9 @@ test("project check with an asset list fails on every asset whose kind is not de
     encoding: "utf8",
   });
   assert.equal(notAList.status, 1);
-  assert.match(notAList.stderr, /assets\.json: not a list of \{id, kind\}/);
+  assert.match(notAList.stderr, /assets\.json: .*must be array/);
+  writeFileSync(assets, "[1,");
+  const broken = spawnSync(process.execPath, [CLI, "project", "check", written(project), assets], { encoding: "utf8" });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /assets\.json: /);
 });
