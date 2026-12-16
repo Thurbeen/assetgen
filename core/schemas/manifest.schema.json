@@ -81,6 +81,43 @@
                   "type": "object",
                   "additionalProperties": {}
                 },
+                "checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "passed", "value", "limit", "message"],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "what was checked and the threshold it was held to"
+                      },
+                      "passed": {
+                        "type": "boolean"
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "the measured value; null when it could not be measured"
+                      },
+                      "limit": {
+                        "type": "number",
+                        "description": "the threshold the job was given"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "the verdict of one automatic check of a stage's outputs against a threshold"
+                  },
+                  "description": "the automatic checks the stage ran on its outputs; one that did not pass opens a finding and leaves the stage produced, never checked"
+                },
                 "provenance": {
                   "type": "object",
                   "required": ["model_revision", "tool_versions", "seed", "assetgen_commit"],

@@ -52,4 +52,4 @@ include = ["src", "workers"]
 
 [tool.ty.analysis]
 replace-imports-with-any = ["bpy", "bmesh", "gpu", "mathutils", "mathutils.**", "pymeshlab"]
-allowed-unresolved-imports = ["image_process", "triposg.**"]
+allowed-unresolved-imports = ["image_process", "jsonschema", "referencing", "triposg.**"]

@@ -2,9 +2,12 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, parseJobResult } from "../documents.ts";
 import { readJson } from "../store.ts";
-import type { Worker } from "./schema.ts";
+import { IN_PROCESS_STAGES } from "../stages/index.ts";
+import { own } from "./files.ts";
+import type { Batch, Worker } from "./schema.ts";
 
 export const JOB_FILE = "job.json";
 export const RESULT_FILE = "result.json";
@@ -18,7 +21,7 @@ const ZOMBIE = "Z";
 
 export class JobFailure extends Error {}
 
-export type JobRun = { dir: string; job: Job };
+export type JobRun = { dir: string; job: Job; holdsGpu: boolean; workers: Batch["workers"] };
 
 function startTimeOf(pid: number): string | undefined {
   try {
@@ -114,24 +117,65 @@ async function pollHttp(
   }
 }
 
-async function runHttp(url: string, pollMs: number, { job }: JobRun): Promise<JobResult> {
-  const posted = await request(jobsUrl(url), {
+const postJson = async (url: string, body: unknown) => {
+  const posted = await request(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(job),
+    body: JSON.stringify(body),
   });
   if (posted.status < 200 || posted.status > 299)
-    throw new JobFailure(`POST ${jobsUrl(url)} answered ${posted.status}: ${tail(posted.body)}`);
+    throw new JobFailure(`POST ${url} answered ${posted.status}: ${tail(posted.body)}`);
+};
+
+const batchesUrl = (url: string) => `${url.replace(/\/+$/, "")}/batches`;
+
+export async function resultOverHttp(url: string, pollMs: number, job: Job): Promise<JobResult> {
   const result = await pollHttp(url, pollMs, job, false);
   if (!result) throw new JobFailure(`GET ${jobsUrl(url)}/${job.job_key} gave no result`);
   return result;
 }
 
-export function runOnWorker(worker: Worker, run: JobRun): Promise<JobResult> {
+async function runInProcess(name: string, run: JobRun): Promise<JobResult> {
+  const stage = own(IN_PROCESS_STAGES, name);
+  if (!stage) throw new JobFailure(`the core has no in-process stage ${name}`);
+  const result = await stage(run).catch((error: unknown) => {
+    if (error instanceof JobFailure || error instanceof ContractError) throw error;
+    throw new JobFailure(
+      `the in-process stage ${name} failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+  return parseJobResult(result, `the result of the in-process stage ${name}`);
+}
+
+const OWN_PROCESSES_TIMEOUT_MS = 5000;
+
+export async function gpuProcessesOf(worker: Worker): Promise<number[]> {
+  if (worker.transport.kind !== "http") return [];
+  try {
+    const answered = await fetch(`${worker.transport.url.replace(/\/+$/, "")}/gpu`, {
+      signal: AbortSignal.timeout(OWN_PROCESSES_TIMEOUT_MS),
+    });
+    const body: unknown = answered.ok ? await answered.json() : {};
+    const pids: unknown = typeof body === "object" && body !== null ? (body as { pids?: unknown }).pids : undefined;
+    return Array.isArray(pids) ? pids.filter((pid): pid is number => Number.isInteger(pid)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export const jobsSentTogether = (worker: Worker): number =>
+  worker.transport.kind === "http" ? (worker.transport.batch ?? 1) : 1;
+
+export async function sendTogether(url: string, jobs: Job[]): Promise<void> {
+  await postJson(batchesUrl(url), { jobs });
+}
+
+export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): Promise<JobResult> {
   const { transport } = worker;
-  return transport.kind === "subprocess"
-    ? runSubprocess(transport.argv, run)
-    : runHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run);
+  if (transport.kind === "in-process") return runInProcess(transport.stage, run);
+  if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
+  const sent = alreadySent ? Promise.resolve() : postJson(jobsUrl(transport.url), run.job);
+  return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job));
 }
 
 export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise<JobResult | undefined> {
@@ -140,6 +184,7 @@ export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise
     const known = await pollHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, true);
     return known?.status === "ok" ? known : undefined;
   }
+  if (transport.kind === "in-process") return undefined;
   await leftWorkerEnds(run.dir);
   return readResult(run.dir);
 }

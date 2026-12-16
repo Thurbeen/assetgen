@@ -18,8 +18,10 @@ import type { Publisher } from "./events.ts";
 import { copyFileAtomic, own, writeJsonAtomic } from "./files.ts";
 import { busyUsers, type GpuProbe } from "./gpu.ts";
 import { lock, type Lock, tryLock } from "./lock.ts";
+import { openFinding } from "./findings.ts";
 import {
   applyReviews,
+  checksNotPassed,
   entryProblems,
   isProduced,
   loadManifests,
@@ -33,7 +35,17 @@ import {
 } from "./plan.ts";
 import { assertRunnerStore, PIPELINE, readQueue, Refusal, RENTALS_DISABLED, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
-import { JOB_FILE, JobFailure, leftWorkerEnds, resultOfAnEarlierRun, runOnWorker } from "./transport.ts";
+import {
+  gpuProcessesOf,
+  JOB_FILE,
+  JobFailure,
+  type JobRun,
+  jobsSentTogether,
+  leftWorkerEnds,
+  resultOfAnEarlierRun,
+  runOnWorker,
+  sendTogether,
+} from "./transport.ts";
 
 export type RunOptions = {
   store: string;
@@ -57,7 +69,7 @@ export type RunReport = {
 
 type PlannedJob = StagePlan & Todo;
 
-type Outcome = { state: "checked" } | { state: "failed"; error: string } | { state: "held"; reason: string };
+type Outcome = { state: "ran" } | { state: "failed"; error: string } | { state: "held"; reason: string };
 
 const DEFAULT_VARIANT = "default";
 const OUTPUT_DIR = "out";
@@ -70,9 +82,33 @@ function saveManifest(store: string, manifest: Manifest) {
   writeJsonAtomic(path, parseManifestV2(manifest, path));
 }
 
-function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mib: number } {
+const variantNameOf = (job: PlannedJob): string => {
   const asked = job.identity.params.variant;
-  const name = typeof asked === "string" ? asked : DEFAULT_VARIANT;
+  return typeof asked === "string" ? asked : DEFAULT_VARIANT;
+};
+
+const workerNameOf = (job: PlannedJob): string =>
+  job.batch.stages.find((stage) => stage.stage === job.stage)?.worker ?? "";
+
+function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: ReadonlySet<string>): PlannedJob[] {
+  const worker = own(job.batch.workers, workerNameOf(job));
+  const most = worker ? jobsSentTogether(worker) : 1;
+  const others = plans
+    .filter(
+      (plan): plan is PlannedJob =>
+        plan.kind === "runnable" &&
+        plan !== job &&
+        !held.has(plan.key) &&
+        plan.batch === job.batch &&
+        workerNameOf(plan) === workerNameOf(job) &&
+        variantNameOf(plan) === variantNameOf(job),
+    )
+    .sort((a, b) => a.priority - b.priority);
+  return [job, ...others.slice(0, most - 1)];
+}
+
+function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mib: number } {
+  const name = variantNameOf(job);
   const variant = own(worker.variants, name);
   if (!variant)
     throw new JobFailure(
@@ -154,6 +190,9 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
   }
   return adopted;
 }
+
+const stoppedByACheck = (plan: StagePlan): plan is StagePlan & { kind: "done" } =>
+  plan.kind === "done" && plan.record.state === "produced" && checksNotPassed(plan.record).length > 0;
 
 async function removeJobFoldersNotIn(store: string, plans: StagePlan[]) {
   if (!existsSync(jobsDir(store))) return;
@@ -319,6 +358,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const produced = {
       outputs,
       metrics: result.metrics,
+      ...(result.checks ? { checks: result.checks } : {}),
       provenance: {
         model_revision: result.model_revision,
         tool_versions: result.tool_versions,
@@ -326,25 +366,56 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         assetgen_commit: producedAtCommit,
       },
     };
+    const notPassed = (result.checks ?? []).filter((check) => !check.passed);
+    for (const check of notPassed)
+      openFinding(store, {
+        id: `check/${job.key}/${check.name}`,
+        asset: job.asset,
+        round: job.round,
+        stage: job.stage,
+        source: "check",
+        severity: "major",
+        what: check.message,
+      });
     record(job, { state: "produced", ...produced });
     await publish(stageEvent(job, "produced"));
+    if (notPassed.length > 0) return { state: "ran" };
     record(job, { state: "checked", ...produced });
     await publish(stageEvent(job, "checked"));
-    return { state: "checked" };
+    return { state: "ran" };
   };
 
-  const definitionOf = (job: PlannedJob) => job.batch.stages.find((stage) => stage.stage === job.stage);
-  const workerOf = (job: PlannedJob) => own(job.batch.workers, definitionOf(job)?.worker ?? "");
+  const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException =>
+    error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string" && "syscall" in error;
 
-  const execute = async (job: PlannedJob): Promise<Outcome> => {
-    const definition = definitionOf(job);
-    const worker = workerOf(job);
-    if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
-    const variant = variantOf(worker, job);
-    const dir = join(jobsDir(store), job.key);
-    const document = jobDocument(job, commit);
-    const cardFor = (card: Awaited<ReturnType<GpuProbe>>): number => {
-      const elsewhere = definition?.placement === "auto" ? `; it cannot go to a rented GPU, ${RENTALS_DISABLED}` : "";
+  const attemptTogether = async (jobs: PlannedJob[]): Promise<Map<PlannedJob, Outcome>> => {
+    const outcomes = new Map<PlannedJob, Outcome>();
+    const stillOpen = () => jobs.filter((job) => !outcomes.has(job));
+    const fail = async (job: PlannedJob, error: unknown) => {
+      if (!(error instanceof JobFailure) && !(error instanceof ContractError) && !isFileSystemError(error)) throw error;
+      record(job, { state: "failed", error: error.message });
+      await publish(stageEvent(job, "failed", { error: error.message }));
+      outcomes.set(job, { state: "failed", error: error.message });
+    };
+    const forEachOpen = async (work: (job: PlannedJob) => Promise<Outcome | undefined> | Outcome | undefined) => {
+      for (const job of stillOpen()) {
+        try {
+          const outcome = await work(job);
+          if (outcome) outcomes.set(job, outcome);
+        } catch (error) {
+          await fail(job, error);
+        }
+      }
+    };
+    const workerOf = (job: PlannedJob): Worker => {
+      const worker = own(job.batch.workers, workerNameOf(job));
+      if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
+      return worker;
+    };
+    const fitOnTheCard = (job: PlannedJob, card: Awaited<ReturnType<GpuProbe>>) => {
+      const variant = variantOf(workerOf(job), job);
+      const placement = job.batch.stages.find((stage) => stage.stage === job.stage)?.placement;
+      const elsewhere = placement === "auto" ? `; it cannot go to a rented GPU, ${RENTALS_DISABLED}` : "";
       if (card.total_vram_mib === null)
         throw new JobFailure(
           `the worker ${job.identity.tool.name} variant ${variant.name} needs a GPU and no local card was found${elsewhere}`,
@@ -353,63 +424,92 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         throw new JobFailure(
           `the worker ${job.identity.tool.name} variant ${variant.name} needs ${variant.min_vram_mib} MiB of VRAM, the local card has ${card.total_vram_mib}${elsewhere}`,
         );
-      return card.total_vram_mib;
     };
-    const needsGpu = variant.min_vram_mib > 0;
-    if (needsGpu) cardFor(await gpu());
-    const gpuLock: Lock | undefined = needsGpu
-      ? await lock(options.gpuLock, `${holder}, job ${job.asset}/${job.stage}`)
-      : undefined;
+    const documents = new Map(jobs.map((job) => [job, jobDocument(job, commit)]));
+    const dirOf = (job: PlannedJob) => join(jobsDir(store), job.key);
+    const documentOf = (job: PlannedJob) => documents.get(job) as Job;
+
+    let needsGpu = false;
+    await forEachOpen(async (job) => {
+      if (variantOf(workerOf(job), job).min_vram_mib === 0) return undefined;
+      needsGpu = true;
+      fitOnTheCard(job, await gpu());
+      return undefined;
+    });
+    const runOf = (job: PlannedJob): JobRun => ({
+      dir: dirOf(job),
+      job: documentOf(job),
+      holdsGpu: needsGpu,
+      workers: job.batch.workers,
+    });
+    const named = stillOpen().map((job) => `${job.asset}/${job.stage}`);
+    const gpuLock: Lock | undefined =
+      needsGpu && named.length > 0
+        ? await lock(
+            options.gpuLock,
+            `${holder}, job ${named.length > 1 ? `${named[0]} and ${named.length - 1} more` : named[0]}`,
+          )
+        : undefined;
     try {
-      const leftAtCommit = commitOfTheSameJobLeftIn(dir, document);
-      const left = leftAtCommit === undefined ? undefined : await resultOfAnEarlierRun(worker, { dir, job: document });
-      if (left && leftAtCommit !== undefined) {
-        const taken = await finish(job, dir, document, left, leftAtCommit).catch((error: unknown) => {
+      await forEachOpen(async (job) => {
+        const leftAtCommit = commitOfTheSameJobLeftIn(dirOf(job), documentOf(job));
+        const left = leftAtCommit === undefined ? undefined : await resultOfAnEarlierRun(workerOf(job), runOf(job));
+        if (!left || leftAtCommit === undefined) return undefined;
+        return finish(job, dirOf(job), documentOf(job), left, leftAtCommit).catch((error: unknown) => {
           if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
           return undefined;
         });
-        if (taken) return taken;
-      }
-      if (needsGpu) {
+      });
+      if (needsGpu && stillOpen().length > 0) {
         const card = await gpu();
-        cardFor(card);
-        const users = busyUsers(card);
-        if (users.length > 0)
-          return {
-            state: "held",
-            reason: `the GPU is in use by ${users.map((user) => `${user.name} (pid ${user.pid}, ${user.used_mib} MiB)`).join(", ")}`,
-          };
+        const theWorkersOwn = (
+          await Promise.all(Object.values((stillOpen()[0] as PlannedJob).batch.workers).map(gpuProcessesOf))
+        ).flat();
+        const users = busyUsers(card).filter((user) => !theWorkersOwn.includes(user.pid));
+        await forEachOpen((job) => {
+          fitOnTheCard(job, card);
+          return users.length > 0
+            ? {
+                state: "held",
+                reason: `the GPU is in use by ${users.map((user) => `${user.name} (pid ${user.pid}, ${user.used_mib} MiB)`).join(", ")}`,
+              }
+            : undefined;
+        });
       }
-      prepareFolder(store, job, document, dir);
-      record(job, { state: "running" });
-      await publish(stageEvent(job, "running"));
-      return await finish(job, dir, document, await runOnWorker(worker, { dir, job: document }), commit);
+      await forEachOpen(async (job) => {
+        prepareFolder(store, job, documentOf(job), dirOf(job));
+        record(job, { state: "running" });
+        await publish(stageEvent(job, "running"));
+        return undefined;
+      });
+      const prepared = stillOpen();
+      const transport = prepared[0] ? workerOf(prepared[0]).transport : undefined;
+      const together = transport?.kind === "http" && transport.batch !== undefined;
+      if (together)
+        await sendTogether(transport.url, prepared.map(documentOf)).catch(async (error: unknown) => {
+          for (const job of prepared) await fail(job, error);
+        });
+      await forEachOpen(async (job) =>
+        finish(job, dirOf(job), documentOf(job), await runOnWorker(workerOf(job), runOf(job), together), commit),
+      );
     } finally {
       await gpuLock?.release();
     }
-  };
-
-  const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException =>
-    error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string" && "syscall" in error;
-
-  const attempt = async (job: PlannedJob): Promise<Outcome> => {
-    const outcome = await execute(job).catch(async (error: unknown): Promise<Outcome> => {
-      if (!(error instanceof JobFailure) && !(error instanceof ContractError) && !isFileSystemError(error)) throw error;
-      record(job, { state: "failed", error: error.message });
-      await publish(stageEvent(job, "failed", { error: error.message }));
-      return { state: "failed", error: error.message };
-    });
-    const workerMayStillHoldIt =
-      outcome.state === "held" || (outcome.state === "failed" && workerOf(job)?.transport.kind === "http");
-    if (!workerMayStillHoldIt) rmSync(join(jobsDir(store), job.key), { recursive: true, force: true });
-    return outcome;
+    for (const [job, outcome] of outcomes) {
+      const workerMayStillHoldIt =
+        outcome.state === "held" ||
+        (outcome.state === "failed" && own(job.batch.workers, workerNameOf(job))?.transport.kind === "http");
+      if (!workerMayStillHoldIt) rmSync(dirOf(job), { recursive: true, force: true });
+    }
+    return outcomes;
   };
 
   readTheReviews();
   await removeJobFoldersNotIn(store, everyValidEntry.flatMap(plansOf));
   for (;;) {
     readTheReviews();
-    const job = nextJob(runnable.flatMap(plansOf), new Set(held.keys()));
+    const plans = runnable.flatMap(plansOf);
+    const job = nextJob(plans, new Set(held.keys()));
     if (!job) break;
     const entry = runnable.find((candidate) => candidate.batch === job.batch);
     if (!entry) throw new Error(`the planned job ${job.asset}/${job.stage} names no runnable batch`);
@@ -420,14 +520,15 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       setState(entry, "running");
       await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
     }
-    const outcome = await attempt(job);
-    if (outcome.state === "held") held.set(job.key, outcome.reason);
-    else if (outcome.state === "failed") {
-      failed.set(job.key, outcome.error);
-      counts.failed += 1;
-    } else {
-      ranKeys.add(job.key);
-      counts.ran += 1;
+    for (const [sent, outcome] of await attemptTogether(jobsToSendWith(job, plans, new Set(held.keys())))) {
+      if (outcome.state === "held") held.set(sent.key, outcome.reason);
+      else if (outcome.state === "failed") {
+        failed.set(sent.key, outcome.error);
+        counts.failed += 1;
+      } else {
+        ranKeys.add(sent.key);
+        counts.ran += 1;
+      }
     }
   }
 
@@ -447,16 +548,25 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           stage: plan.stage,
           reason: held.get(plan.key) ?? "not started",
         });
+      else if (stoppedByACheck(plan))
+        report.waiting.push({
+          batch: name,
+          asset: plan.asset,
+          stage: plan.stage,
+          reason: `a check did not pass, a finding is open: ${checksNotPassed(plan.record).join("; ")}`,
+        });
     }
     report.ran += counts.ran;
     report.skipped += plans.filter((plan) => plan.kind === "done" && !ranKeys.delete(plan.record.job_key)).length;
     const state: BatchState = plans.some((plan) => plan.kind === "failed")
       ? "failed"
-      : plans.some((plan) => plan.kind !== "done")
+      : plans.some((plan) => plan.kind !== "done" || stoppedByACheck(plan))
         ? "waiting"
         : "done";
     const changed = setState(entry, state);
-    const waiting = plans.filter((plan) => plan.kind === "waiting" || plan.kind === "runnable").length;
+    const waiting = plans.filter(
+      (plan) => plan.kind === "waiting" || plan.kind === "runnable" || stoppedByACheck(plan),
+    ).length;
     if (changed || counts.touched)
       await publish(batchEvent(entry, "finished", { state, ran: counts.ran, failed: counts.failed, waiting }));
   }

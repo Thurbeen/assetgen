@@ -189,6 +189,25 @@ jobs:
           echo "ASSETGEN_BLENDER=$HOME/blender/blender" >> "$GITHUB_ENV"
       - run: just blender
 
+  klein:
+    name: klein worker (Python)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: just@1.59.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: just klein
+
   all-checks:
     name: All Checks
     if: always()
@@ -202,6 +221,7 @@ jobs:
       - python-audit
       - python-types
       - blender
+      - klein
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:

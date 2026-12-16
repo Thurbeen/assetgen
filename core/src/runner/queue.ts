@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseBatch, parseQueueEntry, parseStoreMarker } from "../documents.ts";
 import { readJson } from "../store.ts";
+import { IN_PROCESS_STAGES } from "../stages/index.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
 
@@ -46,8 +47,12 @@ export function batchProblems(batch: Batch): string[] {
     if (stage === MANIFEST)
       problems.push(`${MANIFEST} is not a stage name: the asset folder holds a file of that name`);
     if (earlier.has(stage)) problems.push(`stage ${stage} is listed twice`);
-    if (!own(batch.workers, worker))
-      problems.push(`stage ${stage} names the worker ${worker}, which the batch does not define`);
+    const transport = own(batch.workers, worker)?.transport;
+    if (!transport) problems.push(`stage ${stage} names the worker ${worker}, which the batch does not define`);
+    else if (transport.kind === "in-process" && !own(IN_PROCESS_STAGES, transport.stage))
+      problems.push(
+        `stage ${stage} runs the in-process stage ${transport.stage}, which the core does not have; it has ${Object.keys(IN_PROCESS_STAGES).join(", ")}`,
+      );
     for (const need of needs)
       if (!earlier.has(need)) problems.push(`stage ${stage} needs ${need}, which is not a stage before it`);
     if (placement === "rented")
