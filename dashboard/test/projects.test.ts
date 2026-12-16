@@ -231,6 +231,13 @@ describe("a dashboard configured with one store", () => {
 });
 
 describe("the projects config", () => {
+  const outside = process.env.ASSETGEN_STORE;
+  before(() => {
+    delete process.env.ASSETGEN_STORE;
+  });
+  after(() => {
+    if (outside !== undefined) process.env.ASSETGEN_STORE = outside;
+  });
   const write = (data: unknown) => {
     const root = mkdtempSync(join(tmpdir(), "assetgen-config-"));
     writeJson(join(root, "dashboard.json"), data);
@@ -255,13 +262,11 @@ describe("the projects config", () => {
   test("refuses --store with a projects list, and never applies ASSETGEN_STORE to a listed project", () => {
     const config = write({ projects: [{ id: "default", store: "/stores/listed" }] });
     assert.throws(() => loadDashboard(config, "/stores/flag"), /--store/);
-    const before = process.env.ASSETGEN_STORE;
     process.env.ASSETGEN_STORE = "/stores/env";
     try {
       assert.equal(loadDashboard(config, undefined).projects[0]?.store, "/stores/listed");
     } finally {
-      if (before === undefined) delete process.env.ASSETGEN_STORE;
-      else process.env.ASSETGEN_STORE = before;
+      delete process.env.ASSETGEN_STORE;
     }
   });
 });

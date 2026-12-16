@@ -93,7 +93,7 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
           ...raw,
           id: "default",
           name: raw.title,
-          store: storeFlag ?? process.env.ASSETGEN_STORE ?? raw.store,
+          store: storeFlag || process.env.ASSETGEN_STORE || raw.store,
         }),
       ];
   if (!projects.length) throw new Error("the config lists no project");
