@@ -34,7 +34,7 @@ function picturesOf(run: JobRun): Picture[] {
   const pictures = Object.entries(run.job.inputs)
     .filter(([name]) => PNG.test(name))
     .map(([name, input]) => ({ name: basename(name), stem: basename(name).replace(PNG, ""), path: join(run.dir, input.path) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (pictures.length === 0) throw new JobFailure("the cutout stage was given no PNG input");
   const twice = pictures.find((picture, index) => pictures.findIndex((other) => other.stem === picture.stem) !== index);
   if (twice) throw new JobFailure(`two inputs are named ${twice.name}: their cut-outs would have the same name`);
@@ -62,8 +62,9 @@ export async function cutout(run: JobRun): Promise<JobResult> {
   const pictures = picturesOf(run);
   const provider = run.holdsGpu ? "cuda" : "cpu";
   const spec = params.model ?? (provider === "cuda" ? BIREFNET_HALF_PRECISION : BIREFNET);
+  const model = await cachedModel(spec);
   const loading = performance.now();
-  const session = await sessionFor(await cachedModel(spec), provider);
+  const session = await sessionFor(model, provider);
   const modelLoadMs = millisecondsSince(loading);
   const [inputName, outputName] = [session.inputNames[0], session.outputNames[0]];
   if (inputName === undefined || outputName === undefined) throw new JobFailure(`the model ${spec.name} names no input or no output`);
@@ -80,6 +81,7 @@ export async function cutout(run: JobRun): Promise<JobResult> {
       const logits = (await infer(session, { [inputName]: input }, provider))[outputName]?.data;
       const inferenceMs = millisecondsSince(inferring);
       if (!(logits instanceof Float32Array) || logits.length !== spec.size * spec.size) throw new JobFailure(`the model ${spec.name} did not answer one ${spec.size}x${spec.size} matte of 32-bit floats`);
+      if (logits.some(Number.isNaN)) throw new JobFailure(`the model ${spec.name} answered values that are not numbers for ${picture.name} on the ${provider} execution provider`);
       const alpha = matteOf(logits, spec.size, image.width, image.height);
       for (const [file, bytes] of [
         [`${picture.stem}.matte.png`, encodeMatte(alpha, image.width, image.height)],

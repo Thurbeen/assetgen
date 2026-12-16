@@ -32,7 +32,7 @@ concept/<name>.png ──► resize to 1024×1024 ──► BiRefNet (ONNX) ─�
 | --- | --- |
 | `variant` | `default` runs on the CPU. A variant that declares VRAM, here `cuda`, runs on the GPU. |
 | `checks` | The thresholds, below. Without it nothing is judged and the metrics are still recorded. |
-| `model` | Another ONNX file in place of the pinned one: `name`, `url`, `revision`, `sha256` and `size`, the side in pixels of the model's square input. |
+| `model` | Another ONNX file in place of the pinned one: `name`, `url`, `revision`, `sha256` and `size`, the side in pixels of the model's square input, at most 4096. |
 
 A param the stage does not know fails the job and names the field. Every PNG among the inputs is cut out; two inputs with the same file name fail the job.
 
@@ -61,9 +61,11 @@ The stage never picks the GPU by itself. It asks ONNX Runtime for CUDA when the 
 
 `onnx/model.onnx` is byte for byte the file `BiRefNet-general-epoch_244.onnx` of the official release `v1` on GitHub: both have the same sha256, read on 16 December 2026. The Hugging Face copy is the one pinned because its URL names a revision; a release asset has no digest and can be replaced.
 
-The file is downloaded on first use to `<cache>/models/<sha256>.onnx`, where `<cache>` is `ASSETGEN_CACHE`, else `$XDG_CACHE_HOME/assetgen`, else `~/.cache/assetgen`. A download whose sha256 is not the pinned one is refused and not kept. The cached file is hashed again before every job. No weight is in the repository.
+The file is downloaded on first use to `<cache>/models/<sha256>.onnx`, where `<cache>` is `ASSETGEN_CACHE`, else `$XDG_CACHE_HOME/assetgen`, else `~/.cache/assetgen`. A download whose sha256 is not the pinned one is refused and not kept, and one that receives no byte for 60 seconds fails the job. A partial file left by a killed runner is removed before the next download. The cached file is hashed again before every job. The first GPU job on a machine downloads while it holds the GPU lock. No weight is in the repository.
 
-Provenance of a record: `model_revision` is `<repository>/<file>@<revision>`, `metrics.model_sha256` is the file's sha256, and `tool_versions` names `onnxruntime-node` and `fast-png`.
+Provenance of a record: `model_revision` is `<repository>/<file>@<revision>`, `metrics.model_sha256` is the file's sha256, and `tool_versions` names `onnxruntime-node` and `fast-png`. For a `model` given in the params, the name and the revision are what the batch says; only the sha256 is checked.
+
+The job key does not hash the pinned weights or the stage's code: it hashes the worker's `tool.version` from the batch. A change that moves the pin or changes the pixels a matte gets must come with a new `tool.version` in the batches, or the runner skips the jobs it already has.
 
 ## Checks
 
@@ -77,7 +79,7 @@ The matte is cut at alpha 128. Pixels at or above it are the silhouette; an isla
 | `subject_box` | left, top, right and bottom of the silhouette, as the Python stage records it | none |
 | `inference_ms`, `duration_ms` | the model's run, and the whole image from decoding to the two files written | none |
 
-Each threshold given makes one check per image, recorded in the stage's `checks` with its value, its limit and a sentence. When one does not pass, the runner records the stage as `failed` with the sentences as its `error`, and keeps the outputs, the metrics and the checks in the record so the matte can be looked at. The stages after it wait, and `run` exits 1.
+Each threshold given makes one check per image, recorded in the stage's `checks` with its value, its limit and a sentence. When one does not pass, the runner records the stage as `failed` with the sentences as its `error`, and keeps the outputs, the metrics and the checks in the record so the matte can be looked at. The stages after it wait, and `run` exits 1. A review entry does not lift a failed check: the way past it is a batch with other thresholds or params, which is a new job.
 
 ## Parity with the PyTorch stage
 
@@ -90,7 +92,7 @@ node scripts/cutout-parity.ts SAMPLE [--cuda]   # SAMPLE/<name>/concept.png and 
 
 It prints, per image, the mean and the worst per-pixel alpha difference (0 to 255), the silhouette overlap (intersection over union at alpha 128), the durations and the provider. With `--cuda` it takes the runner's GPU lock and refuses while another process uses the card.
 
-The stage follows the Python stage step by step so the mattes can be compared: Pillow's bilinear filter into the model, alpha as `floor(255 × sigmoid)`, Pillow's bicubic filter back to the image's size. `core/test/stages/resample.test.ts` holds both filters to pixel values taken from Pillow 13.0.0.
+The stage follows the Python stage step by step so the mattes can be compared: Pillow's bilinear filter into the model, alpha as `floor(255 × sigmoid)`, Pillow's bicubic filter back to the image's size. The resampler copies Pillow's arithmetic: fixed-point weights, and the side that shrinks resized first when the other grows. `core/test/stages/resample.test.ts` holds both filters to pixel values taken from Pillow 13.0.0.
 
 ## Rulings
 
@@ -108,7 +110,9 @@ The stage follows the Python stage step by step so the mattes can be compared: P
 
 ## Not built in this unit
 
-- A session that stays loaded between jobs: each job loads the model again (5 to 9 s measured on the GPU, about 7 s on the CPU).
+- A session that stays loaded between jobs: each job hashes the cached file and loads the model again (the load alone measured 3.8 to 5.8 s on the GPU).
+- A person's override of a failed check.
+- A core-supplied version for an in-process stage, so the job key would follow the code without the batch's help.
 - Trying a failed check again only when something changed: the next `run` runs the job again, as it does for every failed job.
 - A tolerance test against PyTorch in the CI: it needs the weights. The parity script is the check, run by hand.
 - Moving the production store's cutouts: the runner does not write to that store yet.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { decode, encode } from "fast-png";
 import type { RunReport } from "../../src/runner/runner.ts";
 import type { Batch } from "../../src/runner/schema.ts";
 import { addBatch, batch, cli, cliJson, cliStart, makeWorld, stage, tempDir, type World } from "../runner/support.ts";
+import { decodeRgb } from "../../src/stages/cutout/matte.ts";
 import { standInModel } from "./stand-in-model.ts";
 
 const IMAGE_WORKER = join(import.meta.dirname, "image-worker.ts");
@@ -188,4 +189,57 @@ test("a cutout threshold the stage does not know fails the job with its name", (
   addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: model(), checks: { max_islands: 0 } }));
   assert.equal(cliJson<RunReport>(world, "run").code, 1);
   assert.match(cutoutRecord(world).error ?? "", /\/checks\/max_islands is not a field of the contract/);
+});
+
+test("a fault inside the stage fails its job and the run goes on to the next asset", () => {
+  const world = makeWorld();
+  seedModelCache(world);
+  const blocked = join(tempDir("blocked"), "a-file");
+  writeFileSync(blocked, "");
+  const spec = cutoutBatch(world, "b1", picture([BODY]), { model: model() });
+  spec.assets.push({ id: "barrel", kind: "prop", params: {} });
+  addBatch(world, spec);
+
+  const run = cliJson<RunReport>({ ...world, env: { ...world.env, ASSETGEN_CACHE: blocked } }, "run");
+  assert.equal(run.code, 1);
+  assert.equal(run.report.ran, 2);
+  assert.deepEqual(run.report.failed.map((failure) => failure.asset).sort(), ["anvil", "barrel"]);
+  assert.match(cutoutRecord(world).error ?? "", /^the in-process stage cutout failed: ENOTDIR/);
+});
+
+test("a GPU job asks ONNX Runtime for CUDA and fails when CUDA cannot start", () => {
+  const world = makeWorld();
+  seedModelCache(world);
+  addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: model(), variant: "cuda" }));
+  const run = cliJson<RunReport>({ ...world, env: { ...world.env, CUDA_VISIBLE_DEVICES: "" } }, "run");
+  assert.equal(run.code, 1);
+  assert.match(cutoutRecord(world).error ?? "", /cuda execution provider/);
+  assert.deepEqual(cutoutRecord(world).outputs, {});
+});
+
+test("a model whose input side is beyond the bound is refused before anything is resized", () => {
+  const world = makeWorld();
+  seedModelCache(world);
+  addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: { ...model(), size: 100_000 } }));
+  assert.equal(cliJson<RunReport>(world, "run").code, 1);
+  assert.match(cutoutRecord(world).error ?? "", /\/model\/size/);
+});
+
+test("a download killed half way leaves no file behind once the next job has run", async () => {
+  await serving(MODEL.bytes, async (url) => {
+    const world = makeWorld();
+    mkdirSync(cacheOf(world), { recursive: true });
+    const deadPid = 2 ** 22 + 1;
+    writeFileSync(join(cacheOf(world), `${MODEL.sha256}.onnx.${deadPid}.tmp`), "half");
+    addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: model(url) }));
+    assert.equal(await cliStart(world, "run").exited, 0);
+    assert.deepEqual(readdirSync(cacheOf(world)), [`${MODEL.sha256}.onnx`]);
+  });
+});
+
+test("a 16-bit image and a grey image with alpha are read as 8-bit RGB", () => {
+  const deep = decodeRgb(encode({ width: 1, height: 1, data: Uint16Array.from([0xffff, 0x8000, 0x0100]), channels: 3, depth: 16 }), "deep.png");
+  assert.deepEqual([...deep.data], [255, 128, 1]);
+  const grey = decodeRgb(encode({ width: 2, height: 1, data: Uint8Array.from([200, 0, 7, 255]), channels: 2, depth: 8 }), "grey.png");
+  assert.deepEqual([...grey.data], [200, 200, 200, 7, 7, 7]);
 });
