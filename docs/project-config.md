@@ -19,7 +19,7 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 
 | Field | Meaning |
 | --- | --- |
-| `name` | The project's name, shown in batches. |
+| `name` | The project's name, shown by `project check` and in its error messages. A batch takes its own `project` name. |
 | `canvas` | `width`, `height`, `square_side` and `steps` of a draft draw. |
 | `style.concept` | Style and palette, added after an asset's prompt for its concept. |
 | `style.edit` | Put before an asset's prompt when its concept is redrawn from a reference. |
