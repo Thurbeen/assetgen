@@ -281,11 +281,12 @@ if (import.meta.main) {
       host: { type: "string", default: "127.0.0.1" },
       port: { type: "string", default: "8780" },
       "allowed-host": { type: "string", multiple: true, default: [] },
+      "reuse-port": { type: "boolean", default: false },
     },
   });
   const dashboard = loadDashboard(configPath(values.config), values.store);
   createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen(
-    { port: Number(values.port), host: values.host, reusePort: true },
+    { port: Number(values.port), host: values.host, reusePort: values["reuse-port"] },
     () => {
       console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
     },

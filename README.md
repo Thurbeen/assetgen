@@ -134,7 +134,7 @@ A config with no `projects` list describes one project, with id `default`, named
 
 ### Several projects
 
-A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name` (shown in the switcher), `store` and `profile` (the style profile, shown with the project). `fleet` and `device` sit at the top level and are shared; the top-level `title` names the dashboard and defaults to `assetgen`.
+A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name` (shown in the switcher), `store` and `profile` (the style profile, shown with the project). `fleet` and `device` sit at the top level and are shared; the device metrics, the disk included, follow the first project's store. The top-level `title` names the dashboard and defaults to `assetgen`. A single-store config's `title` names its one project, and the dashboard is called `assetgen`. `--store` and `ASSETGEN_STORE` apply only to a single-store config: with a `projects` list, `--store` is an error and the variable is ignored.
 
 ```json
 {
@@ -157,7 +157,7 @@ The sidebar, or the app bar on a phone, carries a switcher when there are two pr
 
 ### Run it as a service
 
-The server binds with `SO_REUSEPORT`, so a new instance can start on the same port, answer, and only then let the old one stop. A systemd user unit, `~/.config/systemd/user/assetgen-dashboard.service`:
+A systemd user unit, `~/.config/systemd/user/assetgen-dashboard.service`:
 
 ```ini
 [Unit]
@@ -165,16 +165,21 @@ Description=assetgen dashboard
 
 [Service]
 WorkingDirectory=%h/src/assetgen/dashboard
-ExecStart=/usr/bin/node src/server.ts --host 127.0.0.1 --port 8780
+ExecStart=/usr/bin/node src/server.ts --host 127.0.0.1 --port 8780 --reuse-port
 Restart=always
 
 [Install]
 WantedBy=default.target
 ```
 
+`--reuse-port` binds with `SO_REUSEPORT` (Linux and the BSDs; Node refuses it elsewhere). Two instances that both pass it share the port, so a unit can replace another with no gap: start the new one, check that it answers, then stop the old one. While both run, the kernel splits requests between them, and each instance serialises writes to the decisions file only within its own process, so keep the overlap short. Without the flag a second instance fails with `EADDRINUSE`.
+
 ```sh
 systemctl --user daemon-reload
-systemctl --user enable --now assetgen-dashboard
+systemctl --user start assetgen-dashboard     # the old instance, started with --reuse-port, still runs
+curl -fsS http://127.0.0.1:8780/api/projects  # answers
+systemctl --user disable --now old-dashboard  # then stop the old one
+systemctl --user enable assetgen-dashboard
 ```
 
 An asset is in the review queue when QA has reviewed every current view and has no open finding on any of them. A finding with no `view` covers every view of its round. Images are told apart by the hashes in the asset's `manifest.json`. A file that repeats an image already shown, such as a front copied into a view-only round as its reference, is not shown again. In a single-view round (`-back`, `-left`, `-right`, `-top`), `views/<round>/concept_<view>.png` wins over `concept.png`. Approving locks that round. An asset stays approved while every current image has a hash its approved round had, whatever the round is now called; the hashes are read from the manifest as it is now, so a round must not be redrawn in place. An approved image is never redrawn, but a view missing at approval time can still be drawn in a new round: the asset then comes back to the queue with that view marked new and the approval kept in its history. A comment asks for a redraw and runs every `review.notify` command. A new round puts the asset back in the queue. Any drawn asset can be decided on its current round, also one QA has not passed or one already decided; only approving an approved asset is refused. A comment on approved views reopens the views it tags and no other: the entry lists them in `reopens`, they stop counting as approved, and the notify message names the reopened views and the views that stay approved. A comment with no tag, or with text before the first tag, reopens every approved view. The decisions file is the record. It is written to a temporary file and renamed, so a reader never sees half a file:

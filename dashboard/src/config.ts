@@ -80,9 +80,20 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
   const raw: RawDashboard = path ? JSON.parse(readFileSync(path, "utf8")) : {};
   const title = raw.projects ? (raw.title ?? DEFAULT_TITLE) : DEFAULT_TITLE;
   const shared = { fleet: raw.fleet, device: raw.device };
+  if (raw.projects !== undefined && !isListOfObjects(raw.projects))
+    throw new Error("projects must be a list of objects");
+  if (raw.projects && storeFlag)
+    throw new Error("--store names the store of a single-store config: this config lists projects");
   const projects = raw.projects
-    ? raw.projects.map((project) => loadProject({ ...shared, ...project }, undefined))
-    : [loadProject({ ...raw, id: "default", name: raw.title }, storeFlag)];
+    ? raw.projects.map((project) => loadProject({ ...shared, ...project }))
+    : [
+        loadProject({
+          ...raw,
+          id: "default",
+          name: raw.title,
+          store: storeFlag ?? process.env.ASSETGEN_STORE ?? raw.store,
+        }),
+      ];
   if (!projects.length) throw new Error("the config lists no project");
   const ids = new Set<string>();
   for (const { id } of projects) {
@@ -94,8 +105,11 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
   return { title, projects };
 }
 
-function loadProject(raw: Raw, storeFlag: string | undefined): Config {
-  const storeValue = storeFlag ?? (raw.id === "default" ? process.env.ASSETGEN_STORE : undefined) ?? raw.store;
+const isListOfObjects = (value: unknown): value is Raw[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry));
+
+function loadProject(raw: Raw): Config {
+  const storeValue = raw.store;
   if (!storeValue)
     throw new Error(`project ${raw.id ?? "(no id)"} needs a store: --store, ASSETGEN_STORE or "store" in the config`);
   const store = expandHome(storeValue);

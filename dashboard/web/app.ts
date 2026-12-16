@@ -1385,7 +1385,9 @@ document.addEventListener("change", (event) => {
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
   if (target.matches("select[data-project]"))
-    location.assign(`/p/${encodeURIComponent((target as HTMLSelectElement).value)}${SECTION_PATH[route()]}`);
+    location.assign(
+      `/p/${encodeURIComponent((target as HTMLSelectElement).value)}${SECTION_PATH[route() === "fleet" ? "overview" : route()]}`,
+    );
 });
 
 document.addEventListener("keydown", (event) => {

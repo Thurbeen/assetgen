@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { loadDashboard } from "../src/config.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
@@ -225,6 +226,30 @@ describe("a dashboard configured with one store", () => {
     } finally {
       server.kill();
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the projects config", () => {
+  const write = (data: unknown) => {
+    const root = mkdtempSync(join(tmpdir(), "assetgen-config-"));
+    writeJson(join(root, "dashboard.json"), data);
+    return join(root, "dashboard.json");
+  };
+
+  test("refuses a projects value that is not a list of objects", () => {
+    assert.throws(() => loadDashboard(write({ projects: { id: "meadow" } }), undefined), /projects must be a list/);
+    assert.throws(() => loadDashboard(write({ projects: [null] }), undefined), /projects must be a list/);
+  });
+
+  test("refuses --store with a projects list, and never applies ASSETGEN_STORE to a listed project", () => {
+    const config = write({ projects: [{ id: "default", store: "/stores/listed" }] });
+    assert.throws(() => loadDashboard(config, "/stores/flag"), /--store/);
+    process.env.ASSETGEN_STORE = "/stores/env";
+    try {
+      assert.equal(loadDashboard(config, undefined).projects[0]?.store, "/stores/listed");
+    } finally {
+      delete process.env.ASSETGEN_STORE;
     }
   });
 });
