@@ -40,14 +40,14 @@ def dataset(folder: JobFolder) -> None:
     folder.finish(metrics, None, {})
 
 
-def models(name: str) -> tuple[Trainer, Drawer]:
+def models(name: str, draw_steps: int) -> tuple[Trainer, Drawer]:
     if name == "stand-in":
         from .stand_in import StandInDrawer, StandInTrainer
 
         return StandInTrainer(), StandInDrawer()
     from .klein import KleinDrawer, KleinTrainer
 
-    return KleinTrainer(), KleinDrawer()
+    return KleinTrainer(), KleinDrawer(draw_steps)
 
 
 def train(folder: JobFolder) -> None:
@@ -68,8 +68,10 @@ def train(folder: JobFolder) -> None:
     ]
     trained = [pair for pair in pairs if not pair.held_out]
     held_out = [pair for pair in pairs if pair.held_out]
+    if not trained:
+        raise ValueError("the dataset has no pair to train on: every pair is held out, or there is none")
     shown = (held_out or trained)[0]
-    trainer, drawer = models(params.get("model", "klein-base-4b"))
+    trainer, drawer = models(params.get("model", "klein-base-4b"), settings.draw_steps)
 
     state = Path(os.environ.get("ASSETGEN_TURNS_STATE", Path.home() / ".cache" / "assetgen" / "turns"))
     state = state / folder.job["job_key"]

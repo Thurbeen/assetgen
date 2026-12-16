@@ -82,6 +82,7 @@ inference = [
     { name = "bitsandbytes" },
     { name = "diffusers" },
     { name = "peft" },
+    { name = "safetensors" },
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -105,6 +106,7 @@ inference = [
     { name = "bitsandbytes", specifier = "==0.51.0" },
     { name = "diffusers", specifier = "==0.43.0" },
     { name = "peft", specifier = "==0.22.0" },
+    { name = "safetensors", specifier = "==0.8.0" },
     { name = "torch", specifier = "==2.15.0" },
     { name = "transformers", specifier = "==5.27.1" },
 ]

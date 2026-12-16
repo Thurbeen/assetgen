@@ -15,6 +15,7 @@ inference = [
     "bitsandbytes==0.51.0",
     "diffusers==0.43.0",
     "peft==0.22.0",
+    "safetensors==0.8.0",
     "torch==2.15.0",
     "transformers==5.27.1",
 ]

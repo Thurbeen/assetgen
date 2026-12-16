@@ -116,9 +116,12 @@ def build(
                     "target": target,
                 }
             )
+    trained_assets = {pair["asset"] for pair in pairs if not pair["held_out"]}
     evaluation = []
     for named in evaluate:
         asset = assets[named] if isinstance(named, str) else read_asset(store, named)
+        if asset.id in trained_assets:
+            raise ValueError(f"{asset.id} is in evaluate and has trained pairs: an evaluated asset must be unseen")
         front = f"eval/{asset.id}/front.png"
         copy(front_of(store, asset), out / front)
         evaluation.append(

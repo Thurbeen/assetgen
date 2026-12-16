@@ -2,6 +2,7 @@ import json
 import math
 import os
 import random
+import shutil
 import subprocess
 import time
 from collections.abc import Callable
@@ -124,6 +125,9 @@ class Run:
     samples: list[str] = field(default_factory=list)
 
     def train(self, pairs: list[Pair], shown: Pair) -> None:
+        others = self.may_continue()
+        if others:
+            raise Yielded(f"waiting before loading for another GPU user: {', '.join(others)}")
         random.seed(self.settings.seed)
         self.trainer.prepare(pairs, shown, self.settings)
         start = self.resume()
@@ -145,8 +149,20 @@ class Run:
                     raise Yielded(f"paused at step {done} for another GPU user: {', '.join(others)}")
 
     def keep(self, done: int) -> None:
-        self.trainer.save_state(self.state, done)
-        self.write_journal(done)
+        staged = self.state.with_name(f".{self.state.name}.partial")
+        shutil.rmtree(staged, ignore_errors=True)
+        staged.mkdir(parents=True)
+        self.trainer.save_state(staged, done)
+        journal = {"step": done, "loss": self.loss, "samples": self.samples}
+        (staged / "journal.json").write_text(json.dumps(journal))
+        if (self.state / "samples").exists():
+            shutil.copytree(self.state / "samples", staged / "samples")
+        retired = self.state.with_name(f".{self.state.name}.old")
+        shutil.rmtree(retired, ignore_errors=True)
+        if self.state.exists():
+            os.replace(self.state, retired)
+        os.replace(staged, self.state)
+        shutil.rmtree(retired, ignore_errors=True)
 
     def report(self, done: int, started: float) -> None:
         self.on_progress(
@@ -160,11 +176,6 @@ class Run:
                 "samples": self.samples[-4:],
             }
         )
-
-    def write_journal(self, done: int) -> None:
-        self.state.mkdir(parents=True, exist_ok=True)
-        journal = {"step": done, "loss": self.loss, "samples": self.samples}
-        (self.state / "journal.json").write_text(json.dumps(journal))
 
     def resume(self) -> int:
         journal = self.state / "journal.json"

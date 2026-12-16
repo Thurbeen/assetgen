@@ -53,14 +53,14 @@ function sourceStore(assets: SourceAsset[]): { store: string; approvals: string;
     }),
   );
   const profile = {
-      sides: {
-        back: "Turn the subject to show its back.",
-        left: "Turn the subject to show its left side, facing the left edge of the image.",
-        right: "Turn the subject to show its right side, facing the right edge of the image.",
-      },
-      poses: { hero: "standing in a neutral A pose, arms clear of the body, legs apart, hands open." },
-      pose_of: { golem: "" },
-      pose_breaks: { knight: ["left"] },
+    sides: {
+      back: "Turn it around to its back.",
+      left: "Turn it so its nose points left.",
+      right: "Turn it so its nose points right.",
+    },
+    poses: { hero: "standing in a neutral A pose, arms clear of the body, legs apart, hands open." },
+    pose_of: { golem: "" },
+    pose_breaks: { knight: ["left"] },
   };
   return { store, approvals, profile };
 }
@@ -72,7 +72,7 @@ const turnsWorker = {
   variants: { default: { min_vram_mib: 0 } },
 };
 
-function turnBatch(source: ReturnType<typeof sourceStore>, evaluate = ["barrel"]): Batch {
+function turnBatch(source: ReturnType<typeof sourceStore>, evaluate: unknown[] = ["barrel"]): Batch {
   return {
     version: 2,
     name: "turn-1",
@@ -108,11 +108,19 @@ function turnBatch(source: ReturnType<typeof sourceStore>, evaluate = ["barrel"]
 }
 
 type Record_ = { state: string; outputs: Record<string, string>; metrics: Record<string, unknown> };
-function isolate(): (lines: string) => void {
+function isolate(): (lines: string, fromCall?: number) => void {
   process.env.ASSETGEN_TURNS_STATE = tempDir("turn-state");
-  const smi = join(tempDir("turn-smi"), "nvidia-smi");
+  const folder = tempDir("turn-smi");
+  const smi = join(folder, "nvidia-smi");
   process.env.ASSETGEN_NVIDIA_SMI = smi;
-  const gpuUsers = (lines: string) => writeFileSync(smi, `#!/bin/sh\nprintf '${lines}'\n`, { mode: 0o755 });
+  const gpuUsers = (lines: string, fromCall = 1) => {
+    writeFileSync(join(folder, "calls"), "");
+    writeFileSync(
+      smi,
+      `#!/bin/sh\necho >> ${join(folder, "calls")}\n[ $(wc -l < ${join(folder, "calls")}) -ge ${fromCall} ] && printf '${lines}'\nexit 0\n`,
+      { mode: 0o755 },
+    );
+  };
   gpuUsers("");
   return gpuUsers;
 }
@@ -154,7 +162,7 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
     "lantern:right:train",
   ]);
   const knightRight = pairs.find((pair) => pair.asset === "knight" && pair.side === "right");
-  assert.match(knightRight?.caption ?? "", /facing the right edge of the image.*neutral A pose/);
+  assert.match(knightRight?.caption ?? "", /nose points right.*neutral A pose/);
   const lanternLeft = pairs.find((pair) => pair.asset === "lantern" && pair.side === "left");
   assert.doesNotMatch(lanternLeft?.caption ?? "", /A pose/);
   const golemBack = pairs.find((pair) => pair.asset === "golem");
@@ -189,12 +197,17 @@ test("training pauses at its checkpoint while another process holds the GPU, and
   const source = sourceStore([
     { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
     { id: "crate", kind: "prop", round: "r1", decision: "approved" },
+    { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
   ]);
   const world = makeWorld();
   const gpuUsers = isolate();
-  queue(world, turnBatch(source, ["lantern"]));
+  queue(world, turnBatch(source));
 
   gpuUsers("4242, 5100\\n");
+  const waiting = await run(world);
+  assert.match(waiting.failed[0]?.error ?? "", /waiting before loading for another GPU user: pid 4242/);
+
+  gpuUsers("4242, 5100\\n", 2);
   const paused = await run(world);
   assert.equal(paused.failed.length, 1);
   assert.match(paused.failed[0]?.error ?? "", /paused at step 10 for another GPU user: pid 4242 \(5100 MiB\)/);
@@ -207,4 +220,16 @@ test("training pauses at its checkpoint while another process holds the GPU, and
     [10, 20, 30],
   );
   assert.ok(lora.outputs["turn-lora/r1/samples/step-00010.png"], "the sample from before the pause is kept");
+});
+
+test("an asset to evaluate that has trained pairs is refused, since the adapter has seen its turns", async () => {
+  const source = sourceStore([
+    { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
+    { id: "crate", kind: "prop", round: "r1", decision: "approved" },
+  ]);
+  const world = makeWorld();
+  isolate();
+  queue(world, turnBatch(source, ["lantern"]));
+  const report = await run(world);
+  assert.match(report.failed[0]?.error ?? "", /lantern is in evaluate and has trained pairs/);
 });

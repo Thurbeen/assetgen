@@ -51,6 +51,7 @@ class KleinTrainer:
         pipe = Flux2KleinPipeline.from_pretrained(
             REPO, revision=REVISION, transformer=None, text_encoder=None, tokenizer=None, torch_dtype=torch.float32
         )
+        pipe.register_to_config(is_distilled=False)
         pipe.vae.to("cuda")
         self._examples = [self._example(pipe, pair) for pair in pairs]
         pipe.vae.to(DTYPE)

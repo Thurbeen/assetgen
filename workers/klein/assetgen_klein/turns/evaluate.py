@@ -52,6 +52,8 @@ def evaluate(
 
 def verdict(evaluation: dict[str, Any]) -> str:
     iou, copies = evaluation["held_out_silhouette_iou"], evaluation["near_copy_views"]
+    if copies["baseline"] == 0:
+        return "drop: without the adapter no side view was a near copy, so there was nothing for it to fix"
     fewer = copies["candidate"] < copies["baseline"]
     agrees = iou["candidate"] >= iou["baseline"]
     numbers = (
