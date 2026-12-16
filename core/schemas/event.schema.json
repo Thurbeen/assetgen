@@ -6,11 +6,11 @@
   "properties": {
     "type": {
       "type": "string",
-      "pattern": "^assetgen\\.(stage|batch)\\.[a-z-]+$"
+      "pattern": "^assetgen\\.(stage|batch|rental)\\.[a-z-]+$"
     },
     "subject": {
       "type": "string",
-      "description": "<asset>/<stage> for a stage event, the batch name for a batch event"
+      "description": "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, <batch>/<worker> for a refused rental"
     },
     "key": {
       "type": "string",
@@ -27,5 +27,5 @@
   },
   "additionalProperties": false,
   "title": "Runner event",
-  "description": "an assetgen.stage.* or assetgen.batch.* event the runner publishes"
+  "description": "an assetgen.stage.*, assetgen.batch.* or assetgen.rental.* event the runner publishes"
 }

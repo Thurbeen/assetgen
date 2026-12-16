@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/rental-batch.schema.json",
+  "type": "object",
+  "required": ["version", "batch", "instances", "jobs", "billed_seconds", "cost", "split", "compute_share"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "batch": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+        "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+      }
+    },
+    "jobs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "billed_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cost": {
+      "type": "number",
+      "minimum": 0
+    },
+    "split": {
+      "type": "object",
+      "required": ["startup", "model_load", "compute", "waiting", "idle"],
+      "properties": {
+        "startup": {
+          "type": "number",
+          "minimum": 0
+        },
+        "model_load": {
+          "type": "number",
+          "minimum": 0
+        },
+        "compute": {
+          "type": "number",
+          "minimum": 0
+        },
+        "waiting": {
+          "type": "number",
+          "minimum": 0
+        },
+        "idle": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "billed seconds by what the instance was doing; the five add up to the billed seconds"
+    },
+    "compute_share": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "compute seconds over billed seconds; null when nothing was billed"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Rented batch",
+  "description": "_pipeline/rentals/batches/<batch>.json: how the billed seconds of a batch's instances were used"
+}

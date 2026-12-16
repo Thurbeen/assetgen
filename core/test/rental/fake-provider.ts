@@ -1,0 +1,298 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+
+export type FakeBehaviour = {
+  refuse_create?: { status: number; detail: string };
+  start_delay_ms: number;
+  never_start: boolean;
+  interrupt_on_post?: number;
+  interrupt_status: "EXITED" | "ERROR" | "TERMINATED";
+  refuse_delete: boolean;
+  delete_delay_ms: number;
+  prices: Record<string, { secure: number; community: number }>;
+};
+
+export type FakePodView = {
+  id: string;
+  name: string;
+  status: string;
+  image: string;
+  gpu: { id: string; count: number };
+  cost: number;
+  body: Record<string, unknown>;
+};
+
+export type FakeState = {
+  pods: FakePodView[];
+  requests: { method: string; path: string; status: number }[];
+  created: Record<string, unknown>[];
+  posts: { pod: string; asset: string; stage: string; job_key: string }[];
+  completed: { pod: string; asset: string; stage: string; job_key: string }[];
+};
+
+type FakeJob = {
+  job_key: string;
+  asset: string;
+  stage: string;
+  output_dir: string;
+  params: { sleep_ms?: number; samples?: unknown[]; fail?: string };
+};
+
+type Pod = FakePodView & {
+  createdAt: string;
+  startedAt: string | null;
+  ports: string[];
+  worker?: Server;
+  workerPort?: number;
+  jobs: Map<string, { job: FakeJob; doneAt: number }>;
+};
+
+const API_KEY = "test-key";
+const HOST = "127.0.0.1";
+const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
+
+const [jobsDir] = process.argv.slice(2);
+if (!jobsDir) throw new Error("usage: fake-provider.ts JOBS_DIR");
+
+const behaviour: FakeBehaviour = {
+  start_delay_ms: 0,
+  never_start: false,
+  interrupt_status: "EXITED",
+  refuse_delete: false,
+  delete_delay_ms: 0,
+  prices: {},
+};
+const pods = new Map<string, Pod>();
+const state: Omit<FakeState, "pods"> = { requests: [], created: [], posts: [], completed: [] };
+
+const bodyOf = (request: IncomingMessage): Promise<string> =>
+  new Promise((resolve) => {
+    let text = "";
+    request.on("data", (chunk) => (text += chunk));
+    request.on("end", () => resolve(text));
+  });
+
+const send = (response: ServerResponse, status: number, body?: object, type = "application/json") => {
+  if (body === undefined) response.writeHead(status).end();
+  else response.writeHead(status, { "content-type": type }).end(JSON.stringify(body));
+};
+
+const problem = (response: ServerResponse, status: number, title: string, detail: string, errors?: string[]) =>
+  send(response, status, { title, status, detail, ...(errors ? { errors } : {}) }, "application/problem+json");
+
+function stopWorker(pod: Pod) {
+  pod.worker?.close();
+  pod.worker?.closeAllConnections();
+  delete pod.worker;
+}
+
+function interrupt(pod: Pod) {
+  stopWorker(pod);
+  if (behaviour.interrupt_status === "TERMINATED") pods.delete(pod.id);
+  else pod.status = behaviour.interrupt_status;
+}
+
+function finishJob(pod: Pod, job: FakeJob): object {
+  const identity = { pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key };
+  const common = {
+    version: 2,
+    job_key: job.job_key,
+    metrics: {},
+    model_revision: "fake-rev",
+    tool_versions: {},
+    gpu_samples: job.params.samples ?? [],
+  };
+  if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
+  const bytes = `${job.stage} of ${job.asset} on a rented GPU`;
+  const out = join(jobsDir as string, job.job_key, job.output_dir);
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "made.txt"), bytes);
+  if (!state.completed.some((done) => done.job_key === job.job_key && done.pod === pod.id))
+    state.completed.push(identity);
+  return { ...common, status: "ok", outputs: { "made.txt": createHash("sha256").update(bytes).digest("hex") } };
+}
+
+function workerOf(pod: Pod): Server {
+  return createServer(async (request, response) => {
+    if (request.method === "POST" && request.url === "/jobs") {
+      const job = JSON.parse(await bodyOf(request)) as FakeJob;
+      state.posts.push({ pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key });
+      if (behaviour.interrupt_on_post === state.posts.length) {
+        setTimeout(() => interrupt(pod), (job.params.sleep_ms ?? 0) / 2);
+      }
+      pod.jobs.set(job.job_key, { job, doneAt: Date.now() + (job.params.sleep_ms ?? 0) });
+      return send(response, 202, { job_key: job.job_key });
+    }
+    const known = pod.jobs.get(request.url?.replace("/jobs/", "") ?? "");
+    if (!known) return send(response, 404, { error: "no such job" });
+    if (Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });
+    send(response, 200, finishJob(pod, known.job));
+  });
+}
+
+function start(pod: Pod) {
+  if (!pods.has(pod.id) || pod.status !== "PROVISIONING") return;
+  const worker = workerOf(pod);
+  worker.listen(0, HOST, () => {
+    pod.worker = worker;
+    pod.workerPort = (worker.address() as AddressInfo).port;
+    pod.status = "RUNNING";
+    pod.startedAt = new Date().toISOString();
+  });
+}
+
+function addPod(body: Record<string, unknown>): Pod {
+  const gpu = body["gpu"] as { id: string; count?: number };
+  const count = gpu.count ?? 1;
+  const cloud = body["cloud"] === "COMMUNITY" ? "community" : "secure";
+  const pod: Pod = {
+    id: randomBytes(5).toString("hex"),
+    name: body["name"] as string,
+    status: "PROVISIONING",
+    image: body["image"] as string,
+    gpu: { id: gpu.id, count },
+    cost: (behaviour.prices[gpu.id]?.[cloud] ?? 0) * count,
+    body,
+    createdAt: new Date().toISOString(),
+    startedAt: null,
+    ports: (body["ports"] as string[] | undefined) ?? [],
+    jobs: new Map(),
+  };
+  pods.set(pod.id, pod);
+  if (!behaviour.never_start) setTimeout(() => start(pod), behaviour.start_delay_ms);
+  return pod;
+}
+
+function podDocument(pod: Pod, withRuntime: boolean) {
+  const ports = pod.ports.map((port) => ({
+    private: Number(port.split("/")[0]),
+    public: pod.workerPort ?? null,
+    type: port.split("/")[1] ?? "tcp",
+    ip: HOST,
+  }));
+  return {
+    id: pod.id,
+    name: pod.name,
+    status: pod.status,
+    actions: ["terminate"],
+    image: pod.image,
+    gpu: { ...pod.gpu, vcpuCount: 8, memory: 32 },
+    cloud: "SECURE",
+    cost: pod.cost,
+    ports: pod.ports,
+    env: {},
+    createdAt: pod.createdAt,
+    startedAt: pod.startedAt,
+    runtime:
+      withRuntime && pod.status === "RUNNING"
+        ? { uptime: 1, gpus: [], cpu: { util: 0 }, memory: { util: 0 }, ports }
+        : null,
+  };
+}
+
+function createProblems(body: Record<string, unknown>): string[] {
+  const problems = Object.keys(body)
+    .filter((field) => !CREATE_FIELDS.has(field))
+    .map((field) => `${field}: unknown field`);
+  if (typeof body["name"] !== "string" || body["name"] === "") problems.push("name: required");
+  if (typeof body["image"] !== "string") problems.push("image: required unless templateId is set");
+  const gpu = body["gpu"] as { id?: unknown } | undefined;
+  if (typeof gpu?.id !== "string") problems.push("gpu.id: required");
+  return problems;
+}
+
+function listPage(url: URL) {
+  const limit = Number(url.searchParams.get("limit") ?? 1000);
+  const from = Number(url.searchParams.get("cursor") ?? 0);
+  const all = [...pods.values()];
+  const next = from + limit < all.length ? String(from + limit) : null;
+  return {
+    pods: all.slice(from, from + limit).map((pod) => podDocument(pod, false)),
+    pagination: { nextCursor: next, hasNextPage: next !== null },
+  };
+}
+
+async function api(request: IncomingMessage, response: ServerResponse, url: URL) {
+  if (request.headers.authorization !== `Bearer ${API_KEY}`)
+    return problem(response, 401, "Unauthorized", "missing or invalid API key");
+  const path = url.pathname.replace(/^\/v2/, "");
+  const podId = path.match(/^\/pods\/([^/]+)$/)?.[1];
+  const gpuId = path.match(/^\/catalog\/gpus\/([^/]+)$/)?.[1];
+  if (request.method === "POST" && path === "/pods") {
+    const body = JSON.parse(await bodyOf(request)) as Record<string, unknown>;
+    const problems = createProblems(body);
+    if (problems.length)
+      return problem(response, 422, "Unprocessable Entity", "the body does not match the contract", problems);
+    if (behaviour.refuse_create)
+      return problem(response, behaviour.refuse_create.status, "Refused", behaviour.refuse_create.detail);
+    state.created.push(body);
+    return send(response, 201, podDocument(addPod(body), false));
+  }
+  if (request.method === "GET" && path === "/pods") return send(response, 200, listPage(url));
+  if (request.method === "GET" && podId) {
+    const pod = pods.get(podId);
+    return pod
+      ? send(response, 200, podDocument(pod, true))
+      : problem(response, 404, "Not Found", "resource not found");
+  }
+  if (request.method === "DELETE" && podId) {
+    const pod = pods.get(podId);
+    if (!pod) return problem(response, 404, "Not Found", "resource not found");
+    if (behaviour.refuse_delete) return problem(response, 500, "Internal Server Error", "the fake refuses to delete");
+    await new Promise((resolve) => setTimeout(resolve, behaviour.delete_delay_ms));
+    stopWorker(pod);
+    pods.delete(podId);
+    return send(response, 204);
+  }
+  if (request.method === "GET" && gpuId) {
+    const id = decodeURIComponent(gpuId);
+    const price = behaviour.prices[id];
+    return price
+      ? send(response, 200, { id, name: id, manufacturer: "NVIDIA", memory: 24, secure: true, community: true, price })
+      : problem(response, 404, "Not Found", "resource not found");
+  }
+  problem(response, 404, "Not Found", "resource not found");
+}
+
+async function control(request: IncomingMessage, response: ServerResponse, path: string) {
+  if (path === "/_fake/state") {
+    const view: FakeState = {
+      ...state,
+      pods: [...pods.values()].map(({ id, name, status, image, gpu, cost, body }) => ({
+        id,
+        name,
+        status,
+        image,
+        gpu,
+        cost,
+        body,
+      })),
+    };
+    return send(response, 200, view);
+  }
+  if (path === "/_fake/behaviour") {
+    Object.assign(behaviour, JSON.parse(await bodyOf(request)));
+    return send(response, 200, behaviour);
+  }
+  if (path === "/_fake/pods")
+    return send(
+      response,
+      201,
+      podDocument(addPod(JSON.parse(await bodyOf(request)) as Record<string, unknown>), false),
+    );
+  send(response, 404, { error: "no such control" });
+}
+
+const server = createServer(async (request, response) => {
+  const url = new URL(request.url ?? "/", `http://${HOST}`);
+  if (url.pathname.startsWith("/_fake/")) return control(request, response, url.pathname);
+  const record = { method: request.method ?? "", path: `${url.pathname}${url.search}`, status: 0 };
+  state.requests.push(record);
+  response.on("finish", () => (record.status = response.statusCode));
+  await api(request, response, url);
+});
+
+server.listen(0, HOST, () => console.log(JSON.stringify({ port: (server.address() as AddressInfo).port })));

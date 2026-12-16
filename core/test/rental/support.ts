@@ -1,0 +1,146 @@
+import { spawn } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import type { Batch } from "../../src/runner/schema.ts";
+import { makeWorld, stage, type World } from "../runner/support.ts";
+import type { FakeBehaviour, FakeState } from "./fake-provider.ts";
+
+const FAKE_PROVIDER = join(import.meta.dirname, "fake-provider.ts");
+
+export const RTX_4090 = "NVIDIA GeForce RTX 4090";
+export const PRICE_PER_HOUR = 0.89;
+export const STARTUP_SECONDS = 60;
+export const SECONDS_PER_JOB = 300;
+
+export type Provider = {
+  url: string;
+  state: () => Promise<FakeState>;
+  behave: (behaviour: Partial<FakeBehaviour>) => Promise<void>;
+  seedPod: (name: string) => Promise<void>;
+};
+
+export async function startProvider(
+  t: TestContext,
+  world: World,
+  behaviour: Partial<FakeBehaviour> = {},
+): Promise<Provider> {
+  const child = spawn(process.execPath, [FAKE_PROVIDER, join(world.store, "_pipeline", "jobs")], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(() => child.kill("SIGKILL"));
+  const port = await new Promise<number>((resolve, reject) => {
+    child.stdout.once("data", (line: Buffer) => resolve((JSON.parse(line.toString()) as { port: number }).port));
+    child.once("exit", (code) => reject(new Error(`the fake provider ended with ${code}`)));
+  });
+  const root = `http://127.0.0.1:${port}`;
+  const post = async (path: string, body: object) =>
+    void (await fetch(`${root}${path}`, { method: "POST", body: JSON.stringify(body) }));
+  const provider: Provider = {
+    url: `${root}/v2`,
+    state: async () => (await (await fetch(`${root}/_fake/state`)).json()) as FakeState,
+    behave: (more) => post("/_fake/behaviour", more),
+    seedPod: (name) => post("/_fake/pods", { name, image: "someone/else:1", gpu: { id: RTX_4090 } }),
+  };
+  await provider.behave({ prices: { [RTX_4090]: { secure: PRICE_PER_HOUR, community: 0.5 } }, ...behaviour });
+  return provider;
+}
+
+export type RentalSettings = {
+  enabled?: boolean;
+  ceiling?: number;
+  minComputeShare?: number;
+  idleWindowSeconds?: number;
+  baseUrl?: string;
+  prices?: Record<string, number>;
+  startTimeoutSeconds?: number;
+  pollMs?: number;
+  maxInstanceSeconds?: number;
+};
+
+export function writeSettings(world: World, rentals: RentalSettings | undefined) {
+  writeFileSync(
+    join(world.store, "_pipeline", "settings.json"),
+    JSON.stringify({ version: 2, ...(rentals ? { rentals } : {}) }),
+  );
+}
+
+export const enabled = (provider: Provider, more: RentalSettings = {}): RentalSettings => ({
+  enabled: true,
+  ceiling: 100,
+  baseUrl: provider.url,
+  pollMs: 10,
+  ...more,
+});
+
+export function rentalWorld(): World {
+  const world = makeWorld();
+  world.env["RUNPOD_API_KEY"] = "test-key";
+  return world;
+}
+
+type Rental = NonNullable<Batch["workers"][string]["rental"]>;
+
+export const rentedWorker = (rental: Partial<Rental> = {}): Batch["workers"][string] => ({
+  transport: { kind: "http", url: "http://127.0.0.1:9", poll_ms: 5 },
+  tool: { name: "fake-gpu", version: "1.0.0" },
+  image: null,
+  variants: { default: { min_vram_mib: 24000 } },
+  rental: {
+    image: "ghcr.io/example/shape:1",
+    gpu_type: RTX_4090,
+    port: 8188,
+    startup_seconds: STARTUP_SECONDS,
+    seconds_per_job: SECONDS_PER_JOB,
+    poll_ms: 5,
+    ...rental,
+  },
+});
+
+export function rentedBatch(
+  name: string,
+  assets: string[],
+  params: Record<string, unknown> = {},
+  more: Partial<Batch> = {},
+): Batch {
+  return {
+    version: 2,
+    name,
+    project: "Fixture",
+    round: "r1",
+    workers: { gpu: rentedWorker() },
+    stages: [stage("shape", { worker: "gpu", placement: "rented", params })],
+    assets: assets.map((id) => ({ id, kind: "prop", params: {} })),
+    ...more,
+  };
+}
+
+export const projectedCost = (jobs: number, pricePerHour = PRICE_PER_HOUR) =>
+  (pricePerHour * (STARTUP_SECONDS + jobs * SECONDS_PER_JOB)) / 3600;
+
+export function readJsonFile<Document>(path: string): Document {
+  return JSON.parse(readFileSync(path, "utf8")) as Document;
+}
+
+export function instanceRecords(world: World): {
+  name: string;
+  id: string | null;
+  batch: string;
+  ended?: string;
+  created_at: string;
+  running_at: string | null;
+  deleted_at: string | null;
+  price_per_hour: number;
+  jobs: number;
+}[] {
+  const dir = join(world.store, "_pipeline", "rentals", "instances");
+  return existsSync(dir) ? readdirSync(dir).map((file) => readJsonFile(join(dir, file))) : [];
+}
+
+export const creations = (state: FakeState) =>
+  state.requests.filter((request) => request.method === "POST" && request.path === "/v2/pods");
+
+export function present<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("expected a value, found none");
+  return value;
+}

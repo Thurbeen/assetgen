@@ -2,7 +2,7 @@
 
 Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `init`, `run`, `status` and `queue` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
 
-The runner does not write to the production store yet. It writes only to a store that holds `_pipeline/store.json`, which the `init` command creates and only in an empty folder. It also refuses a batch that names an asset whose manifest is version 1. Every test runs on a store in a temporary folder.
+The runner does not write to the production store yet. It writes only to a store that holds `_pipeline/store.json`, which the `init` command creates and only in an empty folder; the file also holds the store's own random id. It also refuses a batch that names an asset whose manifest is version 1. Every test runs on a store in a temporary folder.
 
 ```sh
 cd core
@@ -19,6 +19,9 @@ node src/cli.ts init --store ~/assets                   # mark an empty folder a
 node src/cli.ts queue add batch.json --store ~/assets   # check a batch and queue it
 node src/cli.ts queue --store ~/assets                  # the batches and their states
 node src/cli.ts run --store ~/assets [--batch NAME]     # run every job that can start
+node src/cli.ts run --dry-run --store ~/assets          # what a run would rent and its projected cost; creates nothing
+node src/cli.ts rentals --store ~/assets                # what rented instances have cost against the ceiling
+node src/cli.ts rentals watchdog --store ~/assets       # delete rented instances that outlived their batch
 node src/cli.ts status --store ~/assets                 # every stage of every asset
 ```
 
@@ -27,7 +30,7 @@ Each takes `--json`. `--store` defaults to `ASSETGEN_STORE`.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | no job failed; jobs may still wait on an approval or on the GPU, and `run` lists them under `waiting` |
-| 1 | a job failed, a batch was refused, or the store is not the runner's to write |
+| 1 | a job failed, a batch was refused, a rented instance was refused or could not be deleted, or the store is not the runner's to write |
 | 2 | wrong usage, or the store is not a folder |
 | 3 | the command itself failed; the error is printed |
 
@@ -149,7 +152,7 @@ _pipeline/jobs/<job key>/
 
 A model worker loads its model once for many jobs, so the runner hands it many at once. When the next job's worker names a `batch` size, the runner adds the other jobs of the same batch, worker and variant that can start now, in the order it would have run them, up to that size. It takes the GPU lock once for all of them, prepares their folders, sends them in one request and records each result on its own: one job can fail while the others are produced. When the worker refuses the request, every job of it fails with the worker's answer. A job sent this way can start before a job of another worker that the order puts first.
 
-**Placement.** A stage is `local`, `rented` or `auto`. Only `local` runs. `rented` is refused when the batch is added and again when it is run, with a message that says rentals are disabled. `auto` places the job on the local card when the variant fits it, and fails the job with the same message when it does not.
+**Placement.** A stage is `local`, `rented` or `auto`. `rented` runs on a rented instance, under the rules of the [rented GPUs](rental.md) page: the worker needs a `rental` block, and `run` refuses the batch while `rentals.enabled` or `rentals.ceiling` is missing. `auto` places the job on the local card when the variant fits it, and fails the job when it does not: `auto` does not rent.
 
 **Variants.** A worker declares the VRAM each variant needs. A job picks one with `params.variant`, else `default`. A variant with `min_vram_mib` above 0 makes the job a GPU job.
 
@@ -170,6 +173,7 @@ The runner publishes through a function it is given. The `run` command gives it 
 | `assetgen.stage.failed` | a job failed | the same, and `error` |
 | `assetgen.batch.finished` | a batch ran a job or changed state | `batch`, `state`, `ran`, `failed`, `waiting` |
 | `assetgen.batch.refused` | a batch breaks a rule | `batch`, `state`, `reason` |
+| `assetgen.rental.*` | a rented instance changes state | see [Rented GPUs](rental.md#events) |
 
 The subject is `<asset>/<stage>` or the batch name, the correlation is the batch name, and every event has a key of its own. A publish is given 10 seconds. A batch that has nothing to run publishes nothing.
 
@@ -212,7 +216,7 @@ Decisions this unit took, each open to a reviewer:
 - A check of a subprocess worker's tool version by the runner: the batch declares it and the key trusts it. The [Blender worker](blender-worker.md#the-blender-version) checks its own. For a wrapped Python stage, the profiles and the stage code it reads are not in the key.
 - A GPU worker in a container that stays loaded between jobs: the process ids it answers on `GET /gpu` are not the ones `nvidia-smi` shows on the host, so the probe holds its next job. The probe also sees compute processes only.
 - One round for a whole redo: after two redos of one stage, a later stage can land in a round with a lower number than its input's.
-- Rented placement (unit 9) and the mesh checks behind `checked` (unit 7).
+- The mesh checks behind `checked` (unit 7).
 - Moving the production store to contract version 2.
 - Closing a finding when a later round passes its check.
 - Generating the Python types of the wrapped `game` stage from the schema files. The [Blender worker](blender-worker.md#the-contract-in-python) and `workers/klein` generate their own.

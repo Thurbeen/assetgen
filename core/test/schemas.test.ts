@@ -40,7 +40,10 @@ test("every document of the contract has a schema with an id and a title", () =>
     "manifest-v1",
     "palette-proposals",
     "queue-entry",
+    "rental-batch",
+    "rental-instance",
     "reviews",
+    "settings",
     "store",
   ]);
   for (const [name, schema] of Object.entries(generated)) {

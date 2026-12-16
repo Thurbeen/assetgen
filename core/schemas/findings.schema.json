@@ -12,13 +12,19 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "asset", "round", "stage", "source", "severity", "status", "what", "at"],
+        "required": ["id", "round", "stage", "source", "severity", "status", "what", "at"],
         "properties": {
           "id": {
             "type": "string"
           },
           "asset": {
-            "type": "string"
+            "type": "string",
+            "description": "absent for a finding about a whole batch"
+          },
+          "batch": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
           },
           "round": {
             "type": "string"
@@ -27,7 +33,7 @@
             "type": "string"
           },
           "source": {
-            "enum": ["check", "qa", "person"]
+            "enum": ["check", "qa", "person", "runner"]
           },
           "severity": {
             "enum": ["minor", "major", "blocker"]

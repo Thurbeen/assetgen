@@ -92,7 +92,7 @@ A draw with no reference is text to image. A reference is the name of one of the
 | `views-draw` | `klein` | the front | checks | draws `concept_<side>.png` for the view set of the asset's kind, with the seed after the concept's |
 | `views` | `views` (in the runner's process) | the front, `views-draw` | owner | keeps the drawn views, checks left against right, asks for redraws |
 
-Placement is `local` by default. `rented` is refused when the batch is queued, as for every worker, while rentals are disabled.
+Placement is `local` by default. `rented` needs a `rental` block on the worker, which the klein worker does not have yet, so a rented klein stage is refused when the batch is queued. See [Rented GPUs](rental.md).
 
 **Tiers.**
 

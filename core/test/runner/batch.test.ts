@@ -278,12 +278,12 @@ test("a redo request in a later batch runs before a new asset of an earlier batc
   assert.deepEqual(started(world).slice(1), ["anvil/concept", "newcomer/concept"]);
 });
 
-test("a rented placement is refused with a message that says rentals are disabled", () => {
+test("a rented placement on a worker with no rental block is refused when the batch is added", () => {
   const world = makeWorld();
   const rented = batch(world, "b1", ["anvil"], [stage("concept", { placement: "rented" })]);
   const added = addBatch(world, rented);
   assert.equal(added.code, 1);
-  assert.match(added.stderr, /stage concept asks for a rented placement: rentals are disabled/);
+  assert.match(added.stderr, /stage concept is placed rented and its worker fake has no rental block/);
   assert.equal(existsSync(join(world.store, "_pipeline", "queue", "b1.json")), false);
 });
 
@@ -297,11 +297,14 @@ test("a queue entry written from outside with a rented placement is refused by t
 
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 1);
-  assert.match(run.report.refused[0]?.reason ?? "", /rentals are disabled/);
+  assert.match(
+    run.report.refused[0]?.reason ?? "",
+    /its worker fake has no rental block.*rentals\.enabled is not true/,
+  );
   assert.deepEqual(started(world), []);
 });
 
-test("auto placement of a variant the local card cannot hold is refused because rentals are disabled", () => {
+test("auto placement of a variant the local card cannot hold fails the job, because auto does not rent", () => {
   const world = makeWorld();
   const spec = batch(world, "b1", ["anvil"], [stage("shape", { placement: "auto" })], {
     workers: { fake: fakeWorker(world, 24000) },
@@ -311,7 +314,7 @@ test("auto placement of a variant the local card cannot hold is refused because 
   assert.equal(run.code, 1);
   assert.match(
     run.report.failed[0]?.error ?? "",
-    /needs 24000 MiB of VRAM, the local card has 8192.*rentals are disabled/,
+    /needs 24000 MiB of VRAM, the local card has 8192; auto does not rent/,
   );
   assert.deepEqual(started(world), []);
 });

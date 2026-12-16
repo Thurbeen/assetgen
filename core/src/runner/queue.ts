@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseBatch, parseQueueEntry, parseStoreMarker } from "../documents.ts";
@@ -34,11 +35,25 @@ export function initStore(store: string): "created" | "already there" {
     throw new Refusal(
       `${store} is not empty: the runner does not take over a store another program writes. Give it an empty folder.`,
     );
-  writeJsonAtomic(join(store, MARKER), { version: 2 });
+  writeJsonAtomic(join(store, MARKER), { version: 2, id: newStoreId() });
   return "created";
 }
 
-export const RENTALS_DISABLED = "rentals are disabled until the owner enables them (docs/decisions.md)";
+const STORE_ID_BYTES = 6;
+
+const newStoreId = () => randomBytes(STORE_ID_BYTES).toString("hex");
+
+export const storeIdOf = (store: string): string | undefined =>
+  parseStoreMarker(readJson(join(store, MARKER)), join(store, MARKER)).id;
+
+export function ensureStoreId(store: string): string {
+  const path = join(store, MARKER);
+  const marker = parseStoreMarker(readJson(path), path);
+  if (marker.id !== undefined) return marker.id;
+  const id = newStoreId();
+  writeJsonAtomic(path, parseStoreMarker({ ...marker, id }, path));
+  return id;
+}
 
 export function batchProblems(batch: Batch): string[] {
   const problems: string[] = [];
@@ -55,8 +70,10 @@ export function batchProblems(batch: Batch): string[] {
       );
     for (const need of needs)
       if (!earlier.has(need)) problems.push(`stage ${stage} needs ${need}, which is not a stage before it`);
-    if (placement === "rented")
-      problems.push(`stage ${stage} asks for a rented placement: ${RENTALS_DISABLED}. Use local.`);
+    if (placement === "rented" && transport && !own(batch.workers, worker)?.rental)
+      problems.push(
+        `stage ${stage} is placed rented and its worker ${worker} has no rental block (image, gpu_type, port, startup_seconds, seconds_per_job)`,
+      );
     earlier.add(stage);
   }
   const ids = batch.assets.map((asset) => asset.id);

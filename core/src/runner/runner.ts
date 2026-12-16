@@ -3,6 +3,14 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { dirname, join } from "node:path";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, type Manifest, parseJob, parseManifestV2, type StageRecord } from "../documents.ts";
+import {
+  openRentals,
+  type RentalOutcome,
+  type Rentals,
+  type RentedGroup,
+  rentedGroupOf,
+  rentedGroupsOf,
+} from "../rental/provisioner.ts";
 import { readJson } from "../store.ts";
 import { sha256OfFile } from "../verify.ts";
 import type { Publisher } from "./events.ts";
@@ -25,7 +33,7 @@ import {
   type StagePlan,
   type Todo,
 } from "./plan.ts";
-import { assertRunnerStore, PIPELINE, readQueue, Refusal, RENTALS_DISABLED, writeEntry } from "./queue.ts";
+import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
   gpuProcessesOf,
@@ -47,6 +55,8 @@ export type RunOptions = {
   commit: string;
   only?: string;
   warn?: (message: string) => void;
+  env?: NodeJS.ProcessEnv;
+  onRentals?: (rentals: Rentals) => void;
 };
 
 export type RunReport = {
@@ -56,6 +66,7 @@ export type RunReport = {
   failed: { batch: string; asset: string; stage: string; error: string }[];
   waiting: { batch: string; asset: string; stage: string; reason: string }[];
   refused: { batch: string; reason: string }[];
+  rentals: RentalOutcome[];
   batches: { name: string; state: BatchState }[];
 };
 
@@ -92,6 +103,7 @@ function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: ReadonlySet<s
         plan !== job &&
         !held.has(plan.key) &&
         plan.batch === job.batch &&
+        rentedGroupOf(plan.batch, plan.stage) === undefined &&
         workerNameOf(plan) === workerNameOf(job) &&
         variantNameOf(plan) === variantNameOf(job),
     )
@@ -228,8 +240,25 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   };
   const uniqueKey = (...parts: string[]) => [...parts, new Date().toISOString(), process.hrtime.bigint()].join("/");
 
-  const report: RunReport = { ok: true, ran: 0, skipped: 0, failed: [], waiting: [], refused: [], batches: [] };
+  const report: RunReport = {
+    ok: true,
+    ran: 0,
+    skipped: 0,
+    failed: [],
+    waiting: [],
+    refused: [],
+    rentals: [],
+    batches: [],
+  };
+  const rentals = openRentals({ store, env: options.env ?? process.env, warn, publish });
+  options.onRentals?.(rentals);
+  const noBatchRuns = () => new Map<string, BatchState>();
   const queue = readQueue(store);
+  if (
+    rentals.hasOpenRecords() ||
+    queue.some((entry) => entry.batch.stages.some((stage) => stage.placement === "rented"))
+  )
+    await rentals.sweep(true, { mustAsk: false }, noBatchRuns);
   const entries = queue.filter((entry) => options.only === undefined || entry.batch.name === options.only);
   if (options.only !== undefined && entries.length === 0)
     throw new Refusal(`no batch named ${options.only} is in the queue`);
@@ -379,6 +408,52 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     return { state: "ran" };
   };
 
+  let plans: StagePlan[] = [];
+
+  const attemptRented = async (job: PlannedJob, group: RentedGroup): Promise<Outcome> => {
+    const dir = join(jobsDir(store), job.key);
+    const outcome = await (async (): Promise<Outcome> => {
+      const worker = own(job.batch.workers, workerNameOf(job));
+      if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
+      const placed = await rentals.place(group, plans, new Set(held.keys()), job.key);
+      if ("held" in placed) return { state: "held", reason: placed.held };
+      const document = jobDocument(job, commit);
+      prepareFolder(store, job, document, dir);
+      record(job, { state: "running" });
+      await publish(stageEvent(job, "running"));
+      const onTheInstance: Worker = {
+        ...worker,
+        transport: {
+          kind: "http",
+          url: placed.url,
+          ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
+        },
+      };
+      const result = await rentals
+        .onTheInstance(group, (signal) =>
+          runOnWorker(onTheInstance, { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal }),
+        )
+        .catch(async (error: unknown) => {
+          const lost = error instanceof JobFailure ? await rentals.lost(group) : undefined;
+          throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
+        });
+      rentals.observe(group, result.gpu_samples ?? []);
+      return await finish(job, dir, document, result, commit);
+    })().catch(async (error: unknown): Promise<Outcome> => {
+      if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
+      record(job, { state: "failed", error: error.message });
+      await publish(stageEvent(job, "failed", { error: error.message }));
+      return { state: "failed", error: error.message };
+    });
+    if (outcome.state !== "held") rmSync(dir, { recursive: true, force: true });
+    return outcome;
+  };
+
+  const onALiveInstance = (plan: StagePlan): boolean => {
+    const group = rentedGroupOf(plan.batch, plan.stage);
+    return group !== undefined && rentals.isLive(group);
+  };
+
   const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException =>
     error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string" && "syscall" in error;
 
@@ -409,7 +484,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const fitOnTheCard = (job: PlannedJob, card: Awaited<ReturnType<GpuProbe>>) => {
       const variant = variantOf(workerOf(job), job);
       const placement = job.batch.stages.find((stage) => stage.stage === job.stage)?.placement;
-      const elsewhere = placement === "auto" ? `; it cannot go to a rented GPU, ${RENTALS_DISABLED}` : "";
+      const elsewhere =
+        placement === "auto" ? "; auto does not rent: place the stage rented to send it to a rented GPU" : "";
       if (card.total_vram_mib === null)
         throw new JobFailure(
           `the worker ${job.identity.tool.name} variant ${variant.name} needs a GPU and no local card was found${elsewhere}`,
@@ -504,34 +580,61 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     return outcomes;
   };
 
+  const rentedGroups = runnable.flatMap((entry) => rentedGroupsOf(entry.batch));
+  const stageOf = (plan: StagePlan) => `${plan.batch.name}/${plan.stage}`;
+  const deferredStages = (among: StagePlan[]): Map<string, string> => {
+    const deferred = new Map<string, string>();
+    for (const group of rentedGroups) {
+      for (const [stage, why] of rentals.deferredStages(group, among))
+        deferred.set(`${group.batch.name}/${stage}`, why);
+    }
+    return deferred;
+  };
+
   readTheReviews();
   await removeJobFoldersNotIn(store, everyValidEntry.flatMap(plansOf));
-  for (;;) {
-    readTheReviews();
-    const plans = runnable.flatMap(plansOf);
-    const job = nextJob(plans, new Set(held.keys()));
-    if (!job) break;
-    const entry = runnable.find((candidate) => candidate.batch === job.batch);
-    if (!entry) throw new Error(`the planned job ${job.asset}/${job.stage} names no runnable batch`);
-    const counts = countsOf(entry.batch.name);
-    if (!counts.touched) {
-      const before = entry.state;
-      counts.touched = true;
-      setState(entry, "running");
-      await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
-    }
-    for (const [sent, outcome] of await attemptTogether(jobsToSendWith(job, plans, new Set(held.keys())))) {
-      if (outcome.state === "held") held.set(sent.key, outcome.reason);
-      else if (outcome.state === "failed") {
-        failed.set(sent.key, outcome.error);
-        counts.failed += 1;
-      } else {
-        ranKeys.add(sent.key);
-        counts.ran += 1;
+  try {
+    for (;;) {
+      readTheReviews();
+      plans = runnable.flatMap(plansOf);
+      const heldKeys = new Set(held.keys());
+      await rentals.settle(plans, heldKeys);
+      const deferred = deferredStages(plans);
+      const startable = plans.filter((plan) => !deferred.has(stageOf(plan)));
+      const job = nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys);
+      if (!job) {
+        if (await rentals.idles()) continue;
+        break;
+      }
+      const entry = runnable.find((candidate) => candidate.batch === job.batch);
+      if (!entry) throw new Error(`the planned job ${job.asset}/${job.stage} names no runnable batch`);
+      const counts = countsOf(entry.batch.name);
+      if (!counts.touched) {
+        const before = entry.state;
+        counts.touched = true;
+        setState(entry, "running");
+        await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
+      }
+      const group = rentedGroupOf(job.batch, job.stage);
+      const outcomes = group
+        ? new Map([[job, await attemptRented(job, group)]])
+        : await attemptTogether(jobsToSendWith(job, startable, heldKeys));
+      for (const [sent, outcome] of outcomes) {
+        if (outcome.state === "held") held.set(sent.key, outcome.reason);
+        else if (outcome.state === "failed") {
+          failed.set(sent.key, outcome.error);
+          counts.failed += 1;
+        } else {
+          ranKeys.add(sent.key);
+          counts.ran += 1;
+        }
       }
     }
+  } finally {
+    await rentals.closeAll();
   }
 
+  const stillDeferred = deferredStages(runnable.flatMap(plansOf));
   for (const entry of runnable) {
     const name = entry.batch.name;
     const plans = plansOf(entry);
@@ -546,7 +649,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           batch: name,
           asset: plan.asset,
           stage: plan.stage,
-          reason: held.get(plan.key) ?? "not started",
+          reason: held.get(plan.key) ?? stillDeferred.get(stageOf(plan)) ?? "not started",
         });
       else if (stoppedByACheck(plan))
         report.waiting.push({
@@ -571,6 +674,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       await publish(batchEvent(entry, "finished", { state, ran: counts.ran, failed: counts.failed, waiting }));
   }
   for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
-  report.ok = report.failed.length === 0 && report.refused.length === 0;
+  report.rentals = rentals.outcomes(runnable.flatMap(plansOf), rentedGroups);
+  report.ok =
+    report.failed.length === 0 &&
+    report.refused.length === 0 &&
+    !rentals.troubled &&
+    !report.rentals.some((rental) => rental.outcome === "refused");
   return report;
 }

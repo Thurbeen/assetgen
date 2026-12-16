@@ -3,9 +3,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { ContractError } from "./contract.ts";
+import { dryRun } from "./rental/dry-run.ts";
+import { openRentals, type Rentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
-import { addToQueue, initStore, Refusal } from "./runner/queue.ts";
+import { runnerLockName, tryLock } from "./runner/lock.ts";
+import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
@@ -21,7 +24,13 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   queue add FILE     check a batch file and put it in the queue
   run [--batch NAME] run every job of the queued batches that can start; a job whose
                      key already has a produced record is skipped
+  run --dry-run      print what a run would rent, on which GPU type and at what projected
+                     cost from the rentals.prices table; creates nothing and runs no job
   status             the state of every stage of every asset of the queued batches
+  rentals            what rented instances have cost against rentals.ceiling, and the
+                     instances that have no deletion on record
+  rentals watchdog   delete every rented instance of this store that outlived the batch
+                     that created it
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
   --json         print the report as JSON
@@ -48,6 +57,7 @@ function options() {
       options: {
         store: { type: "string" },
         batch: { type: "string" },
+        "dry-run": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -75,6 +85,10 @@ function runLines(report: RunReport): string[] {
     ...report.refused.map((r) => `refused  batch ${r.batch}: ${r.reason}`),
     ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${f.batch}): ${f.error}`),
     ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${w.batch}): ${w.reason}`),
+    ...report.rentals.map(
+      (r) =>
+        `rented   batch ${r.batch}, worker ${r.worker}: ${r.outcome}, ${r.jobs} jobs ran, ${r.remaining} remain${r.cost === undefined ? "" : `, $${r.cost.toFixed(4)} for ${(r.billed_seconds ?? 0).toFixed(1)} s`}${r.reason ? ` (${r.reason})` : ""}`,
+    ),
     ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
     `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
   ];
@@ -104,6 +118,26 @@ function readBatchFile(path: string): unknown {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
     throw new Refusal(`cannot read the batch file ${path}: ${(error as Error).message}`);
+  }
+}
+
+async function watchdog(store: string): Promise<number> {
+  assertRunnerStore(store);
+  const rentals = openRentals({ store, env: process.env, warn: (message) => console.error(`assetgen: ${message}`) });
+  const alone = await tryLock(runnerLockName(store), `watchdog pid ${process.pid}`);
+  try {
+    const deleted = await rentals.sweep(
+      "release" in alone,
+      { mustAsk: true },
+      () => new Map(readQueue(store).map((entry) => [entry.batch.name, entry.state])),
+    );
+    print({ deleted }, () => [
+      ...deleted.map((instance) => `deleted ${instance.name} (${instance.id}): ${instance.reason}`),
+      `${deleted.length} instances deleted`,
+    ]);
+    return rentals.troubled ? EXIT_FAILED : 0;
+  } finally {
+    if ("release" in alone) await alone.release();
   }
 }
 
@@ -139,16 +173,39 @@ async function main(): Promise<number> {
     print(report, () => statusLines(report));
     return 0;
   }
+  if (command === "run" && rest.length === 0 && values["dry-run"]) {
+    assertRunnerStore(store as string);
+    const { report, lines } = dryRun(store as string, values.batch);
+    print(report, () => lines);
+    return 0;
+  }
+  if (command === "rentals" && rest.length === 0) {
+    const status = rentalStatus(store as string);
+    print(status, () => rentalStatusLines(status));
+    return 0;
+  }
+  if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
   if (command === "run" && rest.length === 0) {
     const fleet = fleetPublisher();
     if (!fleet) console.error("assetgen: fleet is not installed: events are not published");
+    const warn = (message: string) => console.error(`assetgen: ${message}`);
+    const stopOnASignal = (rentals: Rentals) => {
+      let stopping = false;
+      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+        process.on(signal, () => {
+          if (stopping) return;
+          stopping = true;
+          void rentals.closeAll("stopped").finally(() => process.exit(EXIT_FAILED));
+        });
+    };
     const report = await runQueue({
       store: store as string,
+      onRentals: stopOnASignal,
       publish: fleet ?? silent,
       gpu: nvidiaSmiProbe(),
       gpuLock: process.env.ASSETGEN_GPU_LOCK || DEFAULT_GPU_LOCK,
       commit: commit(),
-      warn: (message) => console.error(`assetgen: ${message}`),
+      warn,
       ...(values.batch === undefined ? {} : { only: values.batch }),
     });
     print(report, () => runLines(report));

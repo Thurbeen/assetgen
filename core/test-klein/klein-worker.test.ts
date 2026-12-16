@@ -279,7 +279,7 @@ test("the final tier is defined and refused on a local card no variant fits, bef
   assert.equal((await worker.status()).batches.length, 1, "only the draft was drawn");
 });
 
-test("a rented placement is refused while rentals are disabled", async () => {
+test("a rented placement is refused while the klein worker has no rental block", async () => {
   const { world, worker } = await newWorld();
   assert.throws(
     () =>
@@ -295,7 +295,7 @@ test("a rented placement is refused while rentals are disabled", async () => {
           placement: "rented",
         }),
       ),
-    (error: unknown) => error instanceof Refusal && /rentals are disabled/.test(error.message),
+    (error: unknown) => error instanceof Refusal && /worker klein has no rental block/.test(error.message),
   );
 });
 

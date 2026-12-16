@@ -43,7 +43,9 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, contract version 2 | the [runner](runner.md) |
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file, version 2 | the dashboard and the QA agents, through the core |
-| `findings` | QA findings, version 2 | the runner |
+| `findings` | `_pipeline/findings.json`: findings about an asset or a whole batch, version 2 | the runner |
+| `settings` | `_pipeline/settings.json`: what the owner sets for a store, such as the [rental](rental.md#settings) settings | the owner |
+| `rental-instance`, `rental-batch` | `_pipeline/rentals/instances/<name>.json` and `_pipeline/rentals/batches/<batch>.json`: what was rented and how its billed seconds were used | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `klein-params` | the params of a job of the [image worker](image-worker.md) | the core |
 | `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |

@@ -112,7 +112,7 @@
         },
         "additionalProperties": false
       },
-      "description": "what the GPU did while the job ran, one sample per second; the runner does not keep them yet"
+      "description": "what the GPU did while the job ran, one sample per second; a rented batch's utilisation record is made from them"
     }
   },
   "additionalProperties": false,

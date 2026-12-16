@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/rental-instance.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "name",
+    "provider",
+    "id",
+    "batch",
+    "round",
+    "worker",
+    "stages",
+    "gpu_type",
+    "gpu_count",
+    "price_per_hour",
+    "projected_seconds",
+    "created_at",
+    "running_at",
+    "deleted_at",
+    "jobs",
+    "sampled"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+    },
+    "provider": {
+      "enum": ["runpod"]
+    },
+    "id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "the provider's id; null until the provider answers the creation"
+    },
+    "batch": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+    },
+    "round": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+    },
+    "worker": {
+      "type": "string"
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+        "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+      }
+    },
+    "gpu_type": {
+      "type": "string"
+    },
+    "gpu_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "price_per_hour": {
+      "type": "number",
+      "minimum": 0,
+      "description": "the listed price of the whole instance, in USD per hour"
+    },
+    "projected_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "created_at": {
+      "$ref": "common.schema.json#/$defs/timestamp"
+    },
+    "running_at": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "when the worker first answered"
+    },
+    "deleted_at": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null while the instance may still exist: it is billed until this is set"
+    },
+    "ended": {
+      "enum": ["drained", "interrupted", "refused", "start-timeout", "budget", "stopped", "watchdog"]
+    },
+    "jobs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "jobs that ran to a result on the instance"
+    },
+    "sampled": {
+      "type": "object",
+      "required": ["model_load", "compute", "waiting"],
+      "properties": {
+        "model_load": {
+          "type": "number",
+          "minimum": 0
+        },
+        "compute": {
+          "type": "number",
+          "minimum": 0
+        },
+        "waiting": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "description": "seconds from the GPU samples the worker reported"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Rented instance",
+  "description": "_pipeline/rentals/instances/<name>.json: one rented instance, written before it is created; spend is its seconds times its price"
+}
