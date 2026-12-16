@@ -23,7 +23,7 @@ function holderOf(name: string): Promise<string> {
 
 export function tryLock(name: string, holder: string): Promise<Lock | Held> {
   return new Promise((resolve, reject) => {
-    const server = createServer((socket) => socket.end(holder));
+    const server = createServer((socket) => socket.on("error", () => socket.destroy()).end(holder));
     server.once("error", (error: NodeJS.ErrnoException) => {
       if (error.code !== "EADDRINUSE") return reject(error);
       holderOf(name).then((heldBy) => resolve({ heldBy }));

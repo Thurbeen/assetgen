@@ -328,16 +328,18 @@ test("a file system error on one asset fails its job and the other asset still r
   assert.equal(readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"]?.state, "checked");
 });
 
-test("a second runner on the same store is refused while the first one works", async () => {
+test("a second runner on the same store is refused while the first one works, even when the first cannot answer", async () => {
   const world = makeWorld();
   const release = join(mkdtempSync(join(tmpdir(), "assetgen-release-")), "go");
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { hold_until_file: release } })]));
   const first = cliStart(world, "run");
   await until(() => started(world).length === 1, "the job to start");
+  first.child.kill("SIGSTOP");
   const second = cli(world, "run");
+  first.child.kill("SIGCONT");
   writeFileSync(release, "");
   assert.equal(second.code, 1);
-  assert.match(second.stderr, /another runner is working on .* \(runner pid \d+\)/);
+  assert.match(second.stderr, /another runner is working on .*; wait for it to end/);
   assert.equal(await first.exited, 0);
   assert.equal(started(world).length, 1);
 });
