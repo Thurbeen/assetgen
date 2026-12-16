@@ -8,6 +8,7 @@ import { nvidiaSmiProbe } from "./runner/gpu.ts";
 import { addToQueue, initStore, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
+import { StoreUnreadable } from "./store.ts";
 import { reportLines, verifyStore } from "./verify.ts";
 
 const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
@@ -26,11 +27,13 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   --json         print the report as JSON
 
 exit: 0 done, 1 a job failed, a batch was refused or verify found a difference, 2 wrong usage
+      or a store that cannot be read, 3 the command itself crashed
 
 example: node core/src/cli.ts run --store ~/assets --json`;
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
+const EXIT_CRASHED = 3;
 const DEFAULT_GPU_LOCK = "assetgen-gpu";
 
 function refuse(message: string): never {
@@ -106,8 +109,8 @@ function readBatchFile(path: string): unknown {
 
 async function main(): Promise<number> {
   if (command === "verify" && rest.length === 0) {
-    const report = await verifyStore(store as string).catch((error: NodeJS.ErrnoException) => {
-      if (error.code) refuse(`--store ${store} cannot be read: ${error.code}`);
+    const report = await verifyStore(store as string).catch((error: unknown) => {
+      if (error instanceof StoreUnreadable) refuse(`--store ${store} cannot be read: ${error.code}`);
       throw error;
     });
     print(report, () => reportLines(report));
@@ -157,7 +160,13 @@ async function main(): Promise<number> {
 try {
   process.exitCode = await main();
 } catch (error) {
-  if (!(error instanceof Refusal) && !(error instanceof ContractError)) throw error;
-  console.error(`assetgen: ${error.message}`);
-  process.exitCode = EXIT_FAILED;
+  if (error instanceof Refusal || error instanceof ContractError) {
+    console.error(`assetgen: ${error.message}`);
+    process.exitCode = EXIT_FAILED;
+  } else {
+    console.error(
+      `assetgen: the command itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+    );
+    process.exitCode = EXIT_CRASHED;
+  }
 }
