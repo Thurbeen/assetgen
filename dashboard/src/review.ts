@@ -241,6 +241,7 @@ export type ReviewItem = {
   newest: number;
   last?: Decision;
   history: Decision[];
+  rules?: ViewChecklist;
 };
 
 const knowsKind = (config: Config, kind: string): config is Config & { project: ProjectConfig } =>
