@@ -7,6 +7,7 @@ type Counts = {
   waitingQa: number;
   openFindings: number;
   forgottenRentals: number;
+  runs: { failed: number; running: number };
 };
 type Project = { id: string; name: string; profile?: string };
 type Summary = {
@@ -424,8 +425,8 @@ function onRoute() {
 }
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
-const sectionOf = (r: Route): Route => (r === "runs" ? "monitor" : r);
-const routeLabel = (r: Route) => (r === "runs" ? "Runs" : (navItems().find((i) => i.route === r)?.label ?? ""));
+const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
+const routeLabel = (r: Route) => navItems().find((i) => i.route === r)?.label ?? "";
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -438,7 +439,10 @@ type NavItem = {
   group: string;
   count?: number;
   tone?: string;
+  tip?: string;
 };
+const runsTip = ({ failed, running }: Counts["runs"]) =>
+  [failed ? `${failed} failed` : "", running ? `${running} running` : ""].filter(Boolean).join(" · ");
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   const items: NavItem[] = [
@@ -460,6 +464,16 @@ function navItems(): NavItem[] {
       group: "Monitor",
       count: c?.openFindings,
       tone: "warn",
+    },
+    {
+      route: "runs",
+      icon: "runs",
+      label: "Runs",
+      short: "Runs",
+      group: "Monitor",
+      count: c?.runs.failed || c?.runs.running || undefined,
+      tone: c?.runs.failed ? "warn" : "live",
+      tip: c ? runsTip(c.runs) : undefined,
     },
     {
       route: "review",
@@ -492,8 +506,9 @@ const countBadge = (item: NavItem) =>
   item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
-function navLink(item: NavItem, label: string, on: boolean): string {
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav${current(on)} data-tip="${esc(item.label)}${item.count ? ` · ${item.count}` : ""}">${icon(item.icon)}<span class="nav-label">${esc(label)}</span>${countBadge(item)}</a>`;
+function navLink(item: NavItem, label: string, here: Route): string {
+  const parent = item.route === "review" && isReviewSub(here);
+  return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon)}<span class="nav-label">${esc(label)}</span>${countBadge(item)}</a>`;
 }
 
 function connection(): { live: boolean; text: string; gpu: string } {
@@ -524,7 +539,7 @@ function sidebar(): string {
       (group, n) =>
         `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items
           .filter((i) => i.group === group)
-          .map((i) => `<li>${navLink(i, i.label, i.route === sectionOf(here))}</li>`)
+          .map((i) => `<li${isReviewSub(i.route) ? ` class="nav-sub"` : ""}>${navLink(i, i.label, here)}</li>`)
           .join("")}</ul>`,
     )
     .join("");
@@ -551,14 +566,14 @@ function appBar(): string {
 
 function tabs(): string {
   const here = route();
-  const shown: Route[] = ["overview", "monitor", "qa", "review", "gallery"];
+  const shown: Route[] = ["overview", "monitor", "qa", "runs", "review", "gallery"];
   if (state.summary?.fleet) shown.push("fleet");
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
     .filter((i) => shown.includes(i.route))
     .map(
       (i) =>
-        `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === sectionOf(here) ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`,
+        `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === here ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`,
     )
     .join("");
 }
@@ -743,8 +758,8 @@ function monitorView(): string {
       <div class="mono note ${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} vs. the hour before</div></div>
     <div class="card"><div class="label">${icon("queue", "sm")} Left in queue</div><div class="kpi">${m.pipeline.remaining}<small> images</small></div>
       <div class="mono note">${openRows.length} manifests to run · ${m.throughput.total} drawn</div></div>
-    <a class="card" href="${ROUTE_PATH.runs}" data-nav><div class="label">${icon("runs", "sm")} Runs</div><div class="kpi ${c?.forgottenRentals ? "hot" : ""}">${c?.forgottenRentals ? `${c.forgottenRentals}<small> forgotten GPU${c.forgottenRentals === 1 ? "" : "s"}</small>` : "<small>every step</small>"}</div>
-      <div class="mono note">each stage, its review and rented GPUs</div></a>
+    <a class="card" href="${ROUTE_PATH.runs}" data-nav><div class="label">${icon("runs", "sm")} Runs</div><div class="kpi ${c?.forgottenRentals ? "hot" : ""}">${c?.forgottenRentals ? `${c.forgottenRentals}<small> forgotten GPU${c.forgottenRentals === 1 ? "" : "s"}</small>` : `${c?.runs.running ?? 0}<small> running</small>`}</div>
+      <div class="mono note">${c?.runs.failed ?? 0} failed · steps, reviews and rented GPUs</div></a>
     <a class="card" href="${ROUTE_PATH.review}" data-nav><div class="label">${icon("review", "sm")} Human review</div><div class="kpi hot">${c?.toReview ?? 0}<small> to review</small></div>
       <div class="mono note">${c?.approved ?? 0} approved · ${c?.commented ?? 0} waiting on a redraw</div></a>
   </div>
@@ -2204,7 +2219,7 @@ function stageTable(report: StepsReport): string {
         stages.set(step.stage, counts);
       }
   if (!stages.size) return "";
-  return `<section class="card" aria-label="Steps by stage"><div class="label">${icon("runs", "sm")} By stage</div>
+  return `<section class="card stage-card" aria-label="Steps by stage"><div class="label">${icon("runs", "sm")} By stage</div>
     <div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Stage</th><th scope="col">Queued</th><th scope="col">Running</th><th scope="col">Done</th><th scope="col">Failed</th><th scope="col">To review</th></tr></thead>
     <tbody>${[...stages]
       .map(
@@ -2325,7 +2340,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     step.kind === "stage" && (step.placement || step.rental)
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}` : ""}</p>`
       : "";
-  return `<li class="step s-${step.state} ${step.kind}">
+  return `<li class="step s-${step.state} kind-${step.kind}">
     <div class="step-head"><span class="badge s-${step.state}">${STEP_STATE_LABEL[step.state]}</span><b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
@@ -2366,14 +2381,14 @@ function runsView(): string {
       const strip = run.steps
         .map(
           (step) =>
-            `<span class="dot s-${step.state} ${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${step.state}`)}"></span>`,
+            `<span class="dot s-${step.state} kind-${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${step.state}`)}"></span>`,
         )
         .join("");
       const now =
         run.steps.find((step) => step.state === "failed" || step.state === "running") ??
         run.steps.find((step) => step.state === "queued");
       return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="strip" aria-hidden="true">${strip}</span><span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}: ${now.state}` : "every step done")}</span></button>
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="step-dots" aria-hidden="true">${strip}</span><span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}: ${now.state}` : "every step done")}</span></button>
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })

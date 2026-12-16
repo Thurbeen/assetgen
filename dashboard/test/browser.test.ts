@@ -19,14 +19,14 @@ const READY: Record<string, string> = {
   "/review/approved": "document.querySelector('.tile')",
   "/review/all": "document.querySelector('.asset-card')",
   "/gallery": "document.querySelector('.gallery-tile img')",
+  "/runs": "document.querySelector('.empty')",
 };
 const ROUTES = Object.keys(READY);
 const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
 const GALLERY_ASSET = "/gallery?asset=round_table";
-const RUNS = "/runs";
-const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET, RUNS];
+const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
 const DRAWN_ASSETS = [
   "a_prop_with_a_very_long_identifier_that_must_wrap",
   "armchair",
@@ -36,7 +36,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review", "/gallery"];
+const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/runs", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -259,12 +259,7 @@ describe("assetgen dashboard in a browser", {
   const at = async (viewport: Viewport, path: string) => {
     await browser.viewport(viewport);
     await browser.evaluate("(() => { try { localStorage.clear(); } catch {} })()");
-    await browser.open(
-      base + path,
-      path === RUNS
-        ? "document.querySelector('.empty')"
-        : (READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY)),
-    );
+    await browser.open(base + path, READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY));
   };
 
   before(async () => {
@@ -324,23 +319,32 @@ describe("assetgen dashboard in a browser", {
     }
   });
 
-  test("every section is one tap away, or two on a phone through the Review tab, and the current one is marked", async () => {
+  test("every section is one tap away, or two on a phone or a short screen through Review, and the current one is marked", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ROUTES) {
         await at(viewport, route);
-        const nav = await browser.evaluate<{ reachable: string[]; current: string[]; inView: boolean }>(`(() => {
+        const nav = await browser.evaluate<{
+          pages: string[];
+          railMarks: boolean;
+          reachable: string[];
+          current: string[];
+          inView: boolean;
+        }>(`(() => {
           const visible = ${VISIBLE};
           const links = [...document.querySelectorAll("a[data-nav]")].filter((a) => a.closest("nav")).filter(visible);
           const current = links.filter((a) => a.getAttribute("aria-current") === "page");
           const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
-          return { reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
+          const side = document.querySelector(".side");
+          const pages = [...new Set([...document.querySelectorAll("a[aria-current=page]")].filter(visible).map((a) => a.getAttribute("href").replace(/^\\/p\\/default/, "")))];
+          const railMarks = getComputedStyle(side).display === "none" || [...side.querySelectorAll("a[data-nav]")].filter(visible).filter((a) => getComputedStyle(a, "::before").content !== "none").length === 1;
+          return { pages, railMarks, reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
-        const bottomBar = phones.includes(viewport);
-        const expected = bottomBar
-          ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])]
-          : ROUTES;
+        const compact = phones.includes(viewport) || landscapes.includes(viewport);
+        const expected = compact ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])] : ROUTES;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
+        assert.deepEqual(nav.pages, [route], `${viewport.name} ${route}: links marked as the current page`);
+        assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar does not highlight exactly one section`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
       }
     }

@@ -50,6 +50,7 @@ type Step = {
   };
   metrics?: Record<string, unknown>;
 };
+type RunCounts = { failed: number; running: number };
 type Report = {
   runner: boolean;
   reason?: string;
@@ -333,6 +334,43 @@ describe("every step of every run, through the dashboard", () => {
     const report = await steps("old");
     assert.equal(report.runner, false);
     assert.match(report.reason ?? "", /not a runner store/);
+  });
+
+  test("the summary counts the runs that failed and the runs still running, as the Runs filters do", async () => {
+    const counts = async (project: string) =>
+      ((await (await fetch(`${base}/p/${project}/api/summary`)).json()) as { counts: { runs: RunCounts } }).counts.runs;
+    assert.deepEqual(await counts("demo"), { failed: 1, running: 0 });
+    assert.deepEqual(await counts("train"), { failed: 0, running: 1 });
+    assert.deepEqual(await counts("old"), { failed: 0, running: 0 });
+  });
+
+  test("in a browser, Runs sits in the sidebar and the phone tabs, flagged when a run failed or is running", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    const runsLink = (region: string) =>
+      `(() => { const a = [...document.querySelectorAll("${region} a[data-nav]")].find((a) => a.getAttribute("href").endsWith("/runs")); if (!a || !a.getBoundingClientRect().height) return null; const c = a.querySelector(".count"); return { count: c?.textContent ?? "", tone: c ? [...c.classList].filter((k) => k !== "count").join(" ") : "", current: a.getAttribute("aria-current") }; })()`;
+    try {
+      for (const [viewport, region] of [
+        [VIEWPORTS.find((v) => v.name === "desktop"), ".side"],
+        [VIEWPORTS.find((v) => v.name === "phone-390"), ".tabs"],
+      ] as const) {
+        await browser.viewport(viewport as (typeof VIEWPORTS)[number]);
+        await browser.open(`${base}/p/demo/overview`, "document.querySelector('.count')");
+        await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the failed run on Runs`);
+        assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "warn", current: null });
+        await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
+        await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the running run on Runs`);
+        assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "live", current: "page" });
+        const layout = await browser.evaluate<{ head: number; wrapped: string[] }>(
+          `(() => ({ head: Math.round(document.querySelector(".run-head").getBoundingClientRect().height), wrapped: [...document.querySelectorAll(".stage-table th")].filter((th) => th.getClientRects().length > 1 || th.scrollWidth > th.clientWidth + 1 || th.getBoundingClientRect().height > 40).map((th) => th.textContent) }))()`,
+        );
+        assert.ok(layout.head <= 120, `${viewport?.name}: a closed run is a row, not a ${layout.head} px block`);
+        assert.deepEqual(layout.wrapped, [], `${viewport?.name}: stage table headers break mid-word`);
+      }
+    } finally {
+      await browser.close();
+    }
   });
 
   test("in a browser, at desktop and phone sizes, a run opens on its steps and its stage is approved", {
