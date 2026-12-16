@@ -10,7 +10,7 @@ dev = [
     "datamodel-code-generator==0.112.0",
     "fake-bpy-module-latest==20261214",
     "mypy==2.4.1",
-    "numpy==2.3.4",
+    "numpy==2.5.5",
     "ruff==0.17.7",
 ]
 
