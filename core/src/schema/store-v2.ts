@@ -39,6 +39,34 @@ export const JobKey = Type.Unsafe<string>({
     "sha256 of the canonical JSON of the job's stage, asset, inputs (name to sha256), params, tool (name and version) and image",
 });
 
+export const Check = Type.Object(
+  {
+    name: Type.String({ description: "what was checked and the threshold it was held to" }),
+    passed: Type.Boolean(),
+    value: Type.Union([Type.Number(), Type.Null()], {
+      description: "the measured value; null when it could not be measured",
+    }),
+    limit: Type.Number({ description: "the threshold the job was given" }),
+    message: Type.String(),
+  },
+  { ...closed, description: "the verdict of one automatic check of a stage's outputs against a threshold" },
+);
+
+export const GpuSample = Type.Object(
+  {
+    seconds: Type.Number({
+      exclusiveMinimum: 0,
+      description: "the time the sample covers; 1 for a worker that samples every second",
+    }),
+    util: Type.Number({ minimum: 0, maximum: 100, description: "GPU utilisation over the sample, in percent" }),
+    memory_mib: Type.Integer({ minimum: 0 }),
+    phase: Type.Enum(["load", "compute", "io"], {
+      description: "what the worker was doing: loading the model, running it, or reading inputs and writing outputs",
+    }),
+  },
+  closed,
+);
+
 const Stage = Type.Object(
   {
     state: StageState,
@@ -49,6 +77,12 @@ const Stage = Type.Object(
     image: WorkerImage,
     outputs: HashedFiles,
     metrics: FreeForm,
+    checks: Type.Optional(
+      Type.Array(Check, {
+        description:
+          "the automatic checks the stage ran on its outputs; one that did not pass opens a finding and leaves the stage produced, never checked",
+      }),
+    ),
     provenance: Provenance,
     error: Type.Optional(Type.String({ description: "why the job failed; present when the state is failed" })),
   },
@@ -168,9 +202,15 @@ export const JobResult = Type.Object(
       description: "the files the worker wrote, by path relative to the job's output_dir, each with its sha256",
     }),
     metrics: FreeForm,
+    checks: Type.Optional(Type.Array(Check, { description: "the automatic checks the worker ran on its outputs" })),
     model_revision: Type.Union([Type.String(), Type.Null()]),
     tool_versions: MapOf(Type.String()),
     error: Type.Optional(Type.String()),
+    gpu_samples: Type.Optional(
+      Type.Array(GpuSample, {
+        description: "what the GPU did while the job ran, one sample per second; the runner does not keep them yet",
+      }),
+    ),
   },
   { ...closed, title: "Job result", description: "result.json: what a worker returns for a job" },
 );

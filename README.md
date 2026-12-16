@@ -241,6 +241,8 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 
 The Blender worker in `workers/blender/` runs model code, review renders, UV unwrapping and a self-intersection count as jobs of the runner. See [docs/blender-worker.md](docs/blender-worker.md).
 
+`workers/klein/` is the image worker, FLUX.2 klein behind the runner's HTTP job endpoint; see [docs/image-worker.md](docs/image-worker.md).
+
 ## Driving it from an agent
 
 [AGENTS.md](AGENTS.md) holds the rules and the gate. `.agents/skills/assetgen/SKILL.md` tells an agent session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.

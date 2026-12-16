@@ -9,6 +9,7 @@ cd core
 npm ci
 npm test               # the runner against fake workers, on temporary stores
 npm run test:python    # the Python game stage behind the contract; needs `uv sync --locked` in the repository
+npm run test:klein     # the image worker with its stand-in model; needs `uv sync --locked` in workers/klein
 ```
 
 ## Commands
@@ -106,7 +107,7 @@ queued ─► running ─► produced ─► checked ─► qa-passed ─► app
              └─► failed (retried by the next run)
 ```
 
-The runner sets `running`, `failed`, `produced` and `checked`. No automatic check exists yet (unit 7 brings them), so `checked` follows `produced` once every output matches the sha256 its result names. `qa-passed`, `approved` and `redo` come from `_pipeline/reviews.json`, written from outside; the runner reads it before each job and copies the outcome into the manifest. A result that says ok and names no output fails the job.
+The runner sets `running`, `failed`, `produced` and `checked`. A result can carry `checks`, the verdicts of the automatic checks run on its outputs. When every one passed, or the result has none, `checked` follows `produced` once every output matches the sha256 its result names. When one did not pass, the runner opens a finding for it in `_pipeline/findings.json` (source `check`) and the stage stays `produced`: its outputs are kept, the stages after it wait, `run` lists it under `waiting`, and no later run draws it again. An owner's approval of its files, or a redo request, moves it on. The [views stage](image-worker.md#the-facing-check) is the first to send checks; unit 7 brings the mesh checks. `qa-passed`, `approved` and `redo` come from `_pipeline/reviews.json`, written from outside; the runner reads it before each job and copies the outcome into the manifest. A result that says ok and names no output fails the job.
 
 ### Reviews
 
@@ -117,7 +118,8 @@ An entry of `reviews.json` decides the output files it names, each with the sha2
 | `approved` | every output file has a counting `approved` decision |
 | `qa-passed` | every output file has a counting `approved` or `qa-passed` decision |
 | `redo` | any output file has a counting `redo` decision |
-| `checked` | otherwise |
+| `checked` | otherwise, when no check of the stage failed |
+| `produced` | otherwise, when a check failed |
 
 A decision counts only while the sha256 in the entry, the sha256 in the manifest and the sha256 of the file's bytes on disk are the same. Once the bytes change, `status` shows `approval void: <file> changed` and the stage is back to `checked`.
 
@@ -125,7 +127,7 @@ A redo request runs the stage again with the comments in `params.redo_comments`,
 
 ## Workers
 
-Both transports carry the same two documents: `job.json` (`core/schemas/job.schema.json`) and `result.json` (`core/schemas/job-result.schema.json`). Both are validated when read. The paths in a job are relative to the job folder, so a worker is given that folder and nothing else of the store:
+Every transport carries the same two documents: `job.json` (`core/schemas/job.schema.json`) and `result.json` (`core/schemas/job-result.schema.json`). Both are validated when read. The paths in a job are relative to the job folder, so a worker is given that folder and nothing else of the store:
 
 ```text
 _pipeline/jobs/<job key>/
@@ -139,6 +141,12 @@ _pipeline/jobs/<job key>/
 | --- | --- |
 | `subprocess` | `<argv…> <path of job.json>`, with the job folder as working directory, so the command's own paths are absolute. The worker writes `result.json` beside `job.json`, as a temporary file it then renames; a result that is not whole JSON fails the job. Its output goes to `worker.log`; the end of it is the error when the worker dies without a result. |
 | `http` | For a job left by an earlier run, `GET <url>/jobs/<job key>` first: 404 when the worker does not know the job, 202 while it runs, 200 with the result. Then, when needed, `POST <url>/jobs` with the job as body and the same `GET` every `poll_ms` (default 1000). A 2xx answer to the `POST` of a key the worker knows starts the job again and drops its old result. The worker sees the job folders under the path it mounts them at. |
+| `http` with `batch` | `"batch": 16` sends up to 16 jobs in one `POST <url>/batches` with `{"jobs": […]}`, then polls each job as above. See [jobs sent together](#jobs-sent-together). |
+| `in-process` | `{ "kind": "in-process", "stage": "views" }` runs a stage of `core/src/stages/` in the runner's own process. It is given the job folder, whether the runner holds the GPU lock for the job, and the batch's workers, and it returns the result without writing `result.json`. A batch that names a stage the core does not have is refused. A fault inside the stage fails the job, as a worker's does. A runner killed during such a job runs it again. |
+
+### Jobs sent together
+
+A model worker loads its model once for many jobs, so the runner hands it many at once. When the next job's worker names a `batch` size, the runner adds the other jobs of the same batch, worker and variant that can start now, in the order it would have run them, up to that size. It takes the GPU lock once for all of them, prepares their folders, sends them in one request and records each result on its own: one job can fail while the others are produced. When the worker refuses the request, every job of it fails with the worker's answer. A job sent this way can start before a job of another worker that the order puts first.
 
 **Placement.** A stage is `local`, `rented` or `auto`. Only `local` runs. `rented` is refused when the batch is added and again when it is run, with a message that says rentals are disabled. `auto` places the job on the local card when the variant fits it, and fails the job with the same message when it does not.
 
@@ -147,7 +155,7 @@ _pipeline/jobs/<job key>/
 ## The GPU
 
 - **One lock.** A GPU job holds the lock named by `ASSETGEN_GPU_LOCK` (default `assetgen-gpu`) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
-- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The card's size is read first; the lock is then taken before the probe for other processes and before a left job is taken up.
+- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The card's size is read first; the lock is then taken before the probe for other processes and before a left job is taken up. An HTTP worker can answer `GET <url>/gpu` with `{"pids": […]}`, its own processes while it is idle; the runner does not count those of any HTTP worker of the batch, so the memory a model server keeps between batches does not hold its next batch.
 
 ## Events
 
@@ -187,6 +195,8 @@ Decisions this unit took, each open to a reviewer:
 | The locks | Linux abstract sockets. | Freed by the kernel on any death of the holder; no stale lock file to judge. The runner targets the Linux machine that holds the card. |
 | A busy GPU | The job waits and the run exits 0; it does not fail. | Nothing went wrong, and the next run starts it. |
 | Which Python stage to wrap first | `game`. | It is the only stage that runs without a GPU. |
+| A failed check | A finding, and the stage stays `produced`. | The stage contract says a failed check opens a finding and stops the asset. `failed` would run the job again on every run. |
+| Which jobs are sent together | Those of one batch, one worker and one variant that can start now. | One request then means one model in one variant, and the queue entry still says how each job ran. |
 
 ## Not built in this unit
 
@@ -197,8 +207,9 @@ Decisions this unit took, each open to a reviewer:
 - A second look at the reviews after a wait for the GPU lock: a review filed during that wait counts from the next job on.
 - Keeping `worker.pid` out of the worker's reach: it lies in the job folder.
 - A check of a subprocess worker's tool version by the runner: the batch declares it and the key trusts it. The [Blender worker](blender-worker.md#the-blender-version) checks its own. For a wrapped Python stage, the profiles and the stage code it reads are not in the key.
-- A GPU worker that stays loaded between jobs, such as a model server behind the HTTP transport: the probe sees its memory and holds every GPU job. The probe also sees compute processes only.
+- A GPU worker in a container that stays loaded between jobs: the process ids it answers on `GET /gpu` are not the ones `nvidia-smi` shows on the host, so the probe holds its next job. The probe also sees compute processes only.
 - One round for a whole redo: after two redos of one stage, a later stage can land in a round with a lower number than its input's.
-- Rented placement (unit 9) and the automatic checks behind `checked` (unit 7).
+- Rented placement (unit 9) and the mesh checks behind `checked` (unit 7).
 - Moving the production store to contract version 2.
-- Generating the Python types of the model workers from the schema files. The [Blender worker](blender-worker.md#the-contract-in-python) generates its own.
+- Closing a finding when a later round passes its check.
+- Generating the Python types of the wrapped `game` stage from the schema files. The [Blender worker](blender-worker.md#the-contract-in-python) and `workers/klein` generate their own.

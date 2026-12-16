@@ -61,6 +61,25 @@
                   "poll_ms": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "batch": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "the most jobs of this worker sent together, in one POST <url>/batches, so the worker loads its model once for them; absent: one job per POST <url>/jobs"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["kind", "stage"],
+                "properties": {
+                  "kind": {
+                    "enum": ["in-process"]
+                  },
+                  "stage": {
+                    "type": "string",
+                    "description": "a stage the core runs in the runner's own process, by its name in core/src/stages/"
                   }
                 },
                 "additionalProperties": false

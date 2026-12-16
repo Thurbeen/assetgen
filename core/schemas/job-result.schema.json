@@ -28,6 +28,43 @@
       "type": "object",
       "additionalProperties": {}
     },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "passed", "value", "limit", "message"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "what was checked and the threshold it was held to"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the measured value; null when it could not be measured"
+          },
+          "limit": {
+            "type": "number",
+            "description": "the threshold the job was given"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "the verdict of one automatic check of a stage's outputs against a threshold"
+      },
+      "description": "the automatic checks the worker ran on its outputs"
+    },
     "model_revision": {
       "anyOf": [
         {
@@ -46,6 +83,36 @@
     },
     "error": {
       "type": "string"
+    },
+    "gpu_samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["seconds", "util", "memory_mib", "phase"],
+        "properties": {
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "the time the sample covers; 1 for a worker that samples every second"
+          },
+          "util": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "GPU utilisation over the sample, in percent"
+          },
+          "memory_mib": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "phase": {
+            "enum": ["load", "compute", "io"],
+            "description": "what the worker was doing: loading the model, running it, or reading inputs and writing outputs"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "what the GPU did while the job ran, one sample per second; the runner does not keep them yet"
     }
   },
   "additionalProperties": false,

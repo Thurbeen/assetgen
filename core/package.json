@@ -13,7 +13,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:python": "node --test \"test-python/**/*.test.ts\"",
-    "test:blender": "node --test \"test-blender/**/*.test.ts\""
+    "test:blender": "node --test \"test-blender/**/*.test.ts\"",
+    "test:klein": "node --test \"test-klein/**/*.test.ts\""
   },
   "dependencies": {
     "@gltf-transform/core": "4.5.1",

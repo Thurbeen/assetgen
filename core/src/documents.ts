@@ -4,6 +4,7 @@ import { Batch, QueueEntry, RunnerEvent, StoreMarker } from "./runner/schema.ts"
 import { HashedFiles, ImageDigest, Sha256, StorePath, Timestamp } from "./schema/common.ts";
 import * as StoreV1 from "./schema/store-v1.ts";
 import * as StoreV2 from "./schema/store-v2.ts";
+import { KleinParams } from "./workers/klein/schema.ts";
 
 export type ManifestV1 = Static<typeof StoreV1.ManifestV1>;
 export type Manifest = Static<typeof StoreV2.Manifest>;
@@ -16,6 +17,9 @@ export type Reviews = Static<typeof StoreV2.Reviews>;
 export type Findings = Static<typeof StoreV2.Findings>;
 export type Job = Static<typeof StoreV2.Job>;
 export type JobResult = Static<typeof StoreV2.JobResult>;
+export type Check = Static<typeof StoreV2.Check>;
+export type GpuSample = Static<typeof StoreV2.GpuSample>;
+export type Finding = Findings["findings"][number];
 export type StageRecord = Manifest["rounds"][string]["stages"][string];
 export type Review = Reviews["entries"][number];
 export type StageState = Manifest["rounds"][string]["stages"][string]["state"];
@@ -35,6 +39,7 @@ export const SCHEMAS = {
   "queue-entry": QueueEntry,
   event: RunnerEvent,
   store: StoreMarker,
+  "klein-params": KleinParams,
 } satisfies Record<string, TSchema>;
 
 const parser =

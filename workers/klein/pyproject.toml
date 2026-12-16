@@ -1,0 +1,44 @@
+[project]
+name = "assetgen-klein-worker"
+version = "1.0.0"
+description = "The image worker of assetgen: FLUX.2 klein 4B behind the HTTP job endpoint, files in, files out"
+requires-python = "==3.13.*"
+dependencies = [
+    "jsonschema==4.26.0",
+    "pillow==13.0.0",
+]
+
+[dependency-groups]
+inference = [
+    "accelerate==1.16.0",
+    "bitsandbytes==0.51.0",
+    "diffusers==0.43.0",
+    "torch==2.15.0",
+    "transformers==5.27.1",
+]
+dev = [
+    "datamodel-code-generator==0.112.0",
+    "mypy==2.4.1",
+    "ruff==0.17.7",
+    "types-jsonschema==4.26.0.20261006",
+]
+
+[tool.uv]
+package = false
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["worker.py", "assetgen_klein"]
+
+[[tool.mypy.overrides]]
+module = ["torch", "torch.*", "diffusers", "diffusers.*", "transformers", "transformers.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["assetgen_klein/contract"]
+
+[tool.ruff.lint]
+extend-select = ["BLE", "RUF100"]
