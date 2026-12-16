@@ -57,7 +57,9 @@ function spawnAndWait(argv: string[], dir: string): Promise<string> {
     const child = spawn(command, [...rest, join(dir, JOB_FILE)], { cwd: dir, stdio: ["ignore", log, log] });
     closeSync(log);
     child.on("error", (error) => reject(new JobFailure(`cannot start the worker ${command}: ${error.message}`)));
-    child.on("spawn", () => writeFileSync(join(dir, WORKER_PID_FILE), `${child.pid} ${startTimeOf(child.pid ?? 0) ?? ""}`));
+    child.on("spawn", () =>
+      writeFileSync(join(dir, WORKER_PID_FILE), `${child.pid} ${startTimeOf(child.pid ?? 0) ?? ""}`),
+    );
     child.on("exit", (code, signal) => resolve(signal ? `signal ${signal}` : `exit code ${code}`));
   });
 }
@@ -89,7 +91,12 @@ const jobsUrl = (url: string) => `${url.replace(/\/+$/, "")}/jobs`;
 
 const tail = (text: string) => text.slice(-ERROR_TAIL_CHARACTERS);
 
-async function pollHttp(url: string, pollMs: number, job: Job, unknownIsAnAnswer: boolean): Promise<JobResult | undefined> {
+async function pollHttp(
+  url: string,
+  pollMs: number,
+  job: Job,
+  unknownIsAnAnswer: boolean,
+): Promise<JobResult | undefined> {
   const resultUrl = `${jobsUrl(url)}/${job.job_key}`;
   for (;;) {
     const polled = await request(resultUrl);
@@ -108,8 +115,13 @@ async function pollHttp(url: string, pollMs: number, job: Job, unknownIsAnAnswer
 }
 
 async function runHttp(url: string, pollMs: number, { job }: JobRun): Promise<JobResult> {
-  const posted = await request(jobsUrl(url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(job) });
-  if (posted.status < 200 || posted.status > 299) throw new JobFailure(`POST ${jobsUrl(url)} answered ${posted.status}: ${tail(posted.body)}`);
+  const posted = await request(jobsUrl(url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(job),
+  });
+  if (posted.status < 200 || posted.status > 299)
+    throw new JobFailure(`POST ${jobsUrl(url)} answered ${posted.status}: ${tail(posted.body)}`);
   const result = await pollHttp(url, pollMs, job, false);
   if (!result) throw new JobFailure(`GET ${jobsUrl(url)}/${job.job_key} gave no result`);
   return result;
@@ -117,7 +129,9 @@ async function runHttp(url: string, pollMs: number, { job }: JobRun): Promise<Jo
 
 export function runOnWorker(worker: Worker, run: JobRun): Promise<JobResult> {
   const { transport } = worker;
-  return transport.kind === "subprocess" ? runSubprocess(transport.argv, run) : runHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run);
+  return transport.kind === "subprocess"
+    ? runSubprocess(transport.argv, run)
+    : runHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run);
 }
 
 export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise<JobResult | undefined> {

@@ -18,7 +18,12 @@ const NOT_STAGE_PARAMS = new Set(["profile", "prompt", "variant", "redo_comments
 const ASSET_FILE = "asset.json";
 const ERROR_TAIL_CHARACTERS = 500;
 
-type PythonStageRecord = { status?: string; metrics?: Record<string, unknown>; params?: Record<string, unknown>; seconds?: number };
+type PythonStageRecord = {
+  status?: string;
+  metrics?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+  seconds?: number;
+};
 
 const [python, jobPath] = process.argv.slice(2);
 if (!python || !jobPath) {
@@ -39,15 +44,30 @@ for (const [name, input] of Object.entries(job.inputs)) {
 
 const text = (value: unknown, otherwise: string) => (typeof value === "string" ? value : otherwise);
 const stageParams = Object.fromEntries(Object.entries(job.params).filter(([name]) => !NOT_STAGE_PARAMS.has(name)));
-const producers = Object.fromEntries(Object.keys(job.inputs).map((name) => [name.split("/")[0] ?? "", { status: "done" }]));
-const asset = { name: job.asset, prompt: text(job.params.prompt, ""), profile: text(job.params.profile, "generic"), params: { [job.stage]: stageParams }, stages: producers };
+const producers = Object.fromEntries(
+  Object.keys(job.inputs).map((name) => [name.split("/")[0] ?? "", { status: "done" }]),
+);
+const asset = {
+  name: job.asset,
+  prompt: text(job.params.prompt, ""),
+  profile: text(job.params.profile, "generic"),
+  params: { [job.stage]: stageParams },
+  stages: producers,
+};
 writeFileSync(join(folder, ASSET_FILE), JSON.stringify(asset, null, 2));
 
-const run = spawnSync(python, ["-m", `assetgen.stages.${job.stage}`, folder], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+const run = spawnSync(python, ["-m", `assetgen.stages.${job.stage}`, folder], {
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "pipe"],
+  maxBuffer: 64 * 1024 * 1024,
+});
 process.stdout.write(run.stdout ?? "");
 process.stderr.write(run.stderr ?? "");
 
-const recorded = (JSON.parse(readFileSync(join(folder, ASSET_FILE), "utf8")) as { stages: Record<string, PythonStageRecord> }).stages[job.stage] ?? {};
+const recorded =
+  (JSON.parse(readFileSync(join(folder, ASSET_FILE), "utf8")) as { stages: Record<string, PythonStageRecord> }).stages[
+    job.stage
+  ] ?? {};
 const lastWords = `${run.stdout ?? ""}\n${run.stderr ?? ""}`.trim().split("\n").at(-1) ?? "";
 const failure = run.error
   ? `cannot start ${python}: ${run.error.message}`
@@ -63,7 +83,9 @@ if (!failure) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     if (!entry.isFile() || given.has(entry.name)) continue;
     copyFileSync(join(folder, entry.name), join(dir, job.output_dir, entry.name));
-    outputs[entry.name] = createHash("sha256").update(readFileSync(join(folder, entry.name))).digest("hex");
+    outputs[entry.name] = createHash("sha256")
+      .update(readFileSync(join(folder, entry.name)))
+      .digest("hex");
   }
 }
 
@@ -75,7 +97,10 @@ const result: JobResult = {
   outputs,
   metrics: failure ? {} : { ...recorded.metrics, seconds: recorded.seconds ?? null, params: recorded.params ?? {} },
   model_revision: typeof model === "string" ? model : null,
-  tool_versions: { [job.tool.name]: job.tool.version, python: spawnSync(python, ["--version"], { encoding: "utf8" }).stdout?.trim().replace("Python ", "") || "unknown" },
+  tool_versions: {
+    [job.tool.name]: job.tool.version,
+    python: spawnSync(python, ["--version"], { encoding: "utf8" }).stdout?.trim().replace("Python ", "") || "unknown",
+  },
   ...(failure ? { error: failure } : {}),
 };
 writeFileSync(join(dir, `${RESULT_FILE}.tmp`), JSON.stringify(result, null, 1));

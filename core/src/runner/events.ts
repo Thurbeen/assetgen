@@ -31,7 +31,24 @@ export function fleetPublisher(env: NodeJS.ProcessEnv = process.env): Publisher 
   if (!fleet) return undefined;
   return ({ type, subject, key, correlation, data }) =>
     new Promise((resolve, reject) => {
-      const argv = ["event", "publish", "--board", BOARD, "--type", type, "--subject", subject, "--key", key, "--correlation", correlation, "--data", JSON.stringify(data)];
-      execFile(fleet, argv, { env, timeout: PUBLISH_TIMEOUT_MS }, (error, _stdout, stderr) => (error ? reject(new Error(`fleet event publish: ${stderr.trim() || error.message}`)) : resolve()));
+      const argv = [
+        "event",
+        "publish",
+        "--board",
+        BOARD,
+        "--type",
+        type,
+        "--subject",
+        subject,
+        "--key",
+        key,
+        "--correlation",
+        correlation,
+        "--data",
+        JSON.stringify(data),
+      ];
+      execFile(fleet, argv, { env, timeout: PUBLISH_TIMEOUT_MS }, (error, _stdout, stderr) =>
+        error ? reject(new Error(`fleet event publish: ${stderr.trim() || error.message}`)) : resolve(),
+      );
     });
 }

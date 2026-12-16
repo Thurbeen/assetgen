@@ -17,7 +17,10 @@ const entryPath = (store: string, name: string) => join(queueDir(store), `${name
 
 export function assertRunnerStore(store: string) {
   const marker = join(store, MARKER);
-  if (!existsSync(marker)) throw new Refusal(`${store} is not a runner store: it holds no ${MARKER}, so the runner does not write to it. Make a store in an empty folder with: node core/src/cli.ts init --store PATH`);
+  if (!existsSync(marker))
+    throw new Refusal(
+      `${store} is not a runner store: it holds no ${MARKER}, so the runner does not write to it. Make a store in an empty folder with: node core/src/cli.ts init --store PATH`,
+    );
   parseStoreMarker(readJson(marker), marker);
 }
 
@@ -26,7 +29,10 @@ export function initStore(store: string): "created" | "already there" {
     assertRunnerStore(store);
     return "already there";
   }
-  if (readdirSync(store).length > 0) throw new Refusal(`${store} is not empty: the runner does not take over a store another program writes. Give it an empty folder.`);
+  if (readdirSync(store).length > 0)
+    throw new Refusal(
+      `${store} is not empty: the runner does not take over a store another program writes. Give it an empty folder.`,
+    );
   writeJsonAtomic(join(store, MARKER), { version: 2 });
   return "created";
 }
@@ -37,15 +43,20 @@ export function batchProblems(batch: Batch): string[] {
   const problems: string[] = [];
   const earlier = new Set<string>();
   for (const { stage, worker, needs, placement } of batch.stages) {
-    if (stage === MANIFEST) problems.push(`${MANIFEST} is not a stage name: the asset folder holds a file of that name`);
+    if (stage === MANIFEST)
+      problems.push(`${MANIFEST} is not a stage name: the asset folder holds a file of that name`);
     if (earlier.has(stage)) problems.push(`stage ${stage} is listed twice`);
-    if (!own(batch.workers, worker)) problems.push(`stage ${stage} names the worker ${worker}, which the batch does not define`);
-    for (const need of needs) if (!earlier.has(need)) problems.push(`stage ${stage} needs ${need}, which is not a stage before it`);
-    if (placement === "rented") problems.push(`stage ${stage} asks for a rented placement: ${RENTALS_DISABLED}. Use local.`);
+    if (!own(batch.workers, worker))
+      problems.push(`stage ${stage} names the worker ${worker}, which the batch does not define`);
+    for (const need of needs)
+      if (!earlier.has(need)) problems.push(`stage ${stage} needs ${need}, which is not a stage before it`);
+    if (placement === "rented")
+      problems.push(`stage ${stage} asks for a rented placement: ${RENTALS_DISABLED}. Use local.`);
     earlier.add(stage);
   }
   const ids = batch.assets.map((asset) => asset.id);
-  for (const id of new Set(ids.filter((id, index) => ids.indexOf(id) !== index))) problems.push(`asset ${id} is listed twice`);
+  for (const id of new Set(ids.filter((id, index) => ids.indexOf(id) !== index)))
+    problems.push(`asset ${id} is listed twice`);
   return problems;
 }
 
@@ -58,7 +69,8 @@ export function addToQueue(store: string, document: unknown, source = "the batch
   const batch = parseBatch(document, source);
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch ${batch.name} is refused: ${problems.join("; ")}`);
-  if (existsSync(entryPath(store, batch.name))) throw new Refusal(`batch ${batch.name} is already in the queue; give the new one another name`);
+  if (existsSync(entryPath(store, batch.name)))
+    throw new Refusal(`batch ${batch.name} is already in the queue; give the new one another name`);
   mkdirSync(queueDir(store), { recursive: true });
   const entry: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
   writeEntry(store, entry);

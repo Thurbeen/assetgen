@@ -15,9 +15,13 @@ export const StorePath = Type.String({
   description: "path relative to the asset folder, with forward slashes and no segment that starts with a dot",
 });
 
-export const Name = Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]*$", description: "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen" });
+export const Name = Type.String({
+  pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+  description: "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen",
+});
 
-export const Timestamp = Type.String({ pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+export const Timestamp = Type.String({
+  pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
   description: "ISO 8601 date and time with its offset",
 });
 

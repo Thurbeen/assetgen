@@ -1,5 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Batch, RunnerEvent } from "../../src/runner/schema.ts";
@@ -25,7 +34,12 @@ function executable(path: string, script: string) {
 export function makeWorld(options: { fleet?: boolean; gpuLock?: string; initialised?: boolean } = {}): World {
   const root = tempDir("runner");
   const bin = join(root, "bin");
-  const world = { store: join(root, "store"), workerLog: join(root, "worker.log"), fleetLog: join(root, "fleet.log"), gpuUsers: join(root, "gpu-users.csv") };
+  const world = {
+    store: join(root, "store"),
+    workerLog: join(root, "worker.log"),
+    fleetLog: join(root, "fleet.log"),
+    gpuUsers: join(root, "gpu-users.csv"),
+  };
   mkdirSync(world.store);
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, "node"));
@@ -33,9 +47,16 @@ export function makeWorld(options: { fleet?: boolean; gpuLock?: string; initiali
     mkdirSync(join(world.store, "_pipeline"));
     writeFileSync(join(world.store, "_pipeline", "store.json"), JSON.stringify({ version: 2 }));
   }
-  if (options.fleet ?? true) executable(join(bin, "fleet"), `#!/bin/sh\nfor a; do printf '%s\\t' "$a"; done >> "${world.fleetLog}"\necho >> "${world.fleetLog}"\n`);
+  if (options.fleet ?? true)
+    executable(
+      join(bin, "fleet"),
+      `#!/bin/sh\nfor a; do printf '%s\\t' "$a"; done >> "${world.fleetLog}"\necho >> "${world.fleetLog}"\n`,
+    );
   const printUsers = `[ -f "${world.gpuUsers}" ] && while IFS= read -r line; do echo "$line"; done < "${world.gpuUsers}"`;
-  executable(join(bin, "nvidia-smi"), `#!/bin/sh\ncase "$*" in *compute-apps*) ${printUsers};; *) echo 8192;; esac\nexit 0\n`);
+  executable(
+    join(bin, "nvidia-smi"),
+    `#!/bin/sh\ncase "$*" in *compute-apps*) ${printUsers};; *) echo 8192;; esac\nexit 0\n`,
+  );
   const env = {
     PATH: bin,
     HOME: root,
@@ -54,9 +75,23 @@ export const fakeWorker = (world: World, minVramMib = 0) => ({
 
 type StageOptions = Partial<Batch["stages"][number]>;
 
-export const stage = (name: string, more: StageOptions = {}): Batch["stages"][number] => ({ stage: name, worker: "fake", needs: [], params: {}, gate: "checks", placement: "local", ...more });
+export const stage = (name: string, more: StageOptions = {}): Batch["stages"][number] => ({
+  stage: name,
+  worker: "fake",
+  needs: [],
+  params: {},
+  gate: "checks",
+  placement: "local",
+  ...more,
+});
 
-export function batch(world: World, name: string, assets: (string | Batch["assets"][number])[], stages: Batch["stages"], more: Partial<Batch> = {}): Batch {
+export function batch(
+  world: World,
+  name: string,
+  assets: (string | Batch["assets"][number])[],
+  stages: Batch["stages"],
+  more: Partial<Batch> = {},
+): Batch {
   return {
     version: 2,
     name,
@@ -72,11 +107,18 @@ export function batch(world: World, name: string, assets: (string | Batch["asset
 export type CliResult = { code: number | null; stdout: string; stderr: string };
 
 export function cli(world: World, ...args: string[]): CliResult {
-  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], { env: world.env, encoding: "utf8", timeout: 300_000 });
+  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], {
+    env: world.env,
+    encoding: "utf8",
+    timeout: 300_000,
+  });
   return { code: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 
-export function cliJson<Report>(world: World, ...args: string[]): { code: number | null; report: Report; stderr: string } {
+export function cliJson<Report>(
+  world: World,
+  ...args: string[]
+): { code: number | null; report: Report; stderr: string } {
   const done = cli(world, ...args, "--json");
   try {
     return { code: done.code, report: JSON.parse(done.stdout) as Report, stderr: done.stderr };
@@ -90,7 +132,10 @@ export function cliStart(world: World, ...args: string[]) {
 }
 
 export function cliStartWith(world: World, env: NodeJS.ProcessEnv, ...args: string[]) {
-  const child = spawn(process.execPath, [CLI, ...args, "--store", world.store], { env: { ...world.env, ...env }, stdio: "ignore" });
+  const child = spawn(process.execPath, [CLI, ...args, "--store", world.store], {
+    env: { ...world.env, ...env },
+    stdio: "ignore",
+  });
   const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
   return { child, exited };
 }
@@ -101,15 +146,29 @@ export function addBatch(world: World, spec: Batch): CliResult {
   return cli(world, "queue", "add", file);
 }
 
-export type WorkerNote = { event: "start" | "end"; job_key: string; asset: string; stage: string; at: number; pid: number };
+export type WorkerNote = {
+  event: "start" | "end";
+  job_key: string;
+  asset: string;
+  stage: string;
+  at: number;
+  pid: number;
+};
 
 export function workerNotes(world: World | string): WorkerNote[] {
   const log = typeof world === "string" ? world : world.workerLog;
   if (!existsSync(log)) return [];
-  return readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as WorkerNote);
+  return readFileSync(log, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as WorkerNote);
 }
 
-export const started = (world: World) => workerNotes(world).filter((n) => n.event === "start").map((n) => `${n.asset}/${n.stage}`);
+export const started = (world: World) =>
+  workerNotes(world)
+    .filter((n) => n.event === "start")
+    .map((n) => `${n.asset}/${n.stage}`);
 
 export async function until(condition: () => boolean, what: string, timeoutMs = 15000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -119,14 +178,52 @@ export async function until(condition: () => boolean, what: string, timeoutMs = 
   }
 }
 
-export function readManifestJson(world: World, asset: string): { rounds: Record<string, { redo_of?: string; comment?: string; stages: Record<string, { state: string; job_key: string; error?: string; outputs: Record<string, string>; provenance: Record<string, unknown>; params: Record<string, unknown> }> }> } {
+export function readManifestJson(
+  world: World,
+  asset: string,
+): {
+  rounds: Record<
+    string,
+    {
+      redo_of?: string;
+      comment?: string;
+      stages: Record<
+        string,
+        {
+          state: string;
+          job_key: string;
+          error?: string;
+          outputs: Record<string, string>;
+          provenance: Record<string, unknown>;
+          params: Record<string, unknown>;
+        }
+      >;
+    }
+  >;
+} {
   return JSON.parse(readFileSync(join(world.store, asset, "manifest.json"), "utf8"));
 }
 
-export function review(world: World, entries: { asset: string; round?: string; stage: string; decision: "approved" | "redo" | "qa-passed"; outputs: Record<string, string>; comment?: string }[]) {
+export function review(
+  world: World,
+  entries: {
+    asset: string;
+    round?: string;
+    stage: string;
+    decision: "approved" | "redo" | "qa-passed";
+    outputs: Record<string, string>;
+    comment?: string;
+  }[],
+) {
   const path = join(world.store, "_pipeline", "reviews.json");
   const before = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as { entries: object[] }).entries : [];
-  const added = entries.map((entry) => ({ round: "r1", comment: "", by: "owner", at: new Date().toISOString(), ...entry }));
+  const added = entries.map((entry) => ({
+    round: "r1",
+    comment: "",
+    by: "owner",
+    at: new Date().toISOString(),
+    ...entry,
+  }));
   writeFileSync(path, JSON.stringify({ version: 2, entries: [...before, ...added] }));
 }
 

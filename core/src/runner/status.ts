@@ -2,35 +2,70 @@ import { applyReviews, entryProblems, loadManifests, planBatch, readReviews, typ
 import { readQueue } from "./queue.ts";
 import type { BatchState } from "./schema.ts";
 
-export type StageStatus = { stage: string; state: string; round?: string; job_key?: string; error?: string; waiting?: string; note?: string };
+export type StageStatus = {
+  stage: string;
+  state: string;
+  round?: string;
+  job_key?: string;
+  error?: string;
+  waiting?: string;
+  note?: string;
+};
 
 export type StatusReport = {
   store: string;
   batches: { name: string; state: BatchState; refusal?: string; assets: { id: string; stages: StageStatus[] }[] }[];
 };
 
-export type QueueReport = { store: string; batches: { name: string; state: BatchState; assets: number; stages: string[] }[] };
+export type QueueReport = {
+  store: string;
+  batches: { name: string; state: BatchState; assets: number; stages: string[] }[];
+};
 
 export function queueReport(store: string): QueueReport {
-  return { store, batches: readQueue(store).map(({ state, batch }) => ({ name: batch.name, state, assets: batch.assets.length, stages: batch.stages.map((stage) => stage.stage) })) };
+  return {
+    store,
+    batches: readQueue(store).map(({ state, batch }) => ({
+      name: batch.name,
+      state,
+      assets: batch.assets.length,
+      stages: batch.stages.map((stage) => stage.stage),
+    })),
+  };
 }
 
 function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | undefined): StageStatus {
   const note = noteOf(plan);
   const noted = note ? { note } : {};
   if (plan.kind === "waiting") return { stage: plan.stage, state: "queued", waiting: plan.reason };
-  if (plan.kind === "done") return { stage: plan.stage, state: plan.record.state, round: plan.round, job_key: plan.record.job_key, ...noted };
+  if (plan.kind === "done")
+    return { stage: plan.stage, state: plan.record.state, round: plan.round, job_key: plan.record.job_key, ...noted };
   if (plan.kind === "failed") return { stage: plan.stage, state: "failed", error: plan.error };
   const previous = plan.previous;
-  if (previous?.state === "failed") return { stage: plan.stage, state: "failed", round: plan.round, job_key: previous.job_key, error: previous.error ?? "" };
-  if (previous?.state === "running") return { stage: plan.stage, state: "running", round: plan.round, job_key: previous.job_key };
-  return { stage: plan.stage, state: "queued", ...(plan.kind === "runnable" && plan.redo ? { note: `redo of ${plan.redo.of}: ${plan.redo.comment}` } : {}) };
+  if (previous?.state === "failed")
+    return {
+      stage: plan.stage,
+      state: "failed",
+      round: plan.round,
+      job_key: previous.job_key,
+      error: previous.error ?? "",
+    };
+  if (previous?.state === "running")
+    return { stage: plan.stage, state: "running", round: plan.round, job_key: previous.job_key };
+  return {
+    stage: plan.stage,
+    state: "queued",
+    ...(plan.kind === "runnable" && plan.redo ? { note: `redo of ${plan.redo.of}: ${plan.redo.comment}` } : {}),
+  };
 }
 
 export function statusReport(store: string): StatusReport {
   const entries = readQueue(store);
   const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
-  const manifests = loadManifests(store, entries.filter((entry) => !refusals.get(entry)));
+  const manifests = loadManifests(
+    store,
+    entries.filter((entry) => !refusals.get(entry)),
+  );
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const noteOf = (plan: StagePlan) => (plan.kind === "done" ? decisions.get(plan.record)?.note : undefined);
   return {
@@ -42,7 +77,10 @@ export function statusReport(store: string): StatusReport {
         name: entry.batch.name,
         state: refusal ? "refused" : entry.state,
         ...(refusal ? { refusal } : {}),
-        assets: entry.batch.assets.map(({ id }) => ({ id, stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf)) })),
+        assets: entry.batch.assets.map(({ id }) => ({
+          id,
+          stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf)),
+        })),
       };
     }),
   };
@@ -52,11 +90,17 @@ export function statusLines(report: StatusReport): string[] {
   if (report.batches.length === 0) return [`no batch in the queue of ${report.store}`];
   return report.batches.flatMap((batch) => [
     `batch ${batch.name}: ${batch.state}${batch.refusal ? ` (${batch.refusal})` : ""}`,
-    ...batch.assets.flatMap((asset) => asset.stages.map((s) => `  ${asset.id}  ${s.stage}  ${s.state}  ${s.round ?? "-"}  ${s.error ?? s.waiting ?? s.note ?? ""}`.trimEnd())),
+    ...batch.assets.flatMap((asset) =>
+      asset.stages.map((s) =>
+        `  ${asset.id}  ${s.stage}  ${s.state}  ${s.round ?? "-"}  ${s.error ?? s.waiting ?? s.note ?? ""}`.trimEnd(),
+      ),
+    ),
   ]);
 }
 
 export function queueLines(report: QueueReport): string[] {
   if (report.batches.length === 0) return [`no batch in the queue of ${report.store}`];
-  return report.batches.map((batch) => `${batch.name}  ${batch.state}  ${batch.assets} assets  ${batch.stages.join(", ")}`);
+  return report.batches.map(
+    (batch) => `${batch.name}  ${batch.state}  ${batch.assets} assets  ${batch.stages.join(", ")}`,
+  );
 }

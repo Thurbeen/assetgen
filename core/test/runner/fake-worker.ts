@@ -8,7 +8,17 @@ type FakeJob = {
   asset: string;
   stage: string;
   inputs: Record<string, { path: string; sha256: string }>;
-  params: { sleep_ms?: number; hold_until_file?: string; fail?: string; crash?: boolean; files?: string[]; redo_comments?: string[]; half_result?: boolean; wrong_hash?: boolean; rewrite_round?: string };
+  params: {
+    sleep_ms?: number;
+    hold_until_file?: string;
+    fail?: string;
+    crash?: boolean;
+    files?: string[];
+    redo_comments?: string[];
+    half_result?: boolean;
+    wrong_hash?: boolean;
+    rewrite_round?: string;
+  };
   output_dir: string;
 };
 
@@ -16,7 +26,11 @@ const [log, jobPath] = process.argv.slice(2);
 if (!log || !jobPath) throw new Error("usage: fake-worker.ts LOG JOB");
 const dir = dirname(jobPath);
 const job = JSON.parse(readFileSync(jobPath, "utf8")) as FakeJob;
-const note = (event: string) => appendFileSync(log, `${JSON.stringify({ event, job_key: job.job_key, asset: job.asset, stage: job.stage, at: Date.now(), pid: process.pid })}\n`);
+const note = (event: string) =>
+  appendFileSync(
+    log,
+    `${JSON.stringify({ event, job_key: job.job_key, asset: job.asset, stage: job.stage, at: Date.now(), pid: process.pid })}\n`,
+  );
 
 note("start");
 await sleep(job.params.sleep_ms ?? 0);
@@ -25,7 +39,9 @@ if (job.params.crash) process.exit(3);
 
 const outputs: Record<string, string> = {};
 if (!job.params.fail) {
-  const inputs = Object.entries(job.inputs).map(([name, input]) => `${name}=${readFileSync(join(dir, input.path), "utf8")}`);
+  const inputs = Object.entries(job.inputs).map(
+    ([name, input]) => `${name}=${readFileSync(join(dir, input.path), "utf8")}`,
+  );
   for (const file of job.params.files ?? [job.stage]) {
     const bytes = `${file} of ${job.asset} from [${inputs.join("|")}] redo [${(job.params.redo_comments ?? []).join("|")}]`;
     mkdirSync(join(dir, job.output_dir), { recursive: true });

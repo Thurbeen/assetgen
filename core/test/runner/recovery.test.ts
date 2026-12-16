@@ -3,7 +3,22 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
-import { addBatch, batch, cli, cliJson, cliStart, fakeWorker, makeWorld, readManifestJson, stage, started, tempDir, until, workerNotes, type World } from "./support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  cliJson,
+  cliStart,
+  fakeWorker,
+  makeWorld,
+  readManifestJson,
+  stage,
+  started,
+  tempDir,
+  until,
+  workerNotes,
+  type World,
+} from "./support.ts";
 
 const jobsDir = (world: World) => join(world.store, "_pipeline", "jobs");
 
@@ -23,7 +38,12 @@ const ended = (world: World) => workerNotes(world).filter((note) => note.event =
 test("a GPU job whose runner was killed is not started again while its worker still holds the card", async () => {
   const world = makeWorld();
   const held = releaseFile();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("shape", { params: { hold_until_file: held } })], { workers: { fake: fakeWorker(world, 6000) } }));
+  addBatch(
+    world,
+    batch(world, "b1", ["anvil"], [stage("shape", { params: { hold_until_file: held } })], {
+      workers: { fake: fakeWorker(world, 6000) },
+    }),
+  );
   await killDuringFirstJob(world, held);
   writeFileSync(world.gpuUsers, `${workerNotes(world)[0]?.pid}, node, 5000\n`);
 
@@ -40,7 +60,10 @@ test("a job resumed after a kill lands in a free round and leaves a round produc
   const gpu = { ...fakeWorker(world, 6000), tool: { name: "fake-gpu", version: "1.0.0" } };
   writeFileSync(world.gpuUsers, "4242, python3, 3000\n");
   addBatch(world, batch(world, "a-gpu", ["anvil"], [stage("concept")], { workers: { fake: gpu } }));
-  addBatch(world, batch(world, "b-cpu", ["anvil"], [stage("concept", { params: { files: ["wide"], hold_until_file: held } })]));
+  addBatch(
+    world,
+    batch(world, "b-cpu", ["anvil"], [stage("concept", { params: { files: ["wide"], hold_until_file: held } })]),
+  );
   await killDuringFirstJob(world, held);
   await until(() => ended(world) === 1, "the worker to end");
   writeFileSync(world.gpuUsers, "");
@@ -52,14 +75,25 @@ test("a job resumed after a kill lands in a free round and leaves a round produc
   const rounds = readManifestJson(world, "anvil").rounds;
   assert.deepEqual(Object.keys(rounds.r1?.stages.concept?.outputs ?? {}), ["concept/r1/concept.txt"]);
   assert.deepEqual(Object.keys(rounds["r1-2"]?.stages.concept?.outputs ?? {}), ["concept/r1-2/wide.txt"]);
-  assert.equal(readFileSync(join(world.store, "anvil", "concept", "r1", "concept.txt"), "utf8").startsWith("concept of anvil"), true);
+  assert.equal(
+    readFileSync(join(world.store, "anvil", "concept", "r1", "concept.txt"), "utf8").startsWith("concept of anvil"),
+    true,
+  );
   assert.equal(cli(world, "verify").code, 0);
 });
 
 test("a job file a worker rewrote is not trusted: nothing is written outside the asset's round", async () => {
   const world = makeWorld();
   const held = releaseFile();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { rewrite_round: "../../../escaped", hold_until_file: held } })]));
+  addBatch(
+    world,
+    batch(
+      world,
+      "b1",
+      ["anvil"],
+      [stage("concept", { params: { rewrite_round: "../../../escaped", hold_until_file: held } })],
+    ),
+  );
   await killDuringFirstJob(world, held);
   await until(() => ended(world) === 1, "the worker to end");
 
@@ -103,7 +137,10 @@ test("a retried job publishes events under keys of their own", async () => {
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { crash: true } })]));
   cli(world, "run");
   cli(world, "run");
-  const keys = readFileSync(world.fleetLog, "utf8").trim().split("\n").map((line) => line.split("\t")[9]);
+  const keys = readFileSync(world.fleetLog, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => line.split("\t")[9]);
   assert.equal(new Set(keys).size, keys.length);
   assert.equal(keys.length, 8);
 });

@@ -6,11 +6,30 @@ import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
 import type { StatusReport } from "../../src/runner/status.ts";
 import { heroManifest, makeStore } from "../fixture-store.ts";
-import { addBatch, batch, cli, cliJson, cliStart, fakeWorker, makeWorld, readManifestJson, review, stage, started, until, workerNotes, type World } from "./support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  cliJson,
+  cliStart,
+  fakeWorker,
+  makeWorld,
+  readManifestJson,
+  review,
+  stage,
+  started,
+  until,
+  workerNotes,
+  type World,
+} from "./support.ts";
 
-const twoStages = (more: Record<string, unknown> = {}) => [stage("concept", { params: more }), stage("views", { needs: ["concept"], params: more })];
+const twoStages = (more: Record<string, unknown> = {}) => [
+  stage("concept", { params: more }),
+  stage("views", { needs: ["concept"], params: more }),
+];
 
-const stateOf = (world: World, asset: string, stageName: string, round = "r1") => readManifestJson(world, asset).rounds[round]?.stages[stageName]?.state;
+const stateOf = (world: World, asset: string, stageName: string, round = "r1") =>
+  readManifestJson(world, asset).rounds[round]?.stages[stageName]?.state;
 
 function sorted(values: string[]): string[] {
   return [...values].sort();
@@ -28,8 +47,16 @@ test("a batch killed mid-run finishes after a restart and no job runs twice", as
 
   const second = cliJson<RunReport>(world, "run");
   assert.equal(second.code, 0, second.stderr);
-  assert.deepEqual(sorted(started(world)), ["anvil/concept", "anvil/views", "barrel/concept", "barrel/views", "crate/concept", "crate/views"]);
-  for (const asset of ["anvil", "barrel", "crate"]) for (const name of ["concept", "views"]) assert.equal(stateOf(world, asset, name), "checked");
+  assert.deepEqual(sorted(started(world)), [
+    "anvil/concept",
+    "anvil/views",
+    "barrel/concept",
+    "barrel/views",
+    "crate/concept",
+    "crate/views",
+  ]);
+  for (const asset of ["anvil", "barrel", "crate"])
+    for (const name of ["concept", "views"]) assert.equal(stateOf(world, asset, name), "checked");
   assert.deepEqual(second.report.batches, [{ name: "b1", state: "done" }]);
   assert.equal(cli(world, "verify").code, 0);
   assert.deepEqual(readdirSync(join(world.store, "_pipeline", "jobs")), []);
@@ -75,7 +102,11 @@ test("a changed param runs the stage again into a new round and leaves the first
 
 test("a failing job is recorded with its error, the other assets finish and the exit code is not zero", () => {
   const world = makeWorld();
-  const assets = ["anvil", { id: "barrel", kind: "prop", params: { concept: { fail: "the model ran out of memory" } } }, "crate"];
+  const assets = [
+    "anvil",
+    { id: "barrel", kind: "prop", params: { concept: { fail: "the model ran out of memory" } } },
+    "crate",
+  ];
   addBatch(world, batch(world, "b1", assets, twoStages()));
 
   const run = cliJson<RunReport>(world, "run");
@@ -83,8 +114,17 @@ test("a failing job is recorded with its error, the other assets finish and the 
   const failed = readManifestJson(world, "barrel").rounds.r1?.stages.concept;
   assert.equal(failed?.state, "failed");
   assert.match(failed?.error ?? "", /the model ran out of memory/);
-  assert.deepEqual(run.report.failed.map((f) => `${f.asset}/${f.stage}: ${f.error}`), ["barrel/concept: the model ran out of memory"]);
-  assert.deepEqual(sorted(started(world)), ["anvil/concept", "anvil/views", "barrel/concept", "crate/concept", "crate/views"]);
+  assert.deepEqual(
+    run.report.failed.map((f) => `${f.asset}/${f.stage}: ${f.error}`),
+    ["barrel/concept: the model ran out of memory"],
+  );
+  assert.deepEqual(sorted(started(world)), [
+    "anvil/concept",
+    "anvil/views",
+    "barrel/concept",
+    "crate/concept",
+    "crate/views",
+  ]);
   for (const asset of ["anvil", "crate"]) assert.equal(stateOf(world, asset, "views"), "checked");
   assert.deepEqual(run.report.batches, [{ name: "b1", state: "failed" }]);
   assert.match(cli(world, "status").stdout, /barrel\s+concept\s+failed\s+.*the model ran out of memory/);
@@ -104,7 +144,10 @@ test("two batches that fail the same stage of an asset in one round each fail on
   addBatch(world, batch(world, "b2", ["anvil"], [stage("concept", { params: { fail: "two" } })]));
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 1);
-  assert.deepEqual(run.report.failed.map((f) => `${f.batch}: ${f.error}`), ["b1: one", "b2: two"]);
+  assert.deepEqual(
+    run.report.failed.map((f) => `${f.batch}: ${f.error}`),
+    ["b1: one", "b2: two"],
+  );
   assert.equal(started(world).length, 2);
 });
 
@@ -127,13 +170,19 @@ test("a failed job is tried again by the next run", () => {
 
 test("a stage behind an owner gate does not start until every output of its input is approved", () => {
   const world = makeWorld();
-  const stages = [stage("concept", { gate: "owner", params: { files: ["front", "back"] } }), stage("views", { needs: ["concept"] })];
+  const stages = [
+    stage("concept", { gate: "owner", params: { files: ["front", "back"] } }),
+    stage("views", { needs: ["concept"] }),
+  ];
   addBatch(world, batch(world, "b1", ["anvil"], stages));
 
   const blocked = cliJson<RunReport>(world, "run");
   assert.equal(blocked.code, 0, blocked.stderr);
   assert.deepEqual(started(world), ["anvil/concept"]);
-  assert.deepEqual(blocked.report.waiting.map((w) => `${w.asset}/${w.stage}: ${w.reason}`), ["anvil/views: concept is checked, its gate needs approved"]);
+  assert.deepEqual(
+    blocked.report.waiting.map((w) => `${w.asset}/${w.stage}: ${w.reason}`),
+    ["anvil/views: concept is checked, its gate needs approved"],
+  );
   assert.deepEqual(blocked.report.batches, [{ name: "b1", state: "waiting" }]);
 
   const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
@@ -153,7 +202,10 @@ test("a stage behind an owner gate does not start until every output of its inpu
 
 test("an approval stops counting when the approved file's bytes change", () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" }), stage("views", { needs: ["concept"] })]));
+  addBatch(
+    world,
+    batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" }), stage("views", { needs: ["concept"] })]),
+  );
   cli(world, "run");
   const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   review(world, [{ asset: "anvil", stage: "concept", decision: "approved", outputs }]);
@@ -170,9 +222,14 @@ test("an approval stops counting when the approved file's bytes change", () => {
 
 test("an approval of other bytes than the produced ones does not count", () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" }), stage("views", { needs: ["concept"] })]));
+  addBatch(
+    world,
+    batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" }), stage("views", { needs: ["concept"] })]),
+  );
   cli(world, "run");
-  review(world, [{ asset: "anvil", stage: "concept", decision: "approved", outputs: { "concept/r1/concept.txt": "0".repeat(64) } }]);
+  review(world, [
+    { asset: "anvil", stage: "concept", decision: "approved", outputs: { "concept/r1/concept.txt": "0".repeat(64) } },
+  ]);
   assert.equal(cliJson<RunReport>(world, "run").report.ran, 0);
 });
 
@@ -246,11 +303,16 @@ test("a queue entry written from outside with a rented placement is refused by t
 
 test("auto placement of a variant the local card cannot hold is refused because rentals are disabled", () => {
   const world = makeWorld();
-  const spec = batch(world, "b1", ["anvil"], [stage("shape", { placement: "auto" })], { workers: { fake: fakeWorker(world, 24000) } });
+  const spec = batch(world, "b1", ["anvil"], [stage("shape", { placement: "auto" })], {
+    workers: { fake: fakeWorker(world, 24000) },
+  });
   addBatch(world, spec);
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 1);
-  assert.match(run.report.failed[0]?.error ?? "", /needs 24000 MiB of VRAM, the local card has 8192.*rentals are disabled/);
+  assert.match(
+    run.report.failed[0]?.error ?? "",
+    /needs 24000 MiB of VRAM, the local card has 8192.*rentals are disabled/,
+  );
   assert.deepEqual(started(world), []);
 });
 
@@ -324,7 +386,10 @@ test("a file system error on one asset fails its job and the other asset still r
   writeFileSync(join(world.store, "anvil", "concept"), "a file where the stage folder goes");
   addBatch(world, batch(world, "b1", ["anvil", "barrel"], [stage("concept")]));
   const run = cliJson<RunReport>(world, "run");
-  assert.deepEqual(run.report.failed.map((f) => f.asset), ["anvil"]);
+  assert.deepEqual(
+    run.report.failed.map((f) => f.asset),
+    ["anvil"],
+  );
   assert.equal(readManifestJson(world, "barrel").rounds.r1?.stages.concept?.state, "checked");
 });
 
@@ -365,8 +430,14 @@ test("a half-written result fails its job and the other assets still run", () =>
 
 test("a stage behind a QA gate starts once QA passed its input", () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "qa" }), stage("views", { needs: ["concept"] })]));
-  assert.deepEqual(cliJson<RunReport>(world, "run").report.waiting.map((w) => w.reason), ["concept is checked, its gate needs qa-passed"]);
+  addBatch(
+    world,
+    batch(world, "b1", ["anvil"], [stage("concept", { gate: "qa" }), stage("views", { needs: ["concept"] })]),
+  );
+  assert.deepEqual(
+    cliJson<RunReport>(world, "run").report.waiting.map((w) => w.reason),
+    ["concept is checked, its gate needs qa-passed"],
+  );
   const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   review(world, [{ asset: "anvil", stage: "concept", decision: "qa-passed", outputs }]);
   assert.equal(cliJson<RunReport>(world, "run").report.ran, 1);
@@ -375,37 +446,57 @@ test("a stage behind a QA gate starts once QA passed its input", () => {
 
 test("names that are properties of every object are plain names, and a stage cannot take the manifest's name", () => {
   const world = makeWorld();
-  const spec = batch(world, "b1", ["anvil"], [stage("concept", { worker: "toString" })], { round: "constructor", workers: { toString: fakeWorker(world) } });
+  const spec = batch(world, "b1", ["anvil"], [stage("concept", { worker: "toString" })], {
+    round: "constructor",
+    workers: { toString: fakeWorker(world) },
+  });
   assert.equal(addBatch(world, spec).code, 0);
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 0, run.stderr);
   assert.equal(stateOf(world, "anvil", "concept", "constructor"), "checked");
   const undefinedWorker = addBatch(world, batch(world, "b2", ["anvil"], [stage("concept", { worker: "valueOf" })]));
   assert.match(undefinedWorker.stderr, /names the worker valueOf, which the batch does not define/);
-  assert.match(addBatch(world, batch(world, "b3", ["anvil"], [stage("manifest.json")])).stderr, /manifest.json is not a stage name/);
+  assert.match(
+    addBatch(world, batch(world, "b3", ["anvil"], [stage("manifest.json")])).stderr,
+    /manifest.json is not a stage name/,
+  );
 });
 
 test("queue and status list each batch with the state of every stage", () => {
   const world = makeWorld();
   addBatch(world, batch(world, "b1", ["anvil"], twoStages()));
-  const queued = cliJson<{ batches: { name: string; state: string; assets: number; stages: string[] }[] }>(world, "queue");
+  const queued = cliJson<{ batches: { name: string; state: string; assets: number; stages: string[] }[] }>(
+    world,
+    "queue",
+  );
   assert.deepEqual(queued.report.batches, [{ name: "b1", state: "queued", assets: 1, stages: ["concept", "views"] }]);
   assert.equal(cliJson<StatusReport>(world, "status").report.batches[0]?.assets[0]?.stages[0]?.state, "queued");
 
   cli(world, "run");
   const status = cliJson<StatusReport>(world, "status").report;
   assert.equal(status.batches[0]?.state, "done");
-  assert.deepEqual(status.batches[0]?.assets[0]?.stages.map((s) => `${s.stage} ${s.state} ${s.round}`), ["concept checked r1", "views checked r1"]);
+  assert.deepEqual(
+    status.batches[0]?.assets[0]?.stages.map((s) => `${s.stage} ${s.state} ${s.round}`),
+    ["concept checked r1", "views checked r1"],
+  );
   assert.match(cli(world, "status").stdout, /anvil\s+views\s+checked/);
   assert.match(cli(world, "queue").stdout, /b1\s+done/);
 });
 
 test("every output is recorded with its sha256 and its provenance", () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", [{ id: "anvil", kind: "prop", params: { concept: { seed: 11 } } }], [stage("concept")]));
+  addBatch(
+    world,
+    batch(world, "b1", [{ id: "anvil", kind: "prop", params: { concept: { seed: 11 } } }], [stage("concept")]),
+  );
   cli(world, "run");
   const record = readManifestJson(world, "anvil").rounds.r1?.stages.concept;
-  assert.deepEqual(record?.provenance, { model_revision: null, tool_versions: { fake: "1.0.0" }, seed: 11, assetgen_commit: "testcommit" });
+  assert.deepEqual(record?.provenance, {
+    model_revision: null,
+    tool_versions: { fake: "1.0.0" },
+    seed: 11,
+    assetgen_commit: "testcommit",
+  });
   assert.equal(cli(world, "verify").code, 0);
   assert.deepEqual(readdirSync(join(world.store, "anvil", "concept", "r1")), ["concept.txt"]);
 });

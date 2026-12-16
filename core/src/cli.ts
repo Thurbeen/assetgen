@@ -42,7 +42,12 @@ function options() {
   try {
     return parseArgs({
       allowPositionals: true,
-      options: { store: { type: "string" }, batch: { type: "string" }, json: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } },
+      options: {
+        store: { type: "string" },
+        batch: { type: "string" },
+        json: { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false },
+      },
     });
   } catch (error) {
     refuse((error as Error).message);
@@ -53,7 +58,10 @@ function commit(): string {
   const given = process.env.ASSETGEN_COMMIT;
   if (given) return given;
   try {
-    return execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
     return "unknown";
   }
@@ -85,7 +93,8 @@ const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 
-const print = (report: unknown, lines: () => string[]) => console.log(values.json ? JSON.stringify(report, null, 1) : lines().join("\n"));
+const print = (report: unknown, lines: () => string[]) =>
+  console.log(values.json ? JSON.stringify(report, null, 1) : lines().join("\n"));
 
 function readBatchFile(path: string): unknown {
   try {
@@ -112,7 +121,9 @@ async function main(): Promise<number> {
   if (command === "queue" && rest.length === 2 && rest[0] === "add") {
     const file = rest[1] as string;
     const entry = addToQueue(store as string, readBatchFile(file), file);
-    print({ added: entry.batch.name, state: entry.state }, () => [`added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`]);
+    print({ added: entry.batch.name, state: entry.state }, () => [
+      `added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`,
+    ]);
     return 0;
   }
   if (command === "queue" && rest.length === 0) {

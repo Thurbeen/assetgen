@@ -44,16 +44,7 @@
               "required": ["state", "job_key", "inputs", "params", "tool", "image", "outputs", "metrics", "provenance"],
               "properties": {
                 "state": {
-                  "enum": [
-                    "queued",
-                    "running",
-                    "failed",
-                    "produced",
-                    "checked",
-                    "qa-passed",
-                    "approved",
-                    "redo"
-                  ]
+                  "enum": ["queued", "running", "failed", "produced", "checked", "qa-passed", "approved", "redo"]
                 },
                 "job_key": {
                   "$ref": "common.schema.json#/$defs/job_key"

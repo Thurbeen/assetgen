@@ -24,11 +24,7 @@
             "type": "string"
           },
           "decision": {
-            "enum": [
-              "approved",
-              "redo",
-              "qa-passed"
-            ]
+            "enum": ["approved", "redo", "qa-passed"]
           },
           "comment": {
             "type": "string"

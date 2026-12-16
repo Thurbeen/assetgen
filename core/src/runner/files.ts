@@ -23,9 +23,11 @@ export function writeFileAtomic(path: string, content: string) {
   replaceThroughTemporary(path, (temporary) => writeFileSync(temporary, content));
 }
 
-export const own = <Value>(map: Record<string, Value>, name: string): Value | undefined => (Object.hasOwn(map, name) ? map[name] : undefined);
+export const own = <Value>(map: Record<string, Value>, name: string): Value | undefined =>
+  Object.hasOwn(map, name) ? map[name] : undefined;
 
-export const writeJsonAtomic = (path: string, document: unknown) => writeFileAtomic(path, `${JSON.stringify(document, null, 1)}\n`);
+export const writeJsonAtomic = (path: string, document: unknown) =>
+  writeFileAtomic(path, `${JSON.stringify(document, null, 1)}\n`);
 
 export function copyFileAtomic(from: string, to: string) {
   replaceThroughTemporary(to, (temporary) => copyFileSync(from, temporary));

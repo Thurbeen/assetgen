@@ -10,7 +10,9 @@ const DEPTH = 0.4;
 function boxGlb(): Buffer {
   const [x, y, z] = [WIDTH / 2, HEIGHT / 2, DEPTH / 2];
   const corners = [-x, -y, -z, x, -y, -z, x, y, -z, -x, y, -z, -x, -y, z, x, -y, z, x, y, z, -x, y, z];
-  const triangles = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 0, 7, 3, 0, 4, 7, 1, 2, 6, 1, 6, 5];
+  const triangles = [
+    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 0, 7, 3, 0, 4, 7, 1, 2, 6, 1, 6, 5,
+  ];
   const positions = Buffer.from(new Float32Array(corners).buffer);
   const indices = Buffer.from(new Uint16Array(triangles).buffer);
   const binary = Buffer.concat([positions, indices]);
@@ -30,7 +32,8 @@ function boxGlb(): Buffer {
       { bufferView: 1, componentType: 5123, count: triangles.length, type: "SCALAR" },
     ],
   };
-  const padded = (bytes: Buffer, fill: number) => Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4, fill)]);
+  const padded = (bytes: Buffer, fill: number) =>
+    Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4, fill)]);
   const json = padded(Buffer.from(JSON.stringify(document)), 0x20);
   const bin = padded(binary, 0);
   const chunk = (kind: number, bytes: Buffer) => {
@@ -68,7 +71,12 @@ function redOverBluePng(width: number, height: number): Buffer {
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 const jobPath = process.argv[2];
@@ -82,5 +90,16 @@ for (const [name, bytes] of Object.entries(files)) {
   writeFileSync(join(dir, job.output_dir, name), bytes);
   outputs[name] = createHash("sha256").update(bytes).digest("hex");
 }
-writeFileSync(join(dir, "result.json.tmp"), JSON.stringify({ version: 2, job_key: job.job_key, status: "ok", outputs, metrics: {}, model_revision: null, tool_versions: {} }));
+writeFileSync(
+  join(dir, "result.json.tmp"),
+  JSON.stringify({
+    version: 2,
+    job_key: job.job_key,
+    status: "ok",
+    outputs,
+    metrics: {},
+    model_revision: null,
+    tool_versions: {},
+  }),
+);
 renameSync(join(dir, "result.json.tmp"), join(dir, "result.json"));

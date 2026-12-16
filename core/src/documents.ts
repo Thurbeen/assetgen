@@ -61,7 +61,15 @@ export const SCHEMA_ID_BASE = "https://assetgen.invalid/schemas";
 
 const COMMON = "common";
 
-const SHARED: Record<string, TSchema> = { sha256: Sha256, job_key: StoreV2.JobKey, image_digest: ImageDigest, store_path: StorePath, timestamp: Timestamp, hashed_files: HashedFiles, tool: StoreV2.Tool };
+const SHARED: Record<string, TSchema> = {
+  sha256: Sha256,
+  job_key: StoreV2.JobKey,
+  image_digest: ImageDigest,
+  store_path: StorePath,
+  timestamp: Timestamp,
+  hashed_files: HashedFiles,
+  tool: StoreV2.Tool,
+};
 
 const sharedNameOf = new Map(Object.entries(SHARED).map(([name, schema]) => [JSON.stringify(schema), name]));
 
@@ -80,6 +88,11 @@ const schemaId = (name: string) => `${SCHEMA_ID_BASE}/${name}.schema.json`;
 export function jsonSchemas(): Record<string, Record<string, unknown>> {
   return {
     [COMMON]: { $schema: DRAFT, $id: schemaId(COMMON), title: "Shared types", $defs: structuredClone(SHARED) },
-    ...Object.fromEntries(Object.entries(SCHEMAS).map(([name, schema]) => [name, { $schema: DRAFT, $id: schemaId(name), ...(withSharedRefs(structuredClone(schema)) as object) }])),
+    ...Object.fromEntries(
+      Object.entries(SCHEMAS).map(([name, schema]) => [
+        name,
+        { $schema: DRAFT, $id: schemaId(name), ...(withSharedRefs(structuredClone(schema)) as object) },
+      ]),
+    ),
   };
 }

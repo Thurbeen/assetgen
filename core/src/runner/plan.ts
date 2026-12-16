@@ -9,18 +9,31 @@ import { type JobIdentity, jobKey } from "./key.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 
-const RANK: Record<StageState, number> = { queued: 0, running: 0, failed: 0, redo: 0, produced: 1, checked: 2, "qa-passed": 3, approved: 4 };
+const RANK: Record<StageState, number> = {
+  queued: 0,
+  running: 0,
+  failed: 0,
+  redo: 0,
+  produced: 1,
+  checked: 2,
+  "qa-passed": 3,
+  approved: 4,
+};
 
 const GATE_NEEDS: Record<Gate, StageState> = { checks: "checked", qa: "qa-passed", owner: "approved" };
 
-export const isProduced = (record: StageRecord | undefined): boolean => record !== undefined && RANK[record.state] >= RANK.produced;
+export const isProduced = (record: StageRecord | undefined): boolean =>
+  record !== undefined && RANK[record.state] >= RANK.produced;
 
 export type Manifests = Map<string, Manifest>;
 
 export function loadManifest(store: string, asset: string): Manifest | undefined {
   if (!existsSync(join(store, asset, "manifest.json"))) return undefined;
   const stored = readManifest(store, asset);
-  if (stored.contract === "v1") throw new Refusal(`${asset}/manifest.json is a version 1 manifest, written by a store's own scripts: the runner does not write to it`);
+  if (stored.contract === "v1")
+    throw new Refusal(
+      `${asset}/manifest.json is a version 1 manifest, written by a store's own scripts: the runner does not write to it`,
+    );
   return stored.manifest;
 }
 
@@ -53,7 +66,8 @@ export function readReviews(store: string): Review[] {
 
 export type Decision = { state: StageState; comment: string; note?: string };
 
-const sha256OfFileSync = (path: string) => (existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined);
+const sha256OfFileSync = (path: string) =>
+  existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined;
 
 function decide(store: string, asset: string, record: StageRecord, entries: Review[]): Decision {
   const decisions: (Review["decision"] | undefined)[] = [];
@@ -61,7 +75,8 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
   const notes: string[] = [];
   for (const [path, produced] of Object.entries(record.outputs)) {
     const latest = entries.findLast((entry) => path in entry.outputs);
-    const voided = (why: string) => notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
+    const voided = (why: string) =>
+      notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
     if (latest && latest.outputs[path] !== produced) voided("is not the file that was reviewed");
     else if (latest && sha256OfFileSync(join(store, asset, path)) !== produced) voided("changed");
     else if (latest) {
@@ -72,7 +87,8 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     decisions.push(undefined);
   }
   const note = notes.length ? { note: notes.join("; ") } : {};
-  const all = (...allowed: Review["decision"][]) => decisions.length > 0 && decisions.every((decision) => decision !== undefined && allowed.includes(decision));
+  const all = (...allowed: Review["decision"][]) =>
+    decisions.length > 0 && decisions.every((decision) => decision !== undefined && allowed.includes(decision));
   if (decisions.includes("redo")) return { state: "redo", comment: [...comments].join("; "), ...note };
   if (all("approved")) return { state: "approved", comment: "", ...note };
   if (all("approved", "qa-passed")) return { state: "qa-passed", comment: "", ...note };
@@ -87,7 +103,12 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
     for (const [round, { stages }] of Object.entries(manifest.rounds)) {
       for (const [stage, record] of Object.entries(stages)) {
         if (!isProduced(record) && record.state !== "redo") continue;
-        const decision = decide(store, asset, record, reviews.filter((entry) => entry.asset === asset && entry.round === round && entry.stage === stage));
+        const decision = decide(
+          store,
+          asset,
+          record,
+          reviews.filter((entry) => entry.asset === asset && entry.round === round && entry.stage === stage),
+        );
         reviewed.decisions.set(record, decision);
         if (decision.state === record.state) continue;
         record.state = decision.state;
@@ -119,7 +140,8 @@ export type StagePlan = { batch: Batch; asset: string; stage: string } & (
 );
 
 function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
-  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {})) for (const record of Object.values(stages)) if (record.job_key === key) return { record, round };
+  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {}))
+    for (const record of Object.values(stages)) if (record.job_key === key) return { record, round };
   return undefined;
 }
 
@@ -139,9 +161,17 @@ const fileWithinRound = (path: string) => path.split("/").slice(2).join("/");
 
 export type FailedInThisRun = ReadonlyMap<string, string>;
 
-function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manifest | undefined, decisions: Reviewed["decisions"], failed: FailedInThisRun): StagePlan[] {
+function planAsset(
+  batch: Batch,
+  spec: Batch["assets"][number],
+  manifest: Manifest | undefined,
+  decisions: Reviewed["decisions"],
+  failed: FailedInThisRun,
+): StagePlan[] {
   const plans = new Map<string, StagePlan>();
-  const underWay = Object.values(manifest?.rounds ?? {}).some(({ stages }) => Object.values(stages).some((record) => isProduced(record) || record.state === "redo"));
+  const underWay = Object.values(manifest?.rounds ?? {}).some(({ stages }) =>
+    Object.values(stages).some((record) => isProduced(record) || record.state === "redo"),
+  );
   for (const definition of batch.stages) {
     const at = { batch, asset: spec.id, stage: definition.stage };
     const inputs: JobInput[] = [];
@@ -151,17 +181,30 @@ function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manife
       const gate = batch.stages.find((stage) => stage.stage === need)?.gate ?? "checks";
       if (upstream?.kind === "failed") blockedBy ??= `${need} failed`;
       else if (upstream?.kind !== "done") blockedBy ??= `${need} is not produced yet`;
-      else if (RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]]) blockedBy ??= `${need} is ${upstream.record.state}, its gate needs ${GATE_NEEDS[gate]}`;
-      else for (const [path, sha256] of Object.entries(upstream.record.outputs)) inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
+      else if (RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]])
+        blockedBy ??= `${need} is ${upstream.record.state}, its gate needs ${GATE_NEEDS[gate]}`;
+      else
+        for (const [path, sha256] of Object.entries(upstream.record.outputs))
+          inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
     }
     if (blockedBy) {
       plans.set(definition.stage, { ...at, kind: "waiting", reason: blockedBy });
       continue;
     }
     const worker = own(batch.workers, definition.worker);
-    if (!worker) throw new Refusal(`batch ${batch.name}: stage ${definition.stage} names the worker ${definition.worker}, which the batch does not define`);
+    if (!worker)
+      throw new Refusal(
+        `batch ${batch.name}: stage ${definition.stage} names the worker ${definition.worker}, which the batch does not define`,
+      );
     const params = { ...definition.params, ...own(spec.params, definition.stage) };
-    const identity: JobIdentity = { stage: definition.stage, asset: spec.id, inputs: Object.fromEntries(inputs.map((input) => [input.name, input.sha256])), params, tool: worker.tool, image: worker.image };
+    const identity: JobIdentity = {
+      stage: definition.stage,
+      asset: spec.id,
+      inputs: Object.fromEntries(inputs.map((input) => [input.name, input.sha256])),
+      params,
+      tool: worker.tool,
+      image: worker.image,
+    };
     const comments: string[] = [];
     let redo: Todo["redo"];
     let found = recordByKey(manifest, jobKey(identity));
@@ -177,18 +220,34 @@ function planAsset(batch: Batch, spec: Batch["assets"][number], manifest: Manife
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
-      plans.set(definition.stage, { ...at, kind: "runnable", key, identity, inputs, round: freeRound(manifest, definition.stage, batch.round), priority, ...(redo ? { redo } : {}), ...(found ? { previous: found.record } : {}) });
+      plans.set(definition.stage, {
+        ...at,
+        kind: "runnable",
+        key,
+        identity,
+        inputs,
+        round: freeRound(manifest, definition.stage, batch.round),
+        priority,
+        ...(redo ? { redo } : {}),
+        ...(found ? { previous: found.record } : {}),
+      });
     }
   }
   return [...plans.values()];
 }
 
-export function planBatch(batch: Batch, manifests: Manifests, decisions: Reviewed["decisions"], failed: FailedInThisRun = new Map()): StagePlan[] {
+export function planBatch(
+  batch: Batch,
+  manifests: Manifests,
+  decisions: Reviewed["decisions"],
+  failed: FailedInThisRun = new Map(),
+): StagePlan[] {
   return batch.assets.flatMap((spec) => planAsset(batch, spec, manifests.get(spec.id), decisions, failed));
 }
 
 export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {
   let best: (StagePlan & Todo) | undefined;
-  for (const plan of plans) if (plan.kind === "runnable" && !held.has(plan.key) && (!best || plan.priority < best.priority)) best = plan;
+  for (const plan of plans)
+    if (plan.kind === "runnable" && !held.has(plan.key) && (!best || plan.priority < best.priority)) best = plan;
   return best;
 }

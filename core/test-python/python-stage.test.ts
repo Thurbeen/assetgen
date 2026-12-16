@@ -20,10 +20,23 @@ function gameBatch(game: Record<string, unknown>): Batch {
     project: "Fixture",
     round: "r1",
     workers: {
-      "shape-fixture": { transport: { kind: "subprocess", argv: [process.execPath, SHAPE_FIXTURE] }, tool: { name: "shape-fixture", version: "1.0.0" }, image: null, variants: noGpu },
-      "python-game": { transport: { kind: "subprocess", argv: [process.execPath, ADAPTER, PYTHON] }, tool: { name: "assetgen-python", version: "0.1.0" }, image: null, variants: noGpu },
+      "shape-fixture": {
+        transport: { kind: "subprocess", argv: [process.execPath, SHAPE_FIXTURE] },
+        tool: { name: "shape-fixture", version: "1.0.0" },
+        image: null,
+        variants: noGpu,
+      },
+      "python-game": {
+        transport: { kind: "subprocess", argv: [process.execPath, ADAPTER, PYTHON] },
+        tool: { name: "assetgen-python", version: "0.1.0" },
+        image: null,
+        variants: noGpu,
+      },
     },
-    stages: [stage("shape", { worker: "shape-fixture" }), stage("game", { worker: "python-game", needs: ["shape"], params: game })],
+    stages: [
+      stage("shape", { worker: "shape-fixture" }),
+      stage("game", { worker: "python-game", needs: ["shape"], params: game }),
+    ],
     assets: [{ id: "pillar", kind: "prop", params: {} }],
   };
 }
@@ -31,7 +44,15 @@ function gameBatch(game: Record<string, unknown>): Batch {
 test("the Python game stage runs unchanged as a subprocess worker and its outputs land in a new round with sha256 and provenance", () => {
   assert.ok(existsSync(PYTHON), `${PYTHON} is missing: run uv sync --locked in the repository, or set ASSETGEN_PYTHON`);
   const world = makeWorld();
-  const params = { profile: "generic", triangles: 400, texture_size: 256, rig: "none", normal_map: false, outline: 0, seed: 5 };
+  const params = {
+    profile: "generic",
+    triangles: 400,
+    texture_size: 256,
+    rig: "none",
+    normal_map: false,
+    outline: 0,
+    seed: 5,
+  };
   assert.equal(addBatch(world, gameBatch(params)).code, 0);
 
   const run = cliJson<RunReport>(world, "run");

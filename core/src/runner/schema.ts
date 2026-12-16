@@ -5,32 +5,54 @@ import { Tool, WorkerImage } from "../schema/store-v2.ts";
 const closed = { additionalProperties: false } as const;
 
 const SubprocessTransport = Type.Object(
-  { kind: Type.Enum(["subprocess"]), argv: Type.Array(Type.String(), { minItems: 1, description: "the command; the runner appends the path of job.json" }) },
+  {
+    kind: Type.Enum(["subprocess"]),
+    argv: Type.Array(Type.String(), {
+      minItems: 1,
+      description: "the command; the runner appends the path of job.json",
+    }),
+  },
   closed,
 );
 
 const HttpTransport = Type.Object(
   {
     kind: Type.Enum(["http"]),
-    url: Type.String({ description: "the worker's base URL: POST <url>/jobs takes a job, GET <url>/jobs/<job_key> answers 202 while it runs and 200 with its result" }),
+    url: Type.String({
+      description:
+        "the worker's base URL: POST <url>/jobs takes a job, GET <url>/jobs/<job_key> answers 202 while it runs and 200 with its result",
+    }),
     poll_ms: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   closed,
 );
 
-const Variant = Type.Object({ min_vram_mib: Type.Integer({ minimum: 0, description: "the VRAM this variant needs; 0 for a job that uses no GPU" }) }, closed);
+const Variant = Type.Object(
+  {
+    min_vram_mib: Type.Integer({
+      minimum: 0,
+      description: "the VRAM this variant needs; 0 for a job that uses no GPU",
+    }),
+  },
+  closed,
+);
 
 export const Worker = Type.Object(
   {
     transport: Type.Union([SubprocessTransport, HttpTransport]),
     tool: Tool,
     image: WorkerImage,
-    variants: MapOf(Variant, { description: "the variants the worker can run, by name; a job picks one with params.variant, else default" }),
+    variants: MapOf(Variant, {
+      description: "the variants the worker can run, by name; a job picks one with params.variant, else default",
+    }),
   },
   closed,
 );
 
-export const Gate = Type.Enum(["checks", "qa", "owner"], { description: "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved" });
+export const Gate = Type.Enum(["checks", "qa", "owner"], {
+  description:
+    "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved",
+});
 
 export const Placement = Type.Enum(["local", "rented", "auto"]);
 
@@ -46,7 +68,14 @@ const BatchStage = Type.Object(
   closed,
 );
 
-const BatchAsset = Type.Object({ id: Name, kind: Type.String(), params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }) }, closed);
+const BatchAsset = Type.Object(
+  {
+    id: Name,
+    kind: Type.String(),
+    params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }),
+  },
+  closed,
+);
 
 export const Batch = Type.Object(
   {
@@ -65,7 +94,11 @@ export const BatchState = Type.Enum(["queued", "running", "waiting", "done", "fa
 
 export const QueueEntry = Type.Object(
   { version: Version(2), state: BatchState, added_at: Timestamp, batch: Batch, refusal: Type.Optional(Type.String()) },
-  { ...closed, title: "Queue entry", description: "_pipeline/queue/<name>.json: a batch and where the runner is with it" },
+  {
+    ...closed,
+    title: "Queue entry",
+    description: "_pipeline/queue/<name>.json: a batch and where the runner is with it",
+  },
 );
 
 export const RunnerEvent = Type.Object(
@@ -76,10 +109,21 @@ export const RunnerEvent = Type.Object(
     correlation: Type.String({ description: "the batch name" }),
     data: FreeForm,
   },
-  { ...closed, title: "Runner event", description: "an assetgen.stage.* or assetgen.batch.* event the runner publishes" },
+  {
+    ...closed,
+    title: "Runner event",
+    description: "an assetgen.stage.* or assetgen.batch.* event the runner publishes",
+  },
 );
 
-export const StoreMarker = Type.Object({ version: Version(2) }, { ...closed, title: "Store marker", description: "_pipeline/store.json: marks a store the runner may write, created by the init command" });
+export const StoreMarker = Type.Object(
+  { version: Version(2) },
+  {
+    ...closed,
+    title: "Store marker",
+    description: "_pipeline/store.json: marks a store the runner may write, created by the init command",
+  },
+);
 
 export type Batch = Static<typeof Batch>;
 export type Worker = Static<typeof Worker>;

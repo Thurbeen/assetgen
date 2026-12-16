@@ -2,13 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://assetgen.invalid/schemas/event.schema.json",
   "type": "object",
-  "required": [
-    "type",
-    "subject",
-    "key",
-    "correlation",
-    "data"
-  ],
+  "required": ["type", "subject", "key", "correlation", "data"],
   "properties": {
     "type": {
       "type": "string",
