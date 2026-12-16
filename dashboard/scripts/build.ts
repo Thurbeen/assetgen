@@ -1,0 +1,21 @@
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ICONS } from "../web/icons.ts";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const dist = join(root, "dist");
+const lucide = join(root, "node_modules", "lucide-static");
+
+mkdirSync(dist, { recursive: true });
+execFileSync(join(root, "node_modules", ".bin", "tsc"), ["-p", join(root, "tsconfig.web.json")], { stdio: "inherit" });
+
+const symbols = [...new Set(Object.values(ICONS))].map((name) => {
+  const svg = readFileSync(join(lucide, "icons", `${name}.svg`), "utf8");
+  const body = svg.slice(svg.indexOf(">", svg.indexOf("<svg")) + 1, svg.lastIndexOf("</svg>")).trim();
+  return `<symbol id="${name}" viewBox="0 0 24 24">${body}</symbol>`;
+});
+writeFileSync(join(dist, "icons.svg"), `<svg xmlns="http://www.w3.org/2000/svg">${symbols.join("")}</svg>\n`);
+copyFileSync(join(lucide, "LICENSE"), join(dist, "icons.LICENSE.txt"));
+for (const file of ["index.html", "app.css"]) copyFileSync(join(root, "web", file), join(dist, file));

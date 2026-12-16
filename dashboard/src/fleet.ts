@@ -1,0 +1,58 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import type { Config } from "./config.ts";
+
+const run = promisify(execFile);
+const FLEET_TIMEOUT_MS = 15_000;
+
+type Condition = { type?: string; status?: string };
+type Declared = { kind?: string; id?: string; url?: string; name?: string };
+type Task = {
+  metadata: { name: string; labels?: Record<string, string> };
+  status?: {
+    phase?: string;
+    declared?: Declared[];
+    answered?: Record<string, unknown>;
+    conditions?: Condition[];
+    result?: { generation?: number; outcome?: string; summary?: string };
+  };
+};
+
+async function list<T>(command: string[], kind: string): Promise<T[]> {
+  try {
+    const { stdout } = await run(command[0], [...command.slice(1), "list", kind, "--json"], { timeout: FLEET_TIMEOUT_MS, maxBuffer: 64 << 20 });
+    return JSON.parse(stdout) as T[];
+  } catch {
+    return [];
+  }
+}
+
+const holds = (conditions: Condition[] | undefined, type: string) => (conditions ?? []).some((c) => c.type === type && c.status === "True");
+
+export async function fleetTasks(config: Config) {
+  if (!config.fleet) return { configured: false, tasks: [] };
+  const [tasks, changes] = await Promise.all([
+    list<Task>(config.fleet.command, "task"),
+    list<{ metadata: { name: string }; status?: { conditions?: Condition[] } }>(config.fleet.command, "changerequest"),
+  ]);
+  const open = new Set(changes.filter((c) => !holds(c.status?.conditions, "Settled")).map((c) => c.metadata.name));
+  const label = config.fleet.requestLabel;
+  return {
+    configured: true,
+    tasks: tasks.map((task) => {
+      const status = task.status ?? {};
+      const declared = status.declared ?? [];
+      const answered = status.answered ?? {};
+      return {
+        name: task.metadata.name,
+        phase: status.phase ?? "",
+        request: label ? (task.metadata.labels?.[label] ?? "") : "",
+        questions: declared.filter((d) => d.kind === "Question" && d.id && !(d.id in answered)).map((d) => d.id as string),
+        paused: holds(status.conditions, "Paused"),
+        needsAttention: holds(status.conditions, "NeedsAttention"),
+        result: status.result ? { outcome: status.result.outcome ?? "", generation: status.result.generation ?? 0, summary: status.result.summary ?? "" } : undefined,
+        changes: declared.filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name)).map((d) => d.url ?? ""),
+      };
+    }),
+  };
+}

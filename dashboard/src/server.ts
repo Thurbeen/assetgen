@@ -1,0 +1,222 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { dirname, extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { type Config, loadConfig } from "./config.ts";
+import { fleetTasks } from "./fleet.ts";
+import { monitor } from "./monitor.ts";
+import { watchDevice } from "./device.ts";
+import { paletteState, recordProposal } from "./palette.ts";
+import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
+import { thumbnail } from "./thumbnail.ts";
+
+const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const PAGES = ["/", "/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/review/all", "/gallery", "/fleet"];
+const STATIC: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".txt": "text/plain" };
+const PUSH_INTERVAL_MS = 5000;
+const MAX_BODY_BYTES = 65536;
+
+function send(res: ServerResponse, status: number, type: string, body: string | Buffer, headers: Record<string, string> = {}) {
+  res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...headers });
+  res.end(body);
+}
+
+const sendJson = (res: ServerResponse, status: number, data: unknown) => send(res, status, "application/json; charset=utf-8", JSON.stringify(data));
+
+function summary(config: Config) {
+  const review = reviewState(config);
+  const qa = findings(config);
+  return {
+    title: config.title,
+    kinds: config.kinds,
+    fleet: Boolean(config.fleet),
+    palette: Boolean(config.palette),
+    device: Boolean(config.device),
+    counts: {
+      toReview: review.toReview.length,
+      approved: review.approved.length,
+      commented: review.commented.length,
+      waitingQa: review.waitingQa.length,
+      openFindings: qa.items.filter((f) => f.open).length,
+    },
+  };
+}
+
+function storeImage(config: Config, relativePath: string): string | undefined {
+  const root = realpathSync(config.store);
+  const path = resolve(root, relativePath);
+  const inStore = extname(path) === ".png" && path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile() && realpathSync(path).startsWith(root + sep);
+  return inStore ? path : undefined;
+}
+
+function sendImage(config: Config, res: ServerResponse, relativePath: string) {
+  const path = storeImage(config, relativePath);
+  if (!path) return send(res, 404, "text/plain", "not found");
+  send(res, 200, "image/png", readFileSync(path), { "Cache-Control": "max-age=300" });
+}
+
+const THUMBNAIL_WIDTHS = [160, 320, 640];
+const THUMBNAILS_KEPT = 4000;
+const THUMBNAIL_MAX_AGE_S = 86400;
+const thumbnails = new Map<string, Buffer>();
+
+function sendThumbnail(config: Config, res: ServerResponse, relativePath: string, width: number) {
+  if (!THUMBNAIL_WIDTHS.includes(width)) return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
+  const path = storeImage(config, relativePath);
+  if (!path) return send(res, 404, "text/plain", "not found");
+  const key = `${path}|${statSync(path).mtimeMs}|${width}`;
+  const original = thumbnails.has(key) ? undefined : readFileSync(path);
+  const small = thumbnails.get(key) ?? thumbnail(original as Buffer, width);
+  thumbnails.delete(key);
+  if (small !== original) thumbnails.set(key, small);
+  if (thumbnails.size > THUMBNAILS_KEPT) thumbnails.delete(thumbnails.keys().next().value as string);
+  send(res, 200, "image/png", small, { "Cache-Control": `max-age=${THUMBNAIL_MAX_AGE_S}` });
+}
+
+function sharedSnapshot(config: Config, device: () => unknown) {
+  let cached: { at: number; data: string } | undefined;
+  return () => {
+    if (!cached || Date.now() - cached.at >= PUSH_INTERVAL_MS - 100) {
+      cached = { at: Date.now(), data: JSON.stringify({ summary: summary(config), monitor: monitor(config), device: device() }) };
+    }
+    return cached.data;
+  };
+}
+
+function events(snapshot: () => string, req: IncomingMessage, res: ServerResponse) {
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+  let last = "";
+  const push = () => {
+    let data: string;
+    try {
+      data = snapshot();
+    } catch (error) {
+      console.error(error);
+      res.write(": error\n\n");
+      return;
+    }
+    const digest = createHash("sha1").update(data.replace(/"at":\d+/, "")).digest("hex");
+    if (digest !== last) {
+      last = digest;
+      res.write(`event: update\ndata: ${data}\n\n`);
+    } else {
+      res.write(": idle\n\n");
+    }
+  };
+  push();
+  const timer = setInterval(push, PUSH_INTERVAL_MS);
+  req.on("close", () => clearInterval(timer));
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new Refused(413, "request too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function sameOrigin(origin: string | undefined, host: string | undefined): boolean {
+  if (origin === undefined) return true;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+async function postJson(req: IncomingMessage, res: ServerResponse, record: (body: unknown) => Promise<unknown>) {
+  if (!sameOrigin(req.headers.origin, req.headers.host)) return sendJson(res, 403, { error: "cross-origin request refused" });
+  if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { error: "send JSON" });
+  try {
+    const entry = await record(JSON.parse(await readBody(req)));
+    sendJson(res, 200, entry);
+  } catch (error) {
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    if (error instanceof SyntaxError) return sendJson(res, 400, { error: "invalid JSON" });
+    throw error;
+  }
+}
+
+const LOOPBACK_NAMES = ["localhost", "127.0.0.1", "[::1]"];
+
+export function hostNames(host: string, extra: string[]): Set<string> {
+  const bracketed = (name: string) => (name.includes(":") && !name.startsWith("[") ? `[${name}]` : name);
+  const canonical = (name: string) => {
+    try {
+      return new URL(`http://${bracketed(name)}`).hostname;
+    } catch {
+      return name.toLowerCase();
+    }
+  };
+  return new Set([host, ...extra, ...LOOPBACK_NAMES].map(canonical));
+}
+
+function addressedHere(hostHeader: string | undefined, names: Set<string>, port: number): boolean {
+  try {
+    const url = new URL(`http://${hostHeader ?? ""}`);
+    return names.has(url.hostname) && Number(url.port || 80) === port;
+  } catch {
+    return false;
+  }
+}
+
+export function handler(config: Config, names: Set<string>, port: number) {
+  const device = watchDevice(config);
+  const snapshot = sharedSnapshot(config, device);
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const path = url.pathname;
+    if (!addressedHere(req.headers.host, names, port)) return send(res, 421, "text/plain", "unknown host name: add it with --allowed-host");
+    try {
+      if (!config.fleet && (path === "/fleet" || path === "/api/fleet")) return send(res, 404, "text/plain", "not found");
+      if (req.method === "POST" && path === "/api/decisions") return await postJson(req, res, (body) => recordDecision(config, body));
+      if (req.method === "POST" && path === "/api/palette/proposals") return await postJson(req, res, (body) => recordProposal(config, body));
+      if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
+      if (PAGES.includes(path)) return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
+      if (path === "/api/summary") return sendJson(res, 200, summary(config));
+      if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
+      if (path === "/api/findings") return sendJson(res, 200, findings(config));
+      if (path === "/api/review") return sendJson(res, 200, reviewState(config));
+      if (path === "/api/device") return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
+      if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
+      if (path === "/api/fleet") return sendJson(res, 200, await fleetTasks(config));
+      if (path === "/events") return events(snapshot, req, res);
+      if (path === "/api/asset") {
+        const timeline = assetTimeline(config, url.searchParams.get("id") ?? "");
+        return timeline ? sendJson(res, 200, timeline) : send(res, 404, "text/plain", "not found");
+      }
+      if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
+      if (path.startsWith("/thumb/")) return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
+      const file = path.slice(1);
+      if (/^[\w.-]+$/.test(file) && STATIC[extname(file)] && existsSync(join(DIST, file))) {
+        return send(res, 200, `${STATIC[extname(file)]}; charset=utf-8`, readFileSync(join(DIST, file)));
+      }
+      send(res, 404, "text/plain", "not found");
+    } catch (error) {
+      console.error(error);
+      if (!res.headersSent) send(res, 500, "text/plain", "internal error");
+    }
+  };
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      config: { type: "string" },
+      store: { type: "string" },
+      host: { type: "string", default: "127.0.0.1" },
+      port: { type: "string", default: "8780" },
+      "allowed-host": { type: "string", multiple: true, default: [] },
+    },
+  });
+  const config = loadConfig(values.config, values.store);
+  createServer(handler(config, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen(Number(values.port), values.host, () => {
+    console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
+  });
+}
