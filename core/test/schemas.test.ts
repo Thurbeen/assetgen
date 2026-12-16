@@ -27,15 +27,20 @@ test("every document of the contract has a schema with an id and a title", () =>
   const generated = jsonSchemas();
   assert.deepEqual(Object.keys(generated).sort(), [
     "approvals",
+    "batch",
     "batch-manifest",
+    "common",
     "coverage",
+    "event",
     "findings",
     "job",
     "job-result",
     "manifest",
     "manifest-v1",
     "palette-proposals",
+    "queue-entry",
     "reviews",
+    "store",
   ]);
   for (const [name, schema] of Object.entries(generated)) {
     assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");

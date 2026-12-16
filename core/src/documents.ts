@@ -1,5 +1,7 @@
 import type { Static, TSchema } from "typebox";
 import { parse } from "./contract.ts";
+import { Batch, QueueEntry, RunnerEvent, StoreMarker } from "./runner/schema.ts";
+import { HashedFiles, ImageDigest, Sha256, StorePath, Timestamp } from "./schema/common.ts";
 import * as StoreV1 from "./schema/store-v1.ts";
 import * as StoreV2 from "./schema/store-v2.ts";
 
@@ -14,9 +16,11 @@ export type Reviews = Static<typeof StoreV2.Reviews>;
 export type Findings = Static<typeof StoreV2.Findings>;
 export type Job = Static<typeof StoreV2.Job>;
 export type JobResult = Static<typeof StoreV2.JobResult>;
+export type StageRecord = Manifest["rounds"][string]["stages"][string];
+export type Review = Reviews["entries"][number];
 export type StageState = Manifest["rounds"][string]["stages"][string]["state"];
 
-const SCHEMAS = {
+export const SCHEMAS = {
   manifest: StoreV2.Manifest,
   "manifest-v1": StoreV1.ManifestV1,
   approvals: StoreV1.Approvals,
@@ -27,6 +31,10 @@ const SCHEMAS = {
   "batch-manifest": StoreV1.BatchManifest,
   job: StoreV2.Job,
   "job-result": StoreV2.JobResult,
+  batch: Batch,
+  "queue-entry": QueueEntry,
+  event: RunnerEvent,
+  store: StoreMarker,
 } satisfies Record<string, TSchema>;
 
 const parser =
@@ -44,18 +52,47 @@ export const parsePaletteProposals = parser(StoreV1.PaletteProposals);
 export const parseBatchManifest = parser(StoreV1.BatchManifest);
 export const parseJob = parser(StoreV2.Job);
 export const parseJobResult = parser(StoreV2.JobResult);
+export const parseBatch = parser(Batch);
+export const parseQueueEntry = parser(QueueEntry);
+export const parseRunnerEvent = parser(RunnerEvent);
+export const parseStoreMarker = parser(StoreMarker);
 
 export const SCHEMA_ID_BASE = "https://assetgen.invalid/schemas";
 
+const COMMON = "common";
+
+const SHARED: Record<string, TSchema> = {
+  sha256: Sha256,
+  job_key: StoreV2.JobKey,
+  image_digest: ImageDigest,
+  store_path: StorePath,
+  timestamp: Timestamp,
+  hashed_files: HashedFiles,
+  tool: StoreV2.Tool,
+};
+
+const sharedNameOf = new Map(Object.entries(SHARED).map(([name, schema]) => [JSON.stringify(schema), name]));
+
+function withSharedRefs(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withSharedRefs);
+  if (typeof node !== "object" || node === null) return node;
+  const shared = sharedNameOf.get(JSON.stringify(node));
+  if (shared) return { $ref: `${COMMON}.schema.json#/$defs/${shared}` };
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, withSharedRefs(value)]));
+}
+
+const DRAFT = "https://json-schema.org/draft/2020-12/schema";
+
+const schemaId = (name: string) => `${SCHEMA_ID_BASE}/${name}.schema.json`;
+
 export function jsonSchemas(): Record<string, Record<string, unknown>> {
-  return Object.fromEntries(
-    Object.entries(SCHEMAS).map(([name, schema]) => [
-      name,
-      {
-        $schema: "https://json-schema.org/draft/2020-12/schema",
-        $id: `${SCHEMA_ID_BASE}/${name}.schema.json`,
-        ...structuredClone(schema),
-      },
-    ]),
-  );
+  return {
+    [COMMON]: { $schema: DRAFT, $id: schemaId(COMMON), title: "Shared types", $defs: structuredClone(SHARED) },
+    ...Object.fromEntries(
+      Object.entries(SCHEMAS).map(([name, schema]) => [
+        name,
+        { $schema: DRAFT, $id: schemaId(name), ...(withSharedRefs(structuredClone(schema)) as object) },
+      ]),
+    ),
+  };
 }

@@ -9,9 +9,7 @@
       "const": 2
     },
     "job_key": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$",
-      "description": "sha256 of a file's bytes, lower-case hex"
+      "$ref": "common.schema.json#/$defs/job_key"
     },
     "status": {
       "enum": ["ok", "failed"]
@@ -20,13 +18,11 @@
       "type": "object",
       "patternProperties": {
         "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "sha256 of a file's bytes, lower-case hex"
+          "$ref": "common.schema.json#/$defs/sha256"
         }
       },
       "additionalProperties": false,
-      "description": "files by path, each with its sha256"
+      "description": "the files the worker wrote, by path relative to the job's output_dir, each with its sha256"
     },
     "metrics": {
       "type": "object",
@@ -54,5 +50,5 @@
   },
   "additionalProperties": false,
   "title": "Job result",
-  "description": "what a worker returns for a job"
+  "description": "result.json: what a worker returns for a job"
 }

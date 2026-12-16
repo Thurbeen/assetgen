@@ -25,7 +25,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 | `audit` | `npm audit` on every tracked `package-lock.json`. Any advisory fails it. | `audit (npm)` |
 | `python-audit` | `uv audit --locked` on `uv.lock`. Any advisory fails it, except the four listed under [uv audit](#uv-audit), and those only until a fixed version is out. | `audit (Python)` |
 | `python-types` | [ty](https://docs.astral.sh/ty/) over `src/` and `workers/`, configured under `[tool.ty]` in [pyproject.toml](../pyproject.toml). Any diagnostic fails it. | `types (Python)` |
-| `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile. | `pipeline (Python)` |
+| `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile; then `npm run test:python` in `core`, which runs a Python stage through the runner. | `pipeline (Python)` |
 | `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
 | `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
 | `private-content` | The [private content check](private-content.md). The gate gives it `--range origin/main..HEAD`, CI gives it the event. | `check` |

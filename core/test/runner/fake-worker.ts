@@ -1,0 +1,70 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+type FakeJob = {
+  job_key: string;
+  asset: string;
+  stage: string;
+  inputs: Record<string, { path: string; sha256: string }>;
+  params: {
+    sleep_ms?: number;
+    hold_until_file?: string;
+    fail?: string;
+    crash?: boolean;
+    files?: string[];
+    redo_comments?: string[];
+    half_result?: boolean;
+    wrong_hash?: boolean;
+    rewrite_round?: string;
+  };
+  output_dir: string;
+};
+
+const [log, jobPath] = process.argv.slice(2);
+if (!log || !jobPath) throw new Error("usage: fake-worker.ts LOG JOB");
+const dir = dirname(jobPath);
+const job = JSON.parse(readFileSync(jobPath, "utf8")) as FakeJob;
+const note = (event: string) =>
+  appendFileSync(
+    log,
+    `${JSON.stringify({ event, job_key: job.job_key, asset: job.asset, stage: job.stage, at: Date.now(), pid: process.pid })}\n`,
+  );
+
+note("start");
+await sleep(job.params.sleep_ms ?? 0);
+while (job.params.hold_until_file && !existsSync(job.params.hold_until_file)) await sleep(20);
+if (job.params.crash) process.exit(3);
+
+const outputs: Record<string, string> = {};
+if (!job.params.fail) {
+  const inputs = Object.entries(job.inputs).map(
+    ([name, input]) => `${name}=${readFileSync(join(dir, input.path), "utf8")}`,
+  );
+  for (const file of job.params.files ?? [job.stage]) {
+    const bytes = `${file} of ${job.asset} from [${inputs.join("|")}] redo [${(job.params.redo_comments ?? []).join("|")}]`;
+    mkdirSync(join(dir, job.output_dir), { recursive: true });
+    writeFileSync(join(dir, job.output_dir, `${file}.txt`), bytes);
+    outputs[`${file}.txt`] = createHash("sha256").update(bytes).digest("hex");
+  }
+}
+if (job.params.half_result) {
+  writeFileSync(join(dir, "result.json"), '{"version": 2, "job');
+  process.exit(0);
+}
+if (job.params.rewrite_round) writeFileSync(jobPath, JSON.stringify({ ...job, round: job.params.rewrite_round }));
+if (job.params.wrong_hash) for (const file of Object.keys(outputs)) outputs[file] = "0".repeat(64);
+const result = {
+  version: 2,
+  job_key: job.job_key,
+  status: job.params.fail ? "failed" : "ok",
+  outputs,
+  metrics: { slept_ms: job.params.sleep_ms ?? 0 },
+  model_revision: null,
+  tool_versions: { fake: "1.0.0" },
+  ...(job.params.fail ? { error: job.params.fail } : {}),
+};
+writeFileSync(join(dir, "result.json.tmp"), JSON.stringify(result));
+renameSync(join(dir, "result.json.tmp"), join(dir, "result.json"));
+note("end");

@@ -103,16 +103,7 @@
                   ]
                 },
                 "files": {
-                  "type": "object",
-                  "patternProperties": {
-                    "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$",
-                      "description": "sha256 of a file's bytes, lower-case hex"
-                    }
-                  },
-                  "additionalProperties": false,
-                  "description": "files by path, each with its sha256"
+                  "$ref": "common.schema.json#/$defs/hashed_files"
                 }
               }
             }

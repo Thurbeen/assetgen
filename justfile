@@ -44,11 +44,12 @@ python-audit:
 python-types:
     uv run --locked ty check
 
-# Lint, format check and test the Python pipeline.
+# Lint, format check and test the Python pipeline, and run one of its stages through the runner.
 python:
     uv run --locked ruff check
     uv run --locked ruff format --check
     uv run --locked pytest
+    cd core && npm ci && ASSETGEN_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
 
 # Audit the GitHub Actions workflows: pinned actions, permissions, injection.
 workflows:
