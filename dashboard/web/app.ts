@@ -142,7 +142,7 @@ type ViewRules = {
   flat?: string;
   consistency: string[];
   framing: string;
-  shadow: string;
+  shadow?: string;
   rig_pose?: { views: { view: string; camera: string; facing: string }[]; pose?: string; against: string[] };
   reason?: string;
 };
@@ -1014,7 +1014,7 @@ function rigPoseRulesPanel(rules: ViewRules | undefined): string {
     ...rig.views.map((v) => `<li><b>${esc(v.view)}</b>: ${esc(v.camera)}; ${esc(v.facing)}</li>`),
     ...(rig.pose ? [`<li><b>pose</b>: ${esc(rig.pose)}</li>`] : []),
     ...rig.against.map((rule) => `<li><b>against the concept</b>: ${esc(rule)}</li>`),
-    `<li><b>shadow</b>: ${esc(rules.shadow)}</li>`,
+    ...(rules.shadow ? [`<li><b>shadow</b>: ${esc(rules.shadow)}</li>`] : []),
   ];
   return `<details class="rules" open><summary class="label">Rig-pose rules</summary><ul>${lines.join("")}</ul></details>`;
 }
@@ -1061,7 +1061,7 @@ function rulesPanel(rules: ViewRules | undefined): string {
     ...(rules.flat ? [`<li><b>flat</b>: ${esc(rules.flat)}</li>`] : []),
     ...rules.consistency.map((rule) => `<li><b>between views</b>: ${esc(rule)}</li>`),
     `<li><b>framing</b>: ${esc(rules.framing)}</li>`,
-    `<li><b>shadow</b>: ${esc(rules.shadow)}</li>`,
+    ...(rules.shadow ? [`<li><b>shadow</b>: ${esc(rules.shadow)}</li>`] : []),
     ...(rules.reason ? [`<li><b>why these views</b>: ${esc(rules.reason)}</li>`] : []),
   ];
   return `<details class="rules"><summary class="label">View rules</summary><ul>${lines.join("")}</ul></details>`;

@@ -17,6 +17,11 @@ export const Body = Type.Enum(["humanoid", "creature", "object"], {
   description: "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs",
 });
 
+export const Background = Type.Enum(["field", "dark", "full-bleed", "composed"], {
+  description:
+    "field (the default): the project's framing; dark: one subject on a plain black field; full-bleed: a tileable texture edge to edge; composed: a full design with its own background",
+});
+
 export const Kind = Type.Object(
   {
     body: Body,
@@ -30,6 +35,7 @@ export const Kind = Type.Object(
     flat: Type.Optional(
       Type.Boolean({ description: "a flat 2D image such as an icon: drawn from the front only, flat and centred" }),
     ),
+    background: Type.Optional(Background),
   },
   closed,
 );
@@ -86,6 +92,7 @@ export const ProjectConfig = Type.Object(
                   "the views redrawn from the approved concept for the 3D step; an animated asset gets all its views by default",
               }),
             ),
+            background: Type.Optional(Background),
             reason: Type.Optional(text),
           },
           closed,

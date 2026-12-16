@@ -51,10 +51,33 @@ const SHADOWS = {
   ground: "A soft shadow on the ground right under the subject, and its own shading.",
 } as const;
 
-export const FLAT =
+export const FLAT = "A flat 2D image, seen straight on: no perspective, no depth, no side or top showing.";
+
+const FLAT_ON_A_FIELD =
   "A flat 2D image, seen straight on: no perspective, no depth, no side or top showing, centred with an even margin.";
 
+const BACKGROUNDS = {
+  dark: "One subject alone, centred and entirely in frame, on a plain black field: no gradient, no scenery, no text.",
+  "full-bleed":
+    "A full-bleed texture that fills the whole image edge to edge and tiles seamlessly on every side: no background, no frame, no border, no single subject.",
+  composed:
+    "A full composed design that fills the whole image with its own background and layout: no plain field, no frame.",
+} as const;
+
+const backgroundOf = (project: ProjectConfig, asset: AssetRef) =>
+  ownRules(project, asset.id)?.background ?? kindOf(project, asset.kind).background ?? "field";
+
+const onAField = (project: ProjectConfig, asset: AssetRef) => ["field", "dark"].includes(backgroundOf(project, asset));
+
+export function framingRule(project: ProjectConfig, asset: AssetRef): string {
+  const background = backgroundOf(project, asset);
+  return background === "field" ? project.framing : BACKGROUNDS[background];
+}
+
 export const shadowRule = (project: ProjectConfig): string => SHADOWS[project.shadow ?? "none"];
+
+const shadowOf = (project: ProjectConfig, asset: AssetRef) =>
+  onAField(project, asset) ? shadowRule(project) : undefined;
 
 export function kindOf(project: ProjectConfig, kind: string): Kind {
   const found = Object.hasOwn(project.kinds, kind) ? project.kinds[kind] : undefined;
@@ -97,14 +120,17 @@ function sentence(prompt: string): string {
   return !said || /[.!?]$/.test(said) ? said : `${said}.`;
 }
 
-const flatRule = (project: ProjectConfig, asset: AssetRef) => (kindOf(project, asset.kind).flat ? FLAT : undefined);
+function flatRule(project: ProjectConfig, asset: AssetRef): string | undefined {
+  if (!kindOf(project, asset.kind).flat) return undefined;
+  return onAField(project, asset) ? FLAT_ON_A_FIELD : FLAT;
+}
 
 const frontRules = (project: ProjectConfig, asset: ProjectAsset) => [
   VIEW_RULES.front.prompt,
   flatRule(project, asset),
   poseRule(project, asset),
-  sentence(project.framing),
-  shadowRule(project),
+  sentence(framingRule(project, asset)),
+  shadowOf(project, asset),
 ];
 
 export const conceptPrompt = (project: ProjectConfig, asset: ProjectAsset, style = project.style.concept): string =>
@@ -143,8 +169,8 @@ export const rigPosePrompt = (project: ProjectConfig, asset: ProjectAsset, view:
     flatRule(project, asset),
     poseRule(project, asset),
     project.consistency,
-    sentence(project.framing),
-    shadowRule(project),
+    sentence(framingRule(project, asset)),
+    shadowOf(project, asset),
     view === "front" ? sentence(asset.prompt) : withoutFrontPhrases(asset.prompt, project.front_phrases),
   );
 
@@ -154,8 +180,8 @@ export const viewPrompt = (project: ProjectConfig, asset: ProjectAsset, side: Si
     poseRule(project, asset),
     CONSISTENCY,
     project.consistency,
-    sentence(project.framing),
-    shadowRule(project),
+    sentence(framingRule(project, asset)),
+    shadowOf(project, asset),
     withoutFrontPhrases(asset.prompt, project.front_phrases),
   );
 
@@ -176,7 +202,7 @@ export type ViewChecklist = {
   flat?: string;
   consistency: string[];
   framing: string;
-  shadow: string;
+  shadow?: string;
   rig_pose?: RigPoseChecklist;
   reason?: string;
 };
@@ -190,6 +216,7 @@ const ruleEntry = (view: View): ViewRuleEntry => ({
 export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChecklist {
   const pose = poseRule(project, asset);
   const flat = flatRule(project, asset);
+  const shadow = shadowOf(project, asset);
   const reason = ownRules(project, asset.id)?.reason;
   const rigViews = rigPoseViews(project, asset);
   return {
@@ -199,8 +226,8 @@ export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChec
     ...(pose ? { pose } : {}),
     ...(flat ? { flat } : {}),
     consistency: [CONSISTENCY, ...(project.consistency ? [project.consistency] : [])],
-    framing: project.framing,
-    shadow: shadowRule(project),
+    framing: framingRule(project, asset),
+    ...(shadow ? { shadow } : {}),
     ...(rigViews.length
       ? { rig_pose: { views: rigViews.map(ruleEntry), ...(pose ? { pose } : {}), against: RIG_POSE_AGAINST } }
       : {}),

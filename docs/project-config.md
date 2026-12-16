@@ -34,9 +34,11 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `kinds.<kind>.animated` | The kind gets a skeleton: its source image and every view show the rig-ready pose. |
 | `kinds.<kind>.views` | The views drawn after the front: any of `back`, `left`, `right`, `top`. |
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
+| `kinds.<kind>.background` | `field` (the default): `framing` applies. `dark`: one subject on a plain black field, for effects a generator cannot cut out. `full-bleed`: a tileable texture edge to edge, with no framing and no shadow rule. `composed`: a whole design with its own background, with no framing and no shadow rule. The review checklist shows the framing that applies. |
 | `kinds.<kind>.flat` | A flat 2D image such as an icon or a UI piece: the front only, seen straight on with no perspective, centred. Its `views` must be empty. |
 | `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
 | `assets.<id>.rig_pose` | The views redrawn as rig-pose images for the 3D step, such as `["top"]` for a still asset whose approved top is angled. An animated asset gets every one of its views by default. |
+| `assets.<id>.background` | Replaces the background of that asset's kind. |
 | `assets.<id>.body` | Replaces the body of that asset's kind, so a four-legged asset of a humanoid kind gets the creature pose. |
 | `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. A dashboard project's own `steps` win. |
 | `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |

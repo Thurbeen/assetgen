@@ -145,7 +145,7 @@ test("the shadow rule is structured: no cast shadow by default, a ground shadow 
   const asset = { id: "pot", kind: "planter", prompt: "A clay pot" };
   assert.match(conceptPrompt(project, asset), /No cast shadow on the ground.*only its own shading/);
   assert.match(viewPrompt(project, asset, "top"), /No cast shadow/);
-  assert.match(viewChecklist(project, asset).shadow, /No cast shadow/);
+  assert.match(viewChecklist(project, asset).shadow ?? "", /No cast shadow/);
   const shadowed = { ...project, shadow: "ground" as const };
   assert.match(conceptPrompt(shadowed, asset), /soft shadow on the ground/);
   const inFraming = { ...project, framing: "plain background, no cast shadow" };

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type ProjectAsset, readProject, viewChecklist, viewsOf } from "../src/project/index.ts";
+import { conceptPrompt, type ProjectAsset, readProject, viewChecklist, viewsOf } from "../src/project/index.ts";
 import { type KleinAsset, kleinBatch } from "../src/workers/klein/index.ts";
 import { readManifestJson, tempDir, type World } from "../test/runner/support.ts";
 import { queue, run, world as newWorld } from "./support.ts";
@@ -76,6 +76,26 @@ test("the example project runs through the pipeline with its own kinds, views, p
     ["front", "top"],
   );
   assert.equal(checklist.pose, undefined);
+
+  const glow = { id: "magic-glow", kind: "glow", prompt: "A soft magic glow" };
+  assert.match(conceptPrompt(project, glow), /plain black field/);
+  assert.doesNotMatch(conceptPrompt(project, glow), /white background/, "a dark kind drops the project's field");
+  assert.match(viewChecklist(project, glow).framing, /plain black field/);
+  const felt = { id: "green-felt", kind: "felt", prompt: "Green table felt" };
+  assert.match(conceptPrompt(project, felt), /full-bleed texture.*tiles/);
+  assert.doesNotMatch(conceptPrompt(project, felt), /centred|white background|cast shadow/);
+  const box = { id: "box-lid", kind: "box-art", prompt: "The lid of the game box" };
+  assert.match(viewChecklist(project, box).framing, /full composed design/);
+  assert.match(
+    viewChecklist(project, { id: "cover-card", kind: "card" }).framing,
+    /full composed design/,
+    "an asset's own background wins",
+  );
+  assert.match(
+    conceptPrompt(project, { ...glow, id: "x", kind: "card" }),
+    /white background/,
+    "the default is the field",
+  );
 
   const card = { id: "rule-card", kind: "card" };
   assert.deepEqual(viewsOf(project, card), ["front"]);

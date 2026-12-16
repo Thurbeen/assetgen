@@ -16,10 +16,14 @@
     "beetle": { "body": "creature", "animated": true, "views": ["left", "right", "top"] },
     "token": { "body": "object", "square": true, "views": ["top"] },
     "lamp": { "body": "object", "views": ["back", "left", "right", "top"] },
-    "card": { "body": "object", "flat": true, "views": [] }
+    "card": { "body": "object", "flat": true, "views": [] },
+    "glow": { "body": "object", "flat": true, "background": "dark", "views": [] },
+    "felt": { "body": "object", "flat": true, "background": "full-bleed", "views": [] },
+    "box-art": { "body": "object", "flat": true, "background": "composed", "views": [] }
   },
   "assets": {
     "paper-lamp": { "views": ["left"], "reason": "a flat paper lamp: one side view is enough" },
+    "cover-card": { "background": "composed", "reason": "the box cover card is a whole illustration" },
     "toad-guard": { "body": "creature", "reason": "a four-legged toad: the creature rest pose, not the meeple T pose" }
   }
 }
