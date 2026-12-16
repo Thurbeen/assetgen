@@ -72,7 +72,8 @@ export function runsSummary(config: Config): { forgottenRentals: number; runs: {
       forgottenRentals:
         report.rentals.instances.filter((instance) => instance.forgotten).length + report.rentals.unreadable.length,
       runs: {
-        failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed")).length,
+        failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed"))
+          .length,
         running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,
       },
     };

@@ -323,7 +323,12 @@ describe("assetgen dashboard in a browser", {
     for (const viewport of VIEWPORTS) {
       for (const route of ROUTES) {
         await at(viewport, route);
-        const nav = await browser.evaluate<{ railMarks: boolean; reachable: string[]; current: string[]; inView: boolean }>(`(() => {
+        const nav = await browser.evaluate<{
+          railMarks: boolean;
+          reachable: string[];
+          current: string[];
+          inView: boolean;
+        }>(`(() => {
           const visible = ${VISIBLE};
           const links = [...document.querySelectorAll("a[data-nav]")].filter((a) => a.closest("nav")).filter(visible);
           const current = links.filter((a) => a.getAttribute("aria-current") === "page");
