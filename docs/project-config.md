@@ -1,6 +1,6 @@
 # Project config
 
-assetgen serves any game. Everything that belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, its canvas sizes and how the dashboard names its steps. The core reads only that file. It never names a kind, a view set or a style of its own.
+assetgen serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages and the review checklist read only that file; they never name a kind, a view set or a style of their own. The Python pipeline still reads its TOML profiles.
 
 | What | Where |
 | --- | --- |
@@ -34,7 +34,6 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
 | `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
 | `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |
-| `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. |
 
 An asset of a kind the config does not name is refused. A view outside the five below is refused when the config is read.
 

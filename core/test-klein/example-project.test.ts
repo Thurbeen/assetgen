@@ -44,6 +44,7 @@ test("the example project runs through the pipeline with its own kinds, views, p
   assert.deepEqual(drawn("paper-lamp"), ["concept_left.png"], "an asset's own views win over its kind's");
 
   const scoutConcept = promptOf(world, "scout", "concept", "concept.png");
+  assert.match(scoutConcept, /the subject facing the viewer/, "the concept is drawn under the front view rule");
   assert.match(scoutConcept, /T pose/);
   assert.match(scoutConcept, /hands open/);
   assert.match(scoutConcept, /pastel mint/);
@@ -57,6 +58,9 @@ test("the example project runs through the pipeline with its own kinds, views, p
   assert.match(scoutLeft, /T pose/, "every view of an animated asset keeps the rig-ready pose");
   assert.match(scoutLeft, /same painted base/);
   assert.doesNotMatch(scoutLeft, /facing the viewer/, "a front phrase is dropped from a side prompt");
+  const scoutRight = promptOf(world, "scout", "views-draw", "concept_right.png");
+  assert.match(scoutRight, /faces the right edge of the image/);
+  assert.doesNotMatch(scoutRight, /left/);
 
   const token = assets.find((asset) => asset.id === "coin-token") as ProjectAsset;
   assert.deepEqual(viewsOf(project, token), ["front", "top"]);

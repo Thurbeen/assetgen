@@ -53,9 +53,11 @@ export function kindOf(project: ProjectConfig, kind: string): Kind {
   return found;
 }
 
+const ownViews = (project: ProjectConfig, asset: string) =>
+  project.assets && Object.hasOwn(project.assets, asset) ? project.assets[asset] : undefined;
+
 export function sidesOf(project: ProjectConfig, asset: Pick<ProjectAsset, "id" | "kind">): Side[] {
-  const own = project.assets && Object.hasOwn(project.assets, asset.id) ? project.assets[asset.id] : undefined;
-  const wanted = own?.views ?? kindOf(project, asset.kind).views;
+  const wanted = ownViews(project, asset.id)?.views ?? kindOf(project, asset.kind).views;
   return SIDES.filter((side) => wanted.includes(side));
 }
 
@@ -79,10 +81,10 @@ const joined = (...parts: (string | undefined)[]) =>
 const sentence = (prompt: string) => (/[.!?]$/.test(prompt.trim()) ? prompt.trim() : `${prompt.trim()}.`);
 
 export const conceptPrompt = (project: ProjectConfig, asset: ProjectAsset, style = project.style.concept): string =>
-  joined(sentence(asset.prompt), poseRule(project, asset.kind), project.framing, style);
+  joined(sentence(asset.prompt), VIEW_RULES.front.prompt, poseRule(project, asset.kind), project.framing, style);
 
 export const redrawPrompt = (project: ProjectConfig, asset: ProjectAsset, editStyle = project.style.edit): string =>
-  joined(editStyle, sentence(asset.prompt), poseRule(project, asset.kind));
+  joined(editStyle, sentence(asset.prompt), VIEW_RULES.front.prompt, poseRule(project, asset.kind), project.framing);
 
 const escaped = (phrase: string) => phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -120,7 +122,7 @@ export type ViewChecklist = {
 
 export function viewChecklist(project: ProjectConfig, asset: Pick<ProjectAsset, "id" | "kind">): ViewChecklist {
   const pose = poseRule(project, asset.kind);
-  const reason = project.assets?.[asset.id]?.reason;
+  const reason = ownViews(project, asset.id)?.reason;
   return {
     asset: asset.id,
     kind: asset.kind,

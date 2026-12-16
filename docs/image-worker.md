@@ -83,7 +83,7 @@ A draw with no reference is text to image. A reference is the name of one of the
 
 ## Stages
 
-`kleinBatch` in `core/src/workers/klein/index.ts` builds a batch from a [project config](#the-project-config) and a list of assets (`id`, `kind`, `prompt`, `seed`, and optionally `style`, `editStyle`, `width`, `height`, `sides`).
+`kleinBatch` in `core/src/workers/klein/index.ts` builds a batch from a [project config](#the-project-config) and a list of assets (`id`, `kind`, `prompt`, `seed`, and optionally `style`, `editStyle`, `width`, `height`).
 
 | Stage | Worker | Needs | Gate | What it does |
 | --- | --- | --- | --- | --- |
@@ -108,7 +108,7 @@ A final batch adds `concept-final`, and its views are drawn from that stage's ou
 The klein stages read one project config: its kinds, the views of each, the pose of animated kinds, the style and the canvas sizes. [Project config](project-config.md) holds its schema, the view and pose rules, and how to add a project. `kleinBatch` takes it as `profile`.
 
 - A kind's `views` are drawn after the front; an asset named in `assets` gets its own views instead. `kleinBatch` refuses an asset with no views in a batch with views, and asks for a batch of its own with stages `concept`.
-- A concept's prompt is `<prompt>. <pose rule> <framing> <style.concept>`; a redrawn one is `<style.edit> <prompt>. <pose rule>`.
+- A concept's prompt is `<prompt>. <front rule> <pose rule> <framing> <style.concept>`; a redrawn one is `<style.edit> <prompt>. <front rule> <pose rule> <framing>`.
 - A view's prompt is `<view rule> <pose rule> <consistency rule> <consistency> <framing> <prompt>`, with the `front_phrases` dropped from the prompt.
 
 ## The facing check

@@ -4,7 +4,14 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ContractError } from "../src/contract.ts";
-import { type ProjectConfig, poseRule, readProject, viewChecklist, viewsOf } from "../src/project/index.ts";
+import {
+  type ProjectConfig,
+  poseRule,
+  readProject,
+  redrawPrompt,
+  viewChecklist,
+  viewsOf,
+} from "../src/project/index.ts";
 import { tempDir } from "./runner/support.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
@@ -59,4 +66,25 @@ test("a project config with a view the rules do not define is refused", () => {
     spawnSync(process.execPath, [CLI, "project", "check", written(project)], { encoding: "utf8" }).stdout,
     "ok: Garden, 4 kinds\n",
   );
+});
+
+test("a redrawn concept keeps the front view rule, the pose and the framing", () => {
+  const prompt = redrawPrompt(project, { id: "tom", kind: "gnome", prompt: "A gnome with a lantern" });
+  assert.match(prompt, /^Redraw in soft clay\. A gnome with a lantern\./);
+  assert.match(prompt, /facing the viewer/);
+  assert.match(prompt, /A pose/);
+  assert.match(prompt, /plain background$/);
+});
+
+test("project rules prints the checklist of one asset as JSON", () => {
+  const rules = spawnSync(process.execPath, [CLI, "project", "rules", written(project), "trellis", "planter"], {
+    encoding: "utf8",
+  });
+  assert.equal(rules.status, 0);
+  const checklist = JSON.parse(rules.stdout);
+  assert.deepEqual(
+    checklist.views.map((view: { view: string }) => view.view),
+    ["front", "back", "left", "right"],
+  );
+  assert.equal(checklist.reason, "thin: nothing to see from above");
 });

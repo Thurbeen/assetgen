@@ -72,16 +72,6 @@ export const ProjectConfig = Type.Object(
         description: "replaces the generic prompt of a view; the meaning the review checks stays the generic one",
       }),
     ),
-    steps: Type.Optional(
-      Type.Object(
-        {
-          labels: Type.Optional(Type.Record(Type.String(), text)),
-          gates: Type.Optional(Type.Record(Type.String(), text)),
-          order: Type.Optional(Type.Array(Type.String())),
-        },
-        { ...closed, description: "how the dashboard names and orders the steps of a run" },
-      ),
-    ),
   },
   {
     ...closed,

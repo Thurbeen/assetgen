@@ -1,10 +1,11 @@
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
 import {
   conceptPrompt,
+  kindOf,
   type ProjectConfig,
   redrawPrompt,
   type Side,
-  sidesOf as projectSidesOf,
+  sidesOf,
   viewPrompt,
 } from "../../project/index.ts";
 import type { Draw, KleinParams, ViewsParams } from "./schema.ts";
@@ -39,7 +40,6 @@ export type KleinAsset = {
   editStyle?: string;
   width?: number;
   height?: number;
-  sides?: readonly Side[];
 };
 
 const sixteenths = (length: number) => Math.round(length / 16) * 16;
@@ -49,7 +49,7 @@ function canvasOf(
   profile: ProjectConfig,
   tier: Tier,
 ): Pick<KleinParams, "variant" | "tier" | "width" | "height" | "steps"> {
-  const square = profile.kinds[asset.kind]?.square === true;
+  const square = kindOf(profile, asset.kind).square === true;
   const { variant, steps_times, size_times } = TIERS[tier];
   const { canvas } = profile;
   return {
@@ -79,14 +79,11 @@ export const finalConceptParams = (asset: KleinAsset, profile: ProjectConfig): K
   ],
 });
 
-const sidesOf = (asset: KleinAsset, profile: ProjectConfig): readonly Side[] =>
-  asset.sides ?? projectSidesOf(profile, asset);
-
 const viewFile = (side: Side) => `concept_${side}.png`;
 
 export function viewsDrawParams(asset: KleinAsset, profile: ProjectConfig, tier: Tier = "draft"): KleinParams {
   const front = `${tier === "final" ? CONCEPT_FINAL : CONCEPT}/${CONCEPT_FILE}`;
-  const draws: Draw[] = sidesOf(asset, profile).map((side) => ({
+  const draws: Draw[] = sidesOf(profile, asset).map((side) => ({
     output: viewFile(side),
     prompt: viewPrompt(profile, asset, side),
     references: [front],
@@ -95,7 +92,7 @@ export function viewsDrawParams(asset: KleinAsset, profile: ProjectConfig, tier:
 }
 
 export function viewsParams(asset: KleinAsset, profile: ProjectConfig, tier: Tier = "draft"): ViewsParams {
-  const sides = sidesOf(asset, profile);
+  const sides = sidesOf(profile, asset);
   const opposite: Pick<ViewsParams, "opposite"> =
     sides.includes("left") && sides.includes("right") ? { opposite: [viewFile("left"), viewFile("right")] } : {};
   return {
@@ -157,7 +154,7 @@ export function kleinBatch({
   gates = {},
 }: KleinBatch): Batch {
   const withViews = stages === "concept and views";
-  const without = assets.filter((asset) => sidesOf(asset, profile).length === 0).map((asset) => asset.id);
+  const without = assets.filter((asset) => sidesOf(profile, asset).length === 0).map((asset) => asset.id);
   if (withViews && without.length > 0)
     throw new Error(
       `batch ${name}: ${without.join(", ")} have no views to draw; give them a batch of their own with stages "concept"`,
