@@ -11,7 +11,11 @@ const PAETH_FILTER = 4;
 function paeth(left: number, up: number, upLeft: number): number {
   const estimate = left + up - upLeft;
   const distances = [Math.abs(estimate - left), Math.abs(estimate - up), Math.abs(estimate - upLeft)];
-  return distances[0] <= distances[1] && distances[0] <= distances[2] ? left : distances[1] <= distances[2] ? up : upLeft;
+  return distances[0] <= distances[1] && distances[0] <= distances[2]
+    ? left
+    : distances[1] <= distances[2]
+      ? up
+      : upLeft;
 }
 
 function chunk(type: string, data: Buffer): Buffer {
@@ -22,7 +26,14 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([frame.subarray(0, 4), body, frame.subarray(4)]);
 }
 
-function png(width: number, height: number, channels: 3 | 4, filter: number, pixel: (x: number, y: number) => number[], options: { depth?: number; interlace?: number } = {}): Buffer {
+function png(
+  width: number,
+  height: number,
+  channels: 3 | 4,
+  filter: number,
+  pixel: (x: number, y: number) => number[],
+  options: { depth?: number; interlace?: number } = {},
+): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -37,13 +48,28 @@ function png(width: number, height: number, channels: 3 | 4, filter: number, pix
       const left = i >= channels ? raw[y * stride + i - channels] : 0;
       const up = y > 0 ? raw[(y - 1) * stride + i] : 0;
       const upLeft = y > 0 && i >= channels ? raw[(y - 1) * stride + i - channels] : 0;
-      const predicted = filter === SUB_FILTER ? left : filter === UP_FILTER ? up : filter === AVERAGE_FILTER ? (left + up) >> 1 : filter === PAETH_FILTER ? paeth(left, up, upLeft) : 0;
+      const predicted =
+        filter === SUB_FILTER
+          ? left
+          : filter === UP_FILTER
+            ? up
+            : filter === AVERAGE_FILTER
+              ? (left + up) >> 1
+              : filter === PAETH_FILTER
+                ? paeth(left, up, upLeft)
+                : 0;
       rows[y * (stride + 1) + 1 + i] = (raw[y * stride + i] - predicted) & 255;
     }
   }
   const half = Math.ceil(rows.length / 2);
   const packed = deflateSync(rows);
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", header), chunk("IDAT", packed.subarray(0, half)), chunk("IDAT", packed.subarray(half)), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", header),
+    chunk("IDAT", packed.subarray(0, half)),
+    chunk("IDAT", packed.subarray(half)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 const leftRedRightBlue = (x: number) => (x < 8 ? [200, 0, 0] : [0, 0, 100]);
@@ -52,23 +78,39 @@ test("a thumbnail is a smaller PNG whose pixels average the ones they cover", ()
   for (const filter of [0, SUB_FILTER, UP_FILTER, AVERAGE_FILTER, PAETH_FILTER]) {
     const small = decodePng(thumbnail(png(16, 8, 3, filter, leftRedRightBlue), 4));
     assert.deepEqual([small?.width, small?.height, small?.channels], [4, 2, 3], `filter ${filter}`);
-    assert.deepEqual([...(small?.pixels ?? [])].slice(0, 12), [200, 0, 0, 200, 0, 0, 0, 0, 100, 0, 0, 100], `filter ${filter}`);
+    assert.deepEqual(
+      [...(small?.pixels ?? [])].slice(0, 12),
+      [200, 0, 0, 200, 0, 0, 0, 0, 100, 0, 0, 100],
+      `filter ${filter}`,
+    );
   }
   const gradient = (x: number, y: number) => [(x * 7 + y * 3) & 255, (x * 5) & 255, (y * 11) & 255, 255];
   for (const filter of [AVERAGE_FILTER, PAETH_FILTER]) {
     const uneven = decodePng(thumbnail(png(37, 23, 4, filter, gradient), 12));
     assert.deepEqual([uneven?.width, uneven?.height], [12, 7], `filter ${filter}`);
-    const expectedRed = Math.round([0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => gradient(x, y)[0])).reduce((a, b) => a + b) / 9);
+    const expectedRed = Math.round(
+      [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => gradient(x, y)[0])).reduce((a, b) => a + b) / 9,
+    );
     assert.equal(uneven?.pixels[0], expectedRed, `filter ${filter}`);
   }
-  const chequered = decodePng(thumbnail(png(4, 4, 4, 0, (x, y) => ((x + y) % 2 ? [255, 255, 255, 255] : [0, 0, 0, 255])), 2));
+  const chequered = decodePng(
+    thumbnail(
+      png(4, 4, 4, 0, (x, y) => ((x + y) % 2 ? [255, 255, 255, 255] : [0, 0, 0, 255])),
+      2,
+    ),
+  );
   assert.deepEqual([...(chequered?.pixels ?? [])].slice(0, 4), [128, 128, 128, 255]);
 });
 
 test("an image the thumbnailer cannot shrink is served as it is", () => {
   const tiny = png(4, 4, 3, 0, () => [9, 9, 9]);
   assert.equal(thumbnail(tiny, 8), tiny, "already small enough");
-  for (const odd of [Buffer.from("\x89PNG fixture", "latin1"), Buffer.alloc(0), png(16, 16, 3, 0, () => [1, 2, 3], { depth: 16 }), png(16, 16, 3, 0, () => [1, 2, 3], { interlace: 1 })]) {
+  for (const odd of [
+    Buffer.from("\x89PNG fixture", "latin1"),
+    Buffer.alloc(0),
+    png(16, 16, 3, 0, () => [1, 2, 3], { depth: 16 }),
+    png(16, 16, 3, 0, () => [1, 2, 3], { interlace: 1 }),
+  ]) {
     assert.equal(thumbnail(odd, 4), odd);
   }
   const flat = png(640, 3, 3, 0, () => [5, 5, 5]);

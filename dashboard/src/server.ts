@@ -13,19 +13,46 @@ import { assetTimeline, findings, Refused, recordDecision, reviewState } from ".
 import { thumbnail } from "./thumbnail.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const PAGES = ["/", "/overview", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/review/all", "/gallery", "/fleet"];
-const STATIC: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".txt": "text/plain" };
+const PAGES = [
+  "/",
+  "/overview",
+  "/monitor",
+  "/monitor/qa",
+  "/review",
+  "/review/waiting",
+  "/review/approved",
+  "/review/all",
+  "/gallery",
+  "/fleet",
+];
+const STATIC: Record<string, string> = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain",
+};
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
 
-function send(res: ServerResponse, status: number, type: string, body: string | Buffer, headers: Record<string, string> = {}) {
+function send(
+  res: ServerResponse,
+  status: number,
+  type: string,
+  body: string | Buffer,
+  headers: Record<string, string> = {},
+) {
   res.writeHead(status, { "Content-Type": type, "Content-Length": Buffer.byteLength(body), ...headers });
   res.end(body);
 }
 
-const sendJson = (res: ServerResponse, status: number, data: unknown) => send(res, status, "application/json; charset=utf-8", JSON.stringify(data));
+const sendJson = (res: ServerResponse, status: number, data: unknown) =>
+  send(res, status, "application/json; charset=utf-8", JSON.stringify(data));
 
-const projectOf = (config: Config) => ({ id: config.id, name: config.name, ...(config.profile ? { profile: config.profile } : {}) });
+const projectOf = (config: Config) => ({
+  id: config.id,
+  name: config.name,
+  ...(config.profile ? { profile: config.profile } : {}),
+});
 
 function projects(dashboard: Dashboard) {
   return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
@@ -54,7 +81,12 @@ function summary(dashboard: Dashboard, config: Config) {
 function storeImage(config: Config, relativePath: string): string | undefined {
   const root = realpathSync(config.store);
   const path = resolve(root, relativePath);
-  const inStore = extname(path) === ".png" && path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile() && realpathSync(path).startsWith(root + sep);
+  const inStore =
+    extname(path) === ".png" &&
+    path.startsWith(root + sep) &&
+    existsSync(path) &&
+    statSync(path).isFile() &&
+    realpathSync(path).startsWith(root + sep);
   return inStore ? path : undefined;
 }
 
@@ -70,7 +102,8 @@ const THUMBNAIL_MAX_AGE_S = 86400;
 const thumbnails = new Map<string, Buffer>();
 
 function sendThumbnail(config: Config, res: ServerResponse, relativePath: string, width: number) {
-  if (!THUMBNAIL_WIDTHS.includes(width)) return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
+  if (!THUMBNAIL_WIDTHS.includes(width))
+    return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
   const path = storeImage(config, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
   const key = `${path}|${statSync(path).mtimeMs}|${width}`;
@@ -86,7 +119,10 @@ function sharedSnapshot(dashboard: Dashboard, config: Config, device: () => unkn
   let cached: { at: number; data: string } | undefined;
   return () => {
     if (!cached || Date.now() - cached.at >= PUSH_INTERVAL_MS - 100) {
-      cached = { at: Date.now(), data: JSON.stringify({ summary: summary(dashboard, config), monitor: monitor(config), device: device() }) };
+      cached = {
+        at: Date.now(),
+        data: JSON.stringify({ summary: summary(dashboard, config), monitor: monitor(config), device: device() }),
+      };
     }
     return cached.data;
   };
@@ -104,7 +140,9 @@ function events(snapshot: () => string, req: IncomingMessage, res: ServerRespons
       res.write(": error\n\n");
       return;
     }
-    const digest = createHash("sha1").update(data.replace(/"at":\d+/, "")).digest("hex");
+    const digest = createHash("sha1")
+      .update(data.replace(/"at":\d+/, ""))
+      .digest("hex");
     if (digest !== last) {
       last = digest;
       res.write(`event: update\ndata: ${data}\n\n`);
@@ -138,7 +176,8 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
 }
 
 async function postJson(req: IncomingMessage, res: ServerResponse, record: (body: unknown) => Promise<unknown>) {
-  if (!sameOrigin(req.headers.origin, req.headers.host)) return sendJson(res, 403, { error: "cross-origin request refused" });
+  if (!sameOrigin(req.headers.origin, req.headers.host))
+    return sendJson(res, 403, { error: "cross-origin request refused" });
   if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { error: "send JSON" });
   try {
     const entry = await record(JSON.parse(await readBody(req)));
@@ -178,10 +217,13 @@ const PROJECT_PATH = /^\/p\/([^/]+)(\/.*)?$/;
 export function handler(dashboard: Dashboard, names: Set<string>, port: number) {
   const first = dashboard.projects[0] as Config;
   const device = watchDevice(first);
-  const snapshots = new Map(dashboard.projects.map((project) => [project.id, sharedSnapshot(dashboard, project, device)]));
+  const snapshots = new Map(
+    dashboard.projects.map((project) => [project.id, sharedSnapshot(dashboard, project, device)]),
+  );
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (!addressedHere(req.headers.host, names, port)) return send(res, 421, "text/plain", "unknown host name: add it with --allowed-host");
+    if (!addressedHere(req.headers.host, names, port))
+      return send(res, 421, "text/plain", "unknown host name: add it with --allowed-host");
     const scoped = PROJECT_PATH.exec(url.pathname);
     const config = scoped ? dashboard.projects.find((project) => project.id === scoped[1]) : first;
     if (!config) return send(res, 404, "text/plain", "no such project");
@@ -190,18 +232,25 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     try {
       if (req.method === "GET" && path === "/api/projects") return sendJson(res, 200, projects(dashboard));
       if (req.method === "GET" && !scoped && PAGES.includes(path)) {
-        return send(res, 302, "text/plain", "moved", { Location: `/p/${first.id}${path === "/" ? "/overview" : path}${url.search}` });
+        return send(res, 302, "text/plain", "moved", {
+          Location: `/p/${first.id}${path === "/" ? "/overview" : path}${url.search}`,
+        });
       }
-      if (!config.fleet && (path === "/fleet" || path === "/api/fleet")) return send(res, 404, "text/plain", "not found");
-      if (req.method === "POST" && path === "/api/decisions") return await postJson(req, res, (body) => recordDecision(config, body));
-      if (req.method === "POST" && path === "/api/palette/proposals") return await postJson(req, res, (body) => recordProposal(config, body));
+      if (!config.fleet && (path === "/fleet" || path === "/api/fleet"))
+        return send(res, 404, "text/plain", "not found");
+      if (req.method === "POST" && path === "/api/decisions")
+        return await postJson(req, res, (body) => recordDecision(config, body));
+      if (req.method === "POST" && path === "/api/palette/proposals")
+        return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
-      if (PAGES.includes(path)) return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
+      if (PAGES.includes(path))
+        return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
       if (path === "/api/summary") return sendJson(res, 200, summary(dashboard, config));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));
       if (path === "/api/review") return sendJson(res, 200, reviewState(config));
-      if (path === "/api/device") return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
+      if (path === "/api/device")
+        return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
       if (path === "/api/fleet") return sendJson(res, 200, await fleetTasks(config));
       if (path === "/events") return events(snapshot, req, res);
@@ -210,7 +259,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return timeline ? sendJson(res, 200, timeline) : send(res, 404, "text/plain", "not found");
       }
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
-      if (path.startsWith("/thumb/")) return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
+      if (path.startsWith("/thumb/"))
+        return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
       const file = path.slice(1);
       if (/^[\w.-]+$/.test(file) && STATIC[extname(file)] && existsSync(join(DIST, file))) {
         return send(res, 200, `${STATIC[extname(file)]}; charset=utf-8`, readFileSync(join(DIST, file)));
@@ -234,7 +284,10 @@ if (import.meta.main) {
     },
   });
   const dashboard = loadDashboard(configPath(values.config), values.store);
-  createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen({ port: Number(values.port), host: values.host, reusePort: true }, () => {
-    console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
-  });
+  createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen(
+    { port: Number(values.port), host: values.host, reusePort: true },
+    () => {
+      console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
+    },
+  );
 }

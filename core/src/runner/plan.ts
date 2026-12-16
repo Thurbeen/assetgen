@@ -1,0 +1,253 @@
+import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { ContractError } from "../contract.ts";
+import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
+import { readJson, readManifest } from "../store.ts";
+import { own } from "./files.ts";
+import { type JobIdentity, jobKey } from "./key.ts";
+import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
+import type { Batch, Gate, QueueEntry } from "./schema.ts";
+
+const RANK: Record<StageState, number> = {
+  queued: 0,
+  running: 0,
+  failed: 0,
+  redo: 0,
+  produced: 1,
+  checked: 2,
+  "qa-passed": 3,
+  approved: 4,
+};
+
+const GATE_NEEDS: Record<Gate, StageState> = { checks: "checked", qa: "qa-passed", owner: "approved" };
+
+export const isProduced = (record: StageRecord | undefined): boolean =>
+  record !== undefined && RANK[record.state] >= RANK.produced;
+
+export type Manifests = Map<string, Manifest>;
+
+export function loadManifest(store: string, asset: string): Manifest | undefined {
+  if (!existsSync(join(store, asset, "manifest.json"))) return undefined;
+  const stored = readManifest(store, asset);
+  if (stored.contract === "v1")
+    throw new Refusal(
+      `${asset}/manifest.json is a version 1 manifest, written by a store's own scripts: the runner does not write to it`,
+    );
+  return stored.manifest;
+}
+
+export function entryProblems(store: string, batch: Batch): string[] {
+  const versionOne = batch.assets.flatMap(({ id }) => {
+    try {
+      loadManifest(store, id);
+      return [];
+    } catch (error) {
+      if (error instanceof Refusal || error instanceof ContractError) return [error.message];
+      throw error;
+    }
+  });
+  return [...batchProblems(batch), ...versionOne];
+}
+
+export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
+  const manifests: Manifests = new Map();
+  for (const id of new Set(entries.flatMap((entry) => entry.batch.assets.map((asset) => asset.id)))) {
+    const manifest = loadManifest(store, id);
+    if (manifest) manifests.set(id, manifest);
+  }
+  return manifests;
+}
+
+export function readReviews(store: string): Review[] {
+  const path = join(store, PIPELINE, "reviews.json");
+  return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
+}
+
+export type Decision = { state: StageState; comment: string; note?: string };
+
+const sha256OfFileSync = (path: string) =>
+  existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined;
+
+function decide(store: string, asset: string, record: StageRecord, entries: Review[]): Decision {
+  const decisions: (Review["decision"] | undefined)[] = [];
+  const comments = new Set<string>();
+  const notes: string[] = [];
+  for (const [path, produced] of Object.entries(record.outputs)) {
+    const latest = entries.findLast((entry) => path in entry.outputs);
+    const voided = (why: string) =>
+      notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
+    if (latest && latest.outputs[path] !== produced) voided("is not the file that was reviewed");
+    else if (latest && sha256OfFileSync(join(store, asset, path)) !== produced) voided("changed");
+    else if (latest) {
+      decisions.push(latest.decision);
+      if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
+      continue;
+    }
+    decisions.push(undefined);
+  }
+  const note = notes.length ? { note: notes.join("; ") } : {};
+  const all = (...allowed: Review["decision"][]) =>
+    decisions.length > 0 && decisions.every((decision) => decision !== undefined && allowed.includes(decision));
+  if (decisions.includes("redo")) return { state: "redo", comment: [...comments].join("; "), ...note };
+  if (all("approved")) return { state: "approved", comment: "", ...note };
+  if (all("approved", "qa-passed")) return { state: "qa-passed", comment: "", ...note };
+  return { state: "checked", comment: "", ...note };
+}
+
+export type Reviewed = { changed: Set<string>; decisions: Map<StageRecord, Decision> };
+
+export function applyReviews(store: string, manifests: Manifests, reviews: Review[]): Reviewed {
+  const reviewed: Reviewed = { changed: new Set(), decisions: new Map() };
+  for (const [asset, manifest] of manifests) {
+    for (const [round, { stages }] of Object.entries(manifest.rounds)) {
+      for (const [stage, record] of Object.entries(stages)) {
+        if (!isProduced(record) && record.state !== "redo") continue;
+        const decision = decide(
+          store,
+          asset,
+          record,
+          reviews.filter((entry) => entry.asset === asset && entry.round === round && entry.stage === stage),
+        );
+        reviewed.decisions.set(record, decision);
+        if (decision.state === record.state) continue;
+        record.state = decision.state;
+        reviewed.changed.add(asset);
+      }
+    }
+  }
+  return reviewed;
+}
+
+export type JobInput = { name: string; file: string; sha256: string };
+
+export type Todo = {
+  kind: "runnable";
+  key: string;
+  identity: JobIdentity;
+  inputs: JobInput[];
+  round: string;
+  redo?: { of: string; comment: string };
+  priority: number;
+  previous?: StageRecord;
+};
+
+export type StagePlan = { batch: Batch; asset: string; stage: string } & (
+  | { kind: "done"; record: StageRecord; round: string }
+  | Todo
+  | { kind: "failed"; error: string }
+  | { kind: "waiting"; reason: string }
+);
+
+function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
+  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {}))
+    for (const record of Object.values(stages)) if (record.job_key === key) return { record, round };
+  return undefined;
+}
+
+function freeRound(manifest: Manifest | undefined, stage: string, first: string): string {
+  for (let attempt = 1; ; attempt += 1) {
+    const round = attempt === 1 ? first : `${first}-${attempt}`;
+    const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage);
+    if (!isProduced(record) && record?.state !== "redo") return round;
+  }
+}
+
+const REDO = 0;
+const ASSET_UNDER_WAY = 1;
+const NEW_ASSET = 2;
+
+const fileWithinRound = (path: string) => path.split("/").slice(2).join("/");
+
+export type FailedInThisRun = ReadonlyMap<string, string>;
+
+function planAsset(
+  batch: Batch,
+  spec: Batch["assets"][number],
+  manifest: Manifest | undefined,
+  decisions: Reviewed["decisions"],
+  failed: FailedInThisRun,
+): StagePlan[] {
+  const plans = new Map<string, StagePlan>();
+  const underWay = Object.values(manifest?.rounds ?? {}).some(({ stages }) =>
+    Object.values(stages).some((record) => isProduced(record) || record.state === "redo"),
+  );
+  for (const definition of batch.stages) {
+    const at = { batch, asset: spec.id, stage: definition.stage };
+    const inputs: JobInput[] = [];
+    let blockedBy: string | undefined;
+    for (const need of definition.needs) {
+      const upstream = plans.get(need);
+      const gate = batch.stages.find((stage) => stage.stage === need)?.gate ?? "checks";
+      if (upstream?.kind === "failed") blockedBy ??= `${need} failed`;
+      else if (upstream?.kind !== "done") blockedBy ??= `${need} is not produced yet`;
+      else if (RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]])
+        blockedBy ??= `${need} is ${upstream.record.state}, its gate needs ${GATE_NEEDS[gate]}`;
+      else
+        for (const [path, sha256] of Object.entries(upstream.record.outputs))
+          inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
+    }
+    if (blockedBy) {
+      plans.set(definition.stage, { ...at, kind: "waiting", reason: blockedBy });
+      continue;
+    }
+    const worker = own(batch.workers, definition.worker);
+    if (!worker)
+      throw new Refusal(
+        `batch ${batch.name}: stage ${definition.stage} names the worker ${definition.worker}, which the batch does not define`,
+      );
+    const params = { ...definition.params, ...own(spec.params, definition.stage) };
+    const identity: JobIdentity = {
+      stage: definition.stage,
+      asset: spec.id,
+      inputs: Object.fromEntries(inputs.map((input) => [input.name, input.sha256])),
+      params,
+      tool: worker.tool,
+      image: worker.image,
+    };
+    const comments: string[] = [];
+    let redo: Todo["redo"];
+    let found = recordByKey(manifest, jobKey(identity));
+    while (found?.record.state === "redo") {
+      const comment = decisions.get(found.record)?.comment ?? "";
+      comments.push(comment);
+      redo = { of: found.round, comment };
+      identity.params = { ...params, redo_comments: [...comments] };
+      found = recordByKey(manifest, jobKey(identity));
+    }
+    const key = jobKey(identity);
+    if (found && isProduced(found.record)) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
+    else {
+      const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
+      plans.set(definition.stage, {
+        ...at,
+        kind: "runnable",
+        key,
+        identity,
+        inputs,
+        round: freeRound(manifest, definition.stage, batch.round),
+        priority,
+        ...(redo ? { redo } : {}),
+        ...(found ? { previous: found.record } : {}),
+      });
+    }
+  }
+  return [...plans.values()];
+}
+
+export function planBatch(
+  batch: Batch,
+  manifests: Manifests,
+  decisions: Reviewed["decisions"],
+  failed: FailedInThisRun = new Map(),
+): StagePlan[] {
+  return batch.assets.flatMap((spec) => planAsset(batch, spec, manifests.get(spec.id), decisions, failed));
+}
+
+export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {
+  let best: (StagePlan & Todo) | undefined;
+  for (const plan of plans)
+    if (plan.kind === "runnable" && !held.has(plan.key) && (!best || plan.priority < best.priority)) best = plan;
+  return best;
+}

@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  fstatSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -26,11 +39,25 @@ function writeJson(path: string, data: unknown) {
   writeFileSync(path, JSON.stringify(data));
 }
 
-type Proposal = { id: string; status: string; at: string; note: string; changes: Record<string, string>[]; notified?: Record<string, boolean>; sample_round?: string };
+type Proposal = {
+  id: string;
+  status: string;
+  at: string;
+  note: string;
+  changes: Record<string, string>[];
+  notified?: Record<string, boolean>;
+  sample_round?: string;
+};
 type Palette = {
   configured: boolean;
   colours: { role: string; name: string; hex: string }[];
-  accents: { name: string; hex: string; count: number; byKind: Record<string, number>; assets: { asset: string; kind: string; source: string; image?: string }[] }[];
+  accents: {
+    name: string;
+    hex: string;
+    count: number;
+    byKind: Record<string, number>;
+    assets: { asset: string; kind: string; source: string; image?: string }[];
+  }[];
   proposals: Proposal[];
 };
 
@@ -40,10 +67,15 @@ describe("palette overview and proposals", () => {
   let base: string;
   let server: ChildProcess;
   const proposalsPath = () => join(store, "_pipeline", "palette-proposals.json");
-  const sent = () => (existsSync(join(root, "sent")) ? readFileSync(join(root, "sent"), "utf8").split("\0").filter(Boolean) : []);
+  const sent = () =>
+    existsSync(join(root, "sent")) ? readFileSync(join(root, "sent"), "utf8").split("\0").filter(Boolean) : [];
   const get = async <T>(path: string): Promise<T> => (await fetch(`${base}${path}`)).json() as Promise<T>;
   const propose = (body: unknown, headers: Record<string, string> = {}) =>
-    fetch(`${base}/api/palette/proposals`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    fetch(`${base}/api/palette/proposals`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "assetgen-palette-"));
@@ -69,7 +101,17 @@ describe("palette overview and proposals", () => {
     writeJson(proposalsPath(), {
       version: 1,
       generator: { sampler: "kept" },
-      proposals: [{ id: "pp-0", status: "rejected", changes: "not a list" }, { id: "pp-1", at: "2026-12-14T10:00:00+00:00", status: "sampled", note: "earlier", changes: [{ op: "remove", role: "Base", name: "slate grey" }], sample_round: "pal2" }],
+      proposals: [
+        { id: "pp-0", status: "rejected", changes: "not a list" },
+        {
+          id: "pp-1",
+          at: "2026-12-14T10:00:00+00:00",
+          status: "sampled",
+          note: "earlier",
+          changes: [{ op: "remove", role: "Base", name: "slate grey" }],
+          sample_round: "pal2",
+        },
+      ],
     });
     const notify = join(root, "notify");
     writeFileSync(notify, `#!/bin/sh\nfor a in "$@"; do printf '%s\\0' "$a" >> "${join(root, "sent")}"; done\n`);
@@ -124,21 +166,35 @@ describe("palette overview and proposals", () => {
   test("the palette lists named swatches and how accents spread over assets and kinds", async () => {
     const palette = await get<Palette>("/api/palette");
     assert.equal(palette.configured, true);
-    assert.deepEqual(palette.colours.map((c) => c.name), ["ink black", "slate grey", "plum violet"]);
+    assert.deepEqual(
+      palette.colours.map((c) => c.name),
+      ["ink black", "slate grey", "plum violet"],
+    );
     const leaf = palette.accents.find((a) => a.name === "leaf green");
     assert.equal(leaf?.hex, "#7cff3a");
-    assert.deepEqual(leaf?.byKind, { folk: 1, prop: 1, ...(ACCENTS[crc32("crate") % 3] === "leaf green" ? { prop: 2 } : {}) });
+    assert.deepEqual(leaf?.byKind, {
+      folk: 1,
+      prop: 1,
+      ...(ACCENTS[crc32("crate") % 3] === "leaf green" ? { prop: 2 } : {}),
+    });
     assert.deepEqual(
       leaf?.assets.filter((a) => a.source === "drawn").map((a) => [a.asset, a.image]),
-      [["ghoul", "ghoul/work/p1/concept.png"], ["urn", "urn/work/p1/concept.png"]],
+      [
+        ["ghoul", "ghoul/work/p1/concept.png"],
+        ["urn", "urn/work/p1/concept.png"],
+      ],
     );
     const planned = palette.accents.find((a) => a.name === ACCENTS[crc32("crate") % 3]);
     assert.ok(planned?.assets.some((a) => a.asset === "crate" && a.source === "planned"));
-    assert.equal(palette.accents.reduce((sum, a) => sum + a.count, 0), 3);
+    assert.equal(
+      palette.accents.reduce((sum, a) => sum + a.count, 0),
+      3,
+    );
   });
 
-  test("a proposal is appended atomically, keeps the generator's statuses and sends one message", async () => {
-    const inode = statSync(proposalsPath()).ino;
+  test("a proposal is appended atomically, keeps the generator's statuses and sends one message", async (t) => {
+    const oldFile = openSync(proposalsPath(), "r");
+    t.after(() => closeSync(oldFile));
     const res = await propose({
       note: "/compact warmer bases",
       changes: [
@@ -158,20 +214,38 @@ describe("palette overview and proposals", () => {
     const file = JSON.parse(readFileSync(proposalsPath(), "utf8")) as { proposals: Proposal[] };
     assert.equal(file.proposals[1].status, "sampled");
     assert.equal(file.proposals[1].sample_round, "pal2");
-    assert.deepEqual((file as unknown as { generator: unknown }).generator, { sampler: "kept" }, "keys the generator added are kept");
+    assert.deepEqual(
+      (file as unknown as { generator: unknown }).generator,
+      { sampler: "kept" },
+      "keys the generator added are kept",
+    );
     const saved = file.proposals.at(-1);
     assert.equal(saved?.status, "proposed");
     assert.equal(saved?.changes.length, 7);
     assert.deepEqual(saved?.notified, { images: true });
-    assert.notEqual(statSync(proposalsPath()).ino, inode);
-    assert.deepEqual(readdirSync(join(store, "_pipeline")).filter((f) => f.endsWith(".tmp")), []);
+    assert.notEqual(
+      statSync(proposalsPath()).ino,
+      fstatSync(oldFile).ino,
+      "written to a new file, then renamed over the old one",
+    );
+    assert.deepEqual(
+      readdirSync(join(store, "_pipeline")).filter((f) => f.endsWith(".tmp")),
+      [],
+    );
     const messages = sent();
     assert.equal(messages[0], "concept-images");
     assert.equal(messages.length, 2, "one message");
     assert.match(messages[1], new RegExp(`${created.id}`));
     assert.ok(!messages[1].startsWith("/"));
     const listed = (await get<Palette>("/api/palette")).proposals;
-    assert.deepEqual(listed.map((p) => [p.id, p.status]), [["pp-0", "rejected"], ["pp-1", "sampled"], [created.id, "proposed"]]);
+    assert.deepEqual(
+      listed.map((p) => [p.id, p.status]),
+      [
+        ["pp-0", "rejected"],
+        ["pp-1", "sampled"],
+        [created.id, "proposed"],
+      ],
+    );
     assert.deepEqual(listed[0].changes, [], "a malformed proposal from the file is shown without its changes");
   });
 
@@ -192,7 +266,11 @@ describe("palette overview and proposals", () => {
     ]) {
       assert.equal((await propose(body)).status, 400, JSON.stringify(body));
     }
-    assert.equal((await propose({ note: "x", changes: [{ op: "spread", text: "more blue" }] }, { Origin: "http://evil.test" })).status, 403);
+    assert.equal(
+      (await propose({ note: "x", changes: [{ op: "spread", text: "more blue" }] }, { Origin: "http://evil.test" }))
+        .status,
+      403,
+    );
     assert.equal(readFileSync(proposalsPath(), "utf8"), before);
   });
 });

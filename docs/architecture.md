@@ -8,11 +8,12 @@ The core is the only writer of the store. The dashboard, the agents and the work
 
 ## The stage contract
 
-Every stage, whether a model, Blender, Godot or plain TypeScript, is the same thing to the runner: a job with inputs named by sha256, parameters and a pinned tool, that writes output files and a metrics object. The job key is the hash of those three. So a job that already ran is skipped, a killed batch resumes where it stopped, and an interrupted cloud instance costs only the job it was on.
+Every stage, whether a model, Blender, Godot or plain TypeScript, is the same thing to the runner: a job with inputs named by sha256, parameters and a pinned tool, that writes output files and a metrics object. The job key is the hash of the stage, the asset and those three ([the exact fields](runner.md#the-job-and-its-key)). So a job that already ran is skipped, a killed batch resumes where it stopped, and an interrupted cloud instance costs only the job it was on.
 
 | State | Set by | Meaning |
 | --- | --- | --- |
 | `queued → running → produced` | runner | Outputs written to a new immutable round, with sha256 and provenance (worker image digest, model revision, tool versions, seed, assetgen commit). |
+| `failed` | runner | The job failed. Its error is recorded, the later stages of that asset wait, and the other assets go on. |
 | `checked` | runner | The stage's automatic checks passed. A failed check opens a finding and stops the asset at this stage. |
 | `qa-passed` | QA agent | The agent looked at the outputs against the approved concept and has no open finding. |
 | `approved` or `redo` | the owner, or the gate policy | Approval is tied to the output hashes, as it is today for concepts. A redo is a new round with the owner's comment as input; a fixer or coder agent picks it up. |

@@ -32,8 +32,13 @@ const names = (params: object, key: string): string[] => {
 
 function problemsOf(error: ValidationError): Problem[] {
   const child = (name: string) => `${error.instancePath}/${pointerSegment(name)}`;
-  if (error.keyword === "required") return names(error.params, "requiredProperties").map((n) => ({ field: child(n), message: "is missing" }));
-  if (error.keyword === "additionalProperties") return names(error.params, "additionalProperties").map((n) => ({ field: child(n), message: "is not a field of the contract" }));
+  if (error.keyword === "required")
+    return names(error.params, "requiredProperties").map((n) => ({ field: child(n), message: "is missing" }));
+  if (error.keyword === "additionalProperties")
+    return names(error.params, "additionalProperties").map((n) => ({
+      field: child(n),
+      message: "is not a field of the contract",
+    }));
   if (error.keyword === "boolean") return [];
   return [{ field: error.instancePath || WHOLE_DOCUMENT, message: error.message }];
 }

@@ -233,9 +233,11 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 
 ## Store contract
 
-`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and a `verify` command (`node core/src/cli.ts verify --store PATH`), which checks every file of a store against the sha256 its manifest records. A store is the production layout with one `manifest.json` per asset, not the `asset.json` work folder described above. See [docs/store-contract.md](docs/store-contract.md); its tests are `cd core && npm test`.
+`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and a `verify` command (`node core/src/cli.ts verify --store PATH`), which checks every file of a store against the sha256 its manifest records. A store is the production layout with one `manifest.json` per asset, not the `asset.json` work folder described above. See [docs/store-contract.md](docs/store-contract.md); its tests are `cd core && npm test`. The runner in `core/src/runner/` queues batches and runs their jobs on workers, with the `init`, `run`, `status` and `queue` commands of the same CLI; see [docs/runner.md](docs/runner.md).
 
 `core/src/mesh/` holds the quality checks: `node core/src/cli.ts check mesh|uv|texture|silhouette|lod` measures a glTF model or PNG images and judges the numbers against the thresholds passed in. See [docs/quality-checks.md](docs/quality-checks.md).
+
+The Blender worker in `workers/blender/` runs model code, review renders, UV unwrapping and a self-intersection count as jobs of the runner. See [docs/blender-worker.md](docs/blender-worker.md).
 
 ## Driving it from an agent
 

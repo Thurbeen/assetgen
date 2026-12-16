@@ -11,7 +11,9 @@
   "scripts": {
     "schemas": "node scripts/write-schemas.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/"
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:python": "node --test \"test-python/**/*.test.ts\"",
+    "test:blender": "node --test \"test-blender/**/*.test.ts\""
   },
   "dependencies": {
     "@gltf-transform/core": "4.5.1",

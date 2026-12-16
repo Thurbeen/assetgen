@@ -40,7 +40,7 @@ Safe clip sources: Quaternius Universal Animation Library (CC0), CMU mocap, 100S
 | Format check | glTF-Validator 2.0.0-dev.3.10 | Apache-2.0 | Node |
 | Retopology of AI meshes | QuadWild-BiMDF v0.0.2, or AutoRemesher 1.2.0; Blender planar decimate as baseline | GPL-3.0 / MIT / GPL | CLI in a container |
 | UV unwrap | xatlas through glTF-Transform; Blender minimum-stretch (SLIM) | MIT / GPL | Node / Blender worker |
-| Bake high to low | Blender Cycles, 5.2 LTS (5.2.6) | GPL, separate process | Blender worker |
+| Bake high to low | Blender Cycles, 5.3.1 (the design proposed 5.2 LTS; [ruling](blender-worker.md#rulings)) | GPL, separate process | Blender worker |
 | LODs | meshoptimizer 1.3 `simplifyWithAttributes` | MIT | Node (WASM) |
 | Texture compression | KTX-Software 4.4.2, or Godot's importer | Apache-2.0 | CLI |
 | Collision | CoACD 1.0.14; Godot's bundled V-HACD | MIT / BSD-3 | CLI / Godot |

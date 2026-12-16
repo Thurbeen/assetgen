@@ -1,7 +1,15 @@
 import { ACCEPTED_BY_MANIFOLD, manifoldStatus } from "./manifold.ts";
 import { loadModel, triangleCount } from "./model.ts";
-import { boundsOf, countEdges, mirrorError, weld } from "./topology.ts";
-import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
+import { boundsOfUsedVertices, countEdges, mirrorError, weld } from "./topology.ts";
+import {
+  CheckError,
+  type CheckResult,
+  judge,
+  judgeModelWithoutTriangles,
+  result,
+  type Rules,
+  type Thresholds,
+} from "./verdict.ts";
 
 export type MeshMetrics = {
   file: string;
@@ -29,10 +37,22 @@ export type MeshMetrics = {
 export const MESH_RULES = {
   maxNonManifoldEdges: { bound: "max", measure: "non-manifold edges", value: (metrics) => metrics.nonManifoldEdges },
   maxBoundaryEdges: { bound: "max", measure: "boundary edges", value: (metrics) => metrics.boundaryEdges },
-  maxInconsistentEdges: { bound: "max", measure: "edges with inconsistent winding", value: (metrics) => metrics.inconsistentEdges },
-  maxDegenerateTriangles: { bound: "max", measure: "degenerate triangles", value: (metrics) => metrics.degenerateTriangles },
+  maxInconsistentEdges: {
+    bound: "max",
+    measure: "edges with inconsistent winding",
+    value: (metrics) => metrics.inconsistentEdges,
+  },
+  maxDegenerateTriangles: {
+    bound: "max",
+    measure: "degenerate triangles",
+    value: (metrics) => metrics.degenerateTriangles,
+  },
   maxTriangles: { bound: "max", measure: "triangles", value: (metrics) => metrics.triangles },
-  maxSymmetryRelativeError: { bound: "max", measure: "left-right symmetry error, relative to the bounding box diagonal,", value: (metrics) => metrics.symmetryRelativeError },
+  maxSymmetryRelativeError: {
+    bound: "max",
+    measure: "left-right symmetry error, relative to the bounding box diagonal,",
+    value: (metrics) => metrics.symmetryRelativeError,
+  },
   maxParts: { bound: "max", measure: "parts", value: (metrics) => metrics.parts },
   maxMaterials: { bound: "max", measure: "materials", value: (metrics) => metrics.materials },
   maxPrimitives: { bound: "max", measure: "primitives", value: (metrics) => metrics.primitives },
@@ -48,13 +68,18 @@ export type MeshOptions = {
 
 export const DEFAULT_DEGENERATE_RATIO = 1e-12;
 
-export async function checkMesh(file: string, thresholds: MeshThresholds = {}, options: MeshOptions = {}): Promise<CheckResult<MeshMetrics>> {
+export async function checkMesh(
+  file: string,
+  thresholds: MeshThresholds = {},
+  options: MeshOptions = {},
+): Promise<CheckResult<MeshMetrics>> {
   const weldTolerance = options.weldTolerance ?? 0;
-  if (!(weldTolerance >= 0)) throw new CheckError(`a weld tolerance of ${weldTolerance} is not a distance: pass 0 or more`);
+  if (!(weldTolerance >= 0))
+    throw new CheckError(`a weld tolerance of ${weldTolerance} is not a distance: pass 0 or more`);
   const model = await loadModel(file);
   const welded = weld(model, weldTolerance);
   const edges = countEdges(welded, options.degenerateRatio ?? DEFAULT_DEGENERATE_RATIO);
-  const bounds = boundsOf(welded.positions);
+  const bounds = boundsOfUsedVertices(model);
   const symmetryPlaneX = options.symmetryPlaneX ?? 0;
   const symmetry = mirrorError(welded.positions, symmetryPlaneX);
   const status = await manifoldStatus(welded);
@@ -77,5 +102,11 @@ export async function checkMesh(file: string, thresholds: MeshThresholds = {}, o
     symmetryRelativeError: bounds.diagonal > 0 ? symmetry.maxError / bounds.diagonal : 0,
     manifold3d: { status, agrees: closedAndOriented === (status === ACCEPTED_BY_MANIFOLD) },
   };
-  return result("mesh", metrics, judge(metrics, MESH_RULES, thresholds));
+  return result(
+    "mesh",
+    metrics,
+    metrics.triangles === 0
+      ? judgeModelWithoutTriangles(MESH_RULES, thresholds)
+      : judge(metrics, MESH_RULES, thresholds),
+  );
 }

@@ -1,0 +1,30 @@
+[project]
+name = "assetgen-blender-worker"
+version = "0.1.0"
+description = "The Blender worker of assetgen: one operation per job, files in, files out"
+requires-python = "==3.13.*"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "datamodel-code-generator==0.112.0",
+    "fake-bpy-module-latest==20261214",
+    "mypy==2.4.1",
+    "numpy==2.5.5",
+    "ruff==0.17.7",
+]
+
+[tool.uv]
+package = false
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["worker.py", "assetgen_blender", "fixtures"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["assetgen_blender/contract"]
+
+[tool.ruff.lint]
+extend-select = ["BLE", "RUF100"]

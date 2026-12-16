@@ -36,7 +36,6 @@ jobs:
       - run: just typescript "$PACKAGE"
         env:
           PACKAGE: ${{ matrix.package }}
-          TMPDIR: /dev/shm
 
   lint:
     name: lint (TypeScript)
@@ -113,6 +112,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
       - run: just python
 
   python-audit:
@@ -147,6 +149,46 @@ jobs:
           enable-cache: true
       - run: just python-types
 
+  blender:
+    name: Blender worker (Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BLENDER_VERSION: 5.3.1
+      BLENDER_SHA256: 32949925325bb85ee4273ea4c05841aa7abad81c5549c1543409f6824bc182fe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: just@1.59.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/blender.tar.xz
+          key: blender-${{ env.BLENDER_VERSION }}-${{ env.BLENDER_SHA256 }}
+      - name: Install Blender and the Mesa software driver
+        run: |
+          archive="$RUNNER_TEMP/blender.tar.xz"
+          release="release/Blender${BLENDER_VERSION%.*}/blender-$BLENDER_VERSION-linux-x64.tar.xz"
+          for mirror in https://download.blender.org https://mirrors.dotsrc.org/blender https://mirror.clarkson.edu/blender; do
+            [ -f "$archive" ] && break
+            curl -fsSL --retry 3 -o "$archive" "$mirror/$release" || rm -f "$archive"
+          done
+          echo "$BLENDER_SHA256  $archive" | sha256sum --check
+          mkdir -p "$HOME/blender"
+          tar -xJf "$archive" --strip-components=1 -C "$HOME/blender"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libxkbcommon0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libsm6 libice6
+          echo "ASSETGEN_BLENDER=$HOME/blender/blender" >> "$GITHUB_ENV"
+      - run: just blender
+
   all-checks:
     name: All Checks
     if: always()
@@ -159,6 +201,7 @@ jobs:
       - python
       - python-audit
       - python-types
+      - blender
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

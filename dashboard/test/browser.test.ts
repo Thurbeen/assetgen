@@ -26,7 +26,15 @@ const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
 const GALLERY_ASSET = "/gallery?asset=round_table";
 const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
-const DRAWN_ASSETS = ["a_prop_with_a_very_long_identifier_that_must_wrap", "armchair", "cracked_vase", "floor_lamp", "paper_lantern", "round_table", "rusted_gate"];
+const DRAWN_ASSETS = [
+  "a_prop_with_a_very_long_identifier_that_must_wrap",
+  "armchair",
+  "cracked_vase",
+  "floor_lamp",
+  "paper_lantern",
+  "round_table",
+  "rusted_gate",
+];
 const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
@@ -50,7 +58,12 @@ function png(): Buffer {
   header.set([8, 0, 0, 0, 0], 8);
   const rows = Buffer.alloc(size * (size + 1), 0x90);
   for (let y = 0; y < size; y++) rows[y * (size + 1)] = 0;
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 function crc32(data: Buffer): number {
@@ -72,7 +85,15 @@ function buildFixture(root: string): string {
   const image = png();
   const kinds: Record<string, string> = { cracked_vase: "weapon" };
   const notThroughQa = "rusted_gate";
-  const assets = ["round_table", "armchair", "floor_lamp", "paper_lantern", "a_prop_with_a_very_long_identifier_that_must_wrap", "cracked_vase", notThroughQa];
+  const assets = [
+    "round_table",
+    "armchair",
+    "floor_lamp",
+    "paper_lantern",
+    "a_prop_with_a_very_long_identifier_that_must_wrap",
+    "cracked_vase",
+    notThroughQa,
+  ];
   const reviewed: { asset: string; view: string; round: string }[] = [];
   for (const asset of assets) {
     const files: Record<string, string> = { "concept/m1/concept.png": `sha-${asset}-front` };
@@ -81,18 +102,31 @@ function buildFixture(root: string): string {
       mkdirSync(join(store, asset, dirname(file)), { recursive: true });
       writeFileSync(join(store, asset, file), image);
     }
-    const earlier = asset === "round_table" ? { m0: { stages: { concept: { files: { "concept/m0/concept.png": "sha-first-try" } } } } } : {};
+    const earlier =
+      asset === "round_table"
+        ? { m0: { stages: { concept: { files: { "concept/m0/concept.png": "sha-first-try" } } } } }
+        : {};
     if (asset === "round_table") {
       mkdirSync(join(store, asset, "concept", "m0"), { recursive: true });
       writeFileSync(join(store, asset, "concept", "m0", "concept.png"), image);
     }
     writeJson(join(store, asset, "manifest.json"), { rounds: { ...earlier, m1: { stages: { concept: { files } } } } });
-    if (asset !== notThroughQa) for (const view of ["front", ...SIDE_VIEWS]) reviewed.push({ asset, view, round: "m1" });
+    if (asset !== notThroughQa)
+      for (const view of ["front", ...SIDE_VIEWS]) reviewed.push({ asset, view, round: "m1" });
   }
   writeJson(join(store, "_pipeline", "coverage.json"), {
-    total: 9, covered: 5, partial: 1, missing: 3,
+    total: 9,
+    covered: 5,
+    partial: 1,
+    missing: 3,
     rows: [
-      ...assets.map((id) => ({ id, kind: kinds[id] ?? "prop", status: "covered", round: "m1", present: ["front", ...SIDE_VIEWS] })),
+      ...assets.map((id) => ({
+        id,
+        kind: kinds[id] ?? "prop",
+        status: "covered",
+        round: "m1",
+        present: ["front", ...SIDE_VIEWS],
+      })),
       { id: "robot", kind: "folk", status: "partial" },
       { id: "axe", kind: "weapon", status: "missing" },
       { id: "banner", kind: "icon-status-effect-with-a-long-name", status: "missing" },
@@ -100,7 +134,10 @@ function buildFixture(root: string): string {
     ],
   });
   for (const round of ["m1", "m2", "m3-a-manifest-with-a-rather-long-name"]) {
-    writeJson(join(store, "_pipeline", "manifests", `${round}.json`), { round, assets: [{ id: "robot", views: ["left", "right"] }] });
+    writeJson(join(store, "_pipeline", "manifests", `${round}.json`), {
+      round,
+      assets: [{ id: "robot", views: ["left", "right"] }],
+    });
   }
   mkdirSync(join(store, "_pipeline", "logs"));
   writeFileSync(join(store, "_pipeline", "logs", "m1.done"), "");
@@ -108,26 +145,69 @@ function buildFixture(root: string): string {
   writeJson(join(store, "_pipeline", "approvals.json"), {
     version: 1,
     entries: [
-      { asset: "floor_lamp", round: "m1", views: ["front", ...SIDE_VIEWS], decision: "approved", comment: "", view_comments: {}, at: "2026-01-01T10:00:00Z" },
-      { asset: "paper_lantern", round: "m1", views: ["front", ...SIDE_VIEWS], decision: "comment", comment: "the shade should be wider", view_comments: { back: "the handle is missing" }, at: "2026-01-01T11:00:00Z" },
+      {
+        asset: "floor_lamp",
+        round: "m1",
+        views: ["front", ...SIDE_VIEWS],
+        decision: "approved",
+        comment: "",
+        view_comments: {},
+        at: "2026-01-01T10:00:00Z",
+      },
+      {
+        asset: "paper_lantern",
+        round: "m1",
+        views: ["front", ...SIDE_VIEWS],
+        decision: "comment",
+        comment: "the shade should be wider",
+        view_comments: { back: "the handle is missing" },
+        at: "2026-01-01T11:00:00Z",
+      },
     ],
   });
   const qa = join(root, "qa");
   writeJson(join(qa, "sheets", "index-p1.json"), reviewed);
   writeJson(join(qa, "findings.json"), [
     ...["major", "medium", "minor", "minor"].map((severity, n) => ({
-      id: `finding-${n}-with-a-long-identifier`, asset: "robot", kind: "folk", view: "left", round: "m1", severity, status: n === 3 ? "closed" : "requested", pass: n,
-      what: "the left hand has six fingers and the silhouette drifts away from the approved front view", fix: "redraw the hand with five fingers",
+      id: `finding-${n}-with-a-long-identifier`,
+      asset: "robot",
+      kind: "folk",
+      view: "left",
+      round: "m1",
+      severity,
+      status: n === 3 ? "closed" : "requested",
+      pass: n,
+      what: "the left hand has six fingers and the silhouette drifts away from the approved front view",
+      fix: "redraw the hand with five fingers",
       file: "round_table/concept/m1/concept.png",
     })),
-    { id: "finding-vase", asset: "cracked_vase", kind: "weapon", view: "back", round: "m1", severity: "major", status: "requested", pass: 4, what: "the crack does not continue on the back", fix: "carry the crack around" },
+    {
+      id: "finding-vase",
+      asset: "cracked_vase",
+      kind: "weapon",
+      view: "back",
+      round: "m1",
+      severity: "major",
+      status: "requested",
+      pass: 4,
+      what: "the crack does not continue on the back",
+      fix: "carry the crack around",
+    },
   ]);
   const config = join(root, "dashboard.json");
   writeJson(config, {
     store,
     title: "Fixture Store",
     kinds: { folk: "character", floorpiece: "tile" },
-    progress: { coverage: "_pipeline/coverage.json", manifests: "_pipeline/manifests", done: "_pipeline/logs", running: "never-matches-a-process", driver: "never-running-driver.sh", driver_env: "MANIFESTS", queue_file: "_pipeline/queue.txt" },
+    progress: {
+      coverage: "_pipeline/coverage.json",
+      manifests: "_pipeline/manifests",
+      done: "_pipeline/logs",
+      running: "never-matches-a-process",
+      driver: "never-running-driver.sh",
+      driver_env: "MANIFESTS",
+      queue_file: "_pipeline/queue.txt",
+    },
     qa: { findings: join(qa, "findings.json"), reviewed: join(qa, "sheets", "index-*.json") },
     review: { decisions: "_pipeline/approvals.json", notify: [] },
     palette: {
@@ -136,7 +216,10 @@ function buildFixture(root: string): string {
         { role: "regular", name: "brick red with a long name", hex: "#6b1418" },
         { role: "metals", name: "worn bronze", hex: "#7a5a34" },
       ],
-      accents: [{ name: "signal orange", hex: "#ff5a1f" }, { name: "lilac violet", hex: "#a64dff" }],
+      accents: [
+        { name: "signal orange", hex: "#ff5a1f" },
+        { name: "lilac violet", hex: "#a64dff" },
+      ],
       assign: "crc32",
       proposals: "_pipeline/palette-proposals.json",
       notify: [],
@@ -164,7 +247,9 @@ const desktop = VIEWPORTS[0];
 const VISIBLE = `(e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[hidden]") && !e.closest(".sr-only"); }`;
 const NAME = `(e) => (e.getAttribute("aria-label") || e.textContent || e.id || e.className).trim().replace(/\\s+/g, " ").slice(0, 40)`;
 
-describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks" }, () => {
+describe("assetgen dashboard in a browser", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
   let root: string;
   let base: string;
   let server: ChildProcess;
@@ -181,7 +266,9 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     const config = buildFixture(root);
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], { stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore" });
+    server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], {
+      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
+    });
     for (let i = 0; i < 100; i++) {
       try {
         await fetch(`${base}/api/summary`);
@@ -243,7 +330,9 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
           return { reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
         const bottomBar = phones.includes(viewport);
-        const expected = bottomBar ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])] : ROUTES;
+        const expected = bottomBar
+          ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])]
+          : ROUTES;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
@@ -258,7 +347,10 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     for (const viewport of landscapes) {
       await at(viewport, "/monitor");
       const rail = await browser.evaluate<{ side: number; tabs: boolean; scrolls: boolean }>(shape);
-      assert.ok(rail.side > 0 && rail.side <= 72 && !rail.tabs && !rail.scrolls, `${viewport.name}: ${JSON.stringify(rail)}`);
+      assert.ok(
+        rail.side > 0 && rail.side <= 72 && !rail.tabs && !rail.scrolls,
+        `${viewport.name}: ${JSON.stringify(rail)}`,
+      );
     }
     for (const viewport of phones) {
       await at(viewport, "/monitor");
@@ -268,7 +360,8 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("collapsing the sidebar keeps every card title, keeps the link names and survives a reload", async () => {
     await at(desktop, "/monitor");
-    const titles = "[...document.querySelectorAll('main .label')].filter((e) => getComputedStyle(e).display !== 'none').length";
+    const titles =
+      "[...document.querySelectorAll('main .label')].filter((e) => getComputedStyle(e).display !== 'none').length";
     const before = await browser.evaluate<number>(titles);
     assert.ok(before > 3);
     await browser.evaluate("document.querySelector('[data-action=collapse]').click()");
@@ -281,19 +374,27 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("keyboard focus, a typed value and scroll positions survive a repaint", async () => {
     await at(desktop, "/overview");
-    await browser.evaluate("(() => { const row = document.querySelector('a.device-row'); row.focus(); scrollTo(0, 240); window.focusedBefore = row; })()");
+    await browser.evaluate(
+      "(() => { const row = document.querySelector('a.device-row'); row.focus(); scrollTo(0, 240); window.focusedBefore = row; })()",
+    );
     await browser.until("!window.focusedBefore.isConnected", "a live update to repaint the overview", 20000);
     assert.deepEqual(await browser.evaluate("[document.activeElement.className, scrollY]"), ["card device-row", 240]);
 
     await at(phones[0], "/monitor/qa");
-    await browser.evaluate("(() => { const row = document.querySelectorAll('.filter-row')[1]; row.scrollLeft = 120; })()");
+    await browser.evaluate(
+      "(() => { const row = document.querySelectorAll('.filter-row')[1]; row.scrollLeft = 120; })()",
+    );
     await browser.evaluate("document.querySelector('[data-filter=redrawn]').click()");
     assert.equal(await browser.evaluate("document.querySelectorAll('.filter-row')[1].scrollLeft"), 120);
     await browser.evaluate("document.querySelector('[data-filter=redrawn]').click()");
 
     await at(desktop, "/monitor/qa");
-    await browser.evaluate("(() => { const s = document.querySelector('details.prompt summary, .finding .thumb'); s.focus(); })()");
-    await browser.evaluate("document.querySelector('[data-filter=severity]').dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+    await browser.evaluate(
+      "(() => { const s = document.querySelector('details.prompt summary, .finding .thumb'); s.focus(); })()",
+    );
+    await browser.evaluate(
+      "document.querySelector('[data-filter=severity]').dispatchEvent(new MouseEvent('click', { bubbles: true }))",
+    );
     assert.equal(await browser.evaluate("document.querySelector('#finding-search').value"), "");
     assert.notEqual(await browser.evaluate("document.activeElement.id"), "finding-search");
   });
@@ -304,7 +405,12 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     assert.equal(await browser.evaluate("document.activeElement.getAttribute('href')"), "#main");
     await browser.evaluate("document.querySelector('.side a[href=\"/p/default/monitor\"]').click()");
     await browser.until("location.pathname === '/p/default/monitor'", "the monitor page");
-    assert.equal(await browser.evaluate("document.activeElement.tagName + ':' + document.activeElement.getAttribute('aria-label')"), "MAIN:Generation");
+    assert.equal(
+      await browser.evaluate(
+        "document.activeElement.tagName + ':' + document.activeElement.getAttribute('aria-label')",
+      ),
+      "MAIN:Generation",
+    );
     await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
     assert.equal(await browser.evaluate("document.activeElement.tagName"), "MAIN");
     for (const route of ROUTES) {
@@ -328,7 +434,9 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     const [phone] = phones;
     await at(phone, "/review");
     const view = "document.querySelector('.view[aria-pressed=true]').dataset.view";
-    const stage = await browser.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    const stage = await browser.evaluate<{ x: number; y: number }>(
+      "(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()",
+    );
     assert.equal(await browser.evaluate(view), "front");
     await browser.drag({ x: stage.x + 100, y: stage.y }, { x: stage.x - 100, y: stage.y });
     assert.equal(await browser.evaluate(view), "back");
@@ -344,7 +452,9 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("a decision leaves the keyboard on the page, not on the next asset's Approve button", async () => {
     await at(desktop, "/review");
-    await browser.evaluate("(() => { const b = document.querySelector('[data-action=approve]'); b.focus(); b.click(); })()");
+    await browser.evaluate(
+      "(() => { const b = document.querySelector('[data-action=approve]'); b.focus(); b.click(); })()",
+    );
     assert.equal(await browser.evaluate("document.activeElement.tagName"), "MAIN");
     await browser.key("u");
     await browser.until("document.querySelector('.stepper span').textContent.startsWith('1 of 3')", "the undo");
@@ -358,14 +468,23 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
       await browser.type("too dark @");
       await browser.until("!document.querySelector('#tag-menu').hidden", "the view tag menu");
       await new Promise((r) => setTimeout(r, 400));
-      const box = await browser.evaluate<{ fontSize: number; menuBottom: number; fieldTop: number; options: number; named: boolean }>(`(() => {
+      const box = await browser.evaluate<{
+        fontSize: number;
+        menuBottom: number;
+        fieldTop: number;
+        options: number;
+        named: boolean;
+      }>(`(() => {
         const field = document.querySelector("#comment-text"); const menu = document.querySelector("#tag-menu");
         return { fontSize: parseFloat(getComputedStyle(field).fontSize), menuBottom: menu.getBoundingClientRect().bottom, fieldTop: field.getBoundingClientRect().top, options: menu.querySelectorAll("[data-tag]").length, named: Boolean(field.labels.length || field.getAttribute("aria-label")) };
       })()`);
       assert.ok(box.fontSize >= 16, `${viewport.name}: ${box.fontSize} px text makes a phone zoom in`);
       assert.equal(box.options, 4);
       assert.ok(box.named, "the comment box has no accessible name");
-      assert.ok(box.fieldTop >= 0 && box.menuBottom <= viewport.height * (1 - PHONE_KEYBOARD_SHARE), `${viewport.name}: the menu ends at ${box.menuBottom}`);
+      assert.ok(
+        box.fieldTop >= 0 && box.menuBottom <= viewport.height * (1 - PHONE_KEYBOARD_SHARE),
+        `${viewport.name}: the menu ends at ${box.menuBottom}`,
+      );
       await browser.tap("[data-tag=left]");
       assert.equal(await browser.evaluate("document.querySelector('#comment-text').value"), "too dark @left ");
       assert.equal(await browser.evaluate("document.activeElement.id"), "comment-text");
@@ -377,7 +496,12 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     await browser.evaluate("document.querySelector('.stage .zoom').focus()");
     await browser.key("Enter");
     await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
-    assert.deepEqual(await browser.evaluate("(() => { const box = document.querySelector('#lightbox'); return [box.getAttribute('role'), box.getAttribute('aria-modal'), box.contains(document.activeElement)]; })()"), ["dialog", "true", true]);
+    assert.deepEqual(
+      await browser.evaluate(
+        "(() => { const box = document.querySelector('#lightbox'); return [box.getAttribute('role'), box.getAttribute('aria-modal'), box.contains(document.activeElement)]; })()",
+      ),
+      ["dialog", "true", true],
+    );
     for (let i = 0; i < 12; i++) await browser.key("Tab");
     assert.equal(await browser.evaluate("document.querySelector('#lightbox').contains(document.activeElement)"), true);
     await browser.key("Escape");
@@ -388,16 +512,34 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
   test("the chart is readable: it names its scale and reads out the hour under a finger", async () => {
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, "/monitor");
-      assert.match(await browser.evaluate<string>("document.querySelector('.chart-scale').textContent"), /\d+ \/ h/, viewport.name);
-      assert.ok((await browser.evaluate<number>("document.querySelector('.chart').getBoundingClientRect().height")) >= 150, viewport.name);
-      await browser.evaluate("document.querySelector('.chart .hit:nth-of-type(3)').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
-      assert.match(await browser.evaluate<string>("document.querySelector('.chart-readout').textContent"), /h ago: \d+ images/, viewport.name);
+      assert.match(
+        await browser.evaluate<string>("document.querySelector('.chart-scale').textContent"),
+        /\d+ \/ h/,
+        viewport.name,
+      );
+      assert.ok(
+        (await browser.evaluate<number>("document.querySelector('.chart').getBoundingClientRect().height")) >= 150,
+        viewport.name,
+      );
+      await browser.evaluate(
+        "document.querySelector('.chart .hit:nth-of-type(3)').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))",
+      );
+      assert.match(
+        await browser.evaluate<string>("document.querySelector('.chart-readout').textContent"),
+        /h ago: \d+ images/,
+        viewport.name,
+      );
     }
   });
 
   test("filters say whether they are pressed, and small text keeps a 4.5 to 1 contrast", async () => {
     await at(desktop, "/monitor/qa");
-    assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-filter=status]')].map((c) => c.getAttribute('aria-pressed'))"), ["true", "false", "false", "false"]);
+    assert.deepEqual(
+      await browser.evaluate(
+        "[...document.querySelectorAll('[data-filter=status]')].map((c) => c.getAttribute('aria-pressed'))",
+      ),
+      ["true", "false", "false", "false"],
+    );
     for (const route of ["/monitor", "/overview", "/review"]) {
       await at(desktop, route);
       const weak = await browser.evaluate<string[]>(`(() => {
@@ -416,8 +558,12 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
 
   test("motion stops for people who ask for less of it", async () => {
     await at(desktop, "/monitor");
-    await browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-    const moving = await browser.evaluate<string[]>("[...document.querySelectorAll('#app *')].filter((e) => { const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01) || parseFloat(s.transitionDuration) > 0.01; }).map((e) => e.className).slice(0, 5)");
+    await browser.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    const moving = await browser.evaluate<string[]>(
+      "[...document.querySelectorAll('#app *')].filter((e) => { const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01) || parseFloat(s.transitionDuration) > 0.01; }).map((e) => e.className).slice(0, 5)",
+    );
     await browser.send("Emulation.setEmulatedMedia", { features: [] });
     assert.deepEqual(moving, []);
   });
@@ -432,7 +578,12 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
       assert.deepEqual(await browser.evaluate(cards), DRAWN_ASSETS, viewport.name);
       await press("[data-filter=status][data-value=approved]");
       assert.deepEqual(await browser.evaluate(cards), ["floor_lamp"], viewport.name);
-      assert.deepEqual(await browser.evaluate("[document.querySelector('[data-filter=status][data-value=approved]').getAttribute('aria-pressed'), location.search]"), ["true", "?status=approved"]);
+      assert.deepEqual(
+        await browser.evaluate(
+          "[document.querySelector('[data-filter=status][data-value=approved]').getAttribute('aria-pressed'), location.search]",
+        ),
+        ["true", "?status=approved"],
+      );
       await press("[data-filter=status][data-value=approved]");
       await press("[data-filter=status][data-value=not-ready]");
       assert.deepEqual(await browser.evaluate(cards), ["cracked_vase", "rusted_gate"], viewport.name);
@@ -440,9 +591,13 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
       assert.deepEqual(await browser.evaluate(cards), ["cracked_vase"], viewport.name);
       await press("[data-filter=qa][data-value=open]");
       await press("[data-filter=status][data-value=not-ready]");
-      await browser.evaluate("(() => { const kind = document.querySelector('#asset-kind'); kind.value = 'weapon'; kind.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await browser.evaluate(
+        "(() => { const kind = document.querySelector('#asset-kind'); kind.value = 'weapon'; kind.dispatchEvent(new Event('change', { bubbles: true })); })()",
+      );
       assert.deepEqual(await browser.evaluate(cards), ["cracked_vase"], viewport.name);
-      await browser.evaluate("(() => { const kind = document.querySelector('#asset-kind'); kind.value = ''; kind.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await browser.evaluate(
+        "(() => { const kind = document.querySelector('#asset-kind'); kind.value = ''; kind.dispatchEvent(new Event('change', { bubbles: true })); })()",
+      );
       await browser.evaluate("document.querySelector('#asset-search').focus()");
       await browser.type("lantern");
       assert.deepEqual(await browser.evaluate(cards), ["paper_lantern"], viewport.name);
@@ -458,7 +613,10 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     assert.equal(await browser.evaluate(shownAsset), DRAWN_ASSETS[0]);
     assert.match(await browser.evaluate<string>("document.querySelector('.stepper span').textContent"), /^1 of 3/);
     await browser.key("j");
-    assert.deepEqual(await browser.evaluate(`[${shownAsset}, new URLSearchParams(location.search).get('asset')]`), ["armchair", "armchair"]);
+    assert.deepEqual(await browser.evaluate(`[${shownAsset}, new URLSearchParams(location.search).get('asset')]`), [
+      "armchair",
+      "armchair",
+    ]);
     await browser.key("j");
     await browser.key("j");
     assert.equal(await browser.evaluate(shownAsset), "round_table");
@@ -466,21 +624,49 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     assert.equal(await browser.evaluate(shownAsset), "armchair");
     await press(".crumb a");
     await browser.until(READY["/review/all"], "the list");
-    assert.equal(await browser.evaluate("document.querySelector('[data-filter=status][data-value=to-review]').getAttribute('aria-pressed')"), "true", "the filters survive the visit");
+    assert.equal(
+      await browser.evaluate(
+        "document.querySelector('[data-filter=status][data-value=to-review]').getAttribute('aria-pressed')",
+      ),
+      "true",
+      "the filters survive the visit",
+    );
 
     await browser.open(`${base}/review/all?status=approved&asset=armchair`, ASSET_READY);
     assert.equal(await browser.evaluate(shownAsset), "armchair", "an asset outside the filters still opens as itself");
     await browser.open(`${base}/review/all?asset=no_such_asset`, "document.querySelector('main .empty')");
-    assert.equal(await browser.evaluate("document.querySelector('[data-action=approve]')"), null, "an unknown asset never shows another one in its place");
+    assert.equal(
+      await browser.evaluate("document.querySelector('[data-action=approve]')"),
+      null,
+      "an unknown asset never shows another one in its place",
+    );
 
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, ONE_ASSET);
-      assert.match(await browser.evaluate<string>("document.querySelector('.asset-findings').textContent"), /the crack does not continue on the back/, viewport.name);
-      assert.deepEqual(await browser.evaluate("[document.querySelectorAll('.views .view').length, document.querySelector('[data-action=approve]').disabled]"), [4, false], viewport.name);
+      assert.match(
+        await browser.evaluate<string>("document.querySelector('.asset-findings').textContent"),
+        /the crack does not continue on the back/,
+        viewport.name,
+      );
+      assert.deepEqual(
+        await browser.evaluate(
+          "[document.querySelectorAll('.views .view').length, document.querySelector('[data-action=approve]').disabled]",
+        ),
+        [4, false],
+        viewport.name,
+      );
       await at(viewport, "/review/all?asset=paper_lantern");
-      assert.match(await browser.evaluate<string>("document.querySelector('.history').textContent"), /the shade should be wider/, viewport.name);
+      assert.match(
+        await browser.evaluate<string>("document.querySelector('.history').textContent"),
+        /the shade should be wider/,
+        viewport.name,
+      );
       await at(viewport, "/review/all?asset=floor_lamp");
-      assert.equal(await browser.evaluate("document.querySelector('[data-action=approve]').disabled"), true, `${viewport.name}: an approved asset has nothing left to approve`);
+      assert.equal(
+        await browser.evaluate("document.querySelector('[data-action=approve]').disabled"),
+        true,
+        `${viewport.name}: an approved asset has nothing left to approve`,
+      );
     }
   });
 
@@ -489,8 +675,16 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     for (const viewport of VIEWPORTS) {
       await at(viewport, "/gallery");
       assert.deepEqual((await browser.evaluate<string[]>(tiles)).sort(), DRAWN_ASSETS, viewport.name);
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.kind-group h2')].map((h) => h.textContent.trim().replace(/\\s+/g, ' '))"), ["prop 6", "weapon 1"], viewport.name);
-      const images = await browser.evaluate<{ lazy: boolean; thumb: boolean; sized: boolean }>("(() => { const all = [...document.querySelectorAll('.gallery-tile img')]; return { lazy: all.every((i) => i.loading === 'lazy'), thumb: all.every((i) => new URL(i.src).pathname.startsWith('/p/default/thumb/') && i.src.endsWith('w=160')), sized: all.every((i) => i.getAttribute('width') && i.getAttribute('height')) }; })()");
+      assert.deepEqual(
+        await browser.evaluate(
+          "[...document.querySelectorAll('.kind-group h2')].map((h) => h.textContent.trim().replace(/\\s+/g, ' '))",
+        ),
+        ["prop 6", "weapon 1"],
+        viewport.name,
+      );
+      const images = await browser.evaluate<{ lazy: boolean; thumb: boolean; sized: boolean }>(
+        "(() => { const all = [...document.querySelectorAll('.gallery-tile img')]; return { lazy: all.every((i) => i.loading === 'lazy'), thumb: all.every((i) => new URL(i.src).pathname.startsWith('/p/default/thumb/') && i.src.endsWith('w=160')), sized: all.every((i) => i.getAttribute('width') && i.getAttribute('height')) }; })()",
+      );
       assert.deepEqual(images, { lazy: true, thumb: true, sized: true }, viewport.name);
     }
     await at(phones[0], "/gallery");
@@ -507,16 +701,45 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
       await at(viewport, "/gallery");
       await press(".gallery-tile[data-asset=round_table]");
       await browser.until(GALLERY_READY, "the asset page");
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.gallery-views [data-lightbox]')].map((b) => b.dataset.view)"), ["front", ...SIDE_VIEWS], viewport.name);
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.timeline li')].map((li) => [li.dataset.round, li.querySelectorAll('img').length, Boolean(li.querySelector('.current'))])"), [["m1", 4, true], ["m0", 1, false]], viewport.name);
+      assert.deepEqual(
+        await browser.evaluate(
+          "[...document.querySelectorAll('.gallery-views [data-lightbox]')].map((b) => b.dataset.view)",
+        ),
+        ["front", ...SIDE_VIEWS],
+        viewport.name,
+      );
+      assert.deepEqual(
+        await browser.evaluate(
+          "[...document.querySelectorAll('.timeline li')].map((li) => [li.dataset.round, li.querySelectorAll('img').length, Boolean(li.querySelector('.current'))])",
+        ),
+        [
+          ["m1", 4, true],
+          ["m0", 1, false],
+        ],
+        viewport.name,
+      );
       await press(".gallery-views [data-lightbox]");
       await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
-      assert.match(await browser.evaluate<string>("new URL(document.querySelector('#lightbox img').src).pathname"), /^\/p\/default\/img\/round_table\//, viewport.name);
+      assert.match(
+        await browser.evaluate<string>("new URL(document.querySelector('#lightbox img').src).pathname"),
+        /^\/p\/default\/img\/round_table\//,
+        viewport.name,
+      );
       await browser.key("Escape");
-      assert.equal(await browser.evaluate("document.querySelector('.gallery-asset [data-action=approve], .gallery-asset textarea')"), null, "the gallery only shows");
+      assert.equal(
+        await browser.evaluate(
+          "document.querySelector('.gallery-asset [data-action=approve], .gallery-asset textarea')",
+        ),
+        null,
+        "the gallery only shows",
+      );
       await press(".gallery-asset a.to-review");
       await browser.until(ASSET_READY, "the review page of the asset");
-      assert.deepEqual(await browser.evaluate(`[location.pathname, ${shownAsset}]`), ["/p/default/review/all", "round_table"], viewport.name);
+      assert.deepEqual(
+        await browser.evaluate(`[location.pathname, ${shownAsset}]`),
+        ["/p/default/review/all", "round_table"],
+        viewport.name,
+      );
     }
   });
 
@@ -530,10 +753,17 @@ describe("assetgen dashboard in a browser", { skip: chromium ? false : "no Chrom
     type Views = Record<string, { approved: boolean }>;
     let views: Views | undefined;
     for (let i = 0; i < 50 && !views; i++) {
-      const review = (await (await fetch(`${base}/api/review`)).json()) as { commented: { asset: string; views: Views }[] };
+      const review = (await (await fetch(`${base}/api/review`)).json()) as {
+        commented: { asset: string; views: Views }[];
+      };
       views = review.commented.find((item) => item.asset === "floor_lamp")?.views;
       if (!views) await new Promise((r) => setTimeout(r, 100));
     }
-    assert.deepEqual(Object.fromEntries(Object.entries(views ?? {}).map(([view, v]) => [view, v.approved])), { front: true, back: false, left: true, right: true });
+    assert.deepEqual(Object.fromEntries(Object.entries(views ?? {}).map(([view, v]) => [view, v.approved])), {
+      front: true,
+      back: false,
+      left: true,
+      right: true,
+    });
   });
 });

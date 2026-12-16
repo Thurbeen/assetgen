@@ -11,22 +11,47 @@ function assetgen(...args: string[]) {
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
-function report(stdout: string): { check: string; passed: boolean; metrics: Record<string, unknown>; verdicts: { name: string; passed: boolean }[] } {
+function report(stdout: string): {
+  check: string;
+  passed: boolean;
+  metrics: Record<string, unknown>;
+  verdicts: { name: string; passed: boolean }[];
+} {
   return JSON.parse(stdout);
 }
 
 test("check mesh --json prints the metrics and exits 0 when every threshold holds", async () => {
-  const run = assetgen("check", "mesh", await writeGlb(scratchFolder(), "cube", [cube()]), "--threshold", "maxBoundaryEdges=0", "--threshold", "maxTriangles=12", "--json");
+  const run = assetgen(
+    "check",
+    "mesh",
+    await writeGlb(scratchFolder(), "cube", [cube()]),
+    "--threshold",
+    "maxBoundaryEdges=0",
+    "--threshold",
+    "maxTriangles=12",
+    "--json",
+  );
   assert.equal(run.status, 0, run.stderr);
   const result = report(run.stdout);
-  assert.deepEqual([result.check, result.passed, result.metrics.triangles, result.verdicts.length], ["mesh", true, 12, 2]);
+  assert.deepEqual(
+    [result.check, result.passed, result.metrics.triangles, result.verdicts.length],
+    ["mesh", true, 12, 2],
+  );
 });
 
 test("check mesh exits 1 and names the failed threshold", async () => {
   const file = await writeGlb(scratchFolder(), "open", [cubeWithoutTopFace()]);
   const json = assetgen("check", "mesh", file, "--threshold", "maxBoundaryEdges=0", "--json");
   assert.equal(json.status, 1);
-  assert.deepEqual(report(json.stdout).verdicts, [{ name: "maxBoundaryEdges", passed: false, value: 4, limit: 0, message: "boundary edges 4 exceeds maxBoundaryEdges 0" }]);
+  assert.deepEqual(report(json.stdout).verdicts, [
+    {
+      name: "maxBoundaryEdges",
+      passed: false,
+      value: 4,
+      limit: 0,
+      message: "boundary edges 4 exceeds maxBoundaryEdges 0",
+    },
+  ]);
   const text = assetgen("check", "mesh", file, "--threshold", "maxBoundaryEdges=0");
   assert.equal(text.status, 1);
   assert.match(text.stdout, /FAIL\s+boundary edges 4 exceeds maxBoundaryEdges 0/);
@@ -35,11 +60,25 @@ test("check mesh exits 1 and names the failed threshold", async () => {
 
 test("check uv needs a texture size and a padding, and reports stretch", async () => {
   const file = await writeGlb(scratchFolder(), "stretched", [quad([0, 0, 0], 1, [0, 0], [0.8, 0.2])]);
-  const run = assetgen("check", "uv", file, "--texture-size", "128x64", "--padding", "4", "--threshold", "maxAnisotropy=2", "--json");
+  const run = assetgen(
+    "check",
+    "uv",
+    file,
+    "--texture-size",
+    "128x64",
+    "--padding",
+    "4",
+    "--threshold",
+    "maxAnisotropy=2",
+    "--json",
+  );
   assert.equal(run.status, 1, run.stderr);
   const result = report(run.stdout);
   assert.deepEqual(result.metrics.textureSize, { width: 128, height: 64 });
-  assert.ok(Math.abs((result.metrics.anisotropyMax as number) - 8) < 1e-5, "0.8 by 0.2 of a 128x64 texture is 102.4 by 12.8 pixels");
+  assert.ok(
+    Math.abs((result.metrics.anisotropyMax as number) - 8) < 1e-5,
+    "0.8 by 0.2 of a 128x64 texture is 102.4 by 12.8 pixels",
+  );
   const missing = assetgen("check", "uv", file, "--padding", "4");
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /--texture-size/);
@@ -49,21 +88,65 @@ test("check texture and check silhouette read PNG files", async () => {
   const folder = scratchFolder();
   const palette = writePalette(folder, ["#ff0000"]);
   const red = writePng(folder, "red", 4, 4, () => [255, 0, 0, 255]);
-  const texture = assetgen("check", "texture", red, "--palette", palette, "--threshold", "maxPaletteDistanceMax=0.01", "--json");
+  const texture = assetgen(
+    "check",
+    "texture",
+    red,
+    "--palette",
+    palette,
+    "--threshold",
+    "maxPaletteDistanceMax=0.01",
+    "--json",
+  );
   assert.equal(texture.status, 0, texture.stderr);
   assert.equal(report(texture.stdout).metrics.paletteDistanceMax, 0);
 
   const half = writePng(folder, "half", 4, 4, (x) => [255, 0, 0, x < 2 ? 255 : 0]);
-  const silhouette = assetgen("check", "silhouette", red, half, "--palette", palette, "--threshold", "minIou=0.9", "--json");
+  const silhouette = assetgen(
+    "check",
+    "silhouette",
+    red,
+    half,
+    "--palette",
+    palette,
+    "--threshold",
+    "minIou=0.9",
+    "--json",
+  );
   assert.equal(silhouette.status, 1, silhouette.stderr);
-  assert.deepEqual([report(silhouette.stdout).metrics.iou, report(silhouette.stdout).metrics.paletteHistogramDistance], [0.5, 0]);
+  assert.deepEqual(
+    [report(silhouette.stdout).metrics.iou, report(silhouette.stdout).metrics.paletteHistogramDistance],
+    [0.5, 0],
+  );
+});
+
+test("check texture without a palette measures the maps and leaves out the palette distance", async () => {
+  const folder = scratchFolder();
+  const red = writePng(folder, "red", 4, 4, () => [255, 0, 0, 255]);
+  const run = assetgen("check", "texture", red, "--threshold", "maxAtlasSize=4", "--json");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(report(run.stdout).metrics.paletteDistanceMax, null);
 });
 
 test("check lod takes one budget per file", async () => {
   const folder = scratchFolder();
-  const run = assetgen("check", "lod", await writeGlb(folder, "lod0", [grid(4)]), await writeGlb(folder, "lod1", [grid(3)]), "--budgets", "32,8", "--json");
+  const run = assetgen(
+    "check",
+    "lod",
+    await writeGlb(folder, "lod0", [grid(4)]),
+    await writeGlb(folder, "lod1", [grid(3)]),
+    "--budgets",
+    "32,8",
+    "--json",
+  );
   assert.equal(run.status, 1, run.stderr);
-  assert.deepEqual(report(run.stdout).verdicts.map((verdict) => [verdict.name, verdict.passed]), [["budgets[0]", true], ["budgets[1]", false]]);
+  assert.deepEqual(
+    report(run.stdout).verdicts.map((verdict) => [verdict.name, verdict.passed]),
+    [
+      ["budgets[0]", true],
+      ["budgets[1]", false],
+    ],
+  );
 });
 
 test("wrong usage exits 2 and says what is wrong", async () => {

@@ -35,7 +35,18 @@ type Device = {
   memory: { total: number; used: number; swapTotal: number; swapUsed: number };
   disk: { total: number; free: number };
   uptime: number;
-  gpu: { available: boolean; reason?: string; name?: string; utilisation?: number; memoryUsed?: number; memoryTotal?: number; temperature?: number; power?: number; powerLimit?: number; busy: boolean };
+  gpu: {
+    available: boolean;
+    reason?: string;
+    name?: string;
+    utilisation?: number;
+    memoryUsed?: number;
+    memoryTotal?: number;
+    temperature?: number;
+    power?: number;
+    powerLimit?: number;
+    busy: boolean;
+  };
   history: { cpu: number[]; memory: number[]; gpu: number[] };
 };
 
@@ -47,6 +58,14 @@ describe("device metrics", () => {
   let plain: ChildProcess;
   const proc = () => join(root, "proc");
   const device = async () => (await fetch(`${base}/api/device`)).json() as Promise<Device>;
+  const deviceWhen = async (ready: (d: Device) => boolean, deadlineMs = 15_000): Promise<Device> => {
+    const deadline = Date.now() + deadlineMs;
+    for (;;) {
+      const d = await device();
+      if (ready(d) || Date.now() > deadline) return d;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
   const nvidia = (mode: "error" | "ok" | "hang") => writeFileSync(join(root, "nvidia-mode"), mode);
 
   before(async () => {
@@ -54,7 +73,10 @@ describe("device metrics", () => {
     const store = join(root, "store");
     put(join(store, "_pipeline", "coverage.json"), JSON.stringify({ rows: [] }));
     put(join(proc(), "stat"), stat([100, 0, 100, 800, 0, 0, 0, 0], [300, 0, 100, 600, 0, 0, 0, 0]));
-    put(join(proc(), "meminfo"), "MemTotal:       32000000 kB\nMemFree:         2000000 kB\nMemAvailable:   24000000 kB\nSwapTotal:       8000000 kB\nSwapFree:        6000000 kB\n");
+    put(
+      join(proc(), "meminfo"),
+      "MemTotal:       32000000 kB\nMemFree:         2000000 kB\nMemAvailable:   24000000 kB\nSwapTotal:       8000000 kB\nSwapFree:        6000000 kB\n",
+    );
     put(join(proc(), "uptime"), "93784.52 180000.00\n");
     put(join(root, "sys", "class", "hwmon", "hwmon0", "name"), "nvme\n");
     put(join(root, "sys", "class", "hwmon", "hwmon0", "temp1_input"), "41000\n");
@@ -68,7 +90,14 @@ describe("device metrics", () => {
     chmodSync(smi, 0o755);
     nvidia("error");
     const config = join(root, "dashboard.json");
-    writeFileSync(config, JSON.stringify({ store, progress: { coverage: "_pipeline/coverage.json" }, device: { proc: proc(), sys: join(root, "sys"), nvidia_smi: [smi], sample_seconds: 1 } }));
+    writeFileSync(
+      config,
+      JSON.stringify({
+        store,
+        progress: { coverage: "_pipeline/coverage.json" },
+        device: { proc: proc(), sys: join(root, "sys"), nvidia_smi: [smi], sample_seconds: 1 },
+      }),
+    );
     const bare = join(root, "bare.json");
     writeFileSync(bare, JSON.stringify({ store, progress: { coverage: "_pipeline/coverage.json" } }));
     const port = await freePort();
@@ -124,12 +153,30 @@ describe("device metrics", () => {
   test("once nvidia-smi works, GPU metrics and a live history follow", async () => {
     nvidia("ok");
     put(join(proc(), "stat"), stat([150, 0, 150, 800, 0, 0, 0, 0], [400, 0, 100, 600, 0, 0, 0, 0]));
-    await new Promise((r) => setTimeout(r, 1600));
-    const d = await device();
+    const d = await deviceWhen(
+      (sample) =>
+        sample.gpu.available && sample.history.gpu.at(-1) === 87 && sample.cpu.cores.every((core) => core === 100),
+    );
     assert.equal(d.gpu.available, true);
     assert.deepEqual(
-      { name: d.gpu.name, utilisation: d.gpu.utilisation, memoryUsed: d.gpu.memoryUsed, memoryTotal: d.gpu.memoryTotal, temperature: d.gpu.temperature, power: d.gpu.power, powerLimit: d.gpu.powerLimit },
-      { name: "NVIDIA GeForce RTX 2080", utilisation: 87, memoryUsed: 6120, memoryTotal: 8192, temperature: 71, power: 182.4, powerLimit: 215 },
+      {
+        name: d.gpu.name,
+        utilisation: d.gpu.utilisation,
+        memoryUsed: d.gpu.memoryUsed,
+        memoryTotal: d.gpu.memoryTotal,
+        temperature: d.gpu.temperature,
+        power: d.gpu.power,
+        powerLimit: d.gpu.powerLimit,
+      },
+      {
+        name: "NVIDIA GeForce RTX 2080",
+        utilisation: 87,
+        memoryUsed: 6120,
+        memoryTotal: 8192,
+        temperature: 71,
+        power: 182.4,
+        powerLimit: 215,
+      },
     );
     assert.deepEqual(d.cpu.cores, [100, 100]);
     assert.ok(d.history.cpu.length >= 2);
@@ -140,9 +187,14 @@ describe("device metrics", () => {
   test("a hung nvidia-smi is killed and never piles up", async () => {
     nvidia("hang");
     await new Promise((r) => setTimeout(r, 7000));
-    const started = existsSync(join(root, "hung")) ? readFileSync(join(root, "hung"), "utf8").trim().split("\n").length : 0;
+    const started = existsSync(join(root, "hung"))
+      ? readFileSync(join(root, "hung"), "utf8").trim().split("\n").length
+      : 0;
     assert.ok(started >= 1 && started <= 2, `started ${started} times in 7 s`);
-    const running = spawnSync("pgrep", ["-f", join(root, "nvidia-smi")], { encoding: "utf8" }).stdout.trim().split("\n").filter(Boolean);
+    const running = spawnSync("pgrep", ["-f", join(root, "nvidia-smi")], { encoding: "utf8" })
+      .stdout.trim()
+      .split("\n")
+      .filter(Boolean);
     assert.ok(running.length <= 1, `${running.length} nvidia-smi still running`);
     nvidia("ok");
   });

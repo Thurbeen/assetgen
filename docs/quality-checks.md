@@ -35,7 +35,7 @@ Add `--json` for the full result. `node src/cli.ts check --help` lists every thr
 | 2 | wrong usage, an option of another check, a value out of range, or a file that cannot be read |
 | 3 | the check itself failed; the error is printed |
 
-A verdict reads `boundary edges 4 exceeds maxBoundaryEdges 0`. A threshold on a measure that could not be taken fails: `maxStretchL2` on a model with no UVs, for example. A model with no triangle passes every `max` threshold on a count, and fails a threshold on stretch or texel density, which cannot be measured on it.
+A verdict reads `boundary edges 4 exceeds maxBoundaryEdges 0`. A threshold on a measure that could not be taken fails: `maxStretchL2` on a model with no UVs, for example. `check mesh` and `check uv` fail every threshold on a model with no triangle, since nothing on it can be measured.
 
 An option with a negative value is written with `=`: `--symmetry-plane-x=-0.5`. Numbers are decimal, and a threshold is given once.
 
@@ -54,11 +54,16 @@ result.verdicts;                // [{ name, passed, value, limit, message }]
 
 ## Mesh
 
-`check mesh MODEL` reads every triangle primitive of a glTF or glb file, applies the node transforms, and welds vertices that have exactly the same position. A vertex no triangle uses is left out. glTF splits a vertex at every UV seam and hard edge, so topology is only visible after the weld. `--weld-tolerance D` welds on a grid of side `D` instead.
+`check mesh MODEL` reads every triangle primitive of a glTF or glb file, applies the node transforms, and welds vertices that have exactly the same position. glTF splits a vertex at every UV seam and hard edge, so topology is only visible after the weld. `--weld-tolerance D` welds on a grid of side `D` instead; a welded cell takes the position of its first vertex, so the symmetry error can move by up to about twice the cell's diagonal, `2√3·D`, but the bounds are always taken from the vertices before the weld.
+
+A vertex no triangle uses counts in `vertices` and nowhere else. A vertex used only by a degenerate triangle still counts in `weldedVertices`, the bounds and the symmetry.
 
 | Metric | Meaning | Threshold |
 | --- | --- | --- |
 | `triangles` | triangles in the file, for the budget of one LOD | `maxTriangles` |
+| `vertices` | vertices in the file, including those no triangle uses | |
+| `weldedVertices` | vertices left after the weld, among those a triangle uses | |
+| `boundsMin`, `boundsMax` | the box around every vertex a triangle uses | |
 | `boundaryEdges` | edges used by one triangle: a hole or an open border | `maxBoundaryEdges` |
 | `nonManifoldEdges` | edges used by three triangles or more | `maxNonManifoldEdges` |
 | `inconsistentEdges` | edges whose two triangles run the same way along them: one of the two is flipped | `maxInconsistentEdges` |
@@ -114,7 +119,7 @@ Not measured here:
 
 ## Textures
 
-`check texture MAP.png...` reads PNG files. `check texture MODEL` reads the base colour maps embedded in a glb, and counts its materials.
+`check texture FILE...` takes PNG files, models, or a mix of both. It reads each PNG file, and the base colour maps embedded in each model, whose materials it counts.
 
 | Metric | Meaning | Threshold |
 | --- | --- | --- |

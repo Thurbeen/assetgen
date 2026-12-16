@@ -2,10 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://assetgen.invalid/schemas/approvals.schema.json",
   "type": "object",
-  "required": [
-    "version",
-    "entries"
-  ],
+  "required": ["version", "entries"],
   "properties": {
     "version": {
       "type": "integer",
@@ -15,15 +12,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "asset",
-          "round",
-          "views",
-          "decision",
-          "comment",
-          "view_comments",
-          "at"
-        ],
+        "required": ["asset", "round", "views", "decision", "comment", "view_comments", "at"],
         "properties": {
           "asset": {
             "type": "string"
@@ -38,10 +27,7 @@
             }
           },
           "decision": {
-            "enum": [
-              "approved",
-              "comment"
-            ]
+            "enum": ["approved", "comment"]
           },
           "comment": {
             "type": "string"
@@ -53,9 +39,7 @@
             }
           },
           "at": {
-            "type": "string",
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
-            "description": "ISO 8601 date and time with its offset"
+            "$ref": "common.schema.json#/$defs/timestamp"
           },
           "text": {
             "type": "string"

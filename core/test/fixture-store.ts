@@ -118,7 +118,16 @@ export function coverage() {
     missing: 0,
     review: { approved: 1, "to review": 1 },
     rows: [
-      { id: "hero", kind: "character", expected: ["front", "back"], present: ["back", "front"], round: "full", status: "covered", review: "approved", approved_views: ["front", "back"] },
+      {
+        id: "hero",
+        kind: "character",
+        expected: ["front", "back"],
+        present: ["back", "front"],
+        round: "full",
+        status: "covered",
+        review: "approved",
+        approved_views: ["front", "back"],
+      },
       { id: "crate", kind: "prop", present: ["front"], round: "r1", status: "partial" },
     ],
     exceptions: [{ what: "fonts", reason: "not images" }],
@@ -146,7 +155,10 @@ export function makeStore(): string {
   write(join(store, "hero", "work", "full", "concept.png"), IMAGES.heroConcept);
   write(join(store, "hero", "work", "full", "concept_back.png"), IMAGES.heroBack);
   link(join(store, "hero", "work", "full", "concept.png"), join(store, "hero", "concept", "full", "concept.png"));
-  link(join(store, "hero", "work", "full", "concept_back.png"), join(store, "hero", "views", "full", "concept_back.png"));
+  link(
+    join(store, "hero", "work", "full", "concept_back.png"),
+    join(store, "hero", "views", "full", "concept_back.png"),
+  );
   write(join(store, "hero", "manifest.json"), json(heroManifest()));
   write(join(store, "crate", "concept", "r1", "concept.png"), IMAGES.crateConcept);
   write(join(store, "crate", "manifest.json"), json(crateManifest()));
@@ -154,7 +166,15 @@ export function makeStore(): string {
   write(join(store, ".sync_fixture.db"), "sync state");
   write(join(store, "_pipeline", "approvals.json"), json(approvals()));
   write(join(store, "_pipeline", "coverage.json"), json(coverage()));
-  write(join(store, "_pipeline", "manifests", "full.json"), json({ profile: "example-dark", model: "flux2-klein-4b", round: "full", assets: [{ id: "hero", kind: "character", seed: 7, description: "a hero", views: ["back"] }] }));
+  write(
+    join(store, "_pipeline", "manifests", "full.json"),
+    json({
+      profile: "example-dark",
+      model: "flux2-klein-4b",
+      round: "full",
+      assets: [{ id: "hero", kind: "character", seed: 7, description: "a hero", views: ["back"] }],
+    }),
+  );
   write(join(store, "_pipeline", "manifests", "full-left.mirror"), "");
   write(join(store, "_pipeline", "logs", "full.log"), "done\n");
   return store;
