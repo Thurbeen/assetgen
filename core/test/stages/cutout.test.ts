@@ -1,3 +1,4 @@
+import { readFindings } from "../../src/runner/findings.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,30 +46,71 @@ function seedModelCache(world: World) {
   writeFileSync(join(cacheOf(world), `${MODEL.sha256}.onnx`), MODEL.bytes);
 }
 
-const model = (url = "http://127.0.0.1:9/never-fetched.onnx", sha256 = MODEL.sha256) => ({ name: "stand-in", url, revision: MODEL_REVISION, sha256, size: MODEL.size });
+const model = (url = "http://127.0.0.1:9/never-fetched.onnx", sha256 = MODEL.sha256) => ({
+  name: "stand-in",
+  url,
+  revision: MODEL_REVISION,
+  sha256,
+  size: MODEL.size,
+});
 
 function cutoutBatch(world: World, name: string, png: Uint8Array, params: Record<string, unknown>): Batch {
   const source = join(tempDir("picture"), "concept.png");
   writeFileSync(source, png);
-  return batch(world, name, ["anvil"], [stage("concept", { worker: "images", params: { images: { "concept.png": source } } }), stage("cutout", { worker: "cutout", needs: ["concept"], params })], {
-    workers: {
-      images: { transport: { kind: "subprocess", argv: [process.execPath, IMAGE_WORKER] }, tool: { name: "fixture-images", version: "1.0.0" }, image: null, variants: { default: { min_vram_mib: 0 } } },
-      cutout: { transport: { kind: "in-process", stage: "cutout" }, tool: { name: "assetgen-cutout", version: "1.0.0" }, image: null, variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } } },
+  return batch(
+    world,
+    name,
+    ["anvil"],
+    [
+      stage("concept", { worker: "images", params: { images: { "concept.png": source } } }),
+      stage("cutout", { worker: "cutout", needs: ["concept"], params }),
+    ],
+    {
+      workers: {
+        images: {
+          transport: { kind: "subprocess", argv: [process.execPath, IMAGE_WORKER] },
+          tool: { name: "fixture-images", version: "1.0.0" },
+          image: null,
+          variants: { default: { min_vram_mib: 0 } },
+        },
+        cutout: {
+          transport: { kind: "in-process", stage: "cutout" },
+          tool: { name: "assetgen-cutout", version: "1.0.0" },
+          image: null,
+          variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } },
+        },
+      },
     },
-  });
+  );
 }
 
 type CutoutRecord = {
   state: string;
   error?: string;
   outputs: Record<string, string>;
-  metrics: { execution_provider: string; model_sha256: string; images: Record<string, { width: number; height: number; inference_ms: number; alpha_coverage: number; stray_islands: number; largest_stray_island_pixels: number }> };
+  metrics: {
+    execution_provider: string;
+    model_sha256: string;
+    images: Record<
+      string,
+      {
+        width: number;
+        height: number;
+        inference_ms: number;
+        alpha_coverage: number;
+        stray_islands: number;
+        largest_stray_island_pixels: number;
+      }
+    >;
+  };
   checks: { name: string; passed: boolean; value: number; limit: number; message: string }[];
   provenance: { model_revision: string; tool_versions: Record<string, string>; assetgen_commit: string };
 };
 
 function cutoutRecord(world: World): CutoutRecord {
-  const manifest = JSON.parse(readFileSync(join(world.store, "anvil", "manifest.json"), "utf8")) as { rounds: Record<string, { stages: Record<string, CutoutRecord> }> };
+  const manifest = JSON.parse(readFileSync(join(world.store, "anvil", "manifest.json"), "utf8")) as {
+    rounds: Record<string, { stages: Record<string, CutoutRecord> }>;
+  };
   const record = manifest.rounds["r1"]?.stages["cutout"];
   assert.ok(record, "the manifest holds no cutout record in round r1");
   return record;
@@ -76,12 +118,22 @@ function cutoutRecord(world: World): CutoutRecord {
 
 const sha256Of = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
-const pixelOf = (image: { width: number; data: ArrayLike<number>; channels: number }, x: number, y: number) => Array.from({ length: image.channels }, (_, channel) => image.data[(y * image.width + x) * image.channels + channel]);
+const pixelOf = (image: { width: number; data: ArrayLike<number>; channels: number }, x: number, y: number) =>
+  Array.from({ length: image.channels }, (_, channel) => image.data[(y * image.width + x) * image.channels + channel]);
 
 test("the cutout stage run through the runner writes the matte and the cut-out into a new round with sha256, provenance and metrics", () => {
   const world = makeWorld();
   seedModelCache(world);
-  assert.equal(addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: model(), checks: { min_alpha_coverage: 0.2, max_alpha_coverage: 0.4, max_stray_islands: 0 } })).stderr, "");
+  assert.equal(
+    addBatch(
+      world,
+      cutoutBatch(world, "b1", picture([BODY]), {
+        model: model(),
+        checks: { min_alpha_coverage: 0.2, max_alpha_coverage: 0.4, max_stray_islands: 0 },
+      }),
+    ).stderr,
+    "",
+  );
 
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 0, JSON.stringify(run.report.failed));
@@ -90,7 +142,8 @@ test("the cutout stage run through the runner writes the matte and the cut-out i
   const record = cutoutRecord(world);
   assert.equal(record.state, "checked");
   assert.deepEqual(Object.keys(record.outputs).sort(), ["cutout/r1/concept.cutout.png", "cutout/r1/concept.matte.png"]);
-  for (const [path, sha256] of Object.entries(record.outputs)) assert.equal(sha256Of(join(world.store, "anvil", path)), sha256);
+  for (const [path, sha256] of Object.entries(record.outputs))
+    assert.equal(sha256Of(join(world.store, "anvil", path)), sha256);
   assert.equal(cli(world, "verify").code, 0);
 
   assert.equal(record.provenance.model_revision, `stand-in@${MODEL_REVISION}`);
@@ -105,11 +158,14 @@ test("the cutout stage run through the runner writes the matte and the cut-out i
   assert.ok(Math.abs(measured.alpha_coverage - 0.3) < 0.03, `coverage ${measured.alpha_coverage}`);
   assert.equal(measured.stray_islands, 0);
   assert.ok(measured.inference_ms >= 0);
-  assert.deepEqual(record.checks.map((check) => [check.name, check.passed]), [
-    ["concept.png min_alpha_coverage", true],
-    ["concept.png max_alpha_coverage", true],
-    ["concept.png max_stray_islands", true],
-  ]);
+  assert.deepEqual(
+    record.checks.map((check) => [check.name, check.passed]),
+    [
+      ["concept.png min_alpha_coverage", true],
+      ["concept.png max_alpha_coverage", true],
+      ["concept.png max_stray_islands", true],
+    ],
+  );
 
   const matte = decode(readFileSync(join(world.store, "anvil", "cutout/r1/concept.matte.png")));
   assert.deepEqual([matte.width, matte.height, matte.channels], [WIDTH, HEIGHT, 1]);
@@ -121,20 +177,29 @@ test("the cutout stage run through the runner writes the matte and the cut-out i
   assert.deepEqual(pixelOf(cutout, 1, 1), [...BACKGROUND, 0]);
 });
 
-test("an image whose matte has stray islands fails the stray-island check and keeps its matte for inspection", () => {
+test("an image whose matte has stray islands opens a finding, stops the stage at produced and keeps its matte for inspection", () => {
   const world = makeWorld();
   seedModelCache(world);
-  addBatch(world, cutoutBatch(world, "b1", picture([BODY, ...STRAY]), { model: model(), checks: { max_stray_islands: 0 } }));
+  addBatch(
+    world,
+    cutoutBatch(world, "b1", picture([BODY, ...STRAY]), { model: model(), checks: { max_stray_islands: 0 } }),
+  );
 
   const run = cliJson<RunReport>(world, "run");
-  assert.equal(run.code, 1);
-  assert.deepEqual(run.report.failed.map((failure) => [failure.stage, failure.error]), [["cutout", "a check failed: concept.png: stray islands 2 exceeds max_stray_islands 0"]]);
+  assert.deepEqual(run.report.failed, []);
+  assert.deepEqual(
+    readFindings(world.store).findings.map((finding) => [finding.stage, finding.source, finding.what]),
+    [["cutout", "check", "concept.png: stray islands 2 exceeds max_stray_islands 0"]],
+  );
 
   const record = cutoutRecord(world);
-  assert.equal(record.state, "failed");
+  assert.equal(record.state, "produced");
   assert.equal(record.metrics.images["concept.png"]?.stray_islands, 2);
   assert.ok((record.metrics.images["concept.png"]?.largest_stray_island_pixels ?? 0) > 0);
-  assert.deepEqual(record.checks.map((check) => [check.name, check.passed, check.value, check.limit]), [["concept.png max_stray_islands", false, 2, 0]]);
+  assert.deepEqual(
+    record.checks.map((check) => [check.name, check.passed, check.value, check.limit]),
+    [["concept.png max_stray_islands", false, 2, 0]],
+  );
   assert.ok(existsSync(join(world.store, "anvil", "cutout/r1/concept.matte.png")));
   assert.equal(cli(world, "verify").code, 0);
 });
@@ -169,7 +234,10 @@ test("the weights are downloaded once into the cache folder outside the store, a
     const other = makeWorld();
     addBatch(other, cutoutBatch(other, "b1", picture([BODY]), { model: model(url, "0".repeat(64)) }));
     assert.equal(await cliStart(other, "run").exited, 1);
-    assert.match(cutoutRecord(other).error ?? "", /is not the pinned model: its sha256 is [0-9a-f]{64}, the model is pinned to 0{64}/);
+    assert.match(
+      cutoutRecord(other).error ?? "",
+      /is not the pinned model: its sha256 is [0-9a-f]{64}, the model is pinned to 0{64}/,
+    );
     assert.equal(existsSync(join(cacheOf(other), `${"0".repeat(64)}.onnx`)), false);
   });
 });
@@ -177,10 +245,15 @@ test("the weights are downloaded once into the cache folder outside the store, a
 test("a batch that names an in-process stage the core does not have is refused", () => {
   const world = makeWorld();
   const spec = cutoutBatch(world, "b1", picture([BODY]), {});
-  spec.workers["cutout"] = { ...spec.workers["cutout"]!, transport: { kind: "in-process", stage: "matting" } };
+  const worker = spec.workers["cutout"];
+  assert.ok(worker);
+  spec.workers["cutout"] = { ...worker, transport: { kind: "in-process", stage: "matting" } };
   const added = addBatch(world, spec);
   assert.equal(added.code, 1);
-  assert.match(added.stderr, /stage cutout runs the in-process stage matting, which the core does not have; it has cutout/);
+  assert.match(
+    added.stderr,
+    /stage cutout runs the in-process stage matting, which the core does not have; it has cutout/,
+  );
 });
 
 test("a cutout threshold the stage does not know fails the job with its name", () => {
@@ -238,9 +311,15 @@ test("a download killed half way leaves no file behind once the next job has run
 });
 
 test("a 16-bit image and a grey image with alpha are read as 8-bit RGB", () => {
-  const deep = decodeRgb(encode({ width: 1, height: 1, data: Uint16Array.from([0xffff, 0x8000, 0x0100]), channels: 3, depth: 16 }), "deep.png");
+  const deep = decodeRgb(
+    encode({ width: 1, height: 1, data: Uint16Array.from([0xffff, 0x8000, 0x0100]), channels: 3, depth: 16 }),
+    "deep.png",
+  );
   assert.deepEqual([...deep.data], [255, 128, 1]);
-  const grey = decodeRgb(encode({ width: 2, height: 1, data: Uint8Array.from([200, 0, 7, 255]), channels: 2, depth: 8 }), "grey.png");
+  const grey = decodeRgb(
+    encode({ width: 2, height: 1, data: Uint8Array.from([200, 0, 7, 255]), channels: 2, depth: 8 }),
+    "grey.png",
+  );
   assert.deepEqual([...grey.data], [200, 200, 200, 7, 7, 7]);
 });
 
@@ -249,7 +328,12 @@ test("a model address that answers 404 with a page that never ends fails the job
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const world = makeWorld();
-    addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: model(`http://127.0.0.1:${(server.address() as AddressInfo).port}/model.onnx`) }));
+    addBatch(
+      world,
+      cutoutBatch(world, "b1", picture([BODY]), {
+        model: model(`http://127.0.0.1:${(server.address() as AddressInfo).port}/model.onnx`),
+      }),
+    );
     const started = Date.now();
     assert.equal(await cliStart(world, "run").exited, 1);
     assert.ok(Date.now() - started < 20_000, `the run took ${Date.now() - started} ms to end`);

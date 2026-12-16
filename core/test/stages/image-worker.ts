@@ -14,6 +14,14 @@ for (const [name, source] of Object.entries(job.params.images)) {
   copyFileSync(source, join(dir, job.output_dir, name));
   outputs[name] = createHash("sha256").update(readFileSync(source)).digest("hex");
 }
-const result = { version: 2, job_key: job.job_key, status: "ok", outputs, metrics: {}, model_revision: null, tool_versions: {} };
+const result = {
+  version: 2,
+  job_key: job.job_key,
+  status: "ok",
+  outputs,
+  metrics: {},
+  model_revision: null,
+  tool_versions: {},
+};
 writeFileSync(join(dir, "result.json.tmp"), JSON.stringify(result));
 renameSync(join(dir, "result.json.tmp"), join(dir, "result.json"));

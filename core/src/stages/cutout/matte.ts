@@ -18,11 +18,13 @@ export function decodeRgb(bytes: Uint8Array, name: string): Pixels {
   const pixels = png.width * png.height;
   const channels = source.length / pixels;
   const shift = png.palette ? 0 : png.depth - 8;
-  if (shift !== 0 && shift !== 8) throw new JobFailure(`the input ${name} has ${png.depth} bits per channel; only 8 and 16 are read`);
+  if (shift !== 0 && shift !== 8)
+    throw new JobFailure(`the input ${name} has ${png.depth} bits per channel; only 8 and 16 are read`);
   const grey = channels <= 2;
   const data = new Uint8Array(pixels * RGB);
   for (let pixel = 0; pixel < pixels; pixel++)
-    for (let channel = 0; channel < RGB; channel++) data[pixel * RGB + channel] = (source[pixel * channels + (grey ? 0 : channel)] as number) >> shift;
+    for (let channel = 0; channel < RGB; channel++)
+      data[pixel * RGB + channel] = (source[pixel * channels + (grey ? 0 : channel)] as number) >> shift;
   return { width: png.width, height: png.height, channels: RGB, data };
 }
 
@@ -31,7 +33,9 @@ export function modelInput(image: Pixels, size: number): Float32Array {
   const plane = size * size;
   const input = new Float32Array(RGB * plane);
   for (let pixel = 0; pixel < plane; pixel++)
-    for (let channel = 0; channel < RGB; channel++) input[channel * plane + pixel] = ((data[pixel * RGB + channel] as number) / 255 - (MEAN[channel] as number)) / (DEVIATION[channel] as number);
+    for (let channel = 0; channel < RGB; channel++)
+      input[channel * plane + pixel] =
+        ((data[pixel * RGB + channel] as number) / 255 - (MEAN[channel] as number)) / (DEVIATION[channel] as number);
   return input;
 }
 
@@ -40,7 +44,8 @@ export function matteOf(logits: Float32Array, size: number, width: number, heigh
   return resample({ width: size, height: size, channels: 1, data: alpha }, width, height, BICUBIC).data;
 }
 
-export const encodeMatte = (alpha: Uint8Array, width: number, height: number): Uint8Array => encode({ width, height, data: alpha, channels: 1, depth: 8 });
+export const encodeMatte = (alpha: Uint8Array, width: number, height: number): Uint8Array =>
+  encode({ width, height, data: alpha, channels: 1, depth: 8 });
 
 export function encodeCutout(image: Pixels, alpha: Uint8Array): Uint8Array {
   const data = new Uint8Array(image.width * image.height * RGBA);

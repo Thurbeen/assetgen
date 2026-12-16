@@ -153,7 +153,7 @@ The image steps are in-process stages; each takes the input named `concept.png` 
 
 The masks differ from the ones Pillow draws for the same shape only in the shade of their antialiased edge pixels, because the polygon and ellipse are filled by a rule close to Pillow's and not Pillow's own code. A test holds the hexagon mask of a 16 pixel picture within 32 of 255 levels of Pillow's on those pixels.
 
-Pictures are read and written with fast-png. Resizing uses a resampler that gives Pillow's pixels for its bilinear and bicubic filters; `core/src/stages/cutout/resample.ts` and its test are the files of the cutout unit, copied unchanged so both changes merge.
+Pictures are read and written with fast-png. Resizing uses a resampler that gives Pillow's pixels for its bilinear and bicubic filters; `core/src/stages/cutout/resample.ts` and its test are shared with the [cutout](cutout.md) stage.
 
 ## Rulings
 

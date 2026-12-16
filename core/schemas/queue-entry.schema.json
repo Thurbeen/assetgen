@@ -97,25 +97,6 @@
                       }
                     },
                     "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "required": [
-                      "kind",
-                      "stage"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "enum": [
-                          "in-process"
-                        ]
-                      },
-                      "stage": {
-                        "type": "string",
-                        "description": "a stage the core runs in the runner's own process, by its name in core/src/stages/"
-                      }
-                    },
-                    "additionalProperties": false
                   }
                 ]
               },

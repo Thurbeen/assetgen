@@ -79,10 +79,26 @@ export function measureMatte(alpha: Uint8Array, width: number, height: number): 
 }
 
 const RULES = {
-  min_alpha_coverage: { bound: "min", measure: "alpha coverage", value: (metrics: MatteMetrics) => metrics.alpha_coverage },
-  max_alpha_coverage: { bound: "max", measure: "alpha coverage", value: (metrics: MatteMetrics) => metrics.alpha_coverage },
-  max_stray_islands: { bound: "max", measure: "stray islands", value: (metrics: MatteMetrics) => metrics.stray_islands },
-  max_stray_island_pixels: { bound: "max", measure: "largest stray island in pixels", value: (metrics: MatteMetrics) => metrics.largest_stray_island_pixels },
+  min_alpha_coverage: {
+    bound: "min",
+    measure: "alpha coverage",
+    value: (metrics: MatteMetrics) => metrics.alpha_coverage,
+  },
+  max_alpha_coverage: {
+    bound: "max",
+    measure: "alpha coverage",
+    value: (metrics: MatteMetrics) => metrics.alpha_coverage,
+  },
+  max_stray_islands: {
+    bound: "max",
+    measure: "stray islands",
+    value: (metrics: MatteMetrics) => metrics.stray_islands,
+  },
+  max_stray_island_pixels: {
+    bound: "max",
+    measure: "largest stray island in pixels",
+    value: (metrics: MatteMetrics) => metrics.largest_stray_island_pixels,
+  },
 } as const;
 
 const Share = Type.Number({ minimum: 0, maximum: 1 });
@@ -108,7 +124,13 @@ export function judgeMatte(image: string, metrics: MatteMetrics, thresholds: Thr
     const value = rule.value(metrics);
     const passed = rule.bound === "max" ? value <= limit : value >= limit;
     const outcome = passed ? "is within" : rule.bound === "max" ? "exceeds" : "is under";
-    checks.push({ name: `${image} ${name}`, passed, value, limit, message: `${image}: ${rule.measure} ${value} ${outcome} ${name} ${limit}` });
+    checks.push({
+      name: `${image} ${name}`,
+      passed,
+      value,
+      limit,
+      message: `${image}: ${rule.measure} ${value} ${outcome} ${name} ${limit}`,
+    });
   }
   return checks;
 }

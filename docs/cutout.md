@@ -79,7 +79,7 @@ The matte is cut at alpha 128. Pixels at or above it are the silhouette; an isla
 | `subject_box` | left, top, right and bottom of the silhouette, as the Python stage records it | none |
 | `inference_ms`, `duration_ms` | the model's run, and the whole image from decoding to the two files written | none |
 
-Each threshold given makes one check per image, recorded in the stage's `checks` with its value, its limit and a sentence. When one does not pass, the runner records the stage as `failed` with the sentences as its `error`, and keeps the outputs, the metrics and the checks in the record so the matte can be looked at. The stages after it wait, and `run` exits 1. A review entry does not lift a failed check: the way past it is a batch with other thresholds or params, which is a new job.
+Each threshold given makes one check per image, recorded in the stage's `checks` with its value, its limit and a sentence. When one does not pass, the runner opens a finding for it (source `check`) and the stage stays `produced`, as the [runner](runner.md#stage-states) says: the outputs, the metrics and the checks stay in the record so the matte can be looked at, and the stages after it wait. An owner's approval of its files, or a redo request, moves it on.
 
 ## Parity with the PyTorch stage
 
@@ -103,7 +103,7 @@ The stage follows the Python stage step by step so the mattes can be compared: P
 | Who picks the execution provider | The runner: CUDA only for a job it started as a GPU job. The job picks with `params.variant`. | The stage cannot reach the card without the lock, and the variant is in the job key. |
 | A busy card | The GPU job waits, as every GPU job does. A batch that must not wait uses the `default` variant. | One rule for the card. Falling back inside a job would record a provider the job did not ask for. |
 | Which file on the GPU | The 16-bit one. | The 32-bit one does not fit 8 GB. |
-| A failed check | The stage is `failed`, with its outputs kept. | A matte that fails must be seen to be judged, and the stages after it must not start. |
+| A failed check | A finding, and the stage stays `produced` with its outputs kept. | The runner's rule for every check. A matte that fails must be seen to be judged, and the stages after it must not start. |
 | The shape of a check | `name`, `passed`, `value`, `limit`, `message`, as the mesh checks of unit 7 report a verdict. | One shape for every automatic check when the two units meet. |
 | Output names | `<name>.matte.png` and `<name>.cutout.png` for the input `<name>.png`. | One job cuts out every view of an asset. |
 | PNG reading and writing | `fast-png` 8.0.0. | Unit 7 reads PNG with it; no native image library is needed. |
@@ -111,8 +111,6 @@ The stage follows the Python stage step by step so the mattes can be compared: P
 ## Not built in this unit
 
 - A session that stays loaded between jobs: each job hashes the cached file and loads the model again (the load alone took 5.1 to 6.9 s on an 8 GB GPU, on three synthetic images).
-- A person's override of a failed check.
 - A core-supplied version for an in-process stage, so the job key would follow the code without the batch's help.
-- Trying a failed check again only when something changed: the next `run` runs the job again, as it does for every failed job.
 - A tolerance test against PyTorch in the CI: it needs the weights. The parity script is the check, run by hand.
 - Cutouts for a store the Python pipeline wrote: the runner does not write to such a store yet.

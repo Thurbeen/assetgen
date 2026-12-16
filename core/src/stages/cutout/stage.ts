@@ -22,7 +22,11 @@ const Params = Type.Object(
 
 const PNG = /\.png$/i;
 const ERRORS_ONLY = 3;
-const PINNED: Record<string, string> = (JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies;
+const PINNED: Record<string, string> = (
+  JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "package.json"), "utf8")) as {
+    dependencies: Record<string, string>;
+  }
+).dependencies;
 const TOOLS = ["onnxruntime-node", "fast-png"];
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -33,7 +37,11 @@ type Picture = { name: string; stem: string; path: string };
 function picturesOf(run: JobRun): Picture[] {
   const pictures = Object.entries(run.job.inputs)
     .filter(([name]) => PNG.test(name))
-    .map(([name, input]) => ({ name: basename(name), stem: basename(name).replace(PNG, ""), path: join(run.dir, input.path) }))
+    .map(([name, input]) => ({
+      name: basename(name),
+      stem: basename(name).replace(PNG, ""),
+      path: join(run.dir, input.path),
+    }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   if (pictures.length === 0) throw new JobFailure("the cutout stage was given no PNG input");
   const twice = pictures.find((picture, index) => pictures.findIndex((other) => other.stem === picture.stem) !== index);
@@ -45,7 +53,9 @@ async function sessionFor(model: string, provider: "cuda" | "cpu"): Promise<Infe
   try {
     return await InferenceSession.create(model, { executionProviders: [provider], logSeverityLevel: ERRORS_ONLY });
   } catch (error) {
-    throw new JobFailure(`ONNX Runtime cannot load the model on the ${provider} execution provider: ${(error as Error).message}`);
+    throw new JobFailure(
+      `ONNX Runtime cannot load the model on the ${provider} execution provider: ${(error as Error).message}`,
+    );
   }
 }
 
@@ -67,7 +77,8 @@ export async function cutout(run: JobRun): Promise<JobResult> {
   const session = await sessionFor(model, provider);
   const modelLoadMs = millisecondsSince(loading);
   const [inputName, outputName] = [session.inputNames[0], session.outputNames[0]];
-  if (inputName === undefined || outputName === undefined) throw new JobFailure(`the model ${spec.name} names no input or no output`);
+  if (inputName === undefined || outputName === undefined)
+    throw new JobFailure(`the model ${spec.name} names no input or no output`);
 
   const outputs: Record<string, string> = {};
   const images: Record<string, object> = {};
@@ -80,8 +91,14 @@ export async function cutout(run: JobRun): Promise<JobResult> {
       const inferring = performance.now();
       const logits = (await infer(session, { [inputName]: input }, provider))[outputName]?.data;
       const inferenceMs = millisecondsSince(inferring);
-      if (!(logits instanceof Float32Array) || logits.length !== spec.size * spec.size) throw new JobFailure(`the model ${spec.name} did not answer one ${spec.size}x${spec.size} matte of 32-bit floats`);
-      if (logits.some(Number.isNaN)) throw new JobFailure(`the model ${spec.name} answered values that are not numbers for ${picture.name} on the ${provider} execution provider`);
+      if (!(logits instanceof Float32Array) || logits.length !== spec.size * spec.size)
+        throw new JobFailure(
+          `the model ${spec.name} did not answer one ${spec.size}x${spec.size} matte of 32-bit floats`,
+        );
+      if (logits.some(Number.isNaN))
+        throw new JobFailure(
+          `the model ${spec.name} answered values that are not numbers for ${picture.name} on the ${provider} execution provider`,
+        );
       const alpha = matteOf(logits, spec.size, image.width, image.height);
       for (const [file, bytes] of [
         [`${picture.stem}.matte.png`, encodeMatte(alpha, image.width, image.height)],
@@ -92,7 +109,13 @@ export async function cutout(run: JobRun): Promise<JobResult> {
       }
       const measured = measureMatte(alpha, image.width, image.height);
       checks.push(...judgeMatte(picture.name, measured, params.checks ?? {}));
-      images[picture.name] = { width: image.width, height: image.height, inference_ms: inferenceMs, duration_ms: millisecondsSince(started), ...measured };
+      images[picture.name] = {
+        width: image.width,
+        height: image.height,
+        inference_ms: inferenceMs,
+        duration_ms: millisecondsSince(started),
+        ...measured,
+      };
     }
   } finally {
     await session.release();

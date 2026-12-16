@@ -17,7 +17,11 @@ export const ModelSpec = Type.Object(
     url: Type.String({ description: "where the ONNX file is downloaded from; it names the revision" }),
     revision: Type.String({ description: "the revision of the repository the file is pinned to" }),
     sha256: Sha256,
-    size: Type.Integer({ minimum: 1, maximum: LARGEST_INPUT_SIDE, description: "the width and height in pixels of the model's input and output" }),
+    size: Type.Integer({
+      minimum: 1,
+      maximum: LARGEST_INPUT_SIDE,
+      description: "the width and height in pixels of the model's input and output",
+    }),
   },
   { additionalProperties: false },
 );
@@ -38,7 +42,10 @@ const birefnet = (file: string, sha256: string): ModelSpec => ({
 
 export const BIREFNET = birefnet("onnx/model.onnx", "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c");
 
-export const BIREFNET_HALF_PRECISION = birefnet("onnx/model_fp16.onnx", "3654c741eb80bd926ada8fed1713b506ccf8d30eb1f6487e87eb9f234f33df09");
+export const BIREFNET_HALF_PRECISION = birefnet(
+  "onnx/model_fp16.onnx",
+  "3654c741eb80bd926ada8fed1713b506ccf8d30eb1f6487e87eb9f234f33df09",
+);
 
 export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   const cache = env["ASSETGEN_CACHE"] || join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "assetgen");
@@ -51,9 +58,12 @@ async function fetchInto(spec: ModelSpec, path: string, stalled: AbortSignal, by
     response = await fetch(spec.url, { signal: stalled });
   } catch (error) {
     const cause = (error as Error).cause;
-    throw new JobFailure(`cannot download the model ${spec.url}: ${cause instanceof Error ? cause.message : (error as Error).message}`);
+    throw new JobFailure(
+      `cannot download the model ${spec.url}: ${cause instanceof Error ? cause.message : (error as Error).message}`,
+    );
   }
-  if (!response.ok || !response.body) throw new JobFailure(`cannot download the model ${spec.url}: the server answered ${response.status}`);
+  if (!response.ok || !response.body)
+    throw new JobFailure(`cannot download the model ${spec.url}: the server answered ${response.status}`);
   const temporary = `${path}.${process.pid}.tmp`;
   const hash = createHash("sha256");
   const file = await open(temporary, "w");
@@ -65,7 +75,10 @@ async function fetchInto(spec: ModelSpec, path: string, stalled: AbortSignal, by
     }
     await file.sync();
     const actual = hash.digest("hex");
-    if (actual !== spec.sha256) throw new JobFailure(`${spec.url} is not the pinned model: its sha256 is ${actual}, the model is pinned to ${spec.sha256}`);
+    if (actual !== spec.sha256)
+      throw new JobFailure(
+        `${spec.url} is not the pinned model: its sha256 is ${actual}, the model is pinned to ${spec.sha256}`,
+      );
     renameSync(temporary, path);
   } catch (error) {
     if (error instanceof JobFailure) throw error;
@@ -78,7 +91,10 @@ async function fetchInto(spec: ModelSpec, path: string, stalled: AbortSignal, by
 
 async function download(spec: ModelSpec, path: string) {
   const stalled = new AbortController();
-  const stallTimer = setTimeout(() => stalled.abort(new Error(`no byte arrived for ${STALLED_AFTER_MS / 1000} s`)), STALLED_AFTER_MS);
+  const stallTimer = setTimeout(
+    () => stalled.abort(new Error(`no byte arrived for ${STALLED_AFTER_MS / 1000} s`)),
+    STALLED_AFTER_MS,
+  );
   try {
     await fetchInto(spec, path, stalled.signal, () => stallTimer.refresh());
   } finally {
@@ -98,7 +114,10 @@ function isAlive(pid: number): boolean {
 
 function removeDownloadsLeftByDeadProcesses(dir: string, file: string) {
   for (const name of readdirSync(dir)) {
-    const pid = name.startsWith(`${file}.`) && name.endsWith(".tmp") ? Number(name.slice(file.length + 1, -".tmp".length)) : Number.NaN;
+    const pid =
+      name.startsWith(`${file}.`) && name.endsWith(".tmp")
+        ? Number(name.slice(file.length + 1, -".tmp".length))
+        : Number.NaN;
     if (Number.isInteger(pid) && !isAlive(pid)) rmSync(join(dir, name), { force: true });
   }
 }
