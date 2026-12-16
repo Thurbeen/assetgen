@@ -29,9 +29,9 @@ Every step has:
 | Field | What it holds |
 | --- | --- |
 | `state` | `queued`, `running`, `done` or `failed`. A gate is `failed` when a check did not pass or a redo was asked for. |
-| `detail` | Why it is in that state: the stage state, the reason it waits (`concept is checked, its gate needs approved`), `ready to run`, or `approval void: <file> changed`. |
+| `detail` | Why it is in that state: the stage state, the reason it waits (`concept is checked, its gate needs approved`, or for a gate `waits for the owner's approval`), `ready to run`, or `approval void: <file> changed`. |
 | `round`, `job_key`, `worker` | Where the outputs are and which job made them. |
-| `started_at`, `ended_at` | From the runner's events: the last `running` event of the job, and the event that ended it. A gate's `ended_at` is its last decision, or its `checked` event. |
+| `started_at`, `ended_at` | From the runner's events: the last `running` event of the job, and the event that ended it. A gate that is done or failed has as `ended_at` its last decision, or its `checked` event; a gate that waits has none. |
 | `inputs`, `outputs` | Files with `name`, `path` in the store, `sha256` and `media` (`image`, `model` or `other`, by extension). The dashboard adds a `url` that serves the file. |
 | `metrics`, `checks` | As the stage record holds them. |
 | `findings`, `decisions` | The findings and review entries about this stage of this round. |
@@ -75,7 +75,7 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 
 ## Rented GPUs
 
-`core/src/rentals-report.ts` reads the instance records of the rental unit, `_pipeline/rentals/instances/<name>.json`, and `rentals.ceiling` in `_pipeline/settings.json`. For each instance it gives the pod id, GPU type and count, state (`starting`, `running`, `deleted`), seconds, cost at its listed price, and `forgotten`: not deleted while no runner holds the store or its batch is not running, so a pod left by a killed runner is flagged too. The total spent is set against the ceiling. A forgotten instance raises an alert on the Runs page and a count on the Monitor link of every page. The dashboard only reads these records; it calls no provider.
+`core/src/rentals-report.ts` reads the instance records of the rental unit, `_pipeline/rentals/instances/<name>.json`, and `rentals.ceiling` in `_pipeline/settings.json`. For each instance it gives the pod id, GPU type and count, state (`starting`, `running`, `deleted`), seconds, cost at its listed price, and `forgotten`: not deleted while no runner holds the store or its batch is not running, so a pod left by a killed runner is flagged too. Whether a runner holds the store is read from `/proc/net/unix`, so the dashboard must run in the runner's network namespace: in a container of its own it would see every pod as forgotten. A record that cannot be read counts with the forgotten ones, since it may be a pod still billing. The total spent is set against the ceiling. A forgotten instance raises an alert on the Runs page and a count on the Monitor link of every page. The dashboard only reads these records; it calls no provider.
 
 ## What the runner keeps for it
 

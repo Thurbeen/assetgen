@@ -141,6 +141,10 @@ describe("every step of every run, through the dashboard", () => {
       instance("done", { created_at: iso(7200), running_at: iso(7140), deleted_at: iso(3600) }),
     );
     writeJson(
+      join(rentals, "garbled.json"),
+      instance("garbled", { created_at: "yesterday", running_at: null, deleted_at: null }),
+    );
+    writeJson(
       join(rentals, "left.json"),
       instance("left", { created_at: iso(3600), running_at: iso(3540), deleted_at: null }),
     );
@@ -436,6 +440,10 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(byName.left?.forgotten, true, "its batch is not running, yet the instance is");
     assert.equal(byName.left?.gpu_type, "NVIDIA GeForce RTX 4090");
     assert.ok(Math.abs(rentals.spent - 1.8) < 0.01, `spent ${rentals.spent}`);
+    const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as {
+      counts: { forgottenRentals: number };
+    };
+    assert.equal(summary.counts.forgottenRentals, 2, "the forgotten pod and the record nobody can read");
     const shape = step(await steps(), "anvil", "shape");
     assert.equal(shape.rental?.name, "left", "a step names the pod its batch rented for it");
     assert.equal(shape.rental?.gpu_type, "NVIDIA GeForce RTX 4090");

@@ -67,7 +67,8 @@ export function steps(config: Config) {
 
 export function forgottenRentals(config: Config): number {
   try {
-    return rentalsReport(config.store).instances.filter((instance) => instance.forgotten).length;
+    const rentals = rentalsReport(config.store);
+    return rentals.instances.filter((instance) => instance.forgotten).length + rentals.unreadable.length;
   } catch {
     return 0;
   }

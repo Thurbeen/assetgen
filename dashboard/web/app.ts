@@ -2163,6 +2163,7 @@ function rentalsCard(rentals: Rentals): string {
   return `<section class="card rentals" aria-label="Rented GPUs">
     <div class="label">${icon("rental", "sm")} Rented GPUs ${rentals.enabled ? "" : `<span class="mono note">rentals disabled</span>`}</div>
     ${forgotten.length ? `<p class="alert" role="alert">${icon("alert", "sm")} ${forgotten.length} rented ${forgotten.length === 1 ? "GPU is" : "GPUs are"} still running with no batch running: delete ${forgotten.length === 1 ? "it" : "them"} or run the watchdog.</p>` : ""}
+    ${rentals.unreadable.length ? `<p class="alert" role="alert">${icon("alert", "sm")} ${rentals.unreadable.length} rental ${rentals.unreadable.length === 1 ? "record cannot" : "records cannot"} be read, so a pod may be billing unseen: ${esc(rentals.unreadable.join(", "))}</p>` : ""}
     <div class="kpi">${money(rentals.spent)}<small> spent${rentals.ceiling === null ? ", no ceiling set" : ` of ${money(rentals.ceiling)}`}</small></div>
     ${rentals.ceiling === null ? "" : `<div class="bar" role="img" aria-label="${Math.round(used)}% of the ceiling spent"><i style="width:${used}%;background:${used > 80 ? "var(--ember)" : "var(--moss)"}"></i></div>`}
     <div class="mono note">${live.length} running now · ${rentals.instances.length} rented in all${rentals.unreadable.length ? ` · ${rentals.unreadable.length} unreadable records` : ""}</div>
