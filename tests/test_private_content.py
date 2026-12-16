@@ -1,0 +1,202 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "private_content.py"
+
+
+def git(repo: Path, *args: str) -> str:
+    identity = ["-c", "user.name=tester", "-c", "user.email=tester@example.test"]
+    return subprocess.run(["git", "-C", str(repo), *identity, *args], check=True, capture_output=True, text=True).stdout
+
+
+def commit(repo: Path, name: str, text: str, message: str) -> str:
+    path = repo / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD").strip()
+
+
+def check(repo: Path, hashes: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "check", "--hashes", str(hashes), *args],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.fixture
+def hashes(tmp_path: Path) -> Path:
+    private = tmp_path / "private"
+    (private / "generators").mkdir(parents=True)
+    (private / "generators" / "zorblat.py").write_text("")
+    (private / "generators" / "lantern.py").write_text("")
+    (private / "inventory.json").write_text(
+        json.dumps(
+            {"rows": [{"id": "prop_moon_gate"}, {"id": "icon-quux-anvil"}, {"id": "lantern_gate"}, {"id": "glim"}]}
+        )
+    )
+    (private / "ordinary.txt").write_text("lantern\nmoon\ngate\nprop\nicon\nanvil\nvelvet\n")
+    (private / "private-content.toml").write_text(
+        f"""
+terms = ["Velvet Harbor", "velvet"]
+ordinary = ["glim"]
+ordinary_words = "{private / "ordinary.txt"}"
+
+[[ids]]
+file = "{private / "inventory.json"}"
+list = "rows"
+key = "id"
+
+[[stems]]
+glob = "{private / "generators"}/*.py"
+"""
+    )
+    out = tmp_path / "hashes.txt"
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), "refresh", "--config", str(private / "private-content.toml"), "--out", str(out)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    return out
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    git(folder, "init", "-q", "-b", "main")
+    commit(folder, "README.md", "A lantern by the gate, under the moon.\n", "docs: start")
+    return folder
+
+
+def test_the_hash_file_holds_no_private_name_in_clear(hashes: Path):
+    text = hashes.read_text().lower()
+
+    for name in ("zorblat", "velvet", "harbor", "quux", "moon"):
+        assert name not in text
+
+
+def test_a_clean_repository_passes(repo: Path, hashes: Path):
+    done = check(repo, hashes, "--range", "HEAD")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the Zorblat walks",
+        "see Velvet-Harbor for more",
+        "VELVETHARBOR",
+        "draw prop_moon_gate first",
+        "a Prop Moon Gate",
+        "quux",
+        "lantern_gate",
+        "the Lantern-Gate",
+        "lanterngate",
+    ],
+)
+def test_a_tracked_file_with_a_listed_name_fails(repo: Path, hashes: Path, text: str):
+    commit(repo, "docs/notes.md", f"first line\n{text}\n", "docs: notes")
+
+    done = check(repo, hashes)
+
+    assert done.returncode == 1
+    assert "docs/notes.md:2" in done.stdout
+    assert text not in done.stdout
+
+
+def test_a_tracked_file_named_after_a_listed_name_fails(repo: Path, hashes: Path):
+    commit(repo, "models/zorblat.txt", "clean\n", "feat: a model")
+
+    done = check(repo, hashes)
+
+    assert done.returncode == 1
+    assert "path of tracked file" in done.stdout
+
+
+def test_a_commit_message_with_a_listed_name_fails(repo: Path, hashes: Path):
+    start = git(repo, "rev-parse", "HEAD").strip()
+    sha = commit(repo, "notes.md", "clean\n", "feat: draw the zorblat")
+    commit(repo, "more.md", "clean\n", "feat: more")
+
+    done = check(repo, hashes, "--range", f"{start}..HEAD")
+
+    assert done.returncode == 1
+    assert f"message of commit {sha[:12]}" in done.stdout
+
+
+def test_ordinary_words_alone_or_two_of_them_apart_are_not_protected(repo: Path, hashes: Path):
+    commit(repo, "notes.md", "a lantern, an anvil and a gate on the moon; a glim; the lantern gate\n", "feat: lantern")
+
+    done = check(repo, hashes, "--range", "HEAD")
+
+    assert done.returncode == 0, done.stdout
+
+
+def test_a_term_is_protected_even_when_it_is_an_ordinary_word(repo: Path, hashes: Path):
+    commit(repo, "notes.md", "soft velvet\n", "feat: cloth")
+
+    assert check(repo, hashes).returncode == 1
+
+
+def test_a_pull_request_title_body_and_branch_are_checked(repo: Path, hashes: Path, tmp_path: Path):
+    head = git(repo, "rev-parse", "HEAD").strip()
+    for field, location in (("title", "pull request title"), ("body", "pull request body"), ("ref", "branch name")):
+        pull = {
+            "title": "feat: clean",
+            "body": "clean",
+            "base": {"sha": head},
+            "head": {"sha": head, "ref": "feat/clean"},
+        }
+        if field == "ref":
+            pull["head"]["ref"] = "feat/zorblat-views"
+        else:
+            pull[field] = "about the zorblat"
+        event = tmp_path / f"event-{field}.json"
+        event.write_text(json.dumps({"pull_request": pull}))
+
+        done = check(repo, hashes, "--event", str(event))
+
+        assert done.returncode == 1
+        assert location in done.stdout
+
+
+def test_a_push_event_checks_the_pushed_commits(repo: Path, hashes: Path, tmp_path: Path):
+    before = git(repo, "rev-parse", "HEAD").strip()
+    after = commit(repo, "notes.md", "clean\n", "feat: the quux")
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"ref": "refs/heads/main", "before": before, "after": after}))
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert "message of commit" in done.stdout
+
+
+def test_a_text_file_outside_the_tree_is_checked(repo: Path, hashes: Path, tmp_path: Path):
+    message = tmp_path / "COMMIT_EDITMSG"
+    message.write_text("feat: draw the zorblat\n")
+
+    done = check(repo, hashes, "--text-file", str(message))
+
+    assert done.returncode == 1
+    assert "COMMIT_EDITMSG:1" in done.stdout
+
+
+def test_the_committed_hash_file_passes_on_this_repository():
+    root = SCRIPT.parent.parent
+
+    done = subprocess.run([sys.executable, str(SCRIPT), "check"], cwd=root, check=False, capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stdout + done.stderr
