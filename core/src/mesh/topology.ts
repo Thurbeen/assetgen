@@ -51,7 +51,11 @@ function hasNoArea(positions: Float64Array, a: number, b: number, c: number, deg
   const bc = [ac[0] - ab[0], ac[1] - ab[1], ac[2] - ab[2]] as const;
   const cross = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]] as const;
   const doubleArea = Math.hypot(...cross);
-  const longestSquared = Math.max(ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2, ac[0] ** 2 + ac[1] ** 2 + ac[2] ** 2, bc[0] ** 2 + bc[1] ** 2 + bc[2] ** 2);
+  const longestSquared = Math.max(
+    ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2,
+    ac[0] ** 2 + ac[1] ** 2 + ac[2] ** 2,
+    bc[0] ** 2 + bc[1] ** 2 + bc[2] ** 2,
+  );
   return doubleArea <= degenerateRatio * longestSquared;
 }
 
@@ -85,7 +89,11 @@ export function countEdges(welded: Welded, degenerateRatio: number): EdgeCounts 
       continue;
     }
     if (hasNoArea(welded.positions, a, b, c, degenerateRatio)) degenerateTriangles += 1;
-    for (const [from, to] of [[a, b], [b, c], [c, a]] as const) {
+    for (const [from, to] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ] as const) {
       const key = from < to ? from * vertexCount + to : to * vertexCount + from;
       uses.set(key, (uses.get(key) ?? 0) + (from < to ? 1 : BACKWARD_USE));
     }
@@ -94,7 +102,13 @@ export function countEdges(welded: Welded, degenerateRatio: number): EdgeCounts 
     inATriangle[a] = inATriangle[b] = inATriangle[c] = 1;
   }
 
-  const counts: EdgeCounts = { nonManifoldEdges: 0, boundaryEdges: 0, inconsistentEdges: 0, degenerateTriangles, parts: 0 };
+  const counts: EdgeCounts = {
+    nonManifoldEdges: 0,
+    boundaryEdges: 0,
+    inconsistentEdges: 0,
+    degenerateTriangles,
+    parts: 0,
+  };
   for (const packed of uses.values()) {
     const forward = packed & FORWARD_USES;
     const backward = packed >>> 16;
@@ -102,7 +116,8 @@ export function countEdges(welded: Welded, degenerateRatio: number): EdgeCounts 
     else if (forward + backward > 2) counts.nonManifoldEdges += 1;
     else if (forward !== backward) counts.inconsistentEdges += 1;
   }
-  for (let vertex = 0; vertex < vertexCount; vertex++) if (inATriangle[vertex] && findRoot(parent, vertex) === vertex) counts.parts += 1;
+  for (let vertex = 0; vertex < vertexCount; vertex++)
+    if (inATriangle[vertex] && findRoot(parent, vertex) === vertex) counts.parts += 1;
   return counts;
 }
 
@@ -135,7 +150,14 @@ function sortIntoTree(tree: Tree, from: number, to: number, axis: number): void 
   sortIntoTree(tree, middle + 1, to, (axis + 1) % AXES);
 }
 
-function nearestSquared(tree: Tree, query: readonly [number, number, number], from: number, to: number, axis: number, best: number): number {
+function nearestSquared(
+  tree: Tree,
+  query: readonly [number, number, number],
+  from: number,
+  to: number,
+  axis: number,
+  best: number,
+): number {
   if (from >= to) return best;
   const middle = (from + to) >> 1;
   const vertex = tree.order[middle] ?? 0;
@@ -143,7 +165,8 @@ function nearestSquared(tree: Tree, query: readonly [number, number, number], fr
   const nearest = Math.min(best, (at(0) - query[0]) ** 2 + (at(1) - query[1]) ** 2 + (at(2) - query[2]) ** 2);
   const across = (query[axis] ?? 0) - at(axis);
   const next = (axis + 1) % AXES;
-  const [nearFrom, nearTo, farFrom, farTo] = across < 0 ? [from, middle, middle + 1, to] : [middle + 1, to, from, middle];
+  const [nearFrom, nearTo, farFrom, farTo] =
+    across < 0 ? [from, middle, middle + 1, to] : [middle + 1, to, from, middle];
   const onNearSide = nearestSquared(tree, query, nearFrom, nearTo, next, nearest);
   return across ** 2 < onNearSide ? nearestSquared(tree, query, farFrom, farTo, next, onNearSide) : onNearSide;
 }
@@ -156,7 +179,11 @@ export function mirrorError(positions: Float64Array, planeX: number): Symmetry {
   let maxError = 0;
   let total = 0;
   for (let vertex = 0; vertex < count; vertex++) {
-    const mirrored = [2 * planeX - (positions[vertex * 3] ?? 0), positions[vertex * 3 + 1] ?? 0, positions[vertex * 3 + 2] ?? 0] as const;
+    const mirrored = [
+      2 * planeX - (positions[vertex * 3] ?? 0),
+      positions[vertex * 3 + 1] ?? 0,
+      positions[vertex * 3 + 2] ?? 0,
+    ] as const;
     const distance = Math.sqrt(nearestSquared(tree, mirrored, 0, count, 0, Infinity));
     total += distance;
     if (distance > maxError) maxError = distance;

@@ -35,7 +35,8 @@ const NOT_THERE = new Set(["ENOENT", "ENOTDIR"]);
 async function readInside(folder: string, file: string): Promise<Reading> {
   try {
     const path = await realpath(join(folder, file));
-    if (!path.startsWith((await realpath(folder)) + sep)) return { error: `resolves outside its asset folder, to ${path}` };
+    if (!path.startsWith((await realpath(folder)) + sep))
+      return { error: `resolves outside its asset folder, to ${path}` };
     if (!(await stat(path)).isFile()) return { error: "not a regular file" };
     return { sha256: await sha256OfFile(path) };
   } catch (error) {
@@ -54,7 +55,17 @@ async function eachAtOnce<Item>(items: Item[], limit: number, work: (item: Item)
 }
 
 export async function verifyStore(store: string): Promise<VerifyReport> {
-  const report: VerifyReport = { ok: true, store, assets: 0, files: 0, matched: 0, mismatched: [], missing: [], unreadable: [], invalid: [] };
+  const report: VerifyReport = {
+    ok: true,
+    store,
+    assets: 0,
+    files: 0,
+    matched: 0,
+    mismatched: [],
+    missing: [],
+    unreadable: [],
+    invalid: [],
+  };
   const named: (NamedFile & { asset: string })[] = [];
   for (const asset of listAssets(store)) {
     report.assets += 1;
@@ -77,7 +88,9 @@ export async function verifyStore(store: string): Promise<VerifyReport> {
   report.mismatched.sort(inStoreOrder);
   report.missing.sort(inStoreOrder);
   report.unreadable.sort(inStoreOrder);
-  report.ok = report.assets > 0 && report.mismatched.length + report.missing.length + report.unreadable.length + report.invalid.length === 0;
+  report.ok =
+    report.assets > 0 &&
+    report.mismatched.length + report.missing.length + report.unreadable.length + report.invalid.length === 0;
   return report;
 }
 
@@ -85,9 +98,14 @@ export function reportLines(report: VerifyReport): string[] {
   return [
     ...(report.assets === 0 ? [`no manifest found: ${report.store} holds no <asset>/manifest.json`] : []),
     ...report.invalid.map((i) => `invalid   ${i.error}`),
-    ...report.unreadable.map((u) => `unreadable  ${u.asset}/${u.file} (round ${u.round}, stage ${u.stage}): ${u.error}`),
+    ...report.unreadable.map(
+      (u) => `unreadable  ${u.asset}/${u.file} (round ${u.round}, stage ${u.stage}): ${u.error}`,
+    ),
     ...report.missing.map((m) => `missing   ${m.asset}/${m.file} (round ${m.round}, stage ${m.stage})`),
-    ...report.mismatched.map((m) => `mismatch  ${m.asset}/${m.file} (round ${m.round}, stage ${m.stage}): manifest ${m.expected}, file ${m.actual}`),
+    ...report.mismatched.map(
+      (m) =>
+        `mismatch  ${m.asset}/${m.file} (round ${m.round}, stage ${m.stage}): manifest ${m.expected}, file ${m.actual}`,
+    ),
     `${report.ok ? "ok" : "FAILED"}: ${report.assets} assets, ${report.files} files named, ${report.matched} match, ${report.mismatched.length} mismatched, ${report.missing.length} missing, ${report.unreadable.length} unreadable, ${report.invalid.length} invalid manifests`,
   ];
 }

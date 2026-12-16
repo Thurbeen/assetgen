@@ -29,10 +29,22 @@ export type MeshMetrics = {
 export const MESH_RULES = {
   maxNonManifoldEdges: { bound: "max", measure: "non-manifold edges", value: (metrics) => metrics.nonManifoldEdges },
   maxBoundaryEdges: { bound: "max", measure: "boundary edges", value: (metrics) => metrics.boundaryEdges },
-  maxInconsistentEdges: { bound: "max", measure: "edges with inconsistent winding", value: (metrics) => metrics.inconsistentEdges },
-  maxDegenerateTriangles: { bound: "max", measure: "degenerate triangles", value: (metrics) => metrics.degenerateTriangles },
+  maxInconsistentEdges: {
+    bound: "max",
+    measure: "edges with inconsistent winding",
+    value: (metrics) => metrics.inconsistentEdges,
+  },
+  maxDegenerateTriangles: {
+    bound: "max",
+    measure: "degenerate triangles",
+    value: (metrics) => metrics.degenerateTriangles,
+  },
   maxTriangles: { bound: "max", measure: "triangles", value: (metrics) => metrics.triangles },
-  maxSymmetryRelativeError: { bound: "max", measure: "left-right symmetry error, relative to the bounding box diagonal,", value: (metrics) => metrics.symmetryRelativeError },
+  maxSymmetryRelativeError: {
+    bound: "max",
+    measure: "left-right symmetry error, relative to the bounding box diagonal,",
+    value: (metrics) => metrics.symmetryRelativeError,
+  },
   maxParts: { bound: "max", measure: "parts", value: (metrics) => metrics.parts },
   maxMaterials: { bound: "max", measure: "materials", value: (metrics) => metrics.materials },
   maxPrimitives: { bound: "max", measure: "primitives", value: (metrics) => metrics.primitives },
@@ -48,9 +60,14 @@ export type MeshOptions = {
 
 export const DEFAULT_DEGENERATE_RATIO = 1e-12;
 
-export async function checkMesh(file: string, thresholds: MeshThresholds = {}, options: MeshOptions = {}): Promise<CheckResult<MeshMetrics>> {
+export async function checkMesh(
+  file: string,
+  thresholds: MeshThresholds = {},
+  options: MeshOptions = {},
+): Promise<CheckResult<MeshMetrics>> {
   const weldTolerance = options.weldTolerance ?? 0;
-  if (!(weldTolerance >= 0)) throw new CheckError(`a weld tolerance of ${weldTolerance} is not a distance: pass 0 or more`);
+  if (!(weldTolerance >= 0))
+    throw new CheckError(`a weld tolerance of ${weldTolerance} is not a distance: pass 0 or more`);
   const model = await loadModel(file);
   const welded = weld(model, weldTolerance);
   const edges = countEdges(welded, options.degenerateRatio ?? DEFAULT_DEGENERATE_RATIO);

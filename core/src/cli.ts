@@ -24,7 +24,14 @@ function refuse(message: string): never {
 
 function options() {
   try {
-    return parseArgs({ allowPositionals: true, options: { store: { type: "string" }, json: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } } });
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        store: { type: "string" },
+        json: { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false },
+      },
+    });
   } catch (error) {
     refuse((error as Error).message);
   }
@@ -36,7 +43,8 @@ async function verify(): Promise<void> {
     console.log(USAGE);
     process.exit(0);
   }
-  if (positionals.length !== 1 || positionals[0] !== "verify") refuse(`unknown command: ${positionals.join(" ") || "(none)"}`);
+  if (positionals.length !== 1 || positionals[0] !== "verify")
+    refuse(`unknown command: ${positionals.join(" ") || "(none)"}`);
 
   const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
   if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");

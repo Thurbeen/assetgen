@@ -8,15 +8,35 @@ const DIR = join(import.meta.dirname, "..", "schemas");
 
 test("the committed JSON Schema files are the schemas the code validates with", () => {
   const generated = jsonSchemas();
-  assert.deepEqual(readdirSync(DIR).sort(), Object.keys(generated).map((name) => `${name}.schema.json`).sort());
+  assert.deepEqual(
+    readdirSync(DIR).sort(),
+    Object.keys(generated)
+      .map((name) => `${name}.schema.json`)
+      .sort(),
+  );
   for (const [name, schema] of Object.entries(generated)) {
-    assert.deepEqual(JSON.parse(readFileSync(join(DIR, `${name}.schema.json`), "utf8")), schema, `${name}: run npm run schemas`);
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(DIR, `${name}.schema.json`), "utf8")),
+      schema,
+      `${name}: run npm run schemas`,
+    );
   }
 });
 
 test("every document of the contract has a schema with an id and a title", () => {
   const generated = jsonSchemas();
-  assert.deepEqual(Object.keys(generated).sort(), ["approvals", "batch-manifest", "coverage", "findings", "job", "job-result", "manifest", "manifest-v1", "palette-proposals", "reviews"]);
+  assert.deepEqual(Object.keys(generated).sort(), [
+    "approvals",
+    "batch-manifest",
+    "coverage",
+    "findings",
+    "job",
+    "job-result",
+    "manifest",
+    "manifest-v1",
+    "palette-proposals",
+    "reviews",
+  ]);
   for (const [name, schema] of Object.entries(generated)) {
     assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
     assert.equal(schema.$id, `https://assetgen.invalid/schemas/${name}.schema.json`);

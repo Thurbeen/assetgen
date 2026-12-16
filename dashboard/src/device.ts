@@ -9,7 +9,10 @@ const run = promisify(execFile);
 const HISTORY_POINTS = 120;
 const NVIDIA_TIMEOUT_MS = 3000;
 const CPU_SENSORS = ["k10temp", "coretemp", "zenpower", "cpu_thermal", "cpu-thermal"];
-const GPU_QUERY = ["--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit", "--format=csv,noheader,nounits"];
+const GPU_QUERY = [
+  "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit",
+  "--format=csv,noheader,nounits",
+];
 
 type DeviceSettings = NonNullable<Config["device"]>;
 
@@ -82,12 +85,33 @@ const number = (text: string | undefined) => {
 
 async function gpuMetrics(command: string[]) {
   try {
-    const { stdout } = await run(command[0], [...command.slice(1), ...GPU_QUERY], { timeout: NVIDIA_TIMEOUT_MS, killSignal: "SIGKILL" });
-    const [name, utilisation, memoryUsed, memoryTotal, temperature, power, powerLimit] = stdout.trim().split("\n")[0].split(",").map((v) => v.trim());
-    return { available: true, name, utilisation: number(utilisation), memoryUsed: number(memoryUsed), memoryTotal: number(memoryTotal), temperature: number(temperature), power: number(power), powerLimit: number(powerLimit) };
+    const { stdout } = await run(command[0], [...command.slice(1), ...GPU_QUERY], {
+      timeout: NVIDIA_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+    });
+    const [name, utilisation, memoryUsed, memoryTotal, temperature, power, powerLimit] = stdout
+      .trim()
+      .split("\n")[0]
+      .split(",")
+      .map((v) => v.trim());
+    return {
+      available: true,
+      name,
+      utilisation: number(utilisation),
+      memoryUsed: number(memoryUsed),
+      memoryTotal: number(memoryTotal),
+      temperature: number(temperature),
+      power: number(power),
+      powerLimit: number(powerLimit),
+    };
   } catch (error) {
     const output = `${(error as { stdout?: string }).stdout ?? ""}\n${(error as { stderr?: string }).stderr ?? ""}`;
-    const reason = output.split("\n").map((l) => l.trim()).find(Boolean) ?? ((error as { code?: string }).code === "ENOENT" ? "nvidia-smi not found" : "nvidia-smi failed");
+    const reason =
+      output
+        .split("\n")
+        .map((l) => l.trim())
+        .find(Boolean) ??
+      ((error as { code?: string }).code === "ENOENT" ? "nvidia-smi not found" : "nvidia-smi failed");
     return { available: false, reason };
   }
 }
@@ -120,7 +144,12 @@ export function watchDevice(config: Config): () => unknown {
   const settings = config.device;
   if (!settings) return () => undefined;
   let latest: DeviceSample | undefined;
-  const history = { cpu: [] as number[], memory: [] as number[], gpu: [] as (number | null)[], vram: [] as (number | null)[] };
+  const history = {
+    cpu: [] as number[],
+    memory: [] as number[],
+    gpu: [] as (number | null)[],
+    vram: [] as (number | null)[],
+  };
   const push = <T>(series: T[], value: T) => {
     series.push(value);
     if (series.length > HISTORY_POINTS) series.shift();
@@ -135,7 +164,12 @@ export function watchDevice(config: Config): () => unknown {
       push(history.cpu, next.cpu.overall);
       push(history.memory, next.memory.total ? Math.round((next.memory.used / next.memory.total) * 1000) / 10 : 0);
       push(history.gpu, "utilisation" in next.gpu && next.gpu.utilisation !== undefined ? next.gpu.utilisation : null);
-      push(history.vram, "memoryTotal" in next.gpu && next.gpu.memoryTotal && next.gpu.memoryUsed !== undefined ? Math.round((next.gpu.memoryUsed / next.gpu.memoryTotal) * 1000) / 10 : null);
+      push(
+        history.vram,
+        "memoryTotal" in next.gpu && next.gpu.memoryTotal && next.gpu.memoryUsed !== undefined
+          ? Math.round((next.gpu.memoryUsed / next.gpu.memoryTotal) * 1000) / 10
+          : null,
+      );
     } catch (error) {
       console.error(error);
     } finally {

@@ -1,4 +1,11 @@
-import { type Accessor, type Document, type Primitive as GltfPrimitive, Logger, NodeIO, type Texture } from "@gltf-transform/core";
+import {
+  type Accessor,
+  type Document,
+  type Primitive as GltfPrimitive,
+  Logger,
+  NodeIO,
+  type Texture,
+} from "@gltf-transform/core";
 
 export type Primitive = {
   node: string;
@@ -61,7 +68,8 @@ function elements(accessor: Accessor, width: number): Float32Array {
   const element: number[] = [];
   for (let vertex = 0; vertex < count; vertex++) {
     accessor.getElement(vertex, element);
-    for (let component = 0; component < width; component++) values[vertex * width + component] = element[component] ?? 0;
+    for (let component = 0; component < width; component++)
+      values[vertex * width + component] = element[component] ?? 0;
   }
   return values;
 }
@@ -72,7 +80,8 @@ function triangleIndices(primitive: GltfPrimitive, vertices: number, file: strin
   const triangles = new Uint32Array(count - (count % 3));
   for (let corner = 0; corner < triangles.length; corner++) {
     const vertex = indices ? indices.getScalar(corner) : corner;
-    if (vertex >= vertices) throw new ModelError(`${file} indexes vertex ${vertex} of a primitive that has ${vertices}`);
+    if (vertex >= vertices)
+      throw new ModelError(`${file} indexes vertex ${vertex} of a primitive that has ${vertices}`);
     triangles[corner] = vertex;
   }
   return triangles;
@@ -118,7 +127,11 @@ export async function loadModel(file: string): Promise<Model> {
       const texture = material?.getBaseColorTexture();
       const bytes = texture?.getImage();
       if (texture && bytes) {
-        images.set(texture, { name: texture.getName() || texture.getURI() || `image ${images.size}`, mimeType: texture.getMimeType(), bytes });
+        images.set(texture, {
+          name: texture.getName() || texture.getURI() || `image ${images.size}`,
+          mimeType: texture.getMimeType(),
+          bytes,
+        });
       }
       const uv = primitive.getAttribute("TEXCOORD_0");
       const positions = worldPositions(position, matrix);

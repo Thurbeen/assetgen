@@ -18,7 +18,11 @@ export type SilhouetteMetrics = {
 
 export const SILHOUETTE_RULES = {
   minIou: { bound: "min", measure: "silhouette overlap", value: (metrics) => metrics.iou },
-  maxPaletteHistogramDistance: { bound: "max", measure: "palette histogram distance", value: (metrics) => metrics.paletteHistogramDistance },
+  maxPaletteHistogramDistance: {
+    bound: "max",
+    measure: "palette histogram distance",
+    value: (metrics) => metrics.paletteHistogramDistance,
+  },
 } satisfies Rules<SilhouetteMetrics>;
 
 export type SilhouetteThresholds = Thresholds<typeof SILHOUETTE_RULES>;
@@ -37,19 +41,38 @@ function paletteShares(image: Image, palette: Palette, alphaCutoff: number): num
   return total > 0 ? shares.map((pixels) => pixels / total) : shares;
 }
 
-function histogramDistance(render: Image, concept: Image, palette: Palette, alphaCutoff: number, emptySides: number): number {
+function histogramDistance(
+  render: Image,
+  concept: Image,
+  palette: Palette,
+  alphaCutoff: number,
+  emptySides: number,
+): number {
   if (emptySides > 0) return emptySides === 2 ? 0 : 1;
   const conceptShares = paletteShares(concept, palette, alphaCutoff);
-  return paletteShares(render, palette, alphaCutoff).reduce((sum, share, index) => sum + Math.abs(share - (conceptShares[index] ?? 0)), 0) / 2;
+  return (
+    paletteShares(render, palette, alphaCutoff).reduce(
+      (sum, share, index) => sum + Math.abs(share - (conceptShares[index] ?? 0)),
+      0,
+    ) / 2
+  );
 }
 
-export async function checkSilhouette(renderFile: string, conceptFile: string, thresholds: SilhouetteThresholds = {}, options: SilhouetteOptions = {}): Promise<CheckResult<SilhouetteMetrics>> {
+export async function checkSilhouette(
+  renderFile: string,
+  conceptFile: string,
+  thresholds: SilhouetteThresholds = {},
+  options: SilhouetteOptions = {},
+): Promise<CheckResult<SilhouetteMetrics>> {
   const alphaCutoff = options.alphaCutoff ?? DEFAULT_ALPHA_CUTOFF;
-  if (!Number.isInteger(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 255) throw new CheckError(`an alpha cutoff of ${alphaCutoff} is not an alpha value: pass a whole number from 0 to 255`);
+  if (!Number.isInteger(alphaCutoff) || alphaCutoff < 0 || alphaCutoff > 255)
+    throw new CheckError(`an alpha cutoff of ${alphaCutoff} is not an alpha value: pass a whole number from 0 to 255`);
   const render = readPng(renderFile);
   const concept = readPng(conceptFile);
   if (render.width !== concept.width || render.height !== concept.height) {
-    throw new ImageError(`${renderFile} is ${render.width}x${render.height} and ${conceptFile} is ${concept.width}x${concept.height}; a silhouette overlap needs two images of the same size`);
+    throw new ImageError(
+      `${renderFile} is ${render.width}x${render.height} and ${conceptFile} is ${concept.width}x${concept.height}; a silhouette overlap needs two images of the same size`,
+    );
   }
   let renderPixels = 0;
   let conceptPixels = 0;
@@ -74,7 +97,9 @@ export async function checkSilhouette(renderFile: string, conceptFile: string, t
     intersectionPixels,
     unionPixels,
     iou: unionPixels === 0 ? 1 : intersectionPixels / unionPixels,
-    paletteHistogramDistance: options.palette ? histogramDistance(render, concept, options.palette, alphaCutoff, emptySides) : null,
+    paletteHistogramDistance: options.palette
+      ? histogramDistance(render, concept, options.palette, alphaCutoff, emptySides)
+      : null,
   };
   return result("silhouette", metrics, judge(metrics, SILHOUETTE_RULES, thresholds));
 }

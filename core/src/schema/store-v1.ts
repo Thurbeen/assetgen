@@ -44,7 +44,10 @@ const Approval = Type.Object({
 
 export const Approvals = Type.Object(
   { version: Version(1), entries: Type.Array(Approval) },
-  { title: "Approvals", description: "_pipeline/approvals.json: a log where the latest entry of an asset and round wins" },
+  {
+    title: "Approvals",
+    description: "_pipeline/approvals.json: a log where the latest entry of an asset and round wins",
+  },
 );
 
 const CoverageRow = Type.Object({
@@ -82,7 +85,10 @@ const PaletteProposal = Type.Object({
 
 export const PaletteProposals = Type.Object(
   { version: Version(1), proposals: Type.Array(PaletteProposal) },
-  { title: "Palette proposals", description: "_pipeline/palette-proposals.json, written by the review dashboard, which is outside this package" },
+  {
+    title: "Palette proposals",
+    description: "_pipeline/palette-proposals.json, written by the review dashboard, which is outside this package",
+  },
 );
 
 const BatchAsset = Type.Object({

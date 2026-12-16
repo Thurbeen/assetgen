@@ -51,7 +51,11 @@ export function jsonSchemas(): Record<string, Record<string, unknown>> {
   return Object.fromEntries(
     Object.entries(SCHEMAS).map(([name, schema]) => [
       name,
-      { $schema: "https://json-schema.org/draft/2020-12/schema", $id: `${SCHEMA_ID_BASE}/${name}.schema.json`, ...structuredClone(schema) },
+      {
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        $id: `${SCHEMA_ID_BASE}/${name}.schema.json`,
+        ...structuredClone(schema),
+      },
     ]),
   );
 }
