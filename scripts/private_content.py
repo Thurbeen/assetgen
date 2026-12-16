@@ -157,7 +157,7 @@ def has_commit(ref: str) -> bool:
 def pushed_commits(event: dict) -> list[str]:
     before, after = event.get("before", NO_COMMIT), event["after"]
     default_branch = event.get("repository", {}).get("default_branch", "main")
-    default = f"origin/{default_branch}"
+    default = f"refs/remotes/origin/{default_branch}"
     before_is_known = before != NO_COMMIT and has_commit(before)
     pushes_the_default_branch = event.get("ref") == f"refs/heads/{default_branch}"
     if before_is_known and (pushes_the_default_branch or not has_commit(default)):
@@ -204,7 +204,7 @@ def commits_to_check(commits: list[str]) -> list[tuple[str, str]]:
 
 def texts_to_check(args: argparse.Namespace) -> list[tuple[str, str]]:
     texts = []
-    ranges = [[args.range]] if args.range else []
+    rev_list_arguments = [[args.range]] if args.range else []
     for path, text in staged_files():
         texts.append((f"path of tracked file {path}", path))
         texts.append((path, text))
@@ -217,11 +217,11 @@ def texts_to_check(args: argparse.Namespace) -> list[tuple[str, str]]:
             texts.append(("pull request title", pull["title"]))
             texts.append(("pull request body", pull.get("body") or ""))
             texts.append(("branch name", pull["head"]["ref"]))
-            ranges.append([f"{pull['base']['sha']}..{pull['head']['sha']}"])
+            rev_list_arguments.append([f"{pull['base']['sha']}..{pull['head']['sha']}"])
         elif event.get("after", NO_COMMIT) != NO_COMMIT:
             texts.append(("branch name", event.get("ref", "")))
-            ranges.append(pushed_commits(event))
-    for commits in ranges:
+            rev_list_arguments.append(pushed_commits(event))
+    for commits in rev_list_arguments:
         texts += commits_to_check(commits)
     return texts
 

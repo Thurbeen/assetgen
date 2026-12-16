@@ -416,6 +416,34 @@ def test_a_forced_push_that_adds_a_listed_name_fails(
     assert f"author or message of commit {added[:12]}" in done.stdout
 
 
+def test_a_forced_push_reads_again_the_branch_commits_it_keeps(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    git(repo, "checkout", "-q", "-B", "feat/clean", "main")
+    kept = commit(repo, "more.md", "clean\n", "feat: the quux")
+    after = commit(repo, "feature.md", "clean\n", "feat: clean work")
+    event = push_event(tmp_path, "refs/heads/feat/clean", kept, after, forced=True)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert f"author or message of commit {kept[:12]}" in done.stdout
+
+
+def test_a_branch_named_like_the_remote_default_branch_hides_no_commit(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    git(repo, "checkout", "-q", "-B", "origin/main", "main")
+    before = commit(repo, "feature.md", "clean\n", "feat: clean work")
+    added = commit(repo, "more.md", "clean\n", "feat: the quux")
+    event = push_event(tmp_path, "refs/heads/origin/main", before, added)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert f"author or message of commit {added[:12]}" in done.stdout
+
+
 def test_a_normal_push_that_adds_a_listed_name_fails(
     repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
 ):

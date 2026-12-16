@@ -20,7 +20,7 @@ names, terms, word list  ──refresh──►  scripts/private-content-hashes.
   | --- | --- |
   | To the default branch | `before..after`. None when `before` is unusable: the first push, or a force-push whose earlier head is gone. |
   | To another branch, fast-forward | `before..after`, without the commits the default branch already holds. |
-  | To another branch, forced, or a new branch, or `before` missing from the clone | From the merge base with the default branch to the pushed head. |
+  | To another branch, forced, or a new branch, or `before` missing from the clone | Every commit of the pushed head that the default branch does not hold: from the merge base with it to the pushed head. |
 
   A branch's run never reads a commit the default branch already holds, so a rebase or a merge of the default branch brings none of its history into the check. The clone needs `origin/<default branch>`; without it the check reads `before..after`, or the whole history of the pushed head when `before` is unusable.
 
