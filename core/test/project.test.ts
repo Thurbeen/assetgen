@@ -146,6 +146,7 @@ test("the shadow rule is structured: no cast shadow by default, a ground shadow 
   const shadowed = { ...project, shadow: "ground" as const };
   assert.match(conceptPrompt(shadowed, asset), /soft shadow on the ground/);
   const inFraming = { ...project, framing: "plain background, no cast shadow" };
+  assert.throws(() => readProject(written(inFraming)), /framing speaks of shadows/);
   const check = spawnSync(process.execPath, [CLI, "project", "check", written(inFraming)], { encoding: "utf8" });
   assert.equal(check.status, 1);
   assert.match(check.stderr, /framing speaks of shadows: use the shadow field/);
@@ -164,4 +165,10 @@ test("project check with an asset list fails on every asset whose kind is not de
   const check = spawnSync(process.execPath, [CLI, "project", "check", written(project), assets], { encoding: "utf8" });
   assert.equal(check.status, 1);
   assert.match(check.stderr, /spray \(fountain\), sign \(banner\): kind not declared in Garden/);
+  writeFileSync(assets, JSON.stringify({ tom: "gnome" }));
+  const notAList = spawnSync(process.execPath, [CLI, "project", "check", written(project), assets], {
+    encoding: "utf8",
+  });
+  assert.equal(notAList.status, 1);
+  assert.match(notAList.stderr, /assets\.json: not a list of \{id, kind\}/);
 });

@@ -112,5 +112,5 @@ export const ProjectConfig = Type.Object(
 export type ProjectConfig = Static<typeof ProjectConfig>;
 export type Kind = Static<typeof Kind>;
 
-export const readProject = (path: string): ProjectConfig =>
+export const parseProject = (path: string): ProjectConfig =>
   parse(ProjectConfig, JSON.parse(readFileSync(path, "utf8")), path);

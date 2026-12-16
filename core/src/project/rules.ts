@@ -1,4 +1,4 @@
-import { type Kind, type ProjectConfig, SIDES, type Side, type View } from "./schema.ts";
+import { type Kind, type ProjectConfig, parseProject, SIDES, type Side, type View } from "./schema.ts";
 
 export type ProjectAsset = { id: string; kind: string; prompt: string };
 
@@ -167,6 +167,13 @@ export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChec
     shadow: shadowRule(project),
     ...(reason ? { reason } : {}),
   };
+}
+
+export function readProject(path: string): ProjectConfig {
+  const project = parseProject(path);
+  const problems = projectProblems(project);
+  if (problems.length > 0) throw new Error(`${path}: ${problems.join("; ")}`);
+  return project;
 }
 
 export function projectProblems(project: ProjectConfig, assets: readonly AssetRef[] = []): string[] {

@@ -20,6 +20,17 @@ const USAGE = `usage: node core/src/cli.ts project check FILE [ASSETS]
 
 exit: 0 valid, 1 the config breaks the schema or names no such kind, 2 wrong usage`;
 
+function assetList(path: string): { id: string; kind: string }[] {
+  const listed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const isRef = (entry: unknown) =>
+    typeof entry === "object" &&
+    entry !== null &&
+    typeof (entry as { id?: unknown }).id === "string" &&
+    typeof (entry as { kind?: unknown }).kind === "string";
+  if (!Array.isArray(listed) || !listed.every(isRef)) throw new Error(`${path}: not a list of {id, kind}`);
+  return listed;
+}
+
 export function runProject(args: string[]): number {
   const [command, file, asset, kind, prompt] = args;
   const wanted = { check: [2, 3], rules: [4], prompts: [5] }[command ?? ""] ?? [];
@@ -30,7 +41,7 @@ export function runProject(args: string[]): number {
   try {
     const project = readProject(file);
     if (command === "check") {
-      const problems = projectProblems(project, asset ? JSON.parse(readFileSync(asset, "utf8")) : []);
+      const problems = projectProblems(project, asset ? assetList(asset) : []);
       if (problems.length > 0) {
         console.error(`assetgen: ${file}: ${problems.join("; ")}`);
         return 1;
