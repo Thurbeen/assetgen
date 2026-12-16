@@ -4,6 +4,7 @@ from pathlib import Path
 import torch
 from PIL import Image
 
+from .. import project
 from . import main
 
 MODELS = {
@@ -18,7 +19,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     if reference and params.get("redraw") is False:
         reference.save(folder / "concept.png")
         return {"model": "none", "redrawn": False}
-    prompt = compose_prompt(state["prompt"], params, reference is not None)
+    prompt = prompt_for(state, params, reference is not None)
     torch.cuda.reset_peak_memory_stats()
     image = generate(params, prompt, reference)
     image.save(folder / "concept.png")
@@ -45,8 +46,15 @@ def planned_prompts(assets: list[tuple[Path, dict]]) -> None:
         params = state["params"]["concept"]
         editing = bool(state.get("source_image")) and params.get("redraw") is not False
         if editing or not state.get("source_image"):
-            planned.append((params, compose_prompt(state["prompt"], params, editing)))
+            planned.append((params, prompt_for(state, params, editing)))
     warm_batch(planned)
+
+
+def prompt_for(state: dict, params: dict, editing: bool) -> str:
+    built = project.prompts(state)
+    if built:
+        return built["redraw" if editing else "concept"]
+    return compose_prompt(state["prompt"], params, editing)
 
 
 def compose_prompt(prompt: str, params: dict, editing: bool) -> str:

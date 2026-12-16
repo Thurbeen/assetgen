@@ -33,7 +33,18 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:48] or "asset"
 
 
-def create(work: Path, name: str, prompt: str, profile: str, overrides: list[str], image: Path | None) -> Path:
+def create(
+    work: Path,
+    name: str,
+    prompt: str,
+    profile: str,
+    overrides: list[str],
+    image: Path | None,
+    project: Path | None = None,
+    kind: str | None = None,
+) -> Path:
+    if (project is None) != (kind is None):
+        raise AssetError("--project and --kind go together")
     folder = work / slug(name)
     if (folder / MANIFEST).exists():
         raise AssetError(f"{folder} already exists; pick another name or use `assetgen stage`")
@@ -46,6 +57,7 @@ def create(work: Path, name: str, prompt: str, profile: str, overrides: list[str
         "name": folder.name,
         "prompt": prompt,
         "profile": profile,
+        **({"project": str(Path(project).resolve()), "kind": kind} if project else {}),
         "params": params,
         "stages": {s: {"status": "pending"} for s in STAGES},
     }

@@ -3,6 +3,7 @@
 Every command prints JSON on stdout, so a script or an agent can drive it.
 
   assetgen new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
+               [--project project.json --kind KIND]
   assetgen run <asset dir> [--from shape] [--to game]
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>
@@ -46,6 +47,8 @@ def command(argv=None) -> None:
     new.add_argument("--profile", default="generic", choices=profiles.names())
     new.add_argument("--work", type=Path, default=Path("work"))
     new.add_argument("--set", action="append", default=[], metavar="STAGE.KEY=VALUE")
+    new.add_argument("--project", type=Path, help="a project config whose view and pose rules build the prompts")
+    new.add_argument("--kind", help="the asset's kind in the project config")
     new.add_argument("--run", action="store_true", help="run every stage after creating it")
 
     run = commands.add_parser("run", help="run stages in order")
@@ -78,7 +81,9 @@ def command(argv=None) -> None:
     args = parser.parse_args(argv)
     log = lambda line: print(line, end="", file=sys.stderr)
     if args.command == "new":
-        folder = asset.create(args.work, args.name, args.prompt, args.profile, args.set, args.image)
+        folder = asset.create(
+            args.work, args.name, args.prompt, args.profile, args.set, args.image, args.project, args.kind
+        )
         state, ran = runner.run_from(folder, "concept", log=log) if args.run else (asset.load(folder), [])
         emit(folder, state, ran)
     elif args.command == "run":

@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ContractError } from "../src/contract.ts";
 import {
+  conceptPrompt,
   type ProjectConfig,
   poseRule,
   readProject,
   redrawPrompt,
   viewChecklist,
+  viewPrompt,
   viewsOf,
 } from "../src/project/index.ts";
 import { tempDir } from "./runner/support.ts";
@@ -87,4 +89,18 @@ test("project rules prints the checklist of one asset as JSON", () => {
     ["front", "back", "left", "right"],
   );
   assert.equal(checklist.reason, "thin: nothing to see from above");
+});
+
+test("project prompts prints the concept, redraw and view prompts of one asset as JSON", () => {
+  const run = spawnSync(
+    process.execPath,
+    [CLI, "project", "prompts", written(project), "slug", "snail", "A garden snail"],
+    { encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const prompts = JSON.parse(run.stdout);
+  const asset = { id: "slug", kind: "snail", prompt: "A garden snail" };
+  assert.equal(prompts.concept, conceptPrompt(project, asset));
+  assert.equal(prompts.redraw, redrawPrompt(project, asset));
+  assert.deepEqual(prompts.views, { left: viewPrompt(project, asset, "left") });
 });

@@ -1,6 +1,6 @@
 # Project config
 
-assetgen serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file; they never name a kind, a view set or a style of their own. The Python pipeline still reads its TOML profiles.
+assetgen serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file; they never name a kind, a view set or a style of their own. The Python pipeline builds its concept, redraw and view prompts from it too, for an asset created with `--project` and `--kind`; every other param still comes from its TOML profile.
 
 | What | Where |
 | --- | --- |
@@ -11,8 +11,9 @@ assetgen serves any game. What belongs to one game sits in that game's project c
 
 ```text
 project.json ──► readProject ──► view and pose rules ──┬─► concept and view prompts (kleinBatch)
- (validated)                     viewsOf, poseRule,    ├─► review checklist (project rules)
-                                 viewChecklist         └─► dashboard: views, rules and step labels per asset
+ (validated)                     viewsOf, poseRule,    ├─► Python concept and views stages (project prompts)
+                                 viewChecklist         ├─► review checklist (project rules)
+                                                       └─► dashboard: views, rules and step labels per asset
 ```
 
 ## Fields
