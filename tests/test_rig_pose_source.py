@@ -53,3 +53,21 @@ def test_a_rig_pose_image_of_a_view_the_cutout_does_not_cut_is_refused(tmp_path:
 
     with pytest.raises(SystemExit, match="assetgen: top"):
         cli.main(["rig-pose", str(folder), str(tmp_path / "top.png"), "--view", "top"])
+
+
+def test_a_new_concept_drops_the_rig_pose_images_drawn_from_the_old_one(tmp_path: Path):
+    folder = asset.create(tmp_path, "tom", "a gnome", "generic", [], None)
+    saved(folder, "concept.png", "rig_pose.png", "rig_pose_left.png")
+    state = asset.load(folder)
+
+    asset.record(folder, "concept", "done", {}, 1.0, state["params"]["concept"])
+
+    assert not list(folder.glob("rig_pose*.png"))
+    assert cutout.sources(folder)[0] == ("concept.png", "cutout.png")
+
+
+def test_a_rig_pose_image_that_is_not_there_is_named(tmp_path: Path):
+    folder = asset.create(tmp_path, "tom", "a gnome", "generic", [], None)
+
+    with pytest.raises(SystemExit, match="assetgen: .*missing.png is not a file"):
+        cli.main(["rig-pose", str(folder), str(tmp_path / "missing.png")])

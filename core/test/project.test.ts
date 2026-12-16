@@ -10,7 +10,6 @@ import {
   poseRule,
   readProject,
   redrawPrompt,
-  rigPoseFile,
   rigPosePrompt,
   rigPoseViews,
   viewChecklist,
@@ -188,8 +187,6 @@ test("project check with an asset list fails on every asset whose kind is not de
 test("an animated asset gets rig-pose images of every view, redrawn from its approved concept in the pose rule", () => {
   const gnome = { id: "tom", kind: "gnome", prompt: "A gnome with a lantern" };
   assert.deepEqual(rigPoseViews(project, gnome), ["front", "back", "left", "right"]);
-  assert.equal(rigPoseFile("front"), "rig_pose.png");
-  assert.equal(rigPoseFile("left"), "rig_pose_left.png");
   const front = rigPosePrompt(project, gnome, "front");
   assert.match(front, /^Redraw this exact subject from the approved concept/);
   assert.match(front, /facing the viewer.*A pose/);

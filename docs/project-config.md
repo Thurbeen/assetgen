@@ -89,9 +89,9 @@ approved concept (locked)  ──redraw──►  rig_pose.png, rig_pose_<view>.
 
 `project prompts` prints their prompts under `rig_pose`, and `project rules` prints their checklist under `rig_pose`: each view's camera and facing, the pose rule, and what must match the approved concept.
 
-In the store they are `rig_pose.png` (the front) and `rig_pose_<view>.png`, in a round of their own. The dashboard shows them beside the approved concept, as a review item of their own whose approvals use the round `rig-pose:<rounds>`: approving or commenting on them never touches the concept's approval. They are reviewed as one set, so redrawing one view asks for a new review of the set. A comment sends them back for a redraw.
+In the store they are `rig_pose.png` (the front) and `rig_pose_<view>.png`, in a round of their own. The dashboard shows them beside the approved concept, as a review item of their own whose approvals use the round `rig-pose:<rounds>`: approving or commenting on them never touches the concept's approval. They are reviewed as one set, so redrawing one view asks for a new review of the set, and they can be approved only once the concept is. A comment sends them back for a redraw.
 
-Once approved, `assetgen rig-pose <asset dir> <image> --view <view>` brings one into a Python work folder and marks the cutout and later stages stale. The cutout reads a rig-pose image over the concept view it stands for (front, back, left or right), so the shape and game stages, rigging included, build from it. A top view has no Python stage: a runner batch passes it, like any image, to the cutout stage that needs the stage which drew it.
+Once approved, `assetgen rig-pose <asset dir> <image> --view <view>` brings one into a Python work folder and marks the cutout and later stages stale. The cutout reads a rig-pose image over the concept view it stands for (front, back, left or right), so the shape and game stages, rigging included, build from it. Redrawing the concept or its views drops the rig-pose images of the work folder, since they were drawn from the old concept. A top view has no Python stage: a runner batch passes it, like any image, to the cutout stage that needs the stage which drew it.
 
 ## The review checklist
 

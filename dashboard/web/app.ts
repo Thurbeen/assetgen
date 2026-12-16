@@ -1110,6 +1110,7 @@ function reviewView(): string {
   const approvedViews = views.filter((v) => item.views[v].approved);
   const recording = state.pending?.asset === item.asset && state.pending.round === item.round;
   const settled = rigPose ? item.last?.decision === "approved" : asset?.status === "approved";
+  const conceptFirst = rigPose && !(state.review?.approved ?? []).some((i) => i.asset === item.asset);
   lightboxGroups.review = views.map((v) => ({
     src: img(item.views[v].path),
     label: `${item.asset} · ${v} · ${item.views[v].round}`,
@@ -1140,7 +1141,7 @@ function reviewView(): string {
       ${rigPose ? rigPoseRulesPanel(item.rules) : rulesPanel(item.rules)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
-        <button class="btn approve block" data-action="approve" ${settled || recording ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
+        <button class="btn approve block" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>

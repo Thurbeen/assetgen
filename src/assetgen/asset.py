@@ -114,6 +114,8 @@ CUT_VIEWS = ("front", "back", "left", "right")
 def add_rig_pose(folder: Path, image: Path, view: str) -> dict:
     if view not in CUT_VIEWS:
         raise AssetError(f"{view}: the cutout cuts {', '.join(CUT_VIEWS)}; a {view} view goes to a runner batch")
+    if not Path(image).is_file():
+        raise AssetError(f"{image} is not a file")
     state = load(folder)
     shutil.copyfile(image, Path(folder) / ("rig_pose.png" if view == "front" else f"rig_pose_{view}.png"))
     mark_stale_from(state, "cutout")
@@ -128,6 +130,9 @@ def mark_stale_from(state: dict, stage: str) -> None:
 
 
 def record(folder: Path, stage: str, status: str, metrics: dict, seconds: float, params: dict) -> dict:
+    if stage in ("concept", "views") and status == "done":
+        for drawn_from_old in Path(folder).glob("rig_pose*.png"):
+            drawn_from_old.unlink()
     state = load(folder)
     following = STAGES[STAGES.index(stage) + 1 :]
     if following:

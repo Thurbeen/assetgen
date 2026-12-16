@@ -130,8 +130,6 @@ export function withoutFrontPhrases(prompt: string, frontPhrases: readonly strin
 export const RIG_POSE =
   "Redraw this exact subject from the approved concept: the same design, parts, proportions and palette. Change only its pose and the camera, as the rules below say.";
 
-export const rigPoseFile = (view: View): string => (view === "front" ? "rig_pose.png" : `rig_pose_${view}.png`);
-
 export function rigPoseViews(project: ProjectConfig, asset: AssetRef): View[] {
   const own = ownRules(project, asset.id)?.rig_pose;
   if (own) return VIEWS.filter((view) => own.includes(view));

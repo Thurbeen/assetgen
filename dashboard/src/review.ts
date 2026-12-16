@@ -557,6 +557,8 @@ async function decide(config: Config, body: unknown): Promise<Decision> {
       `${request.round} is not the current round of ${request.asset}: it changed, or the asset has no drawn view`,
     );
   const approvedAlready = item.role === "rig-pose" ? item.last?.decision === "approved" : state.approved.includes(item);
+  if (request.decision === "approve" && item.role === "rig-pose" && !state.approved.some((i) => i.asset === item.asset))
+    throw new Refused(409, `approve the concept of ${item.asset} first: a rig-pose image is redrawn from it`);
   if (request.decision === "approve" && approvedAlready)
     throw new Refused(409, `${request.asset} round ${request.round} is already approved`);
   const views = Object.keys(item.views);

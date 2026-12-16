@@ -40,7 +40,10 @@ function buildStore(root: string): string {
     covered: 1,
     partial: 0,
     missing: 0,
-    rows: [{ id: "tom", kind: "gnome", status: "covered", round: "c1", present: ["front", "left"] }],
+    rows: [
+      { id: "tom", kind: "gnome", status: "covered", round: "c1", present: ["front", "left"] },
+      { id: "ann", kind: "gnome", status: "covered", round: "c1", present: ["front"] },
+    ],
   });
   const files: Record<string, Record<string, string>> = {
     c1: { "concept/c1/concept.png": "sha-concept", "concept/c1/concept_left.png": "sha-concept-left" },
@@ -50,6 +53,16 @@ function buildStore(root: string): string {
     mkdirSync(dirname(join(store, "tom", path)), { recursive: true });
     writeFileSync(join(store, "tom", path), sha);
   }
+  for (const path of ["concept/c1/concept.png", "rig-pose/rp1/rig_pose.png"]) {
+    mkdirSync(dirname(join(store, "ann", path)), { recursive: true });
+    writeFileSync(join(store, "ann", path), path);
+  }
+  writeJson(join(store, "ann", "manifest.json"), {
+    rounds: {
+      c1: { stages: { concept: { files: { "concept/c1/concept.png": "sha-ann" } } } },
+      rp1: { stages: { "rig-pose": { files: { "rig-pose/rp1/rig_pose.png": "sha-ann-rig" } } } },
+    },
+  });
   writeJson(join(store, "tom", "manifest.json"), {
     rounds: {
       c1: { stages: { concept: { files: files.c1 } } },
@@ -176,6 +189,12 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     );
   });
 
+  test("a rig-pose image is not approved before its concept is", async () => {
+    const refused = await decide({ asset: "ann", round: "rig-pose:rp1", decision: "approve" });
+    assert.equal(refused.status, 409);
+    assert.match(((await refused.json()) as { error: string }).error, /approve the concept of ann first/);
+  });
+
   test("a comment on the rig-pose images reopens them and not the concept", async () => {
     assert.equal(
       (await decide({ asset: "tom", round: "rig-pose:rp1", decision: "comment", comment: "arms too low" })).status,
@@ -187,6 +206,6 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     const summary = (await (await fetch(`${base}/p/garden/api/summary`)).json()) as {
       counts: { rigPoseToReview: number };
     };
-    assert.equal(summary.counts.rigPoseToReview, 0, "a commented rig pose waits for its redraw, not for review");
+    assert.equal(summary.counts.rigPoseToReview, 1, "only ann waits: a commented rig pose waits for its redraw");
   });
 });
