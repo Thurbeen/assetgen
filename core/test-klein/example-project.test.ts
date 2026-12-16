@@ -119,7 +119,7 @@ test("the demo runs the example on the stand-in model into a store the dashboard
   const demo = spawnSync(process.execPath, [join(EXAMPLE, "demo.ts"), store], { encoding: "utf8", timeout: 120_000 });
   assert.equal(demo.status, 0, demo.stderr);
   assert.match(demo.stdout, /scout\/views/, "the run shows each step as it goes");
-  const again = spawnSync(process.execPath, [join(EXAMPLE, "demo.ts"), store], { encoding: "utf8" });
+  const again = spawnSync(process.execPath, [join(EXAMPLE, "demo.ts"), store], { encoding: "utf8", timeout: 10_000 });
   assert.equal(again.status, 1);
   assert.match(again.stderr, /already holds a run: give the demo a new folder/);
 
