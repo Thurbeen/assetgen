@@ -109,7 +109,9 @@ export type Decision = {
   reopens?: string[];
 };
 
-type AssetManifest = { rounds?: Record<string, { stages?: Record<string, { files?: Record<string, string> }> }> };
+type StageRecord = { files?: Record<string, string>; outputs?: Record<string, string> };
+type AssetManifest = { rounds?: Record<string, { stages?: Record<string, StageRecord> }> };
+const recordedFiles = (stage: StageRecord) => stage.files ?? stage.outputs ?? {};
 
 function singleViewOf(round: string): string | undefined {
   const suffix = round.slice(round.lastIndexOf("-") + 1);
@@ -147,10 +149,10 @@ export function currentViews(
   const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
   const views: Record<string, View> = {};
   for (const round of roundSpec.split("+")) {
-    const files = Object.assign(
-      {},
-      ...Object.values(rounds[round]?.stages ?? {}).map((stage) => stage.files ?? {}),
-    ) as Record<string, string>;
+    const files = Object.assign({}, ...Object.values(rounds[round]?.stages ?? {}).map(recordedFiles)) as Record<
+      string,
+      string
+    >;
     const before = new Set(Object.values(views).map((v) => v.sha));
     const candidates = roundCandidates(config, asset, round, files);
     for (const view of VIEW_ORDER) {
@@ -171,10 +173,7 @@ export function assetTimeline(config: Config, asset: string) {
   const currentPaths = new Set(current.map((v) => v.path));
   const shown = new Set<string>();
   const rounds = Object.entries(manifest).map(([round, entry]) => {
-    const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map((stage) => stage.files ?? {})) as Record<
-      string,
-      string
-    >;
+    const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map(recordedFiles)) as Record<string, string>;
     const candidates = roundCandidates(config, asset, round, files);
     const images = VIEW_ORDER.flatMap((view) => {
       const image = candidates.get(view);
@@ -274,7 +273,7 @@ const RIG_POSE_ROUND = "rig-pose:";
 const isRigPose = (decision: Decision) => decision.round.startsWith(RIG_POSE_ROUND);
 
 const filesOfRound = (entry: { stages?: Record<string, { files?: Record<string, string> }> } | undefined) =>
-  Object.assign({}, ...Object.values(entry?.stages ?? {}).map((stage) => stage.files ?? {})) as Record<string, string>;
+  Object.assign({}, ...Object.values(entry?.stages ?? {}).map(recordedFiles)) as Record<string, string>;
 
 function rigPoseImages(
   config: Config,

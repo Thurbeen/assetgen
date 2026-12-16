@@ -113,3 +113,37 @@ test("project check accepts the example batch and refuses an asset of a kind the
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /dice-tower \(tower\): kind not declared in Tabletop/);
 });
+
+test("the demo runs the example on the stand-in model into a store the dashboard reads", () => {
+  const store = join(tempDir("demo"), "tabletop");
+  const demo = spawnSync(process.execPath, [join(EXAMPLE, "demo.ts"), store], { encoding: "utf8", timeout: 120_000 });
+  assert.equal(demo.status, 0, demo.stderr);
+  assert.match(demo.stdout, /scout\/views/, "the run shows each step as it goes");
+  const again = spawnSync(process.execPath, [join(EXAMPLE, "demo.ts"), store], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /already holds a run: give the demo a new folder/);
+
+  const coverage = JSON.parse(readFileSync(join(store, "_pipeline", "coverage.json"), "utf8"));
+  assert.deepEqual(
+    coverage.rows.map((row: { id: string }) => row.id),
+    assets.map((asset) => asset.id),
+  );
+  assert.deepEqual(
+    coverage.rows.find((row: { id: string }) => row.id === "scout"),
+    {
+      id: "scout",
+      kind: "meeple",
+      status: "covered",
+      round: "r1",
+      present: ["front", "back", "left", "right"],
+    },
+  );
+  const dashboard = JSON.parse(readFileSync(join(store, "_pipeline", "dashboard.json"), "utf8"));
+  assert.equal(dashboard.store, store);
+  assert.equal(dashboard.title, "Tabletop");
+  const reviewed = JSON.parse(readFileSync(join(store, dashboard.qa.reviewed), "utf8"));
+  assert.ok(
+    reviewed.some((image: { asset: string; view: string }) => image.asset === "scout" && image.view === "left"),
+    "every view that passed the runner's checks goes to review",
+  );
+});

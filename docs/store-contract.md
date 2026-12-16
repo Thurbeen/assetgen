@@ -66,7 +66,7 @@ A version 2 review names the output files it decides, each with its sha256, so a
 
 ## Readers
 
-A project is one store. Several projects are several stores, each read on its own: the contract has no document that spans projects, and the list of projects lives in the dashboard's private config (see the [README](../README.md#several-projects)).
+A project is one store. Several projects are several stores, each read on its own: the contract has no document that spans projects, and the list of projects lives in the dashboard's private config (see [several projects](dashboard.md#several-projects)).
 
 `core/src/store.ts` reads a store as it is laid out today and never writes to it:
 
