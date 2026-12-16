@@ -1,5 +1,12 @@
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
-import type { KleinProfile, Side } from "./profile.ts";
+import {
+  conceptPrompt,
+  type ProjectConfig,
+  redrawPrompt,
+  type Side,
+  sidesOf as projectSidesOf,
+  viewPrompt,
+} from "../../project/index.ts";
 import type { Draw, KleinParams, ViewsParams } from "./schema.ts";
 
 export const KLEIN_TOOL = { name: "klein", version: "1.0.0" };
@@ -14,10 +21,7 @@ const CONCEPT = "concept";
 const CONCEPT_FINAL = "concept-final";
 const CONCEPT_FILE = "concept.png";
 
-export { type KleinProfile, readKleinProfile, type Side } from "./profile.ts";
-
-export const viewsOf = (kind: string, profile: KleinProfile): readonly Side[] =>
-  Object.hasOwn(profile.views_of_kind, kind) ? (profile.views_of_kind[kind] as Side[]) : [];
+export type { ProjectConfig, Side } from "../../project/index.ts";
 
 export type Tier = "draft" | "final";
 
@@ -38,79 +42,59 @@ export type KleinAsset = {
   sides?: readonly Side[];
 };
 
-const escaped = (phrase: string) => phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-export function viewsPrompt(prompt: string, frontPhrases: readonly string[]): string {
-  if (frontPhrases.length === 0) return prompt.trim();
-  const asked = new RegExp(`(,\\s*)?\\b(${frontPhrases.map(escaped).join("|")})\\b(,)?`, "gi");
-  return prompt
-    .replace(asked, (_phrase, before: string | undefined, _said, after: string | undefined) =>
-      before && after ? "," : "",
-    )
-    .replace(/\s+([.,])/g, "$1")
-    .replaceAll("..", ".")
-    .trim();
-}
-
-export const conceptPrompt = (prompt: string, style: string): string => `${prompt}. ${style}`;
-
-export const redrawPrompt = (prompt: string, editStyle: string): string => `${editStyle} ${prompt}`.trim();
-
-export const sidePrompt = (profile: KleinProfile, side: Side, prompt: string): string =>
-  `${profile.sides[side]} ${profile.consistency} ${prompt}`.trim();
-
 const sixteenths = (length: number) => Math.round(length / 16) * 16;
 
 function canvasOf(
   asset: KleinAsset,
-  profile: KleinProfile,
+  profile: ProjectConfig,
   tier: Tier,
 ): Pick<KleinParams, "variant" | "tier" | "width" | "height" | "steps"> {
-  const square = profile.square_kinds.includes(asset.kind);
+  const square = profile.kinds[asset.kind]?.square === true;
   const { variant, steps_times, size_times } = TIERS[tier];
+  const { canvas } = profile;
   return {
     variant,
     tier,
-    width: sixteenths((asset.width ?? (square ? profile.square_side : profile.width)) * size_times),
-    height: sixteenths((asset.height ?? (square ? profile.square_side : profile.height)) * size_times),
-    steps: profile.steps * steps_times,
+    width: sixteenths((asset.width ?? (square ? canvas.square_side : canvas.width)) * size_times),
+    height: sixteenths((asset.height ?? (square ? canvas.square_side : canvas.height)) * size_times),
+    steps: canvas.steps * steps_times,
   };
 }
 
-export const conceptParams = (asset: KleinAsset, profile: KleinProfile): KleinParams => ({
+export const conceptParams = (asset: KleinAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "draft"),
   seed: asset.seed,
-  draws: [{ output: CONCEPT_FILE, prompt: conceptPrompt(asset.prompt, asset.style ?? profile.style), references: [] }],
+  draws: [{ output: CONCEPT_FILE, prompt: conceptPrompt(profile, asset, asset.style), references: [] }],
 });
 
-export const finalConceptParams = (asset: KleinAsset, profile: KleinProfile): KleinParams => ({
+export const finalConceptParams = (asset: KleinAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "final"),
   seed: asset.seed,
   draws: [
     {
       output: CONCEPT_FILE,
-      prompt: redrawPrompt(asset.prompt, asset.editStyle ?? profile.edit_style),
+      prompt: redrawPrompt(profile, asset, asset.editStyle),
       references: [`${CONCEPT}/${CONCEPT_FILE}`],
     },
   ],
 });
 
-const sidesOf = (asset: KleinAsset, profile: KleinProfile): readonly Side[] =>
-  asset.sides ?? viewsOf(asset.kind, profile);
+const sidesOf = (asset: KleinAsset, profile: ProjectConfig): readonly Side[] =>
+  asset.sides ?? projectSidesOf(profile, asset);
 
 const viewFile = (side: Side) => `concept_${side}.png`;
 
-export function viewsDrawParams(asset: KleinAsset, profile: KleinProfile, tier: Tier = "draft"): KleinParams {
+export function viewsDrawParams(asset: KleinAsset, profile: ProjectConfig, tier: Tier = "draft"): KleinParams {
   const front = `${tier === "final" ? CONCEPT_FINAL : CONCEPT}/${CONCEPT_FILE}`;
   const draws: Draw[] = sidesOf(asset, profile).map((side) => ({
     output: viewFile(side),
-    prompt: sidePrompt(profile, side, viewsPrompt(asset.prompt, profile.front_phrases)),
+    prompt: viewPrompt(profile, asset, side),
     references: [front],
   }));
   return { ...canvasOf(asset, profile, tier), seed: asset.seed + 1, draws };
 }
 
-export function viewsParams(asset: KleinAsset, profile: KleinProfile, tier: Tier = "draft"): ViewsParams {
+export function viewsParams(asset: KleinAsset, profile: ProjectConfig, tier: Tier = "draft"): ViewsParams {
   const sides = sidesOf(asset, profile);
   const opposite: Pick<ViewsParams, "opposite"> =
     sides.includes("left") && sides.includes("right") ? { opposite: [viewFile("left"), viewFile("right")] } : {};
@@ -152,7 +136,7 @@ export type KleinBatch = {
   assets: KleinAsset[];
   url?: string;
   image?: string | null;
-  profile: KleinProfile;
+  profile: ProjectConfig;
   tier?: Tier;
   stages?: "concept" | "concept and views";
   placement?: Placement;

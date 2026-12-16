@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { GpuProbe } from "../src/runner/gpu.ts";
-import type { KleinProfile } from "../src/workers/klein/index.ts";
+import type { ProjectConfig } from "../src/workers/klein/index.ts";
 import { after } from "node:test";
 import type { JobResult } from "../src/documents.ts";
 import { addToQueue } from "../src/runner/queue.ts";
@@ -90,24 +90,17 @@ export function run(world: World, gpu: GpuProbe = idleGpu): Promise<RunReport> {
 
 export type { JobResult };
 
-const IN_FRAME = "entirely in frame, on a plain background.";
-
-export const PROFILE: KleinProfile = {
-  width: 768,
-  height: 1024,
-  square_side: 1024,
-  square_kinds: ["crate"],
-  steps: 4,
-  style: "plain test style",
-  edit_style: "Redraw this subject.",
+export const PROFILE: ProjectConfig = {
+  name: "Fixture",
+  canvas: { width: 768, height: 1024, square_side: 1024, steps: 4 },
+  style: { concept: "plain test style", edit: "Redraw this subject." },
+  framing: "Entirely in frame, on a plain background.",
   consistency: "Same subject, same design.",
-  sides: {
-    back: `Show this subject from behind, ${IN_FRAME}`,
-    left: `Show the left side of this subject, so that it faces the left edge of the image, ${IN_FRAME}`,
-    right: `Show the right side of this subject, so that it faces the right edge of the image, ${IN_FRAME}`,
-    top: `Show this subject from above, ${IN_FRAME}`,
-  },
-  views_of_kind: { hero: ["back", "left", "right"], crate: ["back", "left", "right", "top"] },
   front_phrases: ["facing the viewer", "seen from the front"],
   facing_redraws: 2,
+  pose: { humanoid: "A" },
+  kinds: {
+    hero: { body: "object", views: ["back", "left", "right"] },
+    crate: { body: "object", square: true, views: ["back", "left", "right", "top"] },
+  },
 };

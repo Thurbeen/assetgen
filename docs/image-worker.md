@@ -83,7 +83,7 @@ A draw with no reference is text to image. A reference is the name of one of the
 
 ## Stages
 
-`kleinBatch` in `core/src/workers/klein/index.ts` builds a batch from a [profile](#the-profile) and a list of assets (`id`, `kind`, `prompt`, `seed`, and optionally `style`, `editStyle`, `width`, `height`, `sides`).
+`kleinBatch` in `core/src/workers/klein/index.ts` builds a batch from a [project config](#the-project-config) and a list of assets (`id`, `kind`, `prompt`, `seed`, and optionally `style`, `editStyle`, `width`, `height`, `sides`).
 
 | Stage | Worker | Needs | Gate | What it does |
 | --- | --- | --- | --- | --- |
@@ -98,43 +98,24 @@ Placement is `local` by default. `rented` needs a `rental` block on the worker, 
 
 | Tier | Variant | Steps | Size |
 | --- | --- | --- | --- |
-| `draft` | `default` | the profile's | the profile's `width` and `height`, or `square_side` for its `square_kinds` |
-| `final` | `full` | twice the profile's | 1.5 times the draft's |
+| `draft` | `default` | the project's `canvas.steps` | the project's `canvas.width` and `canvas.height`, or `canvas.square_side` for a `square` kind |
+| `final` | `full` | twice the draft's | 1.5 times the draft's |
 
 A final batch adds `concept-final`, and its views are drawn from that stage's output. On a card no variant fits, the job fails before the worker is asked: `the worker klein variant full needs 13312 MiB of VRAM, the local card has 8192`.
 
-## The profile
+## The project config
 
-A profile is a JSON file with what one project wants from the klein stages. It is kept outside the repository and read by path with `readKleinProfile`; `core/src/workers/klein/profile.ts` holds its schema. A made-up one:
+The klein stages read one project config: its kinds, the views of each, the pose of animated kinds, the style and the canvas sizes. [Project config](project-config.md) holds its schema, the view and pose rules, and how to add a project. `kleinBatch` takes it as `profile`.
 
-```json
-{
-  "width": 768, "height": 1024, "square_side": 1024, "square_kinds": ["crate"],
-  "steps": 4,
-  "style": "A painted game model on a plain background.",
-  "edit_style": "Redraw this subject as a painted game model.",
-  "consistency": "Same subject, same design.",
-  "sides": {
-    "back": "Show this subject from behind.",
-    "left": "Show its left side, facing the left edge of the image.",
-    "right": "Show its right side, facing the right edge of the image.",
-    "top": "Show it from above."
-  },
-  "views_of_kind": { "hero": ["back", "left", "right"], "crate": ["back", "left", "right", "top"] },
-  "front_phrases": ["facing the viewer", "seen from the front"],
-  "facing_redraws": 2
-}
-```
-
-- `views_of_kind` is the view set of each asset kind. A kind it does not name has no views, and `kleinBatch` asks for a batch of its own with stages `concept`.
-- `viewsPrompt` drops the `front_phrases` from a prompt before the other sides are drawn. A side's prompt is `<side prompt> <consistency> <prompt>`.
-- A concept's prompt is `<prompt>. <style>`; a redrawn one is `<edit_style> <prompt>`.
+- A kind's `views` are drawn after the front; an asset named in `assets` gets its own views instead. `kleinBatch` refuses an asset with no views in a batch with views, and asks for a batch of its own with stages `concept`.
+- A concept's prompt is `<prompt>. <pose rule> <framing> <style.concept>`; a redrawn one is `<style.edit> <prompt>. <pose rule>`.
+- A view's prompt is `<view rule> <pose rule> <consistency rule> <consistency> <framing> <prompt>`, with the `front_phrases` dropped from the prompt.
 
 ## The facing check
 
 `core/src/workers/klein/facing.ts` is the check of the Python views stage: each view is made grey, resized to 96×128 with Pillow's bicubic filter, and thresholded 24 levels from the median of its border. Left and right face opposite ways when the left silhouette is closer to the mirrored right one than to the right one as drawn. A test compares the silhouette with the one Pillow and NumPy give for the same picture.
 
-The `views` stage runs it on the pair named in `opposite`. While the two face the same way and fewer than the profile's `facing_redraws` redraws were made, it asks the klein worker for the right view again with the seed one higher, in the same job folder. Its result carries `right_redraws`, `sides_face_opposite` and one check.
+The `views` stage runs it on the pair named in `opposite`. While the two face the same way and fewer than the project's `facing_redraws` redraws were made, it asks the klein worker for the right view again with the seed one higher, in the same job folder. Its result carries `right_redraws`, `sides_face_opposite` and one check.
 
 When the check does not pass after the last redraw, the runner opens a finding in `_pipeline/findings.json` and the stage stays `produced` ([how the runner treats checks](runner.md#stage-states)). The views are kept, later stages wait, and the next `run` draws nothing again.
 
@@ -160,7 +141,7 @@ Pictures are read and written with fast-png. Resizing uses a resampler that give
 | Question | Ruling | Why |
 | --- | --- | --- |
 | Where the redraw loop runs | In a stage of its own, `views`, after `views-draw`. | The decision to redraw depends on the drawn pictures, so it cannot be a param of the drawing job. As a stage it has a job key, inputs by sha256 and a round like any other. |
-| Where a project's settings live | In a profile file and in stage params, outside the repository. | The repository is public and serves any project; tests and docs use made-up examples. |
+| Where a project's settings live | In its project config and profile, outside the repository; only examples live in it. | The repository is public and serves any project; tests and docs use made-up examples. |
 | What a failed check does | A finding, and the stage stays `produced`. | The [stage contract](architecture.md#the-stage-contract): a failed check opens a finding and stops the asset at this stage. Marking it `failed` would draw it again on every run. |
 | How the worker's own GPU memory is told from another user's | The worker answers its process ids on `GET /gpu`. | After a batch its process still holds a CUDA context, which the probe would otherwise count as another user and hold the next batch. |
 | What the final tier is | Variant `full`, twice the steps, 1.5 times the size. | The design asks for full precision, more steps and a higher resolution and names no number. Nothing measured them: no card here fits the variant. |
@@ -173,7 +154,7 @@ Pictures are read and written with fast-png. Resizing uses a resampler that give
 - The cut-over of a running generation, and anything that writes to a store in use.
 - Views guided by a shape picture, and a concept redrawn from a source picture: both need a file from outside the store as a job input, which a batch cannot name yet.
 - The left view mirrored into the right one, a badge scale derived by hand, and a hexagon guide picture.
-- A command that reads a profile and an asset list and queues the batch: `kleinBatch` and `readKleinProfile` are functions for now.
+- A command that reads a project config and an asset list and queues the batch: `kleinBatch` and `readProject` are functions for now.
 - A container image for the worker. `image` is `null` in the batches `kleinBatch` builds until one exists.
 - The worker's process ids on `GET /gpu` are those of its own namespace: inside a container they are not the ones `nvidia-smi` shows on the host.
 - Rules texts turned into descriptions of what to draw: their grammar belongs to one project.

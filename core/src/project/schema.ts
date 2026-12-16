@@ -1,0 +1,97 @@
+import { readFileSync } from "node:fs";
+import Type, { type Static } from "typebox";
+import { parse } from "../contract.ts";
+
+const closed = { additionalProperties: false } as const;
+const length = Type.Integer({ minimum: 16 });
+const text = Type.String({ minLength: 1 });
+
+export const SIDES = ["back", "left", "right", "top"] as const;
+export const Side = Type.Enum(SIDES);
+export type Side = Static<typeof Side>;
+export type View = "front" | Side;
+
+const sideList = (description: string) => Type.Array(Side, { uniqueItems: true, description });
+
+export const Kind = Type.Object(
+  {
+    body: Type.Enum(["humanoid", "creature", "object"], {
+      description: "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs",
+    }),
+    animated: Type.Optional(
+      Type.Boolean({
+        description: "the asset gets a skeleton: its source image and every view show the neutral rig-ready pose",
+      }),
+    ),
+    views: sideList("the views drawn after the front, which is the concept itself"),
+    square: Type.Optional(Type.Boolean({ description: "drawn on a square canvas of canvas.square_side" })),
+    label: Type.Optional(text),
+  },
+  closed,
+);
+
+export const ProjectConfig = Type.Object(
+  {
+    $schema: Type.Optional(Type.String()),
+    name: text,
+    canvas: Type.Object(
+      { width: length, height: length, square_side: length, steps: Type.Integer({ minimum: 1 }) },
+      closed,
+    ),
+    style: Type.Object(
+      {
+        concept: Type.String({ description: "the style and palette added after an asset's prompt for its concept" }),
+        edit: Type.String({ description: "put before an asset's prompt when its concept is redrawn from a reference" }),
+      },
+      closed,
+    ),
+    framing: Type.String({ description: "background, light and margin, added to the concept and every view" }),
+    consistency: Type.Optional(
+      Type.String({ description: "what else stays the same between views, added after the generic rule" }),
+    ),
+    front_phrases: Type.Array(text, {
+      description: "phrases of a prompt that ask for the front view, dropped from the prompts of the other views",
+    }),
+    facing_redraws: Type.Integer({ minimum: 0 }),
+    pose: Type.Object(
+      { humanoid: Type.Enum(["A", "T"], { description: "the rig-ready pose of an animated humanoid" }) },
+      closed,
+    ),
+    kinds: Type.Record(Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$" }), Kind, {
+      description: "every asset kind of the project; an asset of a kind not named is refused",
+    }),
+    assets: Type.Optional(
+      Type.Record(
+        Type.String(),
+        Type.Object({ views: sideList("replaces the views of the asset's kind"), reason: Type.Optional(text) }, closed),
+        { description: "views of one asset that differ from its kind's" },
+      ),
+    ),
+    view_wording: Type.Optional(
+      Type.Partial(Type.Object({ back: text, left: text, right: text, top: text }, closed), {
+        description: "replaces the generic prompt of a view; the meaning the review checks stays the generic one",
+      }),
+    ),
+    steps: Type.Optional(
+      Type.Object(
+        {
+          labels: Type.Optional(Type.Record(Type.String(), text)),
+          gates: Type.Optional(Type.Record(Type.String(), text)),
+          order: Type.Optional(Type.Array(Type.String())),
+        },
+        { ...closed, description: "how the dashboard names and orders the steps of a run" },
+      ),
+    ),
+  },
+  {
+    ...closed,
+    title: "Project config",
+    description:
+      "one project's kinds, views, pose, style and sizes; kept outside the repository unless it is an example",
+  },
+);
+export type ProjectConfig = Static<typeof ProjectConfig>;
+export type Kind = Static<typeof Kind>;
+
+export const readProject = (path: string): ProjectConfig =>
+  parse(ProjectConfig, JSON.parse(readFileSync(path, "utf8")), path);

@@ -1,0 +1,87 @@
+# Project config
+
+assetgen serves any game. Everything that belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, its canvas sizes and how the dashboard names its steps. The core reads only that file. It never names a kind, a view set or a style of its own.
+
+| What | Where |
+| --- | --- |
+| Schema | `core/src/project/schema.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) |
+| View and pose rules | `core/src/project/rules.ts` |
+| Example project | [`examples/tabletop/`](../examples/tabletop/README.md) |
+| A real project's config | `<name>.project.json` in the private profile folder: `$ASSETGEN_PROFILES`, else `~/.config/assetgen/profiles`. Never in this repository. |
+
+```text
+project.json ──► readProject ──► view and pose rules ──┬─► concept and view prompts (kleinBatch)
+ (validated)                     viewsOf, poseRule,    └─► review checklist (project rules)
+                                 viewChecklist
+```
+
+## Fields
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The project's name, shown in batches. |
+| `canvas` | `width`, `height`, `square_side` and `steps` of a draft draw. |
+| `style.concept` | Style and palette, added after an asset's prompt for its concept. |
+| `style.edit` | Put before an asset's prompt when its concept is redrawn from a reference. |
+| `framing` | Background, light and margin, added to the concept and every view. |
+| `consistency` | Optional: what else stays the same between views, added after the generic consistency rule. |
+| `front_phrases` | Phrases of a prompt that ask for the front view, dropped from the other views' prompts. |
+| `facing_redraws` | The most redraws of the right view when left and right face the same way. |
+| `pose.humanoid` | `A` or `T`: the rig-ready pose of every animated humanoid. |
+| `kinds.<kind>.body` | `humanoid` (two arms, two legs), `creature` (any other body with limbs) or `object`. |
+| `kinds.<kind>.animated` | The kind gets a skeleton: its source image and every view show the rig-ready pose. |
+| `kinds.<kind>.views` | The views drawn after the front: any of `back`, `left`, `right`, `top`. |
+| `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
+| `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
+| `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |
+| `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. |
+
+An asset of a kind the config does not name is refused. A view outside the five below is refused when the config is read.
+
+## View rules
+
+The front is always the concept itself. A project picks which other views each kind gets; the meaning of each view is fixed here, so the generator, the review agent and the dashboard agree on it.
+
+| View | Camera | Which way the subject faces |
+| --- | --- | --- |
+| `front` | level with the middle of the subject, straight in front of it | the viewer |
+| `back` | level with the middle, straight behind it | away from the viewer; only its back shows |
+| `left` | level with the middle, at 90 degrees to its left side | the left edge of the image; a true profile, never a three-quarter view |
+| `right` | level with the middle, at 90 degrees to its right side | the right edge of the image; a true profile, never a three-quarter view |
+| `top` | directly above, looking straight down | its top fills the view; never an angled or isometric view |
+
+Between views, the same parts, props, hands and palette stay in the same places, in the same pose. A view draws only what the reference shows, seen from its angle, and adds nothing. `framing` is the same for the concept and every view: one subject, entirely in frame.
+
+The views stage checks that `left` and `right` face opposite ways and redraws the right one up to `facing_redraws` times; see [Image worker](image-worker.md#the-facing-check).
+
+## Pose rule
+
+An animated asset must be rig-ready, in its source image and in every view:
+
+| Body | Pose |
+| --- | --- |
+| humanoid, `pose.humanoid: "A"` | standing straight, arms down and out at about 45 degrees, clear of the body |
+| humanoid, `pose.humanoid: "T"` | standing straight, arms straight out to the sides at shoulder height, clear of the body |
+| both humanoid poses | legs apart, hands open with the fingers apart, nothing held across the body, no action pose |
+| creature | standing still, every limb visible and apart from the body and the other limbs, tail and wings clear of the body, no action pose |
+
+An object, or a kind that is not animated, gets no pose rule.
+
+## The review checklist
+
+`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the consistency rules, the framing, and the reason of an asset's own views. The review agent judges each view of the asset against it.
+
+```sh
+node core/src/cli.ts project check examples/tabletop/project.json
+node core/src/cli.ts project rules examples/tabletop/project.json scout meeple
+```
+
+## Add a project from zero
+
+1. Copy [`examples/tabletop/project.json`](../examples/tabletop/project.json) to `~/.config/assetgen/profiles/<name>.project.json` (or `$ASSETGEN_PROFILES`). A real project's file never goes in this repository: see [Private content check](private-content.md).
+2. List your kinds under `kinds`. For each, set `body`, `animated` if it gets a skeleton, its `views`, and `square` for flat or wide subjects such as tiles.
+3. Pick `pose.humanoid`: `A` or `T`.
+4. Write your style and palette in `style.concept` and `style.edit`, and your background and light in `framing`.
+5. Name the assets whose views differ from their kind's under `assets`, each with a `reason`.
+6. Check it: `node core/src/cli.ts project check ~/.config/assetgen/profiles/<name>.project.json`.
+7. Build a batch with `kleinBatch({ profile: readProject(path), assets, ... })`, as `core/test-klein/example-project.test.ts` does, and queue it: see [Runner](runner.md).
