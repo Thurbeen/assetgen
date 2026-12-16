@@ -1,5 +1,6 @@
 import json
 import random
+import shutil
 import tempfile
 from importlib import metadata
 from pathlib import Path
@@ -35,13 +36,13 @@ class KleinTrainer:
     def tools(self) -> dict[str, str]:
         return {tool: metadata.version(tool) for tool in TOOLS}
 
-    def prepare(self, pairs: list[Pair], settings: Settings) -> None:
+    def prepare(self, pairs: list[Pair], shown: Pair, settings: Settings) -> None:
         from diffusers import AutoModel, Flux2KleinPipeline
         from peft import LoraConfig
 
         self._settings = settings
         encoder, variant = Flux2Klein(), VARIANTS["default"]
-        captions = sorted({pair.caption for pair in pairs}) + [""]
+        captions = sorted({pair.caption for pair in [*pairs, shown]}) + [""]
         encoder.encode(variant, captions)
         self._captions = {caption: encoder.embedding(variant, caption) for caption in captions}
         self._negative = self._captions[""]
@@ -166,7 +167,7 @@ class KleinTrainer:
             Flux2KleinPipeline.save_lora_weights(
                 folder, transformer_lora_layers=convert_state_dict_to_diffusers(weights), safe_serialization=True
             )
-            Path(folder, "pytorch_lora_weights.safetensors").replace(path)
+            shutil.move(Path(folder, "pytorch_lora_weights.safetensors"), path)
 
     def save_state(self, folder: Path, step: int) -> None:
         from safetensors.torch import save_file

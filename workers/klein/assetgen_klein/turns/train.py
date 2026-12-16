@@ -62,7 +62,7 @@ class Trainer(Protocol):
 
     def tools(self) -> dict[str, str]: ...
 
-    def prepare(self, pairs: list[Pair], settings: Settings) -> None: ...
+    def prepare(self, pairs: list[Pair], shown: Pair, settings: Settings) -> None: ...
 
     def step(self, index: int) -> float: ...
 
@@ -123,9 +123,9 @@ class Run:
     loss: list[list[float]] = field(default_factory=list)
     samples: list[str] = field(default_factory=list)
 
-    def train(self, pairs: list[Pair]) -> None:
+    def train(self, pairs: list[Pair], shown: Pair) -> None:
         random.seed(self.settings.seed)
-        self.trainer.prepare(pairs, self.settings)
+        self.trainer.prepare(pairs, shown, self.settings)
         start = self.resume()
         window: list[float] = []
         started = time.monotonic()

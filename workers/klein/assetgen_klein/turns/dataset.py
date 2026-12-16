@@ -12,26 +12,28 @@ class TurnProfile:
     sides: dict[str, str]
     consistency: str
     front_phrases: tuple[str, ...]
-    animated_kinds: frozenset[str]
-    pose: str
+    poses: dict[str, str]
+    pose_of: dict[str, str]
     pose_breaks: dict[str, tuple[str, ...]]
 
     @classmethod
-    def read(cls, path: Path) -> "TurnProfile":
-        document: dict[str, Any] = json.loads(path.read_text())
+    def of(cls, document: dict[str, Any]) -> "TurnProfile":
         return cls(
             sides=dict(document["sides"]),
             consistency=document.get("consistency", ""),
             front_phrases=tuple(document.get("front_phrases", ())),
-            animated_kinds=frozenset(document.get("animated_kinds", ())),
-            pose=document.get("pose", ""),
+            poses=dict(document.get("poses", {})),
+            pose_of=dict(document.get("pose_of", {})),
             pose_breaks={asset: tuple(views) for asset, views in document.get("pose_breaks", {}).items()},
         )
 
-    def caption(self, side: str, kind: str, prompt: str) -> str:
+    def animated(self, kind: str) -> bool:
+        return kind in self.poses
+
+    def caption(self, side: str, asset: str, kind: str, prompt: str) -> str:
         for phrase in self.front_phrases:
             prompt = prompt.replace(phrase, "")
-        pose = self.pose if kind in self.animated_kinds else ""
+        pose = self.pose_of.get(asset, self.poses.get(kind, ""))
         return " ".join(part.strip() for part in (self.sides[side], self.consistency, prompt, pose) if part.strip())
 
 
@@ -86,7 +88,7 @@ def build(
     for asset in sorted(assets.values(), key=lambda asset: asset.id):
         if not asset.approved or FRONT not in asset.views or not front_of(store, asset).exists():
             continue
-        broken = profile.pose_breaks.get(asset.id, ()) if asset.kind in profile.animated_kinds else ()
+        broken = profile.pose_breaks.get(asset.id, ()) if profile.animated(asset.kind) else ()
         if broken:
             pose_breaks.append({"asset": asset.id, "views": list(broken)})
         if FRONT in broken:
@@ -108,7 +110,7 @@ def build(
                     "asset": asset.id,
                     "kind": asset.kind,
                     "side": side,
-                    "caption": profile.caption(side, asset.kind, asset.prompt),
+                    "caption": profile.caption(side, asset.id, asset.kind, asset.prompt),
                     "held_out": asset.id in held_out,
                     "source": source,
                     "target": target,
@@ -124,7 +126,7 @@ def build(
                 "asset": asset.id,
                 "kind": asset.kind,
                 "front": front,
-                "captions": {side: profile.caption(side, asset.kind, asset.prompt) for side in profile.sides},
+                "captions": {side: profile.caption(side, asset.id, asset.kind, asset.prompt) for side in profile.sides},
             }
         )
     (out / "pairs.json").write_text(json.dumps(pairs, indent=1))

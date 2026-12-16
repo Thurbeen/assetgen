@@ -16,7 +16,7 @@ class StandInTrainer:
     def tools(self) -> dict[str, str]:
         return {"stand-in": "1"}
 
-    def prepare(self, pairs: list[Pair], settings: Settings) -> None:
+    def prepare(self, pairs: list[Pair], shown: Pair, settings: Settings) -> None:
         self._pairs = pairs
 
     def step(self, index: int) -> float:

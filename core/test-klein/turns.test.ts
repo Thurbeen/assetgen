@@ -29,7 +29,7 @@ const TURNED: Record<(typeof SIDES)[number], [number, number, number, number]> =
 
 type SourceAsset = { id: string; kind: string; round: string; decision: string; views?: string[] };
 
-function sourceStore(assets: SourceAsset[]): { store: string; approvals: string; profile: string } {
+function sourceStore(assets: SourceAsset[]): { store: string; approvals: string; profile: object } {
   const store = tempDir("turn-source");
   for (const asset of assets) {
     mkdirSync(join(store, asset.id, "concept", asset.round), { recursive: true });
@@ -52,20 +52,16 @@ function sourceStore(assets: SourceAsset[]): { store: string; approvals: string;
       })),
     }),
   );
-  const profile = join(store, "turn-profile.json");
-  writeFileSync(
-    profile,
-    JSON.stringify({
+  const profile = {
       sides: {
         back: "Turn the subject to show its back.",
         left: "Turn the subject to show its left side, facing the left edge of the image.",
         right: "Turn the subject to show its right side, facing the right edge of the image.",
       },
-      animated_kinds: ["hero"],
-      pose: "standing in a neutral A pose, arms clear of the body, legs apart, hands open.",
+      poses: { hero: "standing in a neutral A pose, arms clear of the body, legs apart, hands open." },
+      pose_of: { golem: "" },
       pose_breaks: { knight: ["left"] },
-    }),
-  );
+  };
   return { store, approvals, profile };
 }
 
@@ -127,6 +123,7 @@ const recordOf = (world: World, stage: string) =>
 test("a turn dataset from approved assets, then a turn adapter trained on it and judged against the baseline", async () => {
   const source = sourceStore([
     { id: "knight", kind: "hero", round: "r2", decision: "approved" },
+    { id: "golem", kind: "hero", round: "r1", decision: "approved", views: ["front", "back"] },
     { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
     { id: "crate", kind: "prop", round: "r3", decision: "approved" },
     { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
@@ -149,6 +146,7 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
     "crate:back:held",
     "crate:left:held",
     "crate:right:held",
+    "golem:back:train",
     "knight:back:train",
     "knight:right:train",
     "lantern:back:train",
@@ -159,6 +157,8 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
   assert.match(knightRight?.caption ?? "", /facing the right edge of the image.*neutral A pose/);
   const lanternLeft = pairs.find((pair) => pair.asset === "lantern" && pair.side === "left");
   assert.doesNotMatch(lanternLeft?.caption ?? "", /A pose/);
+  const golemBack = pairs.find((pair) => pair.asset === "golem");
+  assert.doesNotMatch(golemBack?.caption ?? "", /A pose/);
   assert.deepEqual(dataset.metrics.pose_breaks, [{ asset: "knight", views: ["left"] }]);
   assert.deepEqual(dataset.metrics.evaluate, ["barrel"]);
 

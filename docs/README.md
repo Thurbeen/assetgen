@@ -28,6 +28,7 @@ Built so far:
 | [Quality checks](quality-checks.md) | Unit 7, in `core/src/mesh/`: the mesh, UV, texture, silhouette and LOD measures, their thresholds, and the `check` command. |
 | [Steps](steps.md) | Unit 3, in `core/src/steps.ts` and `dashboard/`: the step contract every run is shown through, how a new stage or a training plugs in, stage reviews, and rented GPUs against the ceiling. |
 | [Image worker](image-worker.md) | Unit 4, in `workers/klein/` and `core/src/workers/klein/`: FLUX.2 klein behind the HTTP job endpoint, the concept and views stages with their tiers, the facing check, and the mask, badge and palette steps in TypeScript. |
+| [Turn adapter](turn-adapter.md) | Part of unit 17, in `workers/klein/assetgen_klein/turns/`: the turn dataset from approved views, a QLoRA run of klein base 4B on an 8 GB card that yields to other GPU users, and its evaluation against the model without it. |
 | [Cutout](cutout.md) | Unit 5, in `core/src/stages/cutout/`: BiRefNet's ONNX export in the runner's process, the pinned weights, CPU and CUDA, and the coverage and stray-island checks. |
 | [Rented GPUs](rental.md) | Unit 9, in `core/src/rental/`: the settings, the RunPod adapter and the fake provider, the budget guard, the watchdog, the dry run and the utilisation record. Nothing is rented. |
 

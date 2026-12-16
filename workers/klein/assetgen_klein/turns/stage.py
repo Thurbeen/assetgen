@@ -32,7 +32,7 @@ def dataset(folder: JobFolder) -> None:
     metrics = build(
         store=Path(params["store"]).expanduser(),
         approvals=Path(params["approvals"]).expanduser(),
-        profile=TurnProfile.read(Path(params["profile"]).expanduser()),
+        profile=TurnProfile.of(params["profile"]),
         held_out=set(params.get("held_out", [])),
         evaluate=list(params.get("evaluate", [])),
         out=folder.out,
@@ -85,7 +85,7 @@ def train(folder: JobFolder) -> None:
         return [sample.relative_to(folder.root).as_posix()]
 
     run = Run(trainer, settings, state, folder.progress, checkpoint)
-    run.train(trained)
+    run.train(trained, shown)
     adapter = folder.out / "adapter.safetensors"
     trainer.save_adapter(adapter)
     peak = trainer.peak_gpu_mib()
