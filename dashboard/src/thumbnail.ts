@@ -36,7 +36,16 @@ function unfilter(rows: Buffer, width: number, height: number, channels: number)
       const left = i >= channels ? pixels[to + i - channels] : 0;
       const up = y > 0 ? pixels[to + i - stride] : 0;
       const upLeft = y > 0 && i >= channels ? pixels[to + i - stride - channels] : 0;
-      const predicted = filter === 1 ? left : filter === 2 ? up : filter === 3 ? (left + up) >> 1 : filter === 4 ? paeth(left, up, upLeft) : 0;
+      const predicted =
+        filter === 1
+          ? left
+          : filter === 2
+            ? up
+            : filter === 3
+              ? (left + up) >> 1
+              : filter === 4
+                ? paeth(left, up, upLeft)
+                : 0;
       pixels[to + i] = (rows[from + i] + predicted) & 255;
     }
   }
@@ -53,7 +62,8 @@ export function decodePng(png: Buffer): Bitmap | undefined {
     const height = header.readUInt32BE(4);
     const channels = CHANNELS_BY_COLOUR_TYPE[header[9]];
     const eightBitAndNotInterlaced = header[8] === 8 && header[12] === 0;
-    if (!channels || !eightBitAndNotInterlaced || !width || !height || width * height > MOST_PIXELS_DECODED) return undefined;
+    if (!channels || !eightBitAndNotInterlaced || !width || !height || width * height > MOST_PIXELS_DECODED)
+      return undefined;
     const expected = height * (width * channels + 1);
     const rows = inflateSync(Buffer.concat(found.get("IDAT") ?? []), { maxOutputLength: expected });
     if (rows.length < expected) return undefined;
@@ -100,7 +110,12 @@ function encodePng(image: Bitmap): Buffer {
   header.set([8, image.channels === 3 ? 2 : 6, 0, 0, 0], 8);
   const rows = Buffer.alloc(image.height * (stride + 1));
   for (let y = 0; y < image.height; y++) image.pixels.copy(rows, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
-  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([
+    SIGNATURE,
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }
 
 export function thumbnail(png: Buffer, width: number): Buffer {

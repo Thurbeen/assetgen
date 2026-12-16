@@ -72,12 +72,16 @@ function number(text: string, what: string): number {
   return value;
 }
 
-function thresholdsFor<Name extends string>(given: string[] = [], rules: Record<Name, unknown>): Partial<Record<Name, number>> {
+function thresholdsFor<Name extends string>(
+  given: string[] = [],
+  rules: Record<Name, unknown>,
+): Partial<Record<Name, number>> {
   const thresholds: Partial<Record<Name, number>> = {};
   for (const entry of given) {
     const cut = entry.indexOf("=");
     const name = cut < 0 ? entry : entry.slice(0, cut);
-    if (!Object.hasOwn(rules, name)) throw new UsageError(`unknown threshold ${name}; this check knows: ${Object.keys(rules).join(", ")}`);
+    if (!Object.hasOwn(rules, name))
+      throw new UsageError(`unknown threshold ${name}; this check knows: ${Object.keys(rules).join(", ")}`);
     if (cut < 0) throw new UsageError(`--threshold ${entry} has no value: write ${name}=VALUE`);
     if (Object.hasOwn(thresholds, name)) throw new UsageError(`--threshold ${name} is given twice`);
     thresholds[name as Name] = number(entry.slice(cut + 1), `--threshold ${entry}`);
@@ -86,7 +90,8 @@ function thresholdsFor<Name extends string>(given: string[] = [], rules: Record<
 }
 
 function textureSize(text: string | undefined): TextureSize {
-  if (text === undefined) throw new UsageError("check uv needs --texture-size N or WxH, the size of the texture in pixels");
+  if (text === undefined)
+    throw new UsageError("check uv needs --texture-size N or WxH, the size of the texture in pixels");
   const [width = 0, height = width, ...more] = text.split("x").map((side) => number(side, `--texture-size ${text}`));
   if (more.length > 0) throw new UsageError(`--texture-size ${text} is not N or WxH`);
   return { width, height };
@@ -98,8 +103,11 @@ function optional(text: string | undefined, flag: string): number | undefined {
 
 function files(positionals: string[], check: string, atLeast: number, atMost = Infinity): string[] {
   if (positionals.length < atLeast || positionals.length > atMost) {
-    const wanted = atMost === atLeast ? `${atLeast}` : atMost === Infinity ? `at least ${atLeast}` : `${atLeast} to ${atMost}`;
-    throw new UsageError(`check ${check} takes ${wanted} file${atLeast === 1 && atMost === 1 ? "" : "s"}, got ${positionals.length}`);
+    const wanted =
+      atMost === atLeast ? `${atLeast}` : atMost === Infinity ? `at least ${atLeast}` : `${atLeast} to ${atMost}`;
+    throw new UsageError(
+      `check ${check} takes ${wanted} file${atLeast === 1 && atMost === 1 ? "" : "s"}, got ${positionals.length}`,
+    );
   }
   return positionals;
 }
@@ -127,7 +135,10 @@ function refuseOptionsOfOtherChecks(check: CheckName, values: Values): void {
 }
 
 async function run(check: string | undefined, positionals: string[], values: Values): Promise<CheckResult<object>> {
-  if (!isCheckName(check)) throw new UsageError(`unknown check: ${check ?? "(none)"}; the checks are ${Object.keys(OPTIONS_OF_CHECK).join(", ")}`);
+  if (!isCheckName(check))
+    throw new UsageError(
+      `unknown check: ${check ?? "(none)"}; the checks are ${Object.keys(OPTIONS_OF_CHECK).join(", ")}`,
+    );
   refuseOptionsOfOtherChecks(check, values);
   const palette = values.palette === undefined ? undefined : readPalette(values.palette);
   switch (check) {
@@ -135,24 +146,39 @@ async function run(check: string | undefined, positionals: string[], values: Val
       const symmetryPlaneX = optional(values["symmetry-plane-x"], "--symmetry-plane-x");
       const weldTolerance = optional(values["weld-tolerance"], "--weld-tolerance");
       const [file = ""] = files(positionals, check, 1, 1);
-      return checkMesh(file, thresholdsFor(values.threshold, MESH_RULES), { ...(symmetryPlaneX === undefined ? {} : { symmetryPlaneX }), ...(weldTolerance === undefined ? {} : { weldTolerance }) });
+      return checkMesh(file, thresholdsFor(values.threshold, MESH_RULES), {
+        ...(symmetryPlaneX === undefined ? {} : { symmetryPlaneX }),
+        ...(weldTolerance === undefined ? {} : { weldTolerance }),
+      });
     }
     case "uv": {
       const [file = ""] = files(positionals, check, 1, 1);
       const size = textureSize(values["texture-size"]);
-      if (values.padding === undefined) throw new UsageError("check uv needs --padding PIXELS, the gap islands must keep between them");
-      return checkUvs(file, thresholdsFor(values.threshold, UV_RULES), { textureSize: size, paddingPx: number(values.padding, `--padding ${values.padding}`) });
+      if (values.padding === undefined)
+        throw new UsageError("check uv needs --padding PIXELS, the gap islands must keep between them");
+      return checkUvs(file, thresholdsFor(values.threshold, UV_RULES), {
+        textureSize: size,
+        paddingPx: number(values.padding, `--padding ${values.padding}`),
+      });
     }
     case "texture":
-      return checkTextures(files(positionals, check, 1), thresholdsFor(values.threshold, TEXTURE_RULES), { palette: palette ?? null });
+      return checkTextures(files(positionals, check, 1), thresholdsFor(values.threshold, TEXTURE_RULES), {
+        palette: palette ?? null,
+      });
     case "silhouette": {
       const [render = "", concept = ""] = files(positionals, check, 2, 2);
       const alphaCutoff = optional(values["alpha-cutoff"], "--alpha-cutoff");
-      return checkSilhouette(render, concept, thresholdsFor(values.threshold, SILHOUETTE_RULES), { ...(palette ? { palette } : {}), ...(alphaCutoff === undefined ? {} : { alphaCutoff }) });
+      return checkSilhouette(render, concept, thresholdsFor(values.threshold, SILHOUETTE_RULES), {
+        ...(palette ? { palette } : {}),
+        ...(alphaCutoff === undefined ? {} : { alphaCutoff }),
+      });
     }
     case "lod": {
       const budgets = values.budgets?.split(",").map((budget) => number(budget, `--budgets ${values.budgets}`));
-      return checkLods(files(positionals, check, 1), { ...thresholdsFor(values.threshold, LOD_RULES), ...(budgets ? { budgets } : {}) });
+      return checkLods(files(positionals, check, 1), {
+        ...thresholdsFor(values.threshold, LOD_RULES),
+        ...(budgets ? { budgets } : {}),
+      });
     }
   }
 }
@@ -160,9 +186,17 @@ async function run(check: string | undefined, positionals: string[], values: Val
 export function reportLines(result: CheckResult<object>): string[] {
   const failed = result.verdicts.filter((verdict) => !verdict.passed).length;
   const total = result.verdicts.length;
-  const summary = total === 0 ? `ok: ${result.check}, no threshold given` : failed === 0 ? `ok: ${result.check}, ${total} of ${total} thresholds met` : `FAILED: ${result.check}, ${failed} of ${total} thresholds not met`;
+  const summary =
+    total === 0
+      ? `ok: ${result.check}, no threshold given`
+      : failed === 0
+        ? `ok: ${result.check}, ${total} of ${total} thresholds met`
+        : `FAILED: ${result.check}, ${failed} of ${total} thresholds not met`;
   return [
-    ...Object.entries(result.metrics).map(([name, value]) => `${name}  ${typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)}`),
+    ...Object.entries(result.metrics).map(
+      ([name, value]) =>
+        `${name}  ${typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)}`,
+    ),
     ...result.verdicts.map((verdict) => `${verdict.passed ? "PASS" : "FAIL"}  ${verdict.message}`),
     summary,
   ];
@@ -186,7 +220,9 @@ export async function runCheck(argv: string[]): Promise<number> {
       console.error(`assetgen check: ${(error as Error).message}\n\n${USAGE}`);
       return EXIT_USAGE;
     }
-    console.error(`assetgen check: the check itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    console.error(
+      `assetgen check: the check itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+    );
     return EXIT_BROKEN;
   }
 }

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { VerifyReport } from "../src/verify.ts";
@@ -9,7 +19,11 @@ import { makeStore, makeTempDir } from "./fixture-store.ts";
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 
 function verify(args: string[], env: Record<string, string> = {}) {
-  const run = spawnSync(process.execPath, [CLI, "verify", ...args], { encoding: "utf8", timeout: 20_000, env: { ...process.env, ASSETGEN_STORE: "", ...env } });
+  const run = spawnSync(process.execPath, [CLI, "verify", ...args], {
+    encoding: "utf8",
+    timeout: 20_000,
+    env: { ...process.env, ASSETGEN_STORE: "", ...env },
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -29,7 +43,17 @@ test("verify exits zero on an untouched store and counts what it checked", () =>
   const store = makeStore();
   const run = verify(["--store", store, "--json"]);
   assert.equal(run.code, 0, run.stderr + run.stdout);
-  assert.deepEqual(JSON.parse(run.stdout), { ok: true, store, assets: 2, files: 3, matched: 3, mismatched: [], missing: [], unreadable: [], invalid: [] });
+  assert.deepEqual(JSON.parse(run.stdout), {
+    ok: true,
+    store,
+    assets: 2,
+    files: 3,
+    matched: 3,
+    mismatched: [],
+    missing: [],
+    unreadable: [],
+    invalid: [],
+  });
 });
 
 test("verify exits non-zero and names the file when one byte changed", () => {
@@ -42,7 +66,10 @@ test("verify exits non-zero and names the file when one byte changed", () => {
   assert.equal(report.ok, false);
   const [mismatch, ...others] = report.mismatched;
   assert.deepEqual(others, []);
-  assert.deepEqual([mismatch?.asset, mismatch?.round, mismatch?.stage, mismatch?.file], ["hero", "full", "views", "views/full/concept_back.png"]);
+  assert.deepEqual(
+    [mismatch?.asset, mismatch?.round, mismatch?.stage, mismatch?.file],
+    ["hero", "full", "views", "views/full/concept_back.png"],
+  );
   assert.notEqual(mismatch?.actual, mismatch?.expected);
 });
 
@@ -52,13 +79,19 @@ test("verify exits non-zero and names a file the manifest lists but the store la
   const text = verify(["--store", store]);
   assert.equal(text.code, 1);
   assert.match(text.stdout, /missing\s+crate\/concept\/r1\/concept\.png/);
-  assert.deepEqual(reportOf(["--store", store]).missing.map((m) => [m.asset, m.file]), [["crate", "concept/r1/concept.png"]]);
+  assert.deepEqual(
+    reportOf(["--store", store]).missing.map((m) => [m.asset, m.file]),
+    [["crate", "concept/r1/concept.png"]],
+  );
 });
 
 test("verify exits non-zero and names the field when a manifest breaks the contract", () => {
   const store = makeStore();
   const path = join(store, "hero", "manifest.json");
-  writeFileSync(path, readFileSync(path, "utf8").replace(/"files": \{[^}]*\}/, '"files": ["concept/full/concept.png"]'));
+  writeFileSync(
+    path,
+    readFileSync(path, "utf8").replace(/"files": \{[^}]*\}/, '"files": ["concept/full/concept.png"]'),
+  );
   const run = verify(["--store", store]);
   assert.equal(run.code, 1);
   assert.match(run.stdout, /invalid\s+\S*hero\/manifest\.json: \/rounds\/full\/stages\/concept\/files /);
@@ -80,7 +113,10 @@ test("verify changes nothing in the store and runs on one it cannot write to", (
   try {
     assert.equal(verify(["--store", store]).code, 0);
     assert.deepEqual(everyPath(store), paths);
-    assert.deepEqual(paths.map((p) => [p, statSync(p).mtimeMs, statSync(p).size]), before);
+    assert.deepEqual(
+      paths.map((p) => [p, statSync(p).mtimeMs, statSync(p).size]),
+      before,
+    );
   } finally {
     for (const p of [store, ...paths]) if (statSync(p).isDirectory()) chmodSync(p, 0o755);
   }
@@ -104,7 +140,10 @@ test("verify counts a named file as missing when a folder on its path is a file"
   const store = makeStore();
   rmSync(join(store, "crate", "concept", "r1"), { recursive: true });
   writeFileSync(join(store, "crate", "concept", "r1"), "not a folder");
-  assert.deepEqual(reportOf(["--store", store]).missing.map((m) => m.file), ["concept/r1/concept.png"]);
+  assert.deepEqual(
+    reportOf(["--store", store]).missing.map((m) => m.file),
+    ["concept/r1/concept.png"],
+  );
 });
 
 test("verify refuses a named file that a link takes outside its asset folder", () => {

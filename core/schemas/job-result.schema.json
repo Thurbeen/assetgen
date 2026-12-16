@@ -2,15 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://assetgen.invalid/schemas/job-result.schema.json",
   "type": "object",
-  "required": [
-    "version",
-    "job_key",
-    "status",
-    "outputs",
-    "metrics",
-    "model_revision",
-    "tool_versions"
-  ],
+  "required": ["version", "job_key", "status", "outputs", "metrics", "model_revision", "tool_versions"],
   "properties": {
     "version": {
       "type": "integer",
@@ -20,10 +12,7 @@
       "$ref": "common.schema.json#/$defs/job_key"
     },
     "status": {
-      "enum": [
-        "ok",
-        "failed"
-      ]
+      "enum": ["ok", "failed"]
     },
     "outputs": {
       "type": "object",

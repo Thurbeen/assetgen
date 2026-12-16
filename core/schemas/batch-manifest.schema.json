@@ -2,12 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://assetgen.invalid/schemas/batch-manifest.schema.json",
   "type": "object",
-  "required": [
-    "round",
-    "profile",
-    "model",
-    "assets"
-  ],
+  "required": ["round", "profile", "model", "assets"],
   "properties": {
     "round": {
       "type": "string"
@@ -22,12 +17,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "seed",
-          "description"
-        ],
+        "required": ["id", "kind", "seed", "description"],
         "properties": {
           "id": {
             "type": "string"

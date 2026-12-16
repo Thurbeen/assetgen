@@ -42,10 +42,7 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": [
-          "path",
-          "sha256"
-        ],
+        "required": ["path", "sha256"],
         "properties": {
           "path": {
             "$ref": "common.schema.json#/$defs/store_path"

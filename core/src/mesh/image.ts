@@ -13,7 +13,8 @@ function channelsOf(png: DecodedPng, name: string): { data: ArrayLike<number>; c
     const data = convertIndexedToRgb(png);
     return { data, channels: data.length / (png.width * png.height), shift: 0 };
   }
-  if (png.depth !== 8 && png.depth !== 16) throw new ImageError(`${name} has ${png.depth} bits per channel; only 8 and 16 are read`);
+  if (png.depth !== 8 && png.depth !== 16)
+    throw new ImageError(`${name} has ${png.depth} bits per channel; only 8 and 16 are read`);
   if (png.transparency) throw new ImageError(`${name} marks one colour as transparent; only an alpha channel is read`);
   return { data: png.data, channels: png.channels, shift: png.depth - 8 };
 }

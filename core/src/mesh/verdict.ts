@@ -28,7 +28,14 @@ export type Rules<Metrics> = Record<string, Rule<Metrics>>;
 export type Thresholds<R> = { [Name in keyof R]?: number };
 
 export function verdict(name: string, bound: Bound, measure: string, value: number | null, limit: number): Verdict {
-  if (value === null) return { name, passed: false, value, limit, message: `${measure} could not be measured, so ${name} ${limit} is not met` };
+  if (value === null)
+    return {
+      name,
+      passed: false,
+      value,
+      limit,
+      message: `${measure} could not be measured, so ${name} ${limit} is not met`,
+    };
   const passed = bound === "max" ? value <= limit : value >= limit;
   const outcome = passed ? "is within" : bound === "max" ? "exceeds" : "is under";
   return { name, passed, value, limit, message: `${measure} ${value} ${outcome} ${name} ${limit}` };
@@ -38,7 +45,11 @@ export function result<Metrics>(check: string, metrics: Metrics, verdicts: Verdi
   return { check, passed: verdicts.every((each) => each.passed), metrics, verdicts };
 }
 
-export function judge<Metrics, R extends Rules<Metrics>>(metrics: Metrics, rules: R, thresholds: Thresholds<R>): Verdict[] {
+export function judge<Metrics, R extends Rules<Metrics>>(
+  metrics: Metrics,
+  rules: R,
+  thresholds: Thresholds<R>,
+): Verdict[] {
   const verdicts: Verdict[] = [];
   for (const [name, rule] of Object.entries(rules)) {
     const limit = thresholds[name];

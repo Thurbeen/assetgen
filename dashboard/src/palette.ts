@@ -9,8 +9,22 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const MAX_CHANGES = 50;
 const MAX_TEXT = 500;
 
-type Spread = { asset: string; kind: string; source: "drawn" | "planned"; accent: string; round?: string; image?: string };
-export type Proposal = { id: string; at: string; status: string; note: string; changes: Change[]; notified?: Record<string, boolean> };
+type Spread = {
+  asset: string;
+  kind: string;
+  source: "drawn" | "planned";
+  accent: string;
+  round?: string;
+  image?: string;
+};
+export type Proposal = {
+  id: string;
+  at: string;
+  status: string;
+  note: string;
+  changes: Change[];
+  notified?: Record<string, boolean>;
+};
 type Change = Record<string, string>;
 
 function drawnAccents(config: Config): Map<string, Spread> {
@@ -21,8 +35,18 @@ function drawnAccents(config: Config): Map<string, Spread> {
     const manifest = readJson<{ round?: unknown; assets?: unknown } | null>(join(dir, file), null);
     const round = typeof manifest?.round === "string" ? manifest.round : basename(file, ".json");
     for (const entry of records<{ id: string; accent: string; kind?: string }>(manifest?.assets, ["id", "accent"])) {
-      const image = [join(entry.id, "work", round, "concept.png"), join(entry.id, "concept", round, "concept.png")].find((path) => existsSync(join(config.store, path)));
-      drawn.set(entry.id, { asset: entry.id, kind: entry.kind ?? "other", source: "drawn", accent: entry.accent, round, image });
+      const image = [
+        join(entry.id, "work", round, "concept.png"),
+        join(entry.id, "concept", round, "concept.png"),
+      ].find((path) => existsSync(join(config.store, path)));
+      drawn.set(entry.id, {
+        asset: entry.id,
+        kind: entry.kind ?? "other",
+        source: "drawn",
+        accent: entry.accent,
+        round,
+        image,
+      });
     }
   }
   return drawn;
@@ -31,10 +55,17 @@ function drawnAccents(config: Config): Map<string, Spread> {
 function accentByAsset(config: Config, palette: Palette): Map<string, Spread> {
   const kinds = new Map(coverageRows(config).map((row) => [row.id, row.kind]));
   const result = new Map<string, Spread>();
-  for (const [asset, spread] of drawnAccents(config)) result.set(asset, { ...spread, kind: kinds.get(asset) ?? spread.kind });
+  for (const [asset, spread] of drawnAccents(config))
+    result.set(asset, { ...spread, kind: kinds.get(asset) ?? spread.kind });
   if (palette.assign === "crc32" && palette.accents.length) {
     for (const [asset, kind] of kinds) {
-      if (!result.has(asset)) result.set(asset, { asset, kind, source: "planned", accent: palette.accents[crc32(asset) % palette.accents.length].name });
+      if (!result.has(asset))
+        result.set(asset, {
+          asset,
+          kind,
+          source: "planned",
+          accent: palette.accents[crc32(asset) % palette.accents.length].name,
+        });
     }
   }
   return result;
@@ -48,7 +79,9 @@ function readProposals(path: string | undefined): ProposalsFile | { error: strin
     const document = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
     if (document && Array.isArray(document.proposals)) return { document, proposals: document.proposals };
   } catch {}
-  return { error: `${basename(path)} is not a valid proposals file: fix or move it; no proposal can be saved until then` };
+  return {
+    error: `${basename(path)} is not a valid proposals file: fix or move it; no proposal can be saved until then`,
+  };
 }
 
 export function paletteState(config: Config) {
@@ -56,10 +89,17 @@ export function paletteState(config: Config) {
   if (!palette) return { configured: false, colours: [], accents: [], proposals: [] };
   const assigned = [...accentByAsset(config, palette).values()];
   const accents = palette.accents.map((accent) => {
-    const assets = assigned.filter((a) => a.accent === accent.name).sort((a, b) => Number(b.source === "drawn") - Number(a.source === "drawn") || a.asset.localeCompare(b.asset));
+    const assets = assigned
+      .filter((a) => a.accent === accent.name)
+      .sort((a, b) => Number(b.source === "drawn") - Number(a.source === "drawn") || a.asset.localeCompare(b.asset));
     const byKind: Record<string, number> = {};
     for (const a of assets) byKind[a.kind] = (byKind[a.kind] ?? 0) + 1;
-    return { ...accent, count: assets.length, byKind, assets: assets.map(({ asset, kind, source, round, image }) => ({ asset, kind, source, round, image })) };
+    return {
+      ...accent,
+      count: assets.length,
+      byKind,
+      assets: assets.map(({ asset, kind, source, round, image }) => ({ asset, kind, source, round, image })),
+    };
   });
   const read = readProposals(palette.proposals);
   return {
@@ -67,12 +107,20 @@ export function paletteState(config: Config) {
     canPropose: Boolean(palette.proposals),
     colours: palette.colours,
     accents,
-    proposals: "error" in read ? [] : records<Proposal>(read.proposals, ["id", "status"]).map((p) => ({ ...p, note: typeof p.note === "string" ? p.note : "", changes: records<Change>(p.changes, ["op"]) })),
+    proposals:
+      "error" in read
+        ? []
+        : records<Proposal>(read.proposals, ["id", "status"]).map((p) => ({
+            ...p,
+            note: typeof p.note === "string" ? p.note : "",
+            changes: records<Change>(p.changes, ["op"]),
+          })),
     error: "error" in read ? read.error : undefined,
   };
 }
 
-const text = (value: unknown) => (typeof value === "string" && value.trim() && value.length <= MAX_TEXT ? value.trim() : undefined);
+const text = (value: unknown) =>
+  typeof value === "string" && value.trim() && value.length <= MAX_TEXT ? value.trim() : undefined;
 
 type Known = { assets: Set<string>; kinds: Set<string> };
 
@@ -81,7 +129,8 @@ function validChange(raw: unknown, palette: Palette, known: Known): Change {
   const hex = typeof c.hex === "string" && HEX.test(c.hex) ? c.hex.toLowerCase() : undefined;
   const accentNames = palette.accents.map((a) => a.name);
   const swatch = (role: string, name: string) => {
-    if (!palette.colours.some((colour) => colour.role === role && colour.name === name)) bad(`${role} has no colour named ${name}`);
+    if (!palette.colours.some((colour) => colour.role === role && colour.name === name))
+      bad(`${role} has no colour named ${name}`);
     return { role, name };
   };
   const bad = (why: string): never => {
@@ -89,13 +138,23 @@ function validChange(raw: unknown, palette: Palette, known: Known): Change {
   };
   switch (c.op) {
     case "add":
-      return { op: "add", role: text(c.role) ?? bad("needs a role"), name: text(c.name) ?? bad("needs a name"), hex: hex ?? bad("needs a #rrggbb colour") };
+      return {
+        op: "add",
+        role: text(c.role) ?? bad("needs a role"),
+        name: text(c.name) ?? bad("needs a name"),
+        hex: hex ?? bad("needs a #rrggbb colour"),
+      };
     case "remove":
       return { op: "remove", ...swatch(text(c.role) ?? bad("needs a role"), text(c.name) ?? bad("needs a name")) };
     case "adjust": {
       const rename = text(c.rename);
       if (!hex && !rename) bad("needs a new colour or a new name");
-      return { op: "adjust", ...swatch(text(c.role) ?? bad("needs a role"), text(c.name) ?? bad("needs a name")), ...(hex ? { hex } : {}), ...(rename ? { rename } : {}) };
+      return {
+        op: "adjust",
+        ...swatch(text(c.role) ?? bad("needs a role"), text(c.name) ?? bad("needs a name")),
+        ...(hex ? { hex } : {}),
+        ...(rename ? { rename } : {}),
+      };
     }
     case "accent": {
       const name = text(c.name) ?? bad("needs an accent name");
@@ -138,7 +197,10 @@ export async function recordProposal(config: Config, body: unknown): Promise<Pro
   const file = palette?.proposals;
   if (!palette || !file) throw new Refused(404, "no proposals file configured: set palette.proposals");
   const proposal = await serialised(async () => {
-    const request = (typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+    const request = (typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}) as Record<
+      string,
+      unknown
+    >;
     const rawChanges = Array.isArray(request.changes) ? request.changes : [];
     if (rawChanges.length > MAX_CHANGES) throw new Refused(400, `at most ${MAX_CHANGES} changes`);
     const rows = coverageRows(config);
@@ -162,7 +224,11 @@ export async function recordProposal(config: Config, body: unknown): Promise<Pro
   await serialised(async () => {
     const latest = readProposals(file);
     if ("error" in latest) return;
-    const proposals = latest.proposals.map((p) => (p && typeof p === "object" && (p as { id?: unknown }).id === proposal.id ? { ...p, notified: proposal.notified } : p));
+    const proposals = latest.proposals.map((p) =>
+      p && typeof p === "object" && (p as { id?: unknown }).id === proposal.id
+        ? { ...p, notified: proposal.notified }
+        : p,
+    );
     writeJsonAtomically(file, { ...latest.document, proposals });
   }).catch((error) => console.error(error));
   return proposal;

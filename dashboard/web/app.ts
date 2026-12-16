@@ -1,49 +1,170 @@
 import { ICONS, type IconKey } from "./icons.ts";
 
 type Counts = { toReview: number; approved: number; commented: number; waitingQa: number; openFindings: number };
-type Summary = { title: string; kinds: Record<string, string>; fleet: boolean; palette: boolean; device: boolean; counts: Counts };
+type Summary = {
+  title: string;
+  kinds: Record<string, string>;
+  fleet: boolean;
+  palette: boolean;
+  device: boolean;
+  counts: Counts;
+};
 type Device = {
   pending?: boolean;
   cpu: { overall: number; cores: number[]; temperature?: number };
   memory: { total: number; used: number; swapTotal: number; swapUsed: number };
   disk?: { path: string; total: number; free: number };
   uptime: number;
-  gpu: { available: boolean; reason?: string; name?: string; utilisation?: number; memoryUsed?: number; memoryTotal?: number; temperature?: number; power?: number; powerLimit?: number; busy: boolean; users: { pid: number; command: string }[] };
+  gpu: {
+    available: boolean;
+    reason?: string;
+    name?: string;
+    utilisation?: number;
+    memoryUsed?: number;
+    memoryTotal?: number;
+    temperature?: number;
+    power?: number;
+    powerLimit?: number;
+    busy: boolean;
+    users: { pid: number; command: string }[];
+  };
   history: { cpu: number[]; memory: number[]; gpu: (number | null)[]; vram: (number | null)[] };
 };
 type Swatch = { role: string; name: string; hex: string };
-type AccentSpread = { name: string; hex: string; count: number; byKind: Record<string, number>; assets: { asset: string; kind: string; source: string; round?: string; image?: string }[] };
-type Change = { op: string; role?: string; name?: string; hex?: string; rename?: string; asset?: string; kind?: string; accent?: string; text?: string };
-type Proposal = { id: string; at: string; status: string; note: string; changes: Change[]; notified?: Record<string, boolean> };
-type PaletteState = { configured: boolean; canPropose: boolean; colours: Swatch[]; accents: AccentSpread[]; proposals: Proposal[]; error?: string };
+type AccentSpread = {
+  name: string;
+  hex: string;
+  count: number;
+  byKind: Record<string, number>;
+  assets: { asset: string; kind: string; source: string; round?: string; image?: string }[];
+};
+type Change = {
+  op: string;
+  role?: string;
+  name?: string;
+  hex?: string;
+  rename?: string;
+  asset?: string;
+  kind?: string;
+  accent?: string;
+  text?: string;
+};
+type Proposal = {
+  id: string;
+  at: string;
+  status: string;
+  note: string;
+  changes: Change[];
+  notified?: Record<string, boolean>;
+};
+type PaletteState = {
+  configured: boolean;
+  canPropose: boolean;
+  colours: Swatch[];
+  accents: AccentSpread[];
+  proposals: Proposal[];
+  error?: string;
+};
 type Image = { path: string; asset: string; round: string; view: string; mtime: number };
 type QueueRow = { name: string; state: "done" | "running" | "queued"; expected: number; present: number };
 type Monitor = {
   at: number;
-  coverage: { total: number; covered: number; partial: number; missing: number; byKind: Record<string, Record<string, number>> };
-  pipeline: { current?: string; currentProgress?: { expected: number; present: number }; source: string; rows: QueueRow[]; remaining: number };
+  coverage: {
+    total: number;
+    covered: number;
+    partial: number;
+    missing: number;
+    byKind: Record<string, Record<string, number>>;
+  };
+  pipeline: {
+    current?: string;
+    currentProgress?: { expected: number; present: number };
+    source: string;
+    rows: QueueRow[];
+    remaining: number;
+  };
   gpu: { busy: boolean; users: { pid: number; command: string }[]; detail: string };
   throughput: { hourly: number[]; lastHour: number; total: number };
   latest: Image[];
 };
 type Finding = {
-  id: string; asset: string; kind?: string; view?: string; round?: string; severity?: string; status?: string; pass?: number;
-  what?: string; fix?: string; open: boolean; image?: string;
+  id: string;
+  asset: string;
+  kind?: string;
+  view?: string;
+  round?: string;
+  severity?: string;
+  status?: string;
+  pass?: number;
+  what?: string;
+  fix?: string;
+  open: boolean;
+  image?: string;
   redraw?: { round: string; prompt?: string; promptSource?: string; image?: string };
 };
-type Decision = { asset: string; round: string; views: string[]; decision: "approved" | "comment"; comment: string; view_comments: Record<string, string>; at: string; notified?: Record<string, boolean>; reopens?: string[] };
-type ReviewItem = { asset: string; kind?: string; round: string; views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>; newest: number; last?: Decision; history: Decision[] };
-type Review = { toReview: ReviewItem[]; approved: ReviewItem[]; commented: ReviewItem[]; openFindings: ReviewItem[]; waitingQa: ReviewItem[]; error?: string };
-type Timeline = { asset: string; kind: string; round?: string; current: { view: string; path: string; round: string }[]; rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[] };
+type Decision = {
+  asset: string;
+  round: string;
+  views: string[];
+  decision: "approved" | "comment";
+  comment: string;
+  view_comments: Record<string, string>;
+  at: string;
+  notified?: Record<string, boolean>;
+  reopens?: string[];
+};
+type ReviewItem = {
+  asset: string;
+  kind?: string;
+  round: string;
+  views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>;
+  newest: number;
+  last?: Decision;
+  history: Decision[];
+};
+type Review = {
+  toReview: ReviewItem[];
+  approved: ReviewItem[];
+  commented: ReviewItem[];
+  openFindings: ReviewItem[];
+  waitingQa: ReviewItem[];
+  error?: string;
+};
+type Timeline = {
+  asset: string;
+  kind: string;
+  round?: string;
+  current: { view: string; path: string; round: string }[];
+  rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[];
+};
 type FleetTask = {
-  name: string; phase: string; request: string; questions: string[]; paused: boolean; needsAttention: boolean;
-  result?: { outcome: string; generation: number; summary: string }; changes: string[];
+  name: string;
+  phase: string;
+  request: string;
+  questions: string[];
+  paused: boolean;
+  needsAttention: boolean;
+  result?: { outcome: string; generation: number; summary: string };
+  changes: string[];
 };
 type Pending = { asset: string; round: string; body: Record<string, unknown>; timer: number; label: string };
 
 const UNDO_MS = 10_000;
 const FINDINGS_PAGE = 40;
-const KIND_STYLES = ["character", "creature", "armor", "weapon", "prop", "tile", "icon", "item", "vfx", "surface", "ui", "brand"] as const;
+const KIND_STYLES = [
+  "character",
+  "creature",
+  "armor",
+  "weapon",
+  "prop",
+  "tile",
+  "icon",
+  "item",
+  "vfx",
+  "surface",
+  "ui",
+  "brand",
+] as const;
 
 const state = {
   summary: undefined as Summary | undefined,
@@ -86,11 +207,16 @@ const lightbox = document.getElementById("lightbox") as HTMLElement;
 const toasts = document.getElementById("toasts") as HTMLElement;
 
 const esc = (value: unknown) =>
-  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
-const icon = (key: IconKey, size = "") => `<svg class="ic ${size}" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
+  );
+const icon = (key: IconKey, size = "") =>
+  `<svg class="ic ${size}" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
 const safeHex = (value: unknown) => (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : "#000000");
 const webLink = (url: string) => (/^https?:\/\//i.test(url) ? url : "#");
-const small = (path: string, width: 160 | 320 | 640) => `/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
+const small = (path: string, width: 160 | 320 | 640) =>
+  `/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
 const img = (path: string) => `/img/${path.split("/").map(encodeURIComponent).join("/")}`;
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
@@ -128,7 +254,17 @@ function route(): Route {
   if (path === "/monitor") return "monitor";
   return "overview";
 }
-const ROUTE_PATH: Record<Route, string> = { overview: "/overview", monitor: "/monitor", qa: "/monitor/qa", review: "/review", waiting: "/review/waiting", approved: "/review/approved", all: "/review/all", gallery: "/gallery", fleet: "/fleet" };
+const ROUTE_PATH: Record<Route, string> = {
+  overview: "/overview",
+  monitor: "/monitor",
+  qa: "/monitor/qa",
+  review: "/review",
+  waiting: "/review/waiting",
+  approved: "/review/approved",
+  all: "/review/all",
+  gallery: "/gallery",
+  fleet: "/fleet",
+};
 
 function navigate(path: string) {
   history.pushState(null, "", path);
@@ -159,11 +295,19 @@ async function loadTimeline(force: boolean) {
 async function load(force = false) {
   const r = route();
   void loadTimeline(force);
-  if ((r === "qa" || r === "monitor") && (force || !state.findings)) state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
-  if ((REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review)) state.review = await getJson<Review>("/api/review");
-  if ((r === "review" || r === "all" || r === "gallery") && (force || !state.findings)) state.findings = await getJson<{ items: Finding[] }>("/api/findings").then((found) => found.items, () => state.findings);
-  if (r === "overview" && state.summary?.palette && (force || !state.palette)) state.palette = await getJson<PaletteState>("/api/palette");
-  if (r === "fleet" && (force || !state.fleet)) state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
+  if ((r === "qa" || r === "monitor") && (force || !state.findings))
+    state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
+  if ((REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
+    state.review = await getJson<Review>("/api/review");
+  if ((r === "review" || r === "all" || r === "gallery") && (force || !state.findings))
+    state.findings = await getJson<{ items: Finding[] }>("/api/findings").then(
+      (found) => found.items,
+      () => state.findings,
+    );
+  if (r === "overview" && state.summary?.palette && (force || !state.palette))
+    state.palette = await getJson<PaletteState>("/api/palette");
+  if (r === "fleet" && (force || !state.fleet))
+    state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
   render();
 }
 
@@ -180,24 +324,58 @@ const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
 
-type NavItem = { route: Route; icon: IconKey; label: string; short: string; group: string; count?: number; tone?: string };
+type NavItem = {
+  route: Route;
+  icon: IconKey;
+  label: string;
+  short: string;
+  group: string;
+  count?: number;
+  tone?: string;
+};
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   const items: NavItem[] = [
     { route: "overview", icon: "overview", label: "Overview", short: "Overview", group: "Overview" },
     { route: "monitor", icon: "monitor", label: "Generation", short: "Monitor", group: "Monitor" },
-    { route: "qa", icon: "qa", label: "QA findings", short: "QA", group: "Monitor", count: c?.openFindings, tone: "warn" },
-    { route: "review", icon: "review", label: "To review", short: "Review", group: "Review", count: c?.toReview, tone: "hot" },
-    { route: "waiting", icon: "waiting", label: "Waiting on redraw", short: "Waiting", group: "Review", count: c?.commented, tone: "wait" },
+    {
+      route: "qa",
+      icon: "qa",
+      label: "QA findings",
+      short: "QA",
+      group: "Monitor",
+      count: c?.openFindings,
+      tone: "warn",
+    },
+    {
+      route: "review",
+      icon: "review",
+      label: "To review",
+      short: "Review",
+      group: "Review",
+      count: c?.toReview,
+      tone: "hot",
+    },
+    {
+      route: "waiting",
+      icon: "waiting",
+      label: "Waiting on redraw",
+      short: "Waiting",
+      group: "Review",
+      count: c?.commented,
+      tone: "wait",
+    },
     { route: "approved", icon: "approved", label: "Approved", short: "Approved", group: "Review", count: c?.approved },
     { route: "all", icon: "all", label: "All assets", short: "All", group: "Review" },
     { route: "gallery", icon: "gallery", label: "Gallery", short: "Gallery", group: "Assets" },
   ];
-  if (state.summary?.fleet) items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", group: "Agents" });
+  if (state.summary?.fleet)
+    items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", group: "Agents" });
   return items;
 }
 
-const countBadge = (item: NavItem) => (item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`);
+const countBadge = (item: NavItem) =>
+  item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
 function navLink(item: NavItem, label: string, on: boolean): string {
@@ -218,7 +396,13 @@ function sidebar(): string {
   const items = navItems();
   const groups = [...new Set(items.map((i) => i.group))];
   const lists = groups
-    .map((group, n) => `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items.filter((i) => i.group === group).map((i) => `<li>${navLink(i, i.label, i.route === here)}</li>`).join("")}</ul>`)
+    .map(
+      (group, n) =>
+        `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items
+          .filter((i) => i.group === group)
+          .map((i) => `<li>${navLink(i, i.label, i.route === here)}</li>`)
+          .join("")}</ul>`,
+    )
     .join("");
   const rail = app.classList.contains("rail");
   const link = connection();
@@ -247,7 +431,10 @@ function tabs(): string {
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
     .filter((i) => shown.includes(i.route))
-    .map((i) => `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === here ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`)
+    .map(
+      (i) =>
+        `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === here ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`,
+    )
     .join("");
 }
 
@@ -255,21 +442,43 @@ function reviewTabs(): string {
   const here = route();
   return `<nav class="seg" aria-label="Review sections">${navItems()
     .filter((i) => REVIEW_ROUTES.includes(i.route))
-    .map((i) => `<a href="${ROUTE_PATH[i.route]}" data-nav${current(i.route === here)}><span>${esc(i.route === "review" ? "To review" : i.short)}</span>${countBadge(i)}</a>`)
+    .map(
+      (i) =>
+        `<a href="${ROUTE_PATH[i.route]}" data-nav${current(i.route === here)}><span>${esc(i.route === "review" ? "To review" : i.short)}</span>${countBadge(i)}</a>`,
+    )
     .join("")}</nav>`;
 }
 
-const head = (key: IconKey, title: string, tools = "") => `<div class="topbar"><h1>${icon(key, "lg")} ${title}</h1>${tools}</div>`;
-const waitingFor = (key: IconKey, message: string) => `<div class="empty" role="status">${icon(key)}<p>${message}</p></div>`;
+const head = (key: IconKey, title: string, tools = "") =>
+  `<div class="topbar"><h1>${icon(key, "lg")} ${title}</h1>${tools}</div>`;
+const waitingFor = (key: IconKey, message: string) =>
+  `<div class="empty" role="status">${icon(key)}<p>${message}</p></div>`;
 
 const painted = new WeakMap<HTMLElement, string>();
-const FOCUS_KEYS = ["href", "data-action", "data-view", "data-filter", "data-value", "data-range", "data-lightbox", "data-index", "data-lb", "data-tag", "data-accent", "data-adjust-name", "data-remove-name", "data-drop-change"];
+const FOCUS_KEYS = [
+  "href",
+  "data-action",
+  "data-view",
+  "data-filter",
+  "data-value",
+  "data-range",
+  "data-lightbox",
+  "data-index",
+  "data-lb",
+  "data-tag",
+  "data-accent",
+  "data-adjust-name",
+  "data-remove-name",
+  "data-drop-change",
+];
 
 function focusSelector(el: Element): string | undefined {
   if (el.id) return `#${CSS.escape(el.id)}`;
   const quoted = (value: string) => value.replace(/["\\]/g, "\\$&");
   const keys = FOCUS_KEYS.filter((k) => el.hasAttribute(k));
-  return keys.length ? el.tagName.toLowerCase() + keys.map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("") : undefined;
+  return keys.length
+    ? el.tagName.toLowerCase() + keys.map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("")
+    : undefined;
 }
 
 function patch(region: HTMLElement, html: string) {
@@ -278,11 +487,19 @@ function patch(region: HTMLElement, html: string) {
   const focused = active instanceof HTMLElement && active !== region && region.contains(active) ? active : undefined;
   const selector = focused ? focusSelector(focused) : undefined;
   const nth = focused && selector ? [...region.querySelectorAll(selector)].indexOf(focused) : -1;
-  const typed = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? { value: focused.value, caret: focused.selectionStart } : undefined;
-  const scrolled = [...region.querySelectorAll<HTMLElement>("[data-keep-scroll]")].map((e) => ({ key: e.dataset.keepScroll, top: e.scrollTop, left: e.scrollLeft }));
+  const typed =
+    focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
+      ? { value: focused.value, caret: focused.selectionStart }
+      : undefined;
+  const scrolled = [...region.querySelectorAll<HTMLElement>("[data-keep-scroll]")].map((e) => ({
+    key: e.dataset.keepScroll,
+    top: e.scrollTop,
+    left: e.scrollLeft,
+  }));
   region.innerHTML = html;
   painted.set(region, html);
-  for (const was of scrolled) region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`)?.scrollTo(was.left, was.top);
+  for (const was of scrolled)
+    region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`)?.scrollTo(was.left, was.top);
   const again = selector ? region.querySelectorAll<HTMLElement>(selector)[nth] : undefined;
   if (!again) return;
   if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
@@ -293,7 +510,8 @@ function patch(region: HTMLElement, html: string) {
 }
 
 function refreshAgo() {
-  for (const el of document.querySelectorAll("[data-ago]")) el.textContent = state.lastUpdate ? ago(state.lastUpdate) : "…";
+  for (const el of document.querySelectorAll("[data-ago]"))
+    el.textContent = state.lastUpdate ? ago(state.lastUpdate) : "…";
 }
 
 function applyRail() {
@@ -308,7 +526,17 @@ function toggleSidebar() {
 }
 
 function render() {
-  const views: Record<Route, () => string> = { overview: overviewView, monitor: monitorView, qa: qaView, review: reviewView, waiting: () => decidedView("commented"), approved: () => decidedView("approved"), all: allView, gallery: galleryView, fleet: fleetView };
+  const views: Record<Route, () => string> = {
+    overview: overviewView,
+    monitor: monitorView,
+    qa: qaView,
+    review: reviewView,
+    waiting: () => decidedView("commented"),
+    approved: () => decidedView("approved"),
+    all: allView,
+    gallery: galleryView,
+    fleet: fleetView,
+  };
   const r = route();
   app.classList.toggle("review-page", reviewing());
   regions.main.setAttribute("aria-label", navItems().find((i) => i.route === r)?.label ?? "");
@@ -375,7 +603,8 @@ function monitorView(): string {
   const kinds = Object.entries(cov.byKind).sort((a, b) => a[0].localeCompare(b[0]));
   const latestGroup = m.latest.map((i) => ({ src: img(i.path), label: `${i.asset} · ${i.round} · ${i.view}` }));
   lightboxGroups.latest = latestGroup;
-  const queueRow = (r: QueueRow) => `<li class="${r.state}"><span class="s"></span><span>${esc(r.name)}</span><span class="mono">${r.present}/${r.expected}</span></li>`;
+  const queueRow = (r: QueueRow) =>
+    `<li class="${r.state}"><span class="s"></span><span>${esc(r.name)}</span><span class="mono">${r.present}/${r.expected}</span></li>`;
   const doneRows = m.pipeline.rows.filter((r) => r.state === "done");
   const openRows = m.pipeline.rows.filter((r) => r.state !== "done");
   return `
@@ -402,10 +631,12 @@ function monitorView(): string {
   <div class="grid-2">
     <div class="card"><div class="label">${icon("coverage", "sm")} Coverage by kind</div>
       <table class="kinds"><tr><th><span class="sr-only">icon</span></th><th scope="col">kind</th><th class="meter"><span class="sr-only">share covered</span></th><th scope="col" class="num">covered</th><th scope="col" class="num extra">partial</th><th scope="col" class="num extra">missing</th></tr>
-      ${kinds.map(([kind, counts]) => {
-        const total = (counts.covered ?? 0) + (counts.partial ?? 0) + (counts.missing ?? 0) || 1;
-        return `<tr><td>${kindBadge(kind, "sm")}</td><td>${esc(kind)}</td><td class="meter"><div class="bar"><i style="width:${((counts.covered ?? 0) / total) * 100}%;background:var(--moss)"></i><i style="width:${((counts.partial ?? 0) / total) * 100}%;background:var(--gold)"></i></div></td><td class="num">${counts.covered ?? 0}<span class="faint"> / ${total}</span></td><td class="num extra">${counts.partial ?? 0}</td><td class="num extra">${counts.missing ?? 0}</td></tr>`;
-      }).join("")}</table></div>
+      ${kinds
+        .map(([kind, counts]) => {
+          const total = (counts.covered ?? 0) + (counts.partial ?? 0) + (counts.missing ?? 0) || 1;
+          return `<tr><td>${kindBadge(kind, "sm")}</td><td>${esc(kind)}</td><td class="meter"><div class="bar"><i style="width:${((counts.covered ?? 0) / total) * 100}%;background:var(--moss)"></i><i style="width:${((counts.partial ?? 0) / total) * 100}%;background:var(--gold)"></i></div></td><td class="num">${counts.covered ?? 0}<span class="faint"> / ${total}</span></td><td class="num extra">${counts.partial ?? 0}</td><td class="num extra">${counts.missing ?? 0}</td></tr>`;
+        })
+        .join("")}</table></div>
     <div class="stack">
       <div class="card"><div class="label">${icon("gpu", "sm")} GPU</div>
         <div class="gpu" style="margin-top:8px"><span class="sw ${m.gpu.busy ? "s-busy" : "s-idle"}">${icon("gpu")}</span><div><b>${m.gpu.busy ? "In use" : "Idle"}</b> <span class="muted">${m.gpu.users.length ? `by ${m.gpu.users.length} process${m.gpu.users.length > 1 ? "es" : ""}` : ""}</span><div class="mono">${esc(m.gpu.detail)}</div></div></div>
@@ -456,14 +687,27 @@ function qaView(): string {
   const countBy = (pred: (x: Finding) => boolean) => items.filter(pred).length;
   const kinds = [...new Set(items.map((x) => x.kind).filter(Boolean))].sort() as string[];
   const shown = matches.slice(0, state.findingsShown);
-  for (const x of shown) lightboxGroups[`f-${x.id}`] = [x.image, x.redraw?.image].filter(Boolean).map((p, i) => ({ src: img(p as string), label: `${x.asset} · ${x.view ?? ""} · ${i ? `redraw ${x.redraw?.round}` : `flagged ${x.round}`}` }));
+  for (const x of shown)
+    lightboxGroups[`f-${x.id}`] = [x.image, x.redraw?.image].filter(Boolean).map((p, i) => ({
+      src: img(p as string),
+      label: `${x.asset} · ${x.view ?? ""} · ${i ? `redraw ${x.redraw?.round}` : `flagged ${x.round}`}`,
+    }));
   return `
   ${head("qa", "QA findings", `<span class="mono" role="status">${matches.length} of ${items.length}</span>`)}
   <div class="filters">
     <label class="search">${icon("search", "sm")}<input type="search" id="finding-search" aria-label="Search findings" placeholder="Search asset or text" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     <div class="filter-row" data-keep-scroll="status" role="group" aria-label="Status">
-    ${[["open", "open & requested", (x: Finding) => x.open], ["closed", "closed", (x: Finding) => x.status === "closed"], ["accepted", "accepted", (x: Finding) => x.status === "accepted"], ["all", "all", () => true]]
-      .map(([key, label, pred]) => `<button class="chip" aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred as (x: Finding) => boolean)}</button>`).join("")}</div>
+    ${[
+      ["open", "open & requested", (x: Finding) => x.open],
+      ["closed", "closed", (x: Finding) => x.status === "closed"],
+      ["accepted", "accepted", (x: Finding) => x.status === "accepted"],
+      ["all", "all", () => true],
+    ]
+      .map(
+        ([key, label, pred]) =>
+          `<button class="chip" aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred as (x: Finding) => boolean)}</button>`,
+      )
+      .join("")}</div>
     <div class="filter-row" data-keep-scroll="severity" role="group" aria-label="Severity and kind">
     ${(["major", "medium", "minor"] as const).map((s) => `<button class="chip sev-${s}" aria-pressed="${severity === s}" data-filter="severity" data-value="${s}">${icon(s, "sm")} ${s} ${countBy((x) => x.severity === s && (status === "all" || statusOf(x) === status))}</button>`).join("")}
     <select id="finding-kind" aria-label="Kind"><option value="">${"all kinds"}</option>${kinds.map((k) => `<option ${k === kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>
@@ -499,7 +743,13 @@ function findingCard(x: Finding): string {
 type AssetStatus = "to-review" | "partly" | "waiting" | "approved" | "not-ready";
 type QaStatus = "open" | "closed" | "none";
 type Asset = ReviewItem & { status: AssetStatus; qa: QaStatus; qaReview: "passed" | "waiting" | "unknown" };
-const STATUS_LABEL: Record<AssetStatus, string> = { "to-review": "To review", partly: "Partly approved", waiting: "Waiting on a redraw", approved: "Approved", "not-ready": "Not through QA" };
+const STATUS_LABEL: Record<AssetStatus, string> = {
+  "to-review": "To review",
+  partly: "Partly approved",
+  waiting: "Waiting on a redraw",
+  approved: "Approved",
+  "not-ready": "Not through QA",
+};
 const QA_LABEL: Record<QaStatus, string> = { open: "Open findings", closed: "Findings closed", none: "No findings" };
 
 function allAssets(): Asset[] {
@@ -514,9 +764,13 @@ function allAssets(): Asset[] {
       const status = someApproved && (group === "to-review" || group === "not-ready") ? "partly" : group;
       return { ...item, status, qa: found.some((f) => f.open) ? "open" : found.length ? "closed" : "none", qaReview };
     });
-  return [...tagged(review.toReview, "to-review", "passed"), ...tagged(review.approved, "approved"), ...tagged(review.commented, "waiting"), ...tagged(review.openFindings, "not-ready"), ...tagged(review.waitingQa, "not-ready", "waiting")].sort((a, b) =>
-    a.asset.localeCompare(b.asset),
-  );
+  return [
+    ...tagged(review.toReview, "to-review", "passed"),
+    ...tagged(review.approved, "approved"),
+    ...tagged(review.commented, "waiting"),
+    ...tagged(review.openFindings, "not-ready"),
+    ...tagged(review.waitingQa, "not-ready", "waiting"),
+  ].sort((a, b) => a.asset.localeCompare(b.asset));
 }
 
 function filteredAssets(): Asset[] {
@@ -525,7 +779,13 @@ function filteredAssets(): Asset[] {
   const qa = f.get("qa");
   const kind = f.get("kind");
   const query = (f.get("q") ?? "").toLowerCase();
-  return allAssets().filter((a) => (!status || a.status === status) && (!qa || a.qa === qa) && (!kind || a.kind === kind) && (!query || a.asset.toLowerCase().includes(query)));
+  return allAssets().filter(
+    (a) =>
+      (!status || a.status === status) &&
+      (!qa || a.qa === qa) &&
+      (!kind || a.kind === kind) &&
+      (!query || a.asset.toLowerCase().includes(query)),
+  );
 }
 
 function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
@@ -538,14 +798,19 @@ function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
 function filteredWithOpenAsset(): Asset[] {
   const matches = filteredAssets();
   const wanted = openAsset();
-  const outside = wanted !== null && !matches.some((a) => a.asset === wanted) ? allAssets().find((a) => a.asset === wanted) : undefined;
+  const outside =
+    wanted !== null && !matches.some((a) => a.asset === wanted)
+      ? allAssets().find((a) => a.asset === wanted)
+      : undefined;
   return outside ? [...matches, outside].sort((a, b) => a.asset.localeCompare(b.asset)) : matches;
 }
 
 function reviewQueue(): ReviewItem[] {
   if (route() === "all") return filteredWithOpenAsset();
   const pending = state.pending;
-  return (state.review?.toReview ?? []).filter((i) => !(pending && pending.asset === i.asset && pending.round === i.round));
+  return (state.review?.toReview ?? []).filter(
+    (i) => !(pending && pending.asset === i.asset && pending.round === i.round),
+  );
 }
 
 function showAsset(asset: string, round: string) {
@@ -575,12 +840,19 @@ function currentItem(): ReviewItem | undefined {
 }
 
 function historyList(history: Decision[]): string {
-  if (!history.length) return `<div class="history"><div class="label">History</div><ul><li>No decision yet</li></ul></div>`;
+  if (!history.length)
+    return `<div class="history"><div class="label">History</div><ul><li>No decision yet</li></ul></div>`;
   return `<div class="history"><div class="label">History</div><ul>${[...history]
     .reverse()
     .map((d) => {
-      const failed = Object.entries(d.notified ?? {}).filter(([, ok]) => !ok).map(([n]) => n);
-      return `<li>${esc(new Date(d.at).toLocaleString())} · <b class="${d.decision === "approved" ? "status-closed" : ""}">${esc(d.decision)}</b> · round ${esc(d.round)}${d.comment ? ` · ${esc(d.comment)}` : ""}${Object.entries(d.view_comments).map(([v, t]) => ` · <i>${esc(v)}</i>: ${esc(t)}`).join("")}${failed.length ? ` · <span class="down">notify failed: ${esc(failed.join(", "))}</span>` : ""}</li>`;
+      const failed = Object.entries(d.notified ?? {})
+        .filter(([, ok]) => !ok)
+        .map(([n]) => n);
+      return `<li>${esc(new Date(d.at).toLocaleString())} · <b class="${d.decision === "approved" ? "status-closed" : ""}">${esc(d.decision)}</b> · round ${esc(d.round)}${d.comment ? ` · ${esc(d.comment)}` : ""}${Object.entries(
+        d.view_comments,
+      )
+        .map(([v, t]) => ` · <i>${esc(v)}</i>: ${esc(t)}`)
+        .join("")}${failed.length ? ` · <span class="down">notify failed: ${esc(failed.join(", "))}</span>` : ""}</li>`;
     })
     .join("")}</ul></div>`;
 }
@@ -589,18 +861,22 @@ function qaSummary(item: ReviewItem, asset: Asset | undefined): string {
   const found = (state.findings ?? []).filter((f) => f.asset === item.asset);
   const open = found.filter((f) => f.open);
   const views = Object.keys(item.views).length;
-  const every = found.length ? `<a class="link-row" data-nav href="${ROUTE_PATH.qa}?status=all&q=${encodeURIComponent(item.asset)}">${found.length} QA ${found.length === 1 ? "finding" : "findings"} on this asset, ${open.length} open ${icon("next", "sm")}</a>` : "";
+  const every = found.length
+    ? `<a class="link-row" data-nav href="${ROUTE_PATH.qa}?status=all&q=${encodeURIComponent(item.asset)}">${found.length} QA ${found.length === 1 ? "finding" : "findings"} on this asset, ${open.length} open ${icon("next", "sm")}</a>`
+    : "";
   if (open.length) {
     return `<div class="qa-warn">${icon("alert", "sm")} <span>${open.length} open QA ${open.length === 1 ? "finding" : "findings"}</span></div>
       <ul class="asset-findings">${open.map((f) => `<li><span class="chip sev-${esc(f.severity)}">${esc(f.view ?? "all views")} · ${esc(f.severity ?? "")}</span> ${esc(f.what ?? "no description in the findings file")}</li>`).join("")}</ul>${every}`;
   }
-  if (asset?.qaReview === "waiting") return `<div class="qa-warn">${icon("hourglass", "sm")} <span>QA has not reviewed every view yet</span></div>${every}`;
+  if (asset?.qaReview === "waiting")
+    return `<div class="qa-warn">${icon("hourglass", "sm")} <span>QA has not reviewed every view yet</span></div>${every}`;
   return `<div class="qa-ok">${icon("approved", "sm")} ${asset?.qaReview === "passed" ? `QA reviewed all ${views} views · no open finding` : "No open QA finding"}</div>${every}`;
 }
 
 function reviewView(): string {
   const all = route() === "all";
-  const titled = (tools = "") => `${all ? head("all", "All assets", tools) : head("review", "Review queue", tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : reviewTabs()}`;
+  const titled = (tools = "") =>
+    `${all ? head("all", "All assets", tools) : head("review", "Review queue", tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : reviewTabs()}`;
   if (!state.review) return `${titled()}${waitingFor("review", "Loading the review queue…")}`;
   const queue = reviewQueue();
   const item = currentItem();
@@ -608,8 +884,11 @@ function reviewView(): string {
     ? `<div class="stepper"><button class="btn ghost icon" data-action="prev-asset" aria-label="Previous asset" ${state.reviewIndex === 0 ? "disabled" : ""}>${icon("prev")}</button><span aria-live="polite">${state.reviewIndex + 1} of ${queue.length}</span><div class="bar" title="newest first"><i style="width:${((state.reviewIndex + 1) / queue.length) * 100}%;background:var(--ember)"></i></div><button class="btn ghost icon" data-action="next-asset" aria-label="Next asset" ${state.reviewIndex >= queue.length - 1 ? "disabled" : ""}>${icon("next")}</button></div>`
     : "";
   const header = titled(stepper);
-  const banner = state.review.error ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>` : "";
-  if (!item && all) return `${header}${banner}<div class="empty">${icon("empty")}<p>${esc(openAsset())} is not a drawn asset in this store.</p></div>`;
+  const banner = state.review.error
+    ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>`
+    : "";
+  if (!item && all)
+    return `${header}${banner}<div class="empty">${icon("empty")}<p>${esc(openAsset())} is not a drawn asset in this store.</p></div>`;
   if (!item) {
     return `${header}${banner}<div class="empty">${icon("empty")}<p>Nothing waits for review.</p><p class="mono">${state.review.waitingQa.length} assets wait for QA · ${state.review.openFindings.length} have open findings</p></div>`;
   }
@@ -620,7 +899,10 @@ function reviewView(): string {
   const approvedViews = views.filter((v) => item.views[v].approved);
   const recording = state.pending?.asset === item.asset;
   const settled = asset?.status === "approved";
-  lightboxGroups.review = views.map((v) => ({ src: img(item.views[v].path), label: `${item.asset} · ${v} · ${item.views[v].round}` }));
+  lightboxGroups.review = views.map((v) => ({
+    src: img(item.views[v].path),
+    label: `${item.asset} · ${v} · ${item.views[v].round}`,
+  }));
   return `${header}${banner}
   <div class="review">
     <div>
@@ -632,7 +914,10 @@ function reviewView(): string {
         <button class="chip zoom" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">${icon("fullscreen", "sm")} fullscreen <kbd>F</kbd></button>
       </div>
       <div class="views" role="group" aria-label="Views">${views
-        .map((v, n) => `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`)
+        .map(
+          (v, n) =>
+            `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`,
+        )
         .join("")}</div>
     </div>
     <div class="panel">
@@ -699,15 +984,20 @@ function galleryAssetView(): string {
   const id = galleryAsset() ?? "";
   const back = `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}">${icon("back")} Back to the gallery</a></div>`;
   const timeline = state.timelineOf === id ? state.timeline : undefined;
-  if (timeline === "failed") return `${head("gallery", "Gallery")}${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
-  if (timeline === "missing") return `${head("gallery", "Gallery")}${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
+  if (timeline === "failed")
+    return `${head("gallery", "Gallery")}${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
+  if (timeline === "missing")
+    return `${head("gallery", "Gallery")}${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
   if (!timeline) return `${head("gallery", "Gallery")}${back}${waitingFor("gallery", "Loading the asset…")}`;
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
   const rounds = timeline.rounds
     .map((r, n) => {
-      lightboxGroups[`round-${n}`] = r.images.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${r.round}` }));
+      lightboxGroups[`round-${n}`] = r.images.map((i) => ({
+        src: img(i.path),
+        label: `${id} · ${i.view} · ${r.round}`,
+      }));
       return `<li data-round="${esc(r.round)}"><div class="label">${icon("history", "sm")} ${esc(r.round)} <span class="faint">· ${esc(new Date(r.at).toLocaleString())}</span>${r.current ? ` <span class="chip new current">current</span>` : ""}</div>
         <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
@@ -720,7 +1010,10 @@ function galleryAssetView(): string {
       ${asset ? `<a class="btn to-review" data-nav href="${ROUTE_PATH.all}?asset=${encodeURIComponent(id)}">${icon("review")} Review this asset</a>` : ""}
     </div>
     <div class="gallery-views">${current
-      .map((i, n) => `<button class="thumb" data-lightbox="gallery" data-index="${n}" data-view="${esc(i.view)}" aria-label="${esc(id)}, ${esc(i.view)}, round ${esc(i.round)}"><img loading="${n ? "lazy" : "eager"}" decoding="async" width="640" height="640" src="${small(i.path, 640)}" srcset="${small(i.path, 320)} 320w, ${small(i.path, 640)} 640w" sizes="(max-width: 760px) 92vw, 380px" alt=""><span class="tag">${esc(i.view)} · ${esc(i.round)}</span></button>`)
+      .map(
+        (i, n) =>
+          `<button class="thumb" data-lightbox="gallery" data-index="${n}" data-view="${esc(i.view)}" aria-label="${esc(id)}, ${esc(i.view)}, round ${esc(i.round)}"><img loading="${n ? "lazy" : "eager"}" decoding="async" width="640" height="640" src="${small(i.path, 640)}" srcset="${small(i.path, 320)} 320w, ${small(i.path, 640)} 640w" sizes="(max-width: 760px) 92vw, 380px" alt=""><span class="tag">${esc(i.view)} · ${esc(i.round)}</span></button>`,
+      )
       .join("")}</div>
     <h2 class="label">${icon("history", "sm")} Rounds, newest first</h2>
     <ol class="timeline">${rounds}</ol>
@@ -734,7 +1027,9 @@ function allView(): string {
   const every = allAssets();
   const matches = filteredAssets();
   const shown = matches.slice(0, state.findingsShown);
-  const banner = state.review.error ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>` : "";
+  const banner = state.review.error
+    ? `<div class="banner" role="alert">${icon("alert")}<span>${esc(state.review.error)}</span></div>`
+    : "";
   const card = (a: Asset) => {
     const views = Object.keys(a.views);
     return `<a class="tile asset-card" data-nav data-asset="${esc(a.asset)}" href="${esc(assetHref(a.asset))}">
@@ -753,12 +1048,16 @@ function decidedView(kind: "commented" | "approved"): string {
   const headerIcon: IconKey = kind === "approved" ? "approved" : "waiting";
   if (!state.review) return `${head(headerIcon, title)}${reviewTabs()}${waitingFor("review", "Loading…")}`;
   const items = state.review[kind];
-  if (!items.length) return `${head(headerIcon, title)}${reviewTabs()}<div class="empty">${icon("empty")}<p>${kind === "approved" ? "Nothing approved yet." : "No comment waits on a redraw."}</p></div>`;
+  if (!items.length)
+    return `${head(headerIcon, title)}${reviewTabs()}<div class="empty">${icon("empty")}<p>${kind === "approved" ? "Nothing approved yet." : "No comment waits on a redraw."}</p></div>`;
   return `${head(headerIcon, title, `<span class="mono">${items.length}</span>`)}${reviewTabs()}
   <div class="tiles">${items
     .map((item) => {
       const views = Object.keys(item.views);
-      lightboxGroups[`d-${item.asset}`] = views.map((v) => ({ src: img(item.views[v].path), label: `${item.asset} · ${v} · ${item.views[v].round}` }));
+      lightboxGroups[`d-${item.asset}`] = views.map((v) => ({
+        src: img(item.views[v].path),
+        label: `${item.asset} · ${v} · ${item.views[v].round}`,
+      }));
       return `<div class="tile" id="${kind}-${esc(item.asset)}"><h3>${kindIcon(item.kind)}${esc(item.asset)} <span class="mono">round ${esc(item.round)}</span></h3>
         <div class="strip">${views.map((v, n) => thumb(item.views[v].path, v, `d-${item.asset}`, n)).join("")}</div>${historyList(item.history)}</div>`;
     })
@@ -804,7 +1103,12 @@ function toast(message: string, tone = "", action?: { label: string; run: () => 
 async function commit(pending: Pending) {
   let recorded = false;
   try {
-    const res = await fetch("/api/decisions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending.body), keepalive: true });
+    const res = await fetch("/api/decisions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(pending.body),
+      keepalive: true,
+    });
     if (!res.ok) {
       const { error } = (await res.json().catch(() => ({ error: res.statusText }))) as { error: string };
       toast(`Not recorded: ${error}`, "error");
@@ -857,7 +1161,13 @@ function decide(kind: "approve" | "comment") {
     body.text = text;
   }
   flushPending();
-  const pending: Pending = { asset: item.asset, round: item.round, body, label: kind === "approve" ? "Approved" : "Comment sent", timer: 0 };
+  const pending: Pending = {
+    asset: item.asset,
+    round: item.round,
+    body,
+    label: kind === "approve" ? "Approved" : "Comment sent",
+    timer: 0,
+  };
   pending.timer = window.setTimeout(() => void commit(pending), UNDO_MS);
   state.pending = pending;
   state.reviewView = "front";
@@ -910,7 +1220,8 @@ let lightboxOpener: HTMLElement | undefined;
 function openLightbox(group: string, index: number) {
   const images = lightboxGroups[group];
   if (!images?.length) return;
-  if (!state.lightbox) lightboxOpener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+  if (!state.lightbox)
+    lightboxOpener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
   state.lightbox = { images, index, zoomed: false };
   renderLightbox();
 }
@@ -919,7 +1230,11 @@ function closeLightbox() {
   state.lightbox = undefined;
   renderLightbox();
   const selector = lightboxOpener && focusSelector(lightboxOpener);
-  const opener = lightboxOpener?.isConnected ? lightboxOpener : selector ? regions.main.querySelector<HTMLElement>(selector) : undefined;
+  const opener = lightboxOpener?.isConnected
+    ? lightboxOpener
+    : selector
+      ? regions.main.querySelector<HTMLElement>(selector)
+      : undefined;
   opener?.focus({ preventScroll: true });
   lightboxOpener = undefined;
 }
@@ -940,7 +1255,8 @@ function renderLightbox() {
     <div class="frame ${box.zoomed ? "zoomed" : ""}" data-action="zoom" data-swipe="lightbox"><img src="${current.src}" alt="${esc(current.label)}"></div>
     <footer>${box.images.length > 1 ? `<button class="btn ghost icon" data-action="lb-prev" aria-label="Previous image">${icon("prev")}</button>${box.images.map((im, i) => `<button class="chip" aria-pressed="${i === box.index}" data-lb="${i}">${esc(im.label.split(" · ").at(-1) ?? i + 1)}</button>`).join("")}<button class="btn ghost icon" data-action="lb-next" aria-label="Next image">${icon("next")}</button>` : ""}</footer>`,
   );
-  if (!lightbox.contains(document.activeElement)) lightbox.querySelector<HTMLElement>("[data-action=close-lightbox]")?.focus();
+  if (!lightbox.contains(document.activeElement))
+    lightbox.querySelector<HTMLElement>("[data-action=close-lightbox]")?.focus();
 }
 
 function stepLightbox(delta: number) {
@@ -1040,16 +1356,21 @@ document.addEventListener("input", (event) => {
     state.caret = (target as HTMLTextAreaElement).selectionStart;
     updateTagHints();
   }
-  if (target.id === "finding-search" || target.id === "asset-search") setFilter("q", (target as HTMLInputElement).value || undefined);
+  if (target.id === "finding-search" || target.id === "asset-search")
+    setFilter("q", (target as HTMLInputElement).value || undefined);
 });
 
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
-  if (target.id === "finding-kind" || target.id === "asset-kind") setFilter("kind", (target as HTMLSelectElement).value || undefined);
+  if (target.id === "finding-kind" || target.id === "asset-kind")
+    setFilter("kind", (target as HTMLSelectElement).value || undefined);
 });
 
 document.addEventListener("keydown", (event) => {
-  const typing = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement;
+  const typing =
+    event.target instanceof HTMLTextAreaElement ||
+    event.target instanceof HTMLInputElement ||
+    event.target instanceof HTMLSelectElement;
   if (state.lightbox) {
     if (event.key === "Escape" || event.key === "f") closeLightbox();
     else if (event.key === "ArrowRight" || event.key === "ArrowLeft") stepLightbox(event.key === "ArrowRight" ? 1 : -1);
@@ -1093,21 +1414,32 @@ document.addEventListener("keydown", (event) => {
 const SWIPE_MIN_PX = 50;
 const SWIPE_SIDEWAYS_RATIO = 1.5;
 let swipe: { x: number; y: number; target: string } | undefined;
-document.addEventListener("touchstart", (event) => {
-  const zone = (event.target as HTMLElement).closest<HTMLElement>("[data-swipe]");
-  swipe = zone && event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, target: zone.dataset.swipe ?? "" } : undefined;
-}, { passive: true });
-document.addEventListener("touchend", (event) => {
-  if (!swipe) return;
-  const dx = event.changedTouches[0].clientX - swipe.x;
-  const dy = event.changedTouches[0].clientY - swipe.y;
-  const target = swipe.target;
-  swipe = undefined;
-  if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
-  if (target === "lightbox") {
-    if (!state.lightbox?.zoomed) stepLightbox(dx < 0 ? 1 : -1);
-  } else stepView(dx < 0 ? 1 : -1);
-}, { passive: true });
+document.addEventListener(
+  "touchstart",
+  (event) => {
+    const zone = (event.target as HTMLElement).closest<HTMLElement>("[data-swipe]");
+    swipe =
+      zone && event.touches.length === 1
+        ? { x: event.touches[0].clientX, y: event.touches[0].clientY, target: zone.dataset.swipe ?? "" }
+        : undefined;
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchend",
+  (event) => {
+    if (!swipe) return;
+    const dx = event.changedTouches[0].clientX - swipe.x;
+    const dy = event.changedTouches[0].clientY - swipe.y;
+    const target = swipe.target;
+    swipe = undefined;
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
+    if (target === "lightbox") {
+      if (!state.lightbox?.zoomed) stepLightbox(dx < 0 ? 1 : -1);
+    } else stepView(dx < 0 ? 1 : -1);
+  },
+  { passive: true },
+);
 
 function readChart(event: Event) {
   const hit = (event.target as Element).closest?.<SVGElement>(".chart .hit");
@@ -1129,10 +1461,14 @@ document.addEventListener("mousedown", (event) => {
   if ((event.target as Element).closest?.("[data-tag]")) event.preventDefault();
 });
 
-document.addEventListener("toggle", (event) => {
-  const fold = event.target;
-  if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "doneRowsOpen") state.doneRowsOpen = fold.open;
-}, true);
+document.addEventListener(
+  "toggle",
+  (event) => {
+    const fold = event.target;
+    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "doneRowsOpen") state.doneRowsOpen = fold.open;
+  },
+  true,
+);
 
 const touchLayout = matchMedia("(pointer: coarse), (max-width: 760px), (max-height: 500px)");
 function followComposer() {
@@ -1162,7 +1498,11 @@ function connect() {
   const source = new EventSource("/events");
   liveSource = source;
   source.addEventListener("update", (event) => {
-    const { summary, monitor, device } = JSON.parse((event as MessageEvent).data) as { summary: Summary; monitor: Monitor; device?: Device };
+    const { summary, monitor, device } = JSON.parse((event as MessageEvent).data) as {
+      summary: Summary;
+      monitor: Monitor;
+      device?: Device;
+    };
     state.device = device;
     const before = state.summary?.counts;
     state.summary = summary;
@@ -1178,14 +1518,25 @@ function connect() {
       load((r === "all" && !composing) || r === "gallery").catch(() => undefined);
     }
     const active = document.activeElement;
-    const typing = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement || active instanceof HTMLSelectElement;
-    if (route() === "overview" && state.summary?.palette && !typing && (changed || Date.now() - state.paletteAt > 30_000)) {
+    const typing =
+      active instanceof HTMLTextAreaElement ||
+      active instanceof HTMLInputElement ||
+      active instanceof HTMLSelectElement;
+    if (
+      route() === "overview" &&
+      state.summary?.palette &&
+      !typing &&
+      (changed || Date.now() - state.paletteAt > 30_000)
+    ) {
       state.paletteAt = Date.now();
       getJson<PaletteState>("/api/palette")
         .then((palette) => {
           state.palette = palette;
           const now = document.activeElement;
-          if (!(now instanceof HTMLTextAreaElement || now instanceof HTMLInputElement || now instanceof HTMLSelectElement)) render();
+          if (
+            !(now instanceof HTMLTextAreaElement || now instanceof HTMLInputElement || now instanceof HTMLSelectElement)
+          )
+            render();
         })
         .catch(() => undefined);
     }
@@ -1206,24 +1557,34 @@ setInterval(refreshAgo, 1000);
 
 applyRail();
 if (location.pathname === "/") history.replaceState(null, "", "/overview");
-Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(([sprite, summary]) => {
-  const holder = document.createElement("div");
-  holder.hidden = true;
-  holder.innerHTML = sprite;
-  document.body.prepend(holder);
-  state.summary = summary;
-  onRoute();
-});
+Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(
+  ([sprite, summary]) => {
+    const holder = document.createElement("div");
+    holder.hidden = true;
+    holder.innerHTML = sprite;
+    document.body.prepend(holder);
+    state.summary = summary;
+    onRoute();
+  },
+);
 connect();
 
 function applyChanges(colours: Swatch[], accents: { name: string; hex: string }[], changes: Change[]) {
   let preview = colours.map((c) => ({ ...c, mark: "" }));
   const accentPreview = accents.map((a) => ({ name: a.name, hex: a.hex, mark: "" }));
   for (const change of changes) {
-    if (change.op === "add") preview.push({ role: change.role ?? "", name: change.name ?? "", hex: change.hex ?? "#000000", mark: "added" });
-    if (change.op === "remove") preview = preview.map((c) => (c.role === change.role && c.name === change.name ? { ...c, mark: "removed" } : c));
-    if (change.op === "adjust") preview = preview.map((c) => (c.role === change.role && c.name === change.name ? { ...c, hex: change.hex ?? c.hex, name: change.rename ?? c.name, mark: "changed" } : c));
-    if (change.op === "accent") for (const a of accentPreview) if (a.name === change.name) Object.assign(a, { hex: change.hex, mark: "changed" });
+    if (change.op === "add")
+      preview.push({ role: change.role ?? "", name: change.name ?? "", hex: change.hex ?? "#000000", mark: "added" });
+    if (change.op === "remove")
+      preview = preview.map((c) => (c.role === change.role && c.name === change.name ? { ...c, mark: "removed" } : c));
+    if (change.op === "adjust")
+      preview = preview.map((c) =>
+        c.role === change.role && c.name === change.name
+          ? { ...c, hex: change.hex ?? c.hex, name: change.rename ?? c.name, mark: "changed" }
+          : c,
+      );
+    if (change.op === "accent")
+      for (const a of accentPreview) if (a.name === change.name) Object.assign(a, { hex: change.hex, mark: "changed" });
   }
   return { preview, accentPreview };
 }
@@ -1247,7 +1608,15 @@ function describeChange(c: Change): string {
 }
 
 function upsert(change: Change) {
-  const changes = state.draft2.changes.filter((c) => !(c.op === change.op && c.role === change.role && c.name === change.name && ["adjust", "accent", "remove"].includes(c.op)));
+  const changes = state.draft2.changes.filter(
+    (c) =>
+      !(
+        c.op === change.op &&
+        c.role === change.role &&
+        c.name === change.name &&
+        ["adjust", "accent", "remove"].includes(c.op)
+      ),
+  );
   state.draft2.changes = [...changes, change];
 }
 
@@ -1255,16 +1624,18 @@ function swatchGrid(swatches: (Swatch & { mark?: string })[], editable: boolean)
   const roles = [...new Set(swatches.map((s) => s.role))];
   return roles
     .map(
-      (role) => `<div class="swatch-role"><div class="label">${esc(role)}</div><div class="swatches">${swatches
-        .filter((s) => s.role === role)
-        .map(
-          (s) => `<div class="swatch ${esc(s.mark ?? "")}"><span class="chip-colour" style="background:${safeHex(s.hex)}"></span><div><b>${esc(s.name)}</b><div class="mono">${esc(s.hex)}${s.mark ? ` · ${esc(s.mark)}` : ""}</div></div>${
-            editable && s.mark !== "added"
-              ? `<input type="color" value="${safeHex(s.hex)}" data-adjust-role="${esc(s.role)}" data-adjust-name="${esc(s.name)}" aria-label="Adjust ${esc(s.name)}" title="adjust"><button class="btn ghost icon" data-remove-role="${esc(s.role)}" data-remove-name="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" title="remove">${icon("remove", "sm")}</button>`
-              : ""
-          }</div>`,
-        )
-        .join("")}</div></div>`,
+      (role) =>
+        `<div class="swatch-role"><div class="label">${esc(role)}</div><div class="swatches">${swatches
+          .filter((s) => s.role === role)
+          .map(
+            (s) =>
+              `<div class="swatch ${esc(s.mark ?? "")}"><span class="chip-colour" style="background:${safeHex(s.hex)}"></span><div><b>${esc(s.name)}</b><div class="mono">${esc(s.hex)}${s.mark ? ` · ${esc(s.mark)}` : ""}</div></div>${
+                editable && s.mark !== "added"
+                  ? `<input type="color" value="${safeHex(s.hex)}" data-adjust-role="${esc(s.role)}" data-adjust-name="${esc(s.name)}" aria-label="Adjust ${esc(s.name)}" title="adjust"><button class="btn ghost icon" data-remove-role="${esc(s.role)}" data-remove-name="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" title="remove">${icon("remove", "sm")}</button>`
+                  : ""
+              }</div>`,
+          )
+          .join("")}</div></div>`,
     )
     .join("");
 }
@@ -1292,12 +1663,24 @@ function overviewView(): string {
     .map((a) => {
       const shown = accentPreview.find((p) => p.name === a.name);
       const drawn = a.assets.filter((x) => x.image);
-      lightboxGroups[`acc-${a.name}`] = drawn.map((x) => ({ src: img(x.image as string), label: `${x.asset} · ${a.name} · ${x.round ?? ""}` }));
+      lightboxGroups[`acc-${a.name}`] = drawn.map((x) => ({
+        src: img(x.image as string),
+        label: `${x.asset} · ${a.name} · ${x.round ?? ""}`,
+      }));
       return `<div class="card accent ${shown?.mark ?? ""}" style="--accent:${safeHex(shown?.hex ?? a.hex)}">
         <div class="accent-head"><span class="glow"></span><div><b>${esc(a.name)}</b><div class="mono">${esc(shown?.hex ?? a.hex)}${shown?.mark ? " · changed" : ""}</div></div><span class="big">${a.count}</span>
         ${pal.canPropose ? `<input type="color" value="${safeHex(shown?.hex ?? a.hex)}" data-accent="${esc(a.name)}" aria-label="Change the accent ${esc(a.name)}" title="change this accent">` : ""}</div>
-        <div class="chips">${Object.entries(a.byKind).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([kind, n]) => `<span class="chip">${kindIcon(kind)}${esc(kind)} ${n}</span>`).join("")}${Object.keys(a.byKind).length > 6 ? `<span class="chip">+${Object.keys(a.byKind).length - 6} kinds</span>` : ""}</div>
-        <div class="strip">${drawn.slice(0, 6).map((x, n) => thumb(x.image as string, x.asset, `acc-${a.name}`, n)).join("")}</div>
+        <div class="chips">${Object.entries(a.byKind)
+          .sort((x, y) => y[1] - x[1])
+          .slice(0, 6)
+          .map(([kind, n]) => `<span class="chip">${kindIcon(kind)}${esc(kind)} ${n}</span>`)
+          .join(
+            "",
+          )}${Object.keys(a.byKind).length > 6 ? `<span class="chip">+${Object.keys(a.byKind).length - 6} kinds</span>` : ""}</div>
+        <div class="strip">${drawn
+          .slice(0, 6)
+          .map((x, n) => thumb(x.image as string, x.asset, `acc-${a.name}`, n))
+          .join("")}</div>
         <div class="mono">${drawn.length} drawn · ${a.assets.length - drawn.length} planned</div></div>`;
     })
     .join("");
@@ -1319,7 +1702,10 @@ function overviewView(): string {
   const proposals = pal.proposals.length
     ? `<div class="card"><h2>${icon("prompt")} Proposals</h2><ul class="proposals">${[...pal.proposals]
         .reverse()
-        .map((p) => `<li><div><b>${esc(p.id)}</b> <span class="badge ${STATUS_TONE[p.status] ?? ""}">${esc(p.status)}</span> <span class="mono">${esc(new Date(p.at).toLocaleString())}</span></div>${p.note ? `<p>${esc(p.note)}</p>` : ""}<ul>${(p.changes ?? []).map((ch) => `<li>${describeChange(ch)}</li>`).join("")}</ul></li>`)
+        .map(
+          (p) =>
+            `<li><div><b>${esc(p.id)}</b> <span class="badge ${STATUS_TONE[p.status] ?? ""}">${esc(p.status)}</span> <span class="mono">${esc(new Date(p.at).toLocaleString())}</span></div>${p.note ? `<p>${esc(p.note)}</p>` : ""}<ul>${(p.changes ?? []).map((ch) => `<li>${describeChange(ch)}</li>`).join("")}</ul></li>`,
+        )
         .join("")}</ul></div>`
     : "";
   return `${header}${kpis}${device}
@@ -1335,7 +1721,11 @@ async function saveProposal() {
   state.saving = true;
   render();
   try {
-    const res = await fetch("/api/palette/proposals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+    const res = await fetch("/api/palette/proposals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sent),
+    });
     const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
     if (!res.ok) {
       toast(`Not sent: ${body.error ?? res.statusText}`, "error");
@@ -1379,7 +1769,11 @@ document.addEventListener("click", (event) => {
       const isKind = known.some((a) => value in a.byKind);
       const isAsset = known.some((a) => a.assets.some((x) => x.asset === value));
       if (!isKind && !isAsset) return toast(`No asset or kind named ${value}.`, "error");
-      d.changes.push({ op: "reassign", ...(isKind ? { kind: value } : { asset: value }), accent: d.accent || state.palette?.accents[0]?.name });
+      d.changes.push({
+        op: "reassign",
+        ...(isKind ? { kind: value } : { asset: value }),
+        accent: d.accent || state.palette?.accents[0]?.name,
+      });
       d.target = "";
       return render();
     }
@@ -1396,7 +1790,15 @@ document.addEventListener("click", (event) => {
 document.addEventListener("input", (event) => {
   const t = event.target as HTMLInputElement;
   const d = state.draft2;
-  const fields: Record<string, keyof typeof d> = { "pp-name": "name", "pp-hex": "hex", "pp-target": "target", "pp-spread": "spread", "pp-note": "note", "pp-role": "role", "pp-accent": "accent" };
+  const fields: Record<string, keyof typeof d> = {
+    "pp-name": "name",
+    "pp-hex": "hex",
+    "pp-target": "target",
+    "pp-spread": "spread",
+    "pp-note": "note",
+    "pp-role": "role",
+    "pp-accent": "accent",
+  };
   const key = fields[t.id];
   if (key && key !== "changes") (d as Record<string, unknown>)[key] = t.value;
 });
@@ -1411,7 +1813,8 @@ document.addEventListener("change", (event) => {
     upsert({ op: "accent", name: t.dataset.accent, hex: t.value });
     render();
   }
-  if (t.id === "pp-role" || t.id === "pp-accent") (state.draft2 as Record<string, unknown>)[t.id === "pp-role" ? "role" : "accent"] = t.value;
+  if (t.id === "pp-role" || t.id === "pp-accent")
+    (state.draft2 as Record<string, unknown>)[t.id === "pp-role" ? "role" : "accent"] = t.value;
 });
 
 const GB = 1024 ** 3;
@@ -1433,7 +1836,8 @@ function meter(value: number, tone: string): string {
 function deviceView(compact: boolean): string {
   if (!state.summary?.device) return "";
   const d = state.device;
-  if (!d || d.pending) return `<div class="card device-wait"><div class="label">${icon("gpu", "sm")} Device</div><p class="mono">Measuring…</p></div>`;
+  if (!d || d.pending)
+    return `<div class="card device-wait"><div class="label">${icon("gpu", "sm")} Device</div><p class="mono">Measuring…</p></div>`;
   const g = d.gpu;
   const memoryPct = share(d.memory.used, d.memory.total);
   const diskUsed = d.disk ? share(d.disk.total - d.disk.free, d.disk.total) : 0;
@@ -1497,19 +1901,23 @@ function updateTagHints() {
   const typed = typing && !/^\w/.test(field.value.slice(caret)) ? typing[2].toLowerCase() : undefined;
   const unknown = written.filter((t) => !views.includes(t) && !(t === typed && views.some((v) => v.startsWith(t))));
   const tags = written.filter((t) => views.includes(t));
-  for (const button of document.querySelectorAll<HTMLElement>(".views .view")) button.classList.toggle("tagged", tags.includes(button.dataset.view ?? ""));
+  for (const button of document.querySelectorAll<HTMLElement>(".views .view"))
+    button.classList.toggle("tagged", tags.includes(button.dataset.view ?? ""));
   const dangling = document.activeElement === field ? undefined : danglingTag(field.value);
   help.innerHTML = unknown.length
     ? `<span class="down">${icon("alert", "sm")}<span>Unknown ${unknown.map((t) => `@${esc(t)}`).join(", ")}: this asset has ${views.map((v) => `@${esc(v)}`).join(" ")}</span></span>`
     : dangling
       ? `<span class="down">${icon("alert", "sm")}<span>@${esc(dangling)} needs text after it</span></span>`
       : tags.length
-      ? `${icon("comment", "sm")}<span>For ${tags.map((t) => `<b>${esc(t)}</b>`).join(", ")}${field.value.split(/(?:^|\s)@\w+/)[0].trim() ? ", and the text before the first tag for the whole asset" : ""}</span>`
-      : `${icon("comment", "sm")}<span>Applies to the whole asset. Type @ to name a view, or click a thumbnail.</span>`;
+        ? `${icon("comment", "sm")}<span>For ${tags.map((t) => `<b>${esc(t)}</b>`).join(", ")}${field.value.split(/(?:^|\s)@\w+/)[0].trim() ? ", and the text before the first tag for the whole asset" : ""}</span>`
+        : `${icon("comment", "sm")}<span>Applies to the whole asset. Type @ to name a view, or click a thumbnail.</span>`;
   const options = typing ? views.filter((v) => v.startsWith(typing[2].toLowerCase())) : [];
   menu.hidden = !options.length || document.activeElement !== field;
   menu.innerHTML = options
-    .map((v, i) => `<button class="tag-option ${i === 0 ? "on" : ""}" data-tag="${esc(v)}" tabindex="-1"><img src="${img(item.views[v].path)}" alt="">@${esc(v)}</button>`)
+    .map(
+      (v, i) =>
+        `<button class="tag-option ${i === 0 ? "on" : ""}" data-tag="${esc(v)}" tabindex="-1"><img src="${img(item.views[v].path)}" alt="">@${esc(v)}</button>`,
+    )
     .join("");
 }
 
@@ -1539,9 +1947,13 @@ document.addEventListener(
   "keydown",
   (event) => {
     const menu = document.getElementById("tag-menu");
-    if (!(event.target instanceof HTMLTextAreaElement) || event.target.id !== "comment-text" || !menu || menu.hidden) return;
+    if (!(event.target instanceof HTMLTextAreaElement) || event.target.id !== "comment-text" || !menu || menu.hidden)
+      return;
     const options = [...menu.querySelectorAll<HTMLElement>("[data-tag]")];
-    const current = Math.max(0, options.findIndex((o) => o.classList.contains("on")));
+    const current = Math.max(
+      0,
+      options.findIndex((o) => o.classList.contains("on")),
+    );
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       event.stopPropagation();

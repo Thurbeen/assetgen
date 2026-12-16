@@ -8,9 +8,18 @@ const DIR = join(import.meta.dirname, "..", "schemas");
 
 test("the committed JSON Schema files are the schemas the code validates with", () => {
   const generated = jsonSchemas();
-  assert.deepEqual(readdirSync(DIR).sort(), Object.keys(generated).map((name) => `${name}.schema.json`).sort());
+  assert.deepEqual(
+    readdirSync(DIR).sort(),
+    Object.keys(generated)
+      .map((name) => `${name}.schema.json`)
+      .sort(),
+  );
   for (const [name, schema] of Object.entries(generated)) {
-    assert.deepEqual(JSON.parse(readFileSync(join(DIR, `${name}.schema.json`), "utf8")), schema, `${name}: run npm run schemas`);
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(DIR, `${name}.schema.json`), "utf8")),
+      schema,
+      `${name}: run npm run schemas`,
+    );
   }
 });
 

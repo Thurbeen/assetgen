@@ -20,14 +20,18 @@ type Task = {
 
 async function list<T>(command: string[], kind: string): Promise<T[]> {
   try {
-    const { stdout } = await run(command[0], [...command.slice(1), "list", kind, "--json"], { timeout: FLEET_TIMEOUT_MS, maxBuffer: 64 << 20 });
+    const { stdout } = await run(command[0], [...command.slice(1), "list", kind, "--json"], {
+      timeout: FLEET_TIMEOUT_MS,
+      maxBuffer: 64 << 20,
+    });
     return JSON.parse(stdout) as T[];
   } catch {
     return [];
   }
 }
 
-const holds = (conditions: Condition[] | undefined, type: string) => (conditions ?? []).some((c) => c.type === type && c.status === "True");
+const holds = (conditions: Condition[] | undefined, type: string) =>
+  (conditions ?? []).some((c) => c.type === type && c.status === "True");
 
 export async function fleetTasks(config: Config) {
   if (!config.fleet) return { configured: false, tasks: [] };
@@ -47,11 +51,21 @@ export async function fleetTasks(config: Config) {
         name: task.metadata.name,
         phase: status.phase ?? "",
         request: label ? (task.metadata.labels?.[label] ?? "") : "",
-        questions: declared.filter((d) => d.kind === "Question" && d.id && !(d.id in answered)).map((d) => d.id as string),
+        questions: declared
+          .filter((d) => d.kind === "Question" && d.id && !(d.id in answered))
+          .map((d) => d.id as string),
         paused: holds(status.conditions, "Paused"),
         needsAttention: holds(status.conditions, "NeedsAttention"),
-        result: status.result ? { outcome: status.result.outcome ?? "", generation: status.result.generation ?? 0, summary: status.result.summary ?? "" } : undefined,
-        changes: declared.filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name)).map((d) => d.url ?? ""),
+        result: status.result
+          ? {
+              outcome: status.result.outcome ?? "",
+              generation: status.result.generation ?? 0,
+              summary: status.result.summary ?? "",
+            }
+          : undefined,
+        changes: declared
+          .filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name))
+          .map((d) => d.url ?? ""),
       };
     }),
   };

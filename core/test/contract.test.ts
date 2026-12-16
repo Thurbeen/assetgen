@@ -3,7 +3,16 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ContractError } from "../src/contract.ts";
-import { latestDecisions, listAssets, listLogs, readApprovals, readBatchManifests, readCoverage, readManifest, readPaletteProposals } from "../src/store.ts";
+import {
+  latestDecisions,
+  listAssets,
+  listLogs,
+  readApprovals,
+  readBatchManifests,
+  readCoverage,
+  readManifest,
+  readPaletteProposals,
+} from "../src/store.ts";
 import { parseFindings, parseJob, parseJobResult, parseReviews } from "../src/documents.ts";
 import { makeStore } from "./fixture-store.ts";
 
@@ -46,13 +55,22 @@ test("the readers load a store as it is laid out today", () => {
 
   const approvals = readApprovals(store);
   assert.equal(approvals.entries.length, 2);
-  assert.deepEqual([...latestDecisions(approvals).values()].map((e) => [e.asset, e.round, e.decision]), [["hero", "full", "approved"]]);
+  assert.deepEqual(
+    [...latestDecisions(approvals).values()].map((e) => [e.asset, e.round, e.decision]),
+    [["hero", "full", "approved"]],
+  );
 
   const coverage = readCoverage(store);
-  assert.deepEqual([coverage.total, coverage.covered, coverage.partial, coverage.missing, coverage.rows.length], [2, 1, 1, 0, 2]);
+  assert.deepEqual(
+    [coverage.total, coverage.covered, coverage.partial, coverage.missing, coverage.rows.length],
+    [2, 1, 1, 0, 2],
+  );
 
   assert.equal(readPaletteProposals(store), undefined);
-  assert.deepEqual(readBatchManifests(store).map((b) => [b.name, b.manifest.round, b.manifest.assets.length]), [["full", "full", 1]]);
+  assert.deepEqual(
+    readBatchManifests(store).map((b) => [b.name, b.manifest.round, b.manifest.assets.length]),
+    [["full", "full", 1]],
+  );
   assert.deepEqual(listLogs(store), ["full.log"]);
 });
 
@@ -65,7 +83,10 @@ test("the last approval entry written for an asset and round wins, each pair apa
   });
   assert.deepEqual(
     [...latestDecisions(readApprovals(store)).values()].map((e) => [e.asset, e.round, e.decision]),
-    [["hero", "full", "comment"], ["crate", "r1", "approved"]],
+    [
+      ["hero", "full", "comment"],
+      ["crate", "r1", "approved"],
+    ],
   );
   edit(path, (d) => (at(d, "entries", 0).at = "yesterday"));
   rejects(() => readApprovals(store), "/entries/0/at");
@@ -82,15 +103,36 @@ test("a map key cannot slip a value past the contract", () => {
 test("a manifest that declares a version other than 2 is rejected on its version alone", () => {
   const store = makeStore();
   edit(join(store, "crate", "manifest.json"), (d) => (at(d).version = 3));
-  assert.throws(() => readManifest(store, "crate"), (error: unknown) => error instanceof ContractError && error.fields.join() === "/version");
+  assert.throws(
+    () => readManifest(store, "crate"),
+    (error: unknown) => error instanceof ContractError && error.fields.join() === "/version",
+  );
   edit(join(store, "hero", "manifest.json"), (d) => (at(d).version = 1));
-  assert.throws(() => readManifest(store, "hero"), (error: unknown) => error instanceof ContractError && error.fields.join() === "/version");
+  assert.throws(
+    () => readManifest(store, "hero"),
+    (error: unknown) => error instanceof ContractError && error.fields.join() === "/version",
+  );
 });
 
 test("palette proposals are read when the file is there", () => {
   const store = makeStore();
   const path = join(store, "_pipeline", "palette-proposals.json");
-  writeFileSync(path, JSON.stringify({ version: 1, proposals: [{ id: "p1", at: "2026-12-15T10:00:00+00:00", status: "proposed", note: "", changes: [{ op: "adjust", name: "bone", to: "#eeeeee" }], notified: { painter: true } }] }));
+  writeFileSync(
+    path,
+    JSON.stringify({
+      version: 1,
+      proposals: [
+        {
+          id: "p1",
+          at: "2026-12-15T10:00:00+00:00",
+          status: "proposed",
+          note: "",
+          changes: [{ op: "adjust", name: "bone", to: "#eeeeee" }],
+          notified: { painter: true },
+        },
+      ],
+    }),
+  );
   assert.equal(readPaletteProposals(store)?.proposals[0]?.id, "p1");
   edit(path, (d) => (at(d, "proposals", 0).changes = "none"));
   rejects(() => readPaletteProposals(store), "/proposals/0/changes", "palette-proposals.json");
@@ -130,7 +172,10 @@ test("a manifest filed under another asset's folder is rejected", () => {
 
 test("a manifest that names a file outside its asset folder is rejected", () => {
   const store = makeStore();
-  edit(join(store, "hero", "manifest.json"), (d) => (at(d, "rounds", "full", "stages", "concept").files = { "../crate/concept/r1/concept.png": SHA }));
+  edit(
+    join(store, "hero", "manifest.json"),
+    (d) => (at(d, "rounds", "full", "stages", "concept").files = { "../crate/concept/r1/concept.png": SHA }),
+  );
   rejects(() => readManifest(store, "hero"), "/rounds/full/stages/concept/files/..~1crate~1concept~1r1~1concept.png");
 });
 
@@ -172,9 +217,15 @@ test("a document that is not JSON, or not there, is rejected with its path", () 
   const store = makeStore();
   const path = join(store, "_pipeline", "coverage.json");
   writeFileSync(path, "{ not json");
-  assert.throws(() => readCoverage(store), (error: unknown) => error instanceof ContractError && error.message.includes("coverage.json"));
+  assert.throws(
+    () => readCoverage(store),
+    (error: unknown) => error instanceof ContractError && error.message.includes("coverage.json"),
+  );
   rmSync(path);
-  assert.throws(() => readCoverage(store), (error: unknown) => error instanceof ContractError && error.message.includes("coverage.json"));
+  assert.throws(
+    () => readCoverage(store),
+    (error: unknown) => error instanceof ContractError && error.message.includes("coverage.json"),
+  );
 });
 
 test("a job, its result, stage reviews and QA findings are validated on read", () => {
@@ -192,17 +243,68 @@ test("a job, its result, stage reviews and QA findings are validated on read", (
     output_dir: "views/r2",
   };
   assert.equal(parseJob(job, "job.json").stage, "views");
-  rejects(() => parseJob({ ...job, inputs: { concept: { path: "concept/r1/concept.png" } } }, "job.json"), "/inputs/concept/sha256", "job.json");
+  rejects(
+    () => parseJob({ ...job, inputs: { concept: { path: "concept/r1/concept.png" } } }, "job.json"),
+    "/inputs/concept/sha256",
+    "job.json",
+  );
 
-  const result = { version: 2, job_key: SHA, status: "ok", outputs: { "views/r2/concept_back.png": SHA }, metrics: { seconds: 3 }, model_revision: null, tool_versions: { torch: "2.9.0" } };
+  const result = {
+    version: 2,
+    job_key: SHA,
+    status: "ok",
+    outputs: { "views/r2/concept_back.png": SHA },
+    metrics: { seconds: 3 },
+    model_revision: null,
+    tool_versions: { torch: "2.9.0" },
+  };
   assert.equal(parseJobResult(result, "result.json").status, "ok");
   rejects(() => parseJobResult({ ...result, status: "maybe" }, "result.json"), "/status");
 
-  const reviews = { version: 2, entries: [{ asset: "crate", round: "r1", stage: "concept", decision: "redo", comment: "lid is open", outputs: { "concept/r1/concept.png": SHA }, by: "person", at: "2026-12-15T10:00:00+00:00" }] };
+  const reviews = {
+    version: 2,
+    entries: [
+      {
+        asset: "crate",
+        round: "r1",
+        stage: "concept",
+        decision: "redo",
+        comment: "lid is open",
+        outputs: { "concept/r1/concept.png": SHA },
+        by: "person",
+        at: "2026-12-15T10:00:00+00:00",
+      },
+    ],
+  };
   assert.equal(parseReviews(reviews, "reviews.json").entries.length, 1);
-  rejects(() => parseReviews({ version: 2, entries: [{ ...reviews.entries[0], outputs: { "concept/r1/concept.png": "short" } }] }, "reviews.json"), "/entries/0/outputs/concept~1r1~1concept.png");
+  rejects(
+    () =>
+      parseReviews(
+        { version: 2, entries: [{ ...reviews.entries[0], outputs: { "concept/r1/concept.png": "short" } }] },
+        "reviews.json",
+      ),
+    "/entries/0/outputs/concept~1r1~1concept.png",
+  );
 
-  const findings = { version: 2, findings: [{ id: "f1", asset: "crate", round: "r1", stage: "concept", source: "qa", severity: "major", status: "open", what: "lid is open", at: "2026-12-15T10:00:00+00:00" }] };
+  const findings = {
+    version: 2,
+    findings: [
+      {
+        id: "f1",
+        asset: "crate",
+        round: "r1",
+        stage: "concept",
+        source: "qa",
+        severity: "major",
+        status: "open",
+        what: "lid is open",
+        at: "2026-12-15T10:00:00+00:00",
+      },
+    ],
+  };
   assert.equal(parseFindings(findings, "findings.json").findings[0]?.status, "open");
-  rejects(() => parseFindings({ version: 2, findings: [{ ...findings.findings[0], severity: 3 }] }, "findings.json"), "/findings/0/severity");
+  rejects(
+    () => parseFindings({ version: 2, findings: [{ ...findings.findings[0], severity: 3 }] }, "findings.json"),
+    "/findings/0/severity",
+  );
 });
