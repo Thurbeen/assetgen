@@ -10,6 +10,7 @@ BIREFNET = ("ZhengPeng7/BiRefNet", "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4")
 
 def run(folder: Path, state: dict, params: dict) -> dict:
     from torchvision import transforms
+    from torchvision.transforms import functional
     from transformers import AutoModelForImageSegmentation
 
     repo, revision = BIREFNET
@@ -33,7 +34,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         rgb = Image.open(folder / source).convert("RGB")
         with torch.no_grad():
             mask = net(prepare(rgb).unsqueeze(0).to("cuda").half())[-1].sigmoid()[0, 0]
-        alpha = transforms.functional.to_pil_image(mask.float().cpu()).resize(rgb.size)
+        alpha = functional.to_pil_image(mask.float().cpu()).resize(rgb.size)
         rgba = rgb.copy()
         rgba.putalpha(alpha)
         rgba.save(folder / target)

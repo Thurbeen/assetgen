@@ -7,7 +7,7 @@ import { runQueue } from "../../src/runner/runner.ts";
 import { batch, capture, cli, addBatch, idleGpu, makeWorld, stage, type World } from "./support.ts";
 
 const run = (world: World, publish: ReturnType<typeof capture>["publish"]) =>
-  runQueue({ store: world.store, publish, gpu: idleGpu, gpuLock: world.env["ASSETGEN_GPU_LOCK"] ?? "", commit: "testcommit" });
+  runQueue({ store: world.store, publish, gpu: idleGpu, gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "", commit: "testcommit" });
 
 test("a batch publishes exactly its sequence of events", async () => {
   const world = makeWorld();
@@ -55,7 +55,7 @@ test("a finished batch publishes nothing when it is run again", async () => {
 
 test("the Fleet publisher runs fleet event publish on the Board assetgen", async () => {
   const world = makeWorld();
-  const publish = fleetPublisher({ PATH: world.env["PATH"] ?? "" });
+  const publish = fleetPublisher({ PATH: world.env.PATH ?? "" });
   assert.ok(publish);
   await publish({ type: "assetgen.stage.produced", subject: "anvil/concept", key: "b1/abc/produced", correlation: "b1", data: { batch: "b1", asset: "anvil" } });
   const argv = readFileSync(world.fleetLog, "utf8").trim().split("\t");
@@ -72,7 +72,7 @@ test("the command line publishes through fleet when it is installed", () => {
 
 test("events are skipped when fleet is not installed, and the batch still runs", () => {
   const world = makeWorld({ fleet: false });
-  assert.equal(fleetPublisher({ PATH: world.env["PATH"] ?? "" }), undefined);
+  assert.equal(fleetPublisher({ PATH: world.env.PATH ?? "" }), undefined);
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept")]));
   const run = cli(world, "run");
   assert.equal(run.code, 0, run.stderr);

@@ -41,7 +41,7 @@ test("a manifest stage can be failed and then names its error", () => {
   const manifest = crateManifest();
   const concept = manifest.rounds.r1.stages.concept;
   const failed = { ...manifest, rounds: { r1: { ...manifest.rounds.r1, stages: { concept: { ...concept, state: "failed", error: "out of memory", outputs: {} } } } } };
-  assert.equal(parseManifestV2(failed, "m").rounds["r1"]?.stages["concept"]?.error, "out of memory");
+  assert.equal(parseManifestV2(failed, "m").rounds.r1?.stages.concept?.error, "out of memory");
 });
 
 test("a review decides on the files it names and can pass QA", () => {

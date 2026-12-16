@@ -27,7 +27,7 @@ function onPath(program: string, path: string): string | undefined {
 }
 
 export function fleetPublisher(env: NodeJS.ProcessEnv = process.env): Publisher | undefined {
-  const fleet = onPath("fleet", env["PATH"] ?? "");
+  const fleet = onPath("fleet", env.PATH ?? "");
   if (!fleet) return undefined;
   return ({ type, subject, key, correlation, data }) =>
     new Promise((resolve, reject) => {

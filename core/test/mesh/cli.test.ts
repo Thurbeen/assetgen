@@ -19,7 +19,7 @@ test("check mesh --json prints the metrics and exits 0 when every threshold hold
   const run = assetgen("check", "mesh", await writeGlb(scratchFolder(), "cube", [cube()]), "--threshold", "maxBoundaryEdges=0", "--threshold", "maxTriangles=12", "--json");
   assert.equal(run.status, 0, run.stderr);
   const result = report(run.stdout);
-  assert.deepEqual([result.check, result.passed, result.metrics["triangles"], result.verdicts.length], ["mesh", true, 12, 2]);
+  assert.deepEqual([result.check, result.passed, result.metrics.triangles, result.verdicts.length], ["mesh", true, 12, 2]);
 });
 
 test("check mesh exits 1 and names the failed threshold", async () => {
@@ -38,8 +38,8 @@ test("check uv needs a texture size and a padding, and reports stretch", async (
   const run = assetgen("check", "uv", file, "--texture-size", "128x64", "--padding", "4", "--threshold", "maxAnisotropy=2", "--json");
   assert.equal(run.status, 1, run.stderr);
   const result = report(run.stdout);
-  assert.deepEqual(result.metrics["textureSize"], { width: 128, height: 64 });
-  assert.ok(Math.abs((result.metrics["anisotropyMax"] as number) - 8) < 1e-5, "0.8 by 0.2 of a 128x64 texture is 102.4 by 12.8 pixels");
+  assert.deepEqual(result.metrics.textureSize, { width: 128, height: 64 });
+  assert.ok(Math.abs((result.metrics.anisotropyMax as number) - 8) < 1e-5, "0.8 by 0.2 of a 128x64 texture is 102.4 by 12.8 pixels");
   const missing = assetgen("check", "uv", file, "--padding", "4");
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /--texture-size/);
@@ -51,12 +51,12 @@ test("check texture and check silhouette read PNG files", async () => {
   const red = writePng(folder, "red", 4, 4, () => [255, 0, 0, 255]);
   const texture = assetgen("check", "texture", red, "--palette", palette, "--threshold", "maxPaletteDistanceMax=0.01", "--json");
   assert.equal(texture.status, 0, texture.stderr);
-  assert.equal(report(texture.stdout).metrics["paletteDistanceMax"], 0);
+  assert.equal(report(texture.stdout).metrics.paletteDistanceMax, 0);
 
   const half = writePng(folder, "half", 4, 4, (x) => [255, 0, 0, x < 2 ? 255 : 0]);
   const silhouette = assetgen("check", "silhouette", red, half, "--palette", palette, "--threshold", "minIou=0.9", "--json");
   assert.equal(silhouette.status, 1, silhouette.stderr);
-  assert.deepEqual([report(silhouette.stdout).metrics["iou"], report(silhouette.stdout).metrics["paletteHistogramDistance"]], [0.5, 0]);
+  assert.deepEqual([report(silhouette.stdout).metrics.iou, report(silhouette.stdout).metrics.paletteHistogramDistance], [0.5, 0]);
 });
 
 test("check lod takes one budget per file", async () => {

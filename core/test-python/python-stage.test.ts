@@ -7,7 +7,7 @@ import type { Batch } from "../src/runner/schema.ts";
 import { addBatch, cli, cliJson, makeWorld, readManifestJson, stage } from "../test/runner/support.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
-const PYTHON = process.env["ASSETGEN_PYTHON"] ?? join(REPOSITORY, ".venv", "bin", "python");
+const PYTHON = process.env.ASSETGEN_PYTHON ?? join(REPOSITORY, ".venv", "bin", "python");
 const ADAPTER = join(REPOSITORY, "core", "src", "runner", "workers", "python-stage.ts");
 const SHAPE_FIXTURE = join(import.meta.dirname, "fixture-shape-worker.ts");
 
@@ -38,17 +38,18 @@ test("the Python game stage runs unchanged as a subprocess worker and its output
 
   assert.deepEqual(run.report.failed, []);
   assert.equal(run.code, 0, run.stderr);
-  const game = readManifestJson(world, "pillar").rounds["r1"]?.stages["game"];
-  assert.equal(game?.state, "checked");
+  const game = readManifestJson(world, "pillar").rounds.r1?.stages.game;
+  assert.ok(game);
+  assert.equal(game.state, "checked");
   const glb = join(world.store, "pillar", "game", "r1", "game.glb");
   assert.equal(readFileSync(glb).subarray(0, 4).toString("latin1"), "glTF");
   assert.ok(statSync(glb).size > 1000);
-  assert.ok(Object.keys(game?.outputs ?? {}).includes("game/r1/preview_front.png"));
-  assert.match(game?.outputs["game/r1/game.glb"] ?? "", /^[0-9a-f]{64}$/);
-  assert.equal(game?.provenance["seed"], 5);
-  assert.equal(game?.provenance["assetgen_commit"], "testcommit");
-  assert.equal((game?.provenance["tool_versions"] as Record<string, string>)["assetgen-python"], "0.1.0");
-  assert.match((game?.provenance["tool_versions"] as Record<string, string>)["python"] ?? "", /^3\.13\./);
+  assert.ok(Object.keys(game.outputs ?? {}).includes("game/r1/preview_front.png"));
+  assert.match(game.outputs["game/r1/game.glb"] ?? "", /^[0-9a-f]{64}$/);
+  assert.equal(game.provenance.seed, 5);
+  assert.equal(game.provenance.assetgen_commit, "testcommit");
+  assert.equal((game.provenance.tool_versions as Record<string, string>)["assetgen-python"], "0.1.0");
+  assert.match((game.provenance.tool_versions as Record<string, string>).python ?? "", /^3\.13\./);
   assert.equal(cli(world, "verify").code, 0);
 
   const again = cliJson<RunReport>(world, "run");

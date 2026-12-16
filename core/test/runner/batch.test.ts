@@ -65,12 +65,12 @@ test("a changed param runs the stage again into a new round and leaves the first
   const world = makeWorld();
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept")]));
   cli(world, "run");
-  const first = readManifestJson(world, "anvil").rounds["r1"];
+  const first = readManifestJson(world, "anvil").rounds.r1;
   addBatch(world, batch(world, "b2", ["anvil"], [stage("concept", { params: { files: ["wide"] } })]));
   assert.equal(cliJson<RunReport>(world, "run").report.ran, 1);
   const manifest = readManifestJson(world, "anvil");
-  assert.deepEqual(manifest.rounds["r1"], first);
-  assert.deepEqual(Object.keys(manifest.rounds["r1-2"]?.stages["concept"]?.outputs ?? {}), ["concept/r1-2/wide.txt"]);
+  assert.deepEqual(manifest.rounds.r1, first);
+  assert.deepEqual(Object.keys(manifest.rounds["r1-2"]?.stages.concept?.outputs ?? {}), ["concept/r1-2/wide.txt"]);
 });
 
 test("a failing job is recorded with its error, the other assets finish and the exit code is not zero", () => {
@@ -80,7 +80,7 @@ test("a failing job is recorded with its error, the other assets finish and the 
 
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 1);
-  const failed = readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"];
+  const failed = readManifestJson(world, "barrel").rounds.r1?.stages.concept;
   assert.equal(failed?.state, "failed");
   assert.match(failed?.error ?? "", /the model ran out of memory/);
   assert.deepEqual(run.report.failed.map((f) => `${f.asset}/${f.stage}: ${f.error}`), ["barrel/concept: the model ran out of memory"]);
@@ -136,7 +136,7 @@ test("a stage behind an owner gate does not start until every output of its inpu
   assert.deepEqual(blocked.report.waiting.map((w) => `${w.asset}/${w.stage}: ${w.reason}`), ["anvil/views: concept is checked, its gate needs approved"]);
   assert.deepEqual(blocked.report.batches, [{ name: "b1", state: "waiting" }]);
 
-  const outputs = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.outputs ?? {};
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   const front = { "concept/r1/front.txt": outputs["concept/r1/front.txt"] ?? "" };
   const back = { "concept/r1/back.txt": outputs["concept/r1/back.txt"] ?? "" };
   review(world, [{ asset: "anvil", stage: "concept", decision: "approved", outputs: front }]);
@@ -155,7 +155,7 @@ test("an approval stops counting when the approved file's bytes change", () => {
   const world = makeWorld();
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" }), stage("views", { needs: ["concept"] })]));
   cli(world, "run");
-  const outputs = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.outputs ?? {};
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   review(world, [{ asset: "anvil", stage: "concept", decision: "approved", outputs }]);
   assert.equal(cliJson<StatusReport>(world, "status").report.batches[0]?.assets[0]?.stages[0]?.state, "approved");
 
@@ -182,7 +182,7 @@ test("a redo request runs before an asset under way and a new asset, into a new 
   cli(world, "run");
   addBatch(world, batch(world, "b-second", ["newcomer", "anvil"], twoStages()));
   cli(world, "run");
-  const outputs = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.outputs ?? {};
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   review(world, [{ asset: "anvil", stage: "concept", decision: "redo", outputs, comment: "too dark" }]);
   addBatch(world, batch(world, "c-third", ["late"], twoStages()));
   const before = started(world).length;
@@ -191,7 +191,7 @@ test("a redo request runs before an asset under way and a new asset, into a new 
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(started(world).slice(before), ["anvil/concept", "anvil/views", "late/concept", "late/views"]);
   const manifest = readManifestJson(world, "anvil");
-  assert.equal(manifest.rounds["r1"]?.stages["concept"]?.state, "redo");
+  assert.equal(manifest.rounds.r1?.stages.concept?.state, "redo");
   assert.equal(manifest.rounds["r1-2"]?.redo_of, "r1");
   assert.equal(manifest.rounds["r1-2"]?.comment, "too dark");
   assert.match(readFileSync(join(world.store, "anvil", "concept", "r1-2", "concept.txt"), "utf8"), /redo \[too dark\]/);
@@ -212,7 +212,7 @@ test("a redo request in a later batch runs before a new asset of an earlier batc
   const world = makeWorld();
   addBatch(world, batch(world, "b-second", ["anvil"], [stage("concept")]));
   cli(world, "run");
-  const outputs = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.outputs ?? {};
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   review(world, [{ asset: "anvil", stage: "concept", decision: "redo", outputs, comment: "again" }]);
   const early = batch(world, "a-first", ["newcomer"], [stage("concept")]);
   const entry = { version: 2, state: "queued", added_at: "2000-01-01T00:00:00.000Z", batch: early };
@@ -325,7 +325,7 @@ test("a file system error on one asset fails its job and the other asset still r
   addBatch(world, batch(world, "b1", ["anvil", "barrel"], [stage("concept")]));
   const run = cliJson<RunReport>(world, "run");
   assert.deepEqual(run.report.failed.map((f) => f.asset), ["anvil"]);
-  assert.equal(readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"]?.state, "checked");
+  assert.equal(readManifestJson(world, "barrel").rounds.r1?.stages.concept?.state, "checked");
 });
 
 test("a second runner on the same store is refused while the first one works, even when the first cannot answer", async () => {
@@ -367,7 +367,7 @@ test("a stage behind a QA gate starts once QA passed its input", () => {
   const world = makeWorld();
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "qa" }), stage("views", { needs: ["concept"] })]));
   assert.deepEqual(cliJson<RunReport>(world, "run").report.waiting.map((w) => w.reason), ["concept is checked, its gate needs qa-passed"]);
-  const outputs = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.outputs ?? {};
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
   review(world, [{ asset: "anvil", stage: "concept", decision: "qa-passed", outputs }]);
   assert.equal(cliJson<RunReport>(world, "run").report.ran, 1);
   assert.equal(stateOf(world, "anvil", "concept"), "qa-passed");
@@ -404,7 +404,7 @@ test("every output is recorded with its sha256 and its provenance", () => {
   const world = makeWorld();
   addBatch(world, batch(world, "b1", [{ id: "anvil", kind: "prop", params: { concept: { seed: 11 } } }], [stage("concept")]));
   cli(world, "run");
-  const record = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"];
+  const record = readManifestJson(world, "anvil").rounds.r1?.stages.concept;
   assert.deepEqual(record?.provenance, { model_revision: null, tool_versions: { fake: "1.0.0" }, seed: 11, assetgen_commit: "testcommit" });
   assert.equal(cli(world, "verify").code, 0);
   assert.deepEqual(readdirSync(join(world.store, "anvil", "concept", "r1")), ["concept.txt"]);

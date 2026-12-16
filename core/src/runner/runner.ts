@@ -50,7 +50,7 @@ function saveManifest(store: string, manifest: Manifest) {
 }
 
 function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mib: number } {
-  const asked = job.identity.params["variant"];
+  const asked = job.identity.params.variant;
   const name = typeof asked === "string" ? asked : DEFAULT_VARIANT;
   const variant = own(worker.variants, name);
   if (!variant) throw new JobFailure(`the worker ${job.identity.tool.name} declares no variant ${name}; it has ${Object.keys(worker.variants).join(", ") || "none"}`);
@@ -58,7 +58,7 @@ function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mi
 }
 
 const seedOf = (job: PlannedJob): number | null => {
-  const seed = job.identity.params["seed"];
+  const seed = job.identity.params.seed;
   return typeof seed === "number" && Number.isInteger(seed) ? seed : null;
 };
 
@@ -166,7 +166,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   const ranKeys = new Set<string>();
   const held = new Map<string, string>();
   const ranIn = new Map<string, { ran: number; failed: number; touched: boolean }>();
-  const countsOf = (batch: string) => ranIn.get(batch) ?? ranIn.set(batch, { ran: 0, failed: 0, touched: false }).get(batch)!;
+  const countsOf = (batch: string) => {
+    const counts = ranIn.get(batch) ?? { ran: 0, failed: 0, touched: false };
+    ranIn.set(batch, counts);
+    return counts;
+  };
 
   const setState = (entry: QueueEntry, state: BatchState, refusal?: string): boolean => {
     if (entry.state === state && entry.refusal === refusal) return false;
@@ -199,7 +203,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   let reviewed: Reviewed = { changed: new Set(), decisions: new Map() };
   const readTheReviews = () => {
     reviewed = applyReviews(store, manifests, readReviews(store));
-    for (const asset of reviewed.changed) saveManifest(store, manifests.get(asset)!);
+    for (const asset of reviewed.changed) {
+      const manifest = manifests.get(asset);
+      if (manifest) saveManifest(store, manifest);
+    }
   };
   const plansOf = (entry: QueueEntry) => planBatch(entry.batch, manifests, reviewed.decisions, failed);
 
@@ -312,7 +319,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     readTheReviews();
     const job = nextJob(runnable.flatMap(plansOf), new Set(held.keys()));
     if (!job) break;
-    const entry = runnable.find((candidate) => candidate.batch === job.batch)!;
+    const entry = runnable.find((candidate) => candidate.batch === job.batch);
+    if (!entry) throw new Error(`the planned job ${job.asset}/${job.stage} names no runnable batch`);
     const counts = countsOf(entry.batch.name);
     if (!counts.touched) {
       const before = entry.state;

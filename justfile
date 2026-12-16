@@ -1,12 +1,13 @@
 typescript_packages := "core dashboard"
 largest_tracked_file_kib := "1024"
+orjson_advisories_with_no_fixed_version := "PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406"
 
 # Show the recipes.
 default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit typescript python (private-content "--range" "origin/main..HEAD")
+gate: workflows large-files lint audit python-audit typescript python python-types (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package.
 typescript *PACKAGES=typescript_packages:
@@ -19,7 +20,7 @@ typescript *PACKAGES=typescript_packages:
 # Lint the TypeScript packages.
 lint:
     npm ci
-    npx biome ci
+    npx biome ci --error-on-warnings
 
 # Fail on a known vulnerability in an npm dependency.
 audit:
@@ -28,6 +29,20 @@ audit:
     git ls-files -z 'package-lock.json' '*/package-lock.json' | while IFS= read -r -d '' lockfile; do
         (cd "$(dirname "$lockfile")" && npm audit)
     done
+
+# Fail on a known vulnerability in a Python dependency. See "uv audit" in docs/ci.md for the advisories it skips.
+python-audit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ignored=()
+    for advisory in {{ orjson_advisories_with_no_fixed_version }}; do
+        ignored+=(--ignore-until-fixed "$advisory")
+    done
+    uv audit --locked "${ignored[@]}"
+
+# Type check the Python pipeline and its workers.
+python-types:
+    uv run --locked ty check
 
 # Lint, format check and test the Python pipeline, and run one of its stages through the runner.
 python:

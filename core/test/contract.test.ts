@@ -40,9 +40,9 @@ test("the readers load a store as it is laid out today", () => {
 
   const hero = readManifest(store, "hero");
   assert.equal(hero.contract, "v1");
-  assert.equal(hero.contract === "v1" && hero.manifest.rounds["full"]?.stages["views"]?.status, "done");
+  assert.equal(hero.contract === "v1" && hero.manifest.rounds.full?.stages.views?.status, "done");
   const crate = readManifest(store, "crate");
-  assert.equal(crate.contract === "v2" && crate.manifest.rounds["r1"]?.stages["concept"]?.state, "approved");
+  assert.equal(crate.contract === "v2" && crate.manifest.rounds.r1?.stages.concept?.state, "approved");
 
   const approvals = readApprovals(store);
   assert.equal(approvals.entries.length, 2);

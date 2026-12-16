@@ -31,7 +31,7 @@ test("a GPU job whose runner was killed is not started again while its worker st
 
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(started(world), ["anvil/shape"]);
-  assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["shape"]?.state, "checked");
+  assert.equal(readManifestJson(world, "anvil").rounds.r1?.stages.shape?.state, "checked");
 });
 
 test("a job resumed after a kill lands in a free round and leaves a round produced meanwhile as it was", async () => {
@@ -50,8 +50,8 @@ test("a job resumed after a kill lands in a free round and leaves a round produc
   assert.equal(run.code, 0, run.stderr);
   assert.deepEqual(started(world), ["anvil/concept", "anvil/concept"]);
   const rounds = readManifestJson(world, "anvil").rounds;
-  assert.deepEqual(Object.keys(rounds["r1"]?.stages["concept"]?.outputs ?? {}), ["concept/r1/concept.txt"]);
-  assert.deepEqual(Object.keys(rounds["r1-2"]?.stages["concept"]?.outputs ?? {}), ["concept/r1-2/wide.txt"]);
+  assert.deepEqual(Object.keys(rounds.r1?.stages.concept?.outputs ?? {}), ["concept/r1/concept.txt"]);
+  assert.deepEqual(Object.keys(rounds["r1-2"]?.stages.concept?.outputs ?? {}), ["concept/r1-2/wide.txt"]);
   assert.equal(readFileSync(join(world.store, "anvil", "concept", "r1", "concept.txt"), "utf8").startsWith("concept of anvil"), true);
   assert.equal(cli(world, "verify").code, 0);
 });
@@ -66,7 +66,7 @@ test("a job file a worker rewrote is not trusted: nothing is written outside the
   cli(world, "run");
 
   assert.equal(existsSync(join(world.store, "..", "escaped")), false);
-  assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.state, "checked");
+  assert.equal(readManifestJson(world, "anvil").rounds.r1?.stages.concept?.state, "checked");
 });
 
 test("a result left by a killed runner is taken even when the recorded worker pid now belongs to another process", async () => {

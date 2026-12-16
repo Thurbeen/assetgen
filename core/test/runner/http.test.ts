@@ -57,7 +57,7 @@ const httpBatch = (world: World, url: string, assets = ["anvil"]) =>
     workers: { remote: { transport: { kind: "http", url, poll_ms: 5 }, tool: { name: "remote", version: "2.0.0" }, image: `sha256:${"a".repeat(64)}`, variants: { default: { min_vram_mib: 0 } } } },
   });
 
-const run = (world: World) => runQueue({ store: world.store, publish: capture().publish, gpu: idleGpu, gpuLock: world.env["ASSETGEN_GPU_LOCK"] ?? "", commit: "testcommit" });
+const run = (world: World) => runQueue({ store: world.store, publish: capture().publish, gpu: idleGpu, gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "", commit: "testcommit" });
 
 test("an HTTP worker gets the job by POST and the runner polls for its result", async () => {
   const world = makeWorld();
@@ -68,9 +68,9 @@ test("an HTTP worker gets the job by POST and the runner polls for its result", 
     assert.equal(report.ok, true, JSON.stringify(report.failed));
     assert.deepEqual(worker.posts, ["anvil/concept"]);
     assert.equal(readFileSync(join(world.store, "anvil", "concept", "r1", "made.txt"), "utf8"), "concept of anvil over http");
-    const record = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"];
+    const record = readManifestJson(world, "anvil").rounds.r1?.stages.concept;
     assert.equal(record?.state, "checked");
-    assert.equal(record?.provenance["model_revision"], "rev-1");
+    assert.equal(record?.provenance.model_revision, "rev-1");
   } finally {
     worker.server.close();
   }
@@ -110,9 +110,9 @@ test("a job posted by a killed runner is not posted again, even from another com
     assert.equal(await cliStartWith(world, { ASSETGEN_COMMIT: "a-later-commit" }, "run").exited, 0);
 
     assert.deepEqual(worker.posts, ["anvil/concept"]);
-    const record = readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"];
+    const record = readManifestJson(world, "anvil").rounds.r1?.stages.concept;
     assert.equal(record?.state, "checked");
-    assert.equal(record?.provenance["assetgen_commit"], "testcommit");
+    assert.equal(record?.provenance.assetgen_commit, "testcommit");
   } finally {
     worker.server.close();
   }
@@ -123,7 +123,7 @@ test("a GPU job is not started when the card cannot be probed once the lock is h
   addToQueue(world.store, batch(world, "b1", ["anvil"], [stage("shape")], { workers: { fake: fakeWorker(world, 6000) } }));
   const answers = [{ total_vram_mib: 8192, users: [] }, { total_vram_mib: null, users: [] }];
   const flaky: GpuProbe = async () => answers.shift() ?? { total_vram_mib: null, users: [] };
-  const report = await runQueue({ store: world.store, publish: capture().publish, gpu: flaky, gpuLock: world.env["ASSETGEN_GPU_LOCK"] ?? "", commit: "testcommit" });
+  const report = await runQueue({ store: world.store, publish: capture().publish, gpu: flaky, gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "", commit: "testcommit" });
   assert.match(report.failed[0]?.error ?? "", /no local card was found/);
   assert.deepEqual(started(world), []);
 });
@@ -136,7 +136,7 @@ test("a result body that breaks off fails that job and the other asset still run
     const report = await run(world);
     assert.deepEqual(report.failed.map((f) => f.asset), ["anvil"]);
     assert.match(report.failed[0]?.error ?? "", /cannot (reach the worker at|read the answer of)/);
-    assert.equal(readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"]?.state, "checked");
+    assert.equal(readManifestJson(world, "barrel").rounds.r1?.stages.concept?.state, "checked");
   } finally {
     worker.server.close();
   }
@@ -151,7 +151,7 @@ test("a job whose poll failed once is not posted again by the next run while the
     const again = await run(world);
     assert.equal(again.ok, true, JSON.stringify(again.failed));
     assert.deepEqual(worker.posts, ["anvil/concept"]);
-    assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.state, "checked");
+    assert.equal(readManifestJson(world, "anvil").rounds.r1?.stages.concept?.state, "checked");
   } finally {
     worker.server.close();
   }
@@ -179,7 +179,7 @@ test("a job whose result names bytes the worker did not write is posted again by
     const again = await run(world);
     assert.equal(again.ok, true, JSON.stringify(again.failed));
     assert.equal(worker.posts.length, 2);
-    assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.state, "checked");
+    assert.equal(readManifestJson(world, "anvil").rounds.r1?.stages.concept?.state, "checked");
   } finally {
     worker.server.close();
   }

@@ -50,7 +50,7 @@ function options() {
 }
 
 function commit(): string {
-  const given = process.env["ASSETGEN_COMMIT"];
+  const given = process.env.ASSETGEN_COMMIT;
   if (given) return given;
   try {
     return execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -81,7 +81,7 @@ if (values.help) {
 }
 const [command, ...rest] = positionals;
 
-const store = values.store ?? (process.env["ASSETGEN_STORE"] || undefined);
+const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 
@@ -132,7 +132,7 @@ async function main(): Promise<number> {
       store: store as string,
       publish: fleet ?? silent,
       gpu: nvidiaSmiProbe(),
-      gpuLock: process.env["ASSETGEN_GPU_LOCK"] || DEFAULT_GPU_LOCK,
+      gpuLock: process.env.ASSETGEN_GPU_LOCK || DEFAULT_GPU_LOCK,
       commit: commit(),
       warn: (message) => console.error(`assetgen: ${message}`),
       ...(values.batch === undefined ? {} : { only: values.batch }),

@@ -40,7 +40,7 @@ for (const [name, input] of Object.entries(job.inputs)) {
 const text = (value: unknown, otherwise: string) => (typeof value === "string" ? value : otherwise);
 const stageParams = Object.fromEntries(Object.entries(job.params).filter(([name]) => !NOT_STAGE_PARAMS.has(name)));
 const producers = Object.fromEntries(Object.keys(job.inputs).map((name) => [name.split("/")[0] ?? "", { status: "done" }]));
-const asset = { name: job.asset, prompt: text(job.params["prompt"], ""), profile: text(job.params["profile"], "generic"), params: { [job.stage]: stageParams }, stages: producers };
+const asset = { name: job.asset, prompt: text(job.params.prompt, ""), profile: text(job.params.profile, "generic"), params: { [job.stage]: stageParams }, stages: producers };
 writeFileSync(join(folder, ASSET_FILE), JSON.stringify(asset, null, 2));
 
 const run = spawnSync(python, ["-m", `assetgen.stages.${job.stage}`, folder], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
@@ -54,7 +54,7 @@ const failure = run.error
   : run.status !== 0
     ? `python -m assetgen.stages.${job.stage} ended with exit code ${run.status}: ${lastWords.slice(-ERROR_TAIL_CHARACTERS)}`
     : recorded.status !== "done"
-      ? `the stage recorded the status ${recorded.status ?? "(none)"}: ${text(recorded.metrics?.["error"], lastWords)}`
+      ? `the stage recorded the status ${recorded.status ?? "(none)"}: ${text(recorded.metrics?.error, lastWords)}`
       : undefined;
 
 const outputs: Record<string, string> = {};
@@ -67,7 +67,7 @@ if (!failure) {
   }
 }
 
-const model = recorded.metrics?.["model"];
+const model = recorded.metrics?.model;
 const result: JobResult = {
   version: 2,
   job_key: job.job_key,
