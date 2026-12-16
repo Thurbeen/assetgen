@@ -4,3 +4,4 @@ __pycache__/
 *.egg-info/
 dashboard/node_modules/
 dashboard/dist/
+node_modules/
