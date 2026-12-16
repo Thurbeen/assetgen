@@ -36,7 +36,10 @@ test("views come in a fixed order, the front first, and an asset's own views rep
   assert.deepEqual(viewsOf(project, { id: "pot", kind: "planter" }), ["front", "back", "left", "right", "top"]);
   assert.deepEqual(viewsOf(project, { id: "trellis", kind: "planter" }), ["front", "back", "left", "right"]);
   assert.equal(viewChecklist(project, { id: "trellis", kind: "planter" }).reason, "thin: nothing to see from above");
-  assert.throws(() => viewsOf(project, { id: "x", kind: "fountain" }), /the kind fountain is not in the project Garden/);
+  assert.throws(
+    () => viewsOf(project, { id: "x", kind: "fountain" }),
+    /the kind fountain is not in the project Garden/,
+  );
 });
 
 test("only an animated humanoid or creature gets the rig-ready pose, in the pose the project picks", () => {
