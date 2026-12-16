@@ -38,7 +38,7 @@ uv run assetgen setup          # TripoSG code + weights (about 30 GB in ~/.cache
 
 ```sh
 uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
-uv run assetgen new berserker --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
+uv run assetgen new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
 uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
 uv run assetgen run work/dwarf --from game                     # then the stages after it
 uv run assetgen show work/dwarf                                # status, params, metrics (JSON)
@@ -49,9 +49,11 @@ Every command prints JSON. `assetgen --help` lists them all.
 
 ## Profiles
 
-A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. Add a TOML file to `src/assetgen/profiles/`. `peon-dark` changes only the concept and views wording: a dark, hellish fantasy look on a plain light grey background, with view prompts that fit any subject, not only characters.
+A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. `subject` changes only the concept and views wording: one subject on a plain light grey background, with view prompts that fit any subject, not only characters.
 
-| Key | generic | peon-kin | detailed |
+A profile that belongs to one project stays out of this repository. Put its TOML file in the private profile folder: `$ASSETGEN_PROFILES`, else `$XDG_CONFIG_HOME/assetgen/profiles` (`~/.config/assetgen/profiles`). `assetgen profiles` lists the bundled and the private profiles together, and a private profile wins over a bundled one of the same name. A profile for every project goes in `src/assetgen/profiles/`.
+
+| Key | generic | chibi | detailed |
 | --- | --- | --- | --- |
 | `concept.style` | low-poly game model, full body, A-pose, plain background | the same, chibi proportions, bold colours | stylized concept art, no low-poly ask |
 | `game.height` (m) | 1.8 | 1.2 | 1.8 |
@@ -86,14 +88,17 @@ The outline is a second, single-sided material in the same skinned mesh, so it f
 
 TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed. TripoSG evaluates its field only in a band around the surface; the stand-in fills the other cells from the nearest evaluated value and takes the outside sign from the band's outer rim. A constant far-field fill (as the first stand-in did) draws the octree's blocks as stair-steps.
 
-## Driving it from Claude Code
+## Driving it from an agent
 
-`.claude/skills/assetgen/SKILL.md` tells a Claude Code session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.
+[AGENTS.md](AGENTS.md) holds the rules and the gate. `.agents/skills/assetgen/SKILL.md` tells an agent session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.
 
 ## Tests
 
 ```sh
 uv run pytest
+uv run ruff check
+uv run ruff format --check
+python3 scripts/private_content.py check --range origin/main..HEAD
 ```
 
-The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline.
+The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline. The last command keeps a private project's names out of this public repository; see [docs/private-content.md](docs/private-content.md).

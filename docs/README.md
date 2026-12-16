@@ -15,6 +15,7 @@ The design is dated 15 December 2026 (revision 8). Nothing in it is built, rente
 | [Cloud](cloud.md) | Provider prices as read on 15 December 2026, cost arithmetic from those prices, rules for using a rented GPU. |
 | [Plan](plan.md) | The starting point, the 17 units with what proves each, and their dependency order. |
 | [Risks](risks.md) | What can go wrong and the design's answer. |
+| [Private content check](private-content.md) | Not part of the design: how the repository keeps a private project's names out, and how to refresh its hash list. |
 
 Diagrams:
 
