@@ -18,8 +18,8 @@ test("every document of the contract has a schema with an id and a title", () =>
   const generated = jsonSchemas();
   assert.deepEqual(Object.keys(generated).sort(), ["approvals", "batch-manifest", "coverage", "findings", "job", "job-result", "manifest", "manifest-v1", "palette-proposals", "reviews"]);
   for (const [name, schema] of Object.entries(generated)) {
-    assert.equal(schema["$schema"], "https://json-schema.org/draft/2020-12/schema");
-    assert.equal(schema["$id"], `https://assetgen.invalid/schemas/${name}.schema.json`);
-    assert.equal(typeof schema["title"], "string");
+    assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
+    assert.equal(schema.$id, `https://assetgen.invalid/schemas/${name}.schema.json`);
+    assert.equal(typeof schema.title, "string");
   }
 });

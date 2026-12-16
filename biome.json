@@ -20,16 +20,8 @@
   "linter": {
     "rules": {
       "preset": "recommended",
-      "complexity": {
-        "useLiteralKeys": "off"
-      },
-      "correctness": {
-        "noUnsafeOptionalChaining": "off"
-      },
-      "suspicious": {
-        "noAssignInExpressions": "off",
-        "noRedeclare": "off",
-        "useIterableCallbackReturn": "off"
+      "style": {
+        "noDescendingSpecificity": "off"
       }
     }
   }

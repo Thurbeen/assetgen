@@ -19,7 +19,7 @@ typescript *PACKAGES=typescript_packages:
 # Lint the TypeScript packages.
 lint:
     npm ci
-    npx biome ci
+    npx biome ci --error-on-warnings
 
 # Fail on a known vulnerability in an npm dependency.
 audit:

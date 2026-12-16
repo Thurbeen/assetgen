@@ -44,7 +44,6 @@ type Pending = { asset: string; round: string; body: Record<string, unknown>; ti
 const UNDO_MS = 10_000;
 const FINDINGS_PAGE = 40;
 const KIND_STYLES = ["character", "creature", "armor", "weapon", "prop", "tile", "icon", "item", "vfx", "surface", "ui", "brand"] as const;
-const VIEWS = ["front", "back", "left", "right", "top"];
 
 const state = {
   summary: undefined as Summary | undefined,
@@ -395,7 +394,7 @@ function monitorView(): string {
   <div class="grid-2">
     <div class="card"><div class="label">${icon("chart", "sm")} Images per hour</div>${chart(hourly)}</div>
     <div class="card"><div class="label">${icon("queue", "sm")} Running now</div>
-      <div class="batch">${ring(progress && progress.expected ? progress.present / progress.expected : 0)}
+      <div class="batch">${ring(progress?.expected ? progress.present / progress.expected : 0)}
         <div><div class="batch-name">${esc(m.pipeline.current ?? "nothing running")}</div><div class="mono">${progress ? `${progress.present} of ${progress.expected} images` : ""}</div><div class="mono">queue from ${esc(m.pipeline.source)}</div></div></div>
       <ul class="queue" data-keep-scroll="queue" aria-label="Manifests left to run">${openRows.map(queueRow).join("") || `<li class="done"><span class="s"></span><span>Nothing is queued</span><span></span></li>`}</ul>
       ${doneRows.length ? `<details class="fold" data-fold="doneRowsOpen" ${state.doneRowsOpen ? "open" : ""}><summary>${doneRows.length} manifest${doneRows.length > 1 ? "s" : ""} done</summary><ul class="queue" data-keep-scroll="done">${doneRows.map(queueRow).join("")}</ul></details>` : ""}</div>
@@ -1547,7 +1546,9 @@ document.addEventListener(
       event.preventDefault();
       event.stopPropagation();
       const next = (current + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
-      options.forEach((o, i) => o.classList.toggle("on", i === next));
+      options.forEach((o, i) => {
+        o.classList.toggle("on", i === next);
+      });
     } else if ((event.key === "Enter" && !event.ctrlKey && !event.metaKey) || event.key === "Tab") {
       event.preventDefault();
       event.stopPropagation();

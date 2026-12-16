@@ -76,7 +76,16 @@ export class Browser {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const overdue = setTimeout(() => reject(new Error(`${method} got no answer in ${REPLY_TIMEOUT_MS} ms`)), REPLY_TIMEOUT_MS);
-      this.waiting.set(id, { resolve: (value) => (clearTimeout(overdue), resolve(value)), reject: (error) => (clearTimeout(overdue), reject(error)) });
+      this.waiting.set(id, {
+        resolve: (value) => {
+          clearTimeout(overdue);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(overdue);
+          reject(error);
+        },
+      });
       this.socket.send(JSON.stringify({ id, method, params, ...(this.session ? { sessionId: this.session } : {}) }));
     });
   }
