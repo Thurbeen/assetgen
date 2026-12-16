@@ -12,18 +12,15 @@ assetgen turns a prompt or a concept image into a game-ready 3D model. [README.m
 
 ## Gate
 
-Run all of it before pushing:
+Run it before pushing:
 
 ```sh
-uv run pytest
-uv run ruff check
-uv run ruff format --check
-python3 scripts/private_content.py check --range origin/main..HEAD
+just gate
 ```
 
-A change under `core/` also runs `npm ci`, `npm run typecheck` and `npm test` in `core/` (Node 26 or later).
+The [justfile](justfile) is the only place a check's command is written. CI runs one recipe of the gate per job, and `prek install` runs the private-content check on every commit and commit message and the whole gate on every push. [docs/ci.md](docs/ci.md) lists the recipes and the checks, and says how to add one.
 
-`prek install` adds the private-content check to every commit and commit message.
+The gate needs `just`, `uv`, Node 26 or later and `python3`.
 
 ## Skills
 

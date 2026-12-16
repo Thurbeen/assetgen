@@ -197,12 +197,9 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 ## Tests
 
 ```sh
-uv run pytest
-uv run ruff check
-uv run ruff format --check
-python3 scripts/private_content.py check --range origin/main..HEAD
+just gate
 ```
 
-The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline. The last command keeps a private project's names out of this public repository; see [docs/private-content.md](docs/private-content.md).
+`just gate` runs every check CI runs; [docs/ci.md](docs/ci.md) lists them. `just python` runs the Python ones alone: they run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline. `just private-content` keeps a private project's names out of this public repository; see [docs/private-content.md](docs/private-content.md).
 
 The dashboard has its own tests: `cd dashboard && npm test`. They include browser checks at six screen sizes, which drive an installed Chromium over the DevTools protocol and are skipped when none is found; `CHROME_BIN` names another browser.

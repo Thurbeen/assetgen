@@ -37,7 +37,11 @@ requires = ["uv_build"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "pytest",
+    "pyyaml>=6.0.4",
+    "ruff",
+]
 
 [tool.ruff]
 line-length = 120

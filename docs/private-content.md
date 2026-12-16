@@ -19,7 +19,7 @@ names, terms, word list  ──refresh──►  scripts/private-content-hashes.
 
 It prints the place and the line, never the name, and exits 1.
 
-The workflow `.github/workflows/private-content.yml` runs it on every push and on every pull request, including when the title or the description is edited. Locally it is part of the gate in [AGENTS.md](../AGENTS.md), and `prek install` runs it on every commit and commit message.
+The workflow `.github/workflows/private-content.yml` runs it on every push and on every pull request, including when the title or the description is edited. Locally `just gate` runs it with `--range origin/main..HEAD` (see [AGENTS.md](../AGENTS.md)), and `prek install` runs it on every commit and commit message. Each of them calls the `private-content` recipe of the [justfile](../justfile), which passes its arguments to the script.
 
 The check comes after the fact on GitHub: a name that reached a pushed commit or a pull request is already public. Run the gate before pushing.
 

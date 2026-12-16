@@ -16,6 +16,7 @@ The design is dated 15 December 2026 (revision 8). Unit 1 is built (see below); 
 | [Plan](plan.md) | The starting point, the 17 units with what proves each, and their dependency order. |
 | [Risks](risks.md) | What can go wrong and the design's answer. |
 | [Private content check](private-content.md) | Not part of the design: how the repository keeps a private project's names out, and how to refresh its hash list. |
+| [CI and the gate](ci.md) | Not part of the design: the checks on a pull request, the one gate behind them, how to add a check, and the repository settings they expect. |
 
 Built so far:
 
