@@ -23,7 +23,7 @@ def fake_flux(monkeypatch):
 
 
 def asset_with_front(tmp_path: Path, profile: str, sides: list[str]) -> Path:
-    folder = asset.create(tmp_path, "shrine", "a hellfire shrine", profile, [f"views.sides={sides!r}"], None)
+    folder = asset.create(tmp_path, "lantern", "a stone lantern", profile, [f"views.sides={sides!r}"], None)
     Image.new("RGB", (8, 8)).save(folder / "concept.png")
     return folder
 
@@ -40,12 +40,12 @@ def test_a_top_view_is_drawn_from_the_front_when_asked(tmp_path: Path, fake_flux
     assert "from directly above" in fake_flux[0][1]
 
 
-def test_the_peon_dark_profile_keeps_every_view_prompt_and_its_style():
-    params = profiles.load("peon-dark")
+def test_the_subject_profile_keeps_every_view_prompt_and_its_style():
+    params = profiles.load("subject")
 
     for side in views.SIDES:
         assert params["views"][f"{side}_prompt"]
-    assert "hellish" in params["concept"]["style"]
+    assert "One subject alone" in params["concept"]["style"]
     assert "character" not in params["views"]["consistency"]
 
 
@@ -87,7 +87,7 @@ def test_a_right_view_facing_the_same_way_as_the_left_one_is_redrawn(tmp_path: P
 
 
 def test_side_prompts_name_the_image_edge_they_face():
-    for profile in ("generic", "peon-dark"):
+    for profile in ("generic", "subject"):
         params = profiles.load(profile)["views"]
         assert "left edge of the image" in params["left_prompt"]
         assert "right edge of the image" in params["right_prompt"]

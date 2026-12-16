@@ -1,0 +1,10 @@
+[concept]
+style = "Stylized hand-painted 3D game asset render. Chunky readable shapes and a bold silhouette, few large forms, no fine filigree. One subject alone, centred and entirely in frame, plain light grey background, soft even studio lighting, no cast shadow, no scenery, no text, no watermark, no frame."
+edit_style = "Redraw this subject alone as a stylized hand-painted 3D game asset render: chunky readable shapes, bold silhouette, plain light grey background, soft even studio lighting, no cast shadow, no scenery. Keep its design and proportions."
+
+[views]
+consistency = "Same subject, same design, same materials and colours: draw only what the reference image shows, seen from this new angle, and add nothing that is not in the reference."
+back_prompt = "Show this exact subject from behind: back view, the same pose, entirely in frame, plain light grey background, soft even studio lighting, no cast shadow."
+left_prompt = "Show this exact subject in a strict side profile view of its left side, turned 90 degrees so that it faces the left edge of the image, the same pose, entirely in frame, plain light grey background, soft even studio lighting, no cast shadow."
+right_prompt = "Show this exact subject in a strict side profile view of its right side, turned 90 degrees so that it faces the right edge of the image, the same pose, entirely in frame, plain light grey background, soft even studio lighting, no cast shadow."
+top_prompt = "Show this exact subject seen from directly above, a top-down view looking straight down at it, entirely in frame, plain light grey background, soft even studio lighting, no cast shadow."

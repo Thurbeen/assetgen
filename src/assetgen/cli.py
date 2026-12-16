@@ -1,8 +1,8 @@
 """assetgen: local text or image to game-ready 3D asset.
 
-Every command prints JSON on stdout, so a script or a Claude Code session can drive it.
+Every command prints JSON on stdout, so a script or an agent can drive it.
 
-  assetgen new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile peon-kin] [--set game.triangles=6000]
+  assetgen new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
   assetgen run <asset dir> [--from shape] [--to game]
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>

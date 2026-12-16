@@ -1,3 +1,4 @@
+import os
 import tomllib
 from importlib import resources
 from pathlib import Path
@@ -6,7 +7,7 @@ from .errors import AssetError
 
 
 def names() -> list[str]:
-    return sorted(p.name.removesuffix(".toml") for p in _folder().iterdir() if p.name.endswith(".toml"))
+    return sorted(_files())
 
 
 def load(name: str) -> dict:
@@ -32,12 +33,20 @@ def parse_override(text: str, params: dict) -> tuple[str, str, object]:
     return stage, name, value
 
 
-def _folder():
-    return resources.files("assetgen") / "profiles"
+def private_folder() -> Path:
+    if os.environ.get("ASSETGEN_PROFILES"):
+        return Path(os.environ["ASSETGEN_PROFILES"])
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetgen" / "profiles"
+
+
+def _files() -> dict[str, Path]:
+    bundled = Path(str(resources.files("assetgen") / "profiles"))
+    folders = [bundled, private_folder()]
+    return {p.stem: p for folder in folders if folder.is_dir() for p in folder.glob("*.toml")}
 
 
 def _read(name: str) -> dict:
-    path = _folder() / f"{name}.toml"
-    if not path.is_file():
-        raise AssetError(f"unknown profile {name!r}; profiles: {', '.join(names())}")
-    return tomllib.loads(Path(str(path)).read_text())
+    files = _files()
+    if name not in files:
+        raise AssetError(f"unknown profile {name!r}; profiles: {', '.join(sorted(files))}")
+    return tomllib.loads(files[name].read_text())
