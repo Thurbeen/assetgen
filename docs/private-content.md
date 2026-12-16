@@ -15,6 +15,15 @@ names, terms, word list  ──refresh──►  scripts/private-content-hashes.
 - every tracked file as staged in the index, and its path, from any folder of the repository;
 - with `--range A..B`, each commit in that range: its message, author and committer, the lines it adds and the paths it adds or changes, against each parent. A name added by one commit and removed by a later one still fails;
 - with `--event <file>`, a GitHub event payload: the pull request's title, body, branch name and commits, or a push's branch name and pushed commits;
+
+  | Push | Commits read |
+  | --- | --- |
+  | To the default branch | `before..after`. |
+  | To another branch, fast-forward | `before..after`, without the commits the default branch already holds. |
+  | To another branch, forced, or a new branch, or `before` missing from the clone | From the merge base with the default branch to the pushed head. |
+
+  A branch's run never reads a commit the default branch already holds, so a rebase or a merge of the default branch brings none of its history into the check. The clone needs `origin/<default branch>`; without it the check reads `before..after`, or the whole history of the pushed head when `before` is unusable.
+
 - with `--text-file <file>`, any other file, such as a commit message being written.
 
 It prints the place and the line, never the name, and exits 1.

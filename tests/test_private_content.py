@@ -351,3 +351,105 @@ def test_the_committed_hash_file_passes_on_this_repository():
     done = subprocess.run([sys.executable, str(SCRIPT), "check"], cwd=root, check=False, capture_output=True, text=True)
 
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def push_event(tmp_path: Path, ref: str, before: str, after: str, forced: bool = False) -> Path:
+    event = tmp_path / "event.json"
+    payload = {"ref": ref, "before": before, "after": after, "forced": forced, "repository": {"default_branch": "main"}}
+    event.write_text(json.dumps(payload))
+    return event
+
+
+@pytest.fixture
+def branch_cut_before_a_listed_name_reached_main(repo: Path) -> str:
+    git(repo, "checkout", "-q", "-b", "feat/clean")
+    tip_before_the_rebase = commit(repo, "feature.md", "clean\n", "feat: clean work")
+    git(repo, "checkout", "-q", "main")
+    commit(repo, "notes.md", "the zorblat\n", "docs: notes")
+    commit(repo, "notes.md", "clean\n", "docs: remove a name")
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    return tip_before_the_rebase
+
+
+def test_a_forced_push_of_a_rebased_clean_branch_passes(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    git(repo, "checkout", "-q", "feat/clean")
+    git(repo, "rebase", "-q", "main")
+    after = git(repo, "rev-parse", "HEAD").strip()
+    event = push_event(
+        tmp_path, "refs/heads/feat/clean", branch_cut_before_a_listed_name_reached_main, after, forced=True
+    )
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("before", ["0" * 40, "1" * 40])
+def test_a_push_without_a_usable_before_skips_the_commits_of_the_default_branch(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str, before: str
+):
+    git(repo, "checkout", "-q", "-B", "feat/clean", "main")
+    after = commit(repo, "feature.md", "clean\n", "feat: clean work")
+    event = push_event(tmp_path, "refs/heads/feat/clean", before, after)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_forced_push_that_adds_a_listed_name_fails(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    git(repo, "checkout", "-q", "feat/clean")
+    git(repo, "rebase", "-q", "main")
+    added = commit(repo, "more.md", "clean\n", "feat: the quux")
+    event = push_event(
+        tmp_path, "refs/heads/feat/clean", branch_cut_before_a_listed_name_reached_main, added, forced=True
+    )
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert done.stdout.count("commit") == 1
+    assert f"author or message of commit {added[:12]}" in done.stdout
+
+
+def test_a_normal_push_that_adds_a_listed_name_fails(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    git(repo, "checkout", "-q", "feat/clean")
+    added = commit(repo, "more.md", "clean\n", "feat: the quux")
+    event = push_event(tmp_path, "refs/heads/feat/clean", branch_cut_before_a_listed_name_reached_main, added)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert f"author or message of commit {added[:12]}" in done.stdout
+
+
+def test_a_normal_push_that_merges_the_default_branch_skips_its_commits(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    git(repo, "checkout", "-q", "feat/clean")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    after = git(repo, "rev-parse", "HEAD").strip()
+    event = push_event(tmp_path, "refs/heads/feat/clean", branch_cut_before_a_listed_name_reached_main, after)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_push_to_the_default_branch_checks_the_pushed_commits(
+    repo: Path, hashes: Path, tmp_path: Path, branch_cut_before_a_listed_name_reached_main: str
+):
+    before = git(repo, "rev-parse", "main~2").strip()
+    after = git(repo, "rev-parse", "main").strip()
+    event = push_event(tmp_path, "refs/heads/main", before, after, forced=True)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert "changes of commit" in done.stdout

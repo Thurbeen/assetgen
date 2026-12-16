@@ -154,12 +154,19 @@ def has_commit(ref: str) -> bool:
     )
 
 
-def pushed_range(event: dict) -> str:
+def pushed_commits(event: dict) -> list[str]:
     before, after = event.get("before", NO_COMMIT), event["after"]
-    if before != NO_COMMIT and has_commit(before):
-        return f"{before}..{after}"
-    default = f"origin/{event.get('repository', {}).get('default_branch', 'main')}"
-    return f"{default}..{after}" if has_commit(default) else after
+    default_branch = event.get("repository", {}).get("default_branch", "main")
+    default = f"origin/{default_branch}"
+    before_is_known = before != NO_COMMIT and has_commit(before)
+    pushes_the_default_branch = event.get("ref") == f"refs/heads/{default_branch}"
+    if before_is_known and (pushes_the_default_branch or not has_commit(default)):
+        return [f"{before}..{after}"]
+    if not has_commit(default):
+        return [after]
+    if before_is_known and not event.get("forced"):
+        return [f"{before}..{after}", f"^{default}"]
+    return [f"{default}..{after}"]
 
 
 SUBMODULE = "160000"
@@ -179,10 +186,10 @@ def staged_files() -> list[tuple[str, str]]:
     return files
 
 
-def commits_to_check(commits: str) -> list[tuple[str, str]]:
+def commits_to_check(commits: list[str]) -> list[tuple[str, str]]:
     texts = []
     against_each_parent = ["diff-tree", "--root", "-m", "-r", "--no-renames", "--no-commit-id", "--no-color"]
-    for sha in git("rev-list", commits).split():
+    for sha in git("rev-list", *commits).split():
         patch = git(*against_each_parent, "--no-ext-diff", "--patch", "--unified=0", sha)
         added = [line[1:] for line in patch.split("\n") if line.startswith("+")]
         changed = git(*against_each_parent, "--name-status", "-z", sha).split("\0")
@@ -197,7 +204,7 @@ def commits_to_check(commits: str) -> list[tuple[str, str]]:
 
 def texts_to_check(args: argparse.Namespace) -> list[tuple[str, str]]:
     texts = []
-    ranges = [args.range] if args.range else []
+    ranges = [[args.range]] if args.range else []
     for path, text in staged_files():
         texts.append((f"path of tracked file {path}", path))
         texts.append((path, text))
@@ -210,10 +217,10 @@ def texts_to_check(args: argparse.Namespace) -> list[tuple[str, str]]:
             texts.append(("pull request title", pull["title"]))
             texts.append(("pull request body", pull.get("body") or ""))
             texts.append(("branch name", pull["head"]["ref"]))
-            ranges.append(f"{pull['base']['sha']}..{pull['head']['sha']}")
+            ranges.append([f"{pull['base']['sha']}..{pull['head']['sha']}"])
         elif event.get("after", NO_COMMIT) != NO_COMMIT:
             texts.append(("branch name", event.get("ref", "")))
-            ranges.append(pushed_range(event))
+            ranges.append(pushed_commits(event))
     for commits in ranges:
         texts += commits_to_check(commits)
     return texts
