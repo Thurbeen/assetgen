@@ -82,6 +82,8 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
   const shared = { fleet: raw.fleet, device: raw.device };
   if (raw.projects !== undefined && !isListOfObjects(raw.projects))
     throw new Error("projects must be a list of objects");
+  if (raw.projects && !raw.projects.every(hasTextIdAndStore))
+    throw new Error("every project needs an id and store as text");
   if (raw.projects && storeFlag)
     throw new Error("--store names the store of a single-store config: this config lists projects");
   const projects = raw.projects
@@ -107,11 +109,11 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
 
 const isListOfObjects = (value: unknown): value is Raw[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry));
+const hasTextIdAndStore = (project: Raw) => typeof project.id === "string" && typeof project.store === "string";
 
 function loadProject(raw: Raw): Config {
   const storeValue = raw.store;
-  if (!storeValue)
-    throw new Error(`project ${raw.id ?? "(no id)"} needs a store: --store, ASSETGEN_STORE or "store" in the config`);
+  if (!storeValue) throw new Error(`the dashboard needs a store: --store, ASSETGEN_STORE or "store" in the config`);
   const store = expandHome(storeValue);
   const under = (value?: string) => {
     if (!value) return undefined;

@@ -240,16 +240,23 @@ describe("the projects config", () => {
   test("refuses a projects value that is not a list of objects", () => {
     assert.throws(() => loadDashboard(write({ projects: { id: "meadow" } }), undefined), /projects must be a list/);
     assert.throws(() => loadDashboard(write({ projects: [null] }), undefined), /projects must be a list/);
+    assert.throws(
+      () => loadDashboard(write({ projects: [{ id: 5, store: "/s" }] }), undefined),
+      /id and store as text/,
+    );
+    assert.throws(() => loadDashboard(write({ projects: [{ id: "a", store: 7 }] }), undefined), /id and store as text/);
   });
 
   test("refuses --store with a projects list, and never applies ASSETGEN_STORE to a listed project", () => {
     const config = write({ projects: [{ id: "default", store: "/stores/listed" }] });
     assert.throws(() => loadDashboard(config, "/stores/flag"), /--store/);
+    const before = process.env.ASSETGEN_STORE;
     process.env.ASSETGEN_STORE = "/stores/env";
     try {
       assert.equal(loadDashboard(config, undefined).projects[0]?.store, "/stores/listed");
     } finally {
-      delete process.env.ASSETGEN_STORE;
+      if (before === undefined) delete process.env.ASSETGEN_STORE;
+      else process.env.ASSETGEN_STORE = before;
     }
   });
 });
