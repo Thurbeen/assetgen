@@ -233,9 +233,11 @@ def test_an_empty_file_with_a_listed_name_added_then_removed_inside_the_range_fa
     assert done.stdout.count("commit") == 1
 
 
-def test_a_name_after_a_form_feed_in_an_added_line_fails(repo: Path, hashes: Path):
+@pytest.mark.parametrize("line", ["ok\x0czorblat", "ok\rzorblat", "++ zorblat"])
+def test_a_name_in_an_unusual_added_line_fails(repo: Path, hashes: Path, line: str):
     start = git(repo, "rev-parse", "HEAD").strip()
-    commit(repo, "notes.md", "ok\x0czorblat\n", "feat: notes")
+    (repo / "notes.md").write_bytes(f"{line}\n".encode())
+    commit(repo, "other.md", "clean\n", "feat: notes")
     commit(repo, "notes.md", "clean\n", "fix: notes")
 
     assert check(repo, hashes, "--range", f"{start}..HEAD").returncode == 1

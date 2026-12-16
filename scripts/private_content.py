@@ -145,7 +145,7 @@ class Listed:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, errors="ignore").stdout
+    return subprocess.run(["git", *args], check=True, capture_output=True).stdout.decode(errors="ignore")
 
 
 def has_commit(ref: str) -> bool:
@@ -184,10 +184,12 @@ def commits_to_check(commits: str) -> list[tuple[str, str]]:
     against_each_parent = ["diff-tree", "--root", "-m", "-r", "--no-renames", "--no-commit-id", "--no-color"]
     for sha in git("rev-list", commits).split():
         patch = git(*against_each_parent, "--no-ext-diff", "--patch", "--unified=0", sha)
-        added = [line[1:] for line in patch.split("\n") if line.startswith("+") and not line.startswith("+++ ")]
+        added = [line[1:] for line in patch.split("\n") if line.startswith("+")]
         changed = git(*against_each_parent, "--name-status", "-z", sha).split("\0")
         kept = [path for status, path in zip(changed[::2], changed[1::2], strict=False) if status != "D"]
-        texts.append((f"author or message of commit {sha[:12]}", git("cat-file", "commit", sha)))
+        texts.append(
+            (f"author or message of commit {sha[:12]}", git("log", "-1", "--format=%an%n%ae%n%cn%n%ce%n%B", sha))
+        )
         texts.append((f"changes of commit {sha[:12]}", "\n".join(added)))
         texts.append((f"path changed by commit {sha[:12]}", "\n".join(kept)))
     return texts
