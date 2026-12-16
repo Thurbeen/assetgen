@@ -16,7 +16,7 @@ def prompts(state: dict) -> dict | None:
         "project",
         "prompts",
         state["project"],
-        state["name"],
+        state.get("id", state["name"]),
         state["kind"],
         state["prompt"],
     ]
@@ -26,4 +26,7 @@ def prompts(state: dict) -> dict | None:
         raise AssetError(f"building prompts from a project config needs node: {error}") from error
     if built.returncode != 0:
         raise AssetError(built.stderr.strip() or f"node exited with {built.returncode}")
-    return json.loads(built.stdout)
+    try:
+        return json.loads(built.stdout)
+    except json.JSONDecodeError as error:
+        raise AssetError(f"the core printed no prompts: {built.stdout[:200]!r}") from error

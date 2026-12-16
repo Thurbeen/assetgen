@@ -7,7 +7,7 @@ description: Generate a game-ready 3D asset (.glb) from a text prompt or a conce
 
 Run every command from the repository root with `uv run assetgen ...`. Each prints JSON on stdout and progress on stderr.
 
-1. Create and run: `uv run assetgen new <name> --prompt "<what it is>" [--image <concept.png>] [--profile <profile>] --run`. The asset folder is `work/<name>/`.
+1. Create and run: `uv run assetgen new <name> --prompt "<what it is>" [--image <concept.png>] [--profile <profile>] [--project <project.json> --kind <kind>] --run`. The asset folder is `work/<name>/`. With `--project`, the concept and view prompts and the views come from that project config's rules.
 2. Look before judging. Read `work/<name>/concept.png`, then `concept_back.png`, `concept_left.png` and `concept_right.png`, and the renders `preview_front.png`, `preview_three_quarter.png`, `preview_side.png` and `preview_back.png`. When a render looks wrong, find the first stage whose image is wrong.
 3. Fix that stage, then re-run from it:
    - concept: change the prompt wording or `concept.seed`.

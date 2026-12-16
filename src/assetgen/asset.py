@@ -57,7 +57,7 @@ def create(
         "name": folder.name,
         "prompt": prompt,
         "profile": profile,
-        **({"project": str(Path(project).resolve()), "kind": kind} if project else {}),
+        **({"project": str(Path(project).resolve()), "id": name, "kind": kind} if project else {}),
         "params": params,
         "stages": {s: {"status": "pending"} for s in STAGES},
     }

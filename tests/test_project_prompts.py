@@ -93,3 +93,20 @@ def test_a_redraw_of_a_source_image_carries_the_front_rule_and_the_edit_style(tm
     assert drawn[0].startswith("Redraw this subject alone as a clean board-game miniature")
     assert VIEW_RULES["front"] in drawn[0]
     assert POSE_RULES["scout"] in drawn[0]
+
+
+def test_an_asset_override_keyed_by_a_name_that_is_not_a_slug_still_applies(tmp_path: Path, drawn):
+    config = json.loads((EXAMPLE / "project.json").read_text())
+    config.pop("$schema")
+    config["assets"] = {"paper_lamp": {"views": ["left"]}}
+    project = tmp_path / "project.json"
+    project.write_text(json.dumps(config))
+    folder = asset.create(
+        tmp_path, "paper_lamp", "A flat paper lamp", "generic", [], None, project=project, kind="lamp"
+    )
+    Image.new("RGB", (8, 8)).save(folder / "concept.png")
+    state = asset.load(folder)
+
+    metrics = views.run(folder, state, state["params"]["views"])
+
+    assert metrics["sides"] == ["left"]
