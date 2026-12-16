@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/batch-manifest.schema.json",
+  "type": "object",
+  "required": [
+    "round",
+    "profile",
+    "model",
+    "assets"
+  ],
+  "properties": {
+    "round": {
+      "type": "string"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "seed",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "label": {
+      "type": "string"
+    },
+    "palette": {
+      "type": "string"
+    }
+  },
+  "title": "Batch manifest",
+  "description": "_pipeline/manifests/<name>.json: the assets one batch draws"
+}

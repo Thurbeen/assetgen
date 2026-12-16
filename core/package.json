@@ -1,0 +1,23 @@
+{
+  "name": "assetgen-core",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "assetgen": "src/cli.ts"
+  },
+  "scripts": {
+    "schemas": "node scripts/write-schemas.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "typebox": "1.4.9"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2"
+  }
+}

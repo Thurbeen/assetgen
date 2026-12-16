@@ -21,6 +21,8 @@ uv run ruff format --check
 python3 scripts/private_content.py check --range origin/main..HEAD
 ```
 
+A change under `core/` also runs `npm ci`, `npm run typecheck` and `npm test` in `core/` (Node 26 or later).
+
 `prek install` adds the private-content check to every commit and commit message.
 
 ## Skills
