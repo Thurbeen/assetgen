@@ -1,0 +1,151 @@
+import json
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+FRONT = "front"
+
+
+@dataclass(frozen=True)
+class TurnProfile:
+    sides: dict[str, str]
+    consistency: str
+    front_phrases: tuple[str, ...]
+    poses: dict[str, str]
+    pose_of: dict[str, str]
+    pose_breaks: dict[str, tuple[str, ...]]
+
+    @classmethod
+    def of(cls, document: dict[str, Any]) -> "TurnProfile":
+        return cls(
+            sides=dict(document["sides"]),
+            consistency=document.get("consistency", ""),
+            front_phrases=tuple(document.get("front_phrases", ())),
+            poses=dict(document.get("poses", {})),
+            pose_of=dict(document.get("pose_of", {})),
+            pose_breaks={asset: tuple(views) for asset, views in document.get("pose_breaks", {}).items()},
+        )
+
+    def animated(self, kind: str) -> bool:
+        return kind in self.poses
+
+    def caption(self, side: str, asset: str, kind: str, prompt: str) -> str:
+        for phrase in self.front_phrases:
+            prompt = prompt.replace(phrase, "")
+        pose = self.pose_of.get(asset, self.poses.get(kind, ""))
+        return " ".join(part.strip() for part in (self.sides[side], self.consistency, prompt, pose) if part.strip())
+
+
+@dataclass(frozen=True)
+class SourceAsset:
+    id: str
+    kind: str
+    round: str
+    prompt: str
+    views: tuple[str, ...]
+    approved: bool
+
+
+def latest_entries(approvals: Path) -> dict[str, dict[str, Any]]:
+    latest: dict[str, dict[str, Any]] = {}
+    for entry in json.loads(approvals.read_text())["entries"]:
+        latest[entry["asset"]] = entry
+    return latest
+
+
+def read_asset(store: Path, entry: dict[str, Any]) -> SourceAsset:
+    folder = store / entry["asset"]
+    manifest = folder / "manifest.json"
+    kind = json.loads(manifest.read_text()).get("kind", "") if manifest.exists() else ""
+    described = folder / "work" / entry["round"] / "asset.json"
+    prompt = json.loads(described.read_text()).get("prompt", "") if described.exists() else ""
+    return SourceAsset(
+        id=entry["asset"],
+        kind=kind,
+        round=entry["round"],
+        prompt=prompt,
+        views=tuple(entry.get("views", ())),
+        approved=entry.get("decision") == "approved",
+    )
+
+
+def front_of(store: Path, asset: SourceAsset) -> Path:
+    return store / asset.id / "concept" / asset.round / "concept.png"
+
+
+def view_of(store: Path, asset: SourceAsset, side: str) -> Path:
+    return store / asset.id / "views" / asset.round / f"concept_{side}.png"
+
+
+def build(
+    store: Path, approvals: Path, profile: TurnProfile, held_out: set[str], evaluate: list[str], out: Path
+) -> dict[str, Any]:
+    entries = latest_entries(approvals)
+    assets = {asset_id: read_asset(store, entry) for asset_id, entry in entries.items()}
+    pairs: list[dict[str, Any]] = []
+    pose_breaks: list[dict[str, Any]] = []
+    for asset in sorted(assets.values(), key=lambda asset: asset.id):
+        if not asset.approved or FRONT not in asset.views or not front_of(store, asset).exists():
+            continue
+        broken = profile.pose_breaks.get(asset.id, ()) if profile.animated(asset.kind) else ()
+        if broken:
+            pose_breaks.append({"asset": asset.id, "views": list(broken)})
+        if FRONT in broken:
+            continue
+        sides = [
+            side
+            for side in profile.sides
+            if side in asset.views and side not in broken and view_of(store, asset, side).exists()
+        ]
+        if not sides:
+            continue
+        source = f"pairs/{asset.id}/front.png"
+        copy(front_of(store, asset), out / source)
+        for side in sides:
+            target = f"pairs/{asset.id}/{side}.png"
+            copy(view_of(store, asset, side), out / target)
+            pairs.append(
+                {
+                    "asset": asset.id,
+                    "kind": asset.kind,
+                    "side": side,
+                    "caption": profile.caption(side, asset.id, asset.kind, asset.prompt),
+                    "held_out": asset.id in held_out,
+                    "source": source,
+                    "target": target,
+                }
+            )
+    trained_assets = {pair["asset"] for pair in pairs if not pair["held_out"]}
+    evaluation = []
+    for named in evaluate:
+        asset = assets[named] if isinstance(named, str) else read_asset(store, named)
+        if asset.id in trained_assets:
+            raise ValueError(f"{asset.id} is in evaluate and has trained pairs: an evaluated asset must be unseen")
+        front = f"eval/{asset.id}/front.png"
+        copy(front_of(store, asset), out / front)
+        evaluation.append(
+            {
+                "asset": asset.id,
+                "kind": asset.kind,
+                "front": front,
+                "captions": {side: profile.caption(side, asset.id, asset.kind, asset.prompt) for side in profile.sides},
+            }
+        )
+    (out / "pairs.json").write_text(json.dumps(pairs, indent=1))
+    (out / "evaluate.json").write_text(json.dumps(evaluation, indent=1))
+    trained = [pair for pair in pairs if not pair["held_out"]]
+    return {
+        "pairs": len(pairs),
+        "trained_pairs": len(trained),
+        "held_out_pairs": len(pairs) - len(trained),
+        "assets": len({pair["asset"] for pair in pairs}),
+        "held_out": sorted(held_out),
+        "evaluate": [item["asset"] for item in evaluation],
+        "pose_breaks": pose_breaks,
+    }
+
+
+def copy(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)

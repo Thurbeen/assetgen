@@ -1,6 +1,7 @@
 import gc
 from collections.abc import Sequence
 from importlib import metadata
+from pathlib import Path
 from typing import Any
 
 import torch
@@ -50,6 +51,7 @@ class Flux2Klein:
         self._denoiser: Any = None
         self._denoiser_of: Variant | None = None
         self._loads: Loads = {"encoder": 0, "denoiser": 0}
+        self._adapter: Path | None = None
 
     @property
     def revision(self) -> str:
@@ -71,6 +73,18 @@ class Flux2Klein:
         embeds = self._encode_alone([prompt for _, prompt in missing], variant.encoder_quant)
         for key, embed in zip(missing, embeds, strict=True):
             self._embeds[key] = embed.cpu()
+
+    def embedding(self, variant: Variant, prompt: str) -> Any:
+        return self._embeds[(variant.encoder_quant, prompt)]
+
+    def use_adapter(self, adapter: Path | None) -> None:
+        if adapter == self._adapter or self._denoiser is None:
+            return
+        if self._adapter is not None:
+            self._denoiser.unload_lora_weights()
+        if adapter is not None:
+            self._denoiser.load_lora_weights(str(adapter), adapter_name="adapter")
+        self._adapter = adapter
 
     def _forget_embeds_beyond(self, kept: int, keep: set[EmbedKey]) -> None:
         for key in [key for key in self._embeds if key not in keep]:
@@ -137,7 +151,7 @@ class Flux2Klein:
         pipe.vae.enable_tiling()
         pipe.vae.tile_sample_min_size = VAE_TILE
         pipe.vae.tile_latent_min_size = VAE_TILE // VAE_SCALE
-        self._denoiser, self._denoiser_of = pipe, variant
+        self._denoiser, self._denoiser_of, self._adapter = pipe, variant, None
 
     def draw(self, variant: Variant, canvas: Canvas, drawings: Sequence[Drawing]) -> list[Image.Image]:
         self.load(variant)
@@ -175,5 +189,5 @@ class Flux2Klein:
         self._release_denoiser()
 
     def _release_denoiser(self) -> None:
-        self._denoiser = self._denoiser_of = None
+        self._denoiser = self._denoiser_of = self._adapter = None
         free_gpu_memory()
