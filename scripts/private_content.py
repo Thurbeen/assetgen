@@ -44,14 +44,21 @@ def split_at_case_and_digit_changes(token: str) -> list[str]:
     return [piece.lower() for piece in pieces]
 
 
-def words(text: str) -> list[str]:
+def whole_words(text: str) -> list[str]:
+    return [token.lower() for token in WORD.findall(text)]
+
+
+def split_words(text: str) -> list[str]:
     return [piece for token in WORD.findall(text) for piece in split_at_case_and_digit_changes(token)]
+
+
+READINGS = (whole_words, split_words)
 
 
 def joined_pairs(text: str) -> list[str]:
     pairs = []
     for joined in JOINED_WORDS.findall(text):
-        pairs += [JOINT.join(pair) for pair in itertools.pairwise(words(joined))]
+        pairs += [JOINT.join(pair) for pair in itertools.pairwise(split_words(joined))]
     return pairs
 
 
@@ -74,12 +81,13 @@ def private_names(config: dict) -> list[str]:
 
 
 def phrases_to_protect(config: dict) -> tuple[set[str], set[str]]:
-    ordinary = set(words(Path(config["ordinary_words"]).expanduser().read_text())) | set(config.get("ordinary", []))
+    word_list = Path(config["ordinary_words"]).expanduser().read_text()
+    ordinary = set(whole_words(word_list)) | set(config.get("ordinary", []))
     protected, unprotected = set(), set()
-    for term in config.get("terms", []):
-        protected |= {" ".join(words(term)), "".join(words(term))}
-    for name in private_names(config):
-        parts = words(name)
+    for term, read in itertools.product(config.get("terms", []), READINGS):
+        protected |= {" ".join(read(term)), "".join(read(term))}
+    for name, read in itertools.product(private_names(config), READINGS):
+        parts = read(name)
         distinctive = [part for part in parts if part not in ordinary and len(part) >= 3 and not part.isdigit()]
         protected |= set(distinctive)
         unprotected |= set(parts) - set(distinctive)
@@ -125,12 +133,14 @@ class Listed:
         return self.known[phrase]
 
     def lines_with_a_name(self, text: str) -> list[int]:
-        spotted = [(word, number) for number, line in enumerate(text.splitlines(), 1) for word in words(line)]
-        hits = {number for number, line in enumerate(text.splitlines(), 1) if any(map(self.holds, joined_pairs(line)))}
-        for start in range(len(spotted)):
-            for length in range(1, self.longest_name + 1):
-                if self.holds(" ".join(word for word, _ in spotted[start : start + length])):
-                    hits.add(spotted[start][1])
+        lines = list(enumerate(text.split("\n"), 1))
+        hits = {number for number, line in lines if any(map(self.holds, joined_pairs(line)))}
+        for read in READINGS:
+            spotted = [(word, number) for number, line in lines for word in read(line)]
+            for start in range(len(spotted)):
+                for length in range(1, self.longest_name + 1):
+                    if self.holds(" ".join(word for word, _ in spotted[start : start + length])):
+                        hits.add(spotted[start][1])
         return sorted(hits)
 
 
@@ -152,12 +162,15 @@ def pushed_range(event: dict) -> str:
     return f"{default}..{after}" if has_commit(default) else after
 
 
+SUBMODULE = "160000"
+
+
 def staged_files() -> list[tuple[str, str]]:
     entries = [entry.split("\t", 1) for entry in git("ls-files", "-s", "-z").split("\0") if entry]
-    blobs = [(path, meta.split()[1]) for meta, path in entries if not meta.startswith("160000")]
+    blobs = [(path, meta.split()[1]) for meta, path in entries if not meta.startswith(SUBMODULE)]
     listing = "".join(f"{sha}\n" for _, sha in blobs).encode()
     stream = subprocess.run(["git", "cat-file", "--batch"], input=listing, check=True, capture_output=True).stdout
-    files, offset = [], 0
+    files, offset = [(path, "") for meta, path in entries if meta.startswith(SUBMODULE)], 0
     for path, _ in blobs:
         header_end = stream.index(b"\n", offset)
         size = int(stream[offset:header_end].split()[2])
@@ -168,13 +181,15 @@ def staged_files() -> list[tuple[str, str]]:
 
 def commits_to_check(commits: str) -> list[tuple[str, str]]:
     texts = []
-    log = git("log", "--format=%x1e%H%x1f%an <%ae>%x1f%B%x1f", "--patch", "--unified=0", "--no-color", commits)
-    for entry in log.split("\x1e")[1:]:
-        sha, author, message, patch = entry.split("\x1f", 3)
-        added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
-        texts.append((f"author of commit {sha[:12]}", author))
-        texts.append((f"message of commit {sha[:12]}", message))
+    against_each_parent = ["diff-tree", "--root", "-m", "-r", "--no-renames", "--no-commit-id", "--no-color"]
+    for sha in git("rev-list", commits).split():
+        patch = git(*against_each_parent, "--no-ext-diff", "--patch", "--unified=0", sha)
+        added = [line[1:] for line in patch.split("\n") if line.startswith("+") and not line.startswith("+++ ")]
+        changed = git(*against_each_parent, "--name-status", "-z", sha).split("\0")
+        kept = [path for status, path in zip(changed[::2], changed[1::2], strict=False) if status != "D"]
+        texts.append((f"author or message of commit {sha[:12]}", git("cat-file", "commit", sha)))
         texts.append((f"changes of commit {sha[:12]}", "\n".join(added)))
+        texts.append((f"path changed by commit {sha[:12]}", "\n".join(kept)))
     return texts
 
 

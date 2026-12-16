@@ -13,7 +13,7 @@ names, terms, word list  ──refresh──►  scripts/private-content-hashes.
 `python3 scripts/private_content.py check` reads the committed hashes and looks at:
 
 - every tracked file as staged in the index, and its path, from any folder of the repository;
-- with `--range A..B`, each commit in that range: its message, its author and the lines it adds, so a name added by one commit and removed by a later one still fails;
+- with `--range A..B`, each commit in that range: its message, author and committer, the lines it adds and the paths it adds or changes, against each parent. A name added by one commit and removed by a later one still fails;
 - with `--event <file>`, a GitHub event payload: the pull request's title, body, branch name and commits, or a push's branch name and pushed commits;
 - with `--text-file <file>`, any other file, such as a commit message being written.
 
@@ -25,7 +25,7 @@ The check comes after the fact on GitHub: a name that reached a pushed commit or
 
 ## What is protected
 
-The list of names is private, so the repository holds only salted SHA-256 hashes of lower-cased phrases. A phrase is one word or several words in a row. Letters make a word; anything else separates words, and so does a change of case or a digit, so `StoneLantern2` reads as `stone`, `lantern`, `2`.
+The list of names is private, so the repository holds only salted SHA-256 hashes of lower-cased phrases. A phrase is one word or several words in a row. Every text is read twice: once as whole words of letters and digits (`StoneLantern2` is `stonelantern2`), once split at each change of case and at each digit (`stone`, `lantern`, `2`). Names are hashed in both readings.
 
 | Source | Protected |
 | --- | --- |

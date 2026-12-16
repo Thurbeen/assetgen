@@ -40,7 +40,15 @@ def hashes(tmp_path: Path) -> Path:
     (private / "generators" / "lantern.py").write_text("")
     (private / "inventory.json").write_text(
         json.dumps(
-            {"rows": [{"id": "prop_moon_gate"}, {"id": "icon-quux-anvil"}, {"id": "lantern_gate"}, {"id": "glim"}]}
+            {
+                "rows": [
+                    {"id": "prop_moon_gate"},
+                    {"id": "icon-quux-anvil"},
+                    {"id": "lantern_gate"},
+                    {"id": "glim"},
+                    {"id": "anvil_gate2"},
+                ]
+            }
         )
     )
     (private / "ordinary.txt").write_text("lantern\nmoon\ngate\nprop\nicon\nanvil\nvelvet\n")
@@ -109,6 +117,8 @@ def test_a_clean_repository_passes(repo: Path, hashes: Path):
         "VelvetHarborAssets",
         "LanternGate",
         "XMLZorblat",
+        "ZorBlat",
+        "gate2",
     ],
 )
 def test_a_tracked_file_with_a_listed_name_fails(repo: Path, hashes: Path, text: str):
@@ -138,7 +148,7 @@ def test_a_commit_message_with_a_listed_name_fails(repo: Path, hashes: Path):
     done = check(repo, hashes, "--range", f"{start}..HEAD")
 
     assert done.returncode == 1
-    assert f"message of commit {sha[:12]}" in done.stdout
+    assert f"author or message of commit {sha[:12]}" in done.stdout
 
 
 def test_ordinary_words_alone_or_two_of_them_apart_are_not_protected(repo: Path, hashes: Path):
@@ -186,7 +196,7 @@ def test_a_push_event_checks_the_pushed_commits(repo: Path, hashes: Path, tmp_pa
     done = check(repo, hashes, "--event", str(event))
 
     assert done.returncode == 1
-    assert "message of commit" in done.stdout
+    assert "author or message of commit" in done.stdout
 
 
 def test_a_name_added_then_removed_inside_the_range_fails(repo: Path, hashes: Path):
@@ -200,6 +210,54 @@ def test_a_name_added_then_removed_inside_the_range_fails(repo: Path, hashes: Pa
     assert f"changes of commit {added[:12]}" in done.stdout
 
 
+@pytest.mark.parametrize("message", ["ok\x1fzorblat here", "ok\x1ezorblat here"])
+def test_a_commit_message_with_control_characters_is_read_whole(repo: Path, hashes: Path, message: str):
+    commit(repo, "notes.md", "clean\n", message)
+
+    done = check(repo, hashes, "--range", "HEAD~1..HEAD")
+
+    assert done.returncode == 1
+    assert "author or message of commit" in done.stdout
+
+
+def test_an_empty_file_with_a_listed_name_added_then_removed_inside_the_range_fails(repo: Path, hashes: Path):
+    start = git(repo, "rev-parse", "HEAD").strip()
+    added = commit(repo, "zorblat", "", "feat: placeholder")
+    git(repo, "rm", "-q", "zorblat")
+    git(repo, "commit", "-q", "-m", "fix: placeholder")
+
+    done = check(repo, hashes, "--range", f"{start}..HEAD")
+
+    assert done.returncode == 1
+    assert f"path changed by commit {added[:12]}" in done.stdout
+    assert done.stdout.count("commit") == 1
+
+
+def test_a_name_after_a_form_feed_in_an_added_line_fails(repo: Path, hashes: Path):
+    start = git(repo, "rev-parse", "HEAD").strip()
+    commit(repo, "notes.md", "ok\x0czorblat\n", "feat: notes")
+    commit(repo, "notes.md", "clean\n", "fix: notes")
+
+    assert check(repo, hashes, "--range", f"{start}..HEAD").returncode == 1
+
+
+def test_a_name_added_by_a_merge_resolution_fails(repo: Path, hashes: Path):
+    git(repo, "checkout", "-q", "-b", "side")
+    commit(repo, "side.md", "clean\n", "feat: side")
+    git(repo, "checkout", "-q", "main")
+    commit(repo, "main.md", "clean\n", "feat: main")
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    (repo / "merged.md").write_text("the zorblat\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "merge side")
+    commit(repo, "merged.md", "clean\n", "fix: merged")
+
+    done = check(repo, hashes, "--range", "HEAD~2..HEAD")
+
+    assert done.returncode == 1
+    assert "changes of commit" in done.stdout
+
+
 def test_an_author_with_a_listed_name_fails(repo: Path, hashes: Path):
     (repo / "notes.md").write_text("clean\n")
     git(repo, "add", "-A")
@@ -208,7 +266,7 @@ def test_an_author_with_a_listed_name_fails(repo: Path, hashes: Path):
     done = check(repo, hashes, "--range", "HEAD~1..HEAD")
 
     assert done.returncode == 1
-    assert "author of commit" in done.stdout
+    assert "author or message of commit" in done.stdout
 
 
 def test_the_staged_content_is_checked_not_the_working_copy(repo: Path, hashes: Path):
@@ -243,7 +301,7 @@ def test_a_pull_request_event_checks_the_commits_between_base_and_head(repo: Pat
     done = check(repo, hashes, "--event", str(event))
 
     assert done.returncode == 1
-    assert "message of commit" in done.stdout
+    assert "author or message of commit" in done.stdout
 
 
 @pytest.mark.parametrize("before", ["0" * 40, "1" * 40])
@@ -263,7 +321,7 @@ def test_a_push_without_a_usable_before_checks_the_commits_not_on_the_default_br
     done = check(repo, hashes, "--event", str(event))
 
     assert done.returncode == 1
-    assert "message of commit" in done.stdout
+    assert "author or message of commit" in done.stdout
 
 
 def test_a_deleted_branch_event_checks_only_the_tree(repo: Path, hashes: Path, tmp_path: Path):
