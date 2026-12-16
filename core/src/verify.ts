@@ -59,7 +59,7 @@ export async function verifyStore(store: string): Promise<VerifyReport> {
   for (const asset of listAssets(store)) {
     report.assets += 1;
     try {
-      named.push(...namedFiles(readManifest(store, asset)).map((file) => ({ ...file, asset })));
+      for (const file of namedFiles(readManifest(store, asset))) named.push({ ...file, asset });
     } catch (error) {
       if (!(error instanceof ContractError)) throw error;
       report.invalid.push({ asset, file: `${asset}/manifest.json`, error: error.message });

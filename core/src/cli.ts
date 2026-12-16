@@ -40,6 +40,9 @@ const store = values.store ?? (process.env["ASSETGEN_STORE"] || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 
-const report = await verifyStore(store).catch((error: NodeJS.ErrnoException) => refuse(`--store ${store} cannot be read: ${error.code ?? error.message}`));
+const report = await verifyStore(store).catch((error: NodeJS.ErrnoException) => {
+  if (error.code) refuse(`--store ${store} cannot be read: ${error.code}`);
+  throw error;
+});
 console.log(values.json ? JSON.stringify(report, null, 1) : reportLines(report).join("\n"));
 process.exitCode = report.ok ? 0 : EXIT_FAILED;

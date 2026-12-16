@@ -82,7 +82,7 @@ const PaletteProposal = Type.Object({
 
 export const PaletteProposals = Type.Object(
   { version: Version(1), proposals: Type.Array(PaletteProposal) },
-  { title: "Palette proposals", description: "_pipeline/palette-proposals.json, written by the dashboard" },
+  { title: "Palette proposals", description: "_pipeline/palette-proposals.json, written by the review dashboard, which is outside this package" },
 );
 
 const BatchAsset = Type.Object({

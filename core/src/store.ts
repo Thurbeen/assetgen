@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ContractError, WHOLE_DOCUMENT } from "./contract.ts";
 import {
@@ -27,8 +27,10 @@ const PIPELINE = "_pipeline";
 function readJson(path: string): unknown {
   let text: string;
   try {
+    if (!statSync(path).isFile()) throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: "is not a regular file" }]);
     text = readFileSync(path, "utf8");
   } catch (error) {
+    if (error instanceof ContractError) throw error;
     throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: `cannot be read: ${(error as NodeJS.ErrnoException).code ?? String(error)}` }]);
   }
   try {

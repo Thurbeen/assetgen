@@ -58,5 +58,5 @@
     }
   },
   "title": "Palette proposals",
-  "description": "_pipeline/palette-proposals.json, written by the dashboard"
+  "description": "_pipeline/palette-proposals.json, written by the review dashboard, which is outside this package"
 }

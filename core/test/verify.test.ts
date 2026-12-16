@@ -171,3 +171,12 @@ test("verify refuses a store folder it cannot list", () => {
     chmodSync(store, 0o755);
   }
 });
+
+test("verify reports a manifest that is not a regular file without waiting on it", () => {
+  const store = makeStore();
+  rmSync(join(store, "crate", "manifest.json"));
+  execFileSync("mkfifo", [join(store, "crate", "manifest.json")]);
+  const run = verify(["--store", store]);
+  assert.equal(run.code, 1);
+  assert.match(run.stdout, /invalid\s+\S*crate\/manifest\.json: .*not a regular file/);
+});
