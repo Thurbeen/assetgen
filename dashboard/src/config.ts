@@ -109,11 +109,13 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
 
 const isListOfObjects = (value: unknown): value is Raw[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry));
-const hasTextIdAndStore = (project: Raw) => typeof project.id === "string" && typeof project.store === "string";
+const hasTextIdAndStore = (project: Raw) =>
+  typeof project.id === "string" && typeof project.store === "string" && project.store !== "";
 
 function loadProject(raw: Raw): Config {
   const storeValue = raw.store;
-  if (!storeValue) throw new Error(`the dashboard needs a store: --store, ASSETGEN_STORE or "store" in the config`);
+  if (typeof storeValue !== "string" || !storeValue)
+    throw new Error(`the dashboard needs a store as text: --store, ASSETGEN_STORE or "store" in the config`);
   const store = expandHome(storeValue);
   const under = (value?: string) => {
     if (!value) return undefined;

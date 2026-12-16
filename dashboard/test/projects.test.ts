@@ -245,6 +245,11 @@ describe("the projects config", () => {
       /id and store as text/,
     );
     assert.throws(() => loadDashboard(write({ projects: [{ id: "a", store: 7 }] }), undefined), /id and store as text/);
+    assert.throws(
+      () => loadDashboard(write({ projects: [{ id: "a", store: "" }] }), undefined),
+      /id and store as text/,
+    );
+    assert.throws(() => loadDashboard(write({ store: 5 }), undefined), /store as text/);
   });
 
   test("refuses --store with a projects list, and never applies ASSETGEN_STORE to a listed project", () => {
