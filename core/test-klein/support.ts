@@ -23,6 +23,7 @@ export type StandInWorker = {
   url: string;
   status: () => Promise<WorkerStatus>;
   get: (path: string) => Promise<unknown>;
+  post: (path: string, body: unknown) => Promise<number>;
 };
 export type WorkerStatus = {
   batches: { jobs: string[]; loads: { encoder: number; denoiser: number } }[];
@@ -59,7 +60,15 @@ export async function startStandInWorker(world: World): Promise<StandInWorker> {
     child.on("exit", (code) => reject(new Error(`the klein worker ended with exit code ${code}: ${said}`)));
   });
   const get = async (path: string) => (await fetch(`${url}${path}`)).json();
-  return { url, get, status: async () => (await get("/status")) as WorkerStatus };
+  const post = async (path: string, body: unknown) =>
+    (
+      await fetch(`${url}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      })
+    ).status;
+  return { url, get, post, status: async () => (await get("/status")) as WorkerStatus };
 }
 
 export async function world(): Promise<{ world: World; worker: StandInWorker }> {

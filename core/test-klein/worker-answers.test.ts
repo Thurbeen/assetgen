@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import type { Job } from "../src/documents.ts";
+import { KLEIN_TOOL } from "../src/workers/klein/index.ts";
+import { makeWorld } from "../test/runner/support.ts";
+import { type JobResult, type StandInWorker, startStandInWorker } from "./support.ts";
+
+const ACCEPTED = 202;
+const POLL_MS = 10;
+
+const keyOf = (name: string) => createHash("sha256").update(name).digest("hex");
+
+const job = (name: string, output: string, prompt: string): Job => ({
+  version: 2,
+  job_key: keyOf(name),
+  asset: "crate",
+  round: "r1",
+  stage: "concept",
+  inputs: {},
+  params: { seed: 1, width: 64, height: 64, steps: 1, draws: [{ output, prompt, references: [] }] },
+  tool: KLEIN_TOOL,
+  image: null,
+  assetgen_commit: "testcommit",
+  output_dir: "out",
+});
+
+async function firstAnswer(worker: StandInWorker, key: string): Promise<JobResult> {
+  for (;;) {
+    const response = await fetch(`${worker.url}/jobs/${key}`);
+    if (response.status !== ACCEPTED) return (await response.json()) as JobResult;
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+}
+
+test("a job posted again under the same key is answered with its own result, never with the one of the job it replaced", async () => {
+  const worker = await startStandInWorker(makeWorld());
+  assert.equal(await worker.post("/jobs", job("same-key", "first.png", "One crate [stand-in takes 400 ms]")), ACCEPTED);
+  assert.equal(
+    await worker.post("/jobs", job("same-key", "second.png", "One crate [stand-in takes 400 ms]")),
+    ACCEPTED,
+  );
+  const answer = await firstAnswer(worker, keyOf("same-key"));
+  assert.equal(answer.status, "ok");
+  assert.deepEqual(Object.keys(answer.outputs), ["second.png"]);
+});
+
+test("every job of a batch is answered with the fault that ended it, even when releasing the model fails as well", async () => {
+  const worker = await startStandInWorker(makeWorld());
+  const jobs = [
+    job("breaks", "breaks.png", "One crate [stand-in breaks] [stand-in cannot release]"),
+    job("after-it", "after-it.png", "One hero"),
+  ];
+  assert.equal(await worker.post("/batches", { jobs }), ACCEPTED);
+  for (const key of ["breaks", "after-it"]) {
+    const answer = await firstAnswer(worker, keyOf(key));
+    assert.equal(answer.status, "failed");
+    assert.match(answer.error ?? "", /the batch ended before this job was drawn: StandInBroke/);
+  }
+});

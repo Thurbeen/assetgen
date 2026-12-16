@@ -1,5 +1,6 @@
 import hashlib
 import re
+import time
 from collections.abc import Sequence
 from importlib import metadata
 
@@ -10,6 +11,13 @@ from .model import Canvas, Drawing, Loads, Variant
 BACKGROUND = (220, 220, 220)
 FACES_UNTIL_SEED = re.compile(r"\[stand-in faces (left|right) until seed (\d+)\]")
 OTHER_WAY = {"left": "right", "right": "left"}
+TAKES_MS = re.compile(r"\[stand-in takes (\d+) ms\]")
+BREAKS = "[stand-in breaks]"
+CANNOT_RELEASE = "[stand-in cannot release]"
+
+
+class StandInBroke(Exception):
+    pass
 
 
 def facing(prompt: str, seed: int) -> str | None:
@@ -33,6 +41,7 @@ class StandIn:
         self._encoded: set[tuple[Variant, str]] = set()
         self._loaded: Variant | None = None
         self._loads: Loads = {"encoder": 0, "denoiser": 0}
+        self._release_fails = False
 
     @property
     def revision(self) -> str:
@@ -45,6 +54,7 @@ class StandIn:
         return {"encoder": self._loads["encoder"], "denoiser": self._loads["denoiser"]}
 
     def encode(self, variant: Variant, prompts: Sequence[str]) -> None:
+        self._release_fails = any(CANNOT_RELEASE in prompt for prompt in prompts)
         missing = {(variant, prompt) for prompt in prompts} - self._encoded
         if missing:
             self._loaded = None
@@ -64,6 +74,11 @@ class StandIn:
     def _picture(self, variant: Variant, canvas: Canvas, drawing: Drawing) -> Image.Image:
         if (variant, drawing.prompt) not in self._encoded:
             raise RuntimeError("the stand-in model was asked to draw a prompt it did not encode")
+        if BREAKS in drawing.prompt:
+            raise StandInBroke("the prompt asked the stand-in model to break")
+        takes = TAKES_MS.search(drawing.prompt)
+        if takes:
+            time.sleep(int(takes.group(1)) / 1000)
         width, height = canvas.width, canvas.height
         image = Image.new("RGB", (width, height), BACKGROUND)
         pen = ImageDraw.Draw(image)
@@ -81,3 +96,5 @@ class StandIn:
 
     def release(self) -> None:
         self._loaded = None
+        if self._release_fails:
+            raise RuntimeError("the prompt asked the stand-in model not to release")
