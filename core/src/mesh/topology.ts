@@ -27,8 +27,7 @@ export function weld(model: Model, tolerance: number): Welded {
   const positions: number[] = [];
   const triangles: number[] = [];
   for (const primitive of model.primitives) {
-    const weldedId = new Uint32Array(primitive.positions.length / 3);
-    for (let vertex = 0; vertex < weldedId.length; vertex++) {
+    for (const vertex of primitive.triangles) {
       const x = primitive.positions[vertex * 3] ?? 0;
       const y = primitive.positions[vertex * 3 + 1] ?? 0;
       const z = primitive.positions[vertex * 3 + 2] ?? 0;
@@ -39,9 +38,8 @@ export function weld(model: Model, tolerance: number): Welded {
         ids.set(key, id);
         positions.push(x, y, z);
       }
-      weldedId[vertex] = id;
+      triangles.push(id);
     }
-    for (const corner of primitive.triangles) triangles.push(weldedId[corner] ?? 0);
   }
   return { positions: Float64Array.from(positions), triangles: Uint32Array.from(triangles) };
 }
@@ -60,7 +58,7 @@ function hasNoArea(positions: Float64Array, a: number, b: number, c: number, deg
 const BACKWARD_USE = 1 << 16;
 const FORWARD_USES = BACKWARD_USE - 1;
 
-function findRoot(parent: Uint32Array, vertex: number): number {
+export function findRoot(parent: Uint32Array | number[], vertex: number): number {
   let root = vertex;
   while ((parent[root] ?? root) !== root) root = parent[root] ?? root;
   while ((parent[vertex] ?? root) !== root) {

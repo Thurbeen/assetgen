@@ -54,7 +54,7 @@ result.verdicts;                // [{ name, passed, value, limit, message }]
 
 ## Mesh
 
-`check mesh MODEL` reads every triangle primitive of a glTF or glb file, applies the node transforms, and welds vertices that have exactly the same position. glTF splits a vertex at every UV seam and hard edge, so topology is only visible after the weld. `--weld-tolerance D` welds on a grid of side `D` instead.
+`check mesh MODEL` reads every triangle primitive of a glTF or glb file, applies the node transforms, and welds vertices that have exactly the same position. A vertex no triangle uses is left out. glTF splits a vertex at every UV seam and hard edge, so topology is only visible after the weld. `--weld-tolerance D` welds on a grid of side `D` instead.
 
 | Metric | Meaning | Threshold |
 | --- | --- | --- |

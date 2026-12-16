@@ -186,3 +186,12 @@ test("a position that is not a number is refused", async () => {
   const broken: Shape = { positions: [[0, 0, 0], [1, 0, 0], [0, NaN, 0]], triangles: [[0, 1, 2]] };
   await assert.rejects(checkMesh(await writeGlb(scratchFolder(), "nan", [broken])), (error: unknown) => error instanceof ModelError && /POSITION/.test(error.message));
 });
+
+test("a vertex no triangle uses is left out of the bounds and the symmetry", async () => {
+  const withStray = cube();
+  withStray.positions.push([50, 0, 0]);
+  withStray.uvs?.push([0, 0]);
+  const result = await checkMesh(await writeGlb(scratchFolder(), "stray", [withStray]), STRICT);
+  assert.deepEqual(failed(result), []);
+  assert.deepEqual([result.metrics.boundsMax, result.metrics.vertices, result.metrics.weldedVertices, result.metrics.symmetryMaxError], [[1, 1, 1], 25, 8, 0]);
+});

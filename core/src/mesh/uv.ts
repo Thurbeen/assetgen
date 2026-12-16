@@ -1,4 +1,5 @@
 import { loadModel, type Model, type Primitive } from "./model.ts";
+import { findRoot } from "./topology.ts";
 import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
 
 export type TextureSize = { width: number; height: number };
@@ -74,13 +75,6 @@ type Mapping = {
   zeroAreaUvTriangles: number;
   uvTrianglesOutsideUnitSquare: number;
 };
-
-function findRoot(parent: number[], vertex: number): number {
-  let root = vertex;
-  while ((parent[root] ?? root) !== root) root = parent[root] ?? root;
-  parent[vertex] = root;
-  return root;
-}
 
 function mapTriangle(primitive: Primitive, uvs: Float32Array, corners: readonly [number, number, number], size: TextureSize): Omit<MappedTriangle, "island" | "material"> | "no-area" {
   const point = (corner: number) => [primitive.positions[corner * 3] ?? 0, primitive.positions[corner * 3 + 1] ?? 0, primitive.positions[corner * 3 + 2] ?? 0] as const;
