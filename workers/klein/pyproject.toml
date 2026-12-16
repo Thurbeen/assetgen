@@ -5,6 +5,7 @@ description = "The image worker of assetgen: FLUX.2 klein 4B behind the HTTP job
 requires-python = "==3.13.*"
 dependencies = [
     "jsonschema==4.26.0",
+    "numpy==2.5.5",
     "pillow==13.0.0",
 ]
 
@@ -13,6 +14,7 @@ inference = [
     "accelerate==1.16.0",
     "bitsandbytes==0.51.0",
     "diffusers==0.43.0",
+    "peft==0.22.0",
     "torch==2.15.0",
     "transformers==5.27.1",
 ]
@@ -32,7 +34,7 @@ python_version = "3.13"
 files = ["worker.py", "assetgen_klein"]
 
 [[tool.mypy.overrides]]
-module = ["torch", "torch.*", "diffusers", "diffusers.*", "transformers", "transformers.*"]
+module = ["torch", "torch.*", "diffusers", "diffusers.*", "transformers", "transformers.*", "peft", "peft.*", "safetensors", "safetensors.*"]
 follow_imports = "skip"
 ignore_missing_imports = true
 
