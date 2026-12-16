@@ -26,7 +26,7 @@ const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
 const GALLERY_ASSET = "/gallery?asset=round_table";
 const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
-const DRAWN_ASSETS = ["a_prop_with_a_very_long_identifier_that_must_wrap", "armchair", "cracked_vase", "floor_lamp", "paper_lantern", "rusted_gate", "round_table"];
+const DRAWN_ASSETS = ["a_prop_with_a_very_long_identifier_that_must_wrap", "armchair", "cracked_vase", "floor_lamp", "paper_lantern", "round_table", "rusted_gate"];
 const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
