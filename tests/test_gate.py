@@ -60,10 +60,32 @@ def test_the_aggregate_check_runs_when_a_job_failed():
     assert workflow("ci.yml")["jobs"][AGGREGATE_JOB]["if"] == "always()"
 
 
-def test_no_gate_step_is_allowed_to_fail_or_be_skipped():
-    steps = [step for path in WORKFLOWS for job in workflow(path.name)["jobs"].values() for step in job["steps"]]
-    gate_steps = [step for step in steps if step.get("run", "").startswith("just ")]
-    assert [step for step in gate_steps if "if" in step or "continue-on-error" in step] == []
+def test_the_aggregate_check_fails_on_a_failed_or_cancelled_job():
+    steps = workflow("ci.yml")["jobs"][AGGREGATE_JOB]["steps"]
+    assert steps == [
+        {
+            "name": "Fail unless every job passed or was skipped",
+            "env": {"FAILED": "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"},
+            "run": 'test "$FAILED" = false',
+        }
+    ]
+
+
+def test_no_gate_job_or_step_is_allowed_to_fail_or_be_skipped():
+    jobs = {
+        f"{path.name}:{name}": job
+        for path in WORKFLOWS
+        for name, job in workflow(path.name)["jobs"].items()
+        if name != AGGREGATE_JOB
+    }
+    lenient = [name for name, job in jobs.items() if "if" in job or "continue-on-error" in job]
+    lenient += [
+        name
+        for name, job in jobs.items()
+        for step in job["steps"]
+        if "run" in step and ("if" in step or "continue-on-error" in step)
+    ]
+    assert lenient == []
 
 
 def test_the_typescript_matrix_is_the_gate_package_list():

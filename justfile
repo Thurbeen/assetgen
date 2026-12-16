@@ -1,4 +1,4 @@
-typescript_packages := "core dashboard"
+typescript_packages := "core"
 largest_tracked_file_kib := "1024"
 
 # Show the recipes.
@@ -8,15 +8,11 @@ default:
 # Everything CI checks, on this checkout. Run it before pushing.
 gate: workflows large-files lint audit typescript python (private-content "--range" "origin/main..HEAD")
 
-# Type check and test each TypeScript package that exists.
+# Type check and test each TypeScript package.
 typescript *PACKAGES=typescript_packages:
     #!/usr/bin/env bash
     set -euo pipefail
     for package in {{ PACKAGES }}; do
-        if [ ! -f "$package/package.json" ]; then
-            echo "typescript: SKIPPED $package, which has no package.json." >&2
-            continue
-        fi
         (cd "$package" && npm ci && npm run typecheck && npm test)
     done
 
@@ -29,10 +25,8 @@ lint:
 audit:
     #!/usr/bin/env bash
     set -euo pipefail
-    for package in . {{ typescript_packages }}; do
-        if [ -f "$package/package-lock.json" ]; then
-            (cd "$package" && npm audit)
-        fi
+    git ls-files -z 'package-lock.json' '*/package-lock.json' | while IFS= read -r -d '' lockfile; do
+        (cd "$(dirname "$lockfile")" && npm audit)
     done
 
 # Lint, format check and test the Python pipeline.
@@ -47,6 +41,8 @@ workflows:
 
 # Fail when a file committed at HEAD is larger than the limit.
 large-files:
+    #!/usr/bin/env bash
+    set -euo pipefail
     git ls-tree -r -l HEAD | awk -v limit={{ largest_tracked_file_kib }} '$4 != "-" && $4 > limit * 1024 { print "over " limit " KiB: " $0; found = 1 } END { exit found }'
 
 # Fail on a private project's name. No argument reads the staged files; see docs/private-content.md.

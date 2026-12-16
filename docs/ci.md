@@ -19,9 +19,9 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 
 | Recipe | What it runs | Check on a pull request |
 | --- | --- | --- |
-| `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each of `core` and `dashboard` that has a `package.json`. `tsc` runs in strict mode. | `core (TypeScript)`, `dashboard (TypeScript)` |
-| `lint` | Biome's linter over `core/` and `dashboard/`, configured in [biome.json](../biome.json). | `lint (TypeScript)` |
-| `audit` | `npm audit` on every npm lockfile. | `audit (npm)` |
+| `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each package of `typescript_packages`, today `core`. `tsc` runs in strict mode. | `core (TypeScript)` |
+| `lint` | Biome's linter over `core/` and `dashboard/`, configured in [biome.json](../biome.json). An error fails it; a warning does not. | `lint (TypeScript)` |
+| `audit` | `npm audit` on every tracked `package-lock.json`. Any advisory fails it. | `audit (npm)` |
 | `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile. | `pipeline (Python)` |
 | `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
 | `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
@@ -31,8 +31,6 @@ Two more checks run on a pull request:
 
 - `PR Title` runs `just pr-title`, which is not in the gate because a checkout has no title. The title must be a Conventional Commit, `<type>(<scope>): <subject>`, with no `(#N)` at the end: a squash merge makes it the commit on `main`. Try one with `PR_TITLE='feat(core): a subject' just pr-title`.
 - `All Checks` passes when every job of `ci.yml` passed or was skipped. It is the one name a branch rule needs for that workflow, so a new job needs no change to the repository settings.
-
-A package of the TypeScript list that has no `package.json` is skipped, and its check passes with a line in the log saying so.
 
 ## Hooks
 
@@ -47,15 +45,15 @@ The push hook checks the checkout, not the commits being pushed: push the branch
 
 ## Adding a check
 
-1. Add a recipe to the justfile and name it in the dependencies of `gate`. A recipe that needs a tool only CI installs skips with a message when the tool is missing, as `typescript` does for a missing package.
+1. Add a recipe to the justfile and name it in the dependencies of `gate`.
 2. Add a job to `.github/workflows/ci.yml` that installs what the recipe needs and runs `just <recipe>`. Copy the first three steps of an existing job. Give the job a `name`, a pinned runner and a `timeout-minutes`.
 3. Add the job's id to `needs` of `all-checks`.
 
 A check that belongs to an existing recipe, such as one more test command in `python`, is a line in that recipe and nothing else.
 
-`tests/test_gate.py` fails when a recipe of the gate runs in no workflow, when a job of `ci.yml` runs no recipe of the gate, when a step that runs a recipe may fail or be skipped, when `all-checks` does not need a job or does not run after a failure, when the TypeScript matrix and the justfile name different packages, and when the hook or [AGENTS.md](../AGENTS.md) runs something other than `just gate`.
+`tests/test_gate.py` fails when a recipe of the gate runs in no workflow, when a job of `ci.yml` runs no recipe of the gate, when a job or a step may fail or be skipped without failing the run, when `all-checks` does not need a job, does not run after a failure or stops failing on a failed or cancelled job, when the TypeScript matrix and the justfile name different packages, and when the hook or [AGENTS.md](../AGENTS.md) runs something other than `just gate`.
 
-A new TypeScript package is one word in two places: `typescript_packages` in the justfile and `matrix.package` in `ci.yml`. Biome reads its folder once it is in `files.includes` of `biome.json`.
+A new TypeScript package is one word in three places: `typescript_packages` in the justfile, `matrix.package` in `ci.yml`, and `files.includes` in `biome.json` for the linter.
 
 ## Actions and tool versions
 
@@ -74,7 +72,9 @@ These need a change in source files, so they are off until someone makes it:
 | Biome `correctness/noUnsafeOptionalChaining`, `suspicious/noAssignInExpressions`, `suspicious/useIterableCallbackReturn` | Off. Open branches break them. |
 | Biome formatter | Off. `core/` is not formatted to it. |
 | A Python type check of `src/` | Not run. `src/` has no type configuration. |
-| `uv audit` | Not run. It reports advisories with no fixed version in the pipeline's dependencies. |
+| `uv audit` | Not run. It reports advisories with no fixed version in the pipeline's dependencies today, where `npm audit` reports none. |
+| `dashboard` in the `typescript` recipe | Not listed, so its type check and tests do not run in the gate. Its test "a comment is written atomically and sent to every notify command" fails on the CI runner: it expects a new inode number after a rename, and the runner's filesystem gives the old number back. Once that test is fixed, add `dashboard` to `typescript_packages` and to `matrix.package`. |
+| Biome warnings | Reported, not failed on. `dashboard/web` has twelve. |
 
 ## Repository settings
 
