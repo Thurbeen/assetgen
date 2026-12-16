@@ -45,6 +45,7 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file, version 2 | the dashboard and the QA agents, through the core |
 | `findings` | QA findings, version 2 | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
+| `klein-params` | the params of a job of the [image worker](image-worker.md) | the core |
 | `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |
 | `event` | an `assetgen.stage.*` or `assetgen.batch.*` event | the runner |
 | `store` | `_pipeline/store.json`, the mark of a store the runner may write | the `init` command |
@@ -56,7 +57,7 @@ A version 2 manifest declares `"version": 2`. Each stage of a round records:
 
 - `state`: `queued`, `running`, `failed`, `produced`, `checked`, `qa-passed`, `approved` or `redo`, and `error` when it failed;
 - `job_key`, `inputs` (name to sha256), `params`, `tool` (name and version) and `image` (the worker image digest, `null` for a stage that runs in the core's process);
-- `outputs` (path to sha256), `metrics`;
+- `outputs` (path to sha256), `metrics`, and `checks` when the stage ran automatic checks: each with its `name`, `passed`, `value`, `limit` and `message`;
 - `provenance`: `model_revision`, `tool_versions`, `seed`, `assetgen_commit`.
 
 A version 2 review names the output files it decides, each with its sha256, so an approval is void once a file changes. The [runner](runner.md#reviews) page says how the entries add up to a stage's state.

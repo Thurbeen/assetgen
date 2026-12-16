@@ -1,0 +1,230 @@
+import argparse
+import json
+import os
+import queue
+import sys
+import threading
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, TypedDict, cast
+
+from .batch import TOOL_NAME, TOOL_VERSION, run_batch
+from .contract.job import Job
+from .contract.job_result import JobResult
+from .contract_check import Contract
+from .gpu import Probe, Sampler, no_gpu, nvidia_smi
+from .model import VARIANTS, Loads, Model
+
+SCHEMAS = Path(__file__).resolve().parents[3] / "core" / "schemas"
+STAND_IN = "stand-in"
+FLUX = "flux2-klein-4b"
+JOBS_PATH = "/jobs/"
+RESULTS_KEPT = 1024
+
+
+class BatchNote(TypedDict):
+    jobs: list[str]
+    loads: Loads
+
+
+class Invalid(Exception):
+    pass
+
+
+class Worker:
+    def __init__(self, model: Model, jobs_dir: Path, contract: Contract, probe: Probe, sample_seconds: float) -> None:
+        self._model = model
+        self._jobs_dir = jobs_dir
+        self._contract = contract
+        self._probe = probe
+        self._sample_seconds = sample_seconds
+        self._guard = threading.Lock()
+        self._results: dict[str, JobResult | None] = {}
+        self._latest: dict[str, Job] = {}
+        self._batches: list[BatchNote] = []
+        self._waiting: queue.Queue[list[Job]] = queue.Queue()
+
+    def accept(self, documents: object) -> list[str]:
+        if not isinstance(documents, list) or not documents:
+            raise Invalid("jobs must be a list with at least one job")
+        for index, document in enumerate(documents):
+            problems = self._contract.problems("job", document)
+            if problems:
+                raise Invalid(f"job {index} breaks the job schema: {'; '.join(problems)}")
+        jobs = cast(list[Job], documents)
+        keys = [job["job_key"] for job in jobs]
+        if len(set(keys)) != len(keys):
+            raise Invalid("two jobs of the batch have the same job_key")
+        with self._guard:
+            for job in jobs:
+                self._results.pop(job["job_key"], None)
+                self._results[job["job_key"]] = None
+                self._latest[job["job_key"]] = job
+            for key in list(self._results)[:-RESULTS_KEPT]:
+                if self._results[key] is not None:
+                    del self._results[key]
+                    del self._latest[key]
+        self._waiting.put(jobs)
+        return keys
+
+    def result_of(self, key: str) -> tuple[bool, JobResult | None]:
+        with self._guard:
+            return key in self._results, self._results.get(key)
+
+    def status(self) -> dict[str, Any]:
+        with self._guard:
+            return {"batches": list(self._batches), "busy": any(result is None for result in self._results.values())}
+
+    def draw_batches_forever(self) -> None:
+        while True:
+            jobs = self._waiting.get()
+            try:
+                self._draw(jobs)
+            except Exception as fault:  # noqa: BLE001
+                ended = f"the batch ended on {type(fault).__name__}: {fault}"
+                print(ended, file=sys.stderr, flush=True)
+                self._fail_the_unanswered(jobs, ended)
+
+    def _fail_the_unanswered(self, jobs: list[Job], error: str) -> None:
+        with self._guard:
+            for job in jobs:
+                key = job["job_key"]
+                if self._latest.get(key) is job and self._results.get(key) is None:
+                    self._results[key] = {
+                        "version": 2,
+                        "job_key": key,
+                        "status": "failed",
+                        "outputs": {},
+                        "metrics": {},
+                        "model_revision": None,
+                        "tool_versions": {},
+                        "error": error,
+                    }
+
+    def _draw(self, jobs: list[Job]) -> None:
+        before = self._model.loads()
+        sampler = Sampler(self._probe, self._sample_seconds)
+
+        posted = {job["job_key"]: job for job in jobs}
+
+        def report(result: JobResult) -> None:
+            problems = self._contract.problems("job-result", result)
+            if problems:
+                result = {
+                    "version": 2,
+                    "job_key": result["job_key"],
+                    "status": "failed",
+                    "outputs": {},
+                    "metrics": {},
+                    "model_revision": None,
+                    "tool_versions": {},
+                    "error": f"the worker built a result that breaks the job-result schema: {'; '.join(problems)}",
+                }
+            key = result["job_key"]
+            with self._guard:
+                if self._latest.get(key) is posted[key]:
+                    self._results[key] = result
+
+        try:
+            run_batch(
+                self._model, [(job, self._jobs_dir / job["job_key"]) for job in jobs], self._contract, sampler, report
+            )
+        finally:
+            after = self._model.loads()
+            note: BatchNote = {
+                "jobs": [job["job_key"] for job in jobs],
+                "loads": {
+                    "encoder": after["encoder"] - before["encoder"],
+                    "denoiser": after["denoiser"] - before["denoiser"],
+                },
+            }
+            with self._guard:
+                self._batches.append(note)
+
+
+def declared(model: Model) -> dict[str, Any]:
+    return {
+        "tool": {"name": TOOL_NAME, "version": TOOL_VERSION},
+        "model_revision": model.revision,
+        "variants": {name: {"min_vram_mib": variant.min_vram_mib} for name, variant in VARIANTS.items()},
+    }
+
+
+def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+        def _answer(self, status: HTTPStatus, body: object) -> None:
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _body(self) -> object:
+            try:
+                return json.loads(self.rfile.read(int(self.headers.get("content-length", "0"))))
+            except ValueError as error:
+                raise Invalid(f"the body is not JSON: {error}") from error
+
+        def do_POST(self) -> None:
+            try:
+                body = self._body()
+                if self.path == "/batches":
+                    jobs = body.get("jobs") if isinstance(body, dict) else None
+                elif self.path == "/jobs":
+                    jobs = [body]
+                else:
+                    return self._answer(HTTPStatus.NOT_FOUND, {"error": f"no such path {self.path}"})
+                self._answer(HTTPStatus.ACCEPTED, {"job_keys": worker.accept(jobs)})
+            except Invalid as invalid:
+                self._answer(HTTPStatus.BAD_REQUEST, {"error": str(invalid)})
+
+        def do_GET(self) -> None:
+            if self.path == "/variants":
+                return self._answer(HTTPStatus.OK, declared(model))
+            if self.path == "/gpu":
+                return self._answer(HTTPStatus.OK, {"pids": [] if worker.status()["busy"] else [os.getpid()]})
+            if self.path == "/status":
+                return self._answer(HTTPStatus.OK, worker.status())
+            if not self.path.startswith(JOBS_PATH):
+                return self._answer(HTTPStatus.NOT_FOUND, {"error": f"no such path {self.path}"})
+            key = self.path.removeprefix(JOBS_PATH)
+            known, result = worker.result_of(key)
+            if not known:
+                return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such job"})
+            if result is None:
+                return self._answer(HTTPStatus.ACCEPTED, {"job_key": key})
+            self._answer(HTTPStatus.OK, result)
+
+    return Handler
+
+
+def model_named(name: str) -> tuple[Model, Probe]:
+    if name == STAND_IN:
+        from .stand_in import StandIn
+
+        return StandIn(), no_gpu
+    from .flux import Flux2Klein
+
+    return Flux2Klein(), nvidia_smi
+
+
+def main(arguments: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="worker.py", description="the klein image worker: draws batches of jobs")
+    parser.add_argument("--jobs-dir", type=Path, required=True, help="where the runner's job folders are, by job key")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8188)
+    parser.add_argument("--model", choices=[FLUX, STAND_IN], default=FLUX)
+    parser.add_argument("--schemas", type=Path, default=SCHEMAS, help="the folder of the core's JSON Schema files")
+    parser.add_argument("--sample-seconds", type=float, default=1.0, help="the time between two GPU samples")
+    options = parser.parse_args(arguments)
+    model, probe = model_named(options.model)
+    worker = Worker(model, options.jobs_dir, Contract(options.schemas), probe, options.sample_seconds)
+    threading.Thread(target=worker.draw_batches_forever, daemon=True).start()
+    server = ThreadingHTTPServer((options.host, options.port), handler_for(worker, model))
+    print(f"listening on http://{options.host}:{server.server_address[1]}", flush=True)
+    server.serve_forever()

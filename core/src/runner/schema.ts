@@ -23,6 +23,23 @@ const HttpTransport = Type.Object(
         "the worker's base URL: POST <url>/jobs takes a job, GET <url>/jobs/<job_key> answers 202 while it runs and 200 with its result",
     }),
     poll_ms: Type.Optional(Type.Integer({ minimum: 1 })),
+    batch: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description:
+          "the most jobs of this worker sent together, in one POST <url>/batches, so the worker loads its model once for them; absent: one job per POST <url>/jobs",
+      }),
+    ),
+  },
+  closed,
+);
+
+const InProcessTransport = Type.Object(
+  {
+    kind: Type.Enum(["in-process"]),
+    stage: Type.String({
+      description: "a stage the core runs in the runner's own process, by its name in core/src/stages/",
+    }),
   },
   closed,
 );
@@ -39,7 +56,7 @@ const Variant = Type.Object(
 
 export const Worker = Type.Object(
   {
-    transport: Type.Union([SubprocessTransport, HttpTransport]),
+    transport: Type.Union([SubprocessTransport, HttpTransport, InProcessTransport]),
     tool: Tool,
     image: WorkerImage,
     variants: MapOf(Variant, {
@@ -131,3 +148,4 @@ export type BatchState = Static<typeof BatchState>;
 export type QueueEntry = Static<typeof QueueEntry>;
 export type RunnerEvent = Static<typeof RunnerEvent>;
 export type Gate = Static<typeof Gate>;
+export type Placement = Static<typeof Placement>;

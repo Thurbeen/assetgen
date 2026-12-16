@@ -25,6 +25,9 @@ const GATE_NEEDS: Record<Gate, StageState> = { checks: "checked", qa: "qa-passed
 export const isProduced = (record: StageRecord | undefined): boolean =>
   record !== undefined && RANK[record.state] >= RANK.produced;
 
+export const checksNotPassed = (record: StageRecord): string[] =>
+  (record.checks ?? []).filter((check) => !check.passed).map((check) => check.message);
+
 export type Manifests = Map<string, Manifest>;
 
 export function loadManifest(store: string, asset: string): Manifest | undefined {
@@ -92,7 +95,7 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
   if (decisions.includes("redo")) return { state: "redo", comment: [...comments].join("; "), ...note };
   if (all("approved")) return { state: "approved", comment: "", ...note };
   if (all("approved", "qa-passed")) return { state: "qa-passed", comment: "", ...note };
-  return { state: "checked", comment: "", ...note };
+  return { state: checksNotPassed(record).length > 0 ? "produced" : "checked", comment: "", ...note };
 }
 
 export type Reviewed = { changed: Set<string>; decisions: Map<StageRecord, Decision> };

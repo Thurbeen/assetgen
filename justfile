@@ -7,7 +7,7 @@ default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit python-audit typescript python python-types blender (private-content "--range" "origin/main..HEAD")
+gate: workflows large-files lint audit python-audit typescript python python-types blender klein (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package.
 typescript *PACKAGES=typescript_packages:
@@ -58,6 +58,14 @@ blender:
     cd workers/blender && uv run --locked mypy
     cd workers/blender && ./generate-contract.sh && git diff --exit-code -- assetgen_blender/contract
     cd core && npm ci && npm run test:blender
+
+# Lint and type check the klein image worker, check its generated types, and run it through the runner with its stand-in model.
+klein:
+    cd workers/klein && uv run --locked ruff check
+    cd workers/klein && uv run --locked ruff format --check
+    cd workers/klein && uv run --locked mypy
+    cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- assetgen_klein/contract)"
+    cd core && npm ci && npm run test:klein
 
 # Audit the GitHub Actions workflows: pinned actions, permissions, injection.
 workflows:

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/klein-params.schema.json",
+  "type": "object",
+  "required": ["seed", "width", "height", "steps", "draws"],
+  "properties": {
+    "variant": {
+      "type": "string",
+      "description": "a variant the worker declares; default when absent"
+    },
+    "tier": {
+      "enum": ["draft", "final"],
+      "description": "the quality tier the core built the job for; the worker does not read it"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "the seed of every draw of the job"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 16,
+      "multipleOf": 16
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 16,
+      "multipleOf": 16
+    },
+    "steps": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "draws": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["output", "prompt", "references"],
+        "properties": {
+          "output": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.png$",
+            "description": "the PNG file the draw writes in the job's output_dir"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "the whole prompt, composed by the core"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "names of the job's inputs the image is redrawn from, in order; none for text to image"
+          }
+        },
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "redo_comments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "the redo comments the runner adds; the worker does not read them"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Klein job params",
+  "description": "the params of a job of the klein image worker: the images to draw, each a prompt, a seed and its reference inputs"
+}
