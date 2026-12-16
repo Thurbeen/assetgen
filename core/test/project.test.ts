@@ -133,6 +133,7 @@ test("a flat kind is drawn from the front only, flat and centred, and its rules 
   assert.equal(rules.status, 0, rules.stderr);
   assert.match(conceptPrompt(withCards, { ...card, kind: "planter" }), /^(?!.*flat 2D)/);
   const broken = { ...withCards, kinds: { card: { body: "object", flat: true, views: ["top"] } } };
+  assert.throws(() => readProject(written(broken)), /card is flat/);
   const check = spawnSync(process.execPath, [CLI, "project", "check", written(broken)], { encoding: "utf8" });
   assert.equal(check.status, 1);
   assert.match(check.stderr, /card is flat: it has no views besides the front/);
@@ -146,7 +147,11 @@ test("the shadow rule is structured: no cast shadow by default, a ground shadow 
   const shadowed = { ...project, shadow: "ground" as const };
   assert.match(conceptPrompt(shadowed, asset), /soft shadow on the ground/);
   const inFraming = { ...project, framing: "plain background, no cast shadow" };
-  assert.throws(() => readProject(written(inFraming)), /framing speaks of shadows/);
+  assert.equal(
+    readProject(written(inFraming)).framing,
+    "plain background, no cast shadow",
+    "an older config still loads",
+  );
   const check = spawnSync(process.execPath, [CLI, "project", "check", written(inFraming)], { encoding: "utf8" });
   assert.equal(check.status, 1);
   assert.match(check.stderr, /framing speaks of shadows: use the shadow field/);

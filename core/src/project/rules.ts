@@ -171,19 +171,21 @@ export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChec
 
 export function readProject(path: string): ProjectConfig {
   const project = parseProject(path);
-  const problems = projectProblems(project);
+  const problems = kindProblems(project);
   if (problems.length > 0) throw new Error(`${path}: ${problems.join("; ")}`);
   return project;
 }
 
-export function projectProblems(project: ProjectConfig, assets: readonly AssetRef[] = []): string[] {
-  const flatWithViews = Object.entries(project.kinds)
+const kindProblems = (project: ProjectConfig): string[] =>
+  Object.entries(project.kinds)
     .filter(([, kind]) => kind.flat && kind.views.length > 0)
     .map(([name]) => `${name} is flat: it has no views besides the front`);
+
+export function projectProblems(project: ProjectConfig, assets: readonly AssetRef[] = []): string[] {
   const shadowInFraming = /shadow/i.test(project.framing) ? ["framing speaks of shadows: use the shadow field"] : [];
   const undeclared = assets.filter((asset) => !Object.hasOwn(project.kinds, asset.kind));
   const strays = undeclared.length
     ? [`${undeclared.map((a) => `${a.id} (${a.kind})`).join(", ")}: kind not declared in ${project.name}`]
     : [];
-  return [...flatWithViews, ...shadowInFraming, ...strays];
+  return [...kindProblems(project), ...shadowInFraming, ...strays];
 }
