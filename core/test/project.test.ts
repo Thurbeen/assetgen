@@ -145,7 +145,7 @@ test("the shadow rule is structured: no cast shadow by default, a ground shadow 
   const asset = { id: "pot", kind: "planter", prompt: "A clay pot" };
   assert.match(conceptPrompt(project, asset), /No cast shadow on the ground.*only its own shading/);
   assert.match(viewPrompt(project, asset, "top"), /No cast shadow/);
-  assert.match(viewChecklist(project, asset).shadow, /No cast shadow/);
+  assert.match(viewChecklist(project, asset).shadow ?? "", /No cast shadow/);
   const shadowed = { ...project, shadow: "ground" as const };
   assert.match(conceptPrompt(shadowed, asset), /soft shadow on the ground/);
   const inFraming = { ...project, framing: "plain background, no cast shadow" };
@@ -222,4 +222,31 @@ test("a still asset gets a rig-pose image only for the views its config corrects
   );
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(Object.keys(JSON.parse(run.stdout).rig_pose), ["top"]);
+});
+
+test("a background with no subject on a field is refused on a kind or an asset that the 3D step builds", () => {
+  const composedGnome = {
+    ...project,
+    kinds: { ...project.kinds, gnome: { ...project.kinds.gnome, background: "composed" } },
+  };
+  assert.throws(
+    () => readProject(written(composedGnome)),
+    /gnome: a composed background has no subject to build in 3D/,
+  );
+  const tiledTrellis = { ...project, assets: { trellis: { views: ["back"], background: "full-bleed" } } };
+  assert.throws(
+    () => readProject(written(tiledTrellis)),
+    /trellis: a full-bleed background has no subject to build in 3D/,
+  );
+});
+
+test("project check resolves each listed asset, so a composed override on an animated kind is refused", () => {
+  const composedTom = { ...project, assets: { tom: { background: "composed" } } };
+  const assets = join(tempDir("assets"), "assets.json");
+  writeFileSync(assets, JSON.stringify([{ id: "tom", kind: "gnome" }]));
+  const check = spawnSync(process.execPath, [CLI, "project", "check", written(composedTom), assets], {
+    encoding: "utf8",
+  });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /tom: a composed background has no subject to build in 3D/);
 });

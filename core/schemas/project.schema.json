@@ -113,7 +113,11 @@
             },
             "flat": {
               "type": "boolean",
-              "description": "a flat 2D image such as an icon: drawn from the front only, flat and centred"
+              "description": "a flat 2D image such as an icon: drawn from the front only, flat, centred unless its background has no field"
+            },
+            "background": {
+              "enum": ["field", "dark", "full-bleed", "composed"],
+              "description": "field (the default): the project's framing; dark: one subject on a plain black field; full-bleed: a tileable texture edge to edge; composed: a full design with its own background"
             }
           },
           "additionalProperties": false
@@ -146,6 +150,10 @@
               },
               "uniqueItems": true,
               "description": "the views redrawn from the approved concept for the 3D step; an animated asset gets all its views by default"
+            },
+            "background": {
+              "enum": ["field", "dark", "full-bleed", "composed"],
+              "description": "field (the default): the project's framing; dark: one subject on a plain black field; full-bleed: a tileable texture edge to edge; composed: a full design with its own background"
             },
             "reason": {
               "type": "string",
