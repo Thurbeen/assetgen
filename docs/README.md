@@ -22,6 +22,7 @@ Built so far:
 | Page | What it holds |
 | --- | --- |
 | [Store contract](store-contract.md) | Unit 1, in `core/`: the schema of each store document, the readers of today's store, and the `verify` command. |
+| [Quality checks](quality-checks.md) | Unit 7, in `core/src/mesh/`: the mesh, UV, texture, silhouette and LOD measures, their thresholds, and the `check` command. |
 
 Diagrams:
 
