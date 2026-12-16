@@ -5,6 +5,21 @@ from __future__ import annotations
 from typing import Any, Literal, NotRequired, TypedDict
 
 
+class Check(TypedDict):
+    name: str
+    passed: bool
+    value: float | None
+    limit: float
+    message: str
+
+
+class GpuSample(TypedDict):
+    seconds: float
+    util: float
+    memory_mib: int
+    phase: Literal["load", "compute", "io"]
+
+
 type JobKey = str
 
 
@@ -34,6 +49,8 @@ class JobResult(TypedDict):
     status: Literal["ok", "failed"]
     outputs: dict[str, Sha256]
     metrics: dict[str, Any]
+    checks: NotRequired[list[Check]]
     model_revision: str | None
     tool_versions: dict[str, str]
     error: NotRequired[str]
+    gpu_samples: NotRequired[list[GpuSample]]
