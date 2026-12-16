@@ -119,7 +119,8 @@ A config with no `projects` list describes one project, with id `default`, named
 
 | Key | What it reads |
 | --- | --- |
-| `kinds` | Maps a kind to an icon style: `character`, `creature`, `armor`, `weapon`, `prop`, `tile`, `icon`, `item`, `vfx`, `surface`, `ui` or `brand`. A kind named like a style, or starting with one and a dash (`icon-class`), needs no entry. |
+| `project_config` | The path of the project's [project config](docs/project-config.md). Its kinds give the icon style (`humanoid` is `character`, `creature` is `creature`, `object` is `prop`), its views per kind and per asset replace `review.views`, its `steps` are used when the dashboard config has none, and each review item carries the asset's view rules. |
+| `kinds` | Maps a kind to an icon style, over the project config's: `character`, `creature`, `armor`, `weapon`, `prop`, `tile`, `icon`, `item`, `vfx`, `surface`, `ui` or `brand`. A kind named like a style, or starting with one and a dash (`icon-class`), needs no entry. |
 | `progress.coverage` | `rows` of `id`, `kind`, `status`, `round` (such as `r1+r1-top`, a round plus single-view rounds) and the `present` views. |
 | `progress.manifests` | `<name>.json` with `round` and `assets` (`id`, `views`, `description`). |
 | `progress.done` | `<name>.done` once a manifest has run. |
@@ -127,7 +128,7 @@ A config with no `projects` list describes one project, with id `default`, named
 | `progress.driver`, `driver_env` | The process that runs the queue, and its environment variable that lists it. `queue_file` is read when the driver is not running. |
 | `qa.findings` | A list of `asset`, `view`, `round`, `file`, `severity`, `status`, `what`, `fix`, `queued_as`. |
 | `qa.reviewed` | A glob of files listing the images QA has looked at: `asset`, `view`, `round`. |
-| `review.views` | The views to review for a kind, or for the style it maps to in `kinds`. Other views are neither shown nor waited for. Kinds not listed are reviewed on every view they have. |
+| `review.views` | For a kind the project config does not name: the views to review for a kind, or for the style it maps to in `kinds`. Other views are neither shown nor waited for. Kinds not listed are reviewed on every view they have. |
 | `device` | Device metrics, read from `proc` (default `/proc`), `sys` (default `/sys`) and `nvidia_smi` (default `["nvidia-smi"]`) every `sample_seconds`. |
 | `palette.colours`, `palette.accents` | The named colours shown as swatches, grouped by `role`, and the glowing accents. `hex` is how the page shows a name. |
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. An `accent` field on a manifest asset records the accent it was drawn with, and wins. |

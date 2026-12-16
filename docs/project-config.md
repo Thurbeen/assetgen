@@ -1,6 +1,6 @@
 # Project config
 
-assetgen serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages and the review checklist read only that file; they never name a kind, a view set or a style of their own. The Python pipeline still reads its TOML profiles.
+assetgen serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file; they never name a kind, a view set or a style of their own. The Python pipeline still reads its TOML profiles.
 
 | What | Where |
 | --- | --- |
@@ -11,8 +11,8 @@ assetgen serves any game. What belongs to one game sits in that game's project c
 
 ```text
 project.json ──► readProject ──► view and pose rules ──┬─► concept and view prompts (kleinBatch)
- (validated)                     viewsOf, poseRule,    └─► review checklist (project rules)
-                                 viewChecklist
+ (validated)                     viewsOf, poseRule,    ├─► review checklist (project rules)
+                                 viewChecklist         └─► dashboard: views, rules and step labels per asset
 ```
 
 ## Fields
@@ -33,13 +33,14 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `kinds.<kind>.views` | The views drawn after the front: any of `back`, `left`, `right`, `top`. |
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
 | `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
+| `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. A dashboard project's own `steps` win. |
 | `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |
 
 An asset of a kind the config does not name is refused. A view outside the five below is refused when the config is read.
 
 ## View rules
 
-The front is always the concept itself. A project picks which other views each kind gets; the meaning of each view is fixed here, so the generator and the review checklist agree on it.
+The front is always the concept itself. A project picks which other views each kind gets; the meaning of each view is fixed here, so the generator, the review checklist and the dashboard agree on it.
 
 | View | Camera | Which way the subject faces |
 | --- | --- | --- |
@@ -68,7 +69,7 @@ An object, or a kind that is not animated, gets no pose rule: `animated` on an o
 
 ## The review checklist
 
-`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the consistency rules, the framing, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it.
+`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the consistency rules, the framing, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
 
 ```sh
 node core/src/cli.ts project check examples/tabletop/project.json
