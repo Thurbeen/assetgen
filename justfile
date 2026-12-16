@@ -6,7 +6,7 @@ default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit typescript python (private-content "--range origin/main..HEAD")
+gate: workflows large-files lint audit typescript python (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package that exists.
 typescript *PACKAGES=typescript_packages:
@@ -37,28 +37,22 @@ audit:
 
 # Lint, format check and test the Python pipeline.
 python:
-    uv sync --locked
-    uv run ruff check
-    uv run ruff format --check
-    uv run pytest
+    uv run --locked ruff check
+    uv run --locked ruff format --check
+    uv run --locked pytest
 
 # Audit the GitHub Actions workflows: pinned actions, permissions, injection.
 workflows:
     uvx zizmor@1.33.1 --offline .github/workflows
 
-# Fail when a tracked file is larger than the limit.
+# Fail when a file committed at HEAD is larger than the limit.
 large-files:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    large=$(git ls-files -z | xargs -0 sh -c 'find "$@" -maxdepth 0 -size +{{ largest_tracked_file_kib }}k 2>/dev/null' _)
-    if [ -n "$large" ]; then
-        printf 'Tracked files over {{ largest_tracked_file_kib }} KiB:\n%s\n' "$large" >&2
-        exit 1
-    fi
+    git ls-tree -r -l HEAD | awk -v limit={{ largest_tracked_file_kib }} '$4 != "-" && $4 > limit * 1024 { print "over " limit " KiB: " $0; found = 1 } END { exit found }'
 
 # Fail on a private project's name. No argument reads the staged files; see docs/private-content.md.
+[positional-arguments]
 private-content *ARGS:
-    python3 scripts/private_content.py check {{ ARGS }}
+    python3 scripts/private_content.py check "$@"
 
 # Check that $PR_TITLE is a Conventional Commit.
 pr-title:

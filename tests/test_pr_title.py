@@ -40,6 +40,7 @@ def test_a_conventional_title_passes(title):
         ("feat(Core): a lantern prop", "not a Conventional Commit"),
         ("feat: ", "not a Conventional Commit"),
         ("feat: a lantern prop (#12)", "already ends in a (#N) reference"),
+        ("feat: a lantern prop(#12)", "already ends in a (#N) reference"),
         ("", "empty"),
     ],
 )

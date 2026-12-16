@@ -56,6 +56,16 @@ def test_the_aggregate_check_needs_every_ci_job():
     assert set(jobs[AGGREGATE_JOB]["needs"]) == set(jobs) - {AGGREGATE_JOB}
 
 
+def test_the_aggregate_check_runs_when_a_job_failed():
+    assert workflow("ci.yml")["jobs"][AGGREGATE_JOB]["if"] == "always()"
+
+
+def test_no_gate_step_is_allowed_to_fail_or_be_skipped():
+    steps = [step for path in WORKFLOWS for job in workflow(path.name)["jobs"].values() for step in job["steps"]]
+    gate_steps = [step for step in steps if step.get("run", "").startswith("just ")]
+    assert [step for step in gate_steps if "if" in step or "continue-on-error" in step] == []
+
+
 def test_the_typescript_matrix_is_the_gate_package_list():
     matrix = workflow("ci.yml")["jobs"]["typescript"]["strategy"]["matrix"]["package"]
     assert matrix == justfile()["assignments"]["typescript_packages"]["value"].split()

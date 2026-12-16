@@ -11,7 +11,7 @@ import sys
 
 TYPES = ("feat", "fix", "perf", "refactor", "docs", "style", "test", "chore", "build", "ci", "revert")
 CONVENTIONAL = re.compile(rf"({'|'.join(TYPES)})(\([a-z0-9][a-z0-9-]*\))?!?: \S.*")
-SQUASH_REFERENCE = re.compile(r"\s\(#\d+\)\s*$")
+SQUASH_REFERENCE = re.compile(r"\(#\d+\)\s*$")
 
 
 def problem(title: str) -> str | None:

@@ -22,9 +22,9 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 | `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each of `core` and `dashboard` that has a `package.json`. `tsc` runs in strict mode. | `core (TypeScript)`, `dashboard (TypeScript)` |
 | `lint` | Biome's linter over `core/` and `dashboard/`, configured in [biome.json](../biome.json). | `lint (TypeScript)` |
 | `audit` | `npm audit` on every npm lockfile. | `audit (npm)` |
-| `python` | `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest`. | `pipeline (Python)` |
+| `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile. | `pipeline (Python)` |
 | `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
-| `large-files` | Fails on a tracked file over 1024 KiB. | `large files` |
+| `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
 | `private-content` | The [private content check](private-content.md). The gate gives it `--range origin/main..HEAD`, CI gives it the event. | `check` |
 
 Two more checks run on a pull request:
@@ -43,6 +43,8 @@ Two more checks run on a pull request:
 | `git commit` | `just private-content` on the staged files, then on the commit message. |
 | `git push` | `just gate`. |
 
+The push hook checks the checkout, not the commits being pushed: push the branch that is checked out. It needs the network (`npm ci`, `npm audit`, `uvx`) and an `origin/main`, and it replaces `node_modules`. `git push --no-verify` skips it; CI runs the same recipes.
+
 ## Adding a check
 
 1. Add a recipe to the justfile and name it in the dependencies of `gate`. A recipe that needs a tool only CI installs skips with a message when the tool is missing, as `typescript` does for a missing package.
@@ -51,7 +53,7 @@ Two more checks run on a pull request:
 
 A check that belongs to an existing recipe, such as one more test command in `python`, is a line in that recipe and nothing else.
 
-`tests/test_gate.py` fails when a recipe of the gate runs in no workflow, when a job of `ci.yml` runs no recipe of the gate, when `all-checks` does not need a job, when the TypeScript matrix and the justfile name different packages, and when the hook or [AGENTS.md](../AGENTS.md) runs something other than `just gate`.
+`tests/test_gate.py` fails when a recipe of the gate runs in no workflow, when a job of `ci.yml` runs no recipe of the gate, when a step that runs a recipe may fail or be skipped, when `all-checks` does not need a job or does not run after a failure, when the TypeScript matrix and the justfile name different packages, and when the hook or [AGENTS.md](../AGENTS.md) runs something other than `just gate`.
 
 A new TypeScript package is one word in two places: `typescript_packages` in the justfile and `matrix.package` in `ci.yml`. Biome reads its folder once it is in `files.includes` of `biome.json`.
 
