@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from typing import Literal
 
@@ -26,8 +25,8 @@ AMBIENT, DIFFUSE = 0.3, 0.55
 
 def run(folder: Path, proxy: Proxy = "mesh") -> dict[str, str]:
     state = asset.load(folder)
-    params = json.loads(json.dumps(state["params"]))
-    wanted = list(views.prompts_for(state, params["views"]))
+    params = state["params"]["views"]
+    wanted = list(views.prompts_for(state, params))
     mesh = proxy_mesh(folder, proxy)
     size = concept_size(folder)
     scale = common_scale(mesh, wanted, size)
@@ -35,9 +34,10 @@ def run(folder: Path, proxy: Proxy = "mesh") -> dict[str, str]:
     for side in wanted:
         name = f"shape_{side}.png"
         draw(mesh, side, size, scale).save(folder / name)
-        params["views"][f"{side}_shape"] = name
+        params[f"{side}_shape"] = name
         written[side] = name
-    asset.replace_params(folder, params)
+    asset.mark_stale_from(state, "views")
+    asset.save(folder, state)
     return written
 
 

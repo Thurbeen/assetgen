@@ -130,6 +130,7 @@ def test_a_mesh_with_inward_faces_still_leaves_no_hole_in_the_guide(tmp_path: Pa
     guide.run(folder)
 
     pixels = np.asarray(Image.open(folder / "shape_top.png").convert("L")) < 250
+    assert pixels.any()
     rows, columns = np.nonzero(pixels)
     assert pixels[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1].all()
 
@@ -151,3 +152,17 @@ def test_the_back_is_mirrored_from_the_front_and_the_top_has_the_front_at_the_bo
 
     assert marker_side("back", slice(0, 3)) == "left"
     assert marker_side("top", slice(-3, None)) == "right"
+
+
+def test_a_guide_drawn_again_over_an_earlier_one_marks_the_views_stale(tmp_path: Path):
+    folder = example_asset(tmp_path, "coin-token")
+    guide.run(folder, proxy="slab")
+    state = asset.load(folder)
+    for stage in asset.STAGES:
+        state["stages"][stage]["status"] = "done"
+    asset.save(folder, state)
+    with_box_proxy(folder)
+
+    guide.run(folder)
+
+    assert asset.load(folder)["stages"]["views"]["status"] == "stale"
