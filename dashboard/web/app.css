@@ -204,6 +204,22 @@ main:focus-visible {
   .rail .nav .nav-sub {
     display: none;
   }
+  .rail .nav a[aria-current="true"] {
+    background: linear-gradient(90deg, rgba(255, 107, 44, 0.2), rgba(255, 107, 44, 0.05));
+  }
+  .rail .nav a[aria-current="true"]::before {
+    content: "";
+    position: absolute;
+    left: -10px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--ember);
+  }
+  .rail .nav a[aria-current="true"] .ic {
+    color: var(--ember-2);
+  }
   .seg {
     margin-bottom: 8px;
   }
@@ -325,12 +341,12 @@ main:focus-visible {
   background: var(--surface);
   color: var(--text);
 }
-.nav a[aria-current] {
+.nav a[aria-current="page"] {
   background: linear-gradient(90deg, rgba(255, 107, 44, 0.2), rgba(255, 107, 44, 0.05));
   color: var(--text);
   font-weight: 600;
 }
-.nav a[aria-current]::before {
+.nav a[aria-current="page"]::before {
   content: "";
   position: absolute;
   left: -12px;
@@ -341,7 +357,7 @@ main:focus-visible {
   background: var(--ember);
   box-shadow: 0 0 12px var(--ember);
 }
-.nav a[aria-current] .ic {
+.nav a[aria-current="page"] .ic {
   color: var(--ember-2);
 }
 .nav a:focus-visible,

@@ -336,7 +336,7 @@ describe("assetgen dashboard in a browser", {
           const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
           const side = document.querySelector(".side");
           const pages = [...new Set([...document.querySelectorAll("a[aria-current=page]")].filter(visible).map((a) => a.getAttribute("href").replace(/^\\/p\\/default/, "")))];
-          const railMarks = getComputedStyle(side).display === "none" || [...side.querySelectorAll("a[aria-current]")].some(visible);
+          const railMarks = getComputedStyle(side).display === "none" || [...side.querySelectorAll("a[data-nav]")].filter(visible).filter((a) => getComputedStyle(a, "::before").content !== "none").length === 1;
           return { pages, railMarks, reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
         const compact = phones.includes(viewport) || landscapes.includes(viewport);
@@ -344,7 +344,7 @@ describe("assetgen dashboard in a browser", {
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
         assert.deepEqual(nav.pages, [route], `${viewport.name} ${route}: links marked as the current page`);
-        assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar marks no section`);
+        assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar does not highlight exactly one section`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
       }
     }
