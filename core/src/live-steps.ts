@@ -95,7 +95,9 @@ function timesOf(record: StageRecord): { started?: number; ended?: number } {
   const ended = instant(record.ended_at) ?? instant(record.finished);
   const started =
     instant(record.started_at) ??
-    (ended !== undefined && typeof record.seconds === "number" ? ended - record.seconds * 1000 : undefined);
+    (ended !== undefined && typeof record.seconds === "number"
+      ? instant(new Date(ended - record.seconds * 1000).toJSON() ?? undefined)
+      : undefined);
   return {
     ...(started !== undefined ? { started } : {}),
     ...(ended !== undefined && (started === undefined || ended >= started) ? { ended } : {}),

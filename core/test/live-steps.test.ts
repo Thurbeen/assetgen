@@ -137,3 +137,14 @@ test("a live store whose logs folder or work folder is a file, or whose metrics 
   assert.equal(crate.metrics, undefined);
   assert.equal(stepOf(report, "barrel", "first", "concept").state, "queued");
 });
+
+test("a stage record whose seconds give no valid start time still gives its run", () => {
+  const fixture = liveStore();
+  writeFileSync(
+    join(fixture.store, "crate", "work", "first", "asset.json"),
+    JSON.stringify({ stages: { concept: { status: "done", finished: "2026-12-16T11:00:00", seconds: 1e20 } } }),
+  );
+  const crate = stepOf(stepsReport(fixture.store, NOW), "crate", "first", "concept");
+  assert.equal(crate.state, "done");
+  assert.equal(crate.started_at, undefined);
+});
