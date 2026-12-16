@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ContractError, WHOLE_DOCUMENT } from "./contract.ts";
 import {
@@ -38,9 +38,19 @@ function readJson(path: string): unknown {
   }
 }
 
+const NO_FOLDER_THERE = "ENOTDIR";
+
+function mayHoldManifest(folder: string): boolean {
+  try {
+    return lstatSync(join(folder, MANIFEST), { throwIfNoEntry: false }) !== undefined;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== NO_FOLDER_THERE;
+  }
+}
+
 export function listAssets(store: string): string[] {
   return readdirSync(store, { withFileTypes: true })
-    .filter((entry) => existsSync(join(store, entry.name, MANIFEST)))
+    .filter((entry) => mayHoldManifest(join(store, entry.name)))
     .map((entry) => entry.name)
     .sort();
 }

@@ -2,7 +2,7 @@
 
 The approved design for turning assetgen into one production system: a TypeScript runner, store and dashboard, with model inference and Blender kept as isolated workers.
 
-The design is dated 15 December 2026 (revision 8). Nothing in it is built, rented or bought. Tool versions, licences and prices were read from their sources that day. No model was run for it, so every quality statement about a model is a judgement until the bake-off in unit 8 measures it. "Not verified" marks in these pages are the design's own.
+The design is dated 15 December 2026 (revision 8). Unit 1 is built (see below); nothing else is, and nothing is rented or bought. Tool versions, licences and prices were read from their sources that day. No model was run for it, so every quality statement about a model is a judgement until the bake-off in unit 8 measures it. "Not verified" marks in these pages are the design's own.
 
 "The owner" in these pages is the person the design page addresses as "you": they review, approve and decide.
 
@@ -15,13 +15,13 @@ The design is dated 15 December 2026 (revision 8). Nothing in it is built, rente
 | [Cloud](cloud.md) | Provider prices as read on 15 December 2026, cost arithmetic from those prices, rules for using a rented GPU. |
 | [Plan](plan.md) | The starting point, the 17 units with what proves each, and their dependency order. |
 | [Risks](risks.md) | What can go wrong and the design's answer. |
+| [Private content check](private-content.md) | Not part of the design: how the repository keeps a private project's names out, and how to refresh its hash list. |
 
 Built so far:
 
 | Page | What it holds |
 | --- | --- |
-| [Store contract](store-contract.md) | Unit 1, in `core/`: the schema of each store document, the readers of today's store, and `assetgen verify`. |
-| [Private content check](private-content.md) | Not part of the design: how the repository keeps a private project's names out, and how to refresh its hash list. |
+| [Store contract](store-contract.md) | Unit 1, in `core/`: the schema of each store document, the readers of today's store, and the `verify` command. |
 
 Diagrams:
 

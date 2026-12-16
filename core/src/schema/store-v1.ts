@@ -2,7 +2,7 @@ import Type from "typebox";
 import { FreeForm, HashedFiles, MapOf, Timestamp, Version } from "./common.ts";
 
 const Stage = Type.Object({
-  status: Type.String({ description: "the Python pipeline's stage status: pending, done or failed today" }),
+  status: Type.String({ description: "the stage status its writer gives: pending, done or failed today" }),
   prompt: Type.Union([Type.String(), Type.Array(Type.String())]),
   seed: Type.Integer(),
   model: Type.String(),
@@ -27,7 +27,7 @@ export const ManifestV1 = Type.Object(
     kind: Type.Union([Type.String(), Type.Null()]),
     rounds: MapOf(Round),
   },
-  { title: "Asset manifest, version 1", description: "<asset>/manifest.json as the Python pipeline writes it today" },
+  { title: "Asset manifest, version 1", description: "<asset>/manifest.json as a store's own scripts write it today" },
 );
 
 const Approval = Type.Object({

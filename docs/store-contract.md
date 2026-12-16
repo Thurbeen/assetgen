@@ -1,6 +1,6 @@
 # Store contract
 
-Unit 1 of the [plan](plan.md#the-17-units), built in `core/`: the store contract of assetgen, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and `assetgen verify`.
+Unit 1 of the [plan](plan.md#the-17-units), built in `core/`: the store contract of assetgen, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and the `verify` command.
 
 It needs Node 26 or later, which runs the TypeScript directly. [TypeBox](https://github.com/sinclairzx81/typebox) is the one runtime dependency: it builds the JSON Schemas, derives the types and validates.
 
@@ -23,11 +23,11 @@ node src/cli.ts verify --store ~/assets --json
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | every named file is there and matches |
+| 0 | every named file is there and matches; a store whose manifests name no file passes |
 | 1 | a file is missing, differs or cannot be read, a manifest breaks the contract, or the folder holds no manifest; each one is listed |
 | 2 | wrong usage, or the store is not a folder |
 
-The JSON report holds `ok`, `store`, `assets`, `files`, `matched`, and the lists `mismatched`, `missing`, `unreadable` and `invalid`. A file is `unreadable` when it is a folder, cannot be opened, or a link takes it outside its asset folder. A `mismatched` entry has the asset, round, stage, file, the sha256 in the manifest (`expected`) and the sha256 of the file (`actual`).
+The JSON report holds `ok`, `store`, `assets`, `files`, `matched`, and the lists `mismatched`, `missing`, `unreadable` and `invalid`. A file is `unreadable` when it is not a regular file, cannot be opened, or a link takes it outside its asset folder. A `mismatched` entry has the asset, round, stage, file, the sha256 in the manifest (`expected`) and the sha256 of the file (`actual`).
 
 ## Documents
 
@@ -35,17 +35,17 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 
 | Schema | Document | Written by |
 | --- | --- | --- |
-| `manifest-v1` | `<asset>/manifest.json` as it is in the store today | the Python pipeline |
-| `approvals` | `_pipeline/approvals.json`, version 1 | the dashboard |
-| `coverage` | `_pipeline/coverage.json` | the Python pipeline |
-| `palette-proposals` | `_pipeline/palette-proposals.json`, when present | the dashboard |
-| `batch-manifest` | `_pipeline/manifests/<name>.json` | the Python pipeline |
+| `manifest-v1` | `<asset>/manifest.json` as it is in the store today | the store's own scripts |
+| `approvals` | `_pipeline/approvals.json`, version 1 | the review dashboard |
+| `coverage` | `_pipeline/coverage.json` | the store's own scripts |
+| `palette-proposals` | `_pipeline/palette-proposals.json`, when present | the review dashboard |
+| `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, contract version 2 | the runner, once it exists |
 | `reviews` | approvals and redo requests per stage, version 2 | the runner |
 | `findings` | QA findings, version 2 | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 
-The version 1 schemas describe the files other programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
+The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder and reviewed in a dashboard that is not on `main` yet (see the [plan](plan.md#starting-point)). This layout is not the `asset.json` work folder that `uv run assetgen` writes. The version 1 schemas describe the files those programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
 
 A version 2 manifest declares `"version": 2`. Each stage of a round records:
 
@@ -71,7 +71,7 @@ A version 2 review names the output hashes it decided on, so an approval is void
 
 | Function | Returns |
 | --- | --- |
-| `listAssets(store)` | the folders that hold a `manifest.json` |
+| `listAssets(store)` | the folders that hold a `manifest.json`, and any folder it cannot look into, so that `verify` reports it |
 | `readManifest(store, asset)` | `{contract: "v1" \| "v2", manifest}`; the manifest's `id` must be the folder's name |
 | `namedFiles(stored)` | every file a manifest names, with its round, stage and sha256 |
 | `readApprovals(store)`, `latestDecisions(approvals)` | the log, and for each asset and round the entry written last |

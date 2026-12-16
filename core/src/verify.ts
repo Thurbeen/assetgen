@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { ContractError } from "./contract.ts";
@@ -36,6 +36,7 @@ async function readInside(folder: string, file: string): Promise<Reading> {
   try {
     const path = await realpath(join(folder, file));
     if (!path.startsWith((await realpath(folder)) + sep)) return { error: `resolves outside its asset folder, to ${path}` };
+    if (!(await stat(path)).isFile()) return { error: "not a regular file" };
     return { sha256: await sha256OfFile(path) };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;

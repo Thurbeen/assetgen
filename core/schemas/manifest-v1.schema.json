@@ -63,7 +63,7 @@
               "properties": {
                 "status": {
                   "type": "string",
-                  "description": "the Python pipeline's stage status: pending, done or failed today"
+                  "description": "the stage status its writer gives: pending, done or failed today"
                 },
                 "prompt": {
                   "anyOf": [
@@ -132,5 +132,5 @@
     }
   },
   "title": "Asset manifest, version 1",
-  "description": "<asset>/manifest.json as the Python pipeline writes it today"
+  "description": "<asset>/manifest.json as a store's own scripts write it today"
 }

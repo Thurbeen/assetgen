@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { reportLines, verifyStore } from "./verify.ts";
 
-const USAGE = `usage: assetgen verify [--store PATH] [--json]
+const USAGE = `usage: node core/src/cli.ts verify [--store PATH] [--json]
 
   verify   recompute the sha256 of every file a manifest names; exit 1 when a
            file is missing, differs, or a manifest breaks the contract
@@ -11,7 +11,7 @@ const USAGE = `usage: assetgen verify [--store PATH] [--json]
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
   --json         print the report as JSON
 
-example: assetgen verify --store ~/assets --json`;
+example: node core/src/cli.ts verify --store ~/assets --json`;
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
@@ -40,6 +40,6 @@ const store = values.store ?? (process.env["ASSETGEN_STORE"] || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 
-const report = await verifyStore(store);
+const report = await verifyStore(store).catch((error: NodeJS.ErrnoException) => refuse(`--store ${store} cannot be read: ${error.code ?? error.message}`));
 console.log(values.json ? JSON.stringify(report, null, 1) : reportLines(report).join("\n"));
 process.exitCode = report.ok ? 0 : EXIT_FAILED;

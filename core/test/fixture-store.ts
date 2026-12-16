@@ -132,9 +132,17 @@ function removeEvenIfReadOnly(dir: string) {
   rmSync(dir, { recursive: true, force: true });
 }
 
+const tempDirs: string[] = [];
+process.on("exit", () => tempDirs.forEach(removeEvenIfReadOnly));
+
+export function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "assetgen-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
 export function makeStore(): string {
-  const store = mkdtempSync(join(tmpdir(), "assetgen-store-"));
-  process.on("exit", () => removeEvenIfReadOnly(store));
+  const store = makeTempDir();
   write(join(store, "hero", "work", "full", "concept.png"), IMAGES.heroConcept);
   write(join(store, "hero", "work", "full", "concept_back.png"), IMAGES.heroBack);
   link(join(store, "hero", "work", "full", "concept.png"), join(store, "hero", "concept", "full", "concept.png"));

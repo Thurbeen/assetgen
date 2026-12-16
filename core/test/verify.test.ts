@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { VerifyReport } from "../src/verify.ts";
-import { makeStore } from "./fixture-store.ts";
+import { makeStore, makeTempDir } from "./fixture-store.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 
 function verify(args: string[], env: Record<string, string> = {}) {
-  const run = spawnSync(process.execPath, [CLI, "verify", ...args], { encoding: "utf8", env: { ...process.env, ASSETGEN_STORE: "", ...env } });
+  const run = spawnSync(process.execPath, [CLI, "verify", ...args], { encoding: "utf8", timeout: 20_000, env: { ...process.env, ASSETGEN_STORE: "", ...env } });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
@@ -95,7 +94,7 @@ test("verify lists a named file it cannot read and still reports every other pro
   flipFirstByte(join(store, "hero", "views", "full", "concept_back.png"));
   const run = verify(["--store", store]);
   assert.equal(run.code, 1);
-  assert.match(run.stdout, /unreadable\s+crate\/concept\/r1\/concept\.png.*EISDIR/);
+  assert.match(run.stdout, /unreadable\s+crate\/concept\/r1\/concept\.png.*not a regular file/);
   assert.match(run.stdout, /mismatch\s+hero\/views\/full\/concept_back\.png/);
   const report = reportOf(["--store", store]);
   assert.deepEqual([report.unreadable.length, report.mismatched.length, report.matched], [1, 1, 1]);
@@ -110,7 +109,7 @@ test("verify counts a named file as missing when a folder on its path is a file"
 
 test("verify refuses a named file that a link takes outside its asset folder", () => {
   const store = makeStore();
-  const outside = mkdtempSync(join(tmpdir(), "assetgen-outside-"));
+  const outside = makeTempDir();
   renameSync(join(store, "crate", "concept"), join(outside, "concept"));
   symlinkSync(join(outside, "concept"), join(store, "crate", "concept"));
   const run = verify(["--store", store]);
@@ -120,7 +119,7 @@ test("verify refuses a named file that a link takes outside its asset folder", (
 
 test("verify checks an asset folder that is a link", () => {
   const store = makeStore();
-  const elsewhere = mkdtempSync(join(tmpdir(), "assetgen-linked-"));
+  const elsewhere = makeTempDir();
   renameSync(join(store, "crate"), join(elsewhere, "crate"));
   symlinkSync(join(elsewhere, "crate"), join(store, "crate"));
   const report = reportOf(["--store", store]);
@@ -132,4 +131,43 @@ test("verify exits non-zero on a folder that holds no manifest", () => {
   const run = verify(["--store", join(store, "_pipeline")]);
   assert.equal(run.code, 1);
   assert.match(run.stdout, /no manifest/);
+});
+
+test("verify reports an asset whose manifest it cannot reach instead of skipping it", () => {
+  const store = makeStore();
+  chmodSync(join(store, "crate"), 0o000);
+  try {
+    const run = verify(["--store", store]);
+    assert.equal(run.code, 1);
+    assert.match(run.stdout, /invalid\s+\S*crate\/manifest\.json: .*EACCES/);
+  } finally {
+    chmodSync(join(store, "crate"), 0o755);
+  }
+  rmSync(join(store, "hero", "manifest.json"));
+  symlinkSync(join(store, "hero", "gone.json"), join(store, "hero", "manifest.json"));
+  const dangling = verify(["--store", store]);
+  assert.equal(dangling.code, 1);
+  assert.match(dangling.stdout, /invalid\s+\S*hero\/manifest\.json/);
+});
+
+test("verify lists a named path that is not a regular file without waiting on it", () => {
+  const store = makeStore();
+  const named = join(store, "crate", "concept", "r1", "concept.png");
+  rmSync(named);
+  execFileSync("mkfifo", [named]);
+  const run = verify(["--store", store]);
+  assert.equal(run.code, 1);
+  assert.match(run.stdout, /unreadable\s+crate\/concept\/r1\/concept\.png.*not a regular file/);
+});
+
+test("verify refuses a store folder it cannot list", () => {
+  const store = makeStore();
+  chmodSync(store, 0o000);
+  try {
+    const run = verify(["--store", store, "--json"]);
+    assert.equal(run.code, 2);
+    assert.match(run.stderr, /cannot be read: EACCES/);
+  } finally {
+    chmodSync(store, 0o755);
+  }
 });
