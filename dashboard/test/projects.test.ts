@@ -28,7 +28,9 @@ function buildStore(root: string, name: string, assets: string[]): string {
   for (const id of assets) {
     mkdirSync(join(store, id, "concept", "r1"), { recursive: true });
     writeFileSync(join(store, id, "concept", "r1", "concept.png"), PNG);
-    writeJson(join(store, id, "manifest.json"), { rounds: { r1: { stages: { concept: { files: { "concept/r1/concept.png": `sha-${id}` } } } } } });
+    writeJson(join(store, id, "manifest.json"), {
+      rounds: { r1: { stages: { concept: { files: { "concept/r1/concept.png": `sha-${id}` } } } } },
+    });
   }
   return store;
 }
@@ -42,10 +44,16 @@ function freePort(): Promise<number> {
   });
 }
 
-async function startServer(args: string[], env: Record<string, string> = {}): Promise<{ base: string; server: ChildProcess }> {
+async function startServer(
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<{ base: string; server: ChildProcess }> {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [SERVER, ...args, "--host", "127.0.0.1", "--port", String(port)], { stdio: "ignore", env: { ...process.env, ...env } });
+  const server = spawn(process.execPath, [SERVER, ...args, "--host", "127.0.0.1", "--port", String(port)], {
+    stdio: "ignore",
+    env: { ...process.env, ...env },
+  });
   for (let i = 0; i < 100; i++) {
     try {
       await fetch(`${base}/api/projects`);
@@ -57,7 +65,12 @@ async function startServer(args: string[], env: Record<string, string> = {}): Pr
   throw new Error("the dashboard did not start");
 }
 
-type Summary = { title: string; project: { id: string; name: string; profile?: string }; projects: { id: string; name: string }[]; counts: { waitingQa: number } };
+type Summary = {
+  title: string;
+  project: { id: string; name: string; profile?: string };
+  projects: { id: string; name: string }[];
+  counts: { waitingQa: number };
+};
 
 describe("a dashboard of several projects", () => {
   let root: string;
@@ -75,8 +88,22 @@ describe("a dashboard of several projects", () => {
     const config = join(root, "dashboard.json");
     writeJson(config, {
       projects: [
-        { id: "meadow", name: "Meadow", store: meadow, profile: "meadow-style", progress: { coverage: "_pipeline/coverage.json" }, review: { decisions: "_pipeline/approvals.json" } },
-        { id: "harbor", name: "Harbor", store: harbor, profile: "harbor-style", progress: { coverage: "_pipeline/coverage.json" }, review: { decisions: "_pipeline/approvals.json" } },
+        {
+          id: "meadow",
+          name: "Meadow",
+          store: meadow,
+          profile: "meadow-style",
+          progress: { coverage: "_pipeline/coverage.json" },
+          review: { decisions: "_pipeline/approvals.json" },
+        },
+        {
+          id: "harbor",
+          name: "Harbor",
+          store: harbor,
+          profile: "harbor-style",
+          progress: { coverage: "_pipeline/coverage.json" },
+          review: { decisions: "_pipeline/approvals.json" },
+        },
       ],
     });
     ({ base, server } = await startServer([], { ASSETGEN_DASHBOARD_CONFIG: config }));
@@ -88,7 +115,9 @@ describe("a dashboard of several projects", () => {
   });
 
   test("lists the configured projects under a generic title", async () => {
-    const listed = await get<{ title: string; projects: { id: string; name: string; profile?: string }[] }>("/api/projects");
+    const listed = await get<{ title: string; projects: { id: string; name: string; profile?: string }[] }>(
+      "/api/projects",
+    );
     assert.equal(listed.title, "assetgen");
     assert.deepEqual(listed.projects, [
       { id: "meadow", name: "Meadow", profile: "meadow-style" },
@@ -111,11 +140,24 @@ describe("a dashboard of several projects", () => {
   });
 
   test("records a decision in the store of its project only", async () => {
-    const res = await fetch(`${base}/p/harbor/api/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ asset: "buoy", round: "r1", decision: "approve" }) });
+    const res = await fetch(`${base}/p/harbor/api/decisions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asset: "buoy", round: "r1", decision: "approve" }),
+    });
     assert.equal(res.status, 200);
     assert.equal(JSON.parse(readFileSync(approvals(harbor), "utf8")).entries.length, 1);
     assert.equal(existsSync(approvals(meadow)), false);
-    assert.equal((await fetch(`${base}/p/meadow/api/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ asset: "buoy", round: "r1", decision: "approve" }) })).status, 409);
+    assert.equal(
+      (
+        await fetch(`${base}/p/meadow/api/decisions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ asset: "buoy", round: "r1", decision: "approve" }),
+        })
+      ).status,
+      409,
+    );
   });
 
   test("serves pages and images per project and sends the old URLs to the first project", async () => {
@@ -131,7 +173,9 @@ describe("a dashboard of several projects", () => {
   });
 
   const chromium = findChromium();
-  test("the project switcher sits in the sidebar or the app bar at every size and keeps the section", { skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks" }, async () => {
+  test("the project switcher sits in the sidebar or the app bar at every size and keeps the section", {
+    skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
     const browser = await Browser.launch(chromium as string);
     const visibleSwitcher = `[...document.querySelectorAll("select[data-project]")].some((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).display !== "none" && !e.closest("[hidden]"); })`;
     try {
@@ -139,11 +183,24 @@ describe("a dashboard of several projects", () => {
         await browser.viewport(viewport);
         await browser.open(`${base}/p/meadow/review/all`, "document.querySelector('.asset-card')");
         assert.ok(await browser.evaluate<boolean>(visibleSwitcher), `${viewport.name}: no visible project switcher`);
-        assert.ok(await browser.evaluate<boolean>("document.scrollingElement.scrollWidth <= innerWidth"), `${viewport.name}: the page scrolls sideways`);
+        assert.ok(
+          await browser.evaluate<boolean>("document.scrollingElement.scrollWidth <= innerWidth"),
+          `${viewport.name}: the page scrolls sideways`,
+        );
         assert.match(await browser.evaluate<string>("document.title"), /^assetgen · Meadow · /);
-        await browser.evaluate(`(() => { const s = [...document.querySelectorAll("select[data-project]")].find((e) => e.getBoundingClientRect().width > 1); s.value = "harbor"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-        await browser.until("location.pathname === '/p/harbor/review/all' && document.querySelector('.asset-card')", `${viewport.name}: the second project`);
-        assert.ok(await browser.evaluate<boolean>("document.body.textContent.includes('buoy') && !document.body.textContent.includes('fence')"), `${viewport.name}: the second project shows the first one's assets`);
+        await browser.evaluate(
+          `(() => { const s = [...document.querySelectorAll("select[data-project]")].find((e) => e.getBoundingClientRect().width > 1); s.value = "harbor"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+        );
+        await browser.until(
+          "location.pathname === '/p/harbor/review/all' && document.querySelector('.asset-card')",
+          `${viewport.name}: the second project`,
+        );
+        assert.ok(
+          await browser.evaluate<boolean>(
+            "document.body.textContent.includes('buoy') && !document.body.textContent.includes('fence')",
+          ),
+          `${viewport.name}: the second project shows the first one's assets`,
+        );
       }
     } finally {
       await browser.close();
@@ -159,7 +216,9 @@ describe("a dashboard configured with one store", () => {
     writeJson(config, { title: "Example", progress: { coverage: "_pipeline/coverage.json" } });
     const { base, server } = await startServer(["--config", config, "--store", store]);
     try {
-      const listed = (await (await fetch(`${base}/api/projects`)).json()) as { projects: { id: string; name: string }[] };
+      const listed = (await (await fetch(`${base}/api/projects`)).json()) as {
+        projects: { id: string; name: string }[];
+      };
       assert.deepEqual(listed.projects, [{ id: "default", name: "Example" }]);
       const summary = (await (await fetch(`${base}/p/default/api/summary`)).json()) as Summary;
       assert.equal(summary.counts.waitingQa, 1);
