@@ -53,7 +53,9 @@ class StandInDrawer:
         if adapter is None:
             return front.copy()
         turned = front.resize((max(1, front.width // 3), front.height))
-        return ImageOps.pad(turned, front.size, color=front.convert("RGB").getpixel((0, 0)))  # type: ignore[arg-type]
+        background = front.convert("L").getpixel((0, 0))
+        shade = int(background) if isinstance(background, (int, float)) else 0
+        return ImageOps.pad(turned, front.size, color=(shade, shade, shade))
 
     def release(self) -> None:
         return None
