@@ -4,7 +4,6 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { gzipSync } from "node:zlib";
 import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { monitor } from "./monitor.ts";
@@ -12,7 +11,7 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { thumbnail } from "./thumbnail.ts";
-import { forgottenRentals, runCounts, stageReview, steps, storeFile } from "./steps.ts";
+import { forgottenRentals, gzippedSteps, runCounts, stageReview, steps, storeFile } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
@@ -51,13 +50,7 @@ function send(
 const sendJson = (res: ServerResponse, status: number, data: unknown) =>
   send(res, status, "application/json; charset=utf-8", JSON.stringify(data));
 
-const sendLargeJson = (req: IncomingMessage, res: ServerResponse, data: unknown) =>
-  /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))
-    ? send(res, 200, "application/json; charset=utf-8", gzipSync(JSON.stringify(data)), {
-        "Content-Encoding": "gzip",
-        Vary: "Accept-Encoding",
-      })
-    : sendJson(res, 200, data);
+const acceptsGzip = (req: IncomingMessage) => /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
 
 const projectOf = (config: Config) => ({
   id: config.id,
@@ -274,7 +267,13 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         const timeline = assetTimeline(config, url.searchParams.get("id") ?? "");
         return timeline ? sendJson(res, 200, timeline) : send(res, 404, "text/plain", "not found");
       }
-      if (path === "/api/steps") return sendLargeJson(req, res, steps(config));
+      if (path === "/api/steps")
+        return acceptsGzip(req)
+          ? send(res, 200, "application/json; charset=utf-8", gzippedSteps(config), {
+              "Content-Encoding": "gzip",
+              Vary: "Accept-Encoding",
+            })
+          : sendJson(res, 200, steps(config));
       if (path.startsWith("/file/")) {
         const file = storeFile(config, decodeURIComponent(path.slice(6)));
         return file

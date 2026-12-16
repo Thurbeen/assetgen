@@ -92,9 +92,9 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 
 Each run ends with two gates after its last stage: `<stage>.qa` and `<stage>.gate`. Approvals stay on the Review page: the Runs page links there and offers no runner review buttons for a live store.
 
-A stage's times come from `started_at` and `ended_at`, which the Python pipeline writes in UTC into each stage record of `asset.json` (`assetgen.stages.main`). A stage with a `started_at` and no later `ended_at` is running, unless its batch is marked done. Older records have neither: `ended_at` is then `finished` read as local time, and `started_at` is `seconds` before it.
+A stage's times come from `started_at` and `ended_at`, which the Python pipeline writes in UTC into each stage record of `asset.json` (`assetgen.stages.main`). A stage with a `started_at` and no later `ended_at` is running, unless its batch wrote `<batch>.done` after it started. A malformed manifest, work record or QA file drops only what it held. Older records have neither: `ended_at` is then `finished` read as local time, and `started_at` is `seconds` before it.
 
-The dashboard keeps a live report for 4 seconds and sends `/api/steps` gzipped when the browser accepts it, since a large store gives several megabytes of steps.
+The dashboard keeps a live report, and its gzipped body, for 4 seconds. It sends `/api/steps` gzipped when the browser accepts it, since a large store gives several megabytes of steps.
 
 ## What the runner keeps for it
 

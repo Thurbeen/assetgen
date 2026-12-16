@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
+import { gzipSync } from "node:zlib";
 import { ContractError } from "../../core/src/contract.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
@@ -75,6 +76,17 @@ export function steps(config: Config) {
       })),
     })),
   };
+}
+
+const gzipped = new WeakMap<StepsReport, Buffer>();
+
+export function gzippedSteps(config: Config): Buffer {
+  const report = reportOf(config);
+  const kept = gzipped.get(report);
+  if (kept) return kept;
+  const body = gzipSync(JSON.stringify(steps(config)));
+  gzipped.set(report, body);
+  return body;
 }
 
 export function runCounts(config: Config): { failed: number; running: number } {

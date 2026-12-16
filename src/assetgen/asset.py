@@ -151,7 +151,7 @@ def mark_stale_from(state: dict, stage: str) -> None:
 
 
 def now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def mark_started(folder: Path, stage: str) -> None:

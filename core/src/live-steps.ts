@@ -1,6 +1,6 @@
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Approval } from "./documents.ts";
+import { type Approval, parseBatchManifest } from "./documents.ts";
 import type { BatchState } from "./runner/schema.ts";
 import {
   type AssetSteps,
@@ -12,7 +12,7 @@ import {
   type StepFinding,
   type StepState,
 } from "./steps.ts";
-import { latestDecisions, listAssets, readApprovals, readBatchManifests, readManifest } from "./store.ts";
+import { latestDecisions, listAssets, readApprovals, readManifest } from "./store.ts";
 
 export type LiveSources = { findings?: string | undefined; reviewed?: string | undefined };
 
@@ -24,7 +24,6 @@ type StageRecord = {
   started_at?: string;
   ended_at?: string;
 };
-type WorkRecord = { stages?: Record<string, StageRecord> };
 type QaFinding = {
   id?: string;
   asset?: string;
@@ -82,16 +81,31 @@ function timesOf(record: StageRecord): { started?: number; ended?: number } {
   };
 }
 
+function readBatches(store: string): Batch[] {
+  const dir = join(store, "_pipeline", "manifests");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .flatMap((file) => {
+      try {
+        const manifest = parseBatchManifest(readOr(join(dir, file), null), join(dir, file));
+        return [{ name: basename(file, ".json"), round: manifest.round, assets: manifest.assets }];
+      } catch {
+        return [];
+      }
+    });
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 function sources(store: string, given: LiveSources): Sources {
-  const batches = readBatchManifests(store).map(({ name, manifest }) => ({
-    name,
-    round: manifest.round,
-    assets: manifest.assets,
-  }));
+  const batches = readBatches(store);
   const logsDir = join(store, "_pipeline", "logs");
   const logs = existsSync(logsDir) ? readdirSync(logsDir) : [];
   const reviewed = given.reviewed
-    ? globSync(given.reviewed).flatMap((file) => listOf<{ asset?: string; round?: string }>(readOr(file, [])))
+    ? globSync(given.reviewed).flatMap((file) => listOf<unknown>(readOr(file, [])).filter(isObject))
     : [];
   let approvals = new Map<string, Approval>();
   try {
@@ -101,8 +115,8 @@ function sources(store: string, given: LiveSources): Sources {
     store,
     batches,
     logs,
-    findings: given.findings ? listOf<QaFinding>(readOr(given.findings, [])) : [],
-    reviewed: new Set(reviewed.map((entry) => key(entry.asset ?? "", entry.round ?? ""))),
+    findings: given.findings ? (listOf<unknown>(readOr(given.findings, [])).filter(isObject) as QaFinding[]) : [],
+    reviewed: new Set(reviewed.map((entry) => key(String(entry.asset ?? ""), String(entry.round ?? "")))),
     approvals,
   };
 }
@@ -126,7 +140,7 @@ function stageStep(
   stage: string,
   record: StageRecord,
   outputs: StepFile[],
-  batchDone: boolean,
+  batchEndedAt: number | undefined,
 ): Step {
   const { started, ended } = timesOf(record);
   const startedAt = instant(record.started_at);
@@ -136,7 +150,7 @@ function stageStep(
   const [state, detail]: [StepState, string] =
     record.status === "failed"
       ? ["failed", "failed"]
-      : runningNow && batchDone
+      : runningNow && batchEndedAt !== undefined && batchEndedAt >= (startedAt ?? 0)
         ? ["failed", "started, and its batch ended with no result recorded"]
         : runningNow
           ? ["running", "running"]
@@ -271,8 +285,14 @@ function runOf(
   batch: Batch | undefined,
   outputs: Map<string, StepFile[]>,
 ): Run {
-  const work = readOr<WorkRecord>(join(context.store, asset, "work", round, "asset.json"), {});
-  const records = work.stages ?? {};
+  const work = readOr<unknown>(join(context.store, asset, "work", round, "asset.json"), {});
+  const records: Record<string, StageRecord> =
+    isObject(work) && isObject(work.stages)
+      ? (Object.fromEntries(Object.entries(work.stages).filter(([, record]) => isObject(record))) as Record<
+          string,
+          StageRecord
+        >)
+      : {};
   const planned = batch?.assets.find((a) => a.id === asset);
   const named = new Set([
     ...Object.entries(records)
@@ -283,7 +303,8 @@ function runOf(
     ...(planned?.views?.length ? ["views"] : []),
   ]);
   const stages = STAGE_ORDER.filter((stage) => named.has(stage));
-  const batchDone = batch ? context.logs.includes(`${batch.name}.done`) : true;
+  const done = batch && context.logs.includes(`${batch.name}.done`) ? `${batch.name}.done` : undefined;
+  const batchEndedAt = done ? statSync(join(context.store, "_pipeline", "logs", done)).mtimeMs : undefined;
   const steps = stages.map((stage) =>
     stageStep(
       context,
@@ -293,7 +314,7 @@ function runOf(
       stage,
       records[stage] ?? (outputs.has(key(round, stage)) ? { status: "done" } : {}),
       outputs.get(key(round, stage)) ?? [],
-      batchDone,
+      batchEndedAt,
     ),
   );
   const redrawOf = context.findings.find(
