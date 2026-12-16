@@ -324,6 +324,7 @@ describe("assetgen dashboard in a browser", {
       for (const route of ROUTES) {
         await at(viewport, route);
         const nav = await browser.evaluate<{
+          pages: string[];
           railMarks: boolean;
           reachable: string[];
           current: string[];
@@ -334,13 +335,15 @@ describe("assetgen dashboard in a browser", {
           const current = links.filter((a) => a.getAttribute("aria-current") === "page");
           const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
           const side = document.querySelector(".side");
+          const pages = [...new Set([...document.querySelectorAll("a[aria-current=page]")].filter(visible).map((a) => a.getAttribute("href").replace(/^\\/p\\/default/, "")))];
           const railMarks = getComputedStyle(side).display === "none" || [...side.querySelectorAll("a[aria-current]")].some(visible);
-          return { railMarks, reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
+          return { pages, railMarks, reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
         const compact = phones.includes(viewport) || landscapes.includes(viewport);
         const expected = compact ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])] : ROUTES;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
+        assert.deepEqual(nav.pages, [route], `${viewport.name} ${route}: links marked as the current page`);
         assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar marks no section`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
       }

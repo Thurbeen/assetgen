@@ -207,7 +207,7 @@ main:focus-visible {
   .seg {
     margin-bottom: 8px;
   }
-  .seg + .review .stage {
+  .seg ~ .review .stage {
     height: calc(100dvh - 140px - var(--safe-top));
   }
 }

@@ -506,8 +506,9 @@ const countBadge = (item: NavItem) =>
   item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
-function navLink(item: NavItem, label: string, on: boolean): string {
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav${current(on)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon)}<span class="nav-label">${esc(label)}</span>${countBadge(item)}</a>`;
+function navLink(item: NavItem, label: string, here: Route): string {
+  const parent = item.route === "review" && isReviewSub(here);
+  return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon)}<span class="nav-label">${esc(label)}</span>${countBadge(item)}</a>`;
 }
 
 function connection(): { live: boolean; text: string; gpu: string } {
@@ -538,10 +539,7 @@ function sidebar(): string {
       (group, n) =>
         `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items
           .filter((i) => i.group === group)
-          .map(
-            (i) =>
-              `<li${isReviewSub(i.route) ? ` class="nav-sub"` : ""}>${navLink(i, i.label, i.route === here || (i.route === "review" && isReviewSub(here)))}</li>`,
-          )
+          .map((i) => `<li${isReviewSub(i.route) ? ` class="nav-sub"` : ""}>${navLink(i, i.label, here)}</li>`)
           .join("")}</ul>`,
     )
     .join("");

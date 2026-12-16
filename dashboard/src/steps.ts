@@ -3,6 +3,7 @@ import { extname, relative, resolve, sep } from "node:path";
 import { ContractError } from "../../core/src/contract.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, stepsReport } from "../../core/src/steps.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -64,21 +65,24 @@ export function steps(config: Config) {
   };
 }
 
-export function runsSummary(config: Config): { forgottenRentals: number; runs: { failed: number; running: number } } {
+export function runCounts(config: Config): { failed: number; running: number } {
   try {
-    const report = stepsReport(config.store);
-    const runs = report.assets.flatMap((asset) => asset.runs);
+    const runs = stepsReport(config.store).assets.flatMap((asset) => asset.runs);
     return {
-      forgottenRentals:
-        report.rentals.instances.filter((instance) => instance.forgotten).length + report.rentals.unreadable.length,
-      runs: {
-        failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed"))
-          .length,
-        running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,
-      },
+      failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed")).length,
+      running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,
     };
   } catch {
-    return { forgottenRentals: 0, runs: { failed: 0, running: 0 } };
+    return { failed: 0, running: 0 };
+  }
+}
+
+export function forgottenRentals(config: Config): number {
+  try {
+    const rentals = rentalsReport(config.store);
+    return rentals.instances.filter((instance) => instance.forgotten).length + rentals.unreadable.length;
+  } catch {
+    return 0;
   }
 }
 
