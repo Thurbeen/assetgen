@@ -19,14 +19,14 @@ const READY: Record<string, string> = {
   "/review/approved": "document.querySelector('.tile')",
   "/review/all": "document.querySelector('.asset-card')",
   "/gallery": "document.querySelector('.gallery-tile img')",
+  "/runs": "document.querySelector('.empty')",
 };
 const ROUTES = Object.keys(READY);
 const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
 const GALLERY_ASSET = "/gallery?asset=round_table";
-const RUNS = "/runs";
-const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET, RUNS];
+const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
 const DRAWN_ASSETS = [
   "a_prop_with_a_very_long_identifier_that_must_wrap",
   "armchair",
@@ -36,7 +36,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/review", "/gallery"];
+const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/runs", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -259,12 +259,7 @@ describe("assetgen dashboard in a browser", {
   const at = async (viewport: Viewport, path: string) => {
     await browser.viewport(viewport);
     await browser.evaluate("(() => { try { localStorage.clear(); } catch {} })()");
-    await browser.open(
-      base + path,
-      path === RUNS
-        ? "document.querySelector('.empty')"
-        : (READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY)),
-    );
+    await browser.open(base + path, READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY));
   };
 
   before(async () => {
@@ -324,7 +319,7 @@ describe("assetgen dashboard in a browser", {
     }
   });
 
-  test("every section is one tap away, or two on a phone through the Review tab, and the current one is marked", async () => {
+  test("every section is one tap away, or two on a phone or a short screen through Review, and the current one is marked", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ROUTES) {
         await at(viewport, route);
@@ -335,10 +330,8 @@ describe("assetgen dashboard in a browser", {
           const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
           return { reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
-        const bottomBar = phones.includes(viewport);
-        const expected = bottomBar
-          ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])]
-          : ROUTES;
+        const compact = phones.includes(viewport) || landscapes.includes(viewport);
+        const expected = compact ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])] : ROUTES;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);

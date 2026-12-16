@@ -65,6 +65,18 @@ export function steps(config: Config) {
   };
 }
 
+export function runCounts(config: Config): { failed: number; running: number } {
+  try {
+    const runs = stepsReport(config.store).assets.flatMap((asset) => asset.runs);
+    return {
+      failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed")).length,
+      running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,
+    };
+  } catch {
+    return { failed: 0, running: 0 };
+  }
+}
+
 export function forgottenRentals(config: Config): number {
   try {
     const rentals = rentalsReport(config.store);
