@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { loadDashboard } from "../src/config.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const PNG = Buffer.from("\x89PNG fixture", "latin1");
@@ -811,5 +812,92 @@ describe("assetgen dashboard", () => {
     assert.equal(Buffer.from(await thumb.arrayBuffer()).toString("latin1"), PNG.toString("latin1"));
     assert.equal((await fetch(`${base}/thumb/..%2Fqa%2Ffindings.json?w=160`)).status, 404);
     assert.equal((await fetch(`${base}/thumb/robot/work/r1/concept.png?w=99999`)).status, 400);
+  });
+});
+
+describe("a project config drives kinds, reviewed views, rules and step labels", () => {
+  let root: string;
+  let config: string;
+  let base: string;
+  let server: ChildProcess;
+  const get = async <T>(path: string): Promise<T> => (await fetch(base + path)).json() as Promise<T>;
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "assetgen-dashboard-project-"));
+    const store = buildStore(root);
+    const qa = buildQa(root);
+    const project = join(root, "garden.project.json");
+    writeJson(project, {
+      name: "Garden",
+      canvas: { width: 512, height: 512, square_side: 512, steps: 1 },
+      style: { concept: "soft clay", edit: "Redraw in soft clay." },
+      framing: "plain background",
+      front_phrases: [],
+      facing_redraws: 0,
+      pose: { humanoid: "T" },
+      kinds: {
+        folk: { body: "humanoid", animated: true, views: ["back", "left", "right"] },
+        floorpiece: { body: "object", square: true, views: ["top", "left"] },
+        prop: { body: "object", views: ["top"] },
+        weapon: { body: "object", views: [] },
+      },
+      assets: { hex: { views: ["top"], reason: "flat: the top is enough" } },
+      steps: { labels: { concept: "Sketch" } },
+    });
+    config = join(root, "dashboard.json");
+    writeJson(config, {
+      title: "Garden",
+      project_config: project,
+      progress: { coverage: "_pipeline/coverage.json", manifests: "_pipeline/manifests" },
+      qa: { findings: join(qa, "findings.json"), reviewed: join(qa, "sheets", "index-*.json") },
+      review: { decisions: "_pipeline/approvals.json" },
+    });
+    const port = await freePort();
+    base = `http://127.0.0.1:${port}`;
+    server = spawn(process.execPath, [SERVER, "--config", config, "--store", store, "--port", String(port)], {
+      stdio: "ignore",
+    });
+    for (let i = 0; i < 100; i++) {
+      try {
+        await fetch(`${base}/api/summary`);
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    throw new Error("the dashboard never answered");
+  });
+
+  after(() => {
+    server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("an asset is reviewed on its own views and carries the rules it is judged against", async () => {
+    type Item = {
+      asset: string;
+      views: Record<string, unknown>;
+      rules?: { views: { view: string; facing: string }[]; reason?: string; pose?: string };
+    };
+    const { toReview } = await get<{ toReview: Item[] }>("/api/review");
+    const hex = toReview.find((item) => item.asset === "hex");
+    assert.deepEqual(Object.keys(hex?.views ?? {}), ["front", "top"], "the asset's own views win over its kind's");
+    assert.deepEqual(
+      hex?.rules?.views.map((v) => v.view),
+      ["front", "top"],
+    );
+    assert.equal(hex?.rules?.reason, "flat: the top is enough");
+    assert.equal(hex?.rules?.pose, undefined);
+  });
+
+  test("the kinds shown come from each kind's body", async () => {
+    const { kinds } = await get<{ kinds: Record<string, string> }>("/api/summary");
+    assert.equal(kinds.folk, "character");
+    assert.equal(kinds.floorpiece, "prop");
+  });
+
+  test("the step labels come from the project config", () => {
+    const [project] = loadDashboard(config, root).projects;
+    assert.equal(project?.steps.labels.concept, "Sketch");
   });
 });
