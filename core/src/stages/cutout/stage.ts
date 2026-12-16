@@ -8,7 +8,7 @@ import type { Check, JobResult } from "../../documents.ts";
 import { JobFailure, type JobRun } from "../../runner/transport.ts";
 import { judgeMatte, measureMatte, Thresholds } from "./checks.ts";
 import { decodeRgb, encodeCutout, encodeMatte, matteOf, modelInput } from "./matte.ts";
-import { BIREFNET, cachedModel, ModelSpec } from "./model.ts";
+import { BIREFNET, BIREFNET_HALF_PRECISION, cachedModel, ModelSpec } from "./model.ts";
 
 const Params = Type.Object(
   {
@@ -21,6 +21,7 @@ const Params = Type.Object(
 );
 
 const PNG = /\.png$/i;
+const ERRORS_ONLY = 3;
 const PINNED: Record<string, string> = (JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "..", "package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies;
 const TOOLS = ["onnxruntime-node", "fast-png"];
 
@@ -42,17 +43,25 @@ function picturesOf(run: JobRun): Picture[] {
 
 async function sessionFor(model: string, provider: "cuda" | "cpu"): Promise<InferenceSession> {
   try {
-    return await InferenceSession.create(model, { executionProviders: [provider] });
+    return await InferenceSession.create(model, { executionProviders: [provider], logSeverityLevel: ERRORS_ONLY });
   } catch (error) {
     throw new JobFailure(`ONNX Runtime cannot load the model on the ${provider} execution provider: ${(error as Error).message}`);
+  }
+}
+
+async function infer(session: InferenceSession, feeds: Record<string, Tensor>, provider: string) {
+  try {
+    return await session.run(feeds);
+  } catch (error) {
+    throw new JobFailure(`ONNX Runtime failed on the ${provider} execution provider: ${(error as Error).message}`);
   }
 }
 
 export async function cutout(run: JobRun): Promise<JobResult> {
   const params = parse(Params, run.job.params, "the cutout params");
   const pictures = picturesOf(run);
-  const spec = params.model ?? BIREFNET;
   const provider = run.holdsGpu ? "cuda" : "cpu";
+  const spec = params.model ?? (provider === "cuda" ? BIREFNET_HALF_PRECISION : BIREFNET);
   const loading = performance.now();
   const session = await sessionFor(await cachedModel(spec), provider);
   const modelLoadMs = millisecondsSince(loading);
@@ -68,7 +77,7 @@ export async function cutout(run: JobRun): Promise<JobResult> {
       const image = decodeRgb(readFileSync(picture.path), picture.name);
       const input = new Tensor("float32", modelInput(image, spec.size), [1, 3, spec.size, spec.size]);
       const inferring = performance.now();
-      const logits = (await session.run({ [inputName]: input }))[outputName]?.data;
+      const logits = (await infer(session, { [inputName]: input }, provider))[outputName]?.data;
       const inferenceMs = millisecondsSince(inferring);
       if (!(logits instanceof Float32Array) || logits.length !== spec.size * spec.size) throw new JobFailure(`the model ${spec.name} did not answer one ${spec.size}x${spec.size} matte of 32-bit floats`);
       const alpha = matteOf(logits, spec.size, image.width, image.height);

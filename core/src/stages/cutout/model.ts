@@ -23,13 +23,19 @@ export type ModelSpec = Static<typeof ModelSpec>;
 
 const BIREFNET_REVISION = "534d3c82d3bb8b2f0867db6dfbc3a525b8e42f67";
 
-export const BIREFNET: ModelSpec = {
-  name: "onnx-community/BiRefNet-ONNX/onnx/model.onnx",
-  url: `https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/${BIREFNET_REVISION}/onnx/model.onnx`,
+const BIREFNET_SIZE = 1024;
+
+const birefnet = (file: string, sha256: string): ModelSpec => ({
+  name: `onnx-community/BiRefNet-ONNX/${file}`,
+  url: `https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/${BIREFNET_REVISION}/${file}`,
   revision: BIREFNET_REVISION,
-  sha256: "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c",
-  size: 1024,
-};
+  sha256,
+  size: BIREFNET_SIZE,
+});
+
+export const BIREFNET = birefnet("onnx/model.onnx", "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c");
+
+export const BIREFNET_HALF_PRECISION = birefnet("onnx/model_fp16.onnx", "3654c741eb80bd926ada8fed1713b506ccf8d30eb1f6487e87eb9f234f33df09");
 
 export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   const cache = env["ASSETGEN_CACHE"] || join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "assetgen");
