@@ -1,12 +1,14 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 export type Notify = { name: string; command: string[]; intro: string };
 
 export type Config = {
+  id: string;
+  name: string;
+  profile?: string;
   store: string;
-  title: string;
   kinds: Record<string, string>;
   progress: {
     coverage?: string;
@@ -28,6 +30,9 @@ export type Swatch = { role: string; name: string; hex: string };
 export type Palette = { colours: Swatch[]; accents: { name: string; hex: string }[]; assign?: "crc32"; proposals?: string; notify: Notify[] };
 
 type Raw = {
+  id?: string;
+  name?: string;
+  profile?: string;
   store?: string;
   title?: string;
   kinds?: Record<string, string>;
@@ -41,10 +46,38 @@ type Raw = {
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
-export function loadConfig(configPath: string | undefined, storeFlag: string | undefined): Config {
-  const raw: Raw = configPath ? JSON.parse(readFileSync(configPath, "utf8")) : {};
-  const storeValue = storeFlag ?? process.env.ASSETGEN_STORE ?? raw.store;
-  if (!storeValue) throw new Error("the dashboard needs a store: --store, ASSETGEN_STORE or \"store\" in the config");
+export type Dashboard = { title: string; projects: Config[] };
+
+type RawDashboard = Raw & { projects?: Raw[] };
+
+const DEFAULT_TITLE = "assetgen";
+const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+export function configPath(flag: string | undefined): string | undefined {
+  if (flag) return flag;
+  if (process.env.ASSETGEN_DASHBOARD_CONFIG) return process.env.ASSETGEN_DASHBOARD_CONFIG;
+  const fallback = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "dashboard.json");
+  return existsSync(fallback) ? fallback : undefined;
+}
+
+export function loadDashboard(path: string | undefined, storeFlag: string | undefined): Dashboard {
+  const raw: RawDashboard = path ? JSON.parse(readFileSync(path, "utf8")) : {};
+  const title = raw.projects ? (raw.title ?? DEFAULT_TITLE) : DEFAULT_TITLE;
+  const shared = { fleet: raw.fleet, device: raw.device };
+  const projects = raw.projects ? raw.projects.map((project) => loadProject({ ...shared, ...project }, undefined)) : [loadProject({ ...raw, id: "default", name: raw.title }, storeFlag)];
+  if (!projects.length) throw new Error("the config lists no project");
+  const ids = new Set<string>();
+  for (const { id } of projects) {
+    if (!PROJECT_ID.test(id)) throw new Error(`project id ${JSON.stringify(id)} must be lower-case letters, digits and dashes`);
+    if (ids.has(id)) throw new Error(`project id ${id} is listed twice`);
+    ids.add(id);
+  }
+  return { title, projects };
+}
+
+function loadProject(raw: Raw, storeFlag: string | undefined): Config {
+  const storeValue = storeFlag ?? (raw.id === "default" ? process.env.ASSETGEN_STORE : undefined) ?? raw.store;
+  if (!storeValue) throw new Error(`project ${raw.id ?? "(no id)"} needs a store: --store, ASSETGEN_STORE or "store" in the config`);
   const store = expandHome(storeValue);
   const under = (value?: string) => {
     if (!value) return undefined;
@@ -54,8 +87,10 @@ export function loadConfig(configPath: string | undefined, storeFlag: string | u
   const progress = raw.progress ?? {};
   const qa = raw.qa ?? {};
   return {
+    id: raw.id ?? "",
+    name: raw.name ?? raw.id ?? DEFAULT_TITLE,
+    ...(raw.profile ? { profile: raw.profile } : {}),
     store,
-    title: raw.title ?? "assetgen",
     kinds: raw.kinds ?? {},
     progress: {
       coverage: under(progress.coverage),

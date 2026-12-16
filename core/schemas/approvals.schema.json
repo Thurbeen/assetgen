@@ -65,6 +65,12 @@
             "additionalProperties": {
               "type": "boolean"
             }
+          },
+          "reopens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }

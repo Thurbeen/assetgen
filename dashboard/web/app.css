@@ -37,6 +37,12 @@ h1:focus-visible, main:focus-visible { outline: none; }
 .side { position: sticky; top: 0; z-index: 5; height: 100dvh; display: flex; flex-direction: column; padding: calc(14px + var(--safe-top)) 12px calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left)); border-right: 1px solid var(--line); background: linear-gradient(180deg, #120d12, #0f0b0f); overflow-y: auto; scrollbar-width: none; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; font: 600 17px var(--serif); white-space: nowrap; }
 .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project, .project-name { display: block; margin: 4px 0 8px; padding: 0 8px; min-width: 0; }
+.project-name { font: 13px var(--sans); color: var(--muted); }
+.project select { width: 100%; min-height: 36px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: inherit; font: 14px var(--sans); text-overflow: ellipsis; }
+.rail .project { padding: 0; }
+.rail .project select { padding: 0 2px; font-size: 12px; }
+.rail .side .project-name { display: none; }
 .sigil { width: 26px; height: 26px; border-radius: 50%; flex: none; background: conic-gradient(from 210deg, var(--ember), var(--blood), var(--arcane), var(--ember)); box-shadow: 0 0 18px rgba(255, 107, 44, .45); }
 .nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .nav .group { color: var(--faint); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; margin: 16px 10px 6px; }
@@ -378,6 +384,8 @@ details.prompt p { margin: 0 0 10px; }
   .side { display: none; }
   .appbar { display: flex; align-items: center; gap: 10px; padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left)); min-height: 44px; font: 600 16px var(--serif); }
   .appbar .sigil { width: 22px; height: 22px; }
+  .appbar .project, .appbar .project-name { margin: 0; padding: 0; flex: 0 1 auto; max-width: 55vw; }
+  .appbar .project-name { font: 600 16px var(--serif); color: inherit; }
   .status-pill { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); font: 12px var(--sans); color: var(--muted); white-space: nowrap; }
   .status-pill .pulse { margin: 0; }
   .status-pill.is-down { border-color: rgba(212, 58, 78, .6); color: #ffb0ba; }

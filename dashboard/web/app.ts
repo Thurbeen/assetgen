@@ -1,7 +1,8 @@
 import { ICONS, type IconKey } from "./icons.ts";
 
 type Counts = { toReview: number; approved: number; commented: number; waitingQa: number; openFindings: number };
-type Summary = { title: string; kinds: Record<string, string>; fleet: boolean; palette: boolean; device: boolean; counts: Counts };
+type Project = { id: string; name: string; profile?: string };
+type Summary = { title: string; project: Project; projects: Project[]; kinds: Record<string, string>; fleet: boolean; palette: boolean; device: boolean; counts: Counts };
 type Device = {
   pending?: boolean;
   cpu: { overall: number; cores: number[]; temperature?: number };
@@ -90,8 +91,9 @@ const esc = (value: unknown) =>
 const icon = (key: IconKey, size = "") => `<svg class="ic ${size}" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
 const safeHex = (value: unknown) => (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : "#000000");
 const webLink = (url: string) => (/^https?:\/\//i.test(url) ? url : "#");
-const small = (path: string, width: 160 | 320 | 640) => `/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
-const img = (path: string) => `/img/${path.split("/").map(encodeURIComponent).join("/")}`;
+const BASE = location.pathname.match(/^\/p\/[^/]+/)?.[0] ?? "";
+const small = (path: string, width: 160 | 320 | 640) => `${BASE}/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
+const img = (path: string) => `${BASE}/img/${path.split("/").map(encodeURIComponent).join("/")}`;
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -116,8 +118,9 @@ const kindIcon = (kind: string | undefined) => {
 };
 
 type Route = "overview" | "monitor" | "qa" | "review" | "waiting" | "approved" | "all" | "gallery" | "fleet";
+const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
-  const path = location.pathname;
+  const path = sectionPath();
   if (path === "/monitor/qa") return "qa";
   if (path === "/review") return "review";
   if (path === "/review/waiting") return "waiting";
@@ -128,7 +131,8 @@ function route(): Route {
   if (path === "/monitor") return "monitor";
   return "overview";
 }
-const ROUTE_PATH: Record<Route, string> = { overview: "/overview", monitor: "/monitor", qa: "/monitor/qa", review: "/review", waiting: "/review/waiting", approved: "/review/approved", all: "/review/all", gallery: "/gallery", fleet: "/fleet" };
+const SECTION_PATH: Record<Route, string> = { overview: "/overview", monitor: "/monitor", qa: "/monitor/qa", review: "/review", waiting: "/review/waiting", approved: "/review/approved", all: "/review/all", gallery: "/gallery", fleet: "/fleet" };
+const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<Route, string>;
 
 function navigate(path: string) {
   history.pushState(null, "", path);
@@ -138,7 +142,7 @@ function navigate(path: string) {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(path);
+  const res = await fetch(BASE + path);
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json() as Promise<T>;
 }
@@ -146,7 +150,7 @@ async function getJson<T>(path: string): Promise<T> {
 async function loadTimeline(force: boolean) {
   const wanted = galleryAsset();
   if (wanted === null || (!force && state.timelineOf === wanted && state.timeline !== "failed")) return;
-  const timeline = await fetch(`/api/asset?id=${encodeURIComponent(wanted)}`).then(
+  const timeline = await fetch(`${BASE}/api/asset?id=${encodeURIComponent(wanted)}`).then(
     async (res) => (res.ok ? ((await res.json()) as Timeline) : res.status === 404 ? "missing" : "failed"),
     () => "failed" as const,
   );
@@ -213,6 +217,14 @@ function connection(): { live: boolean; text: string; gpu: string } {
   };
 }
 
+function projectSwitcher(tip: boolean): string {
+  const summary = state.summary;
+  if (!summary) return "";
+  if (summary.projects.length < 2) return `<div class="project-name ellipsis">${esc(summary.project.name)}</div>`;
+  const options = summary.projects.map((p) => `<option value="${esc(p.id)}"${p.id === summary.project.id ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+  return `<label class="project"${tip ? ` data-tip="Project: ${esc(summary.project.name)}"` : ""}><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
+}
+
 function sidebar(): string {
   const here = route();
   const items = navItems();
@@ -226,6 +238,7 @@ function sidebar(): string {
     ? ""
     : `<button class="side-toggle" data-action="collapse" aria-expanded="${!rail}" data-tip="${rail ? "Expand sidebar" : "Collapse sidebar"}">${icon(rail ? "expand" : "collapse")}<span class="nav-label">${rail ? "Expand sidebar" : "Collapse sidebar"}</span><kbd>[</kbd></button>`;
   return `<div class="brand"><span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetgen")}</span></div>
+    ${projectSwitcher(true)}
     <nav class="nav" id="side-nav" aria-label="Sections">${lists}</nav>
     <div class="side-foot">
       <div class="status ${link.live ? "is-live" : "is-down"}" data-tip="${esc([link.text, link.gpu].filter(Boolean).join(" · "))}"><span class="pulse ${link.live ? "on" : ""}"></span>
@@ -236,7 +249,7 @@ function sidebar(): string {
 
 function appBar(): string {
   const link = connection();
-  return `<span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetgen")}</span>
+  return `<span class="sigil"></span>${projectSwitcher(false)}
     <span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
 }
 
@@ -318,7 +331,7 @@ function render() {
   patch(regions.tabs, tabs());
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${state.summary?.title ?? "assetgen"} · ${navItems().find((i) => i.route === r)?.label ?? ""}`;
+  document.title = `${[state.summary?.title ?? "assetgen", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${navItems().find((i) => i.route === r)?.label ?? ""}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -388,7 +401,7 @@ function monitorView(): string {
       <div class="mono note ${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} vs. the hour before</div></div>
     <div class="card"><div class="label">${icon("queue", "sm")} Left in queue</div><div class="kpi">${m.pipeline.remaining}<small> images</small></div>
       <div class="mono note">${openRows.length} manifests to run · ${m.throughput.total} drawn</div></div>
-    <a class="card" href="/review" data-nav><div class="label">${icon("review", "sm")} Human review</div><div class="kpi hot">${c?.toReview ?? 0}<small> to review</small></div>
+    <a class="card" href="${ROUTE_PATH.review}" data-nav><div class="label">${icon("review", "sm")} Human review</div><div class="kpi hot">${c?.toReview ?? 0}<small> to review</small></div>
       <div class="mono note">${c?.approved ?? 0} approved · ${c?.commented ?? 0} waiting on a redraw</div></a>
   </div>
   <div class="grid-2">
@@ -412,7 +425,7 @@ function monitorView(): string {
         ${m.gpu.users.map((u) => `<div class="mono" style="margin-top:6px">${u.pid} · ${esc(u.command)}</div>`).join("")}</div>
       <div class="card"><div class="label">${icon("qa", "sm")} QA</div>
         <div class="kpi">${c?.openFindings ?? 0}<small> open findings</small></div>
-        <div class="mono note">${c?.waitingQa ?? 0} assets wait for QA</div><a class="link-row" href="/monitor/qa" data-nav>Open the findings ${icon("next", "sm")}</a></div>
+        <div class="mono note">${c?.waitingQa ?? 0} assets wait for QA</div><a class="link-row" href="${ROUTE_PATH.qa}" data-nav>Open the findings ${icon("next", "sm")}</a></div>
     </div>
   </div>
   ${deviceView(false)}
@@ -804,7 +817,7 @@ function toast(message: string, tone = "", action?: { label: string; run: () => 
 async function commit(pending: Pending) {
   let recorded = false;
   try {
-    const res = await fetch("/api/decisions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending.body), keepalive: true });
+    const res = await fetch(`${BASE}/api/decisions`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending.body), keepalive: true });
     if (!res.ok) {
       const { error } = (await res.json().catch(() => ({ error: res.statusText }))) as { error: string };
       toast(`Not recorded: ${error}`, "error");
@@ -1046,6 +1059,7 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
   if (target.id === "finding-kind" || target.id === "asset-kind") setFilter("kind", (target as HTMLSelectElement).value || undefined);
+  if (target.matches("select[data-project]")) location.assign(`/p/${encodeURIComponent((target as HTMLSelectElement).value)}${SECTION_PATH[route()]}`);
 });
 
 document.addEventListener("keydown", (event) => {
@@ -1159,7 +1173,7 @@ window.addEventListener("pageshow", (event) => {
 });
 
 function connect() {
-  const source = new EventSource("/events");
+  const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
     const { summary, monitor, device } = JSON.parse((event as MessageEvent).data) as { summary: Summary; monitor: Monitor; device?: Device };
@@ -1205,7 +1219,7 @@ function connect() {
 setInterval(refreshAgo, 1000);
 
 applyRail();
-if (location.pathname === "/") history.replaceState(null, "", "/overview");
+if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.overview);
 Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(([sprite, summary]) => {
   const holder = document.createElement("div");
   holder.hidden = true;
@@ -1275,7 +1289,7 @@ function overviewView(): string {
   const c = state.summary?.counts;
   const cov = state.monitor?.coverage;
   const card = (href: string, key: IconKey, label: string, value: string | number, sub: string) =>
-    `<a class="card" href="${href}" data-nav><div class="label">${icon(key, "sm")} ${label}</div><div class="kpi">${esc(value)}</div><div class="mono">${sub}</div></a>`;
+    `<a class="card" href="${BASE}${href}" data-nav><div class="label">${icon(key, "sm")} ${label}</div><div class="kpi">${esc(value)}</div><div class="mono">${sub}</div></a>`;
   const kpis = `<div class="cards">
     ${card("/monitor", "coverage", "Coverage", cov ? cov.covered : "…", cov ? `of ${cov.total} assets · ${cov.partial} partial` : "")}
     ${card("/review", "review", "To review", c?.toReview ?? "…", `${c?.approved ?? 0} approved`)}
@@ -1335,7 +1349,7 @@ async function saveProposal() {
   state.saving = true;
   render();
   try {
-    const res = await fetch("/api/palette/proposals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+    const res = await fetch(`${BASE}/api/palette/proposals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
     const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
     if (!res.ok) {
       toast(`Not sent: ${body.error ?? res.statusText}`, "error");
@@ -1441,7 +1455,7 @@ function deviceView(compact: boolean): string {
     ? `${g.utilisation ?? "?"} % · ${g.memoryUsed !== undefined && g.memoryTotal ? `${(g.memoryUsed / 1024).toFixed(1)} / ${(g.memoryTotal / 1024).toFixed(1)} GB` : ""}`
     : `${g.busy ? "in use" : "idle"} · metrics unavailable`;
   if (compact) {
-    return `<a class="card device-row" href="/monitor" data-nav aria-label="Device, open the monitor">
+    return `<a class="card device-row" href="${ROUTE_PATH.monitor}" data-nav aria-label="Device, open the monitor">
       <span>${icon("gpu", "sm")} <b>GPU</b> ${esc(gpuLine)}</span>
       <span><b>CPU</b> ${d.cpu.overall} %${d.cpu.temperature !== undefined ? ` · ${Math.round(d.cpu.temperature)} °C` : ""}</span>
       <span><b>RAM</b> ${memoryPct} % of ${gb(d.memory.total)}</span>
