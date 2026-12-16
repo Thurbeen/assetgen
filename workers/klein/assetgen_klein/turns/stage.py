@@ -36,6 +36,7 @@ def dataset(folder: JobFolder) -> None:
         held_out=set(params.get("held_out", [])),
         evaluate=list(params.get("evaluate", [])),
         out=folder.out,
+        synthetic=list(params.get("synthetic", [])),
     )
     folder.finish(metrics, None, {})
 
@@ -107,7 +108,12 @@ def train(folder: JobFolder) -> None:
         "settings": vars(settings),
         "dataset": {
             "files": [
-                {"path": f"{DATASET_PREFIX}{name}", "sha256": sha256_of(path), "held_out": held(name, held_out)}
+                {
+                    "path": f"{DATASET_PREFIX}{name}",
+                    "sha256": sha256_of(path),
+                    "held_out": held(name, held_out),
+                    "synthetic": name.startswith("synthetic/"),
+                }
                 for name, path in sorted(files.items())
             ]
         },

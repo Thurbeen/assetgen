@@ -24,6 +24,7 @@ It reads a store and its approvals file and writes nothing there. For each asset
 | `store`, `approvals` | Paths to the store and its approvals file. |
 | `profile` | The turn profile itself, inline, so that changing it changes the job key. |
 | `held_out` | Asset ids whose pairs are marked `held_out`: never trained on, used to judge. |
+| `synthetic` | Rendered pairs to add, such as turntable renders of a project's own models: `[{ "id", "kind", "prompt", "files": { "front" \| "<side>": { "path", "sha256" } } }]`. The sha256 makes the job key follow the files; a file that no longer matches fails the job. `front` is required. An id is lower-case letters, digits, dots, dashes and underscores, given once, and must not name an asset of the approvals file or a held-out asset; a render of the same model under another id cannot be caught, so keep renders of held-out and evaluated assets out. Their pairs are marked `synthetic`, sit under `synthetic/<id>/`, are always trained on, and get captions from the same profile; `pose_breaks` does not apply to them. |
 | `evaluate` | Assets whose front is drawn turned, with and without the adapter: an id with an approvals entry, or `{ "asset", "round" }`. An asset with trained pairs is refused: the adapter has seen its turns. |
 
 The turn profile belongs to one project and stays outside the repository. A made-up one:
@@ -71,7 +72,7 @@ How it fits an 8 GB card: the text encoder (int8) encodes every caption first an
 
 A silhouette is the picture in grey at 96 by 128, against the median of its border, with a margin of 24 levels, as in the [facing check](image-worker.md#the-facing-check). The 0.8 limit was set on a review agent's labels: of the limits tried, it best separated the side views the agent called near copies of the front from approved side views. A back view cannot be told from a near copy by its silhouette, so only the sides count.
 
-The verdict is `drop` when the model without the adapter drew no near copy, since there was nothing to fix. Otherwise it is `keep` when the adapter gives fewer near copies and a held-out overlap at least as high, and `drop` otherwise, followed by the numbers. The result's metrics also carry `dataset.files` (each input file with its sha256 and `held_out`), `series.loss`, `settings`, `peak_gpu_mib`, `train_seconds` and `adapter_sha256`, which is the sha256 of the `adapter.safetensors` output.
+The verdict is `drop` when the model without the adapter drew no near copy, since there was nothing to fix. Otherwise it is `keep` when the adapter gives fewer near copies and a held-out overlap at least as high, and `drop` otherwise, followed by the numbers. The result's metrics also carry `dataset.files` (each input file with its sha256, `held_out` and `synthetic`), `series.loss`, `settings`, `peak_gpu_mib`, `train_seconds` and `adapter_sha256`, which is the sha256 of the `adapter.safetensors` output.
 
 ## Tests
 
