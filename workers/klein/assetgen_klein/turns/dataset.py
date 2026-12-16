@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .jobs import sha256_of
+
 FRONT = "front"
 
 
@@ -79,7 +81,13 @@ def view_of(store: Path, asset: SourceAsset, side: str) -> Path:
 
 
 def build(
-    store: Path, approvals: Path, profile: TurnProfile, held_out: set[str], evaluate: list[str], out: Path
+    store: Path,
+    approvals: Path,
+    profile: TurnProfile,
+    held_out: set[str],
+    evaluate: list[str | dict[str, str]],
+    out: Path,
+    synthetic: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     entries = latest_entries(approvals)
     assets = {asset_id: read_asset(store, entry) for asset_id, entry in entries.items()}
@@ -112,10 +120,12 @@ def build(
                     "side": side,
                     "caption": profile.caption(side, asset.id, asset.kind, asset.prompt),
                     "held_out": asset.id in held_out,
+                    "synthetic": False,
                     "source": source,
                     "target": target,
                 }
             )
+    pairs += synthetic_pairs(synthetic or [], profile, out)
     trained_assets = {pair["asset"] for pair in pairs if not pair["held_out"]}
     evaluation = []
     for named in evaluate:
@@ -140,10 +150,39 @@ def build(
         "trained_pairs": len(trained),
         "held_out_pairs": len(pairs) - len(trained),
         "assets": len({pair["asset"] for pair in pairs}),
+        "synthetic_pairs": sum(pair["synthetic"] for pair in pairs),
         "held_out": sorted(held_out),
         "evaluate": [item["asset"] for item in evaluation],
         "pose_breaks": pose_breaks,
     }
+
+
+def synthetic_pairs(renders: list[dict[str, Any]], profile: TurnProfile, out: Path) -> list[dict[str, Any]]:
+    pairs = []
+    for render in renders:
+        for name, entry in render["files"].items():
+            if sha256_of(Path(entry["path"])) != entry["sha256"]:
+                raise ValueError(f"synthetic {render['id']}/{name}: the file does not have the sha256 the batch names")
+        source = f"synthetic/{render['id']}/front.png"
+        copy(Path(render["files"][FRONT]["path"]), out / source)
+        for side in profile.sides:
+            if side not in render["files"]:
+                continue
+            target = f"synthetic/{render['id']}/{side}.png"
+            copy(Path(render["files"][side]["path"]), out / target)
+            pairs.append(
+                {
+                    "asset": render["id"],
+                    "kind": render["kind"],
+                    "side": side,
+                    "caption": profile.caption(side, render["id"], render["kind"], render.get("prompt", "")),
+                    "held_out": False,
+                    "synthetic": True,
+                    "source": source,
+                    "target": target,
+                }
+            )
+    return pairs
 
 
 def copy(source: Path, target: Path) -> None:

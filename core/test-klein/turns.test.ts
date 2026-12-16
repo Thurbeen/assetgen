@@ -72,7 +72,23 @@ const turnsWorker = {
   variants: { default: { min_vram_mib: 0 } },
 };
 
-function turnBatch(source: ReturnType<typeof sourceStore>, evaluate: unknown[] = ["barrel"]): Batch {
+function syntheticRenders(): unknown[] {
+  const folder = tempDir("turn-renders");
+  const files: Record<string, { path: string; sha256: string }> = {};
+  for (const [side, box] of [["front", FRONT], ...Object.entries(TURNED)] as const) {
+    const path = join(folder, `${side}.png`);
+    const bytes = picture(64, 64, box);
+    writeFileSync(path, bytes);
+    files[side] = { path, sha256: createHash("sha256").update(bytes).digest("hex") };
+  }
+  return [{ id: "toy-robot", kind: "hero", prompt: "a toy robot", files }];
+}
+
+function turnBatch(
+  source: ReturnType<typeof sourceStore>,
+  evaluate: unknown[] = ["barrel"],
+  synthetic: unknown[] = [],
+): Batch {
   return {
     version: 2,
     name: "turn-1",
@@ -89,6 +105,7 @@ function turnBatch(source: ReturnType<typeof sourceStore>, evaluate: unknown[] =
           approvals: source.approvals,
           profile: source.profile,
           held_out: ["crate"],
+          synthetic,
           evaluate,
         },
         gate: "checks",
@@ -139,7 +156,7 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
   ]);
   const world = makeWorld();
   isolate();
-  queue(world, turnBatch(source));
+  queue(world, turnBatch(source, ["barrel"], syntheticRenders()));
   const report = await run(world);
   assert.deepEqual(report.failed, []);
 
@@ -147,8 +164,18 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
   assert.equal(dataset.state, "checked");
   const pairs = JSON.parse(
     readFileSync(join(world.store, "turn-lora", "turn-dataset", "r1", "pairs.json"), "utf8"),
-  ) as { asset: string; side: string; caption: string; held_out: boolean; source: string; target: string }[];
-  const named = pairs.map((pair) => `${pair.asset}:${pair.side}:${pair.held_out ? "held" : "train"}`);
+  ) as {
+    asset: string;
+    side: string;
+    caption: string;
+    held_out: boolean;
+    synthetic: boolean;
+    source: string;
+    target: string;
+  }[];
+  const named = pairs.map(
+    (pair) => `${pair.asset}:${pair.side}:${pair.held_out ? "held" : "train"}${pair.synthetic ? ":synthetic" : ""}`,
+  );
   assert.deepEqual(named.sort(), [
     "banner:back:train",
     "crate:back:held",
@@ -160,7 +187,14 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
     "lantern:back:train",
     "lantern:left:train",
     "lantern:right:train",
+    "toy-robot:back:train:synthetic",
+    "toy-robot:left:train:synthetic",
+    "toy-robot:right:train:synthetic",
   ]);
+  const robotLeft = pairs.find((pair) => pair.asset === "toy-robot" && pair.side === "left");
+  assert.equal(robotLeft?.target, "synthetic/toy-robot/left.png");
+  assert.match(robotLeft?.caption ?? "", /nose points left\. a toy robot standing in a neutral A pose/);
+  assert.equal(dataset.metrics.synthetic_pairs, 3);
   const knightRight = pairs.find((pair) => pair.asset === "knight" && pair.side === "right");
   assert.match(knightRight?.caption ?? "", /nose points right.*neutral A pose/);
   const lanternLeft = pairs.find((pair) => pair.asset === "lantern" && pair.side === "left");
@@ -181,6 +215,9 @@ test("a turn dataset from approved assets, then a turn adapter trained on it and
   const files = (lora.metrics.dataset as { files: { path: string; sha256: string; held_out: boolean }[] }).files;
   assert.ok(files.some((file) => file.held_out && file.path.includes("crate")));
   assert.ok(files.every((file) => file.held_out === file.path.includes("crate")));
+  const synthetic = (lora.metrics.dataset as { files: { path: string; synthetic: boolean }[] }).files;
+  assert.ok(synthetic.every((file) => file.synthetic === file.path.includes("/synthetic/")));
+  assert.ok(synthetic.some((file) => file.synthetic));
   const series = lora.metrics.series as { loss: [number, number][] };
   assert.deepEqual(
     series.loss.map(([step]) => step),
