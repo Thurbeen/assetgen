@@ -71,7 +71,7 @@ result.verdicts;                // [{ name, passed, value, limit, message }]
 
 `--symmetry-plane-x X` moves the mirror plane. A triangle has no area when twice its area is at most 1e-12 times the square of its longest edge.
 
-The half-edge pass is our own. manifold-3d reads the same welded mesh as a cross-check: `NoError` means it accepts it as an oriented 2-manifold. `agrees` is true when both say closed and oriented, or both say not. They disagree in one known case: two closed shells that touch along an edge. Our pass counts that edge as non-manifold (four triangles use it); manifold-3d pairs the four and accepts the mesh. Two shipped kin models do this.
+The half-edge pass is our own. manifold-3d reads the same welded mesh as a cross-check: `NoError` means it accepts it as an oriented 2-manifold. `agrees` is true when both say closed and oriented, or both say not. They disagree in one known case: two closed shells that touch along an edge. Our pass counts that edge as non-manifold (four triangles use it); manifold-3d pairs the four and accepts the mesh.
 
 Not measured here:
 
