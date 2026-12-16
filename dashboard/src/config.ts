@@ -125,6 +125,15 @@ const isListOfObjects = (value: unknown): value is Raw[] =>
 const hasTextIdAndStore = (project: Raw) =>
   typeof project.id === "string" && typeof project.store === "string" && project.store !== "";
 
+const profilesFolder = () =>
+  process.env.ASSETGEN_PROFILES ||
+  join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "profiles");
+
+const inProfiles = (value: string) => {
+  const path = expandHome(value);
+  return isAbsolute(path) ? path : join(profilesFolder(), path);
+};
+
 const ICON_OF_BODY = { humanoid: "character", creature: "creature", object: "prop" } as const;
 
 const iconsOf = (project: ProjectConfig): Record<string, string> =>
@@ -142,7 +151,7 @@ function loadProject(raw: Raw): Config {
   };
   const progress = raw.progress ?? {};
   const qa = raw.qa ?? {};
-  const project = raw.project_config ? readProject(expandHome(raw.project_config)) : undefined;
+  const project = raw.project_config ? readProject(inProfiles(raw.project_config)) : undefined;
   const steps = raw.steps ?? project?.steps;
   return {
     id: raw.id ?? "",

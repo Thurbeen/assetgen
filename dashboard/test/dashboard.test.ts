@@ -900,4 +900,17 @@ describe("a project config drives kinds, reviewed views, rules and step labels",
     const [project] = loadDashboard(config, root).projects;
     assert.equal(project?.steps.labels.concept, "Sketch");
   });
+
+  test("a relative project config is read from the private profile folder", () => {
+    const relative = join(root, "relative.json");
+    writeJson(relative, { title: "Garden", project_config: "garden.project.json" });
+    const saved = process.env.ASSETGEN_PROFILES;
+    process.env.ASSETGEN_PROFILES = root;
+    try {
+      assert.equal(loadDashboard(relative, root).projects[0]?.project?.name, "Garden");
+    } finally {
+      if (saved === undefined) delete process.env.ASSETGEN_PROFILES;
+      else process.env.ASSETGEN_PROFILES = saved;
+    }
+  });
 });
