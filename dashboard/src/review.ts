@@ -1,0 +1,374 @@
+import { execFile } from "node:child_process";
+import { closeSync, existsSync, fsyncSync, globSync, openSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { promisify } from "node:util";
+import type { Config, Notify } from "./config.ts";
+import { coverageRows, readJson, records, strings, VIEW_ORDER, viewOfFile } from "./monitor.ts";
+
+const run = promisify(execFile);
+const CLOSED = new Set(["closed", "accepted"]);
+const NOTIFY_TIMEOUT_MS = 15_000;
+const ANY_VIEW = "*";
+
+export type Finding = {
+  id: string;
+  asset: string;
+  kind?: string;
+  view?: string;
+  round?: string;
+  file?: string;
+  severity?: string;
+  status?: string;
+  pass?: number;
+  what?: string;
+  fix?: string;
+  queued_as?: string;
+};
+
+type ManifestAsset = { id: string; views?: string[]; description?: string };
+type ManifestEntry = { name: string; round: string; asset: ManifestAsset };
+
+function manifestEntries(config: Config): ManifestEntry[] {
+  const dir = config.progress.manifests;
+  if (!dir) return [];
+  return globSync("*.json", { cwd: dir })
+    .sort()
+    .flatMap((file) => {
+      const manifest = readJson<{ round?: unknown; assets?: unknown } | null>(join(dir, file), null);
+      const name = basename(file, ".json");
+      const round = typeof manifest?.round === "string" ? manifest.round : name;
+      return records<ManifestAsset>(manifest?.assets, ["id"]).map((asset) => ({ name, round, asset: { ...asset, views: strings(asset.views) } }));
+    });
+}
+
+function existing(config: Config, relativePath: unknown): string | undefined {
+  return typeof relativePath === "string" && existsSync(join(config.store, relativePath)) ? relativePath : undefined;
+}
+
+function redrawOf(config: Config, finding: Finding, entries: ManifestEntry[]) {
+  const queued = finding.queued_as;
+  if (!queued) return undefined;
+  const matches = entries.filter(
+    (e) => e.asset.id === finding.asset && [e.name, e.round].some((n) => n === queued || n.startsWith(`${queued}-`)),
+  );
+  if (!matches.length) return { round: queued };
+  const view = finding.view ?? "front";
+  const best = matches.find((m) => view === "front" || m.asset.views?.includes(view)) ?? matches[0];
+  const work = join(best.asset.id, "work", best.round);
+  const recorded = readJson<{ prompt?: string }>(join(config.store, work, "asset.json"), {}).prompt;
+  return {
+    round: best.round,
+    prompt: recorded ?? best.asset.description,
+    promptSource: recorded ? `${work}/asset.json` : `${best.name}.json`,
+    image: existing(config, join(work, view === "front" ? "concept.png" : `concept_${view}.png`)),
+  };
+}
+
+const findingList = (config: Config) => records<Finding>(readJson<unknown>(config.qa.findings, null), ["asset"]);
+
+export function findings(config: Config) {
+  if (!config.qa.findings) return { configured: false, items: [] };
+  const entries = manifestEntries(config);
+  const items = findingList(config)
+    .map((finding, index) => ({
+      ...finding,
+      index,
+      open: !CLOSED.has(finding.status ?? ""),
+      image: existing(config, finding.file),
+      redraw: redrawOf(config, finding, entries),
+    }))
+    .sort((a, b) => Number(b.open) - Number(a.open) || (b.pass ?? 0) - (a.pass ?? 0) || b.index - a.index);
+  return { configured: true, items };
+}
+
+export type Decision = {
+  asset: string;
+  round: string;
+  views: string[];
+  decision: "approved" | "comment";
+  comment: string;
+  view_comments: Record<string, string>;
+  at: string;
+  notified?: Record<string, boolean>;
+  text?: string;
+};
+
+type AssetManifest = { rounds?: Record<string, { stages?: Record<string, { files?: Record<string, string> }> }> };
+
+function singleViewOf(round: string): string | undefined {
+  const suffix = round.slice(round.lastIndexOf("-") + 1);
+  return round.includes("-") && VIEW_ORDER.slice(1).includes(suffix as never) ? suffix : undefined;
+}
+
+type View = { round: string; path: string; sha: string };
+
+function roundCandidates(config: Config, asset: string, round: string, files: Record<string, string>): Map<string, View> {
+  const single = singleViewOf(round);
+  const onDisk = Object.keys(files).filter((file) => existsSync(join(config.store, asset, file)));
+  const candidates = new Map<string, View>();
+  const add = (view: string, file: string) => {
+    if (!candidates.has(view)) candidates.set(view, { round, path: `${asset}/${file}`, sha: files[file] || file });
+  };
+  for (const file of onDisk.filter((f) => basename(f) !== "concept.png")) {
+    const view = viewOfFile(basename(file));
+    if (view && (!single || view === single)) add(view, file);
+  }
+  for (const file of onDisk.filter((f) => basename(f) === "concept.png")) add(single ?? "front", file);
+  return candidates;
+}
+
+export function currentViews(config: Config, asset: string, roundSpec: string, present: string[]): Record<string, View> {
+  const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const views: Record<string, View> = {};
+  for (const round of roundSpec.split("+")) {
+    const files = Object.assign({}, ...Object.values(rounds[round]?.stages ?? {}).map((stage) => stage.files ?? {})) as Record<string, string>;
+    const before = new Set(Object.values(views).map((v) => v.sha));
+    const candidates = roundCandidates(config, asset, round, files);
+    for (const view of VIEW_ORDER) {
+      const candidate = candidates.get(view);
+      if (candidate && present.includes(view) && !before.has(candidate.sha)) views[view] = candidate;
+    }
+  }
+  return Object.fromEntries(VIEW_ORDER.filter((v) => views[v]).map((v) => [v, views[v]]));
+}
+
+function reviewedImages(config: Config): Set<string> {
+  const pattern = config.qa.reviewed;
+  if (!pattern) return new Set();
+  const seen = new Set<string>();
+  for (const file of globSync(pattern)) {
+    for (const item of records<{ asset: string; view: string; round: string }>(readJson<unknown>(file, null), ["asset", "view", "round"])) {
+      seen.add(`${item.asset}|${item.view}|${item.round}`);
+    }
+  }
+  return seen;
+}
+
+export function decisions(config: Config): Decision[] {
+  return records<Decision>(readJson<{ entries?: unknown } | null>(config.review.decisions, null)?.entries, ["asset", "round", "decision"]);
+}
+
+function readDecisionsFile(file: string): { entries: unknown[] } | { error: string } {
+  if (!existsSync(file)) return { entries: [] };
+  try {
+    const entries = (JSON.parse(readFileSync(file, "utf8")) as { entries?: unknown }).entries;
+    if (Array.isArray(entries)) return { entries };
+  } catch {}
+  return { error: `${basename(file)} is not a valid decisions file: fix or move it; nothing can be recorded until then` };
+}
+
+function decisionsToExtend(file: string): unknown[] {
+  const read = readDecisionsFile(file);
+  if ("error" in read) throw new Refused(500, read.error);
+  return read.entries;
+}
+
+export type ReviewItem = {
+  asset: string;
+  kind?: string;
+  round: string;
+  views: Record<string, View & { new: boolean }>;
+  newest: number;
+  last?: Decision;
+  history: Decision[];
+};
+
+function reviewedViews(config: Config, kind: string, present: string[]): string[] {
+  const only = config.review.views[kind] ?? config.review.views[config.kinds[kind] ?? ""];
+  return only ? present.filter((view) => only.includes(view)) : present;
+}
+
+export function reviewState(config: Config) {
+  const reviewed = reviewedImages(config);
+  const unresolved = new Set(findingList(config).filter((f) => !CLOSED.has(f.status ?? "")).map((f) => `${f.asset}|${f.view ?? ANY_VIEW}|${f.round}`));
+  const history = new Map<string, Decision[]>();
+  for (const entry of decisions(config)) history.set(entry.asset, [...(history.get(entry.asset) ?? []), entry]);
+  const state = { toReview: [] as ReviewItem[], approved: [] as ReviewItem[], commented: [] as ReviewItem[], openFindings: [] as ReviewItem[], waitingQa: [] as ReviewItem[] };
+  for (const row of coverageRows(config)) {
+    if (!row.round) continue;
+    const views = currentViews(config, row.id, row.round, reviewedViews(config, row.kind, row.present));
+    const keys = Object.entries(views).map(([view, v]) => `${row.id}|${view}|${v.round}`);
+    const blocked = Object.entries(views).some(([view, v]) => unresolved.has(`${row.id}|${view}|${v.round}`) || unresolved.has(`${row.id}|${ANY_VIEW}|${v.round}`));
+    if (!keys.length) continue;
+    const assetHistory = history.get(row.id) ?? [];
+    const approvedImages = new Set(
+      assetHistory
+        .filter((d) => d.decision === "approved")
+        .flatMap((d) => Object.values(currentViews(config, row.id, d.round, strings(d.views))).map((v) => v.sha)),
+    );
+    const forRound = assetHistory.filter((d) => d.round === row.round);
+    const item: ReviewItem = {
+      asset: row.id,
+      kind: row.kind,
+      round: row.round,
+      views: Object.fromEntries(Object.entries(views).map(([view, v]) => [view, { ...v, new: approvedImages.size > 0 && !approvedImages.has(v.sha) }])),
+      newest: Math.max(...Object.values(views).map((v) => statSync(join(config.store, v.path)).mtimeMs)),
+      last: forRound.at(-1),
+      history: assetHistory,
+    };
+    const everyImageApproved = Object.values(views).every((v) => approvedImages.has(v.sha));
+    if (item.last?.decision === "approved" || (!item.last && everyImageApproved)) state.approved.push({ ...item, last: assetHistory.findLast((d) => d.decision === "approved") });
+    else if (item.last) state.commented.push(item);
+    else if (blocked) state.openFindings.push(item);
+    else if (keys.every((k) => reviewed.has(k))) state.toReview.push(item);
+    else state.waitingQa.push(item);
+  }
+  for (const group of Object.values(state)) group.sort((a, b) => b.newest - a.newest);
+  const read = config.review.decisions ? readDecisionsFile(config.review.decisions) : undefined;
+  return { ...state, error: read && "error" in read ? read.error : undefined };
+}
+
+export class Refused extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export type DecisionRequest = { asset?: string; round?: string; decision?: string; comment?: string; text?: string; view_comments?: Record<string, string> };
+
+const VIEW_TAG = /(^|\s)@(\w+)/g;
+const wordsIn = (text: string) => /[\p{L}\p{N}]/u.test(text);
+
+export function parseTaggedComment(text: string, views: string[]): { comment: string; view_comments: Record<string, string> } {
+  const unknown: string[] = [];
+  const parts: { tags: string[]; text: string }[] = [{ tags: [], text: "" }];
+  let cursor = 0;
+  for (const match of text.matchAll(VIEW_TAG)) {
+    const start = (match.index ?? 0) + match[1].length;
+    parts[parts.length - 1].text += text.slice(cursor, start);
+    cursor = start + match[2].length + 1;
+    const view = match[2].toLowerCase();
+    if (!views.includes(view)) unknown.push(`@${match[2]}`);
+    const last = parts[parts.length - 1];
+    if (last.tags.length && !wordsIn(last.text)) {
+      last.text = "";
+      if (!last.tags.includes(view)) last.tags.push(view);
+    } else parts.push({ tags: [view], text: "" });
+  }
+  parts[parts.length - 1].text += text.slice(cursor);
+  const dangling = parts.slice(1).find((part) => !wordsIn(part.text));
+  if (!unknown.length && dangling) throw new Refused(400, `@${dangling.tags.join(", @")} has no text: write what to change after the tag`);
+  if (unknown.length) throw new Refused(400, `unknown view tag ${unknown.join(", ")}: this asset has ${views.map((v) => `@${v}`).join(", ")}`);
+  const oneLineText = (value: string) => value.split(/\s+/).filter(Boolean).join(" ").replace(/^[\s:;,.\-–—]+/, "");
+  const viewComments: Record<string, string[]> = {};
+  for (const part of parts.slice(1)) {
+    const said = oneLineText(part.text);
+    if (said) for (const view of part.tags) (viewComments[view] ??= []).push(said);
+  }
+  return {
+    comment: oneLineText(parts[0].text),
+    view_comments: Object.fromEntries(views.filter((v) => viewComments[v]).map((v) => [v, viewComments[v].join("; ")])),
+  };
+}
+
+export function writeJsonAtomically(path: string, data: unknown): void {
+  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
+  const fd = openSync(temporary, "w");
+  try {
+    writeSync(fd, `${JSON.stringify(data, null, 1)}\n`);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(temporary, path);
+}
+
+const oneLine = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
+
+export function reviewMessage(entry: Decision, decisionsFile: string): string {
+  const perView = Object.entries(entry.view_comments).map(([view, text]) => `${view}: ${oneLine(text)}`).join("; ");
+  return [
+    `Review comment on asset ${entry.asset}, round ${entry.round}: not approved.`,
+    entry.comment ? `Comment: ${oneLine(entry.comment)}.` : "",
+    perView ? `Per view: ${perView}.` : "",
+    `Recorded in ${basename(decisionsFile)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const writeAtomically = (path: string, entries: unknown[]) => writeJsonAtomically(path, { version: 1, entries });
+
+export async function notifyAll(commands: Notify[], summary: string): Promise<Record<string, boolean>> {
+  const results = await Promise.all(
+    commands.map(async ({ name, command, intro }) => {
+      try {
+        await run(command[0], [...command.slice(1), `${intro} ${summary}`.trim()], { timeout: NOTIFY_TIMEOUT_MS });
+        return [name, true] as const;
+      } catch {
+        return [name, false] as const;
+      }
+    }),
+  );
+  return Object.fromEntries(results);
+}
+
+const notify = (config: Config, entry: Decision) => notifyAll(config.review.notify, reviewMessage(entry, config.review.decisions ?? ""));
+
+let queue: Promise<unknown> = Promise.resolve();
+
+export function serialised<T>(work: () => Promise<T>): Promise<T> {
+  const next = queue.then(work);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+export const recordDecision = (config: Config, body: unknown): Promise<Decision> => serialised(() => decide(config, body));
+
+function validRequest(body: unknown): DecisionRequest {
+  const request = (typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+  const optionalText = (value: unknown) => value === undefined || typeof value === "string";
+  const viewComments = request.view_comments;
+  const validViewComments =
+    viewComments === undefined ||
+    (typeof viewComments === "object" && viewComments !== null && !Array.isArray(viewComments) && Object.values(viewComments).every((v) => typeof v === "string"));
+  if (typeof request.asset !== "string" || typeof request.round !== "string" || !optionalText(request.comment) || !optionalText(request.text) || !validViewComments) {
+    throw new Refused(400, "send asset and round as text, an optional comment as text and optional view_comments as text by view");
+  }
+  if (request.decision !== "approve" && request.decision !== "comment") throw new Refused(400, "decision must be approve or comment");
+  return request as DecisionRequest;
+}
+
+async function decide(config: Config, body: unknown): Promise<Decision> {
+  const file = config.review.decisions;
+  if (!file) throw new Refused(404, "no decisions file configured: set review.decisions");
+  const request = validRequest(body);
+  const item = reviewState(config).toReview.find((i) => i.asset === request.asset && i.round === request.round);
+  if (!item) throw new Refused(409, `${request.asset} round ${request.round} is not waiting for review: it is approved, commented, changed or not passed by QA`);
+  const views = Object.keys(item.views);
+  const entry: Decision = {
+    asset: item.asset,
+    round: item.round,
+    views,
+    decision: request.decision === "approve" ? "approved" : "comment",
+    comment: "",
+    view_comments: {},
+    at: new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00"),
+  };
+  if (request.decision === "comment" && request.text !== undefined) {
+    Object.assign(entry, parseTaggedComment(request.text, views), { text: request.text.trim() });
+  } else if (request.decision === "comment") {
+    entry.comment = (request.comment ?? "").trim();
+    entry.view_comments = Object.fromEntries(
+      Object.entries(request.view_comments ?? {})
+        .filter(([view, text]) => views.includes(view) && text.trim())
+        .map(([view, text]) => [view, text.trim()]),
+    );
+  }
+  if (request.decision === "comment") {
+    if (!entry.comment && !Object.keys(entry.view_comments).length) throw new Refused(400, "a comment needs some text");
+  }
+  const entries = [...decisionsToExtend(file), entry];
+  writeAtomically(file, entries);
+  if (entry.decision === "comment") {
+    entry.notified = await notify(config, entry);
+    try {
+      writeAtomically(file, entries);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  return entry;
+}

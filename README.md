@@ -47,6 +47,93 @@ uv run assetgen ui                                             # web interface o
 
 Every command prints JSON. `assetgen --help` lists them all.
 
+## Dashboard
+
+`dashboard/` serves a web page for an asset store, the folder with one sub-folder per asset. Each section has its own URL:
+
+- **Overview**, `/overview`, the landing page: coverage and review counts and, when `palette` is configured, the colour design. That covers the named swatches, how the glowing accents spread over assets and kinds with thumbnails, and palette proposals. A person proposes changes with a live preview: adjust, add or remove a colour, change an accent, reassign an accent for an asset or a kind, or state a spread rule. Each proposal also carries a note. The dashboard never edits the palette itself: a proposal is written to `palette.proposals` and announced through `palette.notify`. The generator records its status there: `proposed`, `sampled`, `accepted` or `rejected`;
+- **Monitor**, `/monitor`: coverage by kind, the batch running now and its queue, images per hour, the latest images and whether the GPU is in use. When `device` is configured, it also shows device metrics with sparklines of the last 10 minutes, and the Overview shows a one-line summary. The metrics cover the GPU (load, VRAM, temperature, power), CPU (overall, per core, temperature), memory and swap, the asset store's disk, and uptime. When `nvidia-smi` fails, the GPU card says why and still shows which process holds the GPU;
+- **QA findings**, `/monitor/qa`: one card per finding, with filters, a before-and-after slider for redraws and the prompt each redraw used;
+- **Review**, `/review`: a person approves an asset's current views or comments on them. A comment names views with tags in its text: `@front`, `@back`, `@left`, `@right` or `@top`, among the views the asset has. Each tag applies to the text after it, up to the next tag. Consecutive tags share one text, and text before the first tag is about the whole asset. Typing `@` offers the asset's views, an unknown tag is flagged before sending, and clicking a thumbnail while a comment is being written inserts its tag. It is keyboard-driven: `A` approves, `C` comments, `J`/`K` move between assets, `1`–`5` switch views, `F` opens the lightbox and `U` undoes within 10 s. `/review/waiting` and `/review/approved` list the decided assets;
+- **Fleet**, `/fleet`: Tasks, their open Questions and results, served only when the config names a Fleet command.
+
+The page updates live over server-sent events. It works on a phone, with a bottom tab bar.
+
+It needs Node 26 or later, which runs the TypeScript server directly. There is no runtime dependency; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build.
+
+```sh
+cd dashboard
+npm ci && npm run build
+node src/server.ts --config dashboard.json --host 127.0.0.1 --port 8780 --allowed-host dashboard.example
+npm test                      # builds, then runs the end-to-end tests on a fixture store
+npm run typecheck
+```
+
+The server answers only requests addressed to `--host`, a loopback name or a name given with `--allowed-host`, so a web page cannot reach it through DNS rebinding. Bound to `0.0.0.0`, it needs every name or address people use listed with `--allowed-host`.
+
+The store is `--store`, else `ASSETGEN_STORE`, else `store` in the config. Paths in the config are relative to the store unless absolute, and `~/` means the home folder. Every section is optional: a missing one leaves its panel empty.
+
+```json
+{
+  "title": "My game",
+  "kinds": { "hero": "character", "monster": "creature" },
+  "progress": {
+    "coverage": "_pipeline/coverage.json",
+    "manifests": "_pipeline/manifests",
+    "done": "_pipeline/logs",
+    "running": "generate\\.py manifests/(\\S+)\\.json",
+    "driver": "run_all.sh",
+    "driver_env": "MANIFESTS",
+    "queue_file": "_pipeline/queue.txt"
+  },
+  "qa": { "findings": "/path/to/findings.json", "reviewed": "/path/to/sheets/index-*.json" },
+  "review": {
+    "decisions": "_pipeline/approvals.json",
+    "views": { "tile": ["front", "top"] },
+    "notify": [{ "name": "generator", "command": ["my-notifier", "send", "generator"], "intro": "Queue a redraw." }]
+  },
+  "fleet": { "command": ["fleet"], "request_label": "example.dev/request" },
+  "device": { "sample_seconds": 5 },
+  "palette": {
+    "colours": [{ "role": "Base", "name": "ink black", "hex": "#0d0b10" }],
+    "accents": [{ "name": "signal orange", "hex": "#ff5a1f" }],
+    "assign": "crc32",
+    "proposals": "_pipeline/palette-proposals.json",
+    "notify": [{ "name": "generator", "command": ["my-notifier", "send", "generator"] }]
+  }
+}
+```
+
+| Key | What it reads |
+| --- | --- |
+| `kinds` | Maps a kind to an icon style: `character`, `creature`, `armor`, `weapon`, `prop`, `tile`, `icon`, `item`, `vfx`, `surface`, `ui` or `brand`. A kind named like a style, or starting with one and a dash (`icon-class`), needs no entry. |
+| `progress.coverage` | `rows` of `id`, `kind`, `status`, `round` (such as `r1+r1-top`, a round plus single-view rounds) and the `present` views. |
+| `progress.manifests` | `<name>.json` with `round` and `assets` (`id`, `views`, `description`). |
+| `progress.done` | `<name>.done` once a manifest has run. |
+| `progress.running` | A regular expression on process command lines; group 1 names the manifest running now. |
+| `progress.driver`, `driver_env` | The process that runs the queue, and its environment variable that lists it. `queue_file` is read when the driver is not running. |
+| `qa.findings` | A list of `asset`, `view`, `round`, `file`, `severity`, `status`, `what`, `fix`, `queued_as`. |
+| `qa.reviewed` | A glob of files listing the images QA has looked at: `asset`, `view`, `round`. |
+| `review.views` | The views to review for a kind, or for the style it maps to in `kinds`. Other views are neither shown nor waited for. Kinds not listed are reviewed on every view they have. |
+| `device` | Device metrics, read from `proc` (default `/proc`), `sys` (default `/sys`) and `nvidia_smi` (default `["nvidia-smi"]`) every `sample_seconds`. |
+| `palette.colours`, `palette.accents` | The named colours shown as swatches, grouped by `role`, and the glowing accents. `hex` is how the page shows a name. |
+| `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. An `accent` field on a manifest asset records the accent it was drawn with, and wins. |
+| `palette.proposals`, `palette.notify` | The proposals file (`{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`, written like the decisions file) and the commands told about each new proposal. |
+| `review.notify` | Commands run on every comment, with `intro` and the message as the last argument. |
+
+An asset is in the review queue when QA has reviewed every current view and has no open finding on any of them. A finding with no `view` covers every view of its round. Images are told apart by the hashes in the asset's `manifest.json`. A file that repeats an image already shown, such as a front copied into a view-only round as its reference, is not shown again. In a single-view round (`-back`, `-left`, `-right`, `-top`), `views/<round>/concept_<view>.png` wins over `concept.png`. Approving locks that round. An asset stays approved while every current image has a hash its approved round had, whatever the round is now called; the hashes are read from the manifest as it is now, so a round must not be redrawn in place. An approved image is never redrawn, but a view missing at approval time can still be drawn in a new round: the asset then comes back to the queue with that view marked new and the approval kept in its history. A comment asks for a redraw and runs every `review.notify` command. A new round puts the asset back in the queue. The decisions file is the record. It is written to a temporary file and renamed, so a reader never sees half a file:
+
+```json
+{"version": 1, "entries": [
+  {"asset": "rock", "round": "r2", "views": ["front", "back"], "decision": "comment",
+   "comment": "make it bigger", "view_comments": {"back": "no face on the back"},
+   "text": "make it bigger @back no face on the back",
+   "at": "2026-12-15T17:02:29+00:00", "notified": {"generator": true}}
+]}
+```
+
+The latest entry for an asset and round decides. A comment is recorded first, without `notified`, which is added once the notify commands have run. A decisions file that does not parse is never overwritten: the review page says so and refuses to record until it is fixed or moved. The page has no login: serve it on a private network only.
+
 ## Profiles
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. `subject` changes only the concept and views wording: one subject on a plain light grey background, with view prompts that fit any subject, not only characters.
@@ -106,3 +193,5 @@ python3 scripts/private_content.py check --range origin/main..HEAD
 ```
 
 The tests run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven by running the pipeline. The last command keeps a private project's names out of this public repository; see [docs/private-content.md](docs/private-content.md).
+
+The dashboard has its own tests: `cd dashboard && npm test`.

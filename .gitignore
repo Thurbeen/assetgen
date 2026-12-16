@@ -2,3 +2,5 @@
 __pycache__/
 /work/
 *.egg-info/
+dashboard/node_modules/
+dashboard/dist/
