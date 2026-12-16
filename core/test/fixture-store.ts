@@ -38,12 +38,12 @@ export function heroManifest() {
   return {
     project: "Fixture",
     id: "hero",
-    kind: "kin",
+    kind: "character",
     rounds: {
       full: {
         label: "first round",
         user_prompt: "a hero",
-        profile: "peon-dark",
+        profile: "example-dark",
         stages: {
           concept: stage({ "concept/full/concept.png": sha256(IMAGES.heroConcept) }, "a hero, dark"),
           views: stage({ "views/full/concept_back.png": sha256(IMAGES.heroBack) }, ["the back"]),
@@ -118,7 +118,7 @@ export function coverage() {
     missing: 0,
     review: { approved: 1, "to review": 1 },
     rows: [
-      { id: "hero", kind: "kin", expected: ["front", "back"], present: ["back", "front"], round: "full", status: "covered", review: "approved", approved_views: ["front", "back"] },
+      { id: "hero", kind: "character", expected: ["front", "back"], present: ["back", "front"], round: "full", status: "covered", review: "approved", approved_views: ["front", "back"] },
       { id: "crate", kind: "prop", present: ["front"], round: "r1", status: "partial" },
     ],
     exceptions: [{ what: "fonts", reason: "not images" }],
@@ -146,7 +146,7 @@ export function makeStore(): string {
   write(join(store, ".sync_fixture.db"), "sync state");
   write(join(store, "_pipeline", "approvals.json"), json(approvals()));
   write(join(store, "_pipeline", "coverage.json"), json(coverage()));
-  write(join(store, "_pipeline", "manifests", "full.json"), json({ profile: "peon-dark", model: "flux2-klein-4b", round: "full", assets: [{ id: "hero", kind: "kin", seed: 7, description: "a hero", views: ["back"] }] }));
+  write(join(store, "_pipeline", "manifests", "full.json"), json({ profile: "example-dark", model: "flux2-klein-4b", round: "full", assets: [{ id: "hero", kind: "character", seed: 7, description: "a hero", views: ["back"] }] }));
   write(join(store, "_pipeline", "manifests", "full-left.mirror"), "");
   write(join(store, "_pipeline", "logs", "full.log"), "done\n");
   return store;
