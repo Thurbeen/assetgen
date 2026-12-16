@@ -9,7 +9,7 @@ import { type JobIdentity, jobKey } from "./key.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 
-const RANK: Record<StageState, number> = {
+export const RANK: Record<StageState, number> = {
   queued: 0,
   running: 0,
   failed: 0,
@@ -20,7 +20,7 @@ const RANK: Record<StageState, number> = {
   approved: 4,
 };
 
-const GATE_NEEDS: Record<Gate, StageState> = { checks: "checked", qa: "qa-passed", owner: "approved" };
+export const GATE_NEEDS: Record<Gate, StageState> = { checks: "checked", qa: "qa-passed", owner: "approved" };
 
 export const isProduced = (record: StageRecord | undefined): boolean =>
   record !== undefined && RANK[record.state] >= RANK.produced;
@@ -160,7 +160,7 @@ const REDO = 0;
 const ASSET_UNDER_WAY = 1;
 const NEW_ASSET = 2;
 
-const fileWithinRound = (path: string) => path.split("/").slice(2).join("/");
+export const fileWithinRound = (path: string) => path.split("/").slice(2).join("/");
 
 export type FailedInThisRun = ReadonlyMap<string, string>;
 

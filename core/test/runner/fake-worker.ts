@@ -33,6 +33,7 @@ const note = (event: string) =>
   );
 
 note("start");
+console.error(`fake worker: ${job.stage} of ${job.asset}`);
 await sleep(job.params.sleep_ms ?? 0);
 while (job.params.hold_until_file && !existsSync(job.params.hold_until_file)) await sleep(20);
 if (job.params.crash) process.exit(3);
@@ -45,8 +46,9 @@ if (!job.params.fail) {
   for (const file of job.params.files ?? [job.stage]) {
     const bytes = `${file} of ${job.asset} from [${inputs.join("|")}] redo [${(job.params.redo_comments ?? []).join("|")}]`;
     mkdirSync(join(dir, job.output_dir), { recursive: true });
-    writeFileSync(join(dir, job.output_dir, `${file}.txt`), bytes);
-    outputs[`${file}.txt`] = createHash("sha256").update(bytes).digest("hex");
+    const name = file.includes(".") ? file : `${file}.txt`;
+    writeFileSync(join(dir, job.output_dir, name), bytes);
+    outputs[name] = createHash("sha256").update(bytes).digest("hex");
   }
 }
 if (job.params.half_result) {

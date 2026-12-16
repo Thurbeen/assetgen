@@ -19,6 +19,7 @@ import { copyFileAtomic, own, writeJsonAtomic } from "./files.ts";
 import { busyUsers, type GpuProbe } from "./gpu.ts";
 import { lock, type Lock, tryLock } from "./lock.ts";
 import { openFinding } from "./findings.ts";
+import { keepWorkerLog, recordEvent } from "./journal.ts";
 import {
   applyReviews,
   checksNotPassed,
@@ -225,6 +226,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
 
   let publishingFailed = false;
   const publish = async (event: RunnerEvent) => {
+    try {
+      recordEvent(store, event);
+    } catch (error) {
+      warn(`the event is not recorded in the store: ${(error as Error).message}`);
+    }
     try {
       await options.publish(event);
     } catch (error) {
@@ -499,7 +505,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const workerMayStillHoldIt =
         outcome.state === "held" ||
         (outcome.state === "failed" && own(job.batch.workers, workerNameOf(job))?.transport.kind === "http");
-      if (!workerMayStillHoldIt) rmSync(dirOf(job), { recursive: true, force: true });
+      if (workerMayStillHoldIt) continue;
+      keepWorkerLog(store, dirOf(job), job.key);
+      rmSync(dirOf(job), { recursive: true, force: true });
     }
     return outcomes;
   };
