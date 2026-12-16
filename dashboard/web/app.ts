@@ -957,10 +957,10 @@ function filteredWithOpenAsset(): Asset[] {
 function reviewQueue(): ReviewItem[] {
   if (route() === "all") return filteredWithOpenAsset();
   const pending = state.pending;
-  const rigPoseToReview = (state.review?.rigPose ?? []).filter((i) => i.last?.decision !== "approved");
-  return [...(state.review?.toReview ?? []), ...rigPoseToReview].filter(
-    (i) => !(pending && pending.asset === i.asset && pending.round === i.round),
-  );
+  const rigPoseToReview = (state.review?.rigPose ?? []).filter((i) => !i.last);
+  return [...(state.review?.toReview ?? []), ...rigPoseToReview]
+    .filter((i) => !(pending && pending.asset === i.asset && pending.round === i.round))
+    .sort((a, b) => b.newest - a.newest);
 }
 
 function showAsset(asset: string, round: string) {
@@ -1020,7 +1020,10 @@ function rigPoseRulesPanel(rules: ViewRules | undefined): string {
 }
 
 function besideImages(title: string, item: ReviewItem | undefined, note: string): string {
-  if (!item) return "";
+  if (!item)
+    return note
+      ? `<div class="beside"><div class="label">${esc(title)}</div><div class="meta">${esc(note)}</div></div>`
+      : "";
   const thumbs = Object.entries(item.views)
     .map(
       ([view, image]) =>
@@ -1033,17 +1036,20 @@ function besideImages(title: string, item: ReviewItem | undefined, note: string)
 function besidePanel(item: ReviewItem): string {
   const review = state.review;
   if (!review) return "";
-  if (item.role === "rig-pose")
+  if (item.role === "rig-pose") {
+    const concept = review.approved.find((i) => i.asset === item.asset);
     return besideImages(
       "Approved concept",
-      review.approved.find((i) => i.asset === item.asset),
-      "locked: it stays the concept art",
+      concept,
+      concept ? "locked: it stays the concept art" : "the concept is not approved yet: approve it first",
     );
+  }
   const rig = review.rigPose.find((i) => i.asset === item.asset);
+  const rigState = { approved: "approved: ready for the 3D step", comment: "commented: waits for a redraw" };
   return besideImages(
     "Rig-pose images",
     rig,
-    rig?.last?.decision === "approved" ? "approved: the 3D step reads them" : "to review on their own",
+    rig?.last ? rigState[rig.last.decision] : rig ? "to review on their own" : "",
   );
 }
 
@@ -1102,7 +1108,7 @@ function reviewView(): string {
   const rigPose = item.role === "rig-pose";
   const asset = rigPose ? undefined : allAssets().find((a) => a.asset === item.asset);
   const approvedViews = views.filter((v) => item.views[v].approved);
-  const recording = state.pending?.asset === item.asset;
+  const recording = state.pending?.asset === item.asset && state.pending.round === item.round;
   const settled = rigPose ? item.last?.decision === "approved" : asset?.status === "approved";
   lightboxGroups.review = views.map((v) => ({
     src: img(item.views[v].path),
@@ -1346,7 +1352,8 @@ function decide(kind: "approve" | "comment") {
   const item = currentItem();
   if (!item) return;
   const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
-  if (kind === "approve" && (settled || state.pending?.asset === item.asset)) return;
+  if (kind === "approve" && (settled || (state.pending?.asset === item.asset && state.pending.round === item.round)))
+    return;
   const body: Record<string, unknown> = { asset: item.asset, round: item.round, decision: kind };
   if (kind === "comment") {
     const text = draft().text.trim();

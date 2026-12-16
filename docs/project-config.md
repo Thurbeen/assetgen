@@ -87,7 +87,11 @@ approved concept (locked)  ──redraw──►  rig_pose.png, rig_pose_<view>.
 | still, with `assets.<id>.rig_pose` | the views listed, such as a straight-down `top` |
 | still, without it | none |
 
-`project prompts` prints their prompts under `rig_pose`, and `project rules` prints their checklist under `rig_pose`: each view's camera and facing, the pose rule, and what must match the approved concept. In the store they are `rig_pose.png` (the front) and `rig_pose_<view>.png`, in a round of their own. The dashboard shows them beside the approved concept, as a review item of their own: its approvals use the round `rig-pose:<round>`, so approving or commenting on them never touches the concept's approval. The Python cutout stage reads `rig_pose*.png` over the concept view each stands for, so the shape and game stages, rigging included, build from them. A runner batch passes the rig-pose images to its cutout stage the same way, through the stage it needs.
+`project prompts` prints their prompts under `rig_pose`, and `project rules` prints their checklist under `rig_pose`: each view's camera and facing, the pose rule, and what must match the approved concept.
+
+In the store they are `rig_pose.png` (the front) and `rig_pose_<view>.png`, in a round of their own. The dashboard shows them beside the approved concept, as a review item of their own whose approvals use the round `rig-pose:<rounds>`: approving or commenting on them never touches the concept's approval. They are reviewed as one set, so redrawing one view asks for a new review of the set. A comment sends them back for a redraw.
+
+Once approved, `assetgen rig-pose <asset dir> <image> --view <view>` brings one into a Python work folder and marks the cutout and later stages stale. The cutout reads a rig-pose image over the concept view it stands for (front, back, left or right), so the shape and game stages, rigging included, build from it. A top view has no Python stage: a runner batch passes it, like any image, to the cutout stage that needs the stage which drew it.
 
 ## The review checklist
 

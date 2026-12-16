@@ -7,6 +7,7 @@ Every command prints JSON on stdout, so a script or an agent can drive it.
   assetgen run <asset dir> [--from shape] [--to game]
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>
+  assetgen rig-pose <asset dir> <approved image> [--view front|back|left|right]
   assetgen inspect <asset dir> --colour-by-height | --colour-by-facing
   assetgen guide <asset dir> [--proxy slab]
   assetgen profiles
@@ -14,7 +15,7 @@ Every command prints JSON on stdout, so a script or an agent can drive it.
   assetgen ui [--work work] [--port 7860]
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
-cutout (-> cutout*.png),
+cutout (-> cutout*.png, from rig_pose*.png over the concept view each stands for),
 shape (-> raw.glb), game (-> game.glb and previews). guide renders raw.glb, or a flat slab, as a grey
 shape guide for each view (-> shape_<view>.png) and sets views.<view>_shape, so the next views run draws from it. Outputs live in the asset dir
 next to asset.json, which holds the params, status, metrics and timings of each stage.
@@ -63,6 +64,13 @@ def command(argv=None) -> None:
     stage.add_argument("dir", type=Path)
     stage.add_argument("--set", action="append", default=[], metavar="STAGE.KEY=VALUE")
 
+    rig_pose = commands.add_parser(
+        "rig-pose", help="bring in an approved rig-pose image: the cutout and later stages build from it"
+    )
+    rig_pose.add_argument("dir", type=Path)
+    rig_pose.add_argument("image", type=Path)
+    rig_pose.add_argument("--view", default="front")
+
     show = commands.add_parser("show", help="print an asset's manifest")
     show.add_argument("dir", type=Path)
 
@@ -98,6 +106,8 @@ def command(argv=None) -> None:
         if args.set:
             asset.set_params(args.dir, args.set)
         emit(args.dir, runner.run_stage(args.dir, args.stage, log=log), [args.stage])
+    elif args.command == "rig-pose":
+        emit(args.dir, asset.add_rig_pose(args.dir, args.image, args.view), [])
     elif args.command == "show":
         emit(args.dir, asset.load(args.dir), [])
     elif args.command == "inspect":

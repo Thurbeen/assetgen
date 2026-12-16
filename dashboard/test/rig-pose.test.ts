@@ -184,5 +184,9 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     const state = await review();
     assert.equal(state.rigPose.find((item) => item.asset === "tom")?.last?.decision, "comment");
     assert.ok(state.approved.find((item) => item.asset === "tom"));
+    const summary = (await (await fetch(`${base}/p/garden/api/summary`)).json()) as {
+      counts: { rigPoseToReview: number };
+    };
+    assert.equal(summary.counts.rigPoseToReview, 0, "a commented rig pose waits for its redraw, not for review");
   });
 });

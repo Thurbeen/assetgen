@@ -108,6 +108,19 @@ def replace_params(folder: Path, params: dict) -> dict:
     return state
 
 
+CUT_VIEWS = ("front", "back", "left", "right")
+
+
+def add_rig_pose(folder: Path, image: Path, view: str) -> dict:
+    if view not in CUT_VIEWS:
+        raise AssetError(f"{view}: the cutout cuts {', '.join(CUT_VIEWS)}; a {view} view goes to a runner batch")
+    state = load(folder)
+    shutil.copyfile(image, Path(folder) / ("rig_pose.png" if view == "front" else f"rig_pose_{view}.png"))
+    mark_stale_from(state, "cutout")
+    save(folder, state)
+    return state
+
+
 def mark_stale_from(state: dict, stage: str) -> None:
     for later in STAGES[STAGES.index(stage) :]:
         if state["stages"][later]["status"] == "done":
