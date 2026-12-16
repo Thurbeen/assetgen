@@ -539,7 +539,7 @@ function sidebar(): string {
         `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items
           .filter((i) => i.group === group)
           .map(
-            (i) => `<li${isReviewSub(i.route) ? ` class="nav-sub"` : ""}>${navLink(i, i.label, i.route === here)}</li>`,
+            (i) => `<li${isReviewSub(i.route) ? ` class="nav-sub"` : ""}>${navLink(i, i.label, i.route === here || (i.route === "review" && isReviewSub(here)))}</li>`,
           )
           .join("")}</ul>`,
     )
