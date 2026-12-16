@@ -130,8 +130,12 @@ def add_rig_pose(folder: Path, image: Path, view: str) -> dict:
         raise AssetError(f"{view}: the cutout cuts {', '.join(CUT_VIEWS)}; a {view} view goes to a runner batch")
     if not Path(image).is_file():
         raise AssetError(f"{image} is not a file")
-    state = load(folder)
     target = "rig_pose.png" if view == "front" else f"rig_pose_{view}.png"
+    concept = RIG_POSE_OF[target]
+    if not (Path(folder) / concept).exists():
+        stage = "concept" if view == "front" else "views"
+        raise AssetError(f"{concept} is not drawn yet: run the {stage} stage first")
+    state = load(folder)
     shutil.copyfile(image, Path(folder) / target)
     state.setdefault("rig_pose", {})[target] = concept_marks(folder)[target]
     mark_stale_from(state, "cutout")

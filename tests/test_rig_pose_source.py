@@ -77,3 +77,12 @@ def test_a_rig_pose_image_that_is_not_there_is_named(tmp_path: Path):
 
     with pytest.raises(SystemExit, match="assetgen: .*missing.png is not a file"):
         cli.main(["rig-pose", str(folder), str(tmp_path / "missing.png")])
+
+
+def test_a_rig_pose_image_waits_for_the_concept_view_it_stands_for(tmp_path: Path):
+    folder = asset.create(tmp_path, "tom", "a gnome", "generic", [], None)
+    saved(folder, "concept.png")
+    saved(tmp_path, "left.png")
+
+    with pytest.raises(SystemExit, match="assetgen: concept_left.png is not drawn yet: run the views stage first"):
+        cli.main(["rig-pose", str(folder), str(tmp_path / "left.png"), "--view", "left"])

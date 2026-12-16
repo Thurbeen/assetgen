@@ -56,6 +56,11 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         "model": f"{repo}@{revision[:8]}",
         "subject_box": boxes,
         "sources": {target: source for source, target in pairs if (folder / source).exists()},
+        "outdated_rig_poses": [
+            rig_pose
+            for rig_pose in asset.RIG_POSE_OF
+            if (folder / rig_pose).exists() and rig_pose not in {source for source, _ in pairs}
+        ],
     }
 
 

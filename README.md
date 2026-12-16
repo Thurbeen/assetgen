@@ -44,7 +44,7 @@ uv run assetgen new viking --image concept.png --prompt "Keep the horned helmet.
 uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
 uv run assetgen run work/dwarf --from game                     # then the stages after it
 uv run assetgen show work/dwarf                                # status, params, metrics (JSON)
-uv run assetgen rig-pose work/dwarf left.png --view left       # build from an approved rig-pose image
+uv run assetgen rig-pose work/dwarf left.png --view left       # then: run work/dwarf --from cutout
 uv run assetgen ui                                             # web interface on http://127.0.0.1:7860
 ```
 

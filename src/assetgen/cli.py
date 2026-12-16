@@ -65,7 +65,8 @@ def command(argv=None) -> None:
     stage.add_argument("--set", action="append", default=[], metavar="STAGE.KEY=VALUE")
 
     rig_pose = commands.add_parser(
-        "rig-pose", help="bring in an approved rig-pose image: the cutout and later stages build from it"
+        "rig-pose",
+        help="bring in an approved rig-pose image: the cutout and later stages build from it; go on with run --from cutout",
     )
     rig_pose.add_argument("dir", type=Path)
     rig_pose.add_argument("image", type=Path)
