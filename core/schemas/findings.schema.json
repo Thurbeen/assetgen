@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/findings.schema.json",
+  "type": "object",
+  "required": [
+    "version",
+    "findings"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "asset",
+          "round",
+          "stage",
+          "source",
+          "severity",
+          "status",
+          "what",
+          "at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "round": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "check",
+              "qa",
+              "person"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "minor",
+              "major",
+              "blocker"
+            ]
+          },
+          "status": {
+            "enum": [
+              "open",
+              "fixed",
+              "closed"
+            ]
+          },
+          "what": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+            "description": "ISO 8601 date and time with its offset"
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$",
+            "description": "path relative to the asset folder, with forward slashes and no segment that starts with a dot"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "redo_round": {
+            "type": "string",
+            "description": "the round that answers the finding"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "QA findings",
+  "description": "findings opened by a failed check, a QA agent or a person"
+}
