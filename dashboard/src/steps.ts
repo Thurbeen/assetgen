@@ -4,7 +4,7 @@ import { ContractError } from "../../core/src/contract.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
-import { type StepFile, stepsReport } from "../../core/src/steps.ts";
+import { type Step, type StepFile, stepsReport } from "../../core/src/steps.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
 
@@ -26,6 +26,24 @@ const withUrl = (config: Config) => (file: StepFile) => ({
   url: file.path ? `/p/${config.id}/file/${file.path.split("/").map(encodeURIComponent).join("/")}` : "",
 });
 
+const JOB_FILE = /^_pipeline\/jobs\/[0-9a-f]{64}\/[^_.][^/]*(\/[^_.][^/]*)*$/;
+
+function labelled(config: Config, step: Step): string {
+  if (step.kind === "stage") return config.steps.labels[step.stage] ?? step.label;
+  return (step.gate && config.steps.gates[step.gate]) ?? step.label;
+}
+
+function ordered(config: Config, steps: Step[]): Step[] {
+  const rank = (step: Step) => {
+    const at = config.steps.order.indexOf(step.stage);
+    return at < 0 ? config.steps.order.length : at;
+  };
+  return steps
+    .map((step, index) => ({ step, index }))
+    .sort((a, b) => rank(a.step) - rank(b.step) || a.index - b.index)
+    .map(({ step }) => step);
+}
+
 export function steps(config: Config) {
   const report = stepsReport(config.store);
   const url = withUrl(config);
@@ -35,7 +53,13 @@ export function steps(config: Config) {
       ...asset,
       runs: asset.runs.map((run) => ({
         ...run,
-        steps: run.steps.map((step) => ({ ...step, inputs: step.inputs.map(url), outputs: step.outputs.map(url) })),
+        steps: ordered(config, run.steps).map((step) => ({
+          ...step,
+          label: labelled(config, step),
+          inputs: step.inputs.map(url),
+          outputs: step.outputs.map(url),
+          ...(step.progress ? { progress: { ...step.progress, samples: step.progress.samples.map(url) } } : {}),
+        })),
       })),
     })),
   };
@@ -51,7 +75,9 @@ export function forgottenRentals(config: Config): number {
 
 export function storeFile(config: Config, relativePath: string): { path: string; type: string } | undefined {
   const type = FILE_TYPES[extname(relativePath).toLowerCase()];
-  if (!type || relativePath.split("/").some((part) => part.startsWith("_") || part.startsWith("."))) return undefined;
+  const jobFile = JOB_FILE.test(relativePath) && Boolean(type?.startsWith("image/"));
+  const hidden = relativePath.split("/").some((part) => part.startsWith("_") || part.startsWith("."));
+  if (!type || (hidden && !jobFile)) return undefined;
   if (!existsSync(config.store)) return undefined;
   const root = realpathSync(config.store);
   const path = resolve(root, relativePath);

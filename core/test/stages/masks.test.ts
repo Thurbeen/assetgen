@@ -9,6 +9,7 @@ import type { Batch } from "../../src/runner/schema.ts";
 import type { Colour } from "../../src/image/pixels.ts";
 import { rimCircle as rimOfColour } from "../../src/stages/masks/badge.ts";
 import { hexMask } from "../../src/stages/masks/hex.ts";
+import { stepsReport } from "../../src/steps.ts";
 import { batch, capture, idleGpu, makeWorld, readManifestJson, stage, type World } from "../runner/support.ts";
 import { BADGE_BLUE, BADGE_CENTRE, BADGE_SIZE, TILE_GREEN, TILE_SIZE } from "./pictures.ts";
 
@@ -145,9 +146,14 @@ test("the hexagon mask is the one Pillow draws for the same polygon, but for the
   assert.ok(apart.filter((levels) => levels > 4).length <= 24, "more than the edge pixels differ");
 });
 
-test("the hexagon mask refuses a picture that is not square", async () => {
-  const { failed } = await runSteps({ crate: "wide-tile" }, ["hex-mask"]);
+test("the hexagon mask refuses a picture that is not square, and its step keeps the error as its log", async () => {
+  const { world, failed } = await runSteps({ crate: "wide-tile" }, ["hex-mask"]);
   assert.match(failed[0] ?? "", /crate\/hex-mask: the hexagon mask wants a square image and was given 64x32/);
+  const step = stepsReport(world.store)
+    .assets.find((asset) => asset.id === "crate")
+    ?.runs[0]?.steps.find((candidate) => candidate.id === "hex-mask");
+  assert.equal(step?.state, "failed");
+  assert.match(step?.log ?? "", /wants a square image/);
 });
 
 test("the badge mask moves a badge drawn on another background onto the set light grey", async () => {

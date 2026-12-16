@@ -26,6 +26,7 @@ Built so far:
 | [Runner](runner.md) | Unit 2, in `core/src/runner/`: batches and the queue, the job key, the worker transports, the GPU lock, events, and the `init`, `run`, `status` and `queue` commands. |
 | [Blender worker](blender-worker.md) | Unit 6, in `workers/blender/` and `core/src/workers/blender/`: the operations `model`, `render`, `unwrap` and `intersections`, the generated Python contract types, and the pinned Blender version. |
 | [Quality checks](quality-checks.md) | Unit 7, in `core/src/mesh/`: the mesh, UV, texture, silhouette and LOD measures, their thresholds, and the `check` command. |
+| [Steps](steps.md) | Unit 3, in `core/src/steps.ts` and `dashboard/`: the step contract every run is shown through, how a new stage or a training plugs in, stage reviews, and rented GPUs against the ceiling. |
 | [Image worker](image-worker.md) | Unit 4, in `workers/klein/` and `core/src/workers/klein/`: FLUX.2 klein behind the HTTP job endpoint, the concept and views stages with their tiers, the facing check, and the mask, badge and palette steps in TypeScript. |
 
 Diagrams:

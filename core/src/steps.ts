@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Review, StageRecord } from "./documents.ts";
 import { readFindings } from "./runner/findings.ts";
@@ -16,8 +16,8 @@ import {
   type StagePlan,
 } from "./runner/plan.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
-import type { BatchState, Gate } from "./runner/schema.ts";
-import { type RentalsReport, rentalsReport } from "./rentals-report.ts";
+import type { Batch, BatchState, Gate } from "./runner/schema.ts";
+import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 
 export type StepState = "queued" | "running" | "done" | "failed";
 export type Media = "image" | "model" | "other";
@@ -25,11 +25,26 @@ export type StepFile = { name: string; path: string; sha256: string; media: Medi
 export type StepDecision = { decision: Review["decision"]; by: string; at: string; comment: string };
 export type StepFinding = { id: string; source: string; severity: string; status: string; what: string; at: string };
 
+export type StepProgress = {
+  step?: number;
+  total?: number;
+  unit?: string;
+  message?: string;
+  gpu_memory_mib?: number;
+  series: Record<string, [number, number][]>;
+  samples: StepFile[];
+};
+export type StepRental = Pick<
+  RentalInstance,
+  "name" | "id" | "gpu_type" | "gpu_count" | "state" | "cost" | "forgotten"
+>;
+
 export type Step = {
   id: string;
   stage: string;
   kind: "stage" | "gate";
   label: string;
+  gate?: Gate;
   state: StepState;
   detail: string;
   round?: string;
@@ -45,6 +60,9 @@ export type Step = {
   decisions: StepDecision[];
   error?: string;
   log?: string;
+  placement?: Batch["stages"][number]["placement"];
+  rental?: StepRental;
+  progress?: StepProgress;
 };
 
 export type Run = { batch: string; state: BatchState; round: string; refusal?: string; steps: Step[] };
@@ -87,7 +105,57 @@ type Context = {
   findings: ReturnType<typeof readFindings>["findings"];
   notes: Map<StageRecord, string | undefined>;
   store: string;
+  rentals: RentalInstance[];
 };
+
+const JOB_KEY = /^[0-9a-f]{64}$/;
+const finite = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const insideJob = (path: string) => !path.split("/").some((part) => part === ".." || part === "" || part === ".");
+
+export function readProgress(store: string, jobKey: string): StepProgress | undefined {
+  if (!JOB_KEY.test(jobKey)) return undefined;
+  const folder = `${PIPELINE}/jobs/${jobKey}`;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(join(store, folder, "progress.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+  if (!isObject(raw)) return undefined;
+  const series = Object.fromEntries(
+    Object.entries(isObject(raw.series) ? raw.series : {}).map(([name, points]) => [
+      name,
+      (Array.isArray(points) ? points : []).flatMap((point): [number, number][] => {
+        const [x, y] = Array.isArray(point) ? point.map(finite) : [];
+        return x !== undefined && y !== undefined ? [[x, y]] : [];
+      }),
+    ]),
+  );
+  const samples = (Array.isArray(raw.samples) ? raw.samples : [])
+    .filter((sample): sample is string => typeof sample === "string" && insideJob(sample))
+    .map((sample) => ({ name: sample, path: `${folder}/${sample}`, sha256: "", media: mediaOf(sample) }));
+  const step = finite(raw.step);
+  const total = finite(raw.total);
+  const memory = finite(raw.gpu_memory_mib);
+  return {
+    ...(step !== undefined ? { step } : {}),
+    ...(total !== undefined ? { total } : {}),
+    ...(typeof raw.unit === "string" ? { unit: raw.unit } : {}),
+    ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+    ...(memory !== undefined ? { gpu_memory_mib: memory } : {}),
+    series,
+    samples,
+  };
+}
+
+function rentalOf(rentals: RentalInstance[], batch: string, stage: string): StepRental | undefined {
+  const found = rentals.findLast((instance) => instance.batch === batch && instance.stages.includes(stage));
+  if (!found) return undefined;
+  const { name, id, gpu_type, gpu_count, state, cost, forgotten } = found;
+  return { name, id, gpu_type, gpu_count, state, cost, forgotten };
+}
 
 function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step, "started_at" | "ended_at"> {
   if (!jobKey) return {};
@@ -148,7 +216,10 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
   };
   if (previous?.state === "failed")
     return { ...base, ...empty, ...known, state: "failed", detail: "failed", error: previous.error ?? "" };
-  if (previous?.state === "running") return { ...base, ...empty, ...known, state: "running", detail: "running" };
+  if (previous?.state === "running") {
+    const progress = jobKey ? readProgress(context.store, jobKey) : undefined;
+    return { ...base, ...empty, ...known, state: "running", detail: "running", ...(progress ? { progress } : {}) };
+  }
   return {
     ...base,
     ...empty,
@@ -164,6 +235,7 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
     stage: plan.stage,
     kind: "gate" as const,
     label: GATE_LABEL[gate],
+    gate,
     inputs: [],
     outputs: [],
   };
@@ -201,6 +273,12 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
   return { ...shared, state: "queued", detail: withNote(GATE_WAITS[gate]) };
 }
 
+const withPlacement = (step: Step, placement: Step["placement"], rental: StepRental | undefined): Step => ({
+  ...step,
+  ...(placement ? { placement } : {}),
+  ...(rental ? { rental } : {}),
+});
+
 export function stepsReport(store: string, now = Date.now()): StepsReport {
   const rentals = rentalsReport(store, now);
   if (!existsSync(join(store, PIPELINE, "store.json")))
@@ -225,6 +303,7 @@ export function stepsReport(store: string, now = Date.now()): StepsReport {
     reviews,
     findings: readFindings(store).findings,
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),
+    rentals: rentals.instances,
   };
   const assets = new Map<string, AssetSteps>();
   for (const entry of entries) {
@@ -236,7 +315,14 @@ export function stepsReport(store: string, now = Date.now()): StepsReport {
       const steps = batch.stages.flatMap((definition) => {
         const plan = mine.find((candidate) => candidate.stage === definition.stage);
         return plan
-          ? [stageStep(plan, mine, definition.worker, context), gateStep(plan, definition.gate, context)]
+          ? [
+              withPlacement(
+                stageStep(plan, mine, definition.worker, context),
+                definition.placement,
+                rentalOf(context.rentals, batch.name, definition.stage),
+              ),
+              gateStep(plan, definition.gate, context),
+            ]
           : [];
       });
       const asset = assets.get(spec.id) ?? { id: spec.id, kind: spec.kind, runs: [] };

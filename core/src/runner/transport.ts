@@ -139,6 +139,10 @@ async function runInProcess(name: string, run: JobRun): Promise<JobResult> {
   const stage = own(IN_PROCESS_STAGES, name);
   if (!stage) throw new JobFailure(`the core has no in-process stage ${name}`);
   const result = await stage(run).catch((error: unknown) => {
+    writeFileSync(
+      join(run.dir, WORKER_LOG_FILE),
+      error instanceof Error ? (error.stack ?? error.message) : String(error),
+    );
     if (error instanceof JobFailure || error instanceof ContractError) throw error;
     throw new JobFailure(
       `the in-process stage ${name} failed: ${error instanceof Error ? error.message : String(error)}`,

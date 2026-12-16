@@ -4,7 +4,18 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { existsSync } from "node:fs";
+import {
+  addBatch,
+  batch,
+  cli,
+  cliStart,
+  makeWorld,
+  stage,
+  tempDir,
+  until,
+  type World,
+} from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -27,6 +38,17 @@ type Step = {
   decisions: { decision: string; by: string; comment: string }[];
   error?: string;
   log?: string;
+  placement?: string;
+  rental?: { name: string; gpu_type: string; state: string; cost: number };
+  progress?: {
+    step?: number;
+    total?: number;
+    unit?: string;
+    series: Record<string, [number, number][]>;
+    samples: StepFile[];
+    gpu_memory_mib?: number;
+  };
+  metrics?: Record<string, unknown>;
 };
 type Report = {
   runner: boolean;
@@ -61,6 +83,8 @@ const writeJson = (path: string, data: unknown) => {
 
 describe("every step of every run, through the dashboard", () => {
   let world: World;
+  let training: World;
+  let trainingRun: ReturnType<typeof cliStart>;
   let legacy: string;
   let base: string;
   let server: ChildProcess;
@@ -121,6 +145,55 @@ describe("every step of every run, through the dashboard", () => {
       instance("left", { created_at: iso(3600), running_at: iso(3540), deleted_at: null }),
     );
 
+    training = makeWorld();
+    const release = join(training.store, "..", "release-training");
+    const trainingBatch = batch(
+      training,
+      "t1",
+      ["style"],
+      [
+        stage("train", {
+          gate: "owner",
+          params: {
+            files: ["adapter.safetensors", "sample-final.png"],
+            hold_until_file: release,
+            progress: {
+              step: 300,
+              total: 1000,
+              unit: "step",
+              series: {
+                loss: [
+                  [100, 0.9],
+                  [200, 0.6],
+                  [300, 0.45],
+                ],
+              },
+              samples: ["checkpoints/step-300.png"],
+              gpu_memory_mib: 7100,
+            },
+            metrics: {
+              seconds: 1800,
+              gpu_memory_mib: 7300,
+              dataset: {
+                files: [
+                  { path: "style/concept/r1/front.png", sha256: "a".repeat(64), held_out: false },
+                  { path: "lamp/concept/r1/front.png", sha256: "b".repeat(64), held_out: true },
+                ],
+              },
+              evaluation: {
+                "QA findings per image": { baseline: 1.4, candidate: 0.6 },
+                "held-out score": { baseline: 0.71, candidate: 0.83 },
+              },
+              verdict: "better than the baseline",
+            },
+          },
+        }),
+      ],
+    );
+    assert.equal(addBatch(training, trainingBatch).code, 0);
+    trainingRun = cliStart(training, "run");
+    await until(() => existsSync(join(training.store, "_pipeline", "jobs")), "the training job to start");
+
     const root = tempDir("dashboard-steps");
     legacy = join(root, "legacy");
     mkdirSync(legacy);
@@ -129,6 +202,11 @@ describe("every step of every run, through the dashboard", () => {
       projects: [
         { id: "demo", store: world.store },
         { id: "old", store: legacy },
+        {
+          id: "train",
+          store: training.store,
+          steps: { labels: { train: "Style training" }, gates: { owner: "Owner verdict" } },
+        },
       ],
     });
     const port = await freePort();
@@ -147,7 +225,10 @@ describe("every step of every run, through the dashboard", () => {
     }
   });
 
-  after(() => server?.kill());
+  after(() => {
+    server?.kill();
+    trainingRun?.child.kill();
+  });
 
   test("each stage and its gate is a step with its state, times, files and the reason it waits", async () => {
     const report = await steps();
@@ -259,6 +340,15 @@ describe("every step of every run, through the dashboard", () => {
           `${viewport.name}: an open run scrolls sideways`,
         );
       }
+      await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
+      await browser.evaluate(`document.querySelector('[data-run="style|t1"] [data-action=toggle-run]').click()`);
+      await browser.until(
+        "document.querySelector('.progress-block [role=progressbar]') && document.querySelector('.progress-block .series') && document.querySelector('.progress-block img')",
+        "the training's progress bar, loss chart and checkpoint sample",
+      );
+      await browser.open(`${base}/p/demo/runs`, "document.querySelector('.run')");
+      await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action=toggle-run]').click()`);
+      await browser.until("document.querySelector('.step')", "the steps of crate");
       await browser.evaluate(
         `document.querySelector('[data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
       );
@@ -269,6 +359,48 @@ describe("every step of every run, through the dashboard", () => {
     } finally {
       await browser.close();
     }
+  });
+
+  test("a training run shows its progress while it runs, then its dataset, evaluation, verdict and adapter hash", async () => {
+    let running: Step | undefined;
+    for (let i = 0; i < 100 && running?.progress === undefined; i++) {
+      running = step(await steps("train"), "style", "train");
+      if (running.progress === undefined) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(running?.state, "running");
+    assert.equal(running?.label, "Style training");
+    assert.equal(running?.placement, "local");
+    assert.deepEqual(
+      { step: running?.progress?.step, total: running?.progress?.total, unit: running?.progress?.unit },
+      { step: 300, total: 1000, unit: "step" },
+    );
+    assert.deepEqual(running?.progress?.series.loss?.at(-1), [300, 0.45]);
+    assert.equal(running?.progress?.gpu_memory_mib, 7100);
+    const [sample] = running?.progress?.samples ?? [];
+    assert.equal(sample?.media, "image");
+    const served = await fetch(base + (sample?.url ?? ""));
+    assert.equal(served.status, 200);
+    assert.match(await served.text(), /checkpoint sample/);
+    assert.equal(step(await steps("train"), "style", "train.gate").label, "Owner verdict");
+
+    writeFileSync(join(training.store, "..", "release-training"), "");
+    assert.equal(await trainingRun.exited, 0);
+    const done = step(await steps("train"), "style", "train");
+    assert.equal(done.state, "done");
+    assert.equal(done.progress, undefined);
+    const adapter = done.outputs.find((f) => f.name === "adapter.safetensors");
+    assert.match(adapter?.sha256 ?? "", /^[0-9a-f]{64}$/);
+    const metrics = done.metrics as {
+      dataset: { files: { held_out: boolean }[] };
+      evaluation: Record<string, { baseline: number; candidate: number }>;
+      verdict: string;
+    };
+    assert.deepEqual(
+      metrics.dataset.files.map((f) => f.held_out),
+      [false, true],
+    );
+    assert.equal(metrics.evaluation["held-out score"]?.candidate, 0.83);
+    assert.equal(metrics.verdict, "better than the baseline");
   });
 
   test("rented GPUs show their state and cost against the ceiling, and a forgotten one is flagged", async () => {
@@ -282,5 +414,8 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(byName.left?.forgotten, true, "its batch is not running, yet the instance is");
     assert.equal(byName.left?.gpu_type, "NVIDIA GeForce RTX 4090");
     assert.ok(Math.abs(rentals.spent - 1.8) < 0.01, `spent ${rentals.spent}`);
+    const shape = step(await steps(), "anvil", "shape");
+    assert.equal(shape.rental?.name, "left", "a step names the pod its batch rented for it");
+    assert.equal(shape.rental?.gpu_type, "NVIDIA GeForce RTX 4090");
   });
 });

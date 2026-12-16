@@ -164,6 +164,7 @@ type Step = {
   stage: string;
   kind: "stage" | "gate";
   label: string;
+  gate?: "checks" | "qa" | "owner";
   state: StepState;
   detail: string;
   round?: string;
@@ -178,6 +179,25 @@ type Step = {
   decisions: { decision: string; by: string; at: string; comment: string }[];
   error?: string;
   log?: string;
+  placement?: string;
+  rental?: {
+    name: string;
+    id: string | null;
+    gpu_type: string;
+    gpu_count: number;
+    state: string;
+    cost: number;
+    forgotten: boolean;
+  };
+  progress?: {
+    step?: number;
+    total?: number;
+    unit?: string;
+    message?: string;
+    gpu_memory_mib?: number;
+    series: Record<string, [number, number][]>;
+    samples: StepFile[];
+  };
 };
 type Run = { batch: string; state: string; round: string; refusal?: string; steps: Step[] };
 type Rental = {
@@ -2126,7 +2146,7 @@ const span = (seconds: number) =>
       ? `${Math.round(seconds / 60)} min`
       : `${(seconds / 3600).toFixed(1)} h`;
 
-const awaitsPerson = (step: Step) => step.kind === "gate" && step.state === "queued" && step.label !== "checks";
+const awaitsPerson = (step: Step) => step.kind === "gate" && step.state === "queued" && step.gate !== "checks";
 const stepReady = (steps: Step[], gate: Step) =>
   awaitsPerson(gate) && steps.some((s) => s.kind === "stage" && s.stage === gate.stage && s.state === "done");
 
@@ -2193,8 +2213,65 @@ function stepActions(asset: string, run: Run, step: Step): string {
   const busy = state.stepSending === key;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    <div class="row"><button class="btn approve" data-action="${step.label === "QA review" ? "step-qa" : "step-approve"}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} ${step.label === "QA review" ? "Pass QA" : "Approve"}</button>
+    <div class="row"><button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
     <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
+}
+
+function seriesChart(name: string, points: [number, number][]): string {
+  if (points.length < 2) return "";
+  const width = 240;
+  const height = 48;
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const at = ([x, y]: [number, number]) =>
+    `${(((x - x0) / (x1 - x0 || 1)) * width).toFixed(1)},${(height - 4 - ((y - y0) / (y1 - y0 || 1)) * (height - 8)).toFixed(1)}`;
+  const last = points.at(-1) as [number, number];
+  return `<figure class="series"><svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="${esc(name)} over ${points.length} points, last ${esc(last[1])} at ${esc(last[0])}"><path class="line" d="M${points.map(at).join(" L")}"/></svg><figcaption class="mono note">${esc(name)} ${esc(last[1])} at ${esc(last[0])} · range ${esc(y0)} to ${esc(y1)}</figcaption></figure>`;
+}
+
+function progressBlock(step: Step, group: string): string {
+  const p = step.progress;
+  if (!p) return "";
+  const share = p.step !== undefined && p.total ? Math.min(100, (p.step / p.total) * 100) : undefined;
+  return `<div class="progress-block">
+    ${share !== undefined ? `<div class="bar" role="progressbar" aria-valuenow="${Math.round(share)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(step.label)} progress"><i style="width:${share}%;background:var(--arcane)"></i></div>` : ""}
+    <div class="mono note">${[p.step !== undefined ? `${p.unit ?? "step"} ${p.step}${p.total ? ` of ${p.total}` : ""}` : "", p.gpu_memory_mib !== undefined ? `GPU memory ${p.gpu_memory_mib} MiB` : "", p.message ?? ""].filter(Boolean).map(esc).join(" · ")}</div>
+    ${Object.entries(p.series)
+      .map(([name, points]) => seriesChart(name, points))
+      .join("")}
+    ${filesBlock("Latest samples", p.samples, `${group}-samples`)}</div>`;
+}
+
+const scalar = (value: unknown) => typeof value === "number" || typeof value === "string" || typeof value === "boolean";
+
+function metricsBlock(metrics: Record<string, unknown> | undefined): string {
+  if (!metrics) return "";
+  const plain = Object.entries(metrics).filter(([, v]) => scalar(v));
+  const verdict = typeof metrics.verdict === "string" ? metrics.verdict : undefined;
+  const dataset = metrics.dataset as { files?: { path?: string; held_out?: boolean }[] } | undefined;
+  const files = Array.isArray(dataset?.files) ? dataset.files : [];
+  const evaluation = metrics.evaluation;
+  const rows =
+    typeof evaluation === "object" && evaluation !== null
+      ? Object.entries(evaluation as Record<string, { baseline?: unknown; candidate?: unknown }>)
+      : [];
+  const series = Object.entries(metrics.series && typeof metrics.series === "object" ? metrics.series : {}) as [
+    string,
+    [number, number][],
+  ][];
+  return `${verdict ? `<p class="verdict"><span class="badge s-done">Verdict</span> ${esc(verdict)}</p>` : ""}
+    ${
+      plain.filter(([k]) => k !== "verdict").length
+        ? `<div class="mono note">${plain
+            .filter(([k]) => k !== "verdict")
+            .map(([k, v]) => `${esc(k)} ${esc(v)}`)
+            .join(" · ")}</div>`
+        : ""
+    }
+    ${series.map(([name, points]) => (Array.isArray(points) ? seriesChart(name, points) : "")).join("")}
+    ${rows.length ? `<div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">This run</th></tr></thead><tbody>${rows.map(([name, r]) => `<tr><th scope="row">${esc(name)}</th><td>${esc(r?.baseline ?? "")}</td><td>${esc(r?.candidate ?? "")}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${files.length ? `<details class="log"><summary>Dataset · ${files.length} files, ${files.filter((f) => f.held_out).length} held out</summary><ul class="checks">${files.map((f) => `<li>${f.held_out ? `<span class="badge s-running">held out</span>` : ""} <span class="mono">${esc(f.path ?? "")}</span></li>`).join("")}</ul></details>` : ""}`;
 }
 
 function stepItem(asset: string, run: Run, step: Step, index: number): string {
@@ -2217,16 +2294,15 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
   const decisions = step.decisions.length
     ? `<ul class="checks">${step.decisions.map((d) => `<li>${icon("history", "sm")} ${esc(d.decision)} by ${esc(d.by)}, ${esc(clock(d.at))}${d.comment ? `: ${esc(d.comment)}` : ""}</li>`).join("")}</ul>`
     : "";
-  const metrics =
-    step.metrics && Object.keys(step.metrics).length
-      ? `<div class="mono note">${Object.entries(step.metrics)
-          .filter(([, v]) => typeof v !== "object")
-          .map(([k, v]) => `${esc(k)} ${esc(v)}`)
-          .join(" · ")}</div>`
+  const metrics = metricsBlock(step.metrics);
+  const where =
+    step.kind === "stage" && (step.placement || step.rental)
+      ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} ${step.kind}">
     <div class="step-head"><span class="badge s-${step.state}">${STEP_STATE_LABEL[step.state]}</span><b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
+    ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
     ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`)}
     ${metrics}${checks}${findings}${decisions}${stepActions(asset, run, step)}

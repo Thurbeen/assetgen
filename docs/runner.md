@@ -135,6 +135,7 @@ _pipeline/jobs/<job key>/
   inputs/<stage>/<file>   copies of the input files, checked against their sha256
   out/                the worker writes its output files here
   result.json         the worker's answer: status, outputs with sha256, metrics, model revision, tool versions
+  progress.json       optional, rewritten while the job runs: see [steps](steps.md#plug-in-a-new-step)
 ```
 
 | Transport | How a job runs |
@@ -171,6 +172,8 @@ The runner publishes through a function it is given. The `run` command gives it 
 | `assetgen.batch.refused` | a batch breaks a rule | `batch`, `state`, `reason` |
 
 The subject is `<asset>/<stage>` or the batch name, the correlation is the batch name, and every event has a key of its own. A publish is given 10 seconds. A batch that has nothing to run publishes nothing.
+
+Each event is also appended, with its time as `at`, to `_pipeline/events.jsonl` in the store, with or without Fleet. When a job folder is removed, its `worker.log` is kept as `_pipeline/logs/<job key>.log`; an in-process stage that fails writes its error there. The [steps](steps.md) read both.
 
 ## The Python stage worker
 

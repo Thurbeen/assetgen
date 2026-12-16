@@ -24,7 +24,10 @@ export type Config = {
   fleet?: { command: string[]; requestLabel?: string };
   palette?: Palette;
   device?: { proc: string; sys: string; nvidiaSmi: string[]; sampleSeconds: number };
+  steps: StepLabels;
 };
+
+export type StepLabels = { labels: Record<string, string>; gates: Record<string, string>; order: string[] };
 
 export type Swatch = { role: string; name: string; hex: string };
 export type Palette = {
@@ -51,6 +54,7 @@ type Raw = {
   };
   fleet?: { command?: string[]; request_label?: string };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
+  steps?: { labels?: Record<string, string>; gates?: Record<string, string>; order?: string[] };
   palette?: {
     colours?: Swatch[];
     accents?: { name: string; hex: string }[];
@@ -107,6 +111,12 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
   return { title, projects };
 }
 
+const textMap = (value: unknown): Record<string, string> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+      )
+    : {};
 const isListOfObjects = (value: unknown): value is Raw[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry));
 const hasTextIdAndStore = (project: Raw) =>
@@ -148,6 +158,11 @@ function loadProject(raw: Raw): Config {
     fleet: raw.fleet?.command?.length
       ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label }
       : undefined,
+    steps: {
+      labels: textMap(raw.steps?.labels),
+      gates: textMap(raw.steps?.gates),
+      order: Array.isArray(raw.steps?.order) ? raw.steps.order.filter((stage) => typeof stage === "string") : [],
+    },
     device: raw.device
       ? {
           proc: raw.device.proc ?? "/proc",
