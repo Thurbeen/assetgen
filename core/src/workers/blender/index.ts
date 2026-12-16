@@ -1,0 +1,87 @@
+import { statSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import type { Batch, Gate, Worker } from "../../runner/schema.ts";
+
+export const BLENDER_VERSION = "5.3.1";
+export const BLENDER_TOOL = "blender";
+export const BLENDER_WORKER_SCRIPT = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "..",
+  "workers",
+  "blender",
+  "worker.py",
+);
+
+const DRAW_ON_THE_CPU = [
+  "/usr/bin/env",
+  "LIBGL_ALWAYS_SOFTWARE=1",
+  "__GLX_VENDOR_LIBRARY_NAME=mesa",
+  "__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+];
+
+export const STAGE_OF_OPERATION = {
+  model: "model",
+  render: "review",
+  unwrap: "uvs",
+  intersections: "intersections",
+} as const;
+export type BlenderOperation = keyof typeof STAGE_OF_OPERATION;
+
+export function findBlender(env: NodeJS.ProcessEnv = process.env): string {
+  const named = env.ASSETGEN_BLENDER;
+  if (named) return named;
+  const found = (env.PATH ?? "")
+    .split(delimiter)
+    .map((folder) => join(folder, "blender"))
+    .find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
+  if (!found)
+    throw new Error(
+      `blender is not on the PATH: install Blender ${BLENDER_VERSION} or set ASSETGEN_BLENDER to its binary`,
+    );
+  return found;
+}
+
+export function blenderWorker(blender: string = findBlender()): Worker {
+  return {
+    transport: {
+      kind: "subprocess",
+      argv: [
+        ...DRAW_ON_THE_CPU,
+        blender,
+        "--background",
+        "--factory-startup",
+        "--gpu-backend",
+        "opengl",
+        "--debug-gpu-backend-no-fallback",
+        "--offline-mode",
+        "--python-exit-code",
+        "1",
+        "--python",
+        BLENDER_WORKER_SCRIPT,
+        "--",
+      ],
+    },
+    tool: { name: BLENDER_TOOL, version: BLENDER_VERSION },
+    image: null,
+    variants: { default: { min_vram_mib: 0 } },
+  };
+}
+
+type BlenderStageOptions = { worker?: string; needs?: string[]; params?: Record<string, unknown>; gate?: Gate };
+
+export function blenderStage(
+  operation: BlenderOperation,
+  { worker = BLENDER_TOOL, needs = [], params = {}, gate = "checks" }: BlenderStageOptions = {},
+): Batch["stages"][number] {
+  return {
+    stage: STAGE_OF_OPERATION[operation],
+    worker,
+    needs,
+    params: { ...params, operation },
+    gate,
+    placement: "local",
+  };
+}

@@ -195,9 +195,9 @@ Decisions this unit took, each open to a reviewer:
 - Waiting for an HTTP worker whose job left the plan (its input was sent back for a redo): the job folder is removed while the worker may still write to it.
 - A second look at the reviews after a wait for the GPU lock: a review filed during that wait counts from the next job on.
 - Keeping `worker.pid` out of the worker's reach: it lies in the job folder.
-- A check of a subprocess worker's tool version: the batch declares it and the key trusts it. For a wrapped Python stage, the profiles and the stage code it reads are not in the key.
+- A check of a subprocess worker's tool version by the runner: the batch declares it and the key trusts it. The [Blender worker](blender-worker.md#the-blender-version) checks its own. For a wrapped Python stage, the profiles and the stage code it reads are not in the key.
 - A GPU worker that stays loaded between jobs, such as a model server behind the HTTP transport: the probe sees its memory and holds every GPU job. The probe also sees compute processes only.
 - One round for a whole redo: after two redos of one stage, a later stage can land in a round with a lower number than its input's.
 - Rented placement (unit 9) and the automatic checks behind `checked` (unit 7).
 - Moving the production store to contract version 2.
-- Generating the workers' Python types from the schema files.
+- Generating the Python types of the model workers from the schema files. The [Blender worker](blender-worker.md#the-contract-in-python) generates its own.

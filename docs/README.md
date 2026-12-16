@@ -24,6 +24,7 @@ Built so far:
 | --- | --- |
 | [Store contract](store-contract.md) | Unit 1, in `core/`: the schema of each store document, the readers of today's store, and the `verify` command. |
 | [Runner](runner.md) | Unit 2, in `core/src/runner/`: batches and the queue, the job key, the worker transports, the GPU lock, events, and the `init`, `run`, `status` and `queue` commands. |
+| [Blender worker](blender-worker.md) | Unit 6, in `workers/blender/` and `core/src/workers/blender/`: the operations `model`, `render`, `unwrap` and `intersections`, the generated Python contract types, and the pinned Blender version. |
 | [Quality checks](quality-checks.md) | Unit 7, in `core/src/mesh/`: the mesh, UV, texture, silhouette and LOD measures, their thresholds, and the `check` command. |
 
 Diagrams:
