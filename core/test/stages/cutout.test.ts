@@ -244,8 +244,8 @@ test("a 16-bit image and a grey image with alpha are read as 8-bit RGB", () => {
   assert.deepEqual([...grey.data], [200, 200, 200, 7, 7, 7]);
 });
 
-test("a model address that answers 404 fails the job and the run ends at once", async () => {
-  const server = createServer((_, response) => response.writeHead(404).end());
+test("a model address that answers 404 with a page that never ends fails the job and the run ends at once", async () => {
+  const server = createServer((_, response) => void response.writeHead(404).write("an error page that never ends"));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const world = makeWorld();
@@ -255,6 +255,7 @@ test("a model address that answers 404 fails the job and the run ends at once", 
     assert.ok(Date.now() - started < 20_000, `the run took ${Date.now() - started} ms to end`);
     assert.match(cutoutRecord(world).error ?? "", /the server answered 404/);
   } finally {
+    server.closeAllConnections();
     server.close();
   }
 });

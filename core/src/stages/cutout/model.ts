@@ -83,6 +83,7 @@ async function download(spec: ModelSpec, path: string) {
     await fetchInto(spec, path, stalled.signal, () => stallTimer.refresh());
   } finally {
     clearTimeout(stallTimer);
+    stalled.abort();
   }
 }
 
