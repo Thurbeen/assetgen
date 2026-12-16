@@ -1,4 +1,4 @@
-typescript_packages := "core"
+typescript_packages := "core dashboard"
 largest_tracked_file_kib := "1024"
 
 # Show the recipes.

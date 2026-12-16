@@ -19,7 +19,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 
 | Recipe | What it runs | Check on a pull request |
 | --- | --- | --- |
-| `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each package of `typescript_packages`, today `core`. `tsc` runs in strict mode. | `core (TypeScript)` |
+| `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each of `core` and `dashboard`. `tsc` runs in strict mode. | `core (TypeScript)`, `dashboard (TypeScript)` |
 | `lint` | Biome's linter over `core/` and `dashboard/`, configured in [biome.json](../biome.json). An error fails it; a warning does not. | `lint (TypeScript)` |
 | `audit` | `npm audit` on every tracked `package-lock.json`. Any advisory fails it. | `audit (npm)` |
 | `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile. | `pipeline (Python)` |
@@ -31,6 +31,8 @@ Two more checks run on a pull request:
 
 - `PR Title` runs `just pr-title`, which is not in the gate because a checkout has no title. The title must be a Conventional Commit, `<type>(<scope>): <subject>`, with no `(#N)` at the end: a squash merge makes it the commit on `main`. Try one with `PR_TITLE='feat(core): a subject' just pr-title`.
 - `All Checks` passes when every job of `ci.yml` passed or was skipped. It is the one name a branch rule needs for that workflow, so a new job needs no change to the repository settings.
+
+The dashboard's browser checks skip themselves when they find no Chromium (`CHROME_BIN` names one). The runner image has Chrome, and the job fails before the tests when it does not. Locally they run when a `chromium` or `google-chrome` is on the path.
 
 ## Hooks
 
@@ -73,7 +75,7 @@ These need a change in source files, so they are off until someone makes it:
 | Biome formatter | Off. `core/` is not formatted to it. |
 | A Python type check of `src/` | Not run. `src/` has no type configuration. |
 | `uv audit` | Not run. It reports advisories with no fixed version in the pipeline's dependencies today, where `npm audit` reports none. |
-| `dashboard` in the `typescript` recipe | Not listed, so its type check and tests do not run in the gate. Its test "a comment is written atomically and sent to every notify command" fails on the CI runner: it expects a new inode number after a rename, and the runner's filesystem gives the old number back. Once that test is fixed, add `dashboard` to `typescript_packages` and to `matrix.package`. |
+| The dashboard test "a comment is written atomically and sent to every notify command" | Runs, with its temporary folder on tmpfs. It expects a new inode number after a rename, and ext4 gives the old number back, so it fails where `TMPDIR` is on ext4. CI sets `TMPDIR=/dev/shm` for the TypeScript job; do the same locally when `/tmp` is on ext4. Drop the variable once the test is fixed. |
 | Biome warnings | Reported, not failed on. `dashboard/web` has twelve. |
 
 ## Repository settings
