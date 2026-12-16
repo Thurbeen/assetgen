@@ -4,6 +4,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageOps
 
+from .. import project
 from . import concept, main
 
 SIDES = ("back", "left", "right", "top")
@@ -13,22 +14,25 @@ def settings_for(state: dict, params: dict) -> dict:
     return {**state["params"]["concept"], **params, "model": "flux2-klein-4b"}
 
 
-def wanted_sides(params: dict) -> list[str]:
-    return [side for side in SIDES if side in params.get("sides", SIDES)]
+def prompts_for(state: dict, params: dict) -> dict[str, str]:
+    built = project.prompts(state)
+    if built:
+        return built["views"]
+    wanted = [side for side in SIDES if side in params.get("sides", SIDES)]
+    return {side: side_prompt(params, side, state["prompt"]) for side in wanted}
 
 
 def planned_prompts(assets: list[tuple[Path, dict]]) -> None:
     planned = []
     for _, state in assets:
         params = state["params"]["views"]
-        planned += [
-            (settings_for(state, params), side_prompt(params, side, state["prompt"])) for side in wanted_sides(params)
-        ]
+        planned += [(settings_for(state, params), prompt) for prompt in prompts_for(state, params).values()]
     concept.warm_batch(planned)
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:
-    wanted = wanted_sides(params)
+    prompts = prompts_for(state, params)
+    wanted = list(prompts)
     for side in SIDES:
         if side not in wanted:
             (folder / f"concept_{side}.png").unlink(missing_ok=True)
@@ -37,7 +41,6 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     settings = settings_for(state, params)
     torch.cuda.reset_peak_memory_stats()
     front = Image.open(folder / "concept.png").convert("RGB")
-    prompts = {side: side_prompt(params, side, state["prompt"]) for side in wanted}
     concept.warm(settings, list(prompts.values()))
     shaped = {
         side: Image.open(folder / params[f"{side}_shape"]).convert("RGB")
