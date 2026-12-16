@@ -28,7 +28,7 @@ Each stage runs as its own process and records its params, outputs and checks, s
 ```sh
 (cd workers/klein && uv sync --locked)
 (cd core && npm ci) && (cd dashboard && npm ci && npm run build)
-node examples/tabletop/demo.ts /tmp/tabletop
+node examples/tabletop/demo.ts /tmp/tabletop          # a new folder
 node dashboard/src/server.ts --config /tmp/tabletop/_pipeline/dashboard.json
 ```
 

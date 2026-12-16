@@ -1,8 +1,6 @@
 # Local pipeline
 
-The `assetgen` command runs the whole pipeline on one local GPU, one stage per process.
-
-Turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
+The `assetgen` command turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
@@ -90,3 +88,7 @@ The outline is a second, single-sided material in the same skinned mesh, so it f
 | [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | MIT | weights 2c1c516d, code fc5c4099 |
 
 TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed. TripoSG evaluates its field only in a band around the surface; the stand-in fills the other cells from the nearest evaluated value and takes the outside sign from the band's outer rim. A constant far-field fill (as the first stand-in did) draws the octree's blocks as stair-steps.
+
+## Tests
+
+`just python` runs the Python checks alone: they run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven only by running the pipeline. The work folder with `asset.json` described here is not a production store: the store has one `manifest.json` per asset, as the [store contract](store-contract.md) says.

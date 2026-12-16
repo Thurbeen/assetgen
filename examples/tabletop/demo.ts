@@ -13,6 +13,7 @@ const EXAMPLE = import.meta.dirname;
 const WORKER_DIR = join(EXAMPLE, "..", "..", "workers", "klein");
 const PYTHON = process.env.ASSETGEN_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const LISTENING = /listening on (http:\S+)/;
+const WORKER_START_LIMIT_MS = 30_000;
 const ROUND = "r1";
 const anIdleCardForTheStandIn: GpuProbe = async () => ({ total_vram_mib: 8192, users: [] });
 
@@ -22,6 +23,10 @@ if (!storeArgument) {
   process.exit(2);
 }
 const store = resolve(storeArgument);
+if (existsSync(join(store, "_pipeline"))) {
+  console.error(`${store} already holds a run: give the demo a new folder`);
+  process.exit(1);
+}
 if (!existsSync(PYTHON)) {
   console.error(`${PYTHON} is not there: run uv sync --locked in workers/klein, or set ASSETGEN_KLEIN_PYTHON`);
   process.exit(1);
@@ -53,6 +58,10 @@ function startStandInWorker() {
     });
     worker.stderr.on("data", (chunk) => (said += chunk));
     worker.on("exit", (code) => failed(new Error(`the stand-in worker ended with exit code ${code}: ${said}`)));
+    setTimeout(
+      () => failed(new Error(`the stand-in worker did not listen within ${WORKER_START_LIMIT_MS} ms: ${said}`)),
+      WORKER_START_LIMIT_MS,
+    ).unref();
   });
   return { url, stop: () => worker.kill() };
 }
