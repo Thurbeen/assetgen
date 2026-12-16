@@ -17,6 +17,8 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 `views.<side>_shape` names an image in the asset folder, such as a plain outline of a hex tile seen from above. That side is then drawn from the front and the shape image together, so a rigid object keeps an exact outline in a view the model would not otherwise rotate to.
 
+`assetgen guide <folder>` makes those images from the asset's own proxy mesh, `raw.glb` from the shape stage. It renders the mesh in flat grey for each view the asset gets, with orthographic cameras that follow the view rules (the top view straight down, the profiles at 90 degrees), and sets `views.<side>_shape`. Run the views stage again to redraw those views from the guides. `--proxy slab` renders a flat square slab instead, for a tile that has no mesh yet. Rendering needs no GPU.
+
 The concept and views stages take several asset folders in one process: `python -m assetgen.stages.concept <folder>...`, then the same with `views`. The batch encodes every prompt with one text-encoder load and keeps the denoiser and VAE on the GPU for every asset and redraw. A failing asset is recorded as failed and the others go on. Once `assetgen setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check on every model load.
 
 ## Design

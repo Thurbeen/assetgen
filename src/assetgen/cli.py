@@ -8,13 +8,15 @@ Every command prints JSON on stdout, so a script or an agent can drive it.
   assetgen stage <stage> <asset dir> [--set shape.seed=7]
   assetgen show <asset dir>
   assetgen inspect <asset dir> --colour-by-height | --colour-by-facing
+  assetgen guide <asset dir> [--proxy slab]
   assetgen profiles
   assetgen setup [--models flux2-klein-4b z-image-turbo]
   assetgen ui [--work work] [--port 7860]
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png),
-shape (-> raw.glb), game (-> game.glb and previews). Outputs live in the asset dir
+shape (-> raw.glb), game (-> game.glb and previews). guide renders raw.glb, or a flat slab, as a grey
+shape guide for each view (-> shape_<view>.png) and sets views.<view>_shape, so the next views run draws from it. Outputs live in the asset dir
 next to asset.json, which holds the params, status, metrics and timings of each stage.
 """
 
@@ -69,6 +71,10 @@ def command(argv=None) -> None:
     inspect.add_argument("--colour-by-height", action="store_true")
     inspect.add_argument("--colour-by-facing", action="store_true")
 
+    shape_guide = commands.add_parser("guide", help="render a grey shape guide for each view from the proxy mesh")
+    shape_guide.add_argument("dir", type=Path)
+    shape_guide.add_argument("--proxy", choices=["mesh", "slab"], default="mesh")
+
     commands.add_parser("profiles", help="list profiles and their params")
 
     setup = commands.add_parser("setup", help="fetch the TripoSG code and every model's weights")
@@ -99,6 +105,10 @@ def command(argv=None) -> None:
 
         glb = args.dir / "game.glb"
         print(json.dumps(measure.colour_by_facing(glb) if args.colour_by_facing else measure.colour_by_height(glb)))
+    elif args.command == "guide":
+        from . import guide
+
+        print(json.dumps(guide.run(args.dir, args.proxy)))
     elif args.command == "profiles":
         print(json.dumps({name: profiles.load(name) for name in profiles.names()}, indent=2))
     elif args.command == "setup":
