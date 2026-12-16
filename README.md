@@ -243,6 +243,8 @@ The Blender worker in `workers/blender/` runs model code, review renders, UV unw
 
 `workers/klein/` is the image worker, FLUX.2 klein behind the runner's HTTP job endpoint; see [docs/image-worker.md](docs/image-worker.md).
 
+The cutout stage in `core/src/stages/cutout/` runs BiRefNet's ONNX export in the runner's process, on the CPU or on CUDA; see [docs/cutout.md](docs/cutout.md).
+
 ## Driving it from an agent
 
 [AGENTS.md](AGENTS.md) holds the rules and the gate. `.agents/skills/assetgen/SKILL.md` tells an agent session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.

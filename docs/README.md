@@ -27,6 +27,7 @@ Built so far:
 | [Blender worker](blender-worker.md) | Unit 6, in `workers/blender/` and `core/src/workers/blender/`: the operations `model`, `render`, `unwrap` and `intersections`, the generated Python contract types, and the pinned Blender version. |
 | [Quality checks](quality-checks.md) | Unit 7, in `core/src/mesh/`: the mesh, UV, texture, silhouette and LOD measures, their thresholds, and the `check` command. |
 | [Image worker](image-worker.md) | Unit 4, in `workers/klein/` and `core/src/workers/klein/`: FLUX.2 klein behind the HTTP job endpoint, the concept and views stages with their tiers, the facing check, and the mask, badge and palette steps in TypeScript. |
+| [Cutout](cutout.md) | Unit 5, in `core/src/stages/cutout/`: BiRefNet's ONNX export in the runner's process, the pinned weights, CPU and CUDA, and the coverage and stray-island checks. |
 
 Diagrams:
 
