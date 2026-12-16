@@ -59,10 +59,15 @@ function readOr<T>(path: string, fallback: T): T {
 const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 function tail(path: string): string | undefined {
-  if (!existsSync(path)) return undefined;
-  const bytes = readFileSync(path);
-  return bytes.subarray(Math.max(0, bytes.length - LOG_TAIL_BYTES)).toString("utf8");
+  try {
+    const bytes = readFileSync(path);
+    return bytes.subarray(Math.max(0, bytes.length - LOG_TAIL_BYTES)).toString("utf8");
+  } catch {
+    return undefined;
+  }
 }
+
+const mtimeOf = (path: string) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
 function instant(text: string | undefined): number | undefined {
   if (!text) return undefined;
@@ -127,7 +132,7 @@ function logOf(context: Sources, batch: Batch | undefined, asset: string, round:
   const logs = join(context.store, "_pipeline", "logs");
   const chunks = context.logs
     .filter((name) => name.startsWith(`batch-${round}-${stage}-`) && name.endsWith(".log"))
-    .sort((a, b) => statSync(join(logs, b)).mtimeMs - statSync(join(logs, a)).mtimeMs);
+    .sort((a, b) => mtimeOf(join(logs, b)) - mtimeOf(join(logs, a)));
   const chosen = chunks[0] ?? (batch ? `${batch.name}.log` : undefined);
   return chosen ? tail(join(logs, chosen)) : undefined;
 }
@@ -146,7 +151,7 @@ function stageStep(
   const startedAt = instant(record.started_at);
   const endedAt = instant(record.ended_at);
   const runningNow = startedAt !== undefined && (endedAt === undefined || endedAt < startedAt);
-  const error = typeof record.metrics?.error === "string" ? record.metrics.error : undefined;
+  const error = isObject(record.metrics) && typeof record.metrics.error === "string" ? record.metrics.error : undefined;
   const [state, detail]: [StepState, string] =
     record.status === "failed"
       ? ["failed", "failed"]
@@ -160,7 +165,7 @@ function stageStep(
               ? ["queued", "stale: its params changed after it ran"]
               : ["queued", batch ? `queued in batch ${batch.name}` : "pending"];
   const log = state === "running" || state === "failed" ? logOf(context, batch, asset, round, stage) : undefined;
-  const metrics = record.metrics && Object.keys(record.metrics).length ? record.metrics : undefined;
+  const metrics = isObject(record.metrics) && Object.keys(record.metrics).length ? record.metrics : undefined;
   return {
     id: stage,
     stage,
@@ -272,10 +277,13 @@ function manifestOutputs(store: string, asset: string): Map<string, StepFile[]> 
 
 function workRounds(store: string, asset: string): string[] {
   const work = join(store, asset, "work");
-  if (!existsSync(work)) return [];
-  return readdirSync(work, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(work, entry.name, "asset.json")))
-    .map((entry) => entry.name);
+  try {
+    return readdirSync(work, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(work, entry.name, "asset.json")))
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
 }
 
 function runOf(
@@ -304,7 +312,7 @@ function runOf(
   ]);
   const stages = STAGE_ORDER.filter((stage) => named.has(stage));
   const done = batch && context.logs.includes(`${batch.name}.done`) ? `${batch.name}.done` : undefined;
-  const batchEndedAt = done ? statSync(join(context.store, "_pipeline", "logs", done)).mtimeMs : undefined;
+  const batchEndedAt = done ? mtimeOf(join(context.store, "_pipeline", "logs", done)) : undefined;
   const steps = stages.map((stage) =>
     stageStep(
       context,

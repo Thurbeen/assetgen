@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { type Step, type StepsReport, stepsReport } from "../src/steps.ts";
@@ -100,16 +100,22 @@ describe("a live store's steps", () => {
   });
 });
 
-test("a malformed file in a live store drops only what it held, and a batch run again after its .done still runs", () => {
+test("a malformed file in a live store drops only what it held, and a stage run outside a batch or after its .done still runs", () => {
   const fixture = liveStore();
   const pipeline = join(fixture.store, "_pipeline");
   writeFileSync(join(pipeline, "manifests", "broken.json"), '{"oops": 1}');
   writeFileSync(join(fixture.store, "crate", "work", "first", "asset.json"), "{ not json");
   writeFileSync(fixture.reviewed.replace("*", "2"), "[null, 3]");
+  mkdirSync(join(fixture.store, "lantern", "work", "solo"));
+  writeFileSync(
+    join(fixture.store, "lantern", "work", "solo", "asset.json"),
+    JSON.stringify({ stages: { concept: { status: "pending", started_at: at(2) }, views: "broken" } }),
+  );
   writeFileSync(join(pipeline, "logs", "first.done"), "");
   utimesSync(join(pipeline, "logs", "first.done"), new Date(NOW - 30 * 60_000), new Date(NOW - 30 * 60_000));
   const report = stepsReport(fixture.store, NOW, { findings: fixture.findings, reviewed: fixture.reviewed });
   assert.deepEqual(report.assets.map((a) => a.id).sort(), ["barrel", "crate", "lantern"]);
   assert.equal(stepOf(report, "lantern", "first", "views").state, "running");
   assert.equal(stepOf(report, "crate", "first", "concept").state, "queued");
+  assert.equal(stepOf(report, "lantern", "solo", "concept").state, "running");
 });

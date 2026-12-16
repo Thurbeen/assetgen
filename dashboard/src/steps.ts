@@ -57,8 +57,9 @@ function reportOf(config: Config): StepsReport {
   return report;
 }
 
-export function steps(config: Config) {
-  const report = reportOf(config);
+export const steps = (config: Config) => stepsOf(config, reportOf(config));
+
+function stepsOf(config: Config, report: StepsReport) {
   const url = withUrl(config);
   return {
     ...report,
@@ -84,7 +85,7 @@ export function gzippedSteps(config: Config): Buffer {
   const report = reportOf(config);
   const kept = gzipped.get(report);
   if (kept) return kept;
-  const body = gzipSync(JSON.stringify(steps(config)));
+  const body = gzipSync(JSON.stringify(stepsOf(config, report)));
   gzipped.set(report, body);
   return body;
 }
