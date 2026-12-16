@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -230,6 +230,20 @@ describe("every step of every run, through the dashboard", () => {
     trainingRun?.child.kill();
   });
 
+  test("reading the steps writes nothing to the store", async () => {
+    const snapshot = () =>
+      globSync("**/*", { cwd: world.store })
+        .sort()
+        .map((file) => {
+          const { mtimeMs, size } = statSync(join(world.store, file));
+          return `${file} ${mtimeMs} ${size}`;
+        });
+    const before = snapshot();
+    await steps();
+    await fetch(`${base}/p/demo/api/summary`);
+    assert.deepEqual(snapshot(), before);
+  });
+
   test("each stage and its gate is a step with its state, times, files and the reason it waits", async () => {
     const report = await steps();
     assert.equal(report.runner, true);
@@ -247,6 +261,7 @@ describe("every step of every run, through the dashboard", () => {
     const approval = step(report, "anvil", "concept.gate");
     assert.equal(approval.label, "owner approval");
     assert.match(approval.detail, /waits for the owner/);
+    assert.equal(approval.ended_at, undefined, "a gate still waiting has no decision time");
     assert.match(step(report, "anvil", "shape").detail, /concept is checked, its gate needs approved/);
 
     const crashed = step(report, "barrel", "concept");
@@ -263,6 +278,13 @@ describe("every step of every run, through the dashboard", () => {
     assert.match(await response.text(), /front\.png of anvil/);
     assert.equal((await fetch(`${base}/p/demo/file/_pipeline/settings.json`)).status, 404);
     assert.equal((await fetch(`${base}/p/demo/file/..%2F..%2Fetc%2Fpasswd`)).status, 404);
+    writeFileSync(join(world.store, "_pipeline", "private.png"), "not an asset file");
+    symlinkSync(join(world.store, "_pipeline"), join(world.store, "anvil", "peek"));
+    assert.equal((await fetch(`${base}/p/demo/file/anvil/peek/private.png`)).status, 404);
+    const jobJson = `_pipeline/jobs/${"0".repeat(64)}/job.json`;
+    mkdirSync(join(world.store, "_pipeline", "jobs", "0".repeat(64)), { recursive: true });
+    writeFileSync(join(world.store, jobJson), "{}");
+    assert.equal((await fetch(`${base}/p/demo/file/${jobJson}`)).status, 404);
   });
 
   test("approving a stage queues the next one, and changing its file voids the approval", async () => {

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
 import { readJson } from "./store.ts";
 
@@ -59,6 +60,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
   const deletedAt = textOrNull(raw.deleted_at);
   if (!name || !batch || !createdAt || price === undefined || runningAt === undefined || deletedAt === undefined)
     return undefined;
+  if ([createdAt, runningAt, deletedAt].some((at) => at !== null && Number.isNaN(Date.parse(at)))) return undefined;
   const seconds = Math.max(0, ((deletedAt === null ? now : Date.parse(deletedAt)) - Date.parse(createdAt)) / 1000);
   const state: RentalState = deletedAt !== null ? "deleted" : runningAt === null ? "starting" : "running";
   return {
@@ -85,10 +87,13 @@ export function rentalsReport(store: string, now = Date.now()): RentalsReport {
   const settings = readSettings(store);
   const dir = join(store, PIPELINE, "rentals", "instances");
   const files = existsSync(dir) ? readdirSync(dir).filter((file) => file.endsWith(".json")) : [];
+  const runnerAlive = existsSync(store) && isHeld(runnerLockName(store));
   const runningBatches = new Set(
-    readQueue(store)
-      .filter((entry) => entry.state === "running")
-      .map((entry) => entry.batch.name),
+    runnerAlive
+      ? readQueue(store)
+          .filter((entry) => entry.state === "running")
+          .map((entry) => entry.batch.name)
+      : [],
   );
   const instances: RentalInstance[] = [];
   const unreadable: string[] = [];

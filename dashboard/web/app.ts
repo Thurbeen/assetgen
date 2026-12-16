@@ -2217,7 +2217,11 @@ function stepActions(asset: string, run: Run, step: Step): string {
     <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
 }
 
-function seriesChart(name: string, points: [number, number][]): string {
+const isPoint = (point: unknown): point is [number, number] =>
+  Array.isArray(point) && point.length === 2 && point.every((n) => typeof n === "number" && Number.isFinite(n));
+
+function seriesChart(name: string, given: unknown): string {
+  const points = Array.isArray(given) ? given.filter(isPoint) : [];
   if (points.length < 2) return "";
   const width = 240;
   const height = 48;
@@ -2269,7 +2273,7 @@ function metricsBlock(metrics: Record<string, unknown> | undefined): string {
             .join(" · ")}</div>`
         : ""
     }
-    ${series.map(([name, points]) => (Array.isArray(points) ? seriesChart(name, points) : "")).join("")}
+    ${series.map(([name, points]) => seriesChart(name, points)).join("")}
     ${rows.length ? `<div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">This run</th></tr></thead><tbody>${rows.map(([name, r]) => `<tr><th scope="row">${esc(name)}</th><td>${esc(r?.baseline ?? "")}</td><td>${esc(r?.candidate ?? "")}</td></tr>`).join("")}</tbody></table></div>` : ""}
     ${files.length ? `<details class="log"><summary>Dataset · ${files.length} files, ${files.filter((f) => f.held_out).length} held out</summary><ul class="checks">${files.map((f) => `<li>${f.held_out ? `<span class="badge s-running">held out</span>` : ""} <span class="mono">${esc(f.path ?? "")}</span></li>`).join("")}</ul></details>` : ""}`;
 }

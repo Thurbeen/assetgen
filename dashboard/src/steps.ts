@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { extname, relative, resolve, sep } from "node:path";
 import { ContractError } from "../../core/src/contract.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
@@ -73,16 +73,21 @@ export function forgottenRentals(config: Config): number {
   }
 }
 
-export function storeFile(config: Config, relativePath: string): { path: string; type: string } | undefined {
+const allowed = (relativePath: string) => {
   const type = FILE_TYPES[extname(relativePath).toLowerCase()];
-  const jobFile = JOB_FILE.test(relativePath) && Boolean(type?.startsWith("image/"));
+  if (!type) return undefined;
   const hidden = relativePath.split("/").some((part) => part.startsWith("_") || part.startsWith("."));
-  if (!type || (hidden && !jobFile)) return undefined;
-  if (!existsSync(config.store)) return undefined;
+  return !hidden || (JOB_FILE.test(relativePath) && type.startsWith("image/")) ? type : undefined;
+};
+
+export function storeFile(config: Config, relativePath: string): { path: string; type: string } | undefined {
+  if (!allowed(relativePath) || !existsSync(config.store)) return undefined;
   const root = realpathSync(config.store);
   const path = resolve(root, relativePath);
   if (!path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile()) return undefined;
-  return realpathSync(path).startsWith(root + sep) ? { path, type } : undefined;
+  const real = realpathSync(path);
+  const type = real.startsWith(root + sep) ? allowed(relative(root, real).split(sep).join("/")) : undefined;
+  return type ? { path: real, type } : undefined;
 }
 
 const text = (value: unknown, field: string): string => {

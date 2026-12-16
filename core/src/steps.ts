@@ -254,6 +254,7 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
     (event) => event.type === "assetgen.stage.checked" && event.data.job_key === record.job_key,
   )?.at;
   const endedAt = decisions.at(-1)?.at ?? checkedAt;
+  const decided = endedAt ? { ended_at: endedAt } : {};
   const note = context.notes.get(record);
   const withNote = (detail: string) => (note ? `${detail}; ${note}` : detail);
   const failedChecks = checksNotPassed(record);
@@ -263,13 +264,23 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
     checks: record.checks ?? [],
     findings,
     decisions,
-    ...(endedAt ? { ended_at: endedAt } : {}),
   };
   if (record.state === "redo")
-    return { ...shared, state: "failed", detail: withNote(`redo requested: ${decisions.at(-1)?.comment ?? ""}`) };
+    return {
+      ...shared,
+      ...decided,
+      state: "failed",
+      detail: withNote(`redo requested: ${decisions.at(-1)?.comment ?? ""}`),
+    };
   if (failedChecks.length && RANK[record.state] < RANK.checked)
-    return { ...shared, state: "failed", detail: withNote(`a check did not pass: ${failedChecks.join("; ")}`) };
-  if (RANK[record.state] >= RANK[GATE_NEEDS[gate]]) return { ...shared, state: "done", detail: withNote(record.state) };
+    return {
+      ...shared,
+      ...decided,
+      state: "failed",
+      detail: withNote(`a check did not pass: ${failedChecks.join("; ")}`),
+    };
+  if (RANK[record.state] >= RANK[GATE_NEEDS[gate]])
+    return { ...shared, ...decided, state: "done", detail: withNote(record.state) };
   return { ...shared, state: "queued", detail: withNote(GATE_WAITS[gate]) };
 }
 

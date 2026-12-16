@@ -75,7 +75,7 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 
 ## Rented GPUs
 
-`core/src/rentals-report.ts` reads the instance records of the rental unit, `_pipeline/rentals/instances/<name>.json`, and `rentals.ceiling` in `_pipeline/settings.json`. For each instance it gives the pod id, GPU type and count, state (`starting`, `running`, `deleted`), seconds, cost at its listed price, and `forgotten`: not deleted while its batch is not running. The total spent is set against the ceiling. A forgotten instance raises an alert on the Runs page and a count on the Monitor link of every page. The dashboard only reads these records; it calls no provider.
+`core/src/rentals-report.ts` reads the instance records of the rental unit, `_pipeline/rentals/instances/<name>.json`, and `rentals.ceiling` in `_pipeline/settings.json`. For each instance it gives the pod id, GPU type and count, state (`starting`, `running`, `deleted`), seconds, cost at its listed price, and `forgotten`: not deleted while no runner holds the store or its batch is not running, so a pod left by a killed runner is flagged too. The total spent is set against the ceiling. A forgotten instance raises an alert on the Runs page and a count on the Monitor link of every page. The dashboard only reads these records; it calls no provider.
 
 ## What the runner keeps for it
 
