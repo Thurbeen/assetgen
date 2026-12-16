@@ -11,6 +11,7 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { thumbnail } from "./thumbnail.ts";
+import { forgottenRentals, stageReview, steps, storeFile } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
@@ -24,6 +25,7 @@ const PAGES = [
   "/review/all",
   "/gallery",
   "/fleet",
+  "/runs",
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript",
@@ -74,6 +76,7 @@ function summary(dashboard: Dashboard, config: Config) {
       commented: review.commented.length,
       waitingQa: review.waitingQa.length,
       openFindings: qa.items.filter((f) => f.open).length,
+      forgottenRentals: forgottenRentals(config),
     },
   };
 }
@@ -240,6 +243,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
+      if (req.method === "POST" && path === "/api/stage-reviews")
+        return await postJson(req, res, (body) => stageReview(config, body));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
@@ -257,6 +262,13 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/asset") {
         const timeline = assetTimeline(config, url.searchParams.get("id") ?? "");
         return timeline ? sendJson(res, 200, timeline) : send(res, 404, "text/plain", "not found");
+      }
+      if (path === "/api/steps") return sendJson(res, 200, steps(config));
+      if (path.startsWith("/file/")) {
+        const file = storeFile(config, decodeURIComponent(path.slice(6)));
+        return file
+          ? send(res, 200, file.type, readFileSync(file.path), { "Cache-Control": "max-age=60" })
+          : send(res, 404, "text/plain", "not found");
       }
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
       if (path.startsWith("/thumb/"))

@@ -18,6 +18,8 @@ type FakeJob = {
     half_result?: boolean;
     wrong_hash?: boolean;
     rewrite_round?: string;
+    progress?: Record<string, unknown>;
+    metrics?: Record<string, unknown>;
   };
   output_dir: string;
 };
@@ -33,6 +35,15 @@ const note = (event: string) =>
   );
 
 note("start");
+console.error(`fake worker: ${job.stage} of ${job.asset}`);
+if (job.params.progress) {
+  const samples = Array.isArray(job.params.progress.samples) ? job.params.progress.samples.map(String) : [];
+  for (const sample of samples) {
+    mkdirSync(dirname(join(dir, sample)), { recursive: true });
+    writeFileSync(join(dir, sample), `checkpoint sample ${sample}`);
+  }
+  writeFileSync(join(dir, "progress.json"), JSON.stringify(job.params.progress));
+}
 await sleep(job.params.sleep_ms ?? 0);
 while (job.params.hold_until_file && !existsSync(job.params.hold_until_file)) await sleep(20);
 if (job.params.crash) process.exit(3);
@@ -45,8 +56,9 @@ if (!job.params.fail) {
   for (const file of job.params.files ?? [job.stage]) {
     const bytes = `${file} of ${job.asset} from [${inputs.join("|")}] redo [${(job.params.redo_comments ?? []).join("|")}]`;
     mkdirSync(join(dir, job.output_dir), { recursive: true });
-    writeFileSync(join(dir, job.output_dir, `${file}.txt`), bytes);
-    outputs[`${file}.txt`] = createHash("sha256").update(bytes).digest("hex");
+    const name = file.includes(".") ? file : `${file}.txt`;
+    writeFileSync(join(dir, job.output_dir, name), bytes);
+    outputs[name] = createHash("sha256").update(bytes).digest("hex");
   }
 }
 if (job.params.half_result) {
@@ -60,7 +72,7 @@ const result = {
   job_key: job.job_key,
   status: job.params.fail ? "failed" : "ok",
   outputs,
-  metrics: { slept_ms: job.params.sleep_ms ?? 0 },
+  metrics: { slept_ms: job.params.sleep_ms ?? 0, ...job.params.metrics },
   model_revision: null,
   tool_versions: { fake: "1.0.0" },
   ...(job.params.fail ? { error: job.params.fail } : {}),

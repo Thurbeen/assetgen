@@ -9,11 +9,12 @@ default:
 # Everything CI checks, on this checkout. Run it before pushing.
 gate: workflows large-files lint audit python-audit typescript python python-types blender klein (private-content "--range" "origin/main..HEAD")
 
-# Type check and test each TypeScript package.
+# Type check and test each TypeScript package. The dashboard imports the core, so the core is installed first.
 typescript *PACKAGES=typescript_packages:
     #!/usr/bin/env bash
     set -euo pipefail
     for package in {{ PACKAGES }}; do
+        if [ "$package" = dashboard ]; then (cd core && npm ci); fi
         (cd "$package" && npm ci && npm run typecheck && npm test)
     done
 

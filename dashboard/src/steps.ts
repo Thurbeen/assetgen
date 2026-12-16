@@ -1,0 +1,117 @@
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { extname, relative, resolve, sep } from "node:path";
+import { ContractError } from "../../core/src/contract.ts";
+import { recordReview } from "../../core/src/runner/reviews.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
+import { rentalsReport } from "../../core/src/rentals-report.ts";
+import { type Step, type StepFile, stepsReport } from "../../core/src/steps.ts";
+import type { Config } from "./config.ts";
+import { Refused } from "./review.ts";
+
+const FILE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+  ".txt": "text/plain; charset=utf-8",
+  ".log": "text/plain; charset=utf-8",
+  ".json": "application/json",
+};
+const DECISIONS = ["approved", "redo", "qa-passed"] as const;
+
+const withUrl = (config: Config) => (file: StepFile) => ({
+  ...file,
+  url: file.path ? `/p/${config.id}/file/${file.path.split("/").map(encodeURIComponent).join("/")}` : "",
+});
+
+const JOB_FILE = /^_pipeline\/jobs\/[0-9a-f]{64}\/[^_.][^/]*(\/[^_.][^/]*)*$/;
+
+function labelled(config: Config, step: Step): string {
+  if (step.kind === "stage") return config.steps.labels[step.stage] ?? step.label;
+  return (step.gate && config.steps.gates[step.gate]) ?? step.label;
+}
+
+function ordered(config: Config, steps: Step[]): Step[] {
+  const rank = (step: Step) => {
+    const at = config.steps.order.indexOf(step.stage);
+    return at < 0 ? config.steps.order.length : at;
+  };
+  return steps
+    .map((step, index) => ({ step, index }))
+    .sort((a, b) => rank(a.step) - rank(b.step) || a.index - b.index)
+    .map(({ step }) => step);
+}
+
+export function steps(config: Config) {
+  const report = stepsReport(config.store);
+  const url = withUrl(config);
+  return {
+    ...report,
+    assets: report.assets.map((asset) => ({
+      ...asset,
+      runs: asset.runs.map((run) => ({
+        ...run,
+        steps: ordered(config, run.steps).map((step) => ({
+          ...step,
+          label: labelled(config, step),
+          inputs: step.inputs.map(url),
+          outputs: step.outputs.map(url),
+          ...(step.progress ? { progress: { ...step.progress, samples: step.progress.samples.map(url) } } : {}),
+        })),
+      })),
+    })),
+  };
+}
+
+export function forgottenRentals(config: Config): number {
+  try {
+    const rentals = rentalsReport(config.store);
+    return rentals.instances.filter((instance) => instance.forgotten).length + rentals.unreadable.length;
+  } catch {
+    return 0;
+  }
+}
+
+const allowed = (relativePath: string) => {
+  const type = FILE_TYPES[extname(relativePath).toLowerCase()];
+  if (!type) return undefined;
+  const hidden = relativePath.split("/").some((part) => part.startsWith("_") || part.startsWith("."));
+  return !hidden || (JOB_FILE.test(relativePath) && type.startsWith("image/")) ? type : undefined;
+};
+
+export function storeFile(config: Config, relativePath: string): { path: string; type: string } | undefined {
+  if (!allowed(relativePath) || !existsSync(config.store)) return undefined;
+  const root = realpathSync(config.store);
+  const path = resolve(root, relativePath);
+  if (!path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile()) return undefined;
+  const real = realpathSync(path);
+  const type = real.startsWith(root + sep) ? allowed(relative(root, real).split(sep).join("/")) : undefined;
+  return type ? { path: real, type } : undefined;
+}
+
+const text = (value: unknown, field: string): string => {
+  if (typeof value !== "string") throw new Refused(400, `${field} must be text`);
+  return value;
+};
+
+export async function stageReview(config: Config, body: unknown) {
+  if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
+  const request = body as Record<string, unknown>;
+  const decision = DECISIONS.find((known) => known === request.decision);
+  if (!decision) throw new Refused(400, `decision must be one of ${DECISIONS.join(", ")}`);
+  try {
+    return recordReview(config.store, {
+      asset: text(request.asset, "asset"),
+      round: text(request.round, "round"),
+      stage: text(request.stage, "stage"),
+      decision,
+      comment: typeof request.comment === "string" ? request.comment : "",
+      by: "owner",
+    });
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}

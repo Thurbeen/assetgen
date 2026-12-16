@@ -1,14 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, type Manifest, parseJob, parseManifestV2, type StageRecord } from "../documents.ts";
@@ -17,8 +8,9 @@ import { sha256OfFile } from "../verify.ts";
 import type { Publisher } from "./events.ts";
 import { copyFileAtomic, own, writeJsonAtomic } from "./files.ts";
 import { busyUsers, type GpuProbe } from "./gpu.ts";
-import { lock, type Lock, tryLock } from "./lock.ts";
+import { lock, type Lock, runnerLockName, tryLock } from "./lock.ts";
 import { openFinding } from "./findings.ts";
+import { keepWorkerLog, recordEvent } from "./journal.ts";
 import {
   applyReviews,
   checksNotPassed,
@@ -206,10 +198,7 @@ async function removeJobFoldersNotIn(store: string, plans: StagePlan[]) {
 export async function runQueue(options: RunOptions): Promise<RunReport> {
   assertRunnerStore(options.store);
   const holder = `runner pid ${process.pid}`;
-  const storeLock = await tryLock(
-    `assetgen-runner-${createHash("sha256").update(realpathSync(options.store)).digest("hex")}`,
-    holder,
-  );
+  const storeLock = await tryLock(runnerLockName(options.store), holder);
   if ("heldBy" in storeLock)
     throw new Refusal(`another runner is working on ${options.store} (${storeLock.heldBy}); wait for it to end`);
   try {
@@ -225,6 +214,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
 
   let publishingFailed = false;
   const publish = async (event: RunnerEvent) => {
+    try {
+      recordEvent(store, event);
+    } catch (error) {
+      warn(`the event is not recorded in the store: ${(error as Error).message}`);
+    }
     try {
       await options.publish(event);
     } catch (error) {
@@ -499,7 +493,13 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const workerMayStillHoldIt =
         outcome.state === "held" ||
         (outcome.state === "failed" && own(job.batch.workers, workerNameOf(job))?.transport.kind === "http");
-      if (!workerMayStillHoldIt) rmSync(dirOf(job), { recursive: true, force: true });
+      if (workerMayStillHoldIt) continue;
+      try {
+        keepWorkerLog(store, dirOf(job), job.key);
+      } catch (error) {
+        warn(`the log of job ${job.key} is not kept: ${(error as Error).message}`);
+      }
+      rmSync(dirOf(job), { recursive: true, force: true });
     }
     return outcomes;
   };

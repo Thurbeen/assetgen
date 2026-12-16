@@ -135,10 +135,19 @@ export async function resultOverHttp(url: string, pollMs: number, job: Job): Pro
   return result;
 }
 
+function keepErrorAsLog(dir: string, error: unknown) {
+  try {
+    writeFileSync(join(dir, WORKER_LOG_FILE), error instanceof Error ? (error.stack ?? error.message) : String(error));
+  } catch {
+    return;
+  }
+}
+
 async function runInProcess(name: string, run: JobRun): Promise<JobResult> {
   const stage = own(IN_PROCESS_STAGES, name);
   if (!stage) throw new JobFailure(`the core has no in-process stage ${name}`);
   const result = await stage(run).catch((error: unknown) => {
+    keepErrorAsLog(run.dir, error);
     if (error instanceof JobFailure || error instanceof ContractError) throw error;
     throw new JobFailure(
       `the in-process stage ${name} failed: ${error instanceof Error ? error.message : String(error)}`,

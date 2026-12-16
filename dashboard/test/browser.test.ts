@@ -25,7 +25,8 @@ const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
 const GALLERY_ASSET = "/gallery?asset=round_table";
-const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
+const RUNS = "/runs";
+const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET, RUNS];
 const DRAWN_ASSETS = [
   "a_prop_with_a_very_long_identifier_that_must_wrap",
   "armchair",
@@ -258,7 +259,12 @@ describe("assetgen dashboard in a browser", {
   const at = async (viewport: Viewport, path: string) => {
     await browser.viewport(viewport);
     await browser.evaluate("(() => { try { localStorage.clear(); } catch {} })()");
-    await browser.open(base + path, READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY));
+    await browser.open(
+      base + path,
+      path === RUNS
+        ? "document.querySelector('.empty')"
+        : (READY[path] ?? (path.startsWith("/gallery") ? GALLERY_READY : ASSET_READY)),
+    );
   };
 
   before(async () => {
