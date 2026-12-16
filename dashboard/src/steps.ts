@@ -4,7 +4,7 @@ import { ContractError } from "../../core/src/contract.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
-import { type Step, type StepFile, stepsReport } from "../../core/src/steps.ts";
+import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
 
@@ -44,8 +44,20 @@ function ordered(config: Config, steps: Step[]): Step[] {
     .map(({ step }) => step);
 }
 
+const LIVE_REPORT_TTL_MS = 4000;
+const liveReports = new Map<string, { at: number; report: StepsReport }>();
+
+function reportOf(config: Config): StepsReport {
+  const now = Date.now();
+  const kept = liveReports.get(config.id);
+  if (kept && now - kept.at < LIVE_REPORT_TTL_MS) return kept.report;
+  const report = stepsReport(config.store, now, { findings: config.qa.findings, reviewed: config.qa.reviewed });
+  if (report.live) liveReports.set(config.id, { at: now, report });
+  return report;
+}
+
 export function steps(config: Config) {
-  const report = stepsReport(config.store);
+  const report = reportOf(config);
   const url = withUrl(config);
   return {
     ...report,
@@ -67,7 +79,7 @@ export function steps(config: Config) {
 
 export function runCounts(config: Config): { failed: number; running: number } {
   try {
-    const runs = stepsReport(config.store).assets.flatMap((asset) => asset.runs);
+    const runs = reportOf(config).assets.flatMap((asset) => asset.runs);
     return {
       failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed")).length,
       running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,

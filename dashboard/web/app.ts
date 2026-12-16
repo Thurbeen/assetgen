@@ -239,6 +239,7 @@ type Rentals = {
 };
 type StepsReport = {
   runner: boolean;
+  live: boolean;
   reason?: string;
   assets: { id: string; kind: string; runs: Run[] }[];
   rentals: Rentals;
@@ -2304,7 +2305,9 @@ function filesBlock(title: string, files: StepFile[], group: string): string {
 }
 
 function stepActions(asset: string, run: Run, step: Step): string {
-  if (!stepReady(run.steps, step)) return "";
+  if (state.steps?.live && step.gate === "owner" && stepReady(run.steps, step))
+    return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
+  if (!state.steps?.runner || !stepReady(run.steps, step)) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
@@ -2428,7 +2431,7 @@ function runsView(): string {
   const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
   if (!report) return `${head("runs", "Runs")}${waitingFor("queue", "Loading the runs…")}`;
   const rentals = rentalsCard(report.rentals);
-  if (!report.runner)
+  if (!report.runner && !report.live)
     return `${head("runs", "Runs")}${rentals}${waitingFor("runs", "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.")}`;
   const runs = report.assets
     .flatMap((asset) => asset.runs.map((run) => ({ asset, run })))
