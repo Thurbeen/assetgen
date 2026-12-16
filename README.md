@@ -4,6 +4,10 @@ assetgen turns a text prompt, or a concept image, into a game-ready low-poly 3D 
 
 A web dashboard follows every run step by step, and a person reviews and approves the drawn views there.
 
+![The tabletop example: a run on the stand-in model, then the dashboard's Runs, Review and Gallery pages](https://github.com/Thurbeen/assetgen/releases/download/v0.1.0/demo.gif)
+
+The demo runs on the stand-in model, so the pictures are flat test shapes.
+
 ## Pipeline
 
 ```text
