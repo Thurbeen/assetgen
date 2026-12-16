@@ -54,11 +54,11 @@ Godot's automatic LODs are on by default and its docs warn about skinned meshes,
 
 | Route | Strength | Weakness | Fits |
 | --- | --- | --- | --- |
-| **Code-authored** on the shared rigs | Clean topology by construction, exact triangle budget, shared rig and clips, files of 94 to 205 KB. Judged best in the study. | Stiff shapes, mitt hands, weak fur and cloth, flat colours, 11 to 28 materials. Look rejected twice on the berserk. 110k to 130k agent tokens per character. | Characters, if the look problem is solved. |
+| **Code-authored** on the shared rigs | Clean topology by construction, exact triangle budget, shared rig and clips, files of 94 to 205 KB. Judged best in the study. | Stiff shapes, mitt hands, weak fur and cloth, flat colours, 11 to 28 materials. Look rejected twice on one character. 110k to 130k agent tokens per character. | Characters, if the look problem is solved. |
 | **AI mesh**, retopology, bake | Organic shape and painted detail taken from the concept. No authoring per asset. | Dense triangle soup, no symmetry, arbitrary topology at joints. The TripoSG version was rejected; the study blamed decimation and projection, which this route replaces with retopology and baking. Unproven. | Rigid assets: props, weapons, armour, racks, tiles. |
 | **Hybrid**: AI mesh as reference, code or retopo for the final mesh, AI texture baked on | Addresses the code route's two measured weaknesses (proportions and backs come from a real 3D reference; texture replaces flat colours) while keeping its clean mesh and rig. | The most moving parts. Never run. | Characters. |
 
-The design recommends hybrid for the 63 characters and summons, AI mesh with retopology for the 65 rigid assets, and a bake-off on six approved assets (two kin, two props, a weapon, a tile) across all three routes before committing. The bake-off produces the first measured numbers and the first side-by-side for the owner to judge. The owner chose the bake-off; see [decisions](decisions.md#what-the-owner-decided).
+The design recommends hybrid for the 63 characters and creatures, AI mesh with retopology for the 65 rigid assets, and a bake-off on six approved assets (two characters, two props, a weapon, a tile) across all three routes before committing. The bake-off produces the first measured numbers and the first side-by-side for the owner to judge. The owner chose the bake-off; see [decisions](decisions.md#what-the-owner-decided).
 
 ## Measuring quality
 
@@ -72,4 +72,4 @@ The design recommends hybrid for the 63 characters and summons, AI mesh with ret
 | In the engine | Import warnings, draw calls, file size, frame cost of a hex full of the asset | Godot headless |
 | Judgement | QA agent on a contact sheet of concept beside render, then the owner | Fleet Task, dashboard |
 
-Every number is stored on the stage record, shown in the dashboard and trended per route, so "better" becomes a comparison between rounds. Thresholds start from the existing kin (2,320 to 6,698 triangles) and are set from the bake-off. The design proposes no number that was not measured.
+Every number is stored on the stage record, shown in the dashboard and trended per route, so "better" becomes a comparison between rounds. Thresholds start from the existing characters (2,320 to 6,698 triangles) and are set from the bake-off. The design proposes no number that was not measured.

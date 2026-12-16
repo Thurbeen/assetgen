@@ -31,7 +31,7 @@ Rentals are disabled until the owner enables them; see [decisions](decisions.md#
 | 11 | Animation | Shared clips per rig; per-asset clips written as code or retargeted | Blender | Foot slide, self-penetration, loop continuity, clip list complete | owner, for new clips |
 | 12 | Godot import | Headless Godot 4.7.2 import with the game's import settings | Godot | Zero import warnings, material and draw-call count, file size, glTF validator | checks |
 | 13 | In-game preview | Turntable and clips rendered in a game scene with the game's toon shader and lighting | Godot | Render compared with the approved concept | owner |
-| 14 | Delivery | An agent opens the change on peon-tactics with the approved files | Fleet Task | Game CI | the game's own review |
+| 14 | Delivery | An agent opens the change on the game's repository with the approved files | Fleet Task | Game CI | the game's own review |
 
 2D assets (453 of 581) stop after stage 3 and go straight to a Godot import check.
 

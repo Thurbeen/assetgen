@@ -55,7 +55,7 @@ One component is a candidate for a compiled binary: the small agent that runs on
 | --- | --- | --- |
 | Model inference: FLUX.2 klein, image-to-3D, texture, optional rigging and motion models | The models are published as PyTorch code. klein has no official ONNX export, and its 8 GB setup depends on bitsandbytes quantisation. | One container per model with a pinned image digest. Each exposes the same small HTTP job endpoint. |
 | Blender | Python is Blender's only scripting interface. | `blender -b -P worker.py -- job.json` as a subprocess with no network. Thin, versioned scripts per operation. |
-| Character model code | A code-authored character is Blender Python by definition. The 52 kin generators already are. | It is content, stored and reviewed like an image, executed only by the Blender worker. |
+| Character model code | A code-authored character is Blender Python by definition. The 52 character generators already are. | It is content, stored and reviewed like an image, executed only by the Blender worker. |
 
 Leaving Python: the CLI, manifest and store code, the stage runner, profiles, provenance, the silhouette check, the mask and palette scripts in `_pipeline/`, cutout (BiRefNet has official ONNX files), mesh metrics (trimesh, pymeshlab) and the Gradio UI.
 
