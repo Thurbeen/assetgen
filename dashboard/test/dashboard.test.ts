@@ -33,6 +33,7 @@ function buildStore(root: string): string {
       { id: "hex", kind: "floorpiece", status: "covered", round: "h1+h1-top+h1-left", present: ["front", "top", "left"] },
       { id: "lamp", kind: "prop", status: "covered", round: "c1+c2+c3-top", present: ["front", "back", "top"] },
       { id: "lamp-d", kind: "prop", status: "covered", round: "d1+d1-left", present: ["front", "back", "left"] },
+      { id: "urn", kind: "prop", status: "covered", round: "u2", present: ["front", "back"] },
       { id: "broken", round: 5, present: "front" },
       null,
     ],
@@ -54,6 +55,12 @@ function buildStore(root: string): string {
       "views/c2/concept_back.png": "sha-back",
       "views/c2/concept_top.png": "sha-top",
       "concept/c3-top/concept.png": "sha-front",
+    },
+    urn: {
+      "concept/u1/concept.png": "sha-urn-first-front",
+      "views/u1/concept_back.png": "sha-urn-back",
+      "concept/u2/concept.png": "sha-urn-second-front",
+      "views/u2/concept_back.png": "sha-urn-back",
     },
     "lamp-d": {
       "concept/d1/concept.png": "",
@@ -427,5 +434,79 @@ describe("assetgen dashboard", () => {
     controller.abort();
     assert.match(text, /^event: update\ndata: /);
     assert.equal(JSON.parse(text.split("data: ")[1]).summary.counts.commented, 3);
+  });
+
+  test("every drawn asset can be decided, and a comment on an approved one reopens only the views it names", async () => {
+    type Item = { asset: string; views: Record<string, { approved: boolean }> };
+    type State = { toReview: Item[]; approved: Item[]; commented: Item[]; openFindings: Item[]; waitingQa: Item[] };
+    const state = () => get<State>("/api/review");
+    const viewsApproved = (item: Item | undefined) => Object.fromEntries(Object.entries(item?.views ?? {}).map(([view, v]) => [view, v.approved]));
+    const gem = { asset: "gem", round: "g1+g1-top" };
+
+    assert.ok((await state()).waitingQa.some((i) => i.asset === "orb"), "orb has not been through QA");
+    assert.equal((await post({ asset: "orb", round: "o1", decision: "approve" })).status, 200);
+    assert.ok((await state()).approved.some((i) => i.asset === "orb"));
+    assert.ok((await state()).openFindings.some((i) => i.asset === "jar"), "jar has an open finding");
+    assert.equal((await post({ asset: "jar", round: "j1", decision: "comment", text: "the lid is missing" })).status, 200);
+    assert.ok((await state()).commented.some((i) => i.asset === "jar"));
+    assert.equal(decisions().at(-1)?.reopens, undefined, "nothing was approved, so nothing is reopened");
+
+    assert.equal((await post({ ...gem, decision: "approve" })).status, 200);
+    const again = await post({ ...gem, decision: "approve" });
+    assert.equal(again.status, 409);
+    assert.match(((await again.json()) as { error: string }).error, /already approved/);
+    const gone = await post({ asset: "gem", round: "g0", decision: "approve" });
+    assert.equal(gone.status, 409);
+    assert.match(((await gone.json()) as { error: string }).error, /not the current round/);
+
+    const sentBefore = sent().length;
+    assert.equal((await post({ ...gem, decision: "comment", text: "@top chip the corner" })).status, 200);
+    assert.deepEqual(decisions().at(-1)?.reopens, ["top"]);
+    const reopened = (await state()).commented.find((i) => i.asset === "gem");
+    assert.deepEqual(viewsApproved(reopened), { front: true, top: false });
+    const message = sent().slice(sentBefore).map((call) => call[2]).find((m) => m.includes("asset gem,"));
+    assert.match(String(message), /The approved top view is reopened for a redraw\. The front view stays approved: do not redraw it\./);
+
+    assert.equal((await post({ ...gem, decision: "comment", text: "@front add a crack" })).status, 200);
+    assert.deepEqual(decisions().at(-1)?.reopens, ["front"]);
+    const second = String(sent().map((call) => call[2]).findLast((m) => m.includes("asset gem,")));
+    assert.match(second, /The approved front view is reopened for a redraw\.$|The approved front view is reopened for a redraw\. Recorded/);
+    assert.doesNotMatch(second, /stays? approved/, "top was reopened by the comment before: it is not called approved");
+    assert.deepEqual(viewsApproved((await state()).commented.find((i) => i.asset === "gem")), { front: false, top: false });
+
+    assert.equal((await post({ ...gem, decision: "approve" })).status, 200);
+    assert.deepEqual(viewsApproved((await state()).approved.find((i) => i.asset === "gem")), { front: true, top: true });
+    assert.equal((await post({ ...gem, decision: "comment", text: "darker overall" })).status, 200);
+    assert.deepEqual(decisions().at(-1)?.reopens, ["front", "top"], "a comment that names no view reopens every view");
+    assert.equal((await fetch(`${base}/review/all`)).status, 200);
+  });
+
+  test("an asset's rounds come as a timeline, newest first, and a copied front is never repeated", async () => {
+    type Timeline = { asset: string; kind: string; rounds: { round: string; current: boolean; images: { view: string; path: string }[] }[] };
+    const lamp = await get<Timeline>("/api/asset?id=lamp");
+    assert.equal(lamp.kind, "prop");
+    assert.deepEqual(
+      lamp.rounds.map((r) => [r.round, r.current, r.images.map((i) => i.view)]),
+      [["c2", true, ["back", "top"]], ["c1", true, ["front"]]],
+      "c3-top only repeats the front, so it adds nothing",
+    );
+    assert.equal(lamp.rounds[1].images[0].path, "lamp/concept/c1/concept.png");
+    const vase = await get<Timeline>("/api/asset?id=vase");
+    assert.deepEqual(vase.rounds.map((r) => [r.round, r.current]), [["v2", true], ["v1-back", false], ["v1-top", false], ["v1", false]]);
+    const urn = await get<Timeline & { current: { view: string; path: string }[] }>("/api/asset?id=urn");
+    assert.deepEqual(urn.current.map((i) => [i.view, i.path]), [["front", "urn/concept/u2/concept.png"], ["back", "urn/views/u2/concept_back.png"]], "a view copied from an earlier round is still a current view");
+    assert.deepEqual(urn.rounds.map((r) => [r.round, r.images.map((i) => i.view)]), [["u2", ["front"]], ["u1", ["front", "back"]]]);
+    for (const id of ["nothing", "..%2Fqa", ""]) assert.equal((await fetch(`${base}/api/asset?id=${id}`)).status, 404, id);
+    assert.equal((await fetch(`${base}/gallery`)).status, 200);
+  });
+
+  test("thumbnails come from the store and nowhere else, and fall back to the image itself", async () => {
+    const thumb = await fetch(`${base}/thumb/robot/work/r1/concept.png?w=160`);
+    assert.equal(thumb.status, 200);
+    assert.equal(thumb.headers.get("content-type"), "image/png");
+    assert.match(thumb.headers.get("cache-control") ?? "", /max-age=\d+/);
+    assert.equal(Buffer.from(await thumb.arrayBuffer()).toString("latin1"), PNG.toString("latin1"));
+    assert.equal((await fetch(`${base}/thumb/..%2Fqa%2Ffindings.json?w=160`)).status, 404);
+    assert.equal((await fetch(`${base}/thumb/robot/work/r1/concept.png?w=99999`)).status, 400);
   });
 });

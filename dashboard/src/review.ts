@@ -91,6 +91,7 @@ export type Decision = {
   at: string;
   notified?: Record<string, boolean>;
   text?: string;
+  reopens?: string[];
 };
 
 type AssetManifest = { rounds?: Record<string, { stages?: Record<string, { files?: Record<string, string> }> }> };
@@ -132,6 +133,27 @@ export function currentViews(config: Config, asset: string, roundSpec: string, p
   return Object.fromEntries(VIEW_ORDER.filter((v) => views[v]).map((v) => [v, views[v]]));
 }
 
+export function assetTimeline(config: Config, asset: string) {
+  const row = coverageRows(config).find((r) => r.id === asset);
+  if (!row) return undefined;
+  const manifest = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const current = Object.entries(row.round ? currentViews(config, asset, row.round, row.present) : {}).map(([view, v]) => ({ view, path: v.path, round: v.round }));
+  const currentPaths = new Set(current.map((v) => v.path));
+  const shown = new Set<string>();
+  const rounds = Object.entries(manifest).map(([round, entry]) => {
+    const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map((stage) => stage.files ?? {})) as Record<string, string>;
+    const candidates = roundCandidates(config, asset, round, files);
+    const images = VIEW_ORDER.flatMap((view) => {
+      const image = candidates.get(view);
+      if (!image || shown.has(image.sha)) return [];
+      shown.add(image.sha);
+      return [{ view, path: image.path, current: currentPaths.has(image.path) }];
+    });
+    return { round, current: images.some((i) => i.current), at: Math.max(0, ...images.map((i) => statSync(join(config.store, i.path)).mtimeMs)), images };
+  });
+  return { asset, kind: row.kind, round: row.round, current, rounds: rounds.filter((r) => r.images.length).reverse() };
+}
+
 function reviewedImages(config: Config): Set<string> {
   const pattern = config.qa.reviewed;
   if (!pattern) return new Set();
@@ -167,7 +189,7 @@ export type ReviewItem = {
   asset: string;
   kind?: string;
   round: string;
-  views: Record<string, View & { new: boolean }>;
+  views: Record<string, View & { new: boolean; approved: boolean }>;
   newest: number;
   last?: Decision;
   history: Decision[];
@@ -176,6 +198,21 @@ export type ReviewItem = {
 function reviewedViews(config: Config, kind: string, present: string[]): string[] {
   const only = config.review.views[kind] ?? config.review.views[config.kinds[kind] ?? ""];
   return only ? present.filter((view) => only.includes(view)) : present;
+}
+
+function approvedImages(config: Config, asset: string, history: Decision[]): { ever: Set<string>; still: Set<string> } {
+  const ever = new Set<string>();
+  const still = new Set<string>();
+  for (const decision of history) {
+    const images = currentViews(config, asset, decision.round, strings(decision.views));
+    if (decision.decision === "approved") {
+      for (const image of Object.values(images)) {
+        ever.add(image.sha);
+        still.add(image.sha);
+      }
+    } else for (const view of strings(decision.reopens)) if (images[view]) still.delete(images[view].sha);
+  }
+  return { ever, still };
 }
 
 export function reviewState(config: Config) {
@@ -191,22 +228,18 @@ export function reviewState(config: Config) {
     const blocked = Object.entries(views).some(([view, v]) => unresolved.has(`${row.id}|${view}|${v.round}`) || unresolved.has(`${row.id}|${ANY_VIEW}|${v.round}`));
     if (!keys.length) continue;
     const assetHistory = history.get(row.id) ?? [];
-    const approvedImages = new Set(
-      assetHistory
-        .filter((d) => d.decision === "approved")
-        .flatMap((d) => Object.values(currentViews(config, row.id, d.round, strings(d.views))).map((v) => v.sha)),
-    );
+    const approved = approvedImages(config, row.id, assetHistory);
     const forRound = assetHistory.filter((d) => d.round === row.round);
     const item: ReviewItem = {
       asset: row.id,
       kind: row.kind,
       round: row.round,
-      views: Object.fromEntries(Object.entries(views).map(([view, v]) => [view, { ...v, new: approvedImages.size > 0 && !approvedImages.has(v.sha) }])),
+      views: Object.fromEntries(Object.entries(views).map(([view, v]) => [view, { ...v, new: approved.ever.size > 0 && !approved.ever.has(v.sha), approved: approved.still.has(v.sha) }])),
       newest: Math.max(...Object.values(views).map((v) => statSync(join(config.store, v.path)).mtimeMs)),
       last: forRound.at(-1),
       history: assetHistory,
     };
-    const everyImageApproved = Object.values(views).every((v) => approvedImages.has(v.sha));
+    const everyImageApproved = Object.values(views).every((v) => approved.still.has(v.sha));
     if (item.last?.decision === "approved" || (!item.last && everyImageApproved)) state.approved.push({ ...item, last: assetHistory.findLast((d) => d.decision === "approved") });
     else if (item.last) state.commented.push(item);
     else if (blocked) state.openFindings.push(item);
@@ -277,12 +310,23 @@ export function writeJsonAtomically(path: string, data: unknown): void {
 
 const oneLine = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
 
-export function reviewMessage(entry: Decision, decisionsFile: string): string {
+const viewList = (views: string[]) => `${views.join(", ")} ${views.length === 1 ? "view" : "views"}`;
+
+function redrawScope(entry: Decision, stillApproved: string[]): string {
+  const reopened = entry.reopens ?? [];
+  if (!reopened.length) return "";
+  const one = stillApproved.length === 1;
+  const kept = stillApproved.length ? ` The ${viewList(stillApproved)} ${one ? "stays" : "stay"} approved: do not redraw ${one ? "it" : "them"}.` : "";
+  return `The approved ${viewList(reopened)} ${reopened.length === 1 ? "is" : "are"} reopened for a redraw.${kept}`;
+}
+
+export function reviewMessage(entry: Decision, decisionsFile: string, stillApproved: string[] = []): string {
   const perView = Object.entries(entry.view_comments).map(([view, text]) => `${view}: ${oneLine(text)}`).join("; ");
   return [
     `Review comment on asset ${entry.asset}, round ${entry.round}: not approved.`,
     entry.comment ? `Comment: ${oneLine(entry.comment)}.` : "",
     perView ? `Per view: ${perView}.` : "",
+    redrawScope(entry, stillApproved),
     `Recorded in ${basename(decisionsFile)}.`,
   ]
     .filter(Boolean)
@@ -305,7 +349,7 @@ export async function notifyAll(commands: Notify[], summary: string): Promise<Re
   return Object.fromEntries(results);
 }
 
-const notify = (config: Config, entry: Decision) => notifyAll(config.review.notify, reviewMessage(entry, config.review.decisions ?? ""));
+const notify = (config: Config, entry: Decision, stillApproved: string[]) => notifyAll(config.review.notify, reviewMessage(entry, config.review.decisions ?? "", stillApproved));
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -335,8 +379,10 @@ async function decide(config: Config, body: unknown): Promise<Decision> {
   const file = config.review.decisions;
   if (!file) throw new Refused(404, "no decisions file configured: set review.decisions");
   const request = validRequest(body);
-  const item = reviewState(config).toReview.find((i) => i.asset === request.asset && i.round === request.round);
-  if (!item) throw new Refused(409, `${request.asset} round ${request.round} is not waiting for review: it is approved, commented, changed or not passed by QA`);
+  const state = reviewState(config);
+  const item = [state.toReview, state.approved, state.commented, state.openFindings, state.waitingQa].flat().find((i) => i.asset === request.asset && i.round === request.round);
+  if (!item) throw new Refused(409, `${request.round} is not the current round of ${request.asset}: it changed, or the asset has no drawn view`);
+  if (request.decision === "approve" && state.approved.includes(item)) throw new Refused(409, `${request.asset} round ${request.round} is already approved`);
   const views = Object.keys(item.views);
   const entry: Decision = {
     asset: item.asset,
@@ -359,11 +405,15 @@ async function decide(config: Config, body: unknown): Promise<Decision> {
   }
   if (request.decision === "comment") {
     if (!entry.comment && !Object.keys(entry.view_comments).length) throw new Refused(400, "a comment needs some text");
+    const named = Object.keys(entry.view_comments);
+    const reopened = (entry.comment || !named.length ? views : named).filter((view) => item.views[view].approved);
+    if (reopened.length) entry.reopens = reopened;
   }
   const entries = [...decisionsToExtend(file), entry];
   writeAtomically(file, entries);
   if (entry.decision === "comment") {
-    entry.notified = await notify(config, entry);
+    const stillApproved = views.filter((view) => item.views[view].approved && !entry.reopens?.includes(view));
+    entry.notified = await notify(config, entry, stillApproved);
     try {
       writeAtomically(file, entries);
     } catch (error) {
