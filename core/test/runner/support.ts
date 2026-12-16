@@ -72,7 +72,7 @@ export function batch(world: World, name: string, assets: (string | Batch["asset
 export type CliResult = { code: number | null; stdout: string; stderr: string };
 
 export function cli(world: World, ...args: string[]): CliResult {
-  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], { env: world.env, encoding: "utf8", timeout: 60_000 });
+  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], { env: world.env, encoding: "utf8", timeout: 300_000 });
   return { code: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 

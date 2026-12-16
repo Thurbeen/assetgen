@@ -8,7 +8,7 @@ export type Held = { heldBy: string };
 // Linux abstract socket: the kernel frees the name when the process that bound it dies, so a killed runner leaves no stale lock.
 const address = (name: string) => `\0${name}`;
 
-const HOLDER_ANSWER_MS = 1000;
+const HOLDER_ANSWER_MS = 5000;
 
 function holderOf(name: string): Promise<string> {
   return new Promise((resolve) => {

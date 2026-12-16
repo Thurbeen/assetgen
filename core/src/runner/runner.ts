@@ -269,9 +269,14 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const gpuLock: Lock | undefined = needsGpu ? await lock(options.gpuLock, `${holder}, job ${job.asset}/${job.stage}`) : undefined;
     try {
       const leftAtCommit = commitOfTheSameJobLeftIn(dir, document);
-      const mayKnowTheJob = leftAtCommit !== undefined || worker.transport.kind === "http";
-      const left = mayKnowTheJob ? await resultOfAnEarlierRun(worker, { dir, job: document }) : undefined;
-      if (left) return await finish(job, dir, document, left, leftAtCommit ?? commit);
+      const left = leftAtCommit === undefined ? undefined : await resultOfAnEarlierRun(worker, { dir, job: document });
+      if (left && leftAtCommit !== undefined) {
+        const taken = await finish(job, dir, document, left, leftAtCommit).catch((error: unknown) => {
+          if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
+          return undefined;
+        });
+        if (taken) return taken;
+      }
       if (needsGpu) {
         const card = await gpu();
         cardFor(card);
@@ -287,9 +292,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     }
   };
 
+  const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException => error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string" && "syscall" in error;
+
   const attempt = async (job: PlannedJob): Promise<Outcome> => {
     const outcome = await execute(job).catch(async (error: unknown): Promise<Outcome> => {
-      if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
+      if (!(error instanceof JobFailure) && !(error instanceof ContractError) && !isFileSystemError(error)) throw error;
       record(job, { state: "failed", error: error.message });
       await publish(stageEvent(job, "failed", { error: error.message }));
       return { state: "failed", error: error.message };

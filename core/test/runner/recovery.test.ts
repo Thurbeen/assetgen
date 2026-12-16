@@ -3,24 +3,28 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
-import { addBatch, batch, cli, cliJson, cliStart, fakeWorker, makeWorld, readManifestJson, stage, started, until, workerNotes, type World } from "./support.ts";
+import { addBatch, batch, cli, cliJson, cliStart, fakeWorker, makeWorld, readManifestJson, stage, started, tempDir, until, workerNotes, type World } from "./support.ts";
 
 const jobsDir = (world: World) => join(world.store, "_pipeline", "jobs");
 
-async function killDuringFirstJob(world: World, ...args: string[]) {
+const releaseFile = () => join(tempDir("release"), "go");
+
+async function killDuringFirstJob(world: World, heldUntil: string) {
   const before = started(world).length;
-  const runner = cliStart(world, "run", ...args);
+  const runner = cliStart(world, "run");
   await until(() => started(world).length === before + 1, "the job to start");
   runner.child.kill("SIGKILL");
   await runner.exited;
+  writeFileSync(heldUntil, "");
 }
 
 const ended = (world: World) => workerNotes(world).filter((note) => note.event === "end").length;
 
 test("a GPU job whose runner was killed is not started again while its worker still holds the card", async () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("shape", { params: { sleep_ms: 700 } })], { workers: { fake: fakeWorker(world, 6000) } }));
-  await killDuringFirstJob(world);
+  const held = releaseFile();
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("shape", { params: { hold_until_file: held } })], { workers: { fake: fakeWorker(world, 6000) } }));
+  await killDuringFirstJob(world, held);
   writeFileSync(world.gpuUsers, `${workerNotes(world)[0]?.pid}, node, 5000\n`);
 
   const run = cliJson<RunReport>(world, "run");
@@ -32,11 +36,12 @@ test("a GPU job whose runner was killed is not started again while its worker st
 
 test("a job resumed after a kill lands in a free round and leaves a round produced meanwhile as it was", async () => {
   const world = makeWorld();
+  const held = releaseFile();
   const gpu = { ...fakeWorker(world, 6000), tool: { name: "fake-gpu", version: "1.0.0" } };
   writeFileSync(world.gpuUsers, "4242, python3, 3000\n");
   addBatch(world, batch(world, "a-gpu", ["anvil"], [stage("concept")], { workers: { fake: gpu } }));
-  addBatch(world, batch(world, "b-cpu", ["anvil"], [stage("concept", { params: { files: ["wide"], sleep_ms: 600 } })]));
-  await killDuringFirstJob(world);
+  addBatch(world, batch(world, "b-cpu", ["anvil"], [stage("concept", { params: { files: ["wide"], hold_until_file: held } })]));
+  await killDuringFirstJob(world, held);
   await until(() => ended(world) === 1, "the worker to end");
   writeFileSync(world.gpuUsers, "");
 
@@ -53,8 +58,9 @@ test("a job resumed after a kill lands in a free round and leaves a round produc
 
 test("a job file a worker rewrote is not trusted: nothing is written outside the asset's round", async () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { rewrite_round: "../../../escaped", sleep_ms: 300 } })]));
-  await killDuringFirstJob(world);
+  const held = releaseFile();
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { rewrite_round: "../../../escaped", hold_until_file: held } })]));
+  await killDuringFirstJob(world, held);
   await until(() => ended(world) === 1, "the worker to end");
 
   cli(world, "run");
@@ -65,8 +71,9 @@ test("a job file a worker rewrote is not trusted: nothing is written outside the
 
 test("a result left by a killed runner is taken even when the recorded worker pid now belongs to another process", async () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { sleep_ms: 300 } })]));
-  await killDuringFirstJob(world);
+  const held = releaseFile();
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { hold_until_file: held } })]));
+  await killDuringFirstJob(world, held);
   await until(() => ended(world) === 1, "the worker to end");
   const [key = ""] = readdirSync(jobsDir(world));
   writeFileSync(join(jobsDir(world), key, "worker.pid"), `${process.pid} 1`);
@@ -79,8 +86,9 @@ test("a result left by a killed runner is taken even when the recorded worker pi
 
 test("running one batch leaves the job of another batch that a killed runner left", async () => {
   const world = makeWorld();
-  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { sleep_ms: 300 } })]));
-  await killDuringFirstJob(world);
+  const held = releaseFile();
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { hold_until_file: held } })]));
+  await killDuringFirstJob(world, held);
   await until(() => ended(world) === 1, "the worker to end");
   addBatch(world, batch(world, "b2", ["barrel"], [stage("concept")]));
 

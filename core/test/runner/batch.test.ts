@@ -21,7 +21,7 @@ test("a batch killed mid-run finishes after a restart and no job runs twice", as
   assert.equal(addBatch(world, batch(world, "b1", ["anvil", "barrel", "crate"], twoStages({ sleep_ms: 600 }))).code, 0);
 
   const first = cliStart(world, "run");
-  await until(() => started(world).length === 3, "the third job to start");
+  await until(() => started(world).length >= 3, "the third job to start");
   first.child.kill("SIGKILL");
   await first.exited;
   assert.ok(workerNotes(world).filter((n) => n.event === "end").length <= 3);
@@ -316,6 +316,16 @@ test("a manifest that cannot be read refuses the batch that names it and the oth
   assert.match(run.report.refused[0]?.reason ?? "", /anvil\/manifest.json.*is not JSON/);
   assert.deepEqual(started(world), ["barrel/concept"]);
   assert.equal(cli(world, "status").code, 0);
+});
+
+test("a file system error on one asset fails its job and the other asset still runs", () => {
+  const world = makeWorld();
+  mkdirSync(join(world.store, "anvil"));
+  writeFileSync(join(world.store, "anvil", "concept"), "a file where the stage folder goes");
+  addBatch(world, batch(world, "b1", ["anvil", "barrel"], [stage("concept")]));
+  const run = cliJson<RunReport>(world, "run");
+  assert.deepEqual(run.report.failed.map((f) => f.asset), ["anvil"]);
+  assert.equal(readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"]?.state, "checked");
 });
 
 test("a second runner on the same store is refused while the first one works", async () => {

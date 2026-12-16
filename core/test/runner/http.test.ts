@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { batch, capture, cliStartWith, fakeWorker, idleGpu, makeWorld, readManif
 
 type Posted = { job_key: string; asset: string; stage: string; output_dir: string };
 
-function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer?: (job: Posted) => object; breakBodyOf?: string; failNextPoll?: boolean }) {
+function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer?: (job: Posted) => object; breakBodyOf?: string; failNextPoll?: boolean; tornOutputUntilPost?: number }) {
   const gate = { open: true };
   const jobs = new Map<string, { job: Posted; polls: number }>();
   const posts: string[] = [];
@@ -46,7 +46,7 @@ function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer
     const dir = join(world.store, "_pipeline", "jobs", known.job.job_key);
     const bytes = `${known.job.stage} of ${known.job.asset} over http`;
     mkdirSync(join(dir, known.job.output_dir), { recursive: true });
-    writeFileSync(join(dir, known.job.output_dir, "made.txt"), bytes);
+    writeFileSync(join(dir, known.job.output_dir, "made.txt"), posts.length < (options.tornOutputUntilPost ?? 0) ? "torn" : bytes);
     reply(200, { version: 2, job_key: known.job.job_key, status: "ok", outputs: { "made.txt": createHash("sha256").update(bytes).digest("hex") }, metrics: {}, model_revision: "rev-1", tool_versions: {} });
   });
   return { server, posts, gate, listen: () => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))) };
@@ -164,6 +164,36 @@ test("a job the worker reports as failed is posted again by the next run", async
   try {
     await run(world);
     await run(world);
+    assert.equal(worker.posts.length, 2);
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a job whose result names bytes the worker did not write is posted again by the next run", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0, tornOutputUntilPost: 2 });
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    assert.match((await run(world)).failed[0]?.error ?? "", /made.txt is not the file the result names/);
+    const again = await run(world);
+    assert.equal(again.ok, true, JSON.stringify(again.failed));
+    assert.equal(worker.posts.length, 2);
+    assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.state, "checked");
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a result the worker still holds for a job this store has no folder for is not taken up", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0, tornOutputUntilPost: 2 });
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    await run(world);
+    rmSync(join(world.store, "_pipeline", "jobs"), { recursive: true, force: true });
+    const again = await run(world);
+    assert.equal(again.ok, true, JSON.stringify(again.failed));
     assert.equal(worker.posts.length, 2);
   } finally {
     worker.server.close();
