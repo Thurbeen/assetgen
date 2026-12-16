@@ -190,6 +190,8 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 
 `core/src/mesh/` holds the quality checks: `node core/src/cli.ts check mesh|uv|texture|silhouette|lod` measures a glTF model or PNG images and judges the numbers against the thresholds passed in. See [docs/quality-checks.md](docs/quality-checks.md).
 
+The Blender worker in `workers/blender/` runs model code, review renders, UV unwrapping and a self-intersection count as jobs of the runner. See [docs/blender-worker.md](docs/blender-worker.md).
+
 ## Driving it from an agent
 
 [AGENTS.md](AGENTS.md) holds the rules and the gate. `.agents/skills/assetgen/SKILL.md` tells an agent session how to run the pipeline, read `asset.json`, look at the previews and re-run a stage with new params.

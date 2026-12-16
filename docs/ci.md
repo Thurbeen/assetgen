@@ -6,7 +6,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
                       justfile
           gate = workflows, large-files, lint, audit,
                  python-audit, typescript, python,
-                 python-types, private-content
+                 python-types, blender, private-content
              ▲              ▲                  ▲
              │              │                  │
    just gate │    just gate │                  │ just <recipe>, one per job
@@ -26,6 +26,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 | `python-audit` | `uv audit --locked` on `uv.lock`. Any advisory fails it, except the four listed under [uv audit](#uv-audit), and those only until a fixed version is out. | `audit (Python)` |
 | `python-types` | [ty](https://docs.astral.sh/ty/) over `src/` and `workers/`, configured under `[tool.ty]` in [pyproject.toml](../pyproject.toml). Any diagnostic fails it. | `types (Python)` |
 | `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile; then `npm run test:python` in `core`, which runs a Python stage through the runner. | `pipeline (Python)` |
+| `blender` | In `workers/blender`: `ruff check`, `ruff format --check` and `mypy` in strict mode through `uv run --locked`, then a fresh generation of the Python contract types, which must leave no diff. Then `npm run test:blender` in `core`, which runs the [Blender worker](blender-worker.md) behind the runner. It needs Blender 5.3.1 and Mesa, on the path or in `ASSETGEN_BLENDER`. | `Blender worker (Python)` |
 | `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
 | `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
 | `private-content` | The [private content check](private-content.md). The gate gives it `--range origin/main..HEAD`, CI gives it the event. | `check` |
@@ -75,6 +76,7 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 ty cannot read some modules, and treats them as follows, under `[tool.ty.analysis]`:
 
 - `bpy`, `bmesh` and `pymeshlab` are compiled modules with no type information, so their members are `Any`.
+- `gpu` and `mathutils` exist only inside Blender, so their members are `Any` here too. The `blender` recipe checks the worker against Blender's type stubs with mypy in strict mode.
 - `image_process` and `triposg` come from the TripoSG checkout that `assetgen.stages.shape` puts on `sys.path` at run time, so they need not resolve.
 
 ## Rules left off

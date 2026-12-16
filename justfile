@@ -7,7 +7,7 @@ default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit python-audit typescript python python-types (private-content "--range" "origin/main..HEAD")
+gate: workflows large-files lint audit python-audit typescript python python-types blender (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package.
 typescript *PACKAGES=typescript_packages:
@@ -50,6 +50,14 @@ python:
     uv run --locked ruff format --check
     uv run --locked pytest
     cd core && npm ci && ASSETGEN_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
+
+# Lint, type check and test the Blender worker. Needs Blender on the path or in $ASSETGEN_BLENDER.
+blender:
+    cd workers/blender && uv run --locked ruff check
+    cd workers/blender && uv run --locked ruff format --check
+    cd workers/blender && uv run --locked mypy
+    cd workers/blender && ./generate-contract.sh && git diff --exit-code -- assetgen_blender/contract
+    cd core && npm ci && npm run test:blender
 
 # Audit the GitHub Actions workflows: pinned actions, permissions, injection.
 workflows:
