@@ -69,16 +69,25 @@ async function runSubprocess(argv: string[], { dir }: JobRun): Promise<JobResult
   throw new JobFailure(`the worker ended with ${ending} and wrote no ${RESULT_FILE}: ${logTail(dir)}`);
 }
 
-async function request(url: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, init);
-  } catch (error) {
+type Answer = { status: number; body: string };
+
+async function request(url: string, init?: RequestInit): Promise<Answer> {
+  const because = (error: unknown) => {
     const cause = (error as Error).cause;
-    throw new JobFailure(`cannot reach the worker at ${url}: ${cause instanceof Error ? cause.message : (error as Error).message}`);
-  }
+    return cause instanceof Error ? cause.message : (error as Error).message;
+  };
+  const response = await fetch(url, init).catch((error: unknown) => {
+    throw new JobFailure(`cannot reach the worker at ${url}: ${because(error)}`);
+  });
+  const body = await response.text().catch((error: unknown) => {
+    throw new JobFailure(`cannot read the answer of ${url}: ${because(error)}`);
+  });
+  return { status: response.status, body };
 }
 
 const jobsUrl = (url: string) => `${url.replace(/\/+$/, "")}/jobs`;
+
+const tail = (text: string) => text.slice(-ERROR_TAIL_CHARACTERS);
 
 async function pollHttp(url: string, pollMs: number, job: Job, unknownIsAnAnswer: boolean): Promise<JobResult | undefined> {
   const resultUrl = `${jobsUrl(url)}/${job.job_key}`;
@@ -86,22 +95,21 @@ async function pollHttp(url: string, pollMs: number, job: Job, unknownIsAnAnswer
     const polled = await request(resultUrl);
     if (polled.status === 404 && unknownIsAnAnswer) return undefined;
     if (polled.status === 200) {
-      const body = await polled.text();
       try {
-        return parseJobResult(JSON.parse(body), resultUrl);
+        return parseJobResult(JSON.parse(polled.body), resultUrl);
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
-        throw new JobFailure(`GET ${resultUrl} answered a body that is not JSON: ${body.slice(-ERROR_TAIL_CHARACTERS)}`);
+        throw new JobFailure(`GET ${resultUrl} answered a body that is not JSON: ${tail(polled.body)}`);
       }
     }
-    if (polled.status !== 202) throw new JobFailure(`GET ${resultUrl} answered ${polled.status}: ${(await polled.text()).slice(-ERROR_TAIL_CHARACTERS)}`);
+    if (polled.status !== 202) throw new JobFailure(`GET ${resultUrl} answered ${polled.status}: ${tail(polled.body)}`);
     await sleep(pollMs);
   }
 }
 
 async function runHttp(url: string, pollMs: number, { job }: JobRun): Promise<JobResult> {
   const posted = await request(jobsUrl(url), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(job) });
-  if (!posted.ok) throw new JobFailure(`POST ${jobsUrl(url)} answered ${posted.status}: ${(await posted.text()).slice(-ERROR_TAIL_CHARACTERS)}`);
+  if (posted.status < 200 || posted.status > 299) throw new JobFailure(`POST ${jobsUrl(url)} answered ${posted.status}: ${tail(posted.body)}`);
   const result = await pollHttp(url, pollMs, job, false);
   if (!result) throw new JobFailure(`GET ${jobsUrl(url)}/${job.job_key} gave no result`);
   return result;
@@ -114,7 +122,10 @@ export function runOnWorker(worker: Worker, run: JobRun): Promise<JobResult> {
 
 export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise<JobResult | undefined> {
   const { transport } = worker;
-  if (transport.kind === "http") return pollHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, true);
+  if (transport.kind === "http") {
+    const known = await pollHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, true);
+    return known?.status === "ok" ? known : undefined;
+  }
   await leftWorkerEnds(run.dir);
   return readResult(run.dir);
 }

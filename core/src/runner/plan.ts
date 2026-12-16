@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { ContractError } from "../contract.ts";
 import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
 import { readJson, readManifest } from "../store.ts";
 import { own } from "./files.ts";
@@ -29,7 +30,7 @@ export function entryProblems(store: string, batch: Batch): string[] {
       loadManifest(store, id);
       return [];
     } catch (error) {
-      if (error instanceof Refusal) return [error.message];
+      if (error instanceof Refusal || error instanceof ContractError) return [error.message];
       throw error;
     }
   });

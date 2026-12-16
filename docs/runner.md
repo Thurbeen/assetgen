@@ -1,6 +1,6 @@
 # Runner
 
-Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `run`, `status` and `queue` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
+Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `init`, `run`, `status` and `queue` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
 
 The runner does not write to the production store yet. It writes only to a store that holds `_pipeline/store.json`, which the `init` command creates and only in an empty folder. It also refuses a batch that names an asset whose manifest is version 1. Every test runs on a store in a temporary folder.
 
@@ -95,7 +95,7 @@ plan every queued batch ──► pick the next job ──► GPU job? take the 
 - **Round.** Outputs go to the batch's round. When that round already holds a produced record of the stage, they go to `<round>-2`, then `<round>-3`: a produced record is never rewritten. A round created for a redo records `redo_of` and the `comment`.
 - **Writing.** Each output file and each manifest is written to a temporary file, synced, renamed over its name, and the folder is synced.
 - **Failure.** A failed job is recorded in the manifest as `failed` with its `error`. The later stages of that asset wait; the other assets go on. A job is tried once per run; the next `run` tries a failed job again.
-- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` has the key of the job it planned, and starts the worker only when there is none; an HTTP worker is asked for the job first and is not posted it again while it knows it. The record keeps the commit the job was started from. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
+- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` has the key of the job it planned, and starts the worker only when there is none; an HTTP worker is always asked for the job first and is posted it only when it does not know it or reports it failed; the folder of a failed HTTP job is kept for that. The record keeps the commit the job was started from. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
 
 ### Stage states
 
@@ -137,7 +137,7 @@ _pipeline/jobs/<job key>/
 | Transport | How a job runs |
 | --- | --- |
 | `subprocess` | `<argv…> <path of job.json>`, with the job folder as working directory, so the command's own paths are absolute. The worker writes `result.json` beside `job.json`, as a temporary file it then renames; a result that is not whole JSON fails the job. Its output goes to `worker.log`; the end of it is the error when the worker dies without a result. |
-| `http` | `POST <url>/jobs` with the job as body, then `GET <url>/jobs/<job key>` every `poll_ms` (default 1000): 202 while it runs, 200 with the result. The worker sees the job folders under the path it mounts them at. |
+| `http` | `GET <url>/jobs/<job key>` first: 404 when the worker does not know the job, 202 while it runs, 200 with the result. Then, when needed, `POST <url>/jobs` with the job as body and the same `GET` every `poll_ms` (default 1000). The worker sees the job folders under the path it mounts them at. |
 
 **Placement.** A stage is `local`, `rented` or `auto`. Only `local` runs. `rented` is refused when the batch is added and again when it is run, with a message that says rentals are disabled. `auto` places the job on the local card when the variant fits it, and fails the job with the same message when it does not.
 
@@ -146,7 +146,7 @@ _pipeline/jobs/<job key>/
 ## The GPU
 
 - **One lock.** A GPU job holds the lock named by `ASSETGEN_GPU_LOCK` (default `assetgen-gpu`) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
-- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The lock is taken before the probe and before a left job is taken up.
+- **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The card's size is read first; the lock is then taken before the probe for other processes and before a left job is taken up.
 
 ## Events
 

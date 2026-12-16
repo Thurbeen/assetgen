@@ -12,7 +12,7 @@ import { batch, capture, cliStartWith, fakeWorker, idleGpu, makeWorld, readManif
 
 type Posted = { job_key: string; asset: string; stage: string; output_dir: string };
 
-function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer?: (job: Posted) => object }) {
+function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer?: (job: Posted) => object; breakBodyOf?: string; failNextPoll?: boolean }) {
   const gate = { open: true };
   const jobs = new Map<string, { job: Posted; polls: number }>();
   const posts: string[] = [];
@@ -32,6 +32,15 @@ function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer
     const known = jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return reply(404, { error: "no such job" });
     known.polls += 1;
+    if (options.breakBodyOf === known.job.asset) {
+      response.writeHead(200, { "content-type": "application/json", "content-length": "5000" });
+      response.write('{"version": 2,');
+      return void response.socket?.destroy();
+    }
+    if (options.failNextPoll) {
+      options.failNextPoll = false;
+      return reply(500, { error: "busy" });
+    }
     if (!gate.open || known.polls <= options.pollsBeforeDone) return reply(202, { job_key: known.job.job_key });
     if (options.answer) return reply(200, options.answer(known.job));
     const dir = join(world.store, "_pipeline", "jobs", known.job.job_key);
@@ -43,8 +52,8 @@ function fakeHttpWorker(world: World, options: { pollsBeforeDone: number; answer
   return { server, posts, gate, listen: () => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))) };
 }
 
-const httpBatch = (world: World, url: string) =>
-  batch(world, "b1", ["anvil"], [stage("concept", { worker: "remote" })], {
+const httpBatch = (world: World, url: string, assets = ["anvil"]) =>
+  batch(world, "b1", assets, [stage("concept", { worker: "remote" })], {
     workers: { remote: { transport: { kind: "http", url, poll_ms: 5 }, tool: { name: "remote", version: "2.0.0" }, image: `sha256:${"a".repeat(64)}`, variants: { default: { min_vram_mib: 0 } } } },
   });
 
@@ -117,4 +126,46 @@ test("a GPU job is not started when the card cannot be probed once the lock is h
   const report = await runQueue({ store: world.store, publish: capture().publish, gpu: flaky, gpuLock: world.env["ASSETGEN_GPU_LOCK"] ?? "", commit: "testcommit" });
   assert.match(report.failed[0]?.error ?? "", /no local card was found/);
   assert.deepEqual(started(world), []);
+});
+
+test("a result body that breaks off fails that job and the other asset still runs", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0, breakBodyOf: "anvil" });
+  addToQueue(world.store, httpBatch(world, await worker.listen(), ["anvil", "barrel"]));
+  try {
+    const report = await run(world);
+    assert.deepEqual(report.failed.map((f) => f.asset), ["anvil"]);
+    assert.match(report.failed[0]?.error ?? "", /cannot (reach the worker at|read the answer of)/);
+    assert.equal(readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"]?.state, "checked");
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a job whose poll failed once is not posted again by the next run while the worker knows it", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0, failNextPoll: true });
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    assert.match((await run(world)).failed[0]?.error ?? "", /answered 500/);
+    const again = await run(world);
+    assert.equal(again.ok, true, JSON.stringify(again.failed));
+    assert.deepEqual(worker.posts, ["anvil/concept"]);
+    assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["concept"]?.state, "checked");
+  } finally {
+    worker.server.close();
+  }
+});
+
+test("a job the worker reports as failed is posted again by the next run", async () => {
+  const world = makeWorld();
+  const worker = fakeHttpWorker(world, { pollsBeforeDone: 0, answer: (job) => ({ version: 2, job_key: job.job_key, status: "failed", outputs: {}, metrics: {}, model_revision: null, tool_versions: {}, error: "out of memory" }) });
+  addToQueue(world.store, httpBatch(world, await worker.listen()));
+  try {
+    await run(world);
+    await run(world);
+    assert.equal(worker.posts.length, 2);
+  } finally {
+    worker.server.close();
+  }
 });

@@ -305,6 +305,18 @@ test("a batch that names an asset with a version 1 manifest is refused and the m
   assert.match(cli(world, "status").stdout, /batch b1: refused/);
 });
 
+test("a manifest that cannot be read refuses the batch that names it and the other batches run", () => {
+  const world = makeWorld();
+  mkdirSync(join(world.store, "anvil"));
+  writeFileSync(join(world.store, "anvil", "manifest.json"), '{"version": 2, "pro');
+  addBatch(world, batch(world, "b1", ["anvil"], [stage("concept")]));
+  addBatch(world, batch(world, "b2", ["barrel"], [stage("concept")]));
+  const run = cliJson<RunReport>(world, "run");
+  assert.match(run.report.refused[0]?.reason ?? "", /anvil\/manifest.json.*is not JSON/);
+  assert.deepEqual(started(world), ["barrel/concept"]);
+  assert.equal(cli(world, "status").code, 0);
+});
+
 test("a second runner on the same store is refused while the first one works", async () => {
   const world = makeWorld();
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { sleep_ms: 600 } })]));

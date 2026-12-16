@@ -247,9 +247,12 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     return { state: "checked" };
   };
 
+  const definitionOf = (job: PlannedJob) => job.batch.stages.find((stage) => stage.stage === job.stage);
+  const workerOf = (job: PlannedJob) => own(job.batch.workers, definitionOf(job)?.worker ?? "");
+
   const execute = async (job: PlannedJob): Promise<Outcome> => {
-    const definition = job.batch.stages.find((stage) => stage.stage === job.stage);
-    const worker = own(job.batch.workers, definition?.worker ?? "");
+    const definition = definitionOf(job);
+    const worker = workerOf(job);
     if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
     const variant = variantOf(worker, job);
     const dir = join(jobsDir(store), job.key);
@@ -266,8 +269,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const gpuLock: Lock | undefined = needsGpu ? await lock(options.gpuLock, `${holder}, job ${job.asset}/${job.stage}`) : undefined;
     try {
       const leftAtCommit = commitOfTheSameJobLeftIn(dir, document);
-      const left = leftAtCommit === undefined ? undefined : await resultOfAnEarlierRun(worker, { dir, job: document });
-      if (left && leftAtCommit !== undefined) return await finish(job, dir, document, left, leftAtCommit);
+      const mayKnowTheJob = leftAtCommit !== undefined || worker.transport.kind === "http";
+      const left = mayKnowTheJob ? await resultOfAnEarlierRun(worker, { dir, job: document }) : undefined;
+      if (left) return await finish(job, dir, document, left, leftAtCommit ?? commit);
       if (needsGpu) {
         const card = await gpu();
         cardFor(card);
@@ -290,7 +294,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       await publish(stageEvent(job, "failed", { error: error.message }));
       return { state: "failed", error: error.message };
     });
-    if (outcome.state !== "held") rmSync(join(jobsDir(store), job.key), { recursive: true, force: true });
+    const workerMayStillHoldIt = outcome.state === "held" || (outcome.state === "failed" && workerOf(job)?.transport.kind === "http");
+    if (!workerMayStillHoldIt) rmSync(join(jobsDir(store), job.key), { recursive: true, force: true });
     return outcome;
   };
 

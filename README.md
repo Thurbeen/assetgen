@@ -90,7 +90,7 @@ TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so n
 
 ## Store contract
 
-`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and a `verify` command (`node core/src/cli.ts verify --store PATH`), which checks every file of a store against the sha256 its manifest records. A store is the production layout with one `manifest.json` per asset, not the `asset.json` work folder described above. See [docs/store-contract.md](docs/store-contract.md); its tests are `cd core && npm test`. The runner in `core/src/runner/` queues batches and runs their jobs on workers, with the `run`, `status` and `queue` commands of the same CLI; see [docs/runner.md](docs/runner.md).
+`core/` holds the contract of an asset store in TypeScript: a schema for each document, readers that validate what they load, and a `verify` command (`node core/src/cli.ts verify --store PATH`), which checks every file of a store against the sha256 its manifest records. A store is the production layout with one `manifest.json` per asset, not the `asset.json` work folder described above. See [docs/store-contract.md](docs/store-contract.md); its tests are `cd core && npm test`. The runner in `core/src/runner/` queues batches and runs their jobs on workers, with the `init`, `run`, `status` and `queue` commands of the same CLI; see [docs/runner.md](docs/runner.md).
 
 ## Driving it from an agent
 

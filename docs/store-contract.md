@@ -46,6 +46,7 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |
 | `event` | an `assetgen.stage.*` or `assetgen.batch.*` event | the runner |
+| `store` | `_pipeline/store.json`, the mark of a store the runner may write | the `init` command |
 | `common` | the types the other files share, under `$defs` | |
 
 The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder and reviewed in a dashboard that is not on `main` yet (see the [plan](plan.md#starting-point)). This layout is not the `asset.json` work folder that `uv run assetgen` writes. The version 1 schemas describe the files those programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
