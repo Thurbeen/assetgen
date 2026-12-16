@@ -188,6 +188,38 @@ main:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.project,
+.project-name {
+  display: block;
+  margin: 4px 0 8px;
+  padding: 0 8px;
+  min-width: 0;
+}
+.project-name {
+  font: 13px var(--sans);
+  color: var(--muted);
+}
+.project select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: 14px var(--sans);
+  text-overflow: ellipsis;
+}
+.rail .project {
+  padding: 0;
+}
+.rail .project select {
+  padding: 0 2px;
+  font-size: 12px;
+}
+.rail .side .project-name {
+  display: none;
+}
 .sigil {
   width: 26px;
   height: 26px;
@@ -2152,6 +2184,17 @@ details.prompt p {
   .appbar .sigil {
     width: 22px;
     height: 22px;
+  }
+  .appbar .project,
+  .appbar .project-name {
+    margin: 0;
+    padding: 0;
+    flex: 0 1 auto;
+    max-width: 55vw;
+  }
+  .appbar .project-name {
+    font: 600 16px var(--serif);
+    color: inherit;
   }
   .status-pill {
     margin-left: auto;

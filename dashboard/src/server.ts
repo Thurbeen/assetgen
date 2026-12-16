@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { type Config, loadConfig } from "./config.ts";
+import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
@@ -48,11 +48,22 @@ function send(
 const sendJson = (res: ServerResponse, status: number, data: unknown) =>
   send(res, status, "application/json; charset=utf-8", JSON.stringify(data));
 
-function summary(config: Config) {
+const projectOf = (config: Config) => ({
+  id: config.id,
+  name: config.name,
+  ...(config.profile ? { profile: config.profile } : {}),
+});
+
+function projects(dashboard: Dashboard) {
+  return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
+}
+
+function summary(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
   return {
-    title: config.title,
+    ...projects(dashboard),
+    project: projectOf(config),
     kinds: config.kinds,
     fleet: Boolean(config.fleet),
     palette: Boolean(config.palette),
@@ -104,13 +115,13 @@ function sendThumbnail(config: Config, res: ServerResponse, relativePath: string
   send(res, 200, "image/png", small, { "Cache-Control": `max-age=${THUMBNAIL_MAX_AGE_S}` });
 }
 
-function sharedSnapshot(config: Config, device: () => unknown) {
+function sharedSnapshot(dashboard: Dashboard, config: Config, device: () => unknown) {
   let cached: { at: number; data: string } | undefined;
   return () => {
     if (!cached || Date.now() - cached.at >= PUSH_INTERVAL_MS - 100) {
       cached = {
         at: Date.now(),
-        data: JSON.stringify({ summary: summary(config), monitor: monitor(config), device: device() }),
+        data: JSON.stringify({ summary: summary(dashboard, config), monitor: monitor(config), device: device() }),
       };
     }
     return cached.data;
@@ -201,15 +212,30 @@ function addressedHere(hostHeader: string | undefined, names: Set<string>, port:
   }
 }
 
-export function handler(config: Config, names: Set<string>, port: number) {
-  const device = watchDevice(config);
-  const snapshot = sharedSnapshot(config, device);
+const PROJECT_PATH = /^\/p\/([^/]+)(\/.*)?$/;
+
+export function handler(dashboard: Dashboard, names: Set<string>, port: number) {
+  const first = dashboard.projects[0] as Config;
+  const device = watchDevice(first);
+  const snapshots = new Map(
+    dashboard.projects.map((project) => [project.id, sharedSnapshot(dashboard, project, device)]),
+  );
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const path = url.pathname;
     if (!addressedHere(req.headers.host, names, port))
       return send(res, 421, "text/plain", "unknown host name: add it with --allowed-host");
+    const scoped = PROJECT_PATH.exec(url.pathname);
+    const config = scoped ? dashboard.projects.find((project) => project.id === scoped[1]) : first;
+    if (!config) return send(res, 404, "text/plain", "no such project");
+    const path = scoped ? (scoped[2] ?? "/") : url.pathname;
+    const snapshot = snapshots.get(config.id) as () => string;
     try {
+      if (req.method === "GET" && path === "/api/projects") return sendJson(res, 200, projects(dashboard));
+      if (req.method === "GET" && !scoped && PAGES.includes(path)) {
+        return send(res, 302, "text/plain", "moved", {
+          Location: `/p/${first.id}${path === "/" ? "/overview" : path}${url.search}`,
+        });
+      }
       if (!config.fleet && (path === "/fleet" || path === "/api/fleet"))
         return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
@@ -219,7 +245,7 @@ export function handler(config: Config, names: Set<string>, port: number) {
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
       if (PAGES.includes(path))
         return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
-      if (path === "/api/summary") return sendJson(res, 200, summary(config));
+      if (path === "/api/summary") return sendJson(res, 200, summary(dashboard, config));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));
       if (path === "/api/review") return sendJson(res, 200, reviewState(config));
@@ -255,12 +281,12 @@ if (import.meta.main) {
       host: { type: "string", default: "127.0.0.1" },
       port: { type: "string", default: "8780" },
       "allowed-host": { type: "string", multiple: true, default: [] },
+      "reuse-port": { type: "boolean", default: false },
     },
   });
-  const config = loadConfig(values.config, values.store);
-  createServer(handler(config, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen(
-    Number(values.port),
-    values.host,
+  const dashboard = loadDashboard(configPath(values.config), values.store);
+  createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen(
+    { port: Number(values.port), host: values.host, reusePort: values["reuse-port"] },
     () => {
       console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
     },

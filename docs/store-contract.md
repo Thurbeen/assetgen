@@ -37,7 +37,7 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | Schema | Document | Written by |
 | --- | --- | --- |
 | `manifest-v1` | `<asset>/manifest.json` as it is in the store today | the store's own scripts |
-| `approvals` | `_pipeline/approvals.json`, version 1 | the review dashboard |
+| `approvals` | `_pipeline/approvals.json`, version 1; a comment entry may list the approved views it `reopens` | the review dashboard |
 | `coverage` | `_pipeline/coverage.json` | the store's own scripts |
 | `palette-proposals` | `_pipeline/palette-proposals.json`, when present | the review dashboard |
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
@@ -63,6 +63,8 @@ A version 2 manifest declares `"version": 2`. Each stage of a round records:
 A version 2 review names the output files it decides, each with its sha256, so an approval is void once a file changes. The [runner](runner.md#reviews) page says how the entries add up to a stage's state.
 
 ## Readers
+
+A project is one store. Several projects are several stores, each read on its own: the contract has no document that spans projects, and the list of projects lives in the dashboard's private config (see the [README](../README.md#several-projects)).
 
 `core/src/store.ts` reads a store as it is laid out today and never writes to it:
 

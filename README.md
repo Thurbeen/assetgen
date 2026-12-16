@@ -49,7 +49,7 @@ Every command prints JSON. `assetgen --help` lists them all.
 
 ## Dashboard
 
-`dashboard/` serves a web page for an asset store, the folder with one sub-folder per asset. Each section has its own URL:
+`dashboard/` serves a web page for one or more projects, each an asset store: the folder with one sub-folder per asset. Every page of a project lives under `/p/<project id>/`, and each section has its own URL there:
 
 - **Overview**, `/overview`, the landing page: coverage and review counts and, when `palette` is configured, the colour design. That covers the named swatches, how the glowing accents spread over assets and kinds with thumbnails, and palette proposals. A person proposes changes with a live preview: adjust, add or remove a colour, change an accent, reassign an accent for an asset or a kind, or state a spread rule. Each proposal also carries a note. The dashboard never edits the palette itself: a proposal is written to `palette.proposals` and announced through `palette.notify`. The generator records its status there: `proposed`, `sampled`, `accepted` or `rejected`;
 - **Monitor**, `/monitor`: coverage by kind, the batch running now and its queue, images per hour, the latest images and whether the GPU is in use. When `device` is configured, it also shows device metrics with sparklines of the last 10 minutes, and the Overview shows a one-line summary. The metrics cover the GPU (load, VRAM, temperature, power), CPU (overall, per core, temperature), memory and swap, the asset store's disk, and uptime. When `nvidia-smi` fails, the GPU card says why and still shows which process holds the GPU;
@@ -80,11 +80,13 @@ npm run typecheck
 
 The server answers only requests addressed to `--host`, a loopback name or a name given with `--allowed-host`, so a web page cannot reach it through DNS rebinding. Bound to `0.0.0.0`, it needs every name or address people use listed with `--allowed-host`.
 
-The store is `--store`, else `ASSETGEN_STORE`, else `store` in the config. Paths in the config are relative to the store unless absolute, and `~/` means the home folder. Every section is optional: a missing one leaves its panel empty.
+The config is private: keep it outside the repository. The server reads `--config`, else the file named by `ASSETGEN_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetgen/dashboard.json` (`~/.config/assetgen/dashboard.json`) when it exists.
+
+A config with no `projects` list describes one project, with id `default`, named after its `title`. Its store is `--store`, else `ASSETGEN_STORE`, else `store` in the config. Paths in a project are relative to its store unless absolute, and `~/` means the home folder. Every section is optional: a missing one leaves its panel empty.
 
 ```json
 {
-  "title": "My game",
+  "title": "Example project",
   "kinds": { "hero": "character", "monster": "creature" },
   "progress": {
     "coverage": "_pipeline/coverage.json",
@@ -129,6 +131,53 @@ The store is `--store`, else `ASSETGEN_STORE`, else `store` in the config. Paths
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. An `accent` field on a manifest asset records the accent it was drawn with, and wins. |
 | `palette.proposals`, `palette.notify` | The proposals file (`{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`, written like the decisions file) and the commands told about each new proposal. |
 | `review.notify` | Commands run on every comment, with `intro` and the message as the last argument. |
+
+### Several projects
+
+A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name` (shown in the switcher), `store` and `profile` (the style profile, shown with the project). `fleet` and `device` sit at the top level and are shared; the device metrics, the disk included, follow the first project's store. The top-level `title` names the dashboard and defaults to `assetgen`. A single-store config's `title` names its one project, and the dashboard is called `assetgen`. `--store` and `ASSETGEN_STORE` apply only to a single-store config: with a `projects` list, `--store` is an error and the variable is ignored.
+
+```json
+{
+  "projects": [
+    { "id": "meadow", "name": "Meadow", "store": "~/stores/meadow", "profile": "meadow-style", "progress": { "coverage": "_pipeline/coverage.json" }, "review": { "decisions": "_pipeline/approvals.json" } },
+    { "id": "harbor", "name": "Harbor", "store": "~/stores/harbor", "profile": "harbor-style", "progress": { "coverage": "_pipeline/coverage.json" }, "review": { "decisions": "_pipeline/approvals.json" } }
+  ],
+  "device": { "sample_seconds": 5 }
+}
+```
+
+```text
+/api/projects                 the dashboard title and every project's id, name and profile
+/p/harbor/review              a page of the project harbor
+/p/harbor/api/review          its data; /img, /thumb, /events and the POSTs work the same way
+/review, /api/review          the URLs of a single-store dashboard: pages redirect to the first project, data is the first project's
+```
+
+The sidebar, or the app bar on a phone, carries a switcher when there are two projects or more; it keeps the section. Each project keeps its own store, palette, asset list (`progress.coverage`) and decisions file, written in the same `approvals.json` format, so the generator reads it as before.
+
+### Run it as a service
+
+A systemd user unit, `~/.config/systemd/user/assetgen-dashboard.service`:
+
+```ini
+[Unit]
+Description=assetgen dashboard
+
+[Service]
+WorkingDirectory=%h/src/assetgen/dashboard
+ExecStart=/usr/bin/node src/server.ts --host 127.0.0.1 --port 8780 --reuse-port
+Restart=always
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now assetgen-dashboard
+```
+
+`--reuse-port` binds with `SO_REUSEPORT`, which Node supports on Linux and a few other systems, not on macOS. Two instances that both pass it share the port. So a unit under a new name can replace one already started with the flag, with no gap: start the new unit, check that it answers (`curl -fsS http://127.0.0.1:8780/api/projects`), then stop the old one. A restart of one unit stops it before it starts again, so it leaves a short gap. While both run, the kernel spreads connections between them, and each serialises writes to the decisions file only within its own process, so keep the overlap short. Without the flag a second instance fails with `EADDRINUSE`.
 
 An asset is in the review queue when QA has reviewed every current view and has no open finding on any of them. A finding with no `view` covers every view of its round. Images are told apart by the hashes in the asset's `manifest.json`. A file that repeats an image already shown, such as a front copied into a view-only round as its reference, is not shown again. In a single-view round (`-back`, `-left`, `-right`, `-top`), `views/<round>/concept_<view>.png` wins over `concept.png`. Approving locks that round. An asset stays approved while every current image has a hash its approved round had, whatever the round is now called; the hashes are read from the manifest as it is now, so a round must not be redrawn in place. An approved image is never redrawn, but a view missing at approval time can still be drawn in a new round: the asset then comes back to the queue with that view marked new and the approval kept in its history. A comment asks for a redraw and runs every `review.notify` command. A new round puts the asset back in the queue. Any drawn asset can be decided on its current round, also one QA has not passed or one already decided; only approving an approved asset is refused. A comment on approved views reopens the views it tags and no other: the entry lists them in `reopens`, they stop counting as approved, and the notify message names the reopened views and the views that stay approved. A comment with no tag, or with text before the first tag, reopens every approved view. The decisions file is the record. It is written to a temporary file and renamed, so a reader never sees half a file:
 

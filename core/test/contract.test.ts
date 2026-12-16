@@ -308,3 +308,12 @@ test("a job, its result, stage reviews and QA findings are validated on read", (
     "/findings/0/severity",
   );
 });
+
+test("a comment may list the approved views it reopens, as view names", () => {
+  const store = makeStore();
+  const path = join(store, "_pipeline", "approvals.json");
+  edit(path, (d) => (at(d, "entries", 1).reopens = ["top"]));
+  assert.deepEqual(readApprovals(store).entries[1]?.reopens, ["top"]);
+  edit(path, (d) => (at(d, "entries", 1).reopens = "top"));
+  rejects(() => readApprovals(store), "/entries/1/reopens");
+});

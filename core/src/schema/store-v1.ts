@@ -40,6 +40,7 @@ const Approval = Type.Object({
   at: Timestamp,
   text: Type.Optional(Type.String()),
   notified: Type.Optional(MapOf(Type.Boolean())),
+  reopens: Type.Optional(Type.Array(Type.String())),
 });
 
 export const Approvals = Type.Object(

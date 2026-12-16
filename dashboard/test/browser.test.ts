@@ -326,7 +326,8 @@ describe("assetgen dashboard in a browser", {
           const visible = ${VISIBLE};
           const links = [...document.querySelectorAll("a[data-nav]")].filter((a) => a.closest("nav")).filter(visible);
           const current = links.filter((a) => a.getAttribute("aria-current") === "page");
-          return { reachable: [...new Set(links.map((a) => a.getAttribute("href")))].sort(), current: current.map((a) => a.getAttribute("href")), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
+          const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
+          return { reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
         const bottomBar = phones.includes(viewport);
         const expected = bottomBar
@@ -402,8 +403,8 @@ describe("assetgen dashboard in a browser", {
     await at(desktop, "/overview");
     await browser.key("Tab");
     assert.equal(await browser.evaluate("document.activeElement.getAttribute('href')"), "#main");
-    await browser.evaluate("document.querySelector('.side a[href=\"/monitor\"]').click()");
-    await browser.until("location.pathname === '/monitor'", "the monitor page");
+    await browser.evaluate("document.querySelector('.side a[href=\"/p/default/monitor\"]').click()");
+    await browser.until("location.pathname === '/p/default/monitor'", "the monitor page");
     assert.equal(
       await browser.evaluate(
         "document.activeElement.tagName + ':' + document.activeElement.getAttribute('aria-label')",
@@ -682,7 +683,7 @@ describe("assetgen dashboard in a browser", {
         viewport.name,
       );
       const images = await browser.evaluate<{ lazy: boolean; thumb: boolean; sized: boolean }>(
-        "(() => { const all = [...document.querySelectorAll('.gallery-tile img')]; return { lazy: all.every((i) => i.loading === 'lazy'), thumb: all.every((i) => new URL(i.src).pathname.startsWith('/thumb/') && i.src.endsWith('w=160')), sized: all.every((i) => i.getAttribute('width') && i.getAttribute('height')) }; })()",
+        "(() => { const all = [...document.querySelectorAll('.gallery-tile img')]; return { lazy: all.every((i) => i.loading === 'lazy'), thumb: all.every((i) => new URL(i.src).pathname.startsWith('/p/default/thumb/') && i.src.endsWith('w=160')), sized: all.every((i) => i.getAttribute('width') && i.getAttribute('height')) }; })()",
       );
       assert.deepEqual(images, { lazy: true, thumb: true, sized: true }, viewport.name);
     }
@@ -721,7 +722,7 @@ describe("assetgen dashboard in a browser", {
       await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
       assert.match(
         await browser.evaluate<string>("new URL(document.querySelector('#lightbox img').src).pathname"),
-        /^\/img\/round_table\//,
+        /^\/p\/default\/img\/round_table\//,
         viewport.name,
       );
       await browser.key("Escape");
@@ -736,7 +737,7 @@ describe("assetgen dashboard in a browser", {
       await browser.until(ASSET_READY, "the review page of the asset");
       assert.deepEqual(
         await browser.evaluate(`[location.pathname, ${shownAsset}]`),
-        ["/review/all", "round_table"],
+        ["/p/default/review/all", "round_table"],
         viewport.name,
       );
     }
