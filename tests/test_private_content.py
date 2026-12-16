@@ -453,3 +453,17 @@ def test_a_push_to_the_default_branch_checks_the_pushed_commits(
 
     assert done.returncode == 1
     assert "changes of commit" in done.stdout
+
+
+def test_a_push_in_a_clone_without_the_default_branch_checks_only_the_pushed_commits(
+    repo: Path, hashes: Path, tmp_path: Path
+):
+    commit(repo, "notes.md", "the zorblat\n", "docs: notes")
+    before = commit(repo, "notes.md", "clean\n", "docs: remove a name")
+    git(repo, "checkout", "-q", "-b", "feat/clean")
+    after = commit(repo, "feature.md", "clean\n", "feat: clean work")
+    event = push_event(tmp_path, "refs/heads/feat/clean", before, after, forced=True)
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 0, done.stdout + done.stderr

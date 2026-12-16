@@ -18,7 +18,7 @@ names, terms, word list  ──refresh──►  scripts/private-content-hashes.
 
   | Push | Commits read |
   | --- | --- |
-  | To the default branch | `before..after`. |
+  | To the default branch | `before..after`. None when `before` is unusable: the first push, or a force-push whose earlier head is gone. |
   | To another branch, fast-forward | `before..after`, without the commits the default branch already holds. |
   | To another branch, forced, or a new branch, or `before` missing from the clone | From the merge base with the default branch to the pushed head. |
 
