@@ -5,6 +5,7 @@
     "prompt": "A small scout meeple with a round hood and a satchel, facing the viewer",
     "seed": 3
   },
+  { "id": "toad-guard", "kind": "meeple", "prompt": "A toad guard on four stubby legs with a tiny helmet", "seed": 21 },
   { "id": "dung-beetle", "kind": "beetle", "prompt": "A dung beetle with a glossy shell and six legs", "seed": 5 },
   {
     "id": "coin-token",

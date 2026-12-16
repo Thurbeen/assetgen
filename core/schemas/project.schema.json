@@ -51,7 +51,11 @@
     },
     "framing": {
       "type": "string",
-      "description": "background, light and margin, added to the concept and every view"
+      "description": "background, light and margin, added to the concept and every view; shadows go in shadow"
+    },
+    "shadow": {
+      "enum": ["none", "ground"],
+      "description": "none (the default): no cast shadow on the ground, only the subject's own shading; ground: a soft shadow under it"
     },
     "consistency": {
       "type": "string",
@@ -106,6 +110,10 @@
             "square": {
               "type": "boolean",
               "description": "drawn on a square canvas of canvas.square_side"
+            },
+            "flat": {
+              "type": "boolean",
+              "description": "a flat 2D image such as an icon: drawn from the front only, flat and centred"
             }
           },
           "additionalProperties": false
@@ -118,7 +126,6 @@
       "patternProperties": {
         "^.*$": {
           "type": "object",
-          "required": ["views"],
           "properties": {
             "views": {
               "type": "array",
@@ -128,6 +135,10 @@
               "uniqueItems": true,
               "description": "replaces the views of the asset's kind"
             },
+            "body": {
+              "enum": ["humanoid", "creature", "object"],
+              "description": "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs"
+            },
             "reason": {
               "type": "string",
               "minLength": 1
@@ -136,7 +147,7 @@
           "additionalProperties": false
         }
       },
-      "description": "views of one asset that differ from its kind's"
+      "description": "views or body of one asset that differ from its kind's"
     },
     "view_wording": {
       "type": "object",

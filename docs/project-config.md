@@ -24,7 +24,8 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `canvas` | `width`, `height`, `square_side` and `steps` of a draft draw. |
 | `style.concept` | Style and palette, added after an asset's prompt for its concept. |
 | `style.edit` | Put before an asset's prompt when its concept is redrawn from a reference. |
-| `framing` | Background, light and margin, added to the concept and every view. |
+| `framing` | Background, light and margin, added to the concept and every view. Never shadows: `project check` refuses a framing that mentions them. |
+| `shadow` | `none` (the default): no cast shadow on the ground or the background, only the subject's own shading. `ground`: a soft shadow right under the subject. Added to the concept and every view. |
 | `consistency` | Optional: what else stays the same between views, added after the generic consistency rule. |
 | `front_phrases` | Phrases of a prompt that ask for the front view, dropped from the other views' prompts. |
 | `facing_redraws` | The most redraws of the right view when left and right face the same way. |
@@ -33,11 +34,13 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `kinds.<kind>.animated` | The kind gets a skeleton: its source image and every view show the rig-ready pose. |
 | `kinds.<kind>.views` | The views drawn after the front: any of `back`, `left`, `right`, `top`. |
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
+| `kinds.<kind>.flat` | A flat 2D image such as an icon or a UI piece: the front only, seen straight on with no perspective, centred. Its `views` must be empty. |
 | `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
+| `assets.<id>.body` | Replaces the body of that asset's kind, so a four-legged asset of a humanoid kind gets the creature pose. |
 | `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. A dashboard project's own `steps` win. |
 | `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |
 
-An asset of a kind the config does not name is refused. A view outside the five below is refused when the config is read.
+Every kind of the project is declared, flat ones included, so `project rules` has rules for every asset. An asset of a kind the config does not name is refused: `project check FILE ASSETS` lists every such asset of an asset list. A view outside the five below is refused when the config is read.
 
 ## View rules
 
@@ -66,14 +69,14 @@ An animated asset must be rig-ready, in its source image and in every view:
 | both humanoid poses | legs apart, hands open with the fingers apart, nothing held across the body, no action pose |
 | creature | standing still, every limb visible and apart from the body and the other limbs, tail and wings clear of the body, no action pose |
 
-An object, or a kind that is not animated, gets no pose rule: `animated` on an object has no effect.
+An object, or a kind that is not animated, gets no pose rule: `animated` on an object has no effect. An asset's own `body` picks the row: an asset of an animated humanoid kind whose body is a creature gets the creature pose.
 
 ## The review checklist
 
-`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the consistency rules, the framing, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
+`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the flat rule of a flat kind, the consistency rules, the framing, the shadow rule, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
 
 ```sh
-node core/src/cli.ts project check examples/tabletop/project.json
+node core/src/cli.ts project check examples/tabletop/project.json examples/tabletop/assets.json
 node core/src/cli.ts project rules examples/tabletop/project.json scout meeple
 ```
 
@@ -83,6 +86,6 @@ node core/src/cli.ts project rules examples/tabletop/project.json scout meeple
 2. List your kinds under `kinds`. For each, set `body`, `animated` if it gets a skeleton, its `views`, and `square` for flat or wide subjects such as tiles.
 3. Pick `pose.humanoid`: `A` or `T`.
 4. Write your style and palette in `style.concept` and `style.edit`, and your background and light in `framing`.
-5. Name the assets whose views differ from their kind's under `assets`, each with a `reason`.
-6. Check it: `node core/src/cli.ts project check ~/.config/assetgen/profiles/<name>.project.json`.
+5. Name the assets whose views or body differ from their kind's under `assets`, each with a `reason`.
+6. Check it: `node core/src/cli.ts project check ~/.config/assetgen/profiles/<name>.project.json [assets.json]`.
 7. Build a batch with `kleinBatch({ profile: readProject(path), assets, ... })`, as `core/test-klein/example-project.test.ts` does, and queue it: see [Runner](runner.md).

@@ -1,4 +1,4 @@
-import { type Kind, type ProjectConfig, SIDES, type Side, type View } from "./schema.ts";
+import { type Kind, type ProjectConfig, parseProject, SIDES, type Side, type View } from "./schema.ts";
 
 export type ProjectAsset = { id: string; kind: string; prompt: string };
 
@@ -46,6 +46,16 @@ const POSES = {
     "Neutral rig-ready rest pose: standing still, every limb visible and apart from the body and from the other limbs, tail and wings clear of the body, not an action pose.",
 } as const;
 
+const SHADOWS = {
+  none: "No cast shadow on the ground or the background: the subject shows only its own shading.",
+  ground: "A soft shadow on the ground right under the subject, and its own shading.",
+} as const;
+
+export const FLAT =
+  "A flat 2D image, seen straight on: no perspective, no depth, no side or top showing, centred with an even margin.";
+
+export const shadowRule = (project: ProjectConfig): string => SHADOWS[project.shadow ?? "none"];
+
 export function kindOf(project: ProjectConfig, kind: string): Kind {
   const found = Object.hasOwn(project.kinds, kind) ? project.kinds[kind] : undefined;
   if (!found)
@@ -53,21 +63,23 @@ export function kindOf(project: ProjectConfig, kind: string): Kind {
   return found;
 }
 
-const ownViews = (project: ProjectConfig, asset: string) =>
+type AssetRef = Pick<ProjectAsset, "id" | "kind">;
+
+const ownRules = (project: ProjectConfig, asset: string) =>
   project.assets && Object.hasOwn(project.assets, asset) ? project.assets[asset] : undefined;
 
-export function sidesOf(project: ProjectConfig, asset: Pick<ProjectAsset, "id" | "kind">): Side[] {
-  const wanted = ownViews(project, asset.id)?.views ?? kindOf(project, asset.kind).views;
+export function sidesOf(project: ProjectConfig, asset: AssetRef): Side[] {
+  const kind = kindOf(project, asset.kind);
+  if (kind.flat) return [];
+  const wanted = ownRules(project, asset.id)?.views ?? kind.views;
   return SIDES.filter((side) => wanted.includes(side));
 }
 
-export const viewsOf = (project: ProjectConfig, asset: Pick<ProjectAsset, "id" | "kind">): View[] => [
-  "front",
-  ...sidesOf(project, asset),
-];
+export const viewsOf = (project: ProjectConfig, asset: AssetRef): View[] => ["front", ...sidesOf(project, asset)];
 
-export function poseRule(project: ProjectConfig, kind: string): string | undefined {
-  const { animated, body } = kindOf(project, kind);
+export function poseRule(project: ProjectConfig, asset: AssetRef): string | undefined {
+  const { animated, body: kindBody } = kindOf(project, asset.kind);
+  const body = ownRules(project, asset.id)?.body ?? kindBody;
   if (!animated || body === "object") return undefined;
   return body === "humanoid" ? POSES[project.pose.humanoid] : POSES.creature;
 }
@@ -78,13 +90,26 @@ const joined = (...parts: (string | undefined)[]) =>
     .filter(Boolean)
     .join(" ");
 
-const sentence = (prompt: string) => (/[.!?]$/.test(prompt.trim()) ? prompt.trim() : `${prompt.trim()}.`);
+function sentence(prompt: string): string {
+  const said = prompt.trim();
+  return !said || /[.!?]$/.test(said) ? said : `${said}.`;
+}
+
+const flatRule = (project: ProjectConfig, asset: AssetRef) => (kindOf(project, asset.kind).flat ? FLAT : undefined);
+
+const frontRules = (project: ProjectConfig, asset: ProjectAsset) => [
+  VIEW_RULES.front.prompt,
+  flatRule(project, asset),
+  poseRule(project, asset),
+  sentence(project.framing),
+  shadowRule(project),
+];
 
 export const conceptPrompt = (project: ProjectConfig, asset: ProjectAsset, style = project.style.concept): string =>
-  joined(sentence(asset.prompt), VIEW_RULES.front.prompt, poseRule(project, asset.kind), project.framing, style);
+  joined(sentence(asset.prompt), ...frontRules(project, asset), style);
 
 export const redrawPrompt = (project: ProjectConfig, asset: ProjectAsset, editStyle = project.style.edit): string =>
-  joined(editStyle, sentence(asset.prompt), VIEW_RULES.front.prompt, poseRule(project, asset.kind), project.framing);
+  joined(editStyle, sentence(asset.prompt), ...frontRules(project, asset));
 
 const escaped = (phrase: string) => phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -103,10 +128,11 @@ export function withoutFrontPhrases(prompt: string, frontPhrases: readonly strin
 export const viewPrompt = (project: ProjectConfig, asset: ProjectAsset, side: Side): string =>
   joined(
     project.view_wording?.[side] ?? VIEW_RULES[side].prompt,
-    poseRule(project, asset.kind),
+    poseRule(project, asset),
     CONSISTENCY,
     project.consistency,
-    project.framing,
+    sentence(project.framing),
+    shadowRule(project),
     withoutFrontPhrases(asset.prompt, project.front_phrases),
   );
 
@@ -115,14 +141,17 @@ export type ViewChecklist = {
   kind: string;
   views: ({ view: View } & Omit<ViewRule, "prompt">)[];
   pose?: string;
+  flat?: string;
   consistency: string[];
   framing: string;
+  shadow: string;
   reason?: string;
 };
 
-export function viewChecklist(project: ProjectConfig, asset: Pick<ProjectAsset, "id" | "kind">): ViewChecklist {
-  const pose = poseRule(project, asset.kind);
-  const reason = ownViews(project, asset.id)?.reason;
+export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChecklist {
+  const pose = poseRule(project, asset);
+  const flat = flatRule(project, asset);
+  const reason = ownRules(project, asset.id)?.reason;
   return {
     asset: asset.id,
     kind: asset.kind,
@@ -132,8 +161,31 @@ export function viewChecklist(project: ProjectConfig, asset: Pick<ProjectAsset, 
       facing: VIEW_RULES[view].facing,
     })),
     ...(pose ? { pose } : {}),
+    ...(flat ? { flat } : {}),
     consistency: [CONSISTENCY, ...(project.consistency ? [project.consistency] : [])],
     framing: project.framing,
+    shadow: shadowRule(project),
     ...(reason ? { reason } : {}),
   };
+}
+
+export function readProject(path: string): ProjectConfig {
+  const project = parseProject(path);
+  const problems = kindProblems(project);
+  if (problems.length > 0) throw new Error(`${path}: ${problems.join("; ")}`);
+  return project;
+}
+
+const kindProblems = (project: ProjectConfig): string[] =>
+  Object.entries(project.kinds)
+    .filter(([, kind]) => kind.flat && kind.views.length > 0)
+    .map(([name]) => `${name} is flat: it has no views besides the front`);
+
+export function projectProblems(project: ProjectConfig, assets: readonly AssetRef[] = []): string[] {
+  const shadowInFraming = /shadow/i.test(project.framing) ? ["framing speaks of shadows: use the shadow field"] : [];
+  const undeclared = assets.filter((asset) => !Object.hasOwn(project.kinds, asset.kind));
+  const strays = undeclared.length
+    ? [`${undeclared.map((a) => `${a.id} (${a.kind})`).join(", ")}: kind not declared in ${project.name}`]
+    : [];
+  return [...kindProblems(project), ...shadowInFraming, ...strays];
 }

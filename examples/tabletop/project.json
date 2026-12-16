@@ -6,7 +6,7 @@
     "concept": "Clean board-game miniature, matte painted plastic, pastel mint, sand and coral with one deep teal accent, rounded friendly shapes, few large forms.",
     "edit": "Redraw this subject alone as a clean board-game miniature in matte painted plastic, pastel mint, sand and coral with one deep teal accent. Keep its design and proportions."
   },
-  "framing": "One subject alone, centred and entirely in frame with a small margin, plain white background, soft even light, no cast shadow, no scenery, no text.",
+  "framing": "One subject alone, centred and entirely in frame with a small margin, plain white background, soft even light, no scenery, no text.",
   "consistency": "Keep the same painted base under every figure.",
   "front_phrases": ["facing the viewer", "seen from the front"],
   "facing_redraws": 2,
@@ -15,9 +15,11 @@
     "meeple": { "body": "humanoid", "animated": true, "views": ["back", "left", "right"] },
     "beetle": { "body": "creature", "animated": true, "views": ["left", "right", "top"] },
     "token": { "body": "object", "square": true, "views": ["top"] },
-    "lamp": { "body": "object", "views": ["back", "left", "right", "top"] }
+    "lamp": { "body": "object", "views": ["back", "left", "right", "top"] },
+    "card": { "body": "object", "flat": true, "views": [] }
   },
   "assets": {
-    "paper-lamp": { "views": ["left"], "reason": "a flat paper lamp: one side view is enough" }
+    "paper-lamp": { "views": ["left"], "reason": "a flat paper lamp: one side view is enough" },
+    "toad-guard": { "body": "creature", "reason": "a four-legged toad: the creature rest pose, not the meeple T pose" }
   }
 }
