@@ -276,7 +276,11 @@ const isRigPose = (decision: Decision) => decision.round.startsWith(RIG_POSE_ROU
 const filesOfRound = (entry: { stages?: Record<string, { files?: Record<string, string> }> } | undefined) =>
   Object.assign({}, ...Object.values(entry?.stages ?? {}).map((stage) => stage.files ?? {})) as Record<string, string>;
 
-function rigPoseImages(config: Config, asset: string): { round: string; views: Record<string, View> } | undefined {
+function rigPoseImages(
+  config: Config,
+  asset: string,
+  conceptRound: string,
+): { round: string; views: Record<string, View> } | undefined {
   const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
   const found: Record<string, View> = {};
   for (const [round, entry] of Object.entries(rounds))
@@ -288,12 +292,12 @@ function rigPoseImages(config: Config, asset: string): { round: string; views: R
   if (!shown.length) return undefined;
   const views = Object.fromEntries(shown.map((view) => [view, found[view] as View]));
   const drawnIn = [...new Set(Object.values(views).map((view) => view.round))];
-  return { round: `${RIG_POSE_ROUND}${drawnIn.join("+")}`, views };
+  return { round: `${RIG_POSE_ROUND}${conceptRound}:${drawnIn.join("+")}`, views };
 }
 
 function rigPoseItems(config: Config, history: Map<string, Decision[]>): ReviewItem[] {
   return coverageRows(config).flatMap((row) => {
-    const images = rigPoseImages(config, row.id);
+    const images = row.round ? rigPoseImages(config, row.id, row.round) : undefined;
     if (!images) return [];
     const rigHistory = (history.get(row.id) ?? []).filter(isRigPose);
     const last = rigHistory.filter((decision) => decision.round === images.round).at(-1);

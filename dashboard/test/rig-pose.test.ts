@@ -157,7 +157,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     );
     const rig = state.rigPose.find((item) => item.asset === "tom");
     assert.equal(rig?.role, "rig-pose");
-    assert.equal(rig?.round, "rig-pose:rp1");
+    assert.equal(rig?.round, "rig-pose:c1:rp1");
     assert.deepEqual(
       Object.entries(rig?.views ?? {}).map(([view, image]) => [view, image.path, image.approved]),
       [
@@ -173,7 +173,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
   });
 
   test("approving the rig-pose images leaves the concept's approval as it was", async () => {
-    assert.equal((await decide({ asset: "tom", round: "rig-pose:rp1", decision: "approve" })).status, 200);
+    assert.equal((await decide({ asset: "tom", round: "rig-pose:c1:rp1", decision: "approve" })).status, 200);
     const state = await review();
     const rig = state.rigPose.find((item) => item.asset === "tom");
     assert.equal(rig?.last?.decision, "approved");
@@ -181,23 +181,23 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     const concept = state.approved.find((item) => item.asset === "tom");
     assert.ok(concept, "the concept is still approved");
     assert.ok(concept.history.every((decision) => !decision.round.startsWith("rig-pose:")));
-    assert.equal((await decide({ asset: "tom", round: "rig-pose:rp1", decision: "approve" })).status, 409);
+    assert.equal((await decide({ asset: "tom", round: "rig-pose:c1:rp1", decision: "approve" })).status, 409);
     const entries = JSON.parse(readFileSync(join(store, "_pipeline", "approvals.json"), "utf8")).entries;
     assert.deepEqual(
       entries.map((entry: { round: string }) => entry.round),
-      ["c1", "rig-pose:rp1"],
+      ["c1", "rig-pose:c1:rp1"],
     );
   });
 
   test("a rig-pose image is not approved before its concept is", async () => {
-    const refused = await decide({ asset: "ann", round: "rig-pose:rp1", decision: "approve" });
+    const refused = await decide({ asset: "ann", round: "rig-pose:c1:rp1", decision: "approve" });
     assert.equal(refused.status, 409);
     assert.match(((await refused.json()) as { error: string }).error, /approve the concept of ann first/);
   });
 
   test("a comment on the rig-pose images reopens them and not the concept", async () => {
     assert.equal(
-      (await decide({ asset: "tom", round: "rig-pose:rp1", decision: "comment", comment: "arms too low" })).status,
+      (await decide({ asset: "tom", round: "rig-pose:c1:rp1", decision: "comment", comment: "arms too low" })).status,
       200,
     );
     const state = await review();
