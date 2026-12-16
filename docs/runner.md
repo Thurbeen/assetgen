@@ -39,7 +39,7 @@ A batch names its assets, its stages in order and the workers that run them. `qu
 {
   "version": 2,
   "name": "props-1",
-  "project": "Peon Tactics",
+  "project": "Example Game",
   "round": "r1",
   "workers": {
     "klein": {
