@@ -4,7 +4,7 @@ const USAGE = `usage: node core/src/cli.ts project check FILE
        node core/src/cli.ts project rules FILE ASSET KIND
 
   check   validate a project config against core/schemas/project.schema.json
-  rules   print the view and pose rules of one asset as JSON, for the review agent
+  rules   print the view and pose rules of one asset as JSON, for a reviewer
 
 exit: 0 valid, 1 the config breaks the schema or names no such kind, 2 wrong usage`;
 

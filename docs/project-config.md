@@ -39,7 +39,7 @@ An asset of a kind the config does not name is refused. A view outside the five 
 
 ## View rules
 
-The front is always the concept itself. A project picks which other views each kind gets; the meaning of each view is fixed here, so the generator, the review agent and the dashboard agree on it.
+The front is always the concept itself. A project picks which other views each kind gets; the meaning of each view is fixed here, so the generator and the review checklist agree on it.
 
 | View | Camera | Which way the subject faces |
 | --- | --- | --- |
@@ -64,11 +64,11 @@ An animated asset must be rig-ready, in its source image and in every view:
 | both humanoid poses | legs apart, hands open with the fingers apart, nothing held across the body, no action pose |
 | creature | standing still, every limb visible and apart from the body and the other limbs, tail and wings clear of the body, no action pose |
 
-An object, or a kind that is not animated, gets no pose rule.
+An object, or a kind that is not animated, gets no pose rule: `animated` on an object has no effect.
 
 ## The review checklist
 
-`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the consistency rules, the framing, and the reason of an asset's own views. The review agent judges each view of the asset against it.
+`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the consistency rules, the framing, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it.
 
 ```sh
 node core/src/cli.ts project check examples/tabletop/project.json

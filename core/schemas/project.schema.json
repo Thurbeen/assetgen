@@ -106,10 +106,6 @@
             "square": {
               "type": "boolean",
               "description": "drawn on a square canvas of canvas.square_side"
-            },
-            "label": {
-              "type": "string",
-              "minLength": 1
             }
           },
           "additionalProperties": false

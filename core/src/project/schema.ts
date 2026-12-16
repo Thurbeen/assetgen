@@ -25,7 +25,6 @@ export const Kind = Type.Object(
     ),
     views: sideList("the views drawn after the front, which is the concept itself"),
     square: Type.Optional(Type.Boolean({ description: "drawn on a square canvas of canvas.square_side" })),
-    label: Type.Optional(text),
   },
   closed,
 );

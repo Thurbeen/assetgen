@@ -141,7 +141,7 @@ Pictures are read and written with fast-png. Resizing uses a resampler that give
 | Question | Ruling | Why |
 | --- | --- | --- |
 | Where the redraw loop runs | In a stage of its own, `views`, after `views-draw`. | The decision to redraw depends on the drawn pictures, so it cannot be a param of the drawing job. As a stage it has a job key, inputs by sha256 and a round like any other. |
-| Where a project's settings live | In its project config and profile, outside the repository; only examples live in it. | The repository is public and serves any project; tests and docs use made-up examples. |
+| Where a project's settings live | In its project config, outside the repository; only examples live in it. | The repository is public and serves any project; tests and docs use made-up examples. |
 | What a failed check does | A finding, and the stage stays `produced`. | The [stage contract](architecture.md#the-stage-contract): a failed check opens a finding and stops the asset at this stage. Marking it `failed` would draw it again on every run. |
 | How the worker's own GPU memory is told from another user's | The worker answers its process ids on `GET /gpu`. | After a batch its process still holds a CUDA context, which the probe would otherwise count as another user and hold the next batch. |
 | What the final tier is | Variant `full`, twice the steps, 1.5 times the size. | The design asks for full precision, more steps and a higher resolution and names no number. Nothing measured them: no card here fits the variant. |

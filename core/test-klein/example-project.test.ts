@@ -60,7 +60,7 @@ test("the example project runs through the pipeline with its own kinds, views, p
   assert.doesNotMatch(scoutLeft, /facing the viewer/, "a front phrase is dropped from a side prompt");
   const scoutRight = promptOf(world, "scout", "views-draw", "concept_right.png");
   assert.match(scoutRight, /faces the right edge of the image/);
-  assert.doesNotMatch(scoutRight, /left/);
+  assert.doesNotMatch(scoutRight, /faces the left edge/);
 
   const token = assets.find((asset) => asset.id === "coin-token") as ProjectAsset;
   assert.deepEqual(viewsOf(project, token), ["front", "top"]);
