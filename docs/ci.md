@@ -32,7 +32,7 @@ Two more checks run on a pull request:
 - `PR Title` runs `just pr-title`, which is not in the gate because a checkout has no title. The title must be a Conventional Commit, `<type>(<scope>): <subject>`, with no `(#N)` at the end: a squash merge makes it the commit on `main`. Try one with `PR_TITLE='feat(core): a subject' just pr-title`.
 - `All Checks` passes when every job of `ci.yml` passed or was skipped. It is the one name a branch rule needs for that workflow, so a new job needs no change to the repository settings.
 
-`dashboard (TypeScript)` passes without running anything until `dashboard/package.json` exists, and says so in its log.
+A package of the TypeScript list that has no `package.json` is skipped, and its check passes with a line in the log saying so.
 
 ## Hooks
 
