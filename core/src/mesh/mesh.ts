@@ -1,7 +1,15 @@
 import { ACCEPTED_BY_MANIFOLD, manifoldStatus } from "./manifold.ts";
 import { loadModel, triangleCount } from "./model.ts";
-import { boundsOf, countEdges, mirrorError, weld } from "./topology.ts";
-import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
+import { boundsOfUsedVertices, countEdges, mirrorError, weld } from "./topology.ts";
+import {
+  CheckError,
+  type CheckResult,
+  judge,
+  judgeModelWithoutTriangles,
+  result,
+  type Rules,
+  type Thresholds,
+} from "./verdict.ts";
 
 export type MeshMetrics = {
   file: string;
@@ -71,7 +79,7 @@ export async function checkMesh(
   const model = await loadModel(file);
   const welded = weld(model, weldTolerance);
   const edges = countEdges(welded, options.degenerateRatio ?? DEFAULT_DEGENERATE_RATIO);
-  const bounds = boundsOf(welded.positions);
+  const bounds = boundsOfUsedVertices(model);
   const symmetryPlaneX = options.symmetryPlaneX ?? 0;
   const symmetry = mirrorError(welded.positions, symmetryPlaneX);
   const status = await manifoldStatus(welded);
@@ -94,5 +102,11 @@ export async function checkMesh(
     symmetryRelativeError: bounds.diagonal > 0 ? symmetry.maxError / bounds.diagonal : 0,
     manifold3d: { status, agrees: closedAndOriented === (status === ACCEPTED_BY_MANIFOLD) },
   };
-  return result("mesh", metrics, judge(metrics, MESH_RULES, thresholds));
+  return result(
+    "mesh",
+    metrics,
+    metrics.triangles === 0
+      ? judgeModelWithoutTriangles(MESH_RULES, thresholds)
+      : judge(metrics, MESH_RULES, thresholds),
+  );
 }

@@ -1,6 +1,14 @@
 import { loadModel, type Model, type Primitive } from "./model.ts";
 import { findRoot } from "./topology.ts";
-import { CheckError, type CheckResult, judge, result, type Rules, type Thresholds } from "./verdict.ts";
+import {
+  CheckError,
+  type CheckResult,
+  judge,
+  judgeModelWithoutTriangles,
+  result,
+  type Rules,
+  type Thresholds,
+} from "./verdict.ts";
 
 export type TextureSize = { width: number; height: number };
 
@@ -487,5 +495,9 @@ export async function checkUvs(
     islands: mapping.islands,
     ...measureIslands(mapping.triangles, options),
   };
-  return result("uv", metrics, judge(metrics, UV_RULES, thresholds));
+  return result(
+    "uv",
+    metrics,
+    metrics.triangles === 0 ? judgeModelWithoutTriangles(UV_RULES, thresholds) : judge(metrics, UV_RULES, thresholds),
+  );
 }

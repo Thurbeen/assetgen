@@ -267,3 +267,29 @@ test("a sixth island on one place is paired with the first four, and a fold is c
     [2016, 2016, 2016, 2016],
   );
 });
+
+test("a model with no triangle fails every UV threshold, since nothing on it can be measured", async () => {
+  const points = await writeGlb(scratchFolder(), "points", [
+    {
+      positions: [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      triangles: [],
+      uvs: [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+      ],
+    },
+  ]);
+  const result = await checkUvs(points, { maxOverlapPixels: 0, maxUnmappedTriangles: 0 }, TEXTURE_64);
+  assert.deepEqual(
+    result.verdicts.map((verdict) => [verdict.name, verdict.passed]),
+    [
+      ["maxOverlapPixels", false],
+      ["maxUnmappedTriangles", false],
+    ],
+  );
+});

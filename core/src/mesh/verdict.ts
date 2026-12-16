@@ -45,6 +45,26 @@ export function result<Metrics>(check: string, metrics: Metrics, verdicts: Verdi
   return { check, passed: verdicts.every((each) => each.passed), metrics, verdicts };
 }
 
+export function judgeModelWithoutTriangles(
+  rules: Record<string, unknown>,
+  thresholds: Record<string, number | undefined>,
+): Verdict[] {
+  return Object.keys(rules).flatMap((name) => {
+    const limit = thresholds[name];
+    return limit === undefined
+      ? []
+      : [
+          {
+            name,
+            passed: false,
+            value: null,
+            limit,
+            message: `the model has no triangle, so ${name} ${limit} is not met`,
+          },
+        ];
+  });
+}
+
 export function judge<Metrics, R extends Rules<Metrics>>(
   metrics: Metrics,
   rules: R,

@@ -134,7 +134,26 @@ export function boundsOf(positions: Float64Array): Bounds {
     }
     if (positions.length > 0) [min[axis], max[axis]] = [low, high];
   }
+  return box(min, max);
+}
+
+function box(min: [number, number, number], max: [number, number, number]): Bounds {
   return { min, max, diagonal: Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) };
+}
+
+export function boundsOfUsedVertices(model: Model): Bounds {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const primitive of model.primitives) {
+    for (const vertex of primitive.triangles) {
+      for (const axis of [0, 1, 2] as const) {
+        const value = primitive.positions[vertex * 3 + axis] ?? 0;
+        min[axis] = Math.min(min[axis], value);
+        max[axis] = Math.max(max[axis], value);
+      }
+    }
+  }
+  return min[0] === Infinity ? box([0, 0, 0], [0, 0, 0]) : box(min, max);
 }
 
 type Tree = { positions: Float64Array; order: Uint32Array };
