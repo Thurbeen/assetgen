@@ -2350,6 +2350,7 @@ details.rules ul {
     font-size: 10px;
     line-height: 16px;
     padding: 0 4px;
+    white-space: nowrap;
   }
   .cards {
     gap: 10px;
