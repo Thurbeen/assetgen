@@ -299,3 +299,48 @@ test("a vertex no triangle uses is left out of the bounds and the symmetry", asy
     [[1, 1, 1], 25, 8, 0],
   );
 });
+
+const pointsWithoutTriangles = (): Shape => ({
+  positions: [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+  ],
+  triangles: [],
+});
+
+test("a model with no triangle fails every threshold, since nothing on it can be measured", async () => {
+  const result = await checkMesh(await writeGlb(scratchFolder(), "points", [pointsWithoutTriangles()]), STRICT);
+  assert.equal(result.metrics.triangles, 0);
+  assert.deepEqual(failed(result), Object.keys(STRICT));
+  assert.equal(result.passed, false);
+  assert.equal(
+    result.verdicts.find((verdict) => verdict.name === "maxTriangles")?.message,
+    "the model has no triangle, so maxTriangles 16 is not met",
+  );
+});
+
+test("a primitive with vertices and no triangles adds its vertices and nothing else", async () => {
+  const result = await checkMesh(
+    await writeGlb(scratchFolder(), "cube-and-points", [cube(), pointsWithoutTriangles()]),
+    { ...STRICT, maxPrimitives: 2 },
+  );
+  assert.deepEqual(failed(result), []);
+  assert.deepEqual(
+    [result.metrics.triangles, result.metrics.vertices, result.metrics.weldedVertices, result.metrics.primitives],
+    [12, 27, 8, 2],
+  );
+});
+
+test("a weld tolerance leaves the bounds where the vertices are", async () => {
+  const nudged = cube();
+  const copies = nudged.positions.flatMap((point, index) => (point.every((value) => value === 1) ? [index] : []));
+  const last = copies.at(-1) ?? 0;
+  nudged.positions[last] = [1.0004, 1, 1];
+  const file = await writeGlb(scratchFolder(), "nudged", [nudged]);
+  const exact = (await checkMesh(file)).metrics;
+  const welded = (await checkMesh(file, {}, { weldTolerance: 1e-3 })).metrics;
+  assert.equal(welded.boundaryEdges, 0);
+  assert.deepEqual([welded.boundsMin, welded.boundsMax], [exact.boundsMin, exact.boundsMax]);
+  assert.ok(Math.abs(welded.boundsMax[0] - 1.0004) < 1e-6);
+});

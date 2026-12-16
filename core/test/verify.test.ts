@@ -21,7 +21,8 @@ const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 function verify(args: string[], env: Record<string, string> = {}) {
   const run = spawnSync(process.execPath, [CLI, "verify", ...args], {
     encoding: "utf8",
-    timeout: 20_000,
+    timeout: 60_000,
+    maxBuffer: 2 ** 28,
     env: { ...process.env, ASSETGEN_STORE: "", ...env },
   });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
@@ -218,4 +219,49 @@ test("verify reports a manifest that is not a regular file without waiting on it
   const run = verify(["--store", store]);
   assert.equal(run.code, 1);
   assert.match(run.stdout, /invalid\s+\S*crate\/manifest\.json: .*not a regular file/);
+});
+
+function verifyBreaking(preload: string, args: string[]) {
+  const run = spawnSync(
+    process.execPath,
+    ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, CLI, "verify", ...args],
+    { encoding: "utf8", timeout: 20_000, env: { ...process.env, ASSETGEN_STORE: "" } },
+  );
+  return { code: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+test("verify exits 3 and prints the error when it crashes, unlike a failed verification", () => {
+  const store = makeStore();
+  const run = verifyBreaking('console.log = () => { throw new Error("injected crash"); };', [
+    "--store",
+    store,
+    "--json",
+  ]);
+  assert.equal(run.code, 3, run.stderr);
+  assert.match(run.stderr, /injected crash/);
+});
+
+test("verify treats a coded error from anything but listing the store as a crash", () => {
+  const store = makeStore();
+  const run = verifyBreaking(
+    'Array.prototype.sort = function () { throw Object.assign(new Error("injected"), { code: "EIO" }); };',
+    ["--store", store],
+  );
+  assert.equal(run.code, 3, run.stderr);
+  assert.doesNotMatch(run.stderr, /cannot be read/);
+});
+
+test("verify completes on a manifest that names more files than a call can take as arguments", () => {
+  const store = makeStore();
+  const path = join(store, "hero", "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const files = Object.fromEntries(Array.from({ length: 150_000 }, (_, n) => [`absent/${n}.png`, "0".repeat(64)]));
+  manifest.rounds.full.stages.concept.files = files;
+  writeFileSync(path, JSON.stringify(manifest));
+  const run = verify(["--store", store]);
+  assert.equal(run.code, 1, run.stderr);
+  assert.match(
+    run.stdout.trimEnd().split("\n").at(-1) ?? "",
+    /^FAILED: 2 assets, \d+ files named, \d+ match, 0 mismatched, 150000 missing/,
+  );
 });

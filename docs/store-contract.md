@@ -25,7 +25,8 @@ node src/cli.ts verify --store ~/assets --json
 | --- | --- |
 | 0 | every named file is there and matches; a store whose manifests name no file passes |
 | 1 | a file is missing, differs or cannot be read, a manifest breaks the contract, or the folder holds no manifest; each one is listed |
-| 2 | wrong usage, or the store is not a folder |
+| 2 | wrong usage, or the store is not a folder or cannot be listed |
+| 3 | verify itself failed; the error is printed |
 
 The JSON report holds `ok`, `store`, `assets`, `files`, `matched`, and the lists `mismatched`, `missing`, `unreadable` and `invalid`. A file is `unreadable` when it is not a regular file, cannot be opened, or a link takes it outside its asset folder. A `mismatched` entry has the asset, round, stage, file, the sha256 in the manifest (`expected`) and the sha256 of the file (`actual`).
 

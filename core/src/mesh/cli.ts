@@ -11,7 +11,7 @@ import { CheckError, type CheckResult } from "./verdict.ts";
 
 const USAGE = `usage: node core/src/cli.ts check mesh MODEL [--symmetry-plane-x X] [--weld-tolerance D]
        node core/src/cli.ts check uv MODEL --texture-size N|WxH --padding PIXELS
-       node core/src/cli.ts check texture MAP.png...|MODEL [--palette FILE]
+       node core/src/cli.ts check texture MAP.png|MODEL... [--palette FILE]
        node core/src/cli.ts check silhouette RENDER.png CONCEPT.png [--palette FILE] [--alpha-cutoff 0-255]
        node core/src/cli.ts check lod LOD0 LOD1... [--budgets N,N,...]
 

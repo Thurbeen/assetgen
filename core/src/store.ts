@@ -53,8 +53,25 @@ function mayHoldManifest(folder: string): boolean {
   }
 }
 
+export class StoreUnreadable extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+function storeEntries(store: string) {
+  try {
+    return readdirSync(store, { withFileTypes: true });
+  } catch (error) {
+    throw new StoreUnreadable((error as NodeJS.ErrnoException).code ?? String(error));
+  }
+}
+
 export function listAssets(store: string): string[] {
-  return readdirSync(store, { withFileTypes: true })
+  return storeEntries(store)
     .filter((entry) => mayHoldManifest(join(store, entry.name)))
     .map((entry) => entry.name)
     .sort();

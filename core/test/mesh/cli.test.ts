@@ -120,6 +120,14 @@ test("check texture and check silhouette read PNG files", async () => {
   );
 });
 
+test("check texture without a palette measures the maps and leaves out the palette distance", async () => {
+  const folder = scratchFolder();
+  const red = writePng(folder, "red", 4, 4, () => [255, 0, 0, 255]);
+  const run = assetgen("check", "texture", red, "--threshold", "maxAtlasSize=4", "--json");
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(report(run.stdout).metrics.paletteDistanceMax, null);
+});
+
 test("check lod takes one budget per file", async () => {
   const folder = scratchFolder();
   const run = assetgen(

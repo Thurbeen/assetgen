@@ -28,6 +28,7 @@ Each takes `--json`. `--store` defaults to `ASSETGEN_STORE`.
 | 0 | no job failed; jobs may still wait on an approval or on the GPU, and `run` lists them under `waiting` |
 | 1 | a job failed, a batch was refused, or the store is not the runner's to write |
 | 2 | wrong usage, or the store is not a folder |
+| 3 | the command itself failed; the error is printed |
 
 `run` works through the queue once and ends. Running it again is always safe: it continues where the last run stopped.
 

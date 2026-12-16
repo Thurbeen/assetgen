@@ -86,7 +86,6 @@ These need a change in source files, so they are off until someone makes it:
 | Check | State |
 | --- | --- |
 | Biome `style/noDescendingSpecificity` | Off. Its 18 findings in `dashboard/web/app.css` compare selectors that style different elements, such as `.nav a[aria-current] .ic` and `.empty .ic`. |
-| The dashboard test "a comment is written atomically and sent to every notify command" | Runs, with its temporary folder on tmpfs. It expects a new inode number after a rename, and ext4 gives the old number back, so it fails where `TMPDIR` is on ext4. CI sets `TMPDIR=/dev/shm` for the TypeScript job; do the same locally when `/tmp` is on ext4. Drop the variable once the test is fixed. |
 
 ## Repository settings
 
