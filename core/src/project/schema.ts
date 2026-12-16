@@ -33,7 +33,10 @@ export const Kind = Type.Object(
     views: sideList("the views drawn after the front, which is the concept itself"),
     square: Type.Optional(Type.Boolean({ description: "drawn on a square canvas of canvas.square_side" })),
     flat: Type.Optional(
-      Type.Boolean({ description: "a flat 2D image such as an icon: drawn from the front only, flat and centred" }),
+      Type.Boolean({
+        description:
+          "a flat 2D image such as an icon: drawn from the front only, flat, centred unless its background has no field",
+      }),
     ),
     background: Type.Optional(Background),
   },

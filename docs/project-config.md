@@ -34,8 +34,8 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `kinds.<kind>.animated` | The kind gets a skeleton: its source image and every view show the rig-ready pose. |
 | `kinds.<kind>.views` | The views drawn after the front: any of `back`, `left`, `right`, `top`. |
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
-| `kinds.<kind>.background` | `field` (the default): `framing` applies. `dark`: one subject on a plain black field, for effects a generator cannot cut out. `full-bleed`: a tileable texture edge to edge, with no framing and no shadow rule. `composed`: a whole design with its own background, with no framing and no shadow rule. The review checklist shows the framing that applies. |
-| `kinds.<kind>.flat` | A flat 2D image such as an icon or a UI piece: the front only, seen straight on with no perspective, centred. Its `views` must be empty. |
+| `kinds.<kind>.background` | `field` (the default): `framing` applies. `dark`: one subject on a plain black field, for effects a generator cannot cut out. `full-bleed`: a tileable texture edge to edge, with no framing and no shadow rule. `composed`: a whole design with its own background, with no framing and no shadow rule. These two are refused on a kind or an asset the 3D step builds: one with views, rig-pose views, a skeleton or a body with limbs. The review checklist shows the framing that applies. |
+| `kinds.<kind>.flat` | A flat 2D image such as an icon or a UI piece: the front only, seen straight on with no perspective, and centred unless its background is `full-bleed` or `composed`. Its `views` must be empty. |
 | `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
 | `assets.<id>.rig_pose` | The views redrawn as rig-pose images for the 3D step, such as `["top"]` for a still asset whose approved top is angled. An animated asset gets every one of its views by default. |
 | `assets.<id>.background` | Replaces the background of that asset's kind. |
@@ -97,7 +97,7 @@ Once approved, `assetgen rig-pose <asset dir> <image> --view <view>` brings one 
 
 ## The review checklist
 
-`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the flat rule of a flat kind, the consistency rules, the framing, the shadow rule, the rig-pose checklist when the asset has rig-pose images, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
+`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the flat rule of a flat kind, the consistency rules, the framing, the shadow rule when the subject sits on a field, the rig-pose checklist when the asset has rig-pose images, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
 
 ```sh
 node core/src/cli.ts project check examples/tabletop/project.json examples/tabletop/assets.json

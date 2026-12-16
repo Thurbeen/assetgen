@@ -223,3 +223,19 @@ test("a still asset gets a rig-pose image only for the views its config corrects
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(Object.keys(JSON.parse(run.stdout).rig_pose), ["top"]);
 });
+
+test("a background with no subject on a field is refused on a kind or an asset that the 3D step builds", () => {
+  const composedGnome = {
+    ...project,
+    kinds: { ...project.kinds, gnome: { ...project.kinds.gnome, background: "composed" } },
+  };
+  assert.throws(
+    () => readProject(written(composedGnome)),
+    /gnome: a composed background has no subject to build in 3D/,
+  );
+  const tiledTrellis = { ...project, assets: { trellis: { views: ["back"], background: "full-bleed" } } };
+  assert.throws(
+    () => readProject(written(tiledTrellis)),
+    /trellis: a full-bleed background has no subject to build in 3D/,
+  );
+});

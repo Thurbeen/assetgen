@@ -242,10 +242,26 @@ export function readProject(path: string): ProjectConfig {
   return project;
 }
 
-const kindProblems = (project: ProjectConfig): string[] =>
-  Object.entries(project.kinds)
+const NO_SUBJECT = ["full-bleed", "composed"];
+
+type Built = { views?: readonly string[]; animated?: boolean; body?: string; rig_pose?: readonly string[] };
+
+const builtIn3d = (entry: Built) =>
+  Boolean(entry.views?.length || entry.animated || entry.rig_pose?.length || (entry.body && entry.body !== "object"));
+
+function kindProblems(project: ProjectConfig): string[] {
+  const flatWithViews = Object.entries(project.kinds)
     .filter(([, kind]) => kind.flat && kind.views.length > 0)
     .map(([name]) => `${name} is flat: it has no views besides the front`);
+  const entries: [string, Built & { background?: string }][] = [
+    ...Object.entries(project.kinds),
+    ...Object.entries(project.assets ?? {}),
+  ];
+  const noSubject = entries
+    .filter(([, entry]) => entry.background && NO_SUBJECT.includes(entry.background) && builtIn3d(entry))
+    .map(([name, entry]) => `${name}: a ${entry.background} background has no subject to build in 3D`);
+  return [...flatWithViews, ...noSubject];
+}
 
 export function projectProblems(project: ProjectConfig, assets: readonly AssetRef[] = []): string[] {
   const shadowInFraming = /shadow/i.test(project.framing) ? ["framing speaks of shadows: use the shadow field"] : [];

@@ -113,7 +113,7 @@
             },
             "flat": {
               "type": "boolean",
-              "description": "a flat 2D image such as an icon: drawn from the front only, flat and centred"
+              "description": "a flat 2D image such as an icon: drawn from the front only, flat, centred unless its background has no field"
             },
             "background": {
               "enum": ["field", "dark", "full-bleed", "composed"],
