@@ -15,10 +15,12 @@ VIEW_RULES = {
     "right": "strict side profile of its right side",
     "top": "from directly above",
 }
-POSE_RULES = {"scout": "rig-ready T pose", "dung-beetle": "rig-ready rest pose"}
+POSE_RULES = {"scout": "rig-ready T pose", "dung-beetle": "rig-ready rest pose", "toad-guard": "rig-ready rest pose"}
+SHADOW_RULE = "No cast shadow on the ground"
 SIDES_OF = {
     "scout": ["back", "left", "right"],
     "dung-beetle": ["left", "right", "top"],
+    "toad-guard": ["back", "left", "right"],
     "coin-token": ["top"],
     "paper-lamp": ["left"],
 }
@@ -66,6 +68,7 @@ def test_every_prompt_of_an_example_asset_carries_its_view_rule_and_pose_rule(tm
     assert len(drawn) == 1 + len(SIDES_OF[entry["id"]])
     for view, prompt in zip(["front", *SIDES_OF[entry["id"]]], drawn):
         assert VIEW_RULES[view] in prompt, (view, prompt)
+        assert SHADOW_RULE in prompt, (view, prompt)
         pose = POSE_RULES.get(entry["id"])
         if pose:
             assert pose in prompt, (view, prompt)
