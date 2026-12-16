@@ -1,16 +1,24 @@
-default_install_hook_types: [pre-commit, commit-msg]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 repos:
   - repo: local
     hooks:
       - id: private-content
         name: private content in tracked files
-        entry: python3 scripts/private_content.py check
+        entry: just private-content
         language: system
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
       - id: private-content-message
         name: private content in the commit message
-        entry: python3 scripts/private_content.py check --text-file
+        entry: just private-content --text-file
         language: system
         stages: [commit-msg]
+      # git exports its location variables to a hook, and the test suite must not inherit them.
+      - id: gate
+        name: the gate CI runs
+        entry: env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_NAMESPACE just gate
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

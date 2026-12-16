@@ -1,0 +1,43 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "security:openssf-scorecard",
+    "mergeConfidence:all-badges"
+  ],
+  "labels": ["dependencies"],
+  "automerge": true,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "pinDigests": true
+    },
+    {
+      "matchManagers": ["npm"],
+      "minimumReleaseAge": "14 days"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Tools the justfile runs through uvx at a pinned version",
+      "managerFilePatterns": ["/^justfile$/"],
+      "matchStrings": ["uvx (?<depName>[a-z0-9-]+)@(?<currentValue>[0-9.]+)"],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "The just version the workflows install",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.yml$/"],
+      "matchStrings": ["tool: just@(?<currentValue>[0-9.]+)"],
+      "depNameTemplate": "casey/just",
+      "datasourceTemplate": "github-releases"
+    }
+  ]
+}
