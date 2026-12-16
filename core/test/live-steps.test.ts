@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { type Step, type StepsReport, stepsReport } from "../src/steps.ts";
@@ -118,4 +118,22 @@ test("a malformed file in a live store drops only what it held, and a stage run 
   assert.equal(stepOf(report, "lantern", "first", "views").state, "running");
   assert.equal(stepOf(report, "crate", "first", "concept").state, "queued");
   assert.equal(stepOf(report, "lantern", "solo", "concept").state, "running");
+});
+
+test("a live store whose logs folder or work folder is a file, or whose metrics are not an object, still gives its runs", () => {
+  const fixture = liveStore();
+  const pipeline = join(fixture.store, "_pipeline");
+  rmSync(join(pipeline, "logs"), { recursive: true });
+  writeFileSync(join(pipeline, "logs"), "not a folder");
+  mkdirSync(join(fixture.store, "barrel"));
+  writeFileSync(join(fixture.store, "barrel", "work"), "not a folder");
+  writeFileSync(
+    join(fixture.store, "crate", "work", "first", "asset.json"),
+    JSON.stringify({ stages: { concept: { status: "done", metrics: "broken" } } }),
+  );
+  const report = stepsReport(fixture.store, NOW, { findings: fixture.findings, reviewed: fixture.reviewed });
+  const crate = stepOf(report, "crate", "first", "concept");
+  assert.equal(crate.state, "done");
+  assert.equal(crate.metrics, undefined);
+  assert.equal(stepOf(report, "barrel", "first", "concept").state, "queued");
 });

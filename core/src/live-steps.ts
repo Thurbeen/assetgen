@@ -1,4 +1,4 @@
-import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type Approval, parseBatchManifest } from "./documents.ts";
 import type { BatchState } from "./runner/schema.ts";
@@ -67,7 +67,23 @@ function tail(path: string): string | undefined {
   }
 }
 
-const mtimeOf = (path: string) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+function mtimeOf(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+function folderEntries(path: string): Dirent[] {
+  try {
+    return readdirSync(path, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+const fileNames = (path: string) => folderEntries(path).map((entry) => entry.name);
 
 function instant(text: string | undefined): number | undefined {
   if (!text) return undefined;
@@ -88,8 +104,7 @@ function timesOf(record: StageRecord): { started?: number; ended?: number } {
 
 function readBatches(store: string): Batch[] {
   const dir = join(store, "_pipeline", "manifests");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
+  return fileNames(dir)
     .filter((file) => file.endsWith(".json"))
     .sort()
     .flatMap((file) => {
@@ -108,7 +123,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 function sources(store: string, given: LiveSources): Sources {
   const batches = readBatches(store);
   const logsDir = join(store, "_pipeline", "logs");
-  const logs = existsSync(logsDir) ? readdirSync(logsDir) : [];
+  const logs = fileNames(logsDir);
   const reviewed = given.reviewed
     ? globSync(given.reviewed).flatMap((file) => listOf<unknown>(readOr(file, [])).filter(isObject))
     : [];
@@ -277,13 +292,9 @@ function manifestOutputs(store: string, asset: string): Map<string, StepFile[]> 
 
 function workRounds(store: string, asset: string): string[] {
   const work = join(store, asset, "work");
-  try {
-    return readdirSync(work, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(join(work, entry.name, "asset.json")))
-      .map((entry) => entry.name);
-  } catch {
-    return [];
-  }
+  return folderEntries(work)
+    .filter((entry) => entry.isDirectory() && existsSync(join(work, entry.name, "asset.json")))
+    .map((entry) => entry.name);
 }
 
 function runOf(
