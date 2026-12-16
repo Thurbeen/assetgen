@@ -88,6 +88,10 @@ These need a change in source files, so they are off until someone makes it:
 | --- | --- |
 | Biome `style/noDescendingSpecificity` | Off. Its 18 findings in `dashboard/web/app.css` compare selectors that style different elements, such as `.nav a[aria-current] .ic` and `.empty .ic`. |
 
+## SonarQube Cloud
+
+SonarQube Cloud's automatic analysis reads every push to the default branch and to an open pull request; there is no workflow and no token. [`.sonarcloud.properties`](../.sonarcloud.properties) marks the test and fixture folders as tests and leaves out the generated worker contracts, the generated JSON schemas and the examples. SonarQube Cloud reads that file from the default branch only, so a change to it takes effect after it merges. Its check is not required.
+
 ## Repository settings
 
 No file in the repository sets these; an owner does, under Settings:
@@ -95,3 +99,4 @@ No file in the repository sets these; an owner does, under Settings:
 - A ruleset on the default branch: no deletion, no force push, linear history, changes through a pull request with squash as the only merge method and every review thread resolved, and the required status checks `All Checks`, `PR Title` and `check`.
 - Squash merging only, with the pull request title as the commit title.
 - The Renovate app, for `renovate.json` to do anything.
+- The SonarQube Cloud app, with the repository imported as a project in the `thurbeen` organization, for automatic analysis to run.
