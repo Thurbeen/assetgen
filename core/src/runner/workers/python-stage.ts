@@ -12,9 +12,10 @@ Runs one stage of the Python pipeline (python -m assetgen.stages.<stage>) for a 
   PYTHON  the interpreter of the environment that holds the assetgen package
   JOB     the path of job.json; result.json is written beside it
 
-Job params: profile (default generic), prompt, and any param of the stage, such as triangles.`;
+Job params: profile (default generic), prompt, project and kind (a project config's path and the asset's
+kind: its rules then build the prompts), and any param of the stage, such as triangles.`;
 
-const NOT_STAGE_PARAMS = new Set(["profile", "prompt", "variant", "redo_comments"]);
+const NOT_STAGE_PARAMS = new Set(["profile", "prompt", "project", "kind", "variant", "redo_comments"]);
 const ASSET_FILE = "asset.json";
 const ERROR_TAIL_CHARACTERS = 500;
 
@@ -51,6 +52,7 @@ const asset = {
   name: job.asset,
   prompt: text(job.params.prompt, ""),
   profile: text(job.params.profile, "generic"),
+  ...(typeof job.params.project === "string" ? { project: job.params.project, kind: text(job.params.kind, "") } : {}),
   params: { [job.stage]: stageParams },
   stages: producers,
 };

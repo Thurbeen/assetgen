@@ -49,8 +49,9 @@ python-types:
 python:
     uv run --locked ruff check
     uv run --locked ruff format --check
+    cd core && npm ci
     uv run --locked pytest
-    cd core && npm ci && ASSETGEN_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
+    cd core && ASSETGEN_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
 
 # Lint, type check and test the Blender worker. Needs Blender on the path or in $ASSETGEN_BLENDER.
 blender:

@@ -201,6 +201,8 @@ A profile holds what one game needs. `generic` is the default; any other profile
 
 A profile that belongs to one project stays out of this repository. Put its TOML file in the private profile folder: `$ASSETGEN_PROFILES`, else `$XDG_CONFIG_HOME/assetgen/profiles` (`~/.config/assetgen/profiles`). `assetgen profiles` lists the bundled and the private profiles together, and a private profile wins over a bundled one of the same name. A profile for every project goes in `src/assetgen/profiles/`.
 
+An asset created with `--project <config> --kind <kind>` takes its concept, redraw and view prompts, and its views, from that [project config](docs/project-config.md): the core prints them with `node core/src/cli.ts project prompts`, so the view and pose rules are written once. Its profile still gives every other param. Without `--project`, the profile's prompts apply as before. Building those prompts needs Node and `npm ci` in `core/`.
+
 | Key | generic | chibi | detailed |
 | --- | --- | --- | --- |
 | `concept.style` | low-poly game model, full body, A-pose, plain background | the same, chibi proportions, bold colours | stylized concept art, no low-poly ask |
