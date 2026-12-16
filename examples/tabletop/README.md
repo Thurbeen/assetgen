@@ -14,3 +14,5 @@ A made-up project that shows assetgen with its own kinds, views, pose and style,
 | `box-art` | object   | no             | none: flat, a full composed design                                   |
 
 `core/test-klein/example-project.test.ts` runs this batch through the runner with the klein worker's stand-in model.
+
+`node examples/tabletop/demo.ts STORE` runs the same batch into a new store with the stand-in model, which needs no GPU, and writes a dashboard config for it at `STORE/_pipeline/dashboard.json`. The runner's checks stand in for QA, so every drawn view goes to review. The [README](../../README.md#quick-start) shows the commands.
