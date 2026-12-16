@@ -6,6 +6,8 @@ import {
   projectProblems,
   readProject,
   redrawPrompt,
+  rigPosePrompt,
+  rigPoseViews,
   sidesOf,
   viewChecklist,
   viewPrompt,
@@ -18,7 +20,7 @@ const USAGE = `usage: node core/src/cli.ts project check FILE [ASSETS]
   check   validate a project config against core/schemas/project.schema.json and its own rules,
           and, given an ASSETS JSON list of {id, kind}, that every asset's kind is declared
   rules   print the view and pose rules of one asset as JSON, for a reviewer
-  prompts print the concept, redraw and view prompts of one asset as JSON, for the generator
+  prompts print the concept, redraw, view and rig-pose prompts of one asset as JSON, for the generator
 
 exit: 0 valid, 1 the config or the asset list breaks the schema or the project rules, or names no such kind,
       2 wrong usage`;
@@ -62,6 +64,9 @@ export function runProject(args: string[]): number {
             redraw: redrawPrompt(project, subject),
             views: Object.fromEntries(
               sidesOf(project, subject).map((side) => [side, viewPrompt(project, subject, side)]),
+            ),
+            rig_pose: Object.fromEntries(
+              rigPoseViews(project, subject).map((view) => [view, rigPosePrompt(project, subject, view)]),
             ),
           };
     console.log(JSON.stringify(printed, null, 1));

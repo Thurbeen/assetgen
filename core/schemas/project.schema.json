@@ -139,6 +139,14 @@
               "enum": ["humanoid", "creature", "object"],
               "description": "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs"
             },
+            "rig_pose": {
+              "type": "array",
+              "items": {
+                "enum": ["front", "back", "left", "right", "top"]
+              },
+              "uniqueItems": true,
+              "description": "the views redrawn from the approved concept for the 3D step; an animated asset gets all its views by default"
+            },
             "reason": {
               "type": "string",
               "minLength": 1
@@ -147,7 +155,7 @@
           "additionalProperties": false
         }
       },
-      "description": "views or body of one asset that differ from its kind's"
+      "description": "views, body or rig-pose images of one asset that differ from its kind's"
     },
     "view_wording": {
       "type": "object",

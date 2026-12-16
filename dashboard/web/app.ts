@@ -2,6 +2,7 @@ import { ICONS, type IconKey } from "./icons.ts";
 
 type Counts = {
   toReview: number;
+  rigPoseToReview: number;
   approved: number;
   commented: number;
   waitingQa: number;
@@ -126,6 +127,7 @@ type Decision = {
 };
 type ReviewItem = {
   asset: string;
+  role?: "rig-pose";
   kind?: string;
   round: string;
   views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>;
@@ -141,10 +143,12 @@ type ViewRules = {
   consistency: string[];
   framing: string;
   shadow: string;
+  rig_pose?: { views: { view: string; camera: string; facing: string }[]; pose?: string; against: string[] };
   reason?: string;
 };
 type Review = {
   toReview: ReviewItem[];
+  rigPose: ReviewItem[];
   approved: ReviewItem[];
   commented: ReviewItem[];
   openFindings: ReviewItem[];
@@ -483,7 +487,7 @@ function navItems(): NavItem[] {
       label: "To review",
       short: "Review",
       group: "Review",
-      count: c?.toReview,
+      count: c ? c.toReview + c.rigPoseToReview : undefined,
       tone: "hot",
     },
     {
@@ -953,9 +957,10 @@ function filteredWithOpenAsset(): Asset[] {
 function reviewQueue(): ReviewItem[] {
   if (route() === "all") return filteredWithOpenAsset();
   const pending = state.pending;
-  return (state.review?.toReview ?? []).filter(
-    (i) => !(pending && pending.asset === i.asset && pending.round === i.round),
-  );
+  const rigPoseToReview = (state.review?.rigPose ?? []).filter((i) => !i.last);
+  return [...(state.review?.toReview ?? []), ...rigPoseToReview]
+    .filter((i) => !(pending && pending.asset === i.asset && pending.round === i.round))
+    .sort((a, b) => b.newest - a.newest);
 }
 
 function showAsset(asset: string, round: string) {
@@ -1000,6 +1005,52 @@ function historyList(history: Decision[]): string {
         .join("")}${failed.length ? ` · <span class="down">notify failed: ${esc(failed.join(", "))}</span>` : ""}</li>`;
     })
     .join("")}</ul></div>`;
+}
+
+function rigPoseRulesPanel(rules: ViewRules | undefined): string {
+  const rig = rules?.rig_pose;
+  if (!rig) return "";
+  const lines = [
+    ...rig.views.map((v) => `<li><b>${esc(v.view)}</b>: ${esc(v.camera)}; ${esc(v.facing)}</li>`),
+    ...(rig.pose ? [`<li><b>pose</b>: ${esc(rig.pose)}</li>`] : []),
+    ...rig.against.map((rule) => `<li><b>against the concept</b>: ${esc(rule)}</li>`),
+    `<li><b>shadow</b>: ${esc(rules.shadow)}</li>`,
+  ];
+  return `<details class="rules" open><summary class="label">Rig-pose rules</summary><ul>${lines.join("")}</ul></details>`;
+}
+
+function besideImages(title: string, item: ReviewItem | undefined, note: string): string {
+  if (!item)
+    return note
+      ? `<div class="beside"><div class="label">${esc(title)}</div><div class="meta">${esc(note)}</div></div>`
+      : "";
+  const thumbs = Object.entries(item.views)
+    .map(
+      ([view, image]) =>
+        `<span class="view"><span class="thumb"><img loading="lazy" src="${img(image.path)}" alt="${esc(item.asset)} ${esc(view)}"></span>${esc(view)}</span>`,
+    )
+    .join("");
+  return `<div class="beside"><div class="label">${esc(title)}</div><div class="views">${thumbs}</div><div class="meta">${esc(note)}</div></div>`;
+}
+
+function besidePanel(item: ReviewItem): string {
+  const review = state.review;
+  if (!review) return "";
+  if (item.role === "rig-pose") {
+    const concept = review.approved.find((i) => i.asset === item.asset);
+    return besideImages(
+      "Approved concept",
+      concept,
+      concept ? "locked: it stays the concept art" : "the concept is not approved yet: approve it first",
+    );
+  }
+  const rig = review.rigPose.find((i) => i.asset === item.asset);
+  const rigState = { approved: "approved: ready for the 3D step", comment: "commented: waits for a redraw" };
+  return besideImages(
+    "Rig-pose images",
+    rig,
+    rig?.last ? rigState[rig.last.decision] : rig ? "to review on their own" : "",
+  );
 }
 
 function rulesPanel(rules: ViewRules | undefined): string {
@@ -1054,10 +1105,12 @@ function reviewView(): string {
   const views = Object.keys(item.views);
   if (!views.includes(state.reviewView)) state.reviewView = views[0];
   const shown = item.views[state.reviewView];
-  const asset = allAssets().find((a) => a.asset === item.asset);
+  const rigPose = item.role === "rig-pose";
+  const asset = rigPose ? undefined : allAssets().find((a) => a.asset === item.asset);
   const approvedViews = views.filter((v) => item.views[v].approved);
-  const recording = state.pending?.asset === item.asset;
-  const settled = asset?.status === "approved";
+  const recording = state.pending?.asset === item.asset && state.pending.round === item.round;
+  const settled = rigPose ? item.last?.decision === "approved" : asset?.status === "approved";
+  const conceptFirst = rigPose && !(state.review?.approved ?? []).some((i) => i.asset === item.asset);
   lightboxGroups.review = views.map((v) => ({
     src: img(item.views[v].path),
     label: `${item.asset} · ${v} · ${item.views[v].round}`,
@@ -1080,14 +1133,15 @@ function reviewView(): string {
         .join("")}</div>
     </div>
     <div class="panel">
-      <h2>${kindIcon(item.kind)}${esc(item.asset)}</h2>
+      <h2>${kindIcon(item.kind)}${esc(item.asset)}${rigPose ? ` <span class="chip">rig pose</span>` : ""}</h2>
       <div class="meta">${esc(item.kind ?? "")} · round ${esc(item.round)} · ${views.length} views · drawn ${time(item.newest)}</div>
       ${asset ? `<div class="meta"><span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
-      ${qaSummary(item, asset)}
-      ${rulesPanel(item.rules)}
+      ${rigPose ? "" : qaSummary(item, asset)}
+      ${besidePanel(item)}
+      ${rigPose ? rigPoseRulesPanel(item.rules) : rulesPanel(item.rules)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
-        <button class="btn approve block" data-action="approve" ${settled || recording ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
+        <button class="btn approve block" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
@@ -1299,7 +1353,8 @@ function decide(kind: "approve" | "comment") {
   const item = currentItem();
   if (!item) return;
   const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
-  if (kind === "approve" && (settled || state.pending?.asset === item.asset)) return;
+  if (kind === "approve" && (settled || (state.pending?.asset === item.asset && state.pending.round === item.round)))
+    return;
   const body: Record<string, unknown> = { asset: item.asset, round: item.round, decision: kind };
   if (kind === "comment") {
     const text = draft().text.trim();

@@ -3,9 +3,24 @@ from pathlib import Path
 import torch
 from PIL import Image
 
+from .. import asset
 from . import main
 
 BIREFNET = ("ZhengPeng7/BiRefNet", "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4")
+
+
+def sources(folder: Path, state: dict) -> list[tuple[str, str]]:
+    marks = asset.concept_marks(folder)
+    brought_in = state.get("rig_pose", {})
+
+    def source(rig_pose: str) -> str:
+        current = (folder / rig_pose).exists() and brought_in.get(rig_pose) == marks[rig_pose]
+        return rig_pose if current else asset.RIG_POSE_OF[rig_pose]
+
+    return [
+        (source(rig_pose), "cutout.png" if rig_pose == "rig_pose.png" else rig_pose.replace("rig_pose", "cutout"))
+        for rig_pose in asset.RIG_POSE_OF
+    ]
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:
@@ -24,9 +39,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         ]
     )
     boxes = {}
-    pairs = [("concept.png", "cutout.png")] + [
-        (f"concept_{side}.png", f"cutout_{side}.png") for side in ("back", "left", "right")
-    ]
+    pairs = sources(folder, state)
     for source, target in pairs:
         if not (folder / source).exists():
             (folder / target).unlink(missing_ok=True)
@@ -39,7 +52,16 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         rgba.putalpha(alpha)
         rgba.save(folder / target)
         boxes[target] = alpha.point(lambda a: 255 if a > 127 else 0).getbbox()
-    return {"model": f"{repo}@{revision[:8]}", "subject_box": boxes}
+    return {
+        "model": f"{repo}@{revision[:8]}",
+        "subject_box": boxes,
+        "sources": {target: source for source, target in pairs if (folder / source).exists()},
+        "outdated_rig_poses": [
+            rig_pose
+            for rig_pose in asset.RIG_POSE_OF
+            if (folder / rig_pose).exists() and rig_pose not in {source for source, _ in pairs}
+        ],
+    }
 
 
 if __name__ == "__main__":

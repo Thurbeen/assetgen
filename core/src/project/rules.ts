@@ -68,6 +68,8 @@ type AssetRef = Pick<ProjectAsset, "id" | "kind">;
 const ownRules = (project: ProjectConfig, asset: string) =>
   project.assets && Object.hasOwn(project.assets, asset) ? project.assets[asset] : undefined;
 
+const VIEWS: View[] = ["front", ...SIDES];
+
 export function sidesOf(project: ProjectConfig, asset: AssetRef): Side[] {
   const kind = kindOf(project, asset.kind);
   if (kind.flat) return [];
@@ -125,6 +127,27 @@ export function withoutFrontPhrases(prompt: string, frontPhrases: readonly strin
     .trim();
 }
 
+export const RIG_POSE =
+  "Redraw this exact subject from the approved concept: the same design, parts, proportions and palette. Change only its pose and the camera, as the rules below say.";
+
+export function rigPoseViews(project: ProjectConfig, asset: AssetRef): View[] {
+  const own = ownRules(project, asset.id)?.rig_pose;
+  if (own) return VIEWS.filter((view) => own.includes(view));
+  return poseRule(project, asset) ? viewsOf(project, asset) : [];
+}
+
+export const rigPosePrompt = (project: ProjectConfig, asset: ProjectAsset, view: View): string =>
+  joined(
+    RIG_POSE,
+    view === "front" ? VIEW_RULES.front.prompt : (project.view_wording?.[view] ?? VIEW_RULES[view].prompt),
+    flatRule(project, asset),
+    poseRule(project, asset),
+    project.consistency,
+    sentence(project.framing),
+    shadowRule(project),
+    view === "front" ? sentence(asset.prompt) : withoutFrontPhrases(asset.prompt, project.front_phrases),
+  );
+
 export const viewPrompt = (project: ProjectConfig, asset: ProjectAsset, side: Side): string =>
   joined(
     project.view_wording?.[side] ?? VIEW_RULES[side].prompt,
@@ -136,35 +159,51 @@ export const viewPrompt = (project: ProjectConfig, asset: ProjectAsset, side: Si
     withoutFrontPhrases(asset.prompt, project.front_phrases),
   );
 
+type ViewRuleEntry = { view: View } & Omit<ViewRule, "prompt">;
+
+export type RigPoseChecklist = { views: ViewRuleEntry[]; pose?: string; against: string[] };
+
+const RIG_POSE_AGAINST = [
+  "the same design, parts, proportions and palette as the approved concept; only the pose and the camera change",
+  "the approved concept stays the concept art: this image sits beside it for the 3D step and never replaces it",
+];
+
 export type ViewChecklist = {
   asset: string;
   kind: string;
-  views: ({ view: View } & Omit<ViewRule, "prompt">)[];
+  views: ViewRuleEntry[];
   pose?: string;
   flat?: string;
   consistency: string[];
   framing: string;
   shadow: string;
+  rig_pose?: RigPoseChecklist;
   reason?: string;
 };
+
+const ruleEntry = (view: View): ViewRuleEntry => ({
+  view,
+  camera: VIEW_RULES[view].camera,
+  facing: VIEW_RULES[view].facing,
+});
 
 export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChecklist {
   const pose = poseRule(project, asset);
   const flat = flatRule(project, asset);
   const reason = ownRules(project, asset.id)?.reason;
+  const rigViews = rigPoseViews(project, asset);
   return {
     asset: asset.id,
     kind: asset.kind,
-    views: viewsOf(project, asset).map((view) => ({
-      view,
-      camera: VIEW_RULES[view].camera,
-      facing: VIEW_RULES[view].facing,
-    })),
+    views: viewsOf(project, asset).map(ruleEntry),
     ...(pose ? { pose } : {}),
     ...(flat ? { flat } : {}),
     consistency: [CONSISTENCY, ...(project.consistency ? [project.consistency] : [])],
     framing: project.framing,
     shadow: shadowRule(project),
+    ...(rigViews.length
+      ? { rig_pose: { views: rigViews.map(ruleEntry), ...(pose ? { pose } : {}), against: RIG_POSE_AGAINST } }
+      : {}),
     ...(reason ? { reason } : {}),
   };
 }

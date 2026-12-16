@@ -79,11 +79,18 @@ export const ProjectConfig = Type.Object(
           {
             views: Type.Optional(sideList("replaces the views of the asset's kind")),
             body: Type.Optional(Body),
+            rig_pose: Type.Optional(
+              Type.Array(Type.Enum(["front", ...SIDES]), {
+                uniqueItems: true,
+                description:
+                  "the views redrawn from the approved concept for the 3D step; an animated asset gets all its views by default",
+              }),
+            ),
             reason: Type.Optional(text),
           },
           closed,
         ),
-        { description: "views or body of one asset that differ from its kind's" },
+        { description: "views, body or rig-pose images of one asset that differ from its kind's" },
       ),
     ),
     view_wording: Type.Optional(

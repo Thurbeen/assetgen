@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -104,6 +105,40 @@ def replace_params(folder: Path, params: dict) -> dict:
             mark_stale_from(state, stage)
             break
     state["params"] = params
+    save(folder, state)
+    return state
+
+
+CUT_VIEWS = ("front", "back", "left", "right")
+RIG_POSE_OF = {
+    ("rig_pose.png" if view == "front" else f"rig_pose_{view}.png"): (
+        "concept.png" if view == "front" else f"concept_{view}.png"
+    )
+    for view in CUT_VIEWS
+}
+
+
+def concept_marks(folder: Path) -> dict[str, str]:
+    def mark(concept: Path) -> str:
+        return hashlib.sha256(concept.read_bytes()).hexdigest() if concept.exists() else ""
+
+    return {rig_pose: mark(Path(folder) / concept) for rig_pose, concept in RIG_POSE_OF.items()}
+
+
+def add_rig_pose(folder: Path, image: Path, view: str) -> dict:
+    if view not in CUT_VIEWS:
+        raise AssetError(f"{view}: the cutout cuts {', '.join(CUT_VIEWS)}; a {view} view goes to a runner batch")
+    if not Path(image).is_file():
+        raise AssetError(f"{image} is not a file")
+    target = "rig_pose.png" if view == "front" else f"rig_pose_{view}.png"
+    concept = RIG_POSE_OF[target]
+    if not (Path(folder) / concept).exists():
+        stage = "concept" if view == "front" else "views"
+        raise AssetError(f"{concept} is not drawn yet: run the {stage} stage first")
+    state = load(folder)
+    shutil.copyfile(image, Path(folder) / target)
+    state.setdefault("rig_pose", {})[target] = concept_marks(folder)[target]
+    mark_stale_from(state, "cutout")
     save(folder, state)
     return state
 
