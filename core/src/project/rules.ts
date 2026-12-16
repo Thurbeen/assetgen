@@ -269,5 +269,14 @@ export function projectProblems(project: ProjectConfig, assets: readonly AssetRe
   const strays = undeclared.length
     ? [`${undeclared.map((a) => `${a.id} (${a.kind})`).join(", ")}: kind not declared in ${project.name}`]
     : [];
-  return [...kindProblems(project), ...shadowInFraming, ...strays];
+  const declared = assets.filter((asset) => Object.hasOwn(project.kinds, asset.kind));
+  const subjectless = declared
+    .filter((asset) => NO_SUBJECT.includes(backgroundOf(project, asset)) && builtFrom(project, asset))
+    .map((asset) => `${asset.id}: a ${backgroundOf(project, asset)} background has no subject to build in 3D`);
+  return [...kindProblems(project), ...shadowInFraming, ...strays, ...subjectless];
 }
+
+const builtFrom = (project: ProjectConfig, asset: AssetRef) =>
+  sidesOf(project, asset).length > 0 ||
+  rigPoseViews(project, asset).length > 0 ||
+  poseRule(project, asset) !== undefined;

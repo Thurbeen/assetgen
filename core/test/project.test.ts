@@ -239,3 +239,14 @@ test("a background with no subject on a field is refused on a kind or an asset t
     /trellis: a full-bleed background has no subject to build in 3D/,
   );
 });
+
+test("project check resolves each listed asset, so a composed override on an animated kind is refused", () => {
+  const composedTom = { ...project, assets: { tom: { background: "composed" } } };
+  const assets = join(tempDir("assets"), "assets.json");
+  writeFileSync(assets, JSON.stringify([{ id: "tom", kind: "gnome" }]));
+  const check = spawnSync(process.execPath, [CLI, "project", "check", written(composedTom), assets], {
+    encoding: "utf8",
+  });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /tom: a composed background has no subject to build in 3D/);
+});
