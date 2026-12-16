@@ -3,6 +3,7 @@ import { extname, resolve, sep } from "node:path";
 import { ContractError } from "../../core/src/contract.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type StepFile, stepsReport } from "../../core/src/steps.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -38,6 +39,14 @@ export function steps(config: Config) {
       })),
     })),
   };
+}
+
+export function forgottenRentals(config: Config): number {
+  try {
+    return rentalsReport(config.store).instances.filter((instance) => instance.forgotten).length;
+  } catch {
+    return 0;
+  }
 }
 
 export function storeFile(config: Config, relativePath: string): { path: string; type: string } | undefined {

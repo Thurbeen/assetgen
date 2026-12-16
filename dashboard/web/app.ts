@@ -1,6 +1,13 @@
 import { ICONS, type IconKey } from "./icons.ts";
 
-type Counts = { toReview: number; approved: number; commented: number; waitingQa: number; openFindings: number };
+type Counts = {
+  toReview: number;
+  approved: number;
+  commented: number;
+  waitingQa: number;
+  openFindings: number;
+  forgottenRentals: number;
+};
 type Project = { id: string; name: string; profile?: string };
 type Summary = {
   title: string;
@@ -150,6 +157,58 @@ type FleetTask = {
   result?: { outcome: string; generation: number; summary: string };
   changes: string[];
 };
+type StepState = "queued" | "running" | "done" | "failed";
+type StepFile = { name: string; path: string; sha256: string; media: "image" | "model" | "other"; url: string };
+type Step = {
+  id: string;
+  stage: string;
+  kind: "stage" | "gate";
+  label: string;
+  state: StepState;
+  detail: string;
+  round?: string;
+  worker?: string;
+  started_at?: string;
+  ended_at?: string;
+  inputs: StepFile[];
+  outputs: StepFile[];
+  metrics?: Record<string, unknown>;
+  checks: { name: string; passed: boolean; value: number | null; limit: number; message: string }[];
+  findings: { id: string; source: string; severity: string; status: string; what: string }[];
+  decisions: { decision: string; by: string; at: string; comment: string }[];
+  error?: string;
+  log?: string;
+};
+type Run = { batch: string; state: string; round: string; refusal?: string; steps: Step[] };
+type Rental = {
+  name: string;
+  id: string | null;
+  batch: string;
+  stages: string[];
+  gpu_type: string;
+  gpu_count: number;
+  price_per_hour: number;
+  created_at: string;
+  state: "starting" | "running" | "deleted";
+  seconds: number;
+  cost: number;
+  forgotten: boolean;
+};
+type Rentals = {
+  enabled: boolean;
+  ceiling: number | null;
+  spent: number;
+  remaining: number | null;
+  instances: Rental[];
+  unreadable: string[];
+};
+type StepsReport = {
+  runner: boolean;
+  reason?: string;
+  assets: { id: string; kind: string; runs: Run[] }[];
+  rentals: Rentals;
+};
+type RunFilter = "all" | "review" | "failed" | "running";
 type Pending = { asset: string; round: string; body: Record<string, unknown>; timer: number; label: string };
 
 const UNDO_MS = 10_000;
@@ -175,6 +234,11 @@ const state = {
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
+  steps: undefined as StepsReport | undefined,
+  runFilter: "all" as RunFilter,
+  runOpen: undefined as string | undefined,
+  stepNotes: {} as Record<string, string>,
+  stepSending: undefined as string | undefined,
   timeline: undefined as Timeline | "missing" | "failed" | undefined,
   timelineOf: undefined as string | undefined,
   palette: undefined as PaletteState | undefined,
@@ -245,7 +309,7 @@ const kindIcon = (kind: string | undefined) => {
   return `<span class="k-${style}" style="background:none" title="${esc(kind ?? "")}">${icon(style)}</span>`;
 };
 
-type Route = "overview" | "monitor" | "qa" | "review" | "waiting" | "approved" | "all" | "gallery" | "fleet";
+type Route = "overview" | "monitor" | "qa" | "runs" | "review" | "waiting" | "approved" | "all" | "gallery" | "fleet";
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -257,12 +321,14 @@ function route(): Route {
   if (path === "/gallery") return "gallery";
   if (path === "/fleet") return "fleet";
   if (path === "/monitor") return "monitor";
+  if (path === "/runs") return "runs";
   return "overview";
 }
 const SECTION_PATH: Record<Route, string> = {
   overview: "/overview",
   monitor: "/monitor",
   qa: "/monitor/qa",
+  runs: "/runs",
   review: "/review",
   waiting: "/review/waiting",
   approved: "/review/approved",
@@ -315,6 +381,7 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
+  if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet))
     state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
   render();
@@ -329,6 +396,8 @@ function onRoute() {
 }
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
+const sectionOf = (r: Route): Route => (r === "runs" ? "monitor" : r);
+const routeLabel = (r: Route) => (r === "runs" ? "Runs" : (navItems().find((i) => i.route === r)?.label ?? ""));
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -346,7 +415,15 @@ function navItems(): NavItem[] {
   const c = state.summary?.counts;
   const items: NavItem[] = [
     { route: "overview", icon: "overview", label: "Overview", short: "Overview", group: "Overview" },
-    { route: "monitor", icon: "monitor", label: "Generation", short: "Monitor", group: "Monitor" },
+    {
+      route: "monitor",
+      icon: "monitor",
+      label: "Generation",
+      short: "Monitor",
+      group: "Monitor",
+      count: c?.forgottenRentals || undefined,
+      tone: "hot",
+    },
     {
       route: "qa",
       icon: "qa",
@@ -419,7 +496,7 @@ function sidebar(): string {
       (group, n) =>
         `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items
           .filter((i) => i.group === group)
-          .map((i) => `<li>${navLink(i, i.label, i.route === here)}</li>`)
+          .map((i) => `<li>${navLink(i, i.label, i.route === sectionOf(here))}</li>`)
           .join("")}</ul>`,
     )
     .join("");
@@ -453,7 +530,7 @@ function tabs(): string {
     .filter((i) => shown.includes(i.route))
     .map(
       (i) =>
-        `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === here ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`,
+        `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === sectionOf(here) ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`,
     )
     .join("");
 }
@@ -550,6 +627,7 @@ function render() {
     overview: overviewView,
     monitor: monitorView,
     qa: qaView,
+    runs: runsView,
     review: reviewView,
     waiting: () => decidedView("commented"),
     approved: () => decidedView("approved"),
@@ -559,14 +637,14 @@ function render() {
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
-  regions.main.setAttribute("aria-label", navItems().find((i) => i.route === r)?.label ?? "");
+  regions.main.setAttribute("aria-label", routeLabel(r));
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
   patch(regions.tabs, tabs());
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${[state.summary?.title ?? "assetgen", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${navItems().find((i) => i.route === r)?.label ?? ""}`;
+  document.title = `${[state.summary?.title ?? "assetgen", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -637,6 +715,8 @@ function monitorView(): string {
       <div class="mono note ${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} vs. the hour before</div></div>
     <div class="card"><div class="label">${icon("queue", "sm")} Left in queue</div><div class="kpi">${m.pipeline.remaining}<small> images</small></div>
       <div class="mono note">${openRows.length} manifests to run · ${m.throughput.total} drawn</div></div>
+    <a class="card" href="${ROUTE_PATH.runs}" data-nav><div class="label">${icon("runs", "sm")} Runs</div><div class="kpi ${c?.forgottenRentals ? "hot" : ""}">${c?.forgottenRentals ? `${c.forgottenRentals}<small> forgotten GPU${c.forgottenRentals === 1 ? "" : "s"}</small>` : "<small>every step</small>"}</div>
+      <div class="mono note">each stage, its review and rented GPUs</div></a>
     <a class="card" href="${ROUTE_PATH.review}" data-nav><div class="label">${icon("review", "sm")} Human review</div><div class="kpi hot">${c?.toReview ?? 0}<small> to review</small></div>
       <div class="mono note">${c?.approved ?? 0} approved · ${c?.commented ?? 0} waiting on a redraw</div></a>
   </div>
@@ -1331,6 +1411,21 @@ document.addEventListener("click", (event) => {
       return stepView(-1);
     case "next-view":
       return stepView(1);
+    case "toggle-run": {
+      const key = target.closest<HTMLElement>("[data-run]")?.dataset.run;
+      state.runOpen = state.runOpen === key ? undefined : key;
+      return render();
+    }
+    case "run-filter":
+      state.runFilter = (target.closest<HTMLElement>("[data-filter]")?.dataset.filter ?? "all") as RunFilter;
+      return render();
+    case "step-approve":
+    case "step-qa":
+    case "step-redo": {
+      const holder = target.closest<HTMLElement>("[data-step]");
+      if (holder) void reviewStep(holder, action);
+      return;
+    }
     case "more":
       state.findingsShown += FINDINGS_PAGE;
       return render();
@@ -2008,3 +2103,233 @@ document.addEventListener("selectionchange", () => {
 document.addEventListener("focusout", (event) => {
   if (event.target instanceof HTMLTextAreaElement && event.target.id === "comment-text") setTimeout(updateTagHints);
 });
+
+const STEP_STATE_LABEL: Record<StepState, string> = {
+  queued: "Queued",
+  running: "Running",
+  done: "Done",
+  failed: "Failed",
+};
+const RUN_FILTERS: { key: RunFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "review", label: "To review" },
+  { key: "failed", label: "Failed" },
+  { key: "running", label: "Running" },
+];
+const money = (usd: number) => `$${usd.toFixed(2)}`;
+const clock = (iso: string | undefined) =>
+  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" }) : "";
+const span = (seconds: number) =>
+  seconds < 60
+    ? `${Math.round(seconds)} s`
+    : seconds < 3600
+      ? `${Math.round(seconds / 60)} min`
+      : `${(seconds / 3600).toFixed(1)} h`;
+
+const awaitsPerson = (step: Step) => step.kind === "gate" && step.state === "queued" && step.label !== "checks";
+const stepReady = (steps: Step[], gate: Step) =>
+  awaitsPerson(gate) && steps.some((s) => s.kind === "stage" && s.stage === gate.stage && s.state === "done");
+
+function rentalsCard(rentals: Rentals): string {
+  if (!rentals.instances.length && rentals.ceiling === null) return "";
+  const live = rentals.instances.filter((i) => i.state !== "deleted");
+  const forgotten = live.filter((i) => i.forgotten);
+  const used = rentals.ceiling ? Math.min(100, (rentals.spent / rentals.ceiling) * 100) : 0;
+  const row = (i: Rental) =>
+    `<li class="rental ${i.forgotten ? "forgotten" : ""}"><span class="ellipsis"><b>${esc(i.gpu_type || "GPU")}</b>${i.gpu_count > 1 ? ` × ${i.gpu_count}` : ""} <span class="mono">${esc(i.id ?? i.name)}</span></span>
+      <span class="badge s-${i.state === "deleted" ? "done" : i.forgotten ? "failed" : "running"}">${i.forgotten ? "Forgotten" : esc(i.state)}</span>
+      <span class="mono">${money(i.cost)} · ${span(i.seconds)} · ${money(i.price_per_hour)}/h</span>
+      <span class="mono note">batch ${esc(i.batch)}${i.stages.length ? ` · ${esc(i.stages.join(", "))}` : ""} · since ${esc(clock(i.created_at))}</span></li>`;
+  return `<section class="card rentals" aria-label="Rented GPUs">
+    <div class="label">${icon("rental", "sm")} Rented GPUs ${rentals.enabled ? "" : `<span class="mono note">rentals disabled</span>`}</div>
+    ${forgotten.length ? `<p class="alert" role="alert">${icon("alert", "sm")} ${forgotten.length} rented ${forgotten.length === 1 ? "GPU is" : "GPUs are"} still running with no batch running: delete ${forgotten.length === 1 ? "it" : "them"} or run the watchdog.</p>` : ""}
+    <div class="kpi">${money(rentals.spent)}<small> spent${rentals.ceiling === null ? ", no ceiling set" : ` of ${money(rentals.ceiling)}`}</small></div>
+    ${rentals.ceiling === null ? "" : `<div class="bar" role="img" aria-label="${Math.round(used)}% of the ceiling spent"><i style="width:${used}%;background:${used > 80 ? "var(--ember)" : "var(--moss)"}"></i></div>`}
+    <div class="mono note">${live.length} running now · ${rentals.instances.length} rented in all${rentals.unreadable.length ? ` · ${rentals.unreadable.length} unreadable records` : ""}</div>
+    ${rentals.instances.length ? `<ul class="rental-list">${[...live, ...rentals.instances.filter((i) => i.state === "deleted").reverse()].map(row).join("")}</ul>` : ""}
+  </section>`;
+}
+
+function stageTable(report: StepsReport): string {
+  const stages = new Map<string, Record<StepState | "review", number>>();
+  for (const asset of report.assets)
+    for (const run of asset.runs)
+      for (const step of run.steps) {
+        const counts = stages.get(step.stage) ?? { queued: 0, running: 0, done: 0, failed: 0, review: 0 };
+        if (step.kind === "stage") counts[step.state] += 1;
+        else if (stepReady(run.steps, step)) counts.review += 1;
+        else if (step.state === "failed") counts.failed += 1;
+        stages.set(step.stage, counts);
+      }
+  if (!stages.size) return "";
+  return `<section class="card" aria-label="Steps by stage"><div class="label">${icon("runs", "sm")} By stage</div>
+    <div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Stage</th><th scope="col">Queued</th><th scope="col">Running</th><th scope="col">Done</th><th scope="col">Failed</th><th scope="col">To review</th></tr></thead>
+    <tbody>${[...stages]
+      .map(
+        ([stage, c]) =>
+          `<tr><th scope="row">${esc(stage)}</th><td>${c.queued}</td><td>${c.running}</td><td>${c.done}</td><td class="${c.failed ? "bad" : ""}">${c.failed}</td><td class="${c.review ? "hot" : ""}">${c.review}</td></tr>`,
+      )
+      .join("")}</tbody></table></div></section>`;
+}
+
+function filesBlock(title: string, files: StepFile[], group: string): string {
+  if (!files.length) return "";
+  const images = files.filter((f) => f.media === "image" && f.url);
+  lightboxGroups[group] = images.map((f) => ({ src: f.url, label: f.name }));
+  const tile = (f: StepFile) => {
+    if (f.media === "image" && f.url)
+      return `<button class="thumb" data-lightbox="${esc(group)}" data-index="${images.indexOf(f)}"><img loading="lazy" src="${esc(f.url)}" alt="${esc(f.name)}"><span class="tag">${esc(f.name)}</span></button>`;
+    const label = `${f.media === "model" ? "3D model" : "file"} · ${f.name}`;
+    return f.url
+      ? `<a class="btn ghost file" href="${esc(f.url)}" download>${esc(label)}</a>`
+      : `<span class="mono">${esc(label)}</span>`;
+  };
+  return `<div class="files"><div class="mono note">${title}</div><div class="file-row">${files.map(tile).join("")}</div></div>`;
+}
+
+function stepActions(asset: string, run: Run, step: Step): string {
+  if (!stepReady(run.steps, step)) return "";
+  const key = `${asset}|${step.round}|${step.stage}`;
+  const busy = state.stepSending === key;
+  return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
+    <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
+    <div class="row"><button class="btn approve" data-action="${step.label === "QA review" ? "step-qa" : "step-approve"}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} ${step.label === "QA review" ? "Pass QA" : "Approve"}</button>
+    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
+}
+
+function stepItem(asset: string, run: Run, step: Step, index: number): string {
+  const seconds =
+    step.started_at && step.ended_at ? (Date.parse(step.ended_at) - Date.parse(step.started_at)) / 1000 : undefined;
+  const when = [
+    step.started_at ? `started ${clock(step.started_at)}` : "",
+    step.ended_at ? `${step.kind === "gate" ? "decided" : "ended"} ${clock(step.ended_at)}` : "",
+    seconds !== undefined ? `took ${span(seconds)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const group = `run-${asset}-${run.batch}-${index}`;
+  const checks = step.checks.length
+    ? `<ul class="checks">${step.checks.map((c) => `<li class="${c.passed ? "ok" : "bad"}">${icon(c.passed ? "approve" : "alert", "sm")} ${esc(c.name)}: ${esc(c.value ?? "not measured")} (limit ${esc(c.limit)}) ${c.passed ? "" : `· ${esc(c.message)}`}</li>`).join("")}</ul>`
+    : "";
+  const findings = step.findings.length
+    ? `<ul class="checks">${step.findings.map((f) => `<li class="${f.status === "open" ? "bad" : "ok"}">${icon("qa", "sm")} ${esc(f.severity)} · ${esc(f.source)} · ${esc(f.status)}: ${esc(f.what)}</li>`).join("")}</ul>`
+    : "";
+  const decisions = step.decisions.length
+    ? `<ul class="checks">${step.decisions.map((d) => `<li>${icon("history", "sm")} ${esc(d.decision)} by ${esc(d.by)}, ${esc(clock(d.at))}${d.comment ? `: ${esc(d.comment)}` : ""}</li>`).join("")}</ul>`
+    : "";
+  const metrics =
+    step.metrics && Object.keys(step.metrics).length
+      ? `<div class="mono note">${Object.entries(step.metrics)
+          .filter(([, v]) => typeof v !== "object")
+          .map(([k, v]) => `${esc(k)} ${esc(v)}`)
+          .join(" · ")}</div>`
+      : "";
+  return `<li class="step s-${step.state} ${step.kind}">
+    <div class="step-head"><span class="badge s-${step.state}">${STEP_STATE_LABEL[step.state]}</span><b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
+    ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
+    ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`)}
+    ${metrics}${checks}${findings}${decisions}${stepActions(asset, run, step)}
+    ${step.log ? `<details class="log"><summary>Log</summary><pre>${esc(step.log)}</pre></details>` : ""}
+  </li>`;
+}
+
+function runMatches(run: Run): boolean {
+  switch (state.runFilter) {
+    case "review":
+      return run.steps.some((step) => stepReady(run.steps, step));
+    case "failed":
+      return run.state === "refused" || run.steps.some((step) => step.state === "failed");
+    case "running":
+      return run.steps.some((step) => step.state === "running");
+    default:
+      return true;
+  }
+}
+
+function runsView(): string {
+  const report = state.steps;
+  const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
+  if (!report) return `${head("runs", "Runs")}${waitingFor("queue", "Loading the runs…")}`;
+  const rentals = rentalsCard(report.rentals);
+  if (!report.runner)
+    return `${head("runs", "Runs")}${rentals}${waitingFor("runs", "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.")}`;
+  const runs = report.assets
+    .flatMap((asset) => asset.runs.map((run) => ({ asset, run })))
+    .filter(({ run }) => runMatches(run));
+  const rows = runs
+    .map(({ asset, run }) => {
+      const key = `${asset.id}|${run.batch}`;
+      const open = state.runOpen === key;
+      const strip = run.steps
+        .map(
+          (step) =>
+            `<span class="dot s-${step.state} ${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${step.state}`)}"></span>`,
+        )
+        .join("");
+      const now =
+        run.steps.find((step) => step.state === "failed" || step.state === "running") ??
+        run.steps.find((step) => step.state === "queued");
+      return `<li class="run" data-run="${esc(key)}">
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="strip" aria-hidden="true">${strip}</span><span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}: ${now.state}` : "every step done")}</span></button>
+        ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
+      </li>`;
+    })
+    .join("");
+  return `${head("runs", "Runs", tools)}${rentals}${stageTable(report)}
+    ${rows ? `<ul class="runs" aria-label="Runs">${rows}</ul>` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`;
+}
+
+async function reviewStep(holder: HTMLElement, action: string) {
+  const key = holder.dataset.step ?? "";
+  const comment = (state.stepNotes[key] ?? "").trim();
+  if (action === "step-redo" && !comment) {
+    toast("Say what to change before asking for a redo.", "error");
+    holder.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+    return;
+  }
+  const decision = action === "step-redo" ? "redo" : action === "step-qa" ? "qa-passed" : "approved";
+  state.stepSending = key;
+  render();
+  try {
+    const res = await fetch(`${BASE}/api/stage-reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        asset: holder.dataset.asset,
+        round: holder.dataset.round,
+        stage: holder.dataset.stage,
+        decision,
+        comment,
+      }),
+    });
+    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
+    delete state.stepNotes[key];
+    toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${decision}`);
+    state.steps = await getJson<StepsReport>("/api/steps");
+  } catch (error) {
+    toast(`Not recorded: ${(error as Error).message}`, "error");
+  } finally {
+    state.stepSending = undefined;
+    render();
+  }
+}
+
+document.addEventListener("input", (event) => {
+  const field = event.target;
+  if (field instanceof HTMLTextAreaElement && field.dataset.stepNote !== undefined)
+    state.stepNotes[field.dataset.stepNote] = field.value;
+});
+
+const RUNS_REFRESH_MS = 5000;
+setInterval(() => {
+  const typing = document.activeElement instanceof HTMLTextAreaElement;
+  if (route() !== "runs" || typing || state.stepSending || document.hidden) return;
+  getJson<StepsReport>("/api/steps")
+    .then((report) => {
+      if (JSON.stringify(report) === JSON.stringify(state.steps)) return;
+      state.steps = report;
+      render();
+    })
+    .catch(() => undefined);
+}, RUNS_REFRESH_MS);

@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 
@@ -81,7 +82,7 @@ describe("every step of every run, through the dashboard", () => {
     const spec = batch(
       world,
       "b1",
-      ["anvil", { id: "barrel", kind: "prop", params: { concept: { crash: true } } }],
+      ["anvil", "crate", { id: "barrel", kind: "prop", params: { concept: { crash: true } } }],
       [
         stage("concept", { gate: "owner", params: { files: ["front.png"] } }),
         stage("shape", { needs: ["concept"], params: { files: ["model.glb"] } }),
@@ -225,6 +226,49 @@ describe("every step of every run, through the dashboard", () => {
     const report = await steps("old");
     assert.equal(report.runner, false);
     assert.match(report.reason ?? "", /not a runner store/);
+  });
+
+  test("in a browser, at desktop and phone sizes, a run opens on its steps and its stage is approved", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
+        await browser.viewport(viewport);
+        await browser.open(`${base}/p/demo/runs`, "document.querySelector('.run')");
+        assert.equal(
+          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+          true,
+          `${viewport.name}: the runs page scrolls sideways`,
+        );
+        assert.match(
+          await browser.evaluate<string>("document.querySelector('.rentals [role=alert]')?.textContent ?? ''"),
+          /1 rented GPU is still running/,
+        );
+        await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action=toggle-run]').click()`);
+        await browser.until("document.querySelector('.step')", "the steps of crate");
+        assert.ok(
+          await browser.evaluate<boolean>(
+            "[...document.querySelectorAll('.step img')].some((i) => i.getAttribute('src').endsWith('/crate/concept/r1/front.png'))",
+          ),
+          `${viewport.name}: the concept output is previewed`,
+        );
+        assert.equal(
+          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+          true,
+          `${viewport.name}: an open run scrolls sideways`,
+        );
+      }
+      await browser.evaluate(
+        `document.querySelector('[data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
+      );
+      await browser.until("!document.querySelector('[data-step=\"crate|r1|concept\"]')", "the approval to land");
+      const report = await steps();
+      assert.equal(step(report, "crate", "concept.gate").state, "done");
+      assert.equal(step(report, "crate", "shape").detail, "ready to run");
+    } finally {
+      await browser.close();
+    }
   });
 
   test("rented GPUs show their state and cost against the ceiling, and a forgotten one is flagged", async () => {

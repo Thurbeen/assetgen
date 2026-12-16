@@ -11,7 +11,7 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { thumbnail } from "./thumbnail.ts";
-import { stageReview, steps, storeFile } from "./steps.ts";
+import { forgottenRentals, stageReview, steps, storeFile } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
@@ -76,6 +76,7 @@ function summary(dashboard: Dashboard, config: Config) {
       commented: review.commented.length,
       waitingQa: review.waitingQa.length,
       openFindings: qa.items.filter((f) => f.open).length,
+      forgottenRentals: forgottenRentals(config),
     },
   };
 }
