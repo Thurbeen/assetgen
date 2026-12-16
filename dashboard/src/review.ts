@@ -288,7 +288,7 @@ export function parseTaggedComment(text: string, views: string[]): { comment: st
   const viewComments: Record<string, string[]> = {};
   for (const part of parts.slice(1)) {
     const said = oneLineText(part.text);
-    if (said) for (const view of part.tags) (viewComments[view] ??= []).push(said);
+    if (said) for (const view of part.tags) viewComments[view] = [...(viewComments[view] ?? []), said];
   }
   return {
     comment: oneLineText(parts[0].text),

@@ -149,8 +149,8 @@ a.card:hover { border-color: var(--line-2); transform: translateY(-1px); }
 .s-approved { color: #8fe0a6; background: rgba(95, 191, 122, .14); } .s-review { color: #ffb36b; background: rgba(255, 107, 44, .14); }
 .s-commented { color: #c7a6ff; background: rgba(162, 123, 255, .14); } .s-qa { color: var(--muted); background: rgba(156, 143, 148, .12); }
 .s-open { color: #ff8a98; background: rgba(212, 58, 78, .14); } .s-busy { color: #8fe0a6; background: rgba(95, 191, 122, .14); } .s-idle { color: var(--muted); background: rgba(156, 143, 148, .12); }
-.sev-major { color: #ff8a8a; border-color: rgba(212, 58, 78, .6) !important; } .sev-medium { color: #f3cf86; border-color: rgba(217, 164, 65, .55) !important; } .sev-minor { color: var(--muted); }
-.status-open { color: var(--ember-2); border-color: var(--ember) !important; } .status-closed { color: #8fe0a6; } .status-accepted { color: #8ec5ff; }
+.sev-major { color: #ff8a8a; } .chip.sev-major { border-color: rgba(212, 58, 78, .6); } .sev-medium { color: #f3cf86; } .chip.sev-medium { border-color: rgba(217, 164, 65, .55); } .sev-minor { color: var(--muted); }
+.status-open { color: var(--ember-2); } .chip.status-open { border-color: var(--ember); } .status-closed { color: #8fe0a6; } .status-accepted { color: #8ec5ff; }
 
 .btn { display: inline-flex; justify-content: center; align-items: center; gap: 8px; border-radius: 10px; padding: 10px 14px; min-height: 44px; font-weight: 600; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 14px; transition: filter .12s, border-color .12s; }
 .btn:hover:not(:disabled) { filter: brightness(1.12); }
@@ -426,5 +426,6 @@ details.prompt p { margin: 0 0 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every animation and transition, whatever their specificity */
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

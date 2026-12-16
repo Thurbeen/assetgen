@@ -38,7 +38,7 @@ async function verify(): Promise<void> {
   }
   if (positionals.length !== 1 || positionals[0] !== "verify") refuse(`unknown command: ${positionals.join(" ") || "(none)"}`);
 
-  const store = values.store ?? (process.env["ASSETGEN_STORE"] || undefined);
+  const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
   if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
   if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 

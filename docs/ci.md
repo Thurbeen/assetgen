@@ -5,7 +5,8 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 ```text
                       justfile
           gate = workflows, large-files, lint, audit,
-                 typescript, python, private-content
+                 python-audit, typescript, python,
+                 python-types, private-content
              ▲              ▲                  ▲
              │              │                  │
    just gate │    just gate │                  │ just <recipe>, one per job
@@ -20,8 +21,10 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 | Recipe | What it runs | Check on a pull request |
 | --- | --- | --- |
 | `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each of `core` and `dashboard`. `tsc` runs in strict mode. | `core (TypeScript)`, `dashboard (TypeScript)` |
-| `lint` | Biome's linter over `core/` and `dashboard/`, configured in [biome.json](../biome.json). An error fails it; a warning does not. | `lint (TypeScript)` |
+| `lint` | Biome's linter over `core/` and `dashboard/`, configured in [biome.json](../biome.json). An error or a warning fails it. | `lint (TypeScript)` |
 | `audit` | `npm audit` on every tracked `package-lock.json`. Any advisory fails it. | `audit (npm)` |
+| `python-audit` | `uv audit --locked` on `uv.lock`. Any advisory fails it, except the four listed under [uv audit](#uv-audit), and those only until a fixed version is out. | `audit (Python)` |
+| `python-types` | [ty](https://docs.astral.sh/ty/) over `src/` and `workers/`, configured under `[tool.ty]` in [pyproject.toml](../pyproject.toml). Any diagnostic fails it. | `types (Python)` |
 | `python` | `ruff check`, `ruff format --check` and `pytest`, each through `uv run --locked`, which fails on a stale lockfile. | `pipeline (Python)` |
 | `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
 | `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
@@ -63,20 +66,26 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 - Tools the recipes fetch carry an exact version in the justfile (`uvx zizmor@1.33.1`), and the workflows install an exact `just`.
 - [renovate.json](../renovate.json) keeps all of it current once the Renovate app is installed on the repository: actions by digest, the npm and uv lockfiles, the `uvx` versions and the `just` version. It waits 7 days after a release, 14 for npm, before it proposes an update, and merges an update whose checks pass.
 
+## uv audit
+
+`orjson`, which `gradio` pulls in, has four advisories with no fixed version: `PYSEC-2026-4403`, `PYSEC-2026-4404`, `PYSEC-2026-4405` and `PYSEC-2026-4406`. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`: the recipe fails again as soon as a fixed version is published, and on any other advisory. Once `uv.lock` holds the fixed version, empty the list: `orjson_advisories_with_no_fixed_version := ""`.
+
+## Type check
+
+ty cannot read some modules, and treats them as follows, under `[tool.ty.analysis]`:
+
+- `bpy`, `bmesh` and `pymeshlab` are compiled modules with no type information, so their members are `Any`.
+- `image_process` and `triposg` come from the TripoSG checkout that `assetgen.stages.shape` puts on `sys.path` at run time, so they need not resolve.
+
 ## Rules left off
 
 These need a change in source files, so they are off until someone makes it:
 
 | Check | State |
 | --- | --- |
-| Biome `suspicious/noRedeclare` | Off. It reports the schema pattern of `core/src`, a `const` and a `type` of the same name, which is intended. |
-| Biome `complexity/useLiteralKeys` | Off. `core/src` reads index signatures with brackets. |
-| Biome `correctness/noUnsafeOptionalChaining`, `suspicious/noAssignInExpressions`, `suspicious/useIterableCallbackReturn` | Off. Open branches break them. |
-| Biome formatter | Off. `core/` is not formatted to it. |
-| A Python type check of `src/` | Not run. `src/` has no type configuration. |
-| `uv audit` | Not run. It reports advisories with no fixed version in the pipeline's dependencies today, where `npm audit` reports none. |
+| Biome `style/noDescendingSpecificity` | Off. Its 18 findings in `dashboard/web/app.css` compare selectors that style different elements, such as `.nav a[aria-current] .ic` and `.empty .ic`. |
+| Biome formatter | Off. `core/` and `dashboard/` are not formatted to it. |
 | The dashboard test "a comment is written atomically and sent to every notify command" | Runs, with its temporary folder on tmpfs. It expects a new inode number after a rename, and ext4 gives the old number back, so it fails where `TMPDIR` is on ext4. CI sets `TMPDIR=/dev/shm` for the TypeScript job; do the same locally when `/tmp` is on ext4. Drop the variable once the test is fixed. |
-| Biome warnings | Reported, not failed on. `dashboard/web` has twelve. |
 
 ## Repository settings
 

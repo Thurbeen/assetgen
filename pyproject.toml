@@ -41,7 +41,15 @@ dev = [
     "pytest",
     "pyyaml>=6.0.4",
     "ruff",
+    "ty>=1.4.0",
 ]
 
 [tool.ruff]
 line-length = 120
+
+[tool.ty.src]
+include = ["src", "workers"]
+
+[tool.ty.analysis]
+replace-imports-with-any = ["bpy", "bmesh", "pymeshlab"]
+allowed-unresolved-imports = ["image_process", "triposg.**"]
