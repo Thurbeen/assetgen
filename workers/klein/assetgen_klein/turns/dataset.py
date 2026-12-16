@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Any
 from .jobs import sha256_of
 
 FRONT = "front"
+SYNTHETIC_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,7 @@ def build(
                     "target": target,
                 }
             )
+    check_synthetic_ids(synthetic or [], set(assets) | held_out)
     pairs += synthetic_pairs(synthetic or [], profile, out)
     trained_assets = {pair["asset"] for pair in pairs if not pair["held_out"]}
     evaluation = []
@@ -155,6 +158,23 @@ def build(
         "evaluate": [item["asset"] for item in evaluation],
         "pose_breaks": pose_breaks,
     }
+
+
+def check_synthetic_ids(renders: list[dict[str, Any]], taken: set[str]) -> None:
+    seen: set[str] = set()
+    for render in renders:
+        name = render["id"]
+        if not SYNTHETIC_ID.fullmatch(name):
+            raise ValueError(f"synthetic {name}: an id is lower-case letters, digits, dots, dashes and underscores")
+        if name in taken:
+            raise ValueError(
+                f"synthetic {name}: the id names an asset of the store; a render must not stand in for one"
+            )
+        if name in seen:
+            raise ValueError(f"synthetic {name}: the id is given twice")
+        if FRONT not in render["files"]:
+            raise ValueError(f"synthetic {name}: it has no front file")
+        seen.add(name)
 
 
 def synthetic_pairs(renders: list[dict[str, Any]], profile: TurnProfile, out: Path) -> list[dict[str, Any]]:

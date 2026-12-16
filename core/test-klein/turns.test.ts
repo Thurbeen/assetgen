@@ -270,3 +270,31 @@ test("an asset to evaluate that has trained pairs is refused, since the adapter 
   const report = await run(world);
   assert.match(report.failed[0]?.error ?? "", /lantern is in evaluate and has trained pairs/);
 });
+
+test("rendered pairs are refused when their id names a held-out or approved asset, repeats, or is not a plain name", async () => {
+  const source = sourceStore([
+    { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
+    { id: "crate", kind: "prop", round: "r1", decision: "approved" },
+    { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
+  ]);
+  const [render] = syntheticRenders() as { id: string }[];
+  for (const [ids, refusal] of [
+    [["crate"], /synthetic crate: the id names an asset of the store/],
+    [["lantern"], /synthetic lantern: the id names an asset of the store/],
+    [["toy-robot", "toy-robot"], /synthetic toy-robot: the id is given twice/],
+    [["../escape"], /synthetic \.\.\/escape: an id is lower-case letters, digits, dots, dashes and underscores/],
+  ] as const) {
+    const world = makeWorld();
+    isolate();
+    queue(
+      world,
+      turnBatch(
+        source,
+        ["barrel"],
+        ids.map((id) => ({ ...render, id })),
+      ),
+    );
+    const report = await run(world);
+    assert.match(report.failed[0]?.error ?? "", refusal);
+  }
+});
