@@ -103,7 +103,7 @@ class Flux2Klein:
         embeds = []
         with torch.no_grad():
             for prompt in prompts:
-                embed, _ = pipe.encode_prompt(prompt, device="cuda")
+                embed, _ = pipe.encode_prompt(prompt, device=torch.device("cuda"))
                 embeds.append(embed)
         del pipe, encoder
         free_gpu_memory()
