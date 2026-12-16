@@ -24,20 +24,34 @@ from pathlib import Path
 
 HASHES = Path(__file__).resolve().parent / "private-content-hashes.json"
 WORD = re.compile(r"[^\W_]+")
-JOINED_WORDS = re.compile(r"[^\W_]+(?:[_-][^\W_]+)+")
+JOINED_WORDS = re.compile(r"[^\W_]+(?:[_-][^\W_]+)*")
 JOINT = "_"
 NO_COMMIT = "0" * 40
 
 
+def split_at_case_and_digit_changes(token: str) -> list[str]:
+    pieces = [token[0]]
+    for before, char, after in zip(token, token[1:], token[2:] + " ", strict=False):
+        starts_a_word = (
+            (before.islower() and char.isupper())
+            or (before.isdigit() != char.isdigit())
+            or (before.isupper() and char.isupper() and after.islower())
+        )
+        if starts_a_word:
+            pieces.append(char)
+        else:
+            pieces[-1] += char
+    return [piece.lower() for piece in pieces]
+
+
 def words(text: str) -> list[str]:
-    return WORD.findall(text.lower())
+    return [piece for token in WORD.findall(text) for piece in split_at_case_and_digit_changes(token)]
 
 
 def joined_pairs(text: str) -> list[str]:
     pairs = []
-    for joined in JOINED_WORDS.findall(text.lower()):
-        parts = words(joined)
-        pairs += [JOINT.join(pair) for pair in itertools.pairwise(parts)]
+    for joined in JOINED_WORDS.findall(text):
+        pairs += [JOINT.join(pair) for pair in itertools.pairwise(words(joined))]
     return pairs
 
 
@@ -84,7 +98,7 @@ def refresh(args: argparse.Namespace) -> int:
         json.dumps(
             {
                 "salt": salt,
-                "longest_name": max(len(phrase.split()) for phrase in protected),
+                "longest_name": max((len(phrase.split()) for phrase in protected), default=1),
                 "hashes": sorted(digest(salt, phrase) for phrase in protected),
             },
             indent=1,
@@ -138,14 +152,38 @@ def pushed_range(event: dict) -> str:
     return f"{default}..{after}" if has_commit(default) else after
 
 
+def staged_files() -> list[tuple[str, str]]:
+    entries = [entry.split("\t", 1) for entry in git("ls-files", "-s", "-z").split("\0") if entry]
+    blobs = [(path, meta.split()[1]) for meta, path in entries if not meta.startswith("160000")]
+    listing = "".join(f"{sha}\n" for _, sha in blobs).encode()
+    stream = subprocess.run(["git", "cat-file", "--batch"], input=listing, check=True, capture_output=True).stdout
+    files, offset = [], 0
+    for path, _ in blobs:
+        header_end = stream.index(b"\n", offset)
+        size = int(stream[offset:header_end].split()[2])
+        files.append((path, stream[header_end + 1 : header_end + 1 + size].decode(errors="ignore")))
+        offset = header_end + size + 2
+    return files
+
+
+def commits_to_check(commits: str) -> list[tuple[str, str]]:
+    texts = []
+    log = git("log", "--format=%x1e%H%x1f%an <%ae>%x1f%B%x1f", "--patch", "--unified=0", "--no-color", commits)
+    for entry in log.split("\x1e")[1:]:
+        sha, author, message, patch = entry.split("\x1f", 3)
+        added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
+        texts.append((f"author of commit {sha[:12]}", author))
+        texts.append((f"message of commit {sha[:12]}", message))
+        texts.append((f"changes of commit {sha[:12]}", "\n".join(added)))
+    return texts
+
+
 def texts_to_check(args: argparse.Namespace) -> list[tuple[str, str]]:
     texts = []
     ranges = [args.range] if args.range else []
-    for path in git("ls-files", "-z").split("\0"):
-        if path:
-            texts.append((f"path of tracked file {path}", path))
-            if Path(path).is_file():
-                texts.append((path, Path(path).read_text(errors="ignore")))
+    for path, text in staged_files():
+        texts.append((f"path of tracked file {path}", path))
+        texts.append((path, text))
     for path in args.text_file:
         texts.append((str(path), path.read_text(errors="ignore")))
     if args.event:
@@ -160,15 +198,15 @@ def texts_to_check(args: argparse.Namespace) -> list[tuple[str, str]]:
             texts.append(("branch name", event.get("ref", "")))
             ranges.append(pushed_range(event))
     for commits in ranges:
-        for entry in git("log", "--format=%H%x1f%B%x1e", commits).split("\x1e"):
-            sha, _, message = entry.strip().partition("\x1f")
-            if sha:
-                texts.append((f"message of commit {sha[:12]}", message))
+        texts += commits_to_check(commits)
     return texts
 
 
 def check(args: argparse.Namespace) -> int:
     listed = Listed(args.hashes)
+    args.event = args.event and args.event.resolve()
+    args.text_file = [path.resolve() for path in args.text_file]
+    os.chdir(git("rev-parse", "--show-toplevel").strip())
     failures = [f"{where}:{line}" for where, text in texts_to_check(args) for line in listed.lines_with_a_name(text)]
     for failure in failures:
         print(f"{failure}: holds a listed private name")

@@ -104,6 +104,11 @@ def test_a_clean_repository_passes(repo: Path, hashes: Path):
         "lantern_gate",
         "the Lantern-Gate",
         "lanterngate",
+        "class ZorblatRig",
+        "zorblat2.png",
+        "VelvetHarborAssets",
+        "LanternGate",
+        "XMLZorblat",
     ],
 )
 def test_a_tracked_file_with_a_listed_name_fails(repo: Path, hashes: Path, text: str):
@@ -184,6 +189,92 @@ def test_a_push_event_checks_the_pushed_commits(repo: Path, hashes: Path, tmp_pa
     assert "message of commit" in done.stdout
 
 
+def test_a_name_added_then_removed_inside_the_range_fails(repo: Path, hashes: Path):
+    start = git(repo, "rev-parse", "HEAD").strip()
+    added = commit(repo, "notes.md", "the zorblat\n", "feat: notes")
+    commit(repo, "notes.md", "clean\n", "fix: notes")
+
+    done = check(repo, hashes, "--range", f"{start}..HEAD")
+
+    assert done.returncode == 1
+    assert f"changes of commit {added[:12]}" in done.stdout
+
+
+def test_an_author_with_a_listed_name_fails(repo: Path, hashes: Path):
+    (repo / "notes.md").write_text("clean\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "feat: notes", "--author", "Zorblat Fan <fan@example.test>")
+
+    done = check(repo, hashes, "--range", "HEAD~1..HEAD")
+
+    assert done.returncode == 1
+    assert "author of commit" in done.stdout
+
+
+def test_the_staged_content_is_checked_not_the_working_copy(repo: Path, hashes: Path):
+    (repo / "notes.md").write_text("the zorblat\n")
+    git(repo, "add", "notes.md")
+    (repo / "notes.md").write_text("clean\n")
+
+    done = check(repo, hashes)
+
+    assert done.returncode == 1
+    assert "notes.md:1" in done.stdout
+
+
+def test_the_whole_repository_is_checked_from_a_subfolder(repo: Path, hashes: Path):
+    commit(repo, "top.md", "the zorblat\n", "docs: top")
+    commit(repo, "sub/clean.md", "clean\n", "docs: sub")
+
+    done = check(repo / "sub", hashes)
+
+    assert done.returncode == 1
+    assert "top.md:1" in done.stdout
+
+
+def test_a_pull_request_event_checks_the_commits_between_base_and_head(repo: Path, hashes: Path, tmp_path: Path):
+    base = git(repo, "rev-parse", "HEAD").strip()
+    commit(repo, "notes.md", "clean\n", "feat: the quux")
+    head = commit(repo, "more.md", "clean\n", "feat: more")
+    pull = {"title": "feat: clean", "body": None, "base": {"sha": base}, "head": {"sha": head, "ref": "feat/clean"}}
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": pull}))
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert "message of commit" in done.stdout
+
+
+@pytest.mark.parametrize("before", ["0" * 40, "1" * 40])
+def test_a_push_without_a_usable_before_checks_the_commits_not_on_the_default_branch(
+    repo: Path, hashes: Path, tmp_path: Path, before: str
+):
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    commit(repo, "notes.md", "clean\n", "feat: the quux")
+    after = commit(repo, "more.md", "clean\n", "feat: more")
+    event = tmp_path / "event.json"
+    event.write_text(
+        json.dumps(
+            {"ref": "refs/heads/feat/clean", "before": before, "after": after, "repository": {"default_branch": "main"}}
+        )
+    )
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 1
+    assert "message of commit" in done.stdout
+
+
+def test_a_deleted_branch_event_checks_only_the_tree(repo: Path, hashes: Path, tmp_path: Path):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"ref": "refs/heads/feat/gone", "before": "1" * 40, "after": "0" * 40}))
+
+    done = check(repo, hashes, "--event", str(event))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 def test_a_text_file_outside_the_tree_is_checked(repo: Path, hashes: Path, tmp_path: Path):
     message = tmp_path / "COMMIT_EDITMSG"
     message.write_text("feat: draw the zorblat\n")
@@ -191,7 +282,7 @@ def test_a_text_file_outside_the_tree_is_checked(repo: Path, hashes: Path, tmp_p
     done = check(repo, hashes, "--text-file", str(message))
 
     assert done.returncode == 1
-    assert "COMMIT_EDITMSG:1" in done.stdout
+    assert f"{message}:1" in done.stdout
 
 
 def test_the_committed_hash_file_passes_on_this_repository():
