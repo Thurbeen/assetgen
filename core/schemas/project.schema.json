@@ -159,6 +159,37 @@
         }
       },
       "description": "replaces the generic prompt of a view; the meaning the review checks stays the generic one"
+    },
+    "steps": {
+      "type": "object",
+      "properties": {
+        "labels": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "gates": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "how the dashboard names and orders the steps of a run"
     }
   },
   "additionalProperties": false,

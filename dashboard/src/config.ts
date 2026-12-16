@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { type ProjectConfig, readProject } from "../../core/src/project/index.ts";
 
 export type Notify = { name: string; command: string[]; intro: string };
 
@@ -8,6 +9,7 @@ export type Config = {
   id: string;
   name: string;
   profile?: string;
+  project?: ProjectConfig;
   store: string;
   kinds: Record<string, string>;
   progress: {
@@ -42,6 +44,7 @@ type Raw = {
   id?: string;
   name?: string;
   profile?: string;
+  project_config?: string;
   store?: string;
   title?: string;
   kinds?: Record<string, string>;
@@ -122,6 +125,20 @@ const isListOfObjects = (value: unknown): value is Raw[] =>
 const hasTextIdAndStore = (project: Raw) =>
   typeof project.id === "string" && typeof project.store === "string" && project.store !== "";
 
+const profilesFolder = () =>
+  process.env.ASSETGEN_PROFILES ||
+  join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "profiles");
+
+const inProfiles = (value: string) => {
+  const path = expandHome(value);
+  return isAbsolute(path) ? path : join(profilesFolder(), path);
+};
+
+const ICON_OF_BODY = { humanoid: "character", creature: "creature", object: "prop" } as const;
+
+const iconsOf = (project: ProjectConfig): Record<string, string> =>
+  Object.fromEntries(Object.entries(project.kinds).map(([kind, { body }]) => [kind, ICON_OF_BODY[body]]));
+
 function loadProject(raw: Raw): Config {
   const storeValue = raw.store;
   if (typeof storeValue !== "string" || !storeValue)
@@ -134,12 +151,15 @@ function loadProject(raw: Raw): Config {
   };
   const progress = raw.progress ?? {};
   const qa = raw.qa ?? {};
+  const project = raw.project_config ? readProject(inProfiles(raw.project_config)) : undefined;
+  const steps = raw.steps ?? project?.steps;
   return {
     id: raw.id ?? "",
     name: raw.name ?? raw.id ?? DEFAULT_TITLE,
     ...(raw.profile ? { profile: raw.profile } : {}),
+    ...(project ? { project } : {}),
     store,
-    kinds: raw.kinds ?? {},
+    kinds: { ...(project ? iconsOf(project) : {}), ...raw.kinds },
     progress: {
       coverage: under(progress.coverage),
       manifests: under(progress.manifests),
@@ -159,9 +179,9 @@ function loadProject(raw: Raw): Config {
       ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label }
       : undefined,
     steps: {
-      labels: textMap(raw.steps?.labels),
-      gates: textMap(raw.steps?.gates),
-      order: Array.isArray(raw.steps?.order) ? raw.steps.order.filter((stage) => typeof stage === "string") : [],
+      labels: textMap(steps?.labels),
+      gates: textMap(steps?.gates),
+      order: Array.isArray(steps?.order) ? steps.order.filter((stage) => typeof stage === "string") : [],
     },
     device: raw.device
       ? {

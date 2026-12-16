@@ -131,6 +131,14 @@ type ReviewItem = {
   newest: number;
   last?: Decision;
   history: Decision[];
+  rules?: ViewRules;
+};
+type ViewRules = {
+  views: { view: string; camera: string; facing: string }[];
+  pose?: string;
+  consistency: string[];
+  framing: string;
+  reason?: string;
 };
 type Review = {
   toReview: ReviewItem[];
@@ -977,6 +985,18 @@ function historyList(history: Decision[]): string {
     .join("")}</ul></div>`;
 }
 
+function rulesPanel(rules: ViewRules | undefined): string {
+  if (!rules) return "";
+  const lines = [
+    ...rules.views.map((v) => `<li><b>${esc(v.view)}</b>: ${esc(v.camera)}; ${esc(v.facing)}</li>`),
+    ...(rules.pose ? [`<li><b>pose</b>: ${esc(rules.pose)}</li>`] : []),
+    ...rules.consistency.map((rule) => `<li><b>between views</b>: ${esc(rule)}</li>`),
+    `<li><b>framing</b>: ${esc(rules.framing)}</li>`,
+    ...(rules.reason ? [`<li><b>why these views</b>: ${esc(rules.reason)}</li>`] : []),
+  ];
+  return `<details class="rules"><summary class="label">View rules</summary><ul>${lines.join("")}</ul></details>`;
+}
+
 function qaSummary(item: ReviewItem, asset: Asset | undefined): string {
   const found = (state.findings ?? []).filter((f) => f.asset === item.asset);
   const open = found.filter((f) => f.open);
@@ -1045,6 +1065,7 @@ function reviewView(): string {
       <div class="meta">${esc(item.kind ?? "")} · round ${esc(item.round)} · ${views.length} views · drawn ${time(item.newest)}</div>
       ${asset ? `<div class="meta"><span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
       ${qaSummary(item, asset)}
+      ${rulesPanel(item.rules)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
         <button class="btn approve block" data-action="approve" ${settled || recording ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>

@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
 import type { Config, Notify } from "./config.ts";
 import { coverageRows, readJson, records, strings, VIEW_ORDER, viewOfFile } from "./monitor.ts";
 
@@ -240,10 +241,16 @@ export type ReviewItem = {
   newest: number;
   last?: Decision;
   history: Decision[];
+  rules?: ViewChecklist;
 };
 
-function reviewedViews(config: Config, kind: string, present: string[]): string[] {
-  const only = config.review.views[kind] ?? config.review.views[config.kinds[kind] ?? ""];
+const knowsKind = (config: Config, kind: string): config is Config & { project: ProjectConfig } =>
+  config.project !== undefined && Object.hasOwn(config.project.kinds, kind);
+
+function reviewedViews(config: Config, asset: string, kind: string, present: string[]): string[] {
+  const only = knowsKind(config, kind)
+    ? viewsOf(config.project, { id: asset, kind })
+    : (config.review.views[kind] ?? config.review.views[config.kinds[kind] ?? ""]);
   return only ? present.filter((view) => only.includes(view)) : present;
 }
 
@@ -280,7 +287,7 @@ export function reviewState(config: Config) {
   };
   for (const row of coverageRows(config)) {
     if (!row.round) continue;
-    const views = currentViews(config, row.id, row.round, reviewedViews(config, row.kind, row.present));
+    const views = currentViews(config, row.id, row.round, reviewedViews(config, row.id, row.kind, row.present));
     const keys = Object.entries(views).map(([view, v]) => `${row.id}|${view}|${v.round}`);
     const blocked = Object.entries(views).some(
       ([view, v]) =>
@@ -303,6 +310,7 @@ export function reviewState(config: Config) {
       newest: Math.max(...Object.values(views).map((v) => statSync(join(config.store, v.path)).mtimeMs)),
       last: forRound.at(-1),
       history: assetHistory,
+      ...(knowsKind(config, row.kind) ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind }) } : {}),
     };
     const everyImageApproved = Object.values(views).every((v) => approved.still.has(v.sha));
     if (item.last?.decision === "approved" || (!item.last && everyImageApproved))
