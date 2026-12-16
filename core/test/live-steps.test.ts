@@ -148,3 +148,14 @@ test("a stage record whose seconds give no valid start time still gives its run"
   assert.equal(crate.state, "done");
   assert.equal(crate.started_at, undefined);
 });
+
+test("a stage record whose times are not text still gives its run", () => {
+  const fixture = liveStore();
+  writeFileSync(
+    join(fixture.store, "crate", "work", "first", "asset.json"),
+    JSON.stringify({ stages: { concept: { status: "done", finished: { toString: 1 }, started_at: 5 } } }),
+  );
+  const crate = stepOf(stepsReport(fixture.store, NOW), "crate", "first", "concept");
+  assert.equal(crate.state, "done");
+  assert.equal(crate.started_at, undefined);
+});

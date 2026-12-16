@@ -85,7 +85,16 @@ function folderEntries(path: string): Dirent[] {
 
 const fileNames = (path: string) => folderEntries(path).map((entry) => entry.name);
 
-function instant(text: string | undefined): number | undefined {
+const textOf = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+function textFields(record: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(record).flatMap(([field, value]) => (typeof value === "string" ? [[field, value]] : [])),
+  );
+}
+
+function instant(value: unknown): number | undefined {
+  const text = textOf(value);
   if (!text) return undefined;
   const time = Date.parse(text);
   return Number.isFinite(time) ? time : undefined;
@@ -137,8 +146,8 @@ function sources(store: string, given: LiveSources): Sources {
     store,
     batches,
     logs,
-    findings: given.findings ? (listOf<unknown>(readOr(given.findings, [])).filter(isObject) as QaFinding[]) : [],
-    reviewed: new Set(reviewed.map((entry) => key(String(entry.asset ?? ""), String(entry.round ?? "")))),
+    findings: given.findings ? listOf<unknown>(readOr(given.findings, [])).filter(isObject).map(textFields) : [],
+    reviewed: new Set(reviewed.map((entry) => key(textOf(entry.asset) ?? "", textOf(entry.round) ?? ""))),
     approvals,
   };
 }
