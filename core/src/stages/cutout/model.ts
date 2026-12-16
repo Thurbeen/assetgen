@@ -45,14 +45,11 @@ export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(cache, "models");
 }
 
-async function download(spec: ModelSpec, path: string) {
-  const stalled = new AbortController();
-  const stallTimer = setTimeout(() => stalled.abort(new Error(`no byte arrived for ${STALLED_AFTER_MS / 1000} s`)), STALLED_AFTER_MS);
+async function fetchInto(spec: ModelSpec, path: string, stalled: AbortSignal, byteArrived: () => void) {
   let response: Response;
   try {
-    response = await fetch(spec.url, { signal: stalled.signal });
+    response = await fetch(spec.url, { signal: stalled });
   } catch (error) {
-    clearTimeout(stallTimer);
     const cause = (error as Error).cause;
     throw new JobFailure(`cannot download the model ${spec.url}: ${cause instanceof Error ? cause.message : (error as Error).message}`);
   }
@@ -62,7 +59,7 @@ async function download(spec: ModelSpec, path: string) {
   const file = await open(temporary, "w");
   try {
     for await (const chunk of response.body) {
-      stallTimer.refresh();
+      byteArrived();
       hash.update(chunk);
       await file.write(chunk);
     }
@@ -74,9 +71,18 @@ async function download(spec: ModelSpec, path: string) {
     if (error instanceof JobFailure) throw error;
     throw new JobFailure(`the download of the model ${spec.url} stopped: ${(error as Error).message}`);
   } finally {
-    clearTimeout(stallTimer);
     await file.close();
     rmSync(temporary, { force: true });
+  }
+}
+
+async function download(spec: ModelSpec, path: string) {
+  const stalled = new AbortController();
+  const stallTimer = setTimeout(() => stalled.abort(new Error(`no byte arrived for ${STALLED_AFTER_MS / 1000} s`)), STALLED_AFTER_MS);
+  try {
+    await fetchInto(spec, path, stalled.signal, () => stallTimer.refresh());
+  } finally {
+    clearTimeout(stallTimer);
   }
 }
 

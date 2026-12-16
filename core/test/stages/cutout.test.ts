@@ -243,3 +243,18 @@ test("a 16-bit image and a grey image with alpha are read as 8-bit RGB", () => {
   const grey = decodeRgb(encode({ width: 2, height: 1, data: Uint8Array.from([200, 0, 7, 255]), channels: 2, depth: 8 }), "grey.png");
   assert.deepEqual([...grey.data], [200, 200, 200, 7, 7, 7]);
 });
+
+test("a model address that answers 404 fails the job and the run ends at once", async () => {
+  const server = createServer((_, response) => response.writeHead(404).end());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const world = makeWorld();
+    addBatch(world, cutoutBatch(world, "b1", picture([BODY]), { model: model(`http://127.0.0.1:${(server.address() as AddressInfo).port}/model.onnx`) }));
+    const started = Date.now();
+    assert.equal(await cliStart(world, "run").exited, 1);
+    assert.ok(Date.now() - started < 20_000, `the run took ${Date.now() - started} ms to end`);
+    assert.match(cutoutRecord(world).error ?? "", /the server answered 404/);
+  } finally {
+    server.close();
+  }
+});
