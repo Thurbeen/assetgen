@@ -76,6 +76,11 @@ export function generatedImages(config: Config): Image[] {
 
 export const VIEW_ORDER = ["front", "back", "left", "right", "top"] as const;
 
+export function rigPoseViewOfFile(file: string): string | undefined {
+  const match = /^rig_pose(?:_(back|left|right|top))?\.png$/.exec(file);
+  return match ? (match[1] ?? "front") : undefined;
+}
+
 export function viewOfFile(file: string): string | undefined {
   if (file === "concept.png") return "front";
   const match = /^concept_(back|left|right|top)\.png$/.exec(file);

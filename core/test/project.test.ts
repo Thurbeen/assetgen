@@ -10,6 +10,9 @@ import {
   poseRule,
   readProject,
   redrawPrompt,
+  rigPoseFile,
+  rigPosePrompt,
+  rigPoseViews,
   viewChecklist,
   viewPrompt,
   viewsOf,
@@ -180,4 +183,46 @@ test("project check with an asset list fails on every asset whose kind is not de
   const broken = spawnSync(process.execPath, [CLI, "project", "check", written(project), assets], { encoding: "utf8" });
   assert.equal(broken.status, 1);
   assert.match(broken.stderr, /assets\.json: /);
+});
+
+test("an animated asset gets rig-pose images of every view, redrawn from its approved concept in the pose rule", () => {
+  const gnome = { id: "tom", kind: "gnome", prompt: "A gnome with a lantern" };
+  assert.deepEqual(rigPoseViews(project, gnome), ["front", "back", "left", "right"]);
+  assert.equal(rigPoseFile("front"), "rig_pose.png");
+  assert.equal(rigPoseFile("left"), "rig_pose_left.png");
+  const front = rigPosePrompt(project, gnome, "front");
+  assert.match(front, /^Redraw this exact subject from the approved concept/);
+  assert.match(front, /facing the viewer.*A pose/);
+  assert.match(rigPosePrompt(project, gnome, "left"), /left edge of the image.*A pose/);
+  const checklist = viewChecklist(project, gnome).rig_pose;
+  assert.deepEqual(
+    checklist?.views.map((view) => view.view),
+    ["front", "back", "left", "right"],
+  );
+  assert.match(checklist?.pose ?? "", /A pose/);
+  assert.match(
+    checklist?.against.join(" ") ?? "",
+    /same design, parts, proportions and palette as the approved concept/,
+  );
+});
+
+test("a still asset gets a rig-pose image only for the views its config corrects, such as a straight-down top", () => {
+  const corrected: ProjectConfig = {
+    ...project,
+    assets: { ...project.assets, well: { rig_pose: ["top"], reason: "the approved top is angled" } },
+  };
+  assert.deepEqual(rigPoseViews(corrected, { id: "pot", kind: "planter" }), []);
+  assert.equal(viewChecklist(corrected, { id: "pot", kind: "planter" }).rig_pose, undefined);
+  assert.deepEqual(rigPoseViews(corrected, { id: "well", kind: "planter" }), ["top"]);
+  assert.match(
+    rigPosePrompt(corrected, { id: "well", kind: "planter", prompt: "A well" }, "top"),
+    /looks straight down/,
+  );
+  const run = spawnSync(
+    process.execPath,
+    [CLI, "project", "prompts", written(corrected), "well", "planter", "A stone well"],
+    { encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(Object.keys(JSON.parse(run.stdout).rig_pose), ["top"]);
 });

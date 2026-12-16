@@ -72,6 +72,7 @@ function summary(dashboard: Dashboard, config: Config) {
     device: Boolean(config.device),
     counts: {
       toReview: review.toReview.length,
+      rigPoseToReview: review.rigPose.filter((item) => item.last?.decision !== "approved").length,
       approved: review.approved.length,
       commented: review.commented.length,
       waitingQa: review.waitingQa.length,

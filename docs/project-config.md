@@ -36,6 +36,7 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |
 | `kinds.<kind>.flat` | A flat 2D image such as an icon or a UI piece: the front only, seen straight on with no perspective, centred. Its `views` must be empty. |
 | `assets.<id>.views` | Replaces the views of that asset's kind; `reason` says why, and the review shows it. |
+| `assets.<id>.rig_pose` | The views redrawn as rig-pose images for the 3D step, such as `["top"]` for a still asset whose approved top is angled. An animated asset gets every one of its views by default. |
 | `assets.<id>.body` | Replaces the body of that asset's kind, so a four-legged asset of a humanoid kind gets the creature pose. |
 | `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. A dashboard project's own `steps` win. |
 | `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |
@@ -71,9 +72,26 @@ An animated asset must be rig-ready, in its source image and in every view:
 
 An object, or a kind that is not animated, gets no pose rule: `animated` on an object has no effect. An asset's own `body` picks the row: an asset of an animated humanoid kind whose body is a creature gets the creature pose.
 
+## Rig-pose images
+
+The approved concept is the concept art: it stays locked. The 3D step needs images that follow the rules, so an asset can get rig-pose images beside it, one per view, redrawn from the approved concept with the same design, parts, proportions and palette. Only the pose and the camera change.
+
+```text
+approved concept (locked)  ──redraw──►  rig_pose.png, rig_pose_<view>.png  ──►  cutout ──► shape ──► game (rig)
+ concept.png, concept_<view>.png          reviewed and approved on their own      reads a rig-pose image over the concept view it stands for
+```
+
+| Asset | Rig-pose images |
+| --- | --- |
+| animated (it has a pose rule) | every view: the pose rule of its body, in its own design |
+| still, with `assets.<id>.rig_pose` | the views listed, such as a straight-down `top` |
+| still, without it | none |
+
+`project prompts` prints their prompts under `rig_pose`, and `project rules` prints their checklist under `rig_pose`: each view's camera and facing, the pose rule, and what must match the approved concept. In the store they are `rig_pose.png` (the front) and `rig_pose_<view>.png`, in a round of their own. The dashboard shows them beside the approved concept, as a review item of their own: its approvals use the round `rig-pose:<round>`, so approving or commenting on them never touches the concept's approval. The Python cutout stage reads `rig_pose*.png` over the concept view each stands for, so the shape and game stages, rigging included, build from them. A runner batch passes the rig-pose images to its cutout stage the same way, through the stage it needs.
+
 ## The review checklist
 
-`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the flat rule of a flat kind, the consistency rules, the framing, the shadow rule, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
+`node core/src/cli.ts project rules FILE ASSET KIND` prints the rules one asset is reviewed against, as JSON: its views with their camera and facing, its pose rule, the flat rule of a flat kind, the consistency rules, the framing, the shadow rule, the rig-pose checklist when the asset has rig-pose images, and the reason of an asset's own views. A reviewer, a person or an agent, judges each view of the asset against it, and the dashboard shows it under "View rules" on the asset's review page.
 
 ```sh
 node core/src/cli.ts project check examples/tabletop/project.json examples/tabletop/assets.json

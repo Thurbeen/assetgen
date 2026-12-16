@@ -75,6 +75,7 @@ A project is one store. Several projects are several stores, each read on its ow
   <asset>/manifest.json            rounds.<round>.stages.<stage>.files{path: sha256}
   <asset>/<stage>/<round>/<file>   the paths a manifest names, hard links to work/
   <asset>/work/<round>/<file>      what the pipeline wrote
+  <asset>/rig-pose/<round>/rig_pose.png, rig_pose_<view>.png   rig-pose images beside the approved concept
   _pipeline/approvals.json  coverage.json  palette-proposals.json
   _pipeline/manifests/*.json  logs/*.log
 ```

@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
+
+const writeJson = (path: string, data: unknown) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(data));
+};
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+
+type Item = {
+  asset: string;
+  round: string;
+  role?: string;
+  views: Record<string, { path: string; approved: boolean }>;
+  last?: { decision: string };
+  history: { round: string }[];
+  rules?: { rig_pose?: { views: { view: string }[]; against: string[] } };
+};
+type Review = { approved: Item[]; rigPose: Item[] };
+
+function buildStore(root: string): string {
+  const store = join(root, "store");
+  writeJson(join(store, "_pipeline", "coverage.json"), {
+    total: 1,
+    covered: 1,
+    partial: 0,
+    missing: 0,
+    rows: [{ id: "tom", kind: "gnome", status: "covered", round: "c1", present: ["front", "left"] }],
+  });
+  const files: Record<string, Record<string, string>> = {
+    c1: { "concept/c1/concept.png": "sha-concept", "concept/c1/concept_left.png": "sha-concept-left" },
+    rp1: { "rig-pose/rp1/rig_pose.png": "sha-rig", "rig-pose/rp1/rig_pose_left.png": "sha-rig-left" },
+  };
+  for (const [path, sha] of Object.values(files).flatMap((named) => Object.entries(named))) {
+    mkdirSync(dirname(join(store, "tom", path)), { recursive: true });
+    writeFileSync(join(store, "tom", path), sha);
+  }
+  writeJson(join(store, "tom", "manifest.json"), {
+    rounds: {
+      c1: { stages: { concept: { files: files.c1 } } },
+      rp1: { stages: { "rig-pose": { files: files.rp1 } } },
+    },
+  });
+  writeJson(join(store, "_pipeline", "approvals.json"), {
+    version: 1,
+    entries: [
+      {
+        asset: "tom",
+        round: "c1",
+        views: ["front", "left"],
+        decision: "approved",
+        comment: "",
+        view_comments: {},
+        at: "2026-12-01T10:00:00+00:00",
+      },
+    ],
+  });
+  return store;
+}
+
+describe("a rig-pose image sits beside the approved concept and is reviewed on its own", () => {
+  let root: string;
+  let store: string;
+  let base: string;
+  let server: ChildProcess;
+  const review = async () => (await (await fetch(`${base}/p/garden/api/review`)).json()) as Review;
+  const decide = (body: unknown) =>
+    fetch(`${base}/p/garden/api/decisions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "assetgen-rig-pose-"));
+    store = buildStore(root);
+    const project = join(root, "garden.project.json");
+    writeJson(project, {
+      name: "Garden",
+      canvas: { width: 512, height: 512, square_side: 512, steps: 1 },
+      style: { concept: "soft clay", edit: "Redraw in soft clay." },
+      framing: "plain background",
+      front_phrases: [],
+      facing_redraws: 0,
+      pose: { humanoid: "A" },
+      kinds: { gnome: { body: "humanoid", animated: true, views: ["left"] } },
+    });
+    const config = join(root, "dashboard.json");
+    writeJson(config, {
+      projects: [
+        {
+          id: "garden",
+          name: "Garden",
+          store,
+          project_config: project,
+          progress: { coverage: "_pipeline/coverage.json" },
+          review: { decisions: "_pipeline/approvals.json" },
+        },
+      ],
+    });
+    const port = await freePort();
+    base = `http://127.0.0.1:${port}`;
+    server = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", String(port)], {
+      stdio: "ignore",
+      env: { ...process.env, ASSETGEN_DASHBOARD_CONFIG: config },
+    });
+    for (let i = 0; i < 100; i++) {
+      try {
+        await fetch(`${base}/api/projects`);
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+    throw new Error("the dashboard did not start");
+  });
+
+  after(() => {
+    server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("the approved concept keeps its own images, and the rig-pose images form an item of their own", async () => {
+    const state = await review();
+    const concept = state.approved.find((item) => item.asset === "tom");
+    assert.deepEqual(
+      Object.values(concept?.views ?? {}).map((view) => view.path),
+      ["tom/concept/c1/concept.png", "tom/concept/c1/concept_left.png"],
+    );
+    const rig = state.rigPose.find((item) => item.asset === "tom");
+    assert.equal(rig?.role, "rig-pose");
+    assert.equal(rig?.round, "rig-pose:rp1");
+    assert.deepEqual(
+      Object.entries(rig?.views ?? {}).map(([view, image]) => [view, image.path, image.approved]),
+      [
+        ["front", "tom/rig-pose/rp1/rig_pose.png", false],
+        ["left", "tom/rig-pose/rp1/rig_pose_left.png", false],
+      ],
+    );
+    assert.deepEqual(
+      rig?.rules?.rig_pose?.views.map((view) => view.view),
+      ["front", "left"],
+    );
+    assert.match(rig?.rules?.rig_pose?.against.join(" ") ?? "", /approved concept/);
+  });
+
+  test("approving the rig-pose images leaves the concept's approval as it was", async () => {
+    assert.equal((await decide({ asset: "tom", round: "rig-pose:rp1", decision: "approve" })).status, 200);
+    const state = await review();
+    const rig = state.rigPose.find((item) => item.asset === "tom");
+    assert.equal(rig?.last?.decision, "approved");
+    assert.ok(Object.values(rig?.views ?? {}).every((view) => view.approved));
+    const concept = state.approved.find((item) => item.asset === "tom");
+    assert.ok(concept, "the concept is still approved");
+    assert.ok(concept.history.every((decision) => !decision.round.startsWith("rig-pose:")));
+    assert.equal((await decide({ asset: "tom", round: "rig-pose:rp1", decision: "approve" })).status, 409);
+    const entries = JSON.parse(readFileSync(join(store, "_pipeline", "approvals.json"), "utf8")).entries;
+    assert.deepEqual(
+      entries.map((entry: { round: string }) => entry.round),
+      ["c1", "rig-pose:rp1"],
+    );
+  });
+
+  test("a comment on the rig-pose images reopens them and not the concept", async () => {
+    assert.equal(
+      (await decide({ asset: "tom", round: "rig-pose:rp1", decision: "comment", comment: "arms too low" })).status,
+      200,
+    );
+    const state = await review();
+    assert.equal(state.rigPose.find((item) => item.asset === "tom")?.last?.decision, "comment");
+    assert.ok(state.approved.find((item) => item.asset === "tom"));
+  });
+});
