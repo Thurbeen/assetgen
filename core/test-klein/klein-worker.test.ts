@@ -11,7 +11,7 @@ import { KLEIN_TOOL, KLEIN_VARIANTS, kleinBatch, type KleinAsset } from "../src/
 import { readManifestJson, type World } from "../test/runner/support.ts";
 import { type JobResult, PROFILE, queue, run, world as newWorld } from "./support.ts";
 
-const STYLE = PROFILE.style;
+const STYLE = PROFILE.style.concept;
 const asset = (id: string, more: Partial<KleinAsset> = {}): KleinAsset => ({
   id,
   kind: "hero",
@@ -129,7 +129,7 @@ test("a batch of concept and views jobs gives rounds with sha256, provenance and
 
 const sameWay = {
   ...PROFILE,
-  sides: { ...PROFILE.sides, right: "Show this subject so that it faces the left edge of the image." },
+  view_wording: { right: "Show this subject so that it faces the left edge of the image." },
 };
 
 test("left and right views that face the same way are redrawn up to the configured count, then a finding is opened", async () => {
@@ -205,7 +205,7 @@ test("a redraw that turns the right view ends the loop with no finding", async (
   const { world, worker } = await newWorld();
   const turnsOnTheSecondSeed = {
     ...PROFILE,
-    sides: { ...PROFILE.sides, right: "Show its right side. [stand-in faces left until seed 9]" },
+    view_wording: { right: "Show its right side. [stand-in faces left until seed 9]" },
   };
   queue(
     world,

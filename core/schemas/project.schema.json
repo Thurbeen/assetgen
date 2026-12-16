@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetgen.invalid/schemas/project.schema.json",
+  "type": "object",
+  "required": ["name", "canvas", "style", "framing", "front_phrases", "facing_redraws", "pose", "kinds"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "canvas": {
+      "type": "object",
+      "required": ["width", "height", "square_side", "steps"],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "square_side": {
+          "type": "integer",
+          "minimum": 16
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "style": {
+      "type": "object",
+      "required": ["concept", "edit"],
+      "properties": {
+        "concept": {
+          "type": "string",
+          "description": "the style and palette added after an asset's prompt for its concept"
+        },
+        "edit": {
+          "type": "string",
+          "description": "put before an asset's prompt when its concept is redrawn from a reference"
+        }
+      },
+      "additionalProperties": false
+    },
+    "framing": {
+      "type": "string",
+      "description": "background, light and margin, added to the concept and every view"
+    },
+    "consistency": {
+      "type": "string",
+      "description": "what else stays the same between views, added after the generic rule"
+    },
+    "front_phrases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "phrases of a prompt that ask for the front view, dropped from the prompts of the other views"
+    },
+    "facing_redraws": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pose": {
+      "type": "object",
+      "required": ["humanoid"],
+      "properties": {
+        "humanoid": {
+          "enum": ["A", "T"],
+          "description": "the rig-ready pose of an animated humanoid"
+        }
+      },
+      "additionalProperties": false
+    },
+    "kinds": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z0-9][a-z0-9_-]*$": {
+          "type": "object",
+          "required": ["body", "views"],
+          "properties": {
+            "body": {
+              "enum": ["humanoid", "creature", "object"],
+              "description": "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs"
+            },
+            "animated": {
+              "type": "boolean",
+              "description": "the asset gets a skeleton: its source image and every view show the neutral rig-ready pose"
+            },
+            "views": {
+              "type": "array",
+              "items": {
+                "enum": ["back", "left", "right", "top"]
+              },
+              "uniqueItems": true,
+              "description": "the views drawn after the front, which is the concept itself"
+            },
+            "square": {
+              "type": "boolean",
+              "description": "drawn on a square canvas of canvas.square_side"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "description": "every asset kind of the project; an asset of a kind not named is refused"
+    },
+    "assets": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {
+          "type": "object",
+          "required": ["views"],
+          "properties": {
+            "views": {
+              "type": "array",
+              "items": {
+                "enum": ["back", "left", "right", "top"]
+              },
+              "uniqueItems": true,
+              "description": "replaces the views of the asset's kind"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "description": "views of one asset that differ from its kind's"
+    },
+    "view_wording": {
+      "type": "object",
+      "properties": {
+        "back": {
+          "type": "string",
+          "minLength": 1
+        },
+        "left": {
+          "type": "string",
+          "minLength": 1
+        },
+        "right": {
+          "type": "string",
+          "minLength": 1
+        },
+        "top": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "replaces the generic prompt of a view; the meaning the review checks stays the generic one"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Project config",
+  "description": "one project's kinds, views, pose, style and sizes; kept outside the repository unless it is an example"
+}
