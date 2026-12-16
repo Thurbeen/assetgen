@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -109,6 +110,19 @@ def replace_params(folder: Path, params: dict) -> dict:
 
 
 CUT_VIEWS = ("front", "back", "left", "right")
+RIG_POSE_OF = {
+    ("rig_pose.png" if view == "front" else f"rig_pose_{view}.png"): (
+        "concept.png" if view == "front" else f"concept_{view}.png"
+    )
+    for view in CUT_VIEWS
+}
+
+
+def concept_marks(folder: Path) -> dict[str, str]:
+    def mark(concept: Path) -> str:
+        return hashlib.sha256(concept.read_bytes()).hexdigest() if concept.exists() else ""
+
+    return {rig_pose: mark(Path(folder) / concept) for rig_pose, concept in RIG_POSE_OF.items()}
 
 
 def add_rig_pose(folder: Path, image: Path, view: str) -> dict:
@@ -117,7 +131,9 @@ def add_rig_pose(folder: Path, image: Path, view: str) -> dict:
     if not Path(image).is_file():
         raise AssetError(f"{image} is not a file")
     state = load(folder)
-    shutil.copyfile(image, Path(folder) / ("rig_pose.png" if view == "front" else f"rig_pose_{view}.png"))
+    target = "rig_pose.png" if view == "front" else f"rig_pose_{view}.png"
+    shutil.copyfile(image, Path(folder) / target)
+    state.setdefault("rig_pose", {})[target] = concept_marks(folder)[target]
     mark_stale_from(state, "cutout")
     save(folder, state)
     return state
@@ -130,9 +146,6 @@ def mark_stale_from(state: dict, stage: str) -> None:
 
 
 def record(folder: Path, stage: str, status: str, metrics: dict, seconds: float, params: dict) -> dict:
-    if stage in ("concept", "views") and status == "done":
-        for drawn_from_old in Path(folder).glob("rig_pose*.png"):
-            drawn_from_old.unlink()
     state = load(folder)
     following = STAGES[STAGES.index(stage) + 1 :]
     if following:

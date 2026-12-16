@@ -3,18 +3,23 @@ from pathlib import Path
 import torch
 from PIL import Image
 
+from .. import asset
 from . import main
 
 BIREFNET = ("ZhengPeng7/BiRefNet", "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4")
 
 
-def sources(folder: Path) -> list[tuple[str, str]]:
-    def source(rig_pose: str, concept: str) -> str:
-        return rig_pose if (folder / rig_pose).exists() else concept
+def sources(folder: Path, state: dict) -> list[tuple[str, str]]:
+    marks = asset.concept_marks(folder)
+    brought_in = state.get("rig_pose", {})
 
-    return [(source("rig_pose.png", "concept.png"), "cutout.png")] + [
-        (source(f"rig_pose_{side}.png", f"concept_{side}.png"), f"cutout_{side}.png")
-        for side in ("back", "left", "right")
+    def source(rig_pose: str) -> str:
+        current = (folder / rig_pose).exists() and brought_in.get(rig_pose) == marks[rig_pose]
+        return rig_pose if current else asset.RIG_POSE_OF[rig_pose]
+
+    return [
+        (source(rig_pose), "cutout.png" if rig_pose == "rig_pose.png" else rig_pose.replace("rig_pose", "cutout"))
+        for rig_pose in asset.RIG_POSE_OF
     ]
 
 
@@ -34,7 +39,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         ]
     )
     boxes = {}
-    pairs = sources(folder)
+    pairs = sources(folder, state)
     for source, target in pairs:
         if not (folder / source).exists():
             (folder / target).unlink(missing_ok=True)
