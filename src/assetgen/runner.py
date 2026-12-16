@@ -22,7 +22,7 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
     )
     lines = []
     try:
-        for line in process.stdout:
+        for line in process.stdout or []:
             lines.append(line)
             if log:
                 log(line)

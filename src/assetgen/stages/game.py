@@ -530,7 +530,7 @@ def joints(obj, params: dict) -> dict:
     )
     arm_band = co[(co[:, 2] > hips * 0.8) & (co[:, 2] < shoulder)]
     feet = co[co[:, 2] < top * 0.08]
-    found = {
+    found: dict[str, tuple] = {
         "hips": (0, 0, hips),
         "spine": (0, 0, (hips + chest) / 2),
         "chest": (0, 0, chest),

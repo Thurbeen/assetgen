@@ -72,7 +72,9 @@ def load_triposg() -> None:
     if triposg_commit(code) != TRIPOSG_CODE[1]:
         raise SystemExit(f"TripoSG code at {code} is missing or not at {TRIPOSG_CODE[1][:8]}: run `assetgen setup`")
     sys.path[:0] = [str(code), str(code / "scripts")]
-    sys.modules["diso"] = types.SimpleNamespace(DiffDMC=MarchingCubes)
+    diso = types.ModuleType("diso")
+    vars(diso)["DiffDMC"] = MarchingCubes
+    sys.modules["diso"] = diso
     restore_removed_diffusers_names()
 
 
@@ -80,7 +82,7 @@ def restore_removed_diffusers_names() -> None:
     from diffusers.models import normalization
 
     if not hasattr(normalization, "LayerNorm"):
-        normalization.LayerNorm = torch.nn.LayerNorm
+        vars(normalization)["LayerNorm"] = torch.nn.LayerNorm
 
 
 def mesh_from(result):
