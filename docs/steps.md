@@ -80,7 +80,7 @@ The defaults:
 | `previews`, Home previews | home | `preview` |
 | `batch-a`, Rented batch A | rented | `concept`, `views` |
 | `cutout`, Home cutout | home | `cutout` |
-| `batch-b`, Rented batch B | rented | `shape`, `texture` |
+| `batch-b`, Rented batch B | rented | `shape`, `winner`, `texture` |
 | `cpu`, CPU: retopo, bake, rig | cpu | `retopo`, `bake`, `rig`, `game` |
 | `adapters`, Adapter loop | home | `train`, `evaluate` |
 
@@ -107,13 +107,33 @@ node core/src/cli.ts gate-2 approve scout r1 batch-b.json --seed 2 --store ~/ass
 
 - An approval that names no seed, or a seed with no cutout, is refused, and nothing is written.
 - It records one `approved` review of every cutout output, so changing any of them voids it.
-- It queues batch B from the template, a batch without `assets`, named `<template name>-<asset>`. Its asset pins the kept seed's cutouts (`seed-2.cutout.png`, `seed-2-back.cutout.png`, their mattes) as inputs of the template's first stage, and lists the cutout round under `approved`, so batch B waits while the approval is void.
+- It queues batch B from the template, a batch without `assets`, named `<template name>-<asset>`. Its asset pins the kept seed's cutouts (`seed-2.cutout.png`, `seed-2-back.cutout.png`, their mattes) as inputs of every stage of the template, and lists the cutout round under `approved`, so batch B waits while the approval is void.
 - Approving again, with the other seed or after a redo of the cutout, replaces batch B. While a runner works on the store it is refused, because the runner holds the queued batch B in memory and would write it back.
 - On the Runs page, the gate 2 card offers one choice per HQ seed of the cutout. Approve stays off until one is picked, and then calls `approveGate2` with the template the dashboard config names in `batch_b`. With no `batch_b`, the Approve button sends a plain stage review, which is refused on a cutout that holds more than one seed: approve with the command above instead.
 
+## Shape tries and the winner
+
+Batch B runs N shape tries per asset from the seed kept at gate 2, and textures one of them. `batchBTemplate` in `core/src/shape-tries.ts` builds its template, a batch without `assets`:
+
+| Stage | Worker | Gate | Does |
+| --- | --- | --- | --- |
+| `shape` | the shape worker, rented | checks | writes `try-1.glb` to `try-<tries>.glb` from the kept seed's cutouts; `params.tries` is N |
+| `winner` | in-process | owner | scores each try against the approved views and waits for the owner |
+| `texture` | the texture worker, rented | checks | textures the one try the owner approved |
+
+The `winner` stage (`core/src/stages/winner.ts`) draws each try's silhouette from the front, back, left and right, as the views see it (the asset faces +Z, its left is +X), and the kept seed's cutout of the same side. Both are cropped to their outline and fitted into the same square, 128 px by default (`params.size`), so a match does not depend on framing or scale. `checkSilhouette` gives the overlap of each pair. A try's score is the mean overlap over the views; the highest score is the automatic winner, the lowest try on a tie. It writes `scores.json` (`automatic`, and per try its `score` and the overlap of each view), every silhouette as `try-<n>-<side>.png`, and each view's as `view-<side>.png`.
+
+The owner approves the winner, or picks another try:
+
+```sh
+node core/src/cli.ts winner approve scout r1 --try 3 --store ~/assets
+```
+
+`approveWinner` records one `approved` review of the winner, with `automatic try 2` or `picked try 3 over the automatic try 2` as its comment, and pins that try's mesh as an input of `texture` in the queued batch B. Exactly one texture job runs per asset: picking again replaces the pin while the texture has not run, and is refused once it has. The plain stage approval is refused on the winner, because it names no try, and approving is refused while a runner works on the store. On the Runs page, the winner card shows each try's front silhouette and score, with the automatic winner picked; Approve sends the try picked.
+
 ## Review a stage
 
-`POST /p/<project>/api/stage-reviews` with `{ "asset", "round", "stage", "decision": "approved" | "qa-passed" | "redo", "comment", "seed" }` appends an entry to `_pipeline/reviews.json` through the core (`core/src/runner/reviews.ts`). The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A redo needs a comment. A store that is not a runner store is refused with 409, so this never writes a store the runner does not own. The Runs page offers Approve (or Pass QA) and Ask for a redo on every gate that waits for a person.
+`POST /p/<project>/api/stage-reviews` with `{ "asset", "round", "stage", "decision": "approved" | "qa-passed" | "redo", "comment", "seed", "try" }` appends an entry to `_pipeline/reviews.json` through the core (`core/src/runner/reviews.ts`). The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A redo needs a comment. A store that is not a runner store is refused with 409, so this never writes a store the runner does not own. The Runs page offers Approve (or Pass QA) and Ask for a redo on every gate that waits for a person.
 
 ## Rented GPUs
 
