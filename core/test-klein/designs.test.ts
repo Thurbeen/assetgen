@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { type BatchATemplate, pickDesign } from "../src/gate-1.ts";
 import { readQueue } from "../src/runner/queue.ts";
 import { recordReview } from "../src/runner/reviews.ts";
+import { applyReviews, loadManifests, planBatch, readReviews } from "../src/runner/plan.ts";
 import { previewBatch } from "../src/workers/klein/designs.ts";
 import type { KleinAsset } from "../src/workers/klein/index.ts";
 import { workflowReport } from "../src/workflow.ts";
@@ -135,7 +136,16 @@ test("changing a design after the pick voids gate 1, and batch A waits for a new
 
   assert.equal(previewOf(world).state, "checked");
   assert.deepEqual(gateOne(world), ["hero"]);
-  assert.equal(readManifestJson(world, "hero").rounds.r1?.stages.concept, undefined);
+  const entry = readQueue(world.store).find((queued) => queued.batch.name === "a1-hero");
+  assert.ok(entry);
+  const manifests = loadManifests(world.store, [entry]);
+  const { decisions } = applyReviews(world.store, manifests, readReviews(world.store));
+  const concept = planBatch(world.store, entry.batch, manifests, decisions).find((plan) => plan.stage === "concept");
+  assert.equal(concept?.kind, "waiting");
+  assert.match(
+    concept?.kind === "waiting" ? concept.reason : "",
+    /preview in round r1 is checked: this batch waits for its approval/,
+  );
 });
 
 test("picking another design replaces the queued batch A, so one design per round goes on", async () => {
@@ -205,4 +215,33 @@ test("a pick builds batch A from the brief of the round it picks in, not from a 
 
   const concept = entry.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
   assert.match(concept.draws[0]?.prompt ?? "", /short cape/);
+});
+
+test("after none of the designs is kept, the redrawn designs can be picked in the redo's round", async () => {
+  const world = await previewed();
+  recordReview(world.store, {
+    asset: "hero",
+    round: "r1",
+    stage: "preview",
+    decision: "redo",
+    comment: "none of these",
+    by: "owner",
+  });
+  assert.deepEqual((await run(world)).failed, []);
+  const redrawn = Object.keys(readManifestJson(world, "hero").rounds["r1-2"]?.stages.preview?.outputs ?? {});
+  assert.ok(redrawn.includes("preview/r1-2/design-2.png"), JSON.stringify(redrawn));
+
+  const { queued: entry } = pickDesign(world.store, {
+    asset: "hero",
+    round: "r1-2",
+    design: 2,
+    by: "owner",
+    profile: PROFILE,
+    batchA: BATCH_A,
+  });
+
+  assert.deepEqual(Object.values(entry.batch.assets[0]?.inputs?.concept ?? {}).map((pin) => pin.file), [
+    "preview/r1-2/design-2.png",
+  ]);
+  assert.deepEqual(gateOne(world), []);
 });
