@@ -1,4 +1,5 @@
 import type { RentalSpec } from "../../rental/schema.ts";
+import { GATE_2_STAGE } from "../../seeds.ts";
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
 import {
   conceptPrompt,
@@ -220,7 +221,15 @@ export type BatchA = {
   profile: ProjectConfig;
   rental: RentalSpec;
   image?: string | null;
+  cutout?: Record<string, unknown>;
 };
+
+export const cutoutWorker = (): Worker => ({
+  transport: { kind: "in-process", stage: GATE_2_STAGE },
+  tool: { name: "assetgen-cutout", version: "1.0.0" },
+  image: null,
+  variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } },
+});
 
 const seedNumbers = Array.from({ length: HQ_SEEDS }, (_, index) => index + 1);
 const seedFile = (seed: number) => `seed-${seed}.png`;
@@ -255,7 +264,7 @@ export const hqViewsParams = (asset: BatchAAsset, profile: ProjectConfig): Klein
   ),
 });
 
-export function batchA({ name, project, round, assets, profile, rental, image = null }: BatchA): Batch {
+export function batchA({ name, project, round, assets, profile, rental, image = null, cutout = {} }: BatchA): Batch {
   const without = assets.filter((asset) => sidesOf(profile, asset).length === 0).map((asset) => asset.id);
   if (without.length > 0) throw new Error(`batch ${name}: ${without.join(", ")} have no views to draw`);
   const rented = (stageName: string, needs: string[]): Batch["stages"][number] => ({
@@ -271,8 +280,19 @@ export function batchA({ name, project, round, assets, profile, rental, image = 
     name,
     project,
     round,
-    workers: { [KLEIN]: kleinWorker({ image, rental }) },
-    stages: [rented(CONCEPT, []), rented(VIEWS, [CONCEPT])],
+    workers: { [KLEIN]: kleinWorker({ image, rental }), [GATE_2_STAGE]: cutoutWorker() },
+    stages: [
+      rented(CONCEPT, []),
+      rented(VIEWS, [CONCEPT]),
+      {
+        stage: GATE_2_STAGE,
+        worker: GATE_2_STAGE,
+        needs: [CONCEPT, VIEWS],
+        params: cutout,
+        gate: "owner",
+        placement: "local",
+      },
+    ],
     assets: assets.map((asset) => ({
       id: asset.id,
       kind: asset.kind,

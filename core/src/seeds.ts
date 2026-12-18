@@ -1,0 +1,7 @@
+export const GATE_2_STAGE = "cutout";
+
+const SEED_OUTPUT = /(?:^|\/)(seed-\d+)[.-][^/]*$/;
+
+export const seedOf = (path: string): string | undefined => SEED_OUTPUT.exec(path)?.[1];
+
+export const seedsOf = (paths: string[]): Set<string> => new Set(paths.flatMap((path) => seedOf(path) ?? []));

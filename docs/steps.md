@@ -71,7 +71,7 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 
 ## Workflow
 
-`workflowReport` in `core/src/workflow.ts` reads the same steps and places each asset in a lane. A run's position is its first open step: a failed step first, then a stage done whose owner approval waits, then a running step, then the first queued one. A run with every step done, or a refused one, has no lane; the page lists a refused run, and a step in no lane, under "Outside the lanes". An asset's position is that of a run whose owner approval waits, in any of its batches, else that of its latest run. An approval that waits at a stage no gate lists shows in its lane but counts at no gate. An approval that turns void, because the file it approved changed, opens the gate again, so the asset moves back to it.
+`workflowReport` in `core/src/workflow.ts` reads the same steps and places each asset in a lane. A run's position is its first open step: a failed step first, then a stage done whose owner approval waits, then a running step, then the first queued one. A run with every step done, or a refused one, has no lane; the page lists a refused run, and a step in no lane, under "Outside the lanes". An asset's position is that of a run whose owner approval waits, in any of its batches, else that of its latest run. An approval that waits at a stage no gate lists shows in its lane but counts at no gate. An approval that turns void, because the file it approved changed, opens the gate again, so the asset moves back to it. A waiting gate counts its candidates: the seeds among the stage's images when they are named `seed-<n>`, else its images.
 
 The defaults:
 
@@ -94,6 +94,22 @@ A lane is planned until a batch in the queue runs one of its stages. Its rounds 
 ```json
 { "workflow": { "lanes": [{ "id": "draw", "label": "Drawing", "place": "home", "stages": ["concept"] }] } }
 ```
+
+## Gate 2
+
+Gate 2 is one approval for the HQ concepts and their views, made on their cutouts. The owner keeps one of the two seeds:
+
+```sh
+node core/src/cli.ts gate-2 approve scout r1 batch-b.json --seed 2 --store ~/assets
+```
+
+`approveGate2` in `core/src/gate-2.ts` does it:
+
+- An approval that names no seed, or a seed with no cutout, is refused, and nothing is written.
+- It records one `approved` review of every cutout output, so changing any of them voids it.
+- It queues batch B from the template, a batch without `assets`, named `<template name>-<asset>`. Its asset pins the kept seed's cutouts (`seed-2.cutout.png`, `seed-2-back.cutout.png`, their mattes) as inputs of the template's first stage, and lists the cutout round under `approved`, so batch B waits while the approval is void.
+- Approving again, with the other seed or after a redo of the cutout, replaces batch B. While a runner works on the store it is refused, because the runner holds the queued batch B in memory and would write it back.
+- The Approve button of the Runs page sends a plain stage review, which is refused on a cutout that holds more than one seed: it names no kept seed. Ask for a redo there, or approve with the command above.
 
 ## Review a stage
 

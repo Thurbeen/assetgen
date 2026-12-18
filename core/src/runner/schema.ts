@@ -115,6 +115,12 @@ const BatchAsset = Type.Object(
           "inputs by stage that no stage of the batch produces, such as an approved image from an earlier batch; a stage waits while one is not the file it pins",
       }),
     ),
+    approved: Type.Optional(
+      Type.Array(Type.Object({ stage: Name, round: Name }, closed), {
+        description:
+          "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not",
+      }),
+    ),
   },
   closed,
 );

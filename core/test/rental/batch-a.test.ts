@@ -8,7 +8,7 @@ import type { DryRun } from "../../src/rental/dry-run.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
 import type { Batch } from "../../src/runner/schema.ts";
 import { batchA, type BatchAAsset } from "../../src/workers/klein/index.ts";
-import { addBatch, cliJson, fakeWorker, readManifestJson, stage, type World } from "../runner/support.ts";
+import { addBatch, cliJson, readManifestJson, type World } from "../runner/support.ts";
 import {
   creations,
   enabled,
@@ -18,6 +18,7 @@ import {
   rentalWorld,
   rentedWorker,
   RTX_4090,
+  standInCutout,
   startProvider,
   writeSettings,
 } from "./support.ts";
@@ -34,12 +35,13 @@ function approvedPreview(world: World, asset: string): BatchAAsset["reference"] 
 }
 
 function batchWithGate2(world: World, assets: string[]): Batch {
-  const a = batchA({
+  return batchA({
     name: "a1",
     project: "Tabletop",
     round: "r1",
     profile,
-    rental: rentedWorker().rental as NonNullable<Batch["workers"][string]["rental"]>,
+    rental: present(rentedWorker().rental),
+    cutout: standInCutout(world),
     assets: assets.map((id, index) => ({
       id,
       kind: "meeple",
@@ -48,11 +50,6 @@ function batchWithGate2(world: World, assets: string[]): Batch {
       reference: approvedPreview(world, id),
     })),
   });
-  return {
-    ...a,
-    workers: { ...a.workers, fake: fakeWorker(world) },
-    stages: [...a.stages, stage("gate-2-stand-in", { needs: ["concept", "views"], gate: "owner" })],
-  };
 }
 
 const outputsOf = (world: World, asset: string, stageName: string) =>
@@ -87,7 +84,7 @@ test("batch A redraws the approved preview with 2 seeds and draws back, left and
         .flatMap((side) => [`views/r1/seed-1-${side}.png`, `views/r1/seed-2-${side}.png`])
         .sort(),
     );
-    assert.equal(readManifestJson(world, asset).rounds["r1"]?.stages["gate-2-stand-in"]?.state, "checked");
+    assert.equal(readManifestJson(world, asset).rounds["r1"]?.stages["cutout"]?.state, "checked");
   }
   const state = await provider.state();
   assert.equal(creations(state).length, 1);

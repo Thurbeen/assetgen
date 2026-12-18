@@ -55,4 +55,11 @@ The design page wrote "Needs GPU spend" on unit 8. The owner's later decision ru
 | 16 | Remove Python | Delete `src/assetgen`, Gradio and the uv project; add CI. | CI fails if a `.py` file exists outside `workers/`. |
 | 17 | Style training (optional) | A training worker behind the job endpoint: approved concepts in, a klein style adapter out, pinned by hash in later image jobs. Waits on enough approved concepts. | On a fixed prompt set, QA findings per image with the adapter against without it. |
 
+## The four-lane workflow
+
+The owner accepted the four-lane workflow on 18 December 2026. It changes two things above:
+
+- **Review.** Not every stage has its own gate. Gate 1 picks one design among the home previews. Gate 2 approves the HQ concept and its views together, on their cutouts, and names the seed that goes on to the shape. [Steps](steps.md#workflow) shows both, and [Gate 2](steps.md#gate-2) the approval.
+- **Image model.** Every image stage uses FLUX.2 klein base 4B: previews, the HQ redraw and the turn adapter. See [tools and licences](tools-and-licences.md#models-that-pass-the-licence-filter).
+
 Running generation keeps working throughout: unit 1 only reads the live store, and unit 2 wraps the current stages before anything replaces them.

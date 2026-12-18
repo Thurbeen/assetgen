@@ -1,5 +1,6 @@
 import type { ProjectConfig } from "./project/schema.ts";
 import type { RentalInstance } from "./rentals-report.ts";
+import { seedsOf } from "./seeds.ts";
 import { type AssetSteps, type Run, type Step, type StepsReport, stepsReport } from "./steps.ts";
 
 export type WorkflowSpec = Required<NonNullable<ProjectConfig["workflow"]>>;
@@ -73,9 +74,14 @@ const waitsOnUser = (run: Run, step: Step) =>
   step.state === "queued" &&
   run.steps.some((other) => other.kind === "stage" && other.stage === step.stage && other.state === "done");
 
-const imagesOf = (run: Run, stage: string) =>
-  run.steps.find((step) => step.kind === "stage" && step.stage === stage)?.outputs.filter((f) => f.media === "image")
-    .length ?? 0;
+function candidatesOf(run: Run, stage: string): number {
+  const images =
+    run.steps
+      .find((step) => step.kind === "stage" && step.stage === stage)
+      ?.outputs.filter((f) => f.media === "image") ?? [];
+  const seeds = seedsOf(images.map((image) => image.path));
+  return seeds.size > 0 ? seeds.size : images.length;
+}
 
 function current(run: Run): { step: Step; status: PositionStatus } | undefined {
   const open = run.steps.filter((step) => step.state !== "done");
@@ -103,7 +109,7 @@ function positionOf(asset: AssetSteps, run: Run, spec: WorkflowSpec): AssetPosit
     stage: step.stage,
     status,
     ...(gate ? { gate: gate.id } : {}),
-    ...(status === "waits-on-user" ? { candidates: imagesOf(run, step.stage) } : {}),
+    ...(status === "waits-on-user" ? { candidates: candidatesOf(run, step.stage) } : {}),
     detail: step.detail,
   };
 }

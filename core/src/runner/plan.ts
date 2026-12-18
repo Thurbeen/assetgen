@@ -178,6 +178,17 @@ function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefin
   return undefined;
 }
 
+function unapprovedOf(
+  manifest: Manifest | undefined,
+  approved: { stage: string; round: string }[],
+): string | undefined {
+  for (const { stage, round } of approved) {
+    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state ?? "not produced";
+    if (state !== "approved") return `${stage} in round ${round} is ${state}: this batch waits for its approval`;
+  }
+  return undefined;
+}
+
 const REDO = 0;
 const ASSET_UNDER_WAY = 1;
 const NEW_ASSET = 2;
@@ -254,7 +265,9 @@ function planAsset(
     const key = jobKey(identity);
     const done = found !== undefined && isProduced(found.record);
     const stalePin = done ? undefined : stalePinOf(store, spec.id, pins);
+    const unapproved = done ? undefined : unapprovedOf(manifest, spec.approved ?? []);
     if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    else if (unapproved) plans.set(definition.stage, { ...at, kind: "waiting", reason: unapproved });
     else if (stalePin)
       plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true });
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });

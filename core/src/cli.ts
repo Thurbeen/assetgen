@@ -8,6 +8,7 @@ import { openRentals, type Rentals, rentalStatus, rentalStatusLines } from "./re
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
 import { runnerLockName, tryLock } from "./runner/lock.ts";
+import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
@@ -32,6 +33,9 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      instances that have no deletion on record
   rentals watchdog   delete every rented instance of this store that outlived the batch
                      that created it
+  gate-2 approve ASSET ROUND TEMPLATE --seed N [--by NAME]
+                     approve the cutouts of gate 2, keep HQ seed N, and queue batch B
+                     from the TEMPLATE file (a batch without assets) with that seed only
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
   --json         print the report as JSON
@@ -58,6 +62,8 @@ function options() {
       options: {
         store: { type: "string" },
         batch: { type: "string" },
+        seed: { type: "string" },
+        by: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
@@ -216,6 +222,23 @@ async function main(): Promise<number> {
     });
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
+  }
+  if (command === "gate-2" && rest.length === 4 && rest[0] === "approve") {
+    const [, asset, round, template] = rest as [string, string, string, string];
+    if (values.seed !== undefined && !/^[1-9][0-9]*$/.test(values.seed))
+      refuse(`--seed ${values.seed} is not a seed number`);
+    const seed = values.seed === undefined ? undefined : Number(values.seed);
+    const { queued } = approveGate2(store as string, {
+      asset,
+      round,
+      seed,
+      by: values.by ?? "owner",
+      batchB: readBatchFile(template) as BatchBTemplate,
+    });
+    print({ approved: asset, seed, queued: queued.batch.name }, () => [
+      `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} queued`,
+    ]);
+    return 0;
   }
   refuse(`unknown command: ${positionals.join(" ") || "(none)"}`);
 }

@@ -97,12 +97,13 @@ Placement is `local` by default. `rented` needs a `rental` block on the worker: 
 
 ### Batch A
 
-`batchA` in the same file builds rented batch A of the [workflow](steps.md#workflow) from the project config, the rental block and, per asset, the preview its owner picked at gate 1, pinned by path and sha256. Both stages are placed on the rental, so one instance draws every asset's stages back to back and is deleted when they are done, before anyone reviews them.
+`batchA` in the same file builds rented batch A of the [workflow](steps.md#workflow) from the project config, the rental block and, per asset, the preview its owner picked at gate 1, pinned by path and sha256. The two klein stages are placed on the rental, so one instance draws every asset's stages back to back and is deleted when they are done, before the cutout runs at home and before anyone reviews them.
 
 | Stage | Needs | Gate | What it does |
 | --- | --- | --- | --- |
 | `concept` | | checks | redraws the pinned preview at the final tier, once per seed: `seed-1.png` with the asset's seed, `seed-2.png` with the next one |
 | `views` | `concept` | checks | draws each of the kind's views from each seed: `seed-1-back.png`, `seed-2-back.png` and so on, with the seed after the last HQ seed |
+| `cutout` | `concept`, `views` | owner | placed at home: cuts out every HQ concept and view with the [cutout](cutout.md) stage, whose params `batchA` takes as `cutout`. Its owner gate is gate 2. |
 
 - The preview is an input of the `concept` job, named `<stage>/<file>` after the stage folder it was drawn in (`preview/design-2.png` for `preview/r1/design-2.png`), and every draw redraws from it: the HQ concepts are edits of the picked design, not new text-to-image draws.
 - A draw can name its own `seed`; without one it takes the job's. That is how one job draws both seeds with one model load.

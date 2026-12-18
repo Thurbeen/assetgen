@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { Batch } from "../../src/runner/schema.ts";
 import { makeWorld, stage, type World } from "../runner/support.ts";
+import { standInModel } from "../stages/stand-in-model.ts";
 import type { FakeBehaviour, FakeState } from "./fake-provider.ts";
 
 const FAKE_PROVIDER = join(import.meta.dirname, "fake-provider.ts");
@@ -140,4 +141,21 @@ export const creations = (state: FakeState) =>
 export function present<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("expected a value, found none");
   return value;
+}
+
+const CUTOUT_MODEL = standInModel(32);
+
+export function standInCutout(world: World): Record<string, unknown> {
+  const cache = join(world.env["HOME"] ?? "", ".cache", "assetgen", "models");
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(join(cache, `${CUTOUT_MODEL.sha256}.onnx`), CUTOUT_MODEL.bytes);
+  return {
+    model: {
+      name: "stand-in",
+      url: "http://127.0.0.1:9/never-fetched.onnx",
+      revision: "stand-in",
+      sha256: CUTOUT_MODEL.sha256,
+      size: CUTOUT_MODEL.size,
+    },
+  };
 }
