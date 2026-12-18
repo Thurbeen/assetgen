@@ -89,8 +89,10 @@ class Worker:
 
     def input_path(self, key: str, name: str) -> Path:
         folder = (self._jobs_dir / key / INPUTS_DIR).resolve()
+        if not JOB_KEY.match(key) or not name or "\0" in name:
+            raise Invalid(f"no input {name} can be kept for the job {key}")
         path = (folder / name).resolve()
-        if not JOB_KEY.match(key) or not name or not path.is_relative_to(folder) or path == folder:
+        if not path.is_relative_to(folder) or path == folder or path.is_dir():
             raise Invalid(f"no input {name} can be kept for the job {key}")
         return path
 
@@ -211,12 +213,12 @@ def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": f"no such path {self.path}"})
             try:
                 path = worker.input_path(key, unquote(name))
-            except Invalid as invalid:
-                return self._answer(HTTPStatus.BAD_REQUEST, {"error": str(invalid)})
-            path.parent.mkdir(parents=True, exist_ok=True)
+                left = int(self.headers.get("content-length", "0"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+            except (Invalid, ValueError, OSError) as refused:
+                return self._answer(HTTPStatus.BAD_REQUEST, {"error": str(refused)})
             part = path.with_name(f"{path.name}.part")
             digest = hashlib.sha256()
-            left = int(self.headers.get("content-length", "0"))
             with part.open("wb") as kept:
                 while left > 0:
                     chunk = self.rfile.read(min(left, CHUNK_BYTES))

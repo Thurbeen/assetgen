@@ -15,6 +15,7 @@ export type Gate2Approval = {
   round: string;
   seed: number | undefined;
   by: string;
+  comment?: string;
   batchB: BatchBTemplate;
 };
 
@@ -29,7 +30,7 @@ function kindOf(store: string, asset: string): string {
 
 export function approveGate2(
   store: string,
-  { asset, round, seed, by, batchB }: Gate2Approval,
+  { asset, round, seed, by, comment, batchB }: Gate2Approval,
 ): { review: Review; queued: QueueEntry } {
   if (seed === undefined)
     throw new Refusal(
@@ -71,7 +72,14 @@ export function approveGate2(
   if (problems.length) throw new Refusal(`batch B for ${asset} is refused: ${problems.join("; ")}`);
   const review = recordReview(
     store,
-    { asset, round, stage: GATE_2_STAGE, decision: "approved", comment: `kept seed ${seed}`, by },
+    {
+      asset,
+      round,
+      stage: GATE_2_STAGE,
+      decision: "approved",
+      comment: comment?.trim() ? `kept seed ${seed}: ${comment.trim()}` : `kept seed ${seed}`,
+      by,
+    },
     new Date(),
     { keepsASeed: true },
   );

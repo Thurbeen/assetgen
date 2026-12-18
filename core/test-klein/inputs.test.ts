@@ -31,15 +31,14 @@ test("the worker keeps an input sent to it in the job's folder and answers its s
   assert.deepEqual(transferred, { files: 1, bytes: bytes.length, retries: 0 });
 });
 
-test("the worker refuses an input whose name climbs out of the job's folder", async () => {
+test("the worker refuses with 400 an input name that climbs out of the job's folder, holds a NUL or sits under a file", async () => {
   const onThePod = mkdtempSync(join(tmpdir(), "pod-jobs-"));
   const worker = await startStandInWorker(makeWorld(), join(onThePod, "jobs"));
+  const put = (name: string) =>
+    fetch(`${worker.url}/jobs/${JOB_KEY}/inputs/${name}`, { method: "PUT", body: "refused" });
+  assert.equal((await put("kept.png")).status, 200);
 
-  const answered = await fetch(`${worker.url}/jobs/${JOB_KEY}/inputs/..%2F..%2F..%2Fescaped.png`, {
-    method: "PUT",
-    body: "climbs out",
-  });
-
-  assert.equal(answered.status, 400);
+  for (const name of ["..%2F..%2F..%2Fescaped.png", "bad%00name.png", "kept.png/under.png"])
+    assert.equal((await put(name)).status, 400, name);
   assert.equal(existsSync(join(onThePod, "escaped.png")), false);
 });

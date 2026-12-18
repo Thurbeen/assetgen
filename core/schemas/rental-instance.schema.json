@@ -150,7 +150,7 @@
         "retries": {
           "type": "integer",
           "minimum": 0,
-          "description": "transfers that came back cut short or changed and were made again"
+          "description": "inputs sent out and outputs brought back that arrived cut short or changed and were made again"
         }
       },
       "additionalProperties": false,

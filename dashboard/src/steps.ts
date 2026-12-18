@@ -66,6 +66,7 @@ function stepsOf(config: Config, report: StepsReport) {
   const url = withUrl(config);
   return {
     ...report,
+    keepsASeed: config.batchB !== undefined,
     assets: report.assets.map((asset) => ({
       ...asset,
       runs: asset.runs.map((run) => ({
@@ -155,6 +156,17 @@ const text = (value: unknown, field: string): string => {
   return value;
 };
 
+function batchBTemplate(path: string): BatchBTemplate {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as BatchBTemplate;
+  } catch (error) {
+    throw new Refused(
+      409,
+      `the batch B template ${path} that batch_b names cannot be read: ${(error as Error).message}`,
+    );
+  }
+}
+
 function keptSeed(seed: unknown): number | undefined {
   if (seed === undefined) return undefined;
   if (typeof seed !== "number" || !Number.isInteger(seed) || seed < 1)
@@ -167,6 +179,7 @@ export async function stageReview(config: Config, body: unknown) {
   const request = body as Record<string, unknown>;
   const decision = DECISIONS.find((known) => known === request.decision);
   if (!decision) throw new Refused(400, `decision must be one of ${DECISIONS.join(", ")}`);
+  const comment = typeof request.comment === "string" ? request.comment : "";
   const asset = text(request.asset, "asset");
   const round = text(request.round, "round");
   const stage = text(request.stage, "stage");
@@ -177,9 +190,9 @@ export async function stageReview(config: Config, body: unknown) {
         round,
         seed: keptSeed(request.seed),
         by: "owner",
-        batchB: JSON.parse(readFileSync(config.batchB, "utf8")) as BatchBTemplate,
+        comment,
+        batchB: batchBTemplate(config.batchB),
       }).review;
-    const comment = typeof request.comment === "string" ? request.comment : "";
     return recordReview(config.store, { asset, round, stage, decision, comment, by: "owner" });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);

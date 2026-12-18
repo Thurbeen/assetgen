@@ -248,6 +248,7 @@ type Rentals = {
 type StepsReport = {
   runner: boolean;
   live: boolean;
+  keepsASeed?: boolean;
   reason?: string;
   assets: { id: string; kind: string; runs: Run[] }[];
   rentals: Rentals;
@@ -2415,7 +2416,7 @@ const GATE_2_STAGE = "cutout";
 const SEED_OUTPUT = /(?:^|\/)seed-(\d+)[.-][^/]*$/;
 
 function seedsToKeep(run: Run, step: Step): number[] {
-  if (step.kind !== "gate" || step.stage !== GATE_2_STAGE) return [];
+  if (!state.steps?.keepsASeed || step.kind !== "gate" || step.stage !== GATE_2_STAGE) return [];
   const cutout = run.steps.find((s) => s.kind === "stage" && s.stage === GATE_2_STAGE);
   const seeds = (cutout?.outputs ?? []).flatMap((file) => {
     const seed = SEED_OUTPUT.exec(file.path)?.[1];

@@ -582,11 +582,14 @@ describe("every step of every run, through the dashboard", () => {
         `!document.querySelector('${card} [data-action=step-approve]').disabled`,
         "Approve once seed 2 is picked",
       );
+      await browser.evaluate(
+        `(() => { const note = document.querySelector('${card} textarea'); note.value = "thin left arm"; note.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+      );
       await browser.evaluate(`document.querySelector('${card} [data-action=step-approve]').click()`);
       await browser.until(`!document.querySelector('${card}')`, "the approval to land");
       const gate = step(await steps("gate2"), "scout", "cutout.gate");
       assert.equal(gate.state, "done");
-      assert.equal(gate.decisions.at(-1)?.comment, "kept seed 2");
+      assert.equal(gate.decisions.at(-1)?.comment, "kept seed 2: thin left arm");
       assert.ok(readQueue(gate2.store).some((entry) => entry.batch.name === "b-scout"));
     } finally {
       await browser.close();
