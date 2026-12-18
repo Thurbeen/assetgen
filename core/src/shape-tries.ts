@@ -58,8 +58,8 @@ export function texturedTry(store: string, asset: string): string | undefined {
     .map((each) => own(each.stages, TEXTURE_STAGE))
     .find((texture) => texture && isProduced(texture));
   if (!textured) return undefined;
-  const mesh = Object.keys(textured.inputs).find((name) => TRY_INPUT.test(name));
-  return TRY_INPUT.exec(mesh ?? "")?.[1] ?? "no try";
+  const tried = TRY_INPUT.exec(Object.keys(textured.inputs).find((name) => TRY_INPUT.test(name)) ?? "")?.[1];
+  return tried ? `try ${tried}` : "no pinned try";
 }
 
 function queuedBatchB(store: string, asset: string): QueueEntry {
@@ -96,8 +96,7 @@ export function approveWinner(
     .find(([path, sha256]) => path.endsWith(`/${chosen.mesh}`) && sha256 === meshSha256)?.[0];
   if (!meshSha256 || !meshFile) throw new Refusal(`the mesh of try ${winner} of ${asset} is not in its shape stage`);
   const ran = texturedTry(store, asset);
-  if (ran)
-    throw new Refusal(`the texture of ${asset} already ran for try ${ran}: exactly one texture job runs per asset`);
+  if (ran) throw new Refusal(`the texture of ${asset} already ran for ${ran}: exactly one texture job runs per asset`);
   const entry = queuedBatchB(store, asset);
   if (isHeld(runnerLockName(store)))
     throw new Refusal(`a runner is working on the store: approve the winner of ${asset} again once it stops`);

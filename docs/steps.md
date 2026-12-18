@@ -108,7 +108,7 @@ node core/src/cli.ts gate-2 approve scout r1 batch-b.json --seed 2 --store ~/ass
 - An approval that names no seed, or a seed with no cutout, is refused, and nothing is written.
 - It records one `approved` review of every cutout output, so changing any of them voids it.
 - It queues batch B from the template, a batch without `assets`, named `<template name>-<asset>`. Its asset pins the kept seed's cutouts (`seed-2.cutout.png`, `seed-2-back.cutout.png`, their mattes) as inputs of every stage of the template, and lists the cutout round under `approved`, so batch B waits while the approval is void.
-- Approving again, with the other seed or after a redo of the cutout, replaces batch B. While a runner works on the store it is refused, because the runner holds the queued batch B in memory and would write it back.
+- Approving again, with the other seed or after a redo of the cutout, replaces batch B. The try picked for the texture stays pinned: with the same seed the texture still uses it, and with another seed the shape and the winner run again and the texture waits for the new winner's approval. While a runner works on the store it is refused, because the runner holds the queued batch B in memory and would write it back.
 - On the Runs page, the gate 2 card offers one choice per HQ seed of the cutout. Approve stays off until one is picked, and then calls `approveGate2` with the template the dashboard config names in `batch_b`. With no `batch_b`, the Approve button sends a plain stage review, which is refused on a cutout that holds more than one seed: approve with the command above instead.
 
 ## Shape tries and the winner

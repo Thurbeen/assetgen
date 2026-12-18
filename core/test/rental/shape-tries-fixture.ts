@@ -26,7 +26,7 @@ function writeTallCutouts(world: World): Record<string, { file: string; sha256: 
   );
 }
 
-async function writeTries(): Promise<Record<string, string>> {
+export async function writeTries(): Promise<Record<string, string>> {
   const folder = tempDir("tries");
   const boxes: Point[] = [
     [1, 1, 1],

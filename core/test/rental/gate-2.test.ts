@@ -10,6 +10,8 @@ import { recordReview } from "../../src/runner/reviews.ts";
 import { workflowReport } from "../../src/workflow.ts";
 import type { Batch } from "../../src/runner/schema.ts";
 import { batchA } from "../../src/workers/klein/index.ts";
+import { batchBTemplate as batchBShapeTries } from "../../src/shape-tries.ts";
+import { writeTries } from "./shape-tries-fixture.ts";
 import { addBatch, cli, cliJson, fakeWorker, readManifestJson, stage, tempDir, type World } from "../runner/support.ts";
 import { enabled, present, standInCutout, rentalWorld, rentedWorker, startProvider, writeSettings } from "./support.ts";
 
@@ -204,4 +206,46 @@ test("batch B is not replaced while a runner works on the store", async (t) => {
   assert.equal(again.code, 1);
   assert.match(again.stderr, /a runner is working on the store/);
   assert.equal(readFileSync(join(world.store, "_pipeline", "queue", "b-scout.json"), "utf8"), before);
+});
+
+test("approving gate 2 again after the winner keeps the try the owner picked for the texture", async (t) => {
+  const world = await gate2Waits(t);
+  const shapeTries = batchBShapeTries({
+    name: "b",
+    project: "Tabletop",
+    round: "r1",
+    tries: 3,
+    shape: fakeWorker(world),
+    texture: fakeWorker(world),
+  });
+  const copies = await writeTries();
+  const template = join(tempDir("template"), "batch-b.json");
+  writeFileSync(
+    template,
+    JSON.stringify({
+      ...shapeTries,
+      stages: shapeTries.stages.map((each) => ({
+        ...each,
+        placement: "local",
+        params: each.stage === "shape" ? { ...each.params, copies } : each.params,
+      })),
+    }),
+  );
+  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2").code, 0);
+  assert.equal(cliJson<RunReport>(world, "run").code, 0);
+  const pick = cli(world, "winner", "approve", "scout", "r1", "--try", "3");
+  assert.equal(pick.code, 0, pick.stderr);
+
+  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2");
+  assert.equal(again.code, 0, again.stderr);
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.equal(run.code, 0, run.stderr + JSON.stringify(run.report));
+  const texture = present(readManifestJson(world, "scout").rounds["r1"]?.stages["texture"]) as unknown as {
+    inputs: Record<string, string>;
+  };
+  assert.deepEqual(
+    Object.keys(texture.inputs).filter((name) => name.startsWith("shape/")),
+    ["shape/try-3.glb"],
+  );
 });
