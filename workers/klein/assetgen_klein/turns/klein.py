@@ -13,8 +13,6 @@ from ..flux import REPO, REVISION, Flux2Klein, free_gpu_memory, quantization
 from ..model import VARIANTS, Canvas, Drawing
 from .train import LORA_TARGETS, Pair, Settings, fitted
 
-BASE = "black-forest-labs/FLUX.2-klein-base-4B"
-BASE_REVISION = "a3b4f4849157f664bdbc776fd7453c2783562f4d"
 SAMPLE_STEPS = 28
 SAMPLE_GUIDANCE = 4.0
 DTYPE = torch.float16
@@ -22,7 +20,7 @@ TOOLS = ("torch", "diffusers", "transformers", "peft", "bitsandbytes", "accelera
 
 
 class KleinTrainer:
-    revision = f"{BASE}@{BASE_REVISION}"
+    revision = f"{REPO}@{REVISION}"
 
     def __init__(self) -> None:
         self._examples: list[dict[str, Any]] = []
@@ -51,14 +49,13 @@ class KleinTrainer:
         pipe = Flux2KleinPipeline.from_pretrained(
             REPO, revision=REVISION, transformer=None, text_encoder=None, tokenizer=None, torch_dtype=torch.float32
         )
-        pipe.register_to_config(is_distilled=False)
         pipe.vae.to("cuda")
         self._examples = [self._example(pipe, pair) for pair in pairs]
         pipe.vae.to(DTYPE)
         transformer = AutoModel.from_pretrained(
-            BASE,
+            REPO,
             subfolder="transformer",
-            revision=BASE_REVISION,
+            revision=REVISION,
             torch_dtype=DTYPE,
             quantization_config=quantization("nf4", "diffusers", DTYPE),
             device_map="cuda",

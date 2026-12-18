@@ -163,7 +163,8 @@ export const RentalInstance = Type.Object(
           bytes: Type.Integer({ minimum: 0 }),
           retries: Type.Integer({
             minimum: 0,
-            description: "transfers that came back cut short or changed and were made again",
+            description:
+              "inputs sent out and outputs brought back that arrived cut short or changed and were made again",
           }),
         },
         { ...closed, description: "the outputs brought back from the instance, each checked against its sha256" },

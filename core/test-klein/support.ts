@@ -30,7 +30,10 @@ export type WorkerStatus = {
   busy: boolean;
 };
 
-export async function startStandInWorker(world: World): Promise<StandInWorker> {
+export async function startStandInWorker(
+  world: World,
+  jobsDir = join(world.store, "_pipeline", "jobs"),
+): Promise<StandInWorker> {
   if (!existsSync(PYTHON))
     throw new Error(`${PYTHON} is not there: run uv sync --locked in workers/klein, or set ASSETGEN_KLEIN_PYTHON`);
   const child = spawn(
@@ -38,7 +41,7 @@ export async function startStandInWorker(world: World): Promise<StandInWorker> {
     [
       join(WORKER_DIR, "worker.py"),
       "--jobs-dir",
-      join(world.store, "_pipeline", "jobs"),
+      jobsDir,
       "--port",
       "0",
       "--model",

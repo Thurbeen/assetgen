@@ -13,6 +13,7 @@ export type FakeBehaviour = {
   delete_delay_ms: number;
   prices: Record<string, { secure: number; community: number }>;
   cut_transfers: number;
+  cut_input_transfers: number;
 };
 
 export type FakePodView = {
@@ -32,6 +33,7 @@ export type FakeState = {
   posts: { pod: string; asset: string; stage: string; job_key: string }[];
   completed: { pod: string; asset: string; stage: string; job_key: string }[];
   transfers: { pod: string; job_key: string; file: string; whole: boolean }[];
+  inputs: { pod: string; job_key: string; name: string; whole: boolean }[];
 };
 
 type FakeJob = {
@@ -39,6 +41,7 @@ type FakeJob = {
   asset: string;
   stage: string;
   output_dir: string;
+  inputs: Record<string, { path: string; sha256: string }>;
   params: { sleep_ms?: number; samples?: unknown[]; fail?: string; draws?: { output: string }[] };
 };
 
@@ -50,9 +53,11 @@ type Pod = FakePodView & {
   workerPort?: number;
   jobs: Map<string, { job: FakeJob; doneAt: number }>;
   outputs: Map<string, Buffer>;
+  inputs: Map<string, Buffer>;
 };
 
 const API_KEY = "test-key";
+const IDLE_CONNECTION_KEPT_MS = 10 * 60 * 1000;
 const HOST = "127.0.0.1";
 const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
 
@@ -64,9 +69,26 @@ const behaviour: FakeBehaviour = {
   delete_delay_ms: 0,
   prices: {},
   cut_transfers: 0,
+  cut_input_transfers: 0,
 };
 const pods = new Map<string, Pod>();
-const state: Omit<FakeState, "pods"> = { requests: [], created: [], posts: [], completed: [], transfers: [] };
+const state: Omit<FakeState, "pods"> = {
+  requests: [],
+  created: [],
+  posts: [],
+  completed: [],
+  transfers: [],
+  inputs: [],
+};
+
+const bytesOf = (request: IncomingMessage): Promise<Buffer> =>
+  new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => resolve(Buffer.concat(chunks)));
+  });
+
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 const bodyOf = (request: IncomingMessage): Promise<string> =>
   new Promise((resolve) => {
@@ -119,6 +141,10 @@ function finishJob(pod: Pod, job: FakeJob): object {
     gpu_samples: job.params.samples ?? [],
   };
   if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
+  const missing = Object.entries(job.inputs ?? {}).find(
+    ([name, input]) => sha256(pod.inputs.get(`${job.job_key}/${name}`) ?? Buffer.alloc(0)) !== input.sha256,
+  );
+  if (missing) return { ...common, status: "failed", outputs: {}, error: `the input ${missing[0]} is not on the pod` };
   const files = job.params.draws?.map((draw) => draw.output) ?? ["made.txt"];
   const outputs: Record<string, string> = {};
   for (const file of files) {
@@ -143,8 +169,26 @@ function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: st
   response.end(whole ? bytes : bytes.subarray(0, bytes.length / 2));
 }
 
+async function receiveInput(
+  pod: Pod,
+  request: IncomingMessage,
+  response: ServerResponse,
+  jobKey: string,
+  name: string,
+) {
+  const bytes = await bytesOf(request);
+  const whole = state.inputs.filter((input) => !input.whole).length >= behaviour.cut_input_transfers;
+  const kept = whole ? bytes : bytes.subarray(0, bytes.length / 2);
+  state.inputs.push({ pod: pod.id, job_key: jobKey, name, whole });
+  pod.inputs.set(`${jobKey}/${name}`, kept);
+  send(response, 200, { sha256: sha256(kept), bytes: kept.length });
+}
+
 function workerOf(pod: Pod): Server {
   return createServer(async (request, response) => {
+    const input = request.url?.match(/^\/jobs\/([^/]+)\/inputs\/(.+)$/);
+    if (request.method === "PUT" && input)
+      return receiveInput(pod, request, response, input[1] ?? "", decodeURIComponent(input[2] ?? ""));
     if (request.method === "POST" && request.url === "/jobs") {
       const job = JSON.parse(await bodyOf(request)) as FakeJob;
       state.posts.push({ pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key });
@@ -191,6 +235,7 @@ function addPod(body: Record<string, unknown>): Pod {
     ports: (body["ports"] as string[] | undefined) ?? [],
     jobs: new Map(),
     outputs: new Map(),
+    inputs: new Map(),
   };
   pods.set(pod.id, pod);
   if (!behaviour.never_start) setTimeout(() => start(pod), behaviour.start_delay_ms);
@@ -326,4 +371,5 @@ const server = createServer(async (request, response) => {
   await api(request, response, url);
 });
 
+server.keepAliveTimeout = IDLE_CONNECTION_KEPT_MS;
 server.listen(0, HOST, () => console.log(JSON.stringify({ port: (server.address() as AddressInfo).port })));

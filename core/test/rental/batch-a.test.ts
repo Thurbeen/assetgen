@@ -90,6 +90,10 @@ test("batch A redraws the approved preview with 2 seeds and draws back, left and
   assert.equal(creations(state).length, 1);
   assert.deepEqual(state.pods, []);
   assert.equal(state.completed.length, 4);
+  assert.deepEqual(
+    state.inputs.filter((input) => input.name === "preview/design-2.png").map((input) => input.whole),
+    [true, true],
+  );
   const [record] = instanceRecords(world);
   assert.equal(record?.ended, "drained");
   const [rental] = run.report.rentals;
@@ -101,6 +105,43 @@ test("batch A redraws the approved preview with 2 seeds and draws back, left and
   assert.equal(again.code, 0, JSON.stringify(again.report));
   assert.deepEqual(again.report.waiting, []);
   assert.equal(creations(await provider.state()).length, 1);
+});
+
+test("an input cut short on its way to the instance is sent again before the job is posted", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { cut_input_transfers: 2 });
+  writeSettings(world, enabled(provider));
+  addBatch(world, batchWithGate2(world, ["scout"]));
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.equal(run.code, 0, run.stderr + JSON.stringify(run.report));
+  const state = await provider.state();
+  assert.deepEqual(
+    state.inputs.filter((input) => input.name === "preview/design-2.png").map((input) => input.whole),
+    [false, false, true],
+  );
+  assert.equal(instanceRecords(world)[0]?.transfers?.retries, 2);
+  assert.equal(readManifestJson(world, "scout").rounds["r1"]?.stages["cutout"]?.state, "checked");
+});
+
+test("an input that never reaches the instance whole fails its job unposted, and the instance is still deleted", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { cut_input_transfers: 100 });
+  writeSettings(world, enabled(provider));
+  addBatch(world, batchWithGate2(world, ["scout"]));
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.equal(run.code, 1);
+  assert.match(
+    run.report.failed[0]?.error ?? "",
+    /the input preview\/design-2\.png did not reach the instance whole after 3 transfers: it arrived as [0-9a-f]{64}/,
+  );
+  const state = await provider.state();
+  assert.equal(state.inputs.length, 3);
+  assert.deepEqual(state.posts, []);
+  assert.deepEqual(state.pods, []);
 });
 
 test("batch A creates no instance when its projection passes the ceiling", async (t) => {

@@ -1,7 +1,9 @@
 import argparse
+import hashlib
 import json
 import os
 import queue
+import re
 import sys
 import threading
 from http import HTTPStatus
@@ -22,6 +24,10 @@ STAND_IN = "stand-in"
 FLUX = "flux2-klein-4b"
 JOBS_PATH = "/jobs/"
 OUTPUTS_PART = "/outputs/"
+INPUTS_PART = "/inputs/"
+INPUTS_DIR = "inputs"
+JOB_KEY = re.compile(r"^[0-9a-f]{64}$")
+CHUNK_BYTES = 1 << 20
 RESULTS_KEPT = 1024
 
 
@@ -80,6 +86,15 @@ class Worker:
             if result is None or result["status"] != "ok" or name not in result["outputs"]:
                 return None
             return self._jobs_dir / key / self._latest[key]["output_dir"] / name
+
+    def input_path(self, key: str, name: str) -> Path:
+        folder = (self._jobs_dir / key / INPUTS_DIR).resolve()
+        if not JOB_KEY.match(key) or not name or "\0" in name:
+            raise Invalid(f"no input {name} can be kept for the job {key}")
+        path = (folder / name).resolve()
+        if not path.is_relative_to(folder) or path == folder or path.is_dir():
+            raise Invalid(f"no input {name} can be kept for the job {key}")
+        return path
 
     def status(self) -> dict[str, Any]:
         with self._guard:
@@ -191,6 +206,32 @@ def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
                 self._answer(HTTPStatus.ACCEPTED, {"job_keys": worker.accept(jobs)})
             except Invalid as invalid:
                 self._answer(HTTPStatus.BAD_REQUEST, {"error": str(invalid)})
+
+        def do_PUT(self) -> None:
+            key, inputs, name = self.path.removeprefix(JOBS_PATH).partition(INPUTS_PART)
+            if not self.path.startswith(JOBS_PATH) or not inputs:
+                return self._answer(HTTPStatus.NOT_FOUND, {"error": f"no such path {self.path}"})
+            try:
+                path = worker.input_path(key, unquote(name))
+                left = int(self.headers.get("content-length", "0"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+            except (Invalid, ValueError, OSError) as refused:
+                return self._answer(HTTPStatus.BAD_REQUEST, {"error": str(refused)})
+            part = path.with_name(f"{path.name}.part")
+            digest = hashlib.sha256()
+            with part.open("wb") as kept:
+                while left > 0:
+                    chunk = self.rfile.read(min(left, CHUNK_BYTES))
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    kept.write(chunk)
+                    left -= len(chunk)
+            if left > 0:
+                part.unlink()
+                return self._answer(HTTPStatus.BAD_REQUEST, {"error": f"the body ended {left} bytes short"})
+            part.replace(path)
+            self._answer(HTTPStatus.OK, {"sha256": digest.hexdigest(), "bytes": path.stat().st_size})
 
         def _send_output(self, path: Path | None) -> None:
             if path is None or not path.is_file():

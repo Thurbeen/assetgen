@@ -109,11 +109,11 @@ node core/src/cli.ts gate-2 approve scout r1 batch-b.json --seed 2 --store ~/ass
 - It records one `approved` review of every cutout output, so changing any of them voids it.
 - It queues batch B from the template, a batch without `assets`, named `<template name>-<asset>`. Its asset pins the kept seed's cutouts (`seed-2.cutout.png`, `seed-2-back.cutout.png`, their mattes) as inputs of the template's first stage, and lists the cutout round under `approved`, so batch B waits while the approval is void.
 - Approving again, with the other seed or after a redo of the cutout, replaces batch B. While a runner works on the store it is refused, because the runner holds the queued batch B in memory and would write it back.
-- The Approve button of the Runs page sends a plain stage review, which is refused on a cutout that holds more than one seed: it names no kept seed. Ask for a redo there, or approve with the command above.
+- On the Runs page, the gate 2 card offers one choice per HQ seed of the cutout. Approve stays off until one is picked, and then calls `approveGate2` with the template the dashboard config names in `batch_b`. With no `batch_b`, the Approve button sends a plain stage review, which is refused on a cutout that holds more than one seed: approve with the command above instead.
 
 ## Review a stage
 
-`POST /p/<project>/api/stage-reviews` with `{ "asset", "round", "stage", "decision": "approved" | "qa-passed" | "redo", "comment" }` appends an entry to `_pipeline/reviews.json` through the core (`core/src/runner/reviews.ts`). The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A redo needs a comment. A store that is not a runner store is refused with 409, so this never writes a store the runner does not own. The Runs page offers Approve (or Pass QA) and Ask for a redo on every gate that waits for a person.
+`POST /p/<project>/api/stage-reviews` with `{ "asset", "round", "stage", "decision": "approved" | "qa-passed" | "redo", "comment", "seed" }` appends an entry to `_pipeline/reviews.json` through the core (`core/src/runner/reviews.ts`). The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A redo needs a comment. A store that is not a runner store is refused with 409, so this never writes a store the runner does not own. The Runs page offers Approve (or Pass QA) and Ask for a redo on every gate that waits for a person.
 
 ## Rented GPUs
 

@@ -50,7 +50,7 @@ class Settings:
             learning_rate=float(params.get("learning_rate", 1e-4)),
             resolution=int(params.get("resolution", 512)),
             seed=int(params.get("seed", 0)),
-            draw_steps=int(params.get("draw_steps", 4)),
+            draw_steps=int(params.get("draw_steps", 28)),
         )
 
 

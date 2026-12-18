@@ -47,6 +47,7 @@ import {
   runOnWorker,
   sendTogether,
   type Transferred,
+  transferInputs,
   transferOutputs,
 } from "./transport.ts";
 
@@ -436,6 +437,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const result = await rentals
         .onTheInstance(group, async (signal) => {
           const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal };
+          await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
           const result = await runOnWorker(onTheInstance, run);
           await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
           return result;

@@ -1,7 +1,7 @@
 {
   "$schema": "../../core/schemas/project.schema.json",
   "name": "Tabletop",
-  "canvas": { "width": 768, "height": 1024, "square_side": 1024, "steps": 4 },
+  "canvas": { "width": 768, "height": 1024, "square_side": 1024, "steps": 28 },
   "style": {
     "concept": "Clean board-game miniature, matte painted plastic, pastel mint, sand and coral with one deep teal accent, rounded friendly shapes, few large forms.",
     "edit": "Redraw this subject alone as a clean board-game miniature in matte painted plastic, pastel mint, sand and coral with one deep teal accent. Keep its design and proportions."
