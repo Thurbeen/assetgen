@@ -240,8 +240,9 @@ test("after none of the designs is kept, the redrawn designs can be picked in th
     batchA: BATCH_A,
   });
 
-  assert.deepEqual(Object.values(entry.batch.assets[0]?.inputs?.concept ?? {}).map((pin) => pin.file), [
-    "preview/r1-2/design-2.png",
-  ]);
+  assert.deepEqual(
+    Object.values(entry.batch.assets[0]?.inputs?.concept ?? {}).map((pin) => pin.file),
+    ["preview/r1-2/design-2.png"],
+  );
   assert.deepEqual(gateOne(world), []);
 });

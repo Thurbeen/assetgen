@@ -21,12 +21,14 @@ export type DesignPick = {
   batchA: BatchATemplate;
 };
 
-const drawsRound = (batchRound: string, round: string) =>
-  round === batchRound || round.startsWith(`${batchRound}-`);
+const drawsRound = (batchRound: string, round: string) => round === batchRound || round.startsWith(`${batchRound}-`);
 
 function previewedAs(store: string, asset: string, round: string): { kind: string; brief: Brief } {
   const spec = readQueue(store)
-    .filter((entry) => drawsRound(entry.batch.round, round) && entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE))
+    .filter(
+      (entry) =>
+        drawsRound(entry.batch.round, round) && entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE),
+    )
     .flatMap((entry) => entry.batch.assets)
     .findLast((candidate) => candidate.id === asset && candidate.brief !== undefined);
   if (!spec?.brief)
