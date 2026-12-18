@@ -40,7 +40,7 @@ type Step = {
   error?: string;
   log?: string;
   placement?: string;
-  rental?: { name: string; gpu_type: string; state: string; cost: number };
+  rental?: { name: string; gpu_type: string; state: string; cost: number; transfers: Transfers };
   progress?: {
     step?: number;
     total?: number;
@@ -52,6 +52,7 @@ type Step = {
   metrics?: Record<string, unknown>;
 };
 type RunCounts = { failed: number; running: number };
+type Transfers = { files: number; bytes: number; retries: number };
 type Report = {
   runner: boolean;
   live: boolean;
@@ -66,6 +67,7 @@ type Report = {
       state: string;
       cost: number;
       forgotten: boolean;
+      transfers: Transfers;
     }[];
   };
 };
@@ -150,7 +152,12 @@ describe("every step of every run, through the dashboard", () => {
     );
     writeJson(
       join(rentals, "left.json"),
-      instance("left", { created_at: iso(3600), running_at: iso(3540), deleted_at: null }),
+      instance("left", {
+        created_at: iso(3600),
+        running_at: iso(3540),
+        deleted_at: null,
+        transfers: { files: 2, bytes: 1500, retries: 1 },
+      }),
     );
 
     training = makeWorld();
@@ -462,6 +469,15 @@ describe("every step of every run, through the dashboard", () => {
           await browser.evaluate<string>("document.querySelector('.rentals [role=alert]')?.textContent ?? ''"),
           /1 rented GPU is still running/,
         );
+        assert.match(
+          await browser.evaluate<string>("document.querySelector('.rentals')?.textContent ?? ''"),
+          /outputs back: 2 files, 1\.5 kB, 1 retry/,
+        );
+        await browser.evaluate(`document.querySelector('[data-run="anvil|b1"] [data-action=toggle-run]').click()`);
+        await browser.until(
+          "[...document.querySelectorAll('.step')].some((s) => s.textContent.includes('outputs back: 2 files, 1.5 kB, 1 retry'))",
+          `${viewport.name}: the shape step shows the outputs brought back from its pod`,
+        );
         await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action=toggle-run]').click()`);
         await browser.until("document.querySelector('.step')", "the steps of crate");
         assert.ok(
@@ -557,5 +573,13 @@ describe("every step of every run, through the dashboard", () => {
     const shape = step(await steps(), "anvil", "shape");
     assert.equal(shape.rental?.name, "left", "a step names the pod its batch rented for it");
     assert.equal(shape.rental?.gpu_type, "NVIDIA GeForce RTX 4090");
+  });
+
+  test("a rented GPU and the step it ran show the outputs brought back from it", async () => {
+    const { rentals } = await steps();
+    const byName = Object.fromEntries(rentals.instances.map((i) => [i.name, i]));
+    assert.deepEqual(byName.left?.transfers, { files: 2, bytes: 1500, retries: 1 });
+    assert.deepEqual(byName.done?.transfers, { files: 0, bytes: 0, retries: 0 }, "a record from before transfers");
+    assert.deepEqual(step(await steps(), "anvil", "shape").rental?.transfers, { files: 2, bytes: 1500, retries: 1 });
   });
 });
