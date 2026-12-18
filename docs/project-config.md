@@ -41,6 +41,7 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `assets.<id>.background` | Replaces the background of that asset's kind. |
 | `assets.<id>.body` | Replaces the body of that asset's kind, so a four-legged asset of a humanoid kind gets the creature pose. |
 | `steps` | `labels`, `gates` and `order`: how the dashboard names and orders the steps of a run. A dashboard project's own `steps` win. |
+| `workflow` | `lanes` and `gates` of the dashboard's workflow view. A lane has an `id`, a `label`, a `place` (`home`, `rented` or `cpu`) and the `stages` of a batch that belong to it; a gate has an `id`, a `label` and the `stages` whose owner approval it is. Each list replaces the default one; see [steps.md](steps.md#workflow). |
 | `view_wording.<view>` | Replaces the generic prompt of a view. The meaning the review checks stays the generic rule. |
 
 Every kind of the project is declared, flat ones included, so `project rules` has rules for every asset. An asset of a kind the config does not name is refused: `project check FILE ASSETS` lists every such asset of an asset list. A view outside the five below is refused when the config is read.

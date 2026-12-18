@@ -20,6 +20,7 @@ const READY: Record<string, string> = {
   "/review/all": "document.querySelector('.asset-card')",
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
+  "/workflow": "document.querySelector('.lane')",
 };
 const ROUTES = Object.keys(READY);
 const ASSET_READY = "document.querySelector('.stage img')";
@@ -36,7 +37,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/runs", "/review", "/gallery"];
+const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;

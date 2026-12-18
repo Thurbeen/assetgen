@@ -9,6 +9,7 @@ type Counts = {
   openFindings: number;
   forgottenRentals: number;
   runs: { failed: number; running: number };
+  waitingOnUser: number;
 };
 type Project = { id: string; name: string; profile?: string };
 type Summary = {
@@ -244,6 +245,43 @@ type StepsReport = {
   assets: { id: string; kind: string; runs: Run[] }[];
   rentals: Rentals;
 };
+type Waiting = {
+  asset: string;
+  kind: string;
+  batch: string;
+  lane: string | null;
+  stage: string | null;
+  status: "waits-on-user" | "failed" | "running" | "queued" | "done";
+  gate?: string;
+  candidates?: number;
+  detail: string;
+  url: string;
+};
+type WorkflowReport = {
+  runner: boolean;
+  live: boolean;
+  lanes: {
+    id: string;
+    label: string;
+    place: "home" | "rented" | "cpu";
+    built: boolean;
+    assets: string[];
+    rounds: number;
+    rentals: {
+      name: string;
+      id: string | null;
+      batch: string;
+      gpu_type: string;
+      state: Rental["state"];
+      cost: number;
+      forgotten: boolean;
+    }[];
+    cost: number;
+  }[];
+  gates: { id: string; label: string; waiting: Waiting[] }[];
+  assets: Waiting[];
+  rentals: { ceiling: number | null; spent: number; remaining: number | null; warning: boolean };
+};
 type RunFilter = "all" | "review" | "failed" | "running";
 type Pending = { asset: string; round: string; body: Record<string, unknown>; timer: number; label: string };
 
@@ -271,8 +309,10 @@ const state = {
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
   steps: undefined as StepsReport | undefined,
+  workflow: undefined as WorkflowReport | undefined,
   runFilter: "all" as RunFilter,
   runOpen: undefined as string | undefined,
+  scrollToRun: undefined as string | undefined,
   stepNotes: {} as Record<string, string>,
   stepSending: undefined as string | undefined,
   timeline: undefined as Timeline | "missing" | "failed" | undefined,
@@ -345,7 +385,8 @@ const kindIcon = (kind: string | undefined) => {
   return `<span class="k-${style}" style="background:none" title="${esc(kind ?? "")}">${icon(style)}</span>`;
 };
 
-type Route = "overview" | "monitor" | "qa" | "runs" | "review" | "waiting" | "approved" | "all" | "gallery" | "fleet";
+type Route =
+  "overview" | "monitor" | "qa" | "runs" | "workflow" | "review" | "waiting" | "approved" | "all" | "gallery" | "fleet";
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -358,6 +399,7 @@ function route(): Route {
   if (path === "/fleet") return "fleet";
   if (path === "/monitor") return "monitor";
   if (path === "/runs") return "runs";
+  if (path === "/workflow") return "workflow";
   return "overview";
 }
 const SECTION_PATH: Record<Route, string> = {
@@ -365,6 +407,7 @@ const SECTION_PATH: Record<Route, string> = {
   monitor: "/monitor",
   qa: "/monitor/qa",
   runs: "/runs",
+  workflow: "/workflow",
   review: "/review",
   waiting: "/review/waiting",
   approved: "/review/approved",
@@ -379,8 +422,8 @@ const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path
 
 function navigate(path: string) {
   history.pushState(null, "", path);
-  onRoute();
   scrollTo(0, 0);
+  onRoute();
   regions.main.focus({ preventScroll: true });
 }
 
@@ -417,6 +460,7 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
+  if (r === "workflow" && (force || !state.workflow)) state.workflow = await getJson<WorkflowReport>("/api/workflow");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet))
     state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
@@ -427,6 +471,12 @@ let shownRoute: Route | undefined;
 function onRoute() {
   if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
   shownRoute = route();
+  const run = route() === "runs" ? filters().get("run") : null;
+  if (run) {
+    state.runOpen = run;
+    state.runFilter = "all";
+    state.scrollToRun = run;
+  }
   render();
   load().catch((error) => toast(String(error), "error"));
 }
@@ -481,6 +531,15 @@ function navItems(): NavItem[] {
       count: c?.runs.failed || c?.runs.running || undefined,
       tone: c?.runs.failed ? "warn" : "live",
       tip: c ? runsTip(c.runs) : undefined,
+    },
+    {
+      route: "workflow",
+      icon: "lanes",
+      label: "Workflow",
+      short: "Flow",
+      group: "Monitor",
+      count: c?.waitingOnUser || undefined,
+      tone: "hot",
     },
     {
       route: "review",
@@ -573,7 +632,7 @@ function appBar(): string {
 
 function tabs(): string {
   const here = route();
-  const shown: Route[] = ["overview", "monitor", "qa", "runs", "review", "gallery"];
+  const shown: Route[] = ["overview", "monitor", "qa", "workflow", "runs", "review", "gallery"];
   if (state.summary?.fleet) shown.push("fleet");
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
@@ -678,6 +737,7 @@ function render() {
     monitor: monitorView,
     qa: qaView,
     runs: runsView,
+    workflow: workflowView,
     review: reviewView,
     waiting: () => decidedView("commented"),
     approved: () => decidedView("approved"),
@@ -692,6 +752,13 @@ function render() {
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
   patch(regions.tabs, tabs());
+  const run =
+    state.scrollToRun &&
+    [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
+  if (run) {
+    state.scrollToRun = undefined;
+    (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
+  }
   refreshAgo();
   if (reviewing()) updateTagHints();
   document.title = `${[state.summary?.title ?? "assetgen", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
@@ -2459,6 +2526,91 @@ function runsView(): string {
     ${rows ? `<ul class="runs" aria-label="Runs">${rows}</ul>` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`;
 }
 
+const PLACE_LABEL = { home: "home GPU", rented: "rented GPU", cpu: "CPU" } as const;
+const POSITION_LABEL: Record<Waiting["status"], string> = {
+  "waits-on-user": "waits on you",
+  failed: "failed",
+  running: "running",
+  queued: "queued",
+  done: "done",
+};
+const POSITION_TONE: Record<Waiting["status"], string> = {
+  "waits-on-user": "queued",
+  failed: "failed",
+  running: "running",
+  queued: "queued",
+  done: "done",
+};
+
+function gateCard(gate: WorkflowReport["gates"][number]): string {
+  const rows = gate.waiting
+    .map(
+      (w) =>
+        `<li><a href="${esc(w.url)}" data-nav data-waiting="${esc(w.asset)}">${kindBadge(w.kind)}<b class="ellipsis">${esc(w.asset)}</b><span class="mono note">${esc(w.stage ?? "")}${w.candidates ? ` · ${w.candidates} to pick from` : ""}</span></a></li>`,
+    )
+    .join("");
+  return `<section class="card gate-card" data-gate="${esc(gate.id)}" aria-label="${esc(gate.label)}">
+    <div class="label">${icon("review", "sm")} ${esc(gate.label)} <span class="count ${gate.waiting.length ? "hot" : "zero"}">${gate.waiting.length}</span></div>
+    ${rows ? `<ul class="waiting-list">${rows}</ul>` : `<p class="mono note">Nothing waits on you here.</p>`}
+  </section>`;
+}
+
+function spendCard(report: WorkflowReport): string {
+  const { ceiling, spent, warning } = report.rentals;
+  const used = ceiling ? Math.min(100, (spent / ceiling) * 100) : 0;
+  return `<section class="card spend-card" aria-label="Rental spend">
+    <div class="label">${icon("coins", "sm")} Rented GPUs</div>
+    <div class="kpi">${money(spent)}<small> spent${ceiling === null ? ", no ceiling set" : ` of ${money(ceiling)}`}</small></div>
+    ${ceiling === null ? "" : `<div class="bar" role="img" aria-label="${Math.round(used)}% of the ceiling spent"><i style="width:${used}%;background:${warning ? "var(--ember)" : "var(--moss)"}"></i></div>`}
+    ${warning ? `<p class="ceiling-warning" role="alert">${icon("alert", "sm")} Past 80 % of the ceiling: a new pod may be refused.</p>` : ""}
+  </section>`;
+}
+
+function laneItem(lane: WorkflowReport["lanes"][number], report: WorkflowReport): string {
+  const here = report.assets.filter((a) => a.lane === lane.id);
+  const assets = here
+    .map(
+      (a) =>
+        `<li><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)}</span><span class="badge s-${POSITION_TONE[a.status]}">${esc(POSITION_LABEL[a.status])}</span></a></li>`,
+    )
+    .join("");
+  const pods = lane.rentals
+    .map(
+      (r) =>
+        `<li data-pod="${esc(r.name)}"><span class="ellipsis"><b>${esc(r.gpu_type || "GPU")}</b> <span class="mono">${esc(r.id ?? r.name)}</span></span><span class="badge s-${r.state === "deleted" ? "done" : r.forgotten ? "failed" : "running"}">${esc(r.state)}${r.forgotten ? " · forgotten" : ""}</span><span class="mono note">${money(r.cost)} · batch ${esc(r.batch)}</span></li>`,
+    )
+    .join("");
+  const status = lane.built
+    ? `<span class="mono note">${lane.rounds} ${lane.rounds === 1 ? "round" : "rounds"}${lane.place === "rented" ? ` · ${money(lane.cost)}` : ""}</span>`
+    : `<span class="badge planned-badge">planned</span>`;
+  return `<li class="lane card${lane.built ? "" : " planned"}" data-lane="${esc(lane.id)}">
+    <div class="lane-head"><b>${esc(lane.label)}</b><span class="mono note">${PLACE_LABEL[lane.place]}</span>${status}</div>
+    ${assets ? `<ul class="lane-assets">${assets}</ul>` : lane.built ? `<p class="mono note">No asset here now.</p>` : `<p class="mono note">Not built yet: no batch runs these stages.</p>`}
+    ${pods ? `<ul class="lane-pods" aria-label="Pods">${pods}</ul>` : ""}
+  </li>`;
+}
+
+function workflowView(): string {
+  const report = state.workflow;
+  if (!report) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
+  const done = report.assets.filter((a) => a.status === "done");
+  const outside = report.assets.filter((a) => a.lane === null && a.status !== "done");
+  const outsideList = outside.length
+    ? `<section class="card outside" aria-label="Outside the lanes"><div class="label">${icon("alert", "sm")} Outside the lanes</div><ul class="lane-assets">${outside
+        .map(
+          (a) =>
+            `<li><a href="${esc(a.url)}" data-nav class="lane-asset" data-asset="${esc(a.asset)}">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.stage ?? a.batch)}: ${esc(a.detail)}</span></span><span class="badge s-${POSITION_TONE[a.status]}">${esc(POSITION_LABEL[a.status])}</span></a></li>`,
+        )
+        .join("")}</ul></section>`
+    : "";
+  return `${head("lanes", "Workflow")}
+    ${report.runner || report.live ? "" : `<p class="mono note">This project's store is not a runner store yet: every lane is planned.</p>`}
+    <div class="workflow-top">${report.gates.map(gateCard).join("")}${spendCard(report)}</div>
+    <ol class="lanes" aria-label="Lanes">${report.lanes.map((lane) => laneItem(lane, report)).join("")}</ol>
+    ${outsideList}
+    ${done.length ? `<p class="mono note">${done.length} ${done.length === 1 ? "asset has" : "assets have"} every step done: ${done.map((a) => esc(a.asset)).join(", ")}</p>` : ""}`;
+}
+
 async function reviewStep(holder: HTMLElement, action: string) {
   const key = holder.dataset.step ?? "";
   const comment = (state.stepNotes[key] ?? "").trim();
@@ -2503,6 +2655,14 @@ document.addEventListener("input", (event) => {
 const RUNS_REFRESH_MS = 5000;
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
+  if (route() === "workflow" && !document.hidden)
+    getJson<WorkflowReport>("/api/workflow")
+      .then((report) => {
+        if (JSON.stringify(report) === JSON.stringify(state.workflow)) return;
+        state.workflow = report;
+        render();
+      })
+      .catch(() => undefined);
   if (route() !== "runs" || typing || state.stepSending || document.hidden) return;
   getJson<StepsReport>("/api/steps")
     .then((report) => {

@@ -11,7 +11,7 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { thumbnail } from "./thumbnail.ts";
-import { forgottenRentals, gzippedSteps, runCounts, stageReview, steps, storeFile } from "./steps.ts";
+import { forgottenRentals, gzippedSteps, runCounts, stageReview, steps, storeFile, workflow } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
@@ -26,6 +26,7 @@ const PAGES = [
   "/gallery",
   "/fleet",
   "/runs",
+  "/workflow",
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript",
@@ -62,6 +63,11 @@ function projects(dashboard: Dashboard) {
   return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
 }
 
+function runCountsOf(config: Config) {
+  const { waitingOnUser, ...runs } = runCounts(config);
+  return { runs, waitingOnUser };
+}
+
 function summary(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
@@ -80,7 +86,7 @@ function summary(dashboard: Dashboard, config: Config) {
       waitingQa: review.waitingQa.length,
       openFindings: qa.items.filter((f) => f.open).length,
       forgottenRentals: forgottenRentals(config),
-      runs: runCounts(config),
+      ...runCountsOf(config),
     },
   };
 }
@@ -274,6 +280,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
               Vary: "Accept-Encoding",
             })
           : sendJson(res, 200, steps(config));
+      if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
       if (path.startsWith("/file/")) {
         const file = storeFile(config, decodeURIComponent(path.slice(6)));
         return file

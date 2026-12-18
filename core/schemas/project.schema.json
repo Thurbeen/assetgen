@@ -217,6 +217,69 @@
       },
       "additionalProperties": false,
       "description": "how the dashboard names and orders the steps of a run"
+    },
+    "workflow": {
+      "type": "object",
+      "properties": {
+        "lanes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "place", "stages"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "place": {
+                "enum": ["home", "rented", "cpu"],
+                "description": "where the lane's stages run"
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "the batch stages that belong to the lane"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "replaces the default lanes; a lane no batch uses shows as planned"
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "stages"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "the stages whose owner approval is this gate"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "replaces the default gates where the user decides"
+        }
+      },
+      "additionalProperties": false,
+      "description": "the lanes and user gates the dashboard's workflow view shows"
     }
   },
   "additionalProperties": false,

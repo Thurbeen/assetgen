@@ -358,6 +358,24 @@ describe("every step of every run, through the dashboard", () => {
     );
     const counts = (await (await fetch(`${base}/p/live/api/summary`)).json()) as { counts: { runs: RunCounts } };
     assert.deepEqual(counts.counts.runs, { failed: 2, running: 1 });
+    const workflow = (await (await fetch(`${base}/p/live/api/workflow`)).json()) as {
+      live: boolean;
+      lanes: { id: string; built: boolean }[];
+      assets: { asset: string; lane: string | null; stage: string | null; status: string }[];
+    };
+    assert.equal(workflow.live, true);
+    assert.deepEqual(
+      workflow.assets.map((a) => [a.asset, a.lane, a.stage, a.status]),
+      [
+        ["lantern", "batch-a", "views", "failed"],
+        ["crate", "batch-a", "concept", "failed"],
+        ["barrel", "batch-a", "concept", "queued"],
+      ],
+    );
+    assert.deepEqual(
+      workflow.lanes.filter((l) => l.built).map((l) => l.id),
+      ["batch-a"],
+    );
     assert.deepEqual(snapshot(), before);
   });
 

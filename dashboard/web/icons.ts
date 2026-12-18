@@ -7,6 +7,7 @@ export const ICONS = {
   send: "send",
   monitor: "activity",
   runs: "workflow",
+  lanes: "rows-3",
   rental: "server",
   coins: "coins",
   qa: "shield-alert",

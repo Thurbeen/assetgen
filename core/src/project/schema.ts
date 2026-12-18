@@ -118,6 +118,42 @@ export const ProjectConfig = Type.Object(
         { ...closed, description: "how the dashboard names and orders the steps of a run" },
       ),
     ),
+    workflow: Type.Optional(
+      Type.Object(
+        {
+          lanes: Type.Optional(
+            Type.Array(
+              Type.Object(
+                {
+                  id: Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$" }),
+                  label: text,
+                  place: Type.Enum(["home", "rented", "cpu"], { description: "where the lane's stages run" }),
+                  stages: Type.Array(Type.String(), { description: "the batch stages that belong to the lane" }),
+                },
+                closed,
+              ),
+              { description: "replaces the default lanes; a lane no batch uses shows as planned" },
+            ),
+          ),
+          gates: Type.Optional(
+            Type.Array(
+              Type.Object(
+                {
+                  id: Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$" }),
+                  label: text,
+                  stages: Type.Array(Type.String(), {
+                    description: "the stages whose owner approval is this gate",
+                  }),
+                },
+                closed,
+              ),
+              { description: "replaces the default gates where the user decides" },
+            ),
+          ),
+        },
+        { ...closed, description: "the lanes and user gates the dashboard's workflow view shows" },
+      ),
+    ),
   },
   {
     ...closed,

@@ -69,6 +69,32 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 
 `labels` renames a stage, `gates` renames a gate kind, and `order` puts the stages it names first, in its order; the others keep the batch's order after them.
 
+## Workflow
+
+`workflowReport` in `core/src/workflow.ts` reads the same steps and places each asset in a lane. A run's position is its first open step: a failed step first, then a stage done whose owner approval waits, then a running step, then the first queued one. A run with every step done, or a refused one, has no lane; the page lists a refused run, and a step in no lane, under "Outside the lanes". An asset's position is that of a run whose owner approval waits, in any of its batches, else that of its latest run. An approval that waits at a stage no gate lists shows in its lane but counts at no gate. An approval that turns void, because the file it approved changed, opens the gate again, so the asset moves back to it.
+
+The defaults:
+
+| Lane | Place | Stages |
+| --- | --- | --- |
+| `previews`, Home previews | home | `preview` |
+| `batch-a`, Rented batch A | rented | `concept`, `views` |
+| `cutout`, Home cutout | home | `cutout` |
+| `batch-b`, Rented batch B | rented | `shape`, `texture` |
+| `cpu`, CPU: retopo, bake, rig | cpu | `retopo`, `bake`, `rig`, `game` |
+| `adapters`, Adapter loop | home | `train`, `evaluate` |
+
+| Gate | Stages |
+| --- | --- |
+| `gate-1`, Gate 1: pick a design | `preview` |
+| `gate-2`, Gate 2: concept and views | `concept`, `views`, `cutout` |
+
+A lane is planned until a batch in the queue runs one of its stages. Its rounds are the batch rounds that run its stages; its pods are the rental records whose stages are its own. A project config's `workflow` replaces the lanes or the gates:
+
+```json
+{ "workflow": { "lanes": [{ "id": "draw", "label": "Drawing", "place": "home", "stages": ["concept"] }] } }
+```
+
 ## Review a stage
 
 `POST /p/<project>/api/stage-reviews` with `{ "asset", "round", "stage", "decision": "approved" | "qa-passed" | "redo", "comment" }` appends an entry to `_pipeline/reviews.json` through the core (`core/src/runner/reviews.ts`). The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A redo needs a comment. A store that is not a runner store is refused with 409, so this never writes a store the runner does not own. The Runs page offers Approve (or Pass QA) and Ask for a redo on every gate that waits for a person.
