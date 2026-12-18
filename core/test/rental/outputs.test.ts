@@ -5,7 +5,16 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { addBatch, cli, cliJson, readManifestJson, type World } from "../runner/support.ts";
-import { enabled, instanceRecords, rentalWorld, rentedBatch, startProvider, writeSettings } from "./support.ts";
+import {
+  enabled,
+  instanceRecords,
+  PRICE_PER_HOUR,
+  rentalWorld,
+  rentedBatch,
+  rentedWorker,
+  startProvider,
+  writeSettings,
+} from "./support.ts";
 
 const shapeOf = (world: World, asset: string) => readManifestJson(world, asset).rounds["r1"]?.stages["shape"];
 
@@ -79,4 +88,30 @@ test("an output that never arrives whole fails the job, adopts nothing, and the 
   assert.deepEqual(state.pods, []);
   assert.deepEqual(instanceRecords(world)[0]?.transfers, { files: 0, bytes: 0, retries: 2 });
   assert.equal(run.report.rentals[0]?.outcome, "drained");
+});
+
+test("the retries of a transfer the ceiling cuts short stay on the instance record", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { cut_transfers: 100 });
+  const secondsTheCeilingBuys = 1;
+  writeSettings(world, enabled(provider, { ceiling: (PRICE_PER_HOUR * secondsTheCeilingBuys) / 3600 }));
+  addBatch(
+    world,
+    rentedBatch(
+      "b1",
+      ["anvil"],
+      {},
+      {
+        workers: { gpu: rentedWorker({ startup_seconds: 0, seconds_per_job: 0, poll_ms: 3000 }) },
+      },
+    ),
+  );
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.equal(run.code, 1);
+  assert.match(run.report.failed[0]?.error ?? "", /rentals\.ceiling .* was reached/);
+  const [record] = instanceRecords(world);
+  assert.equal(record?.ended, "budget");
+  assert.deepEqual(record?.transfers, { files: 0, bytes: 0, retries: 1 });
 });

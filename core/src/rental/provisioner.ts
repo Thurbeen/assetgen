@@ -137,6 +137,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   const rentals: RentalSettings = readSettings(store).rentals ?? {};
   const sessions = new Map<string, Session>();
   const endedIn = new Map<string, string>();
+  const releasedRecords = new Map<string, RentalInstance>();
   const outcomes = new Map<string, Omit<RentalOutcome, "remaining">>();
   let provider: Provider | undefined;
   let troubled = false;
@@ -269,6 +270,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   function release(session: Session, ended: InstanceEnd, reason?: string): Promise<void> {
     if (sessions.get(idOf(session.group)) !== session) return Promise.resolve();
     sessions.delete(idOf(session.group));
+    releasedRecords.set(idOf(session.group), session.record);
     clearTimeout(session.ceilingTimer);
     const released = deleteAndNote(session, ended, reason);
     releasing.add(released);
@@ -505,10 +507,13 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     },
 
     transferFailed(group: RentedGroup, transferred: Transferred) {
+      if (transferred.files + transferred.retries === 0) return;
       const session = sessions.get(idOf(group));
-      if (!session || transferred.files + transferred.retries === 0) return;
-      addTransfers(session.record, transferred);
-      save(session.record);
+      const record = session?.record ?? releasedRecords.get(idOf(group));
+      if (!record) return;
+      addTransfers(record, transferred);
+      if (session) save(record);
+      else writeInstance(store, record);
     },
 
     async lost(group: RentedGroup): Promise<string | undefined> {

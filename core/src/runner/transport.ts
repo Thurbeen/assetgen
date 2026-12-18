@@ -1,7 +1,20 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, parseJobResult } from "../documents.ts";
@@ -196,14 +209,35 @@ const PROGRESS_FILE = "progress.json";
 
 export type Transferred = { files: number; bytes: number; retries: number };
 
-type Fetched = { bytes: Buffer } | { problem: string };
+type Fetched = { sha256: string; bytes: number } | { problem: string };
 
-async function outputBytes(url: string, jobKey: string, file: string, signal?: AbortSignal): Promise<Fetched> {
+function hashing(): { hash: ReturnType<typeof createHash>; counted: { bytes: number }; through: Transform } {
+  const hash = createHash("sha256");
+  const counted = { bytes: 0 };
+  const through = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      hash.update(chunk);
+      counted.bytes += chunk.length;
+      done(null, chunk);
+    },
+  });
+  return { hash, counted, through };
+}
+
+async function fetchOutput(
+  url: string,
+  jobKey: string,
+  file: string,
+  part: string,
+  signal?: AbortSignal,
+): Promise<Fetched> {
   const path = file.split("/").map(encodeURIComponent).join("/");
   try {
     const response = await fetch(`${jobsUrl(url)}/${jobKey}/outputs/${path}`, signal ? { signal } : undefined);
-    if (!response.ok) return { problem: `the worker answered ${response.status}` };
-    return { bytes: Buffer.from(await response.arrayBuffer()) };
+    if (!response.ok || !response.body) return { problem: `the worker answered ${response.status}` };
+    const { hash, counted, through } = hashing();
+    await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), through, createWriteStream(part));
+    return { sha256: hash.digest("hex"), bytes: counted.bytes };
   } catch (error) {
     if (signal?.aborted) throw new JobFailure(`the transfer of the output ${file} was given up`);
     return { problem: `the transfer broke: ${(error as Error).message}` };
@@ -217,8 +251,6 @@ function showTransfer(dir: string, file: string, done: number, total: number) {
   );
 }
 
-const sha256Of = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-
 export async function transferOutputs(
   url: string,
   run: JobRun,
@@ -231,22 +263,26 @@ export async function transferOutputs(
   for (const [file, sha256] of outputs) {
     showTransfer(run.dir, file, transferred.files, outputs.length);
     const target = join(run.dir, run.job.output_dir, file);
+    const part = `${target}.part`;
+    mkdirSync(dirname(target), { recursive: true });
     for (let attempt = 1; ; attempt += 1) {
-      const fetched = await outputBytes(url, run.job.job_key, file, run.signal);
+      const fetched = await fetchOutput(url, run.job.job_key, file, part, run.signal).catch((error: unknown) => {
+        rmSync(part, { force: true });
+        throw error;
+      });
       const problem =
         "problem" in fetched
           ? fetched.problem
-          : sha256Of(fetched.bytes) === sha256
+          : fetched.sha256 === sha256
             ? undefined
-            : `its sha256 was ${sha256Of(fetched.bytes)}`;
+            : `its sha256 was ${fetched.sha256}`;
       if (problem === undefined && "bytes" in fetched) {
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(`${target}.part`, fetched.bytes);
-        renameSync(`${target}.part`, target);
+        renameSync(part, target);
         transferred.files += 1;
-        transferred.bytes += fetched.bytes.length;
+        transferred.bytes += fetched.bytes;
         break;
       }
+      rmSync(part, { force: true });
       if (attempt === OUTPUT_TRANSFER_ATTEMPTS)
         throw new JobFailure(
           `the output ${file} did not come back whole from the instance after ${OUTPUT_TRANSFER_ATTEMPTS} transfers: ${problem}`,
