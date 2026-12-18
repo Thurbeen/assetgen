@@ -26,6 +26,7 @@ test("the committed JSON Schema files are the schemas the code validates with", 
 test("every document of the contract has a schema with an id and a title", () => {
   const generated = jsonSchemas();
   assert.deepEqual(Object.keys(generated).sort(), [
+    "adapters",
     "approvals",
     "batch",
     "batch-manifest",

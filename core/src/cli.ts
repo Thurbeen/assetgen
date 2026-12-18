@@ -8,6 +8,7 @@ import { openRentals, type Rentals, rentalStatus, rentalStatusLines } from "./re
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
 import { runnerLockName, tryLock } from "./runner/lock.ts";
+import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
@@ -40,6 +41,10 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   winner approve ASSET ROUND [--try N] [--by NAME]
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given
+  adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
+  adapters init LOOP TEMPLATE [--every N]
+                     train an adapter LOOP from the TEMPLATE file (a batch without round
+                     and assets): each N new approvals (default 50) queue its next round
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
   --json         print the report as JSON
@@ -68,6 +73,7 @@ function options() {
         batch: { type: "string" },
         seed: { type: "string" },
         try: { type: "string" },
+        every: { type: "string" },
         by: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
@@ -243,6 +249,25 @@ async function main(): Promise<number> {
     print({ approved: asset, seed, queued: queued.batch.name }, () => [
       `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} queued`,
     ]);
+    return 0;
+  }
+  if (command === "adapters" && rest.length === 0) {
+    const loops = adapterReport(store as string);
+    print({ loops }, () =>
+      loops.flatMap((loop) => [
+        `${loop.loop}: ${loop.new_approvals} of ${loop.every} approvals to the next round, kept ${loop.kept ? `round ${loop.kept.round} ${loop.kept.sha256}` : "none"}`,
+        ...loop.rounds.map((round) => `  round ${round.round} (${round.batch}): ${round.state}${round.sha256 ? ` ${round.sha256}` : ""}`),
+      ]),
+    );
+    return 0;
+  }
+  if (command === "adapters" && rest.length === 3 && rest[0] === "init") {
+    const [, loop, template] = rest as [string, string, string];
+    if (values.every !== undefined && !/^[1-9][0-9]*$/.test(values.every))
+      refuse(`--every ${values.every} is not a number of approvals`);
+    const every = values.every === undefined ? DEFAULT_ROUND_EVERY : Number(values.every);
+    initLoop(store as string, loop, readBatchFile(template) as RoundTemplate, every);
+    print({ loop, every }, () => [`adapter loop ${loop}: a round is queued every ${every} new approvals`]);
     return 0;
   }
   if (command === "winner" && rest.length === 3 && rest[0] === "approve") {

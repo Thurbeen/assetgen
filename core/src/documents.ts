@@ -1,6 +1,6 @@
 import type { Static, TSchema } from "typebox";
 import { parse } from "./contract.ts";
-import { Batch, QueueEntry, RunnerEvent, StoreMarker } from "./runner/schema.ts";
+import { AdapterRegistry, Batch, QueueEntry, RunnerEvent, StoreMarker } from "./runner/schema.ts";
 import { HashedFiles, ImageDigest, Sha256, StorePath, Timestamp } from "./schema/common.ts";
 import { RentalBatch, RentalInstance, Settings } from "./rental/schema.ts";
 import * as StoreV1 from "./schema/store-v1.ts";
@@ -46,6 +46,7 @@ export const SCHEMAS = {
   settings: Settings,
   "rental-instance": RentalInstance,
   "rental-batch": RentalBatch,
+  adapters: AdapterRegistry,
 } satisfies Record<string, TSchema>;
 
 const parser =
@@ -67,6 +68,7 @@ export const parseBatch = parser(Batch);
 export const parseQueueEntry = parser(QueueEntry);
 export const parseRunnerEvent = parser(RunnerEvent);
 export const parseStoreMarker = parser(StoreMarker);
+export const parseAdapterRegistry = parser(AdapterRegistry);
 
 export const SCHEMA_ID_BASE = "https://assetgen.invalid/schemas";
 

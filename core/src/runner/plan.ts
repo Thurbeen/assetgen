@@ -8,6 +8,7 @@ import { readJson, readManifest } from "../store.ts";
 import { TRY_INPUT, WINNER_STAGE } from "../seeds.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
+import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 
@@ -231,6 +232,9 @@ function planAsset(
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
     for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
     blockedBy ??= unpinnedTryOf(definition, spec.id, pins, plans.get(WINNER_STAGE));
+    const params = { ...definition.params, ...own(spec.params, definition.stage) };
+    const adapter = typeof params.adapter === "string" ? keptAdapter(store, params.adapter) : null;
+    if (adapter) inputs.push({ name: adapterInputName(adapter.loop), file: adapter.file, sha256: adapter.sha256 });
     if (blockedBy) {
       plans.set(definition.stage, {
         ...at,
@@ -245,7 +249,6 @@ function planAsset(
       throw new Refusal(
         `batch ${batch.name}: stage ${definition.stage} names the worker ${definition.worker}, which the batch does not define`,
       );
-    const params = { ...definition.params, ...own(spec.params, definition.stage) };
     const identity: JobIdentity = {
       stage: definition.stage,
       asset: spec.id,
