@@ -167,7 +167,12 @@ type FleetTask = {
   name: string;
   phase: string;
   request: string;
-  questions: string[];
+  role: string;
+  step: string;
+  assets: string[];
+  runs: string[];
+  questions: { id: string; text: string }[];
+  findings: { id: string; title: string; severity: string }[];
   paused: boolean;
   needsAttention: boolean;
   result?: { outcome: string; generation: number; summary: string };
@@ -1352,11 +1357,25 @@ function fleetView(): string {
   <div class="fleet">${state.fleet
     .map((t) => {
       const waits = [
-        ...t.questions.map((q) => `<span class="badge wait">${icon("question", "sm")} ${esc(q)}</span>`),
+        ...t.questions.map(
+          (q) =>
+            `<div><span class="badge wait">${icon("question", "sm")} ${esc(q.id)}</span>${q.text ? ` <span class="muted">${esc(q.text)}</span>` : ""}</div>`,
+        ),
         t.paused ? `<span class="badge wait">${icon("paused", "sm")} Paused</span>` : "",
         t.needsAttention ? `<span class="badge attn">${icon("attention", "sm")} NeedsAttention</span>` : "",
       ].join("");
-      return `<div class="task"><div><b>${esc(t.name)}</b><div class="mono">${esc(t.phase)}</div></div><div class="muted">${esc(t.request)}</div>
+      const links = [
+        ...t.assets.map((a) => `<a data-nav href="${esc(assetHref(a))}">${esc(a)}</a>`),
+        ...t.runs.map((r) => `<a data-nav href="${ROUTE_PATH.runs}">${icon("runs", "sm")} ${esc(r)}</a>`),
+      ].join(" ");
+      const findings = t.findings
+        .map(
+          (f) =>
+            `<div class="faint">${icon("alert", "sm")} ${esc([f.severity, f.title || f.id].filter(Boolean).join(": "))}</div>`,
+        )
+        .join("");
+      return `<div class="task"><div><b>${esc(t.name)}</b><div class="mono">${esc([t.role, t.phase].filter(Boolean).join(" · "))}</div></div>
+        <div class="muted"><div>${esc(t.request)}</div>${t.step ? `<div class="mono ellipsis" title="${esc(t.step)}">${esc(t.step)}</div>` : ""}${links ? `<div>${links}</div>` : ""}${findings}</div>
         <div>${waits || `<span class="faint">not waiting</span>`}</div>
         <div style="text-align:right">${t.result ? `<span class="outcome-${esc(t.result.outcome)}" title="${esc(t.result.summary)}">${esc(t.result.outcome)} · g${t.result.generation}</span>` : `<span class="faint">no result</span>`}
         ${t.changes.map((u) => `<div><a href="${esc(webLink(u))}" target="_blank" rel="noreferrer">${icon("change", "sm")} ${esc(u.split("/").slice(-3).join("/").replace("/pull/", "#"))}</a></div>`).join("")}</div></div>`;
