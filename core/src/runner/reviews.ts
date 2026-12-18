@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { parseReviews, type Review } from "../documents.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import { isProduced, loadManifest, readReviews } from "./plan.ts";
+import { designsIn, PREVIEW_STAGE } from "../designs.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
 import { assertRunnerStore, PIPELINE, Refusal } from "./queue.ts";
 
@@ -29,6 +30,8 @@ export function recordReview(
     throw new Refusal(
       `the winner of ${request.asset} is approved with its try: assetgen winner approve ${request.asset} ${request.round} [--try <n>]`,
     );
+  if (request.stage === PREVIEW_STAGE && designsIn(Object.keys(record.outputs)) > 1 && approves)
+    throw new Refusal(`gate 1 of ${request.asset} is approved by picking one of its designs on the dashboard`);
   if (request.decision === "redo" && !request.comment.trim())
     throw new Refusal("a redo needs a comment that says what to change");
   const entry: Review = { ...request, outputs: { ...record.outputs }, at: at.toISOString() };

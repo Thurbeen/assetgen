@@ -299,6 +299,36 @@
               "additionalProperties": false
             },
             "description": "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not"
+          },
+          "brief": {
+            "type": "object",
+            "required": ["prompt", "seed"],
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "style": {
+                "type": "string"
+              },
+              "edit_style": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 16
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 16
+              }
+            },
+            "additionalProperties": false,
+            "description": "what the asset is drawn from, kept so a later batch starts from the same brief, as batch A does after gate 1"
           }
         },
         "additionalProperties": false

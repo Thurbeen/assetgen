@@ -1629,9 +1629,10 @@ document.addEventListener("click", (event) => {
       return render();
     case "step-approve":
     case "step-qa":
+    case "step-pick":
     case "step-redo": {
       const holder = target.closest<HTMLElement>("[data-step]");
-      if (holder) void reviewStep(holder, action);
+      if (holder) void reviewStep(holder, action, target.closest<HTMLElement>("[data-action]") ?? undefined);
       return;
     }
     case "more":
@@ -2455,12 +2456,35 @@ function tryPicker(key: string, asset: string, run: Run, step: Step): string {
   return `<fieldset class="seed-pick"><legend class="mono note">Texture one shape try of ${esc(asset)}: the best silhouette match unless you pick another</legend><div class="row">${choices}</div></fieldset>`;
 }
 
+const PREVIEW_STAGE = "preview";
+const DESIGN_FILE = /^design-(\d+)\.png$/;
+
+type Design = { design: string; url: string };
+
+const designsOf = (run: Run, step: Step): Design[] =>
+  (run.steps.find((s) => s.kind === "stage" && s.stage === step.stage)?.outputs ?? []).flatMap((file) => {
+    const design = DESIGN_FILE.exec(file.name)?.[1];
+    return design && file.url ? [{ design, url: file.url }] : [];
+  });
+
+function designPicks(asset: string, designs: Design[], step: Step, key: string, busy: boolean): string {
+  const pick = ({ design, url }: Design) =>
+    `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}"><button class="btn approve" data-action="step-pick" data-design="${esc(design)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
+  return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
+    <p class="mono note">Gate 1: pick one design. Batch A redraws it in high quality.</p>
+    <div class="designs">${designs.map(pick).join("")}</div>
+    <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
+    <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div></div>`;
+}
+
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && stepReady(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
   if (!state.steps?.runner || !stepReady(run.steps, step)) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
+  const designs = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designsOf(run, step) : [];
+  if (designs.length) return designPicks(asset, designs, step, key, busy);
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
@@ -2699,7 +2723,7 @@ function workflowView(): string {
     ${done.length ? `<p class="mono note">${done.length} ${done.length === 1 ? "asset has" : "assets have"} every step done: ${done.map((a) => esc(a.asset)).join(", ")}</p>` : ""}`;
 }
 
-async function reviewStep(holder: HTMLElement, action: string) {
+async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLElement) {
   const key = holder.dataset.step ?? "";
   const comment = (state.stepNotes[key] ?? "").trim();
   if (action === "step-redo" && !comment) {
@@ -2709,27 +2733,33 @@ async function reviewStep(holder: HTMLElement, action: string) {
   }
   const decision = action === "step-redo" ? "redo" : action === "step-qa" ? "qa-passed" : "approved";
   const pickedTry = holder.querySelector<HTMLInputElement>("[data-step-try]:checked")?.value;
+  const picking = action === "step-pick";
+  const design = Number(clicked?.dataset.design);
   state.stepSending = key;
   render();
   try {
-    const res = await fetch(`${BASE}/api/stage-reviews`, {
+    const where = { asset: holder.dataset.asset, round: holder.dataset.round };
+    const res = await fetch(`${BASE}/api/${picking ? "designs/pick" : "stage-reviews"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        asset: holder.dataset.asset,
-        round: holder.dataset.round,
-        stage: holder.dataset.stage,
-        decision,
-        comment,
-        ...(decision === "approved" && state.stepSeeds[key] !== undefined ? { seed: state.stepSeeds[key] } : {}),
-        ...(decision === "approved" && pickedTry ? { try: Number(pickedTry) } : {}),
-      }),
+      body: JSON.stringify(
+        picking
+          ? { ...where, design }
+          : {
+              ...where,
+              stage: holder.dataset.stage,
+              decision,
+              comment,
+              ...(decision === "approved" && state.stepSeeds[key] !== undefined ? { seed: state.stepSeeds[key] } : {}),
+              ...(decision === "approved" && pickedTry ? { try: Number(pickedTry) } : {}),
+            },
+      ),
     });
     if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
     delete state.stepNotes[key];
     delete state.stepSeeds[key];
     delete state.stepTries[key];
-    toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${decision}`);
+    toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${picking ? `design ${design} picked` : decision}`);
     state.steps = await getJson<StepsReport>("/api/steps");
   } catch (error) {
     toast(`Not recorded: ${(error as Error).message}`, "error");

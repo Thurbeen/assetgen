@@ -29,6 +29,7 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `consistency` | Optional: what else stays the same between views, added after the generic consistency rule. |
 | `front_phrases` | Phrases of a prompt that ask for the front view, dropped from the other views' prompts. |
 | `facing_redraws` | The most redraws of the right view when left and right face the same way. |
+| `designs` | Optional: how many preview designs are drawn per asset for gate 1, where you pick one. 3 when absent. |
 | `pose.humanoid` | `A` or `T`: the rig-ready pose of every animated humanoid. |
 | `kinds.<kind>.body` | `humanoid` (two arms, two legs), `creature` (any other body with limbs) or `object`. |
 | `kinds.<kind>.animated` | The kind gets a skeleton: its source image and every view show the rig-ready pose. |

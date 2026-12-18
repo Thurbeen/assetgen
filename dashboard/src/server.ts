@@ -11,7 +11,16 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { thumbnail } from "./thumbnail.ts";
-import { forgottenRentals, gzippedSteps, runCounts, stageReview, steps, storeFile, workflow } from "./steps.ts";
+import {
+  designPick,
+  forgottenRentals,
+  gzippedSteps,
+  runCounts,
+  stageReview,
+  steps,
+  storeFile,
+  workflow,
+} from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
@@ -255,6 +264,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
         return await postJson(req, res, (body) => stageReview(config, body));
+      if (req.method === "POST" && path === "/api/designs/pick")
+        return await postJson(req, res, (body) => designPick(config, body));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");

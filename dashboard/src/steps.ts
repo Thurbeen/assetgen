@@ -9,6 +9,7 @@ import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
+import { type BatchATemplate, pickDesign } from "../../core/src/gate-1.ts";
 import { workflowOf } from "../../core/src/workflow.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -212,6 +213,38 @@ export async function stageReview(config: Config, body: unknown) {
       return approveWinner(config.store, { asset, round, pick: wholeNumber(request.try, "try"), by: "owner", comment })
         .review;
     return recordReview(config.store, { asset, round, stage, decision, comment, by: "owner" });
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}
+
+function batchATemplate(path: string): BatchATemplate {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as BatchATemplate;
+  } catch (error) {
+    throw new Refused(409, `the batch_a template cannot be read: ${(error as Error).message}`);
+  }
+}
+
+export async function designPick(config: Config, body: unknown) {
+  if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
+  const request = body as Record<string, unknown>;
+  const design = request.design;
+  if (typeof design !== "number" || !Number.isInteger(design) || design < 1)
+    throw new Refused(400, "design must be a whole number from 1");
+  if (!config.project) throw new Refused(409, "this project has no project_config: batch A cannot be built");
+  if (!config.batchA) throw new Refused(409, "this project has no batch_a template: batch A cannot be queued");
+  try {
+    const { queued } = pickDesign(config.store, {
+      asset: text(request.asset, "asset"),
+      round: text(request.round, "round"),
+      design,
+      by: "owner",
+      profile: config.project,
+      batchA: batchATemplate(config.batchA),
+    });
+    return { batch: queued.batch.name };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;

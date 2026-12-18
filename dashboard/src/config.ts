@@ -10,6 +10,7 @@ export type Config = {
   name: string;
   profile?: string;
   project?: ProjectConfig;
+  batchA?: string;
   batchB?: string;
   store: string;
   kinds: Record<string, string>;
@@ -46,6 +47,7 @@ type Raw = {
   name?: string;
   profile?: string;
   project_config?: string;
+  batch_a?: string;
   batch_b?: string;
   store?: string;
   title?: string;
@@ -162,6 +164,7 @@ function loadProject(raw: Raw): Config {
     name: raw.name ?? raw.id ?? DEFAULT_TITLE,
     ...(raw.profile ? { profile: raw.profile } : {}),
     ...(project ? { project } : {}),
+    ...(raw.batch_a ? { batchA: inProfiles(raw.batch_a) } : {}),
     ...(raw.batch_b ? { batchB: inProfiles(raw.batch_b) } : {}),
     store,
     kinds: { ...(project ? iconsOf(project) : {}), ...raw.kinds },

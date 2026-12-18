@@ -121,6 +121,23 @@ const BatchAsset = Type.Object(
           "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not",
       }),
     ),
+    brief: Type.Optional(
+      Type.Object(
+        {
+          prompt: Type.String({ minLength: 1 }),
+          seed: Type.Integer({ minimum: 0 }),
+          style: Type.Optional(Type.String()),
+          edit_style: Type.Optional(Type.String()),
+          width: Type.Optional(Type.Integer({ minimum: 16 })),
+          height: Type.Optional(Type.Integer({ minimum: 16 })),
+        },
+        {
+          ...closed,
+          description:
+            "what the asset is drawn from, kept so a later batch starts from the same brief, as batch A does after gate 1",
+        },
+      ),
+    ),
   },
   closed,
 );

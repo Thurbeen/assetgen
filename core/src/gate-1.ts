@@ -1,0 +1,89 @@
+import { designFile, PREVIEW_STAGE } from "./designs.ts";
+import { parseBatch, type Review } from "./documents.ts";
+import { own } from "./runner/files.ts";
+import { isHeld, runnerLockName } from "./runner/lock.ts";
+import { loadManifest } from "./runner/plan.ts";
+import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
+import { recordReview } from "./runner/reviews.ts";
+import type { Batch, QueueEntry } from "./runner/schema.ts";
+import { type BatchA, batchA } from "./workers/klein/index.ts";
+import { type Brief, kleinAssetOf } from "./workers/klein/designs.ts";
+import type { ProjectConfig } from "./project/index.ts";
+
+export type BatchATemplate = Omit<BatchA, "assets" | "profile" | "round">;
+
+export type DesignPick = {
+  asset: string;
+  round: string;
+  design: number;
+  by: string;
+  profile: ProjectConfig;
+  batchA: BatchATemplate;
+};
+
+const isRedoOf = (batchRound: string, round: string) => round.startsWith(`${batchRound}-`);
+
+function briefIn(store: string, asset: string, drew: (batchRound: string) => boolean) {
+  return readQueue(store)
+    .filter((entry) => drew(entry.batch.round) && entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE))
+    .flatMap((entry) => entry.batch.assets)
+    .findLast((candidate) => candidate.id === asset && candidate.brief !== undefined);
+}
+
+function previewedAs(store: string, asset: string, round: string): { kind: string; brief: Brief } {
+  const spec =
+    briefIn(store, asset, (batchRound) => batchRound === round) ??
+    briefIn(store, asset, (batchRound) => isRedoOf(batchRound, round));
+  if (!spec?.brief)
+    throw new Refusal(`no queued batch draws the designs of ${asset}: there is no gate 1 to pick at in round ${round}`);
+  return { kind: spec.kind, brief: spec.brief };
+}
+
+function built(build: () => Batch): Batch {
+  try {
+    return build();
+  } catch (error) {
+    if (error instanceof Error && !(error instanceof Refusal)) throw new Refusal(error.message);
+    throw error;
+  }
+}
+
+export function pickDesign(
+  store: string,
+  { asset, round, design, by, profile, batchA: template }: DesignPick,
+): { review: Review; queued: QueueEntry } {
+  const file = `${PREVIEW_STAGE}/${round}/${designFile(design)}`;
+  const preview = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, PREVIEW_STAGE);
+  const sha256 = own(preview?.outputs ?? {}, file);
+  if (!sha256) throw new Refusal(`${asset} has no design ${design} in round ${round}: there is nothing to pick`);
+  const { kind, brief } = previewedAs(store, asset, round);
+  const name = `${template.name}-${asset}`;
+  const drawn = built(() =>
+    batchA({
+      ...template,
+      name,
+      round,
+      profile,
+      assets: [{ ...kleinAssetOf(asset, kind, brief), reference: { file, sha256 } }],
+    }),
+  );
+  const batch = parseBatch(
+    { ...drawn, assets: drawn.assets.map((spec) => ({ ...spec, approved: [{ stage: PREVIEW_STAGE, round }] })) },
+    "batch A",
+  );
+  const earlier = readQueue(store).find((entry) => entry.batch.name === batch.name);
+  if (earlier && isHeld(runnerLockName(store)))
+    throw new Refusal(`batch ${batch.name} is queued and a runner is working on the store: pick again once it stops`);
+  const problems = batchProblems(batch);
+  if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
+  const review = recordReview(
+    store,
+    { asset, round, stage: PREVIEW_STAGE, decision: "approved", comment: `picked design ${design}`, by },
+    new Date(),
+    { choosesOne: true },
+  );
+  if (!earlier) return { review, queued: addToQueue(store, batch, "batch A") };
+  const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
+  writeEntry(store, queued);
+  return { review, queued };
+}

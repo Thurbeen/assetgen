@@ -73,6 +73,11 @@
       "type": "integer",
       "minimum": 0
     },
+    "designs": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "the preview designs drawn per asset for gate 1, where the user picks one; 3 when absent"
+    },
     "pose": {
       "type": "object",
       "required": ["humanoid"],
