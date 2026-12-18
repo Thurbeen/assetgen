@@ -4,7 +4,8 @@ import { fileWithinRound, loadManifest } from "./runner/plan.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { recordReview } from "./runner/reviews.ts";
-import { GATE_2_STAGE, seedOf } from "./seeds.ts";
+import { GATE_2_STAGE, seedOf, TRY_INPUT } from "./seeds.ts";
+import { texturedTry } from "./shape-tries.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
 import { HQ_SEEDS } from "./workers/klein/index.ts";
 
@@ -32,6 +33,11 @@ export function approveGate2(
   store: string,
   { asset, round, seed, by, comment, batchB }: Gate2Approval,
 ): { review: Review; queued: QueueEntry } {
+  const textured = texturedTry(store, asset);
+  if (textured)
+    throw new Refusal(
+      `the texture of ${asset} already ran for ${textured}: gate 2 cannot change the seed now, since exactly one texture job runs per asset`,
+    );
   if (seed === undefined)
     throw new Refusal(
       `the approval of gate 2 for ${asset} names no kept seed: name one of 1 to ${HQ_SEEDS}, the HQ concept that goes on to batch B`,
@@ -40,30 +46,35 @@ export function approveGate2(
   const kept = Object.entries(cutout?.outputs ?? {}).filter(([path]) => seedOf(path) === `seed-${seed}`);
   if (kept.length === 0)
     throw new Refusal(`${asset} has no cutout of seed ${seed} in round ${round}: there is nothing to keep`);
-  const [first] = batchB.stages;
+  const keptInputs = Object.fromEntries(
+    kept.map(([path, sha256]) => [`${GATE_2_STAGE}/${fileWithinRound(path)}`, { file: path, sha256 }]),
+  );
+  const name = `${batchB.name}-${asset}`;
+  const earlier = readQueue(store).find((entry) => entry.batch.name === name);
+  const pickedTries = (stage: string) =>
+    Object.fromEntries(
+      Object.entries(own(earlier?.batch.assets.find((spec) => spec.id === asset)?.inputs ?? {}, stage) ?? {}).filter(
+        ([input]) => TRY_INPUT.test(input),
+      ),
+    );
   const batch = parseBatch(
     {
       ...batchB,
-      name: `${batchB.name}-${asset}`,
+      name,
       assets: [
         {
           id: asset,
           kind: kindOf(store, asset),
           params: {},
-          inputs: first
-            ? {
-                [first.stage]: Object.fromEntries(
-                  kept.map(([path, sha256]) => [`${GATE_2_STAGE}/${fileWithinRound(path)}`, { file: path, sha256 }]),
-                ),
-              }
-            : {},
+          inputs: Object.fromEntries(
+            batchB.stages.map(({ stage }) => [stage, { ...keptInputs, ...pickedTries(stage) }]),
+          ),
           approved: [{ stage: GATE_2_STAGE, round }],
         },
       ],
     },
     "batch B",
   );
-  const earlier = readQueue(store).find((entry) => entry.batch.name === batch.name);
   if (earlier && isHeld(runnerLockName(store)))
     throw new Refusal(
       `batch ${batch.name} is queued and a runner is working on the store: approve gate 2 of ${asset} again once it stops`,
@@ -81,7 +92,7 @@ export function approveGate2(
       by,
     },
     new Date(),
-    { keepsASeed: true },
+    { choosesOne: true },
   );
   if (!earlier) return { review, queued: addToQueue(store, batch, "batch B") };
   const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };

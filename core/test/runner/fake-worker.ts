@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,6 +14,7 @@ type FakeJob = {
     fail?: string;
     crash?: boolean;
     files?: string[];
+    copies?: Record<string, string>;
     redo_comments?: string[];
     half_result?: boolean;
     wrong_hash?: boolean;
@@ -59,6 +60,10 @@ if (!job.params.fail) {
     const name = file.includes(".") ? file : `${file}.txt`;
     writeFileSync(join(dir, job.output_dir, name), bytes);
     outputs[name] = createHash("sha256").update(bytes).digest("hex");
+  }
+  for (const [name, source] of Object.entries(job.params.copies ?? {})) {
+    copyFileSync(source, join(dir, job.output_dir, name));
+    outputs[name] = createHash("sha256").update(readFileSync(source)).digest("hex");
   }
 }
 if (job.params.half_result) {

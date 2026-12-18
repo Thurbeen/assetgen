@@ -5,6 +5,7 @@ export type InProcessStage = (run: JobRun) => Promise<JobResult>;
 
 export const IN_PROCESS_STAGES: Record<string, InProcessStage> = {
   cutout: async (run) => (await import("./cutout/stage.ts")).cutout(run),
+  winner: async (run) => (await import("./winner.ts")).winner(run),
   views: async (run) => (await import("../workers/klein/views.ts")).views(run),
   "hex-mask": async (run) => (await import("./masks/stages.ts")).hexMaskStage(run),
   "badge-mask": async (run) => (await import("./masks/stages.ts")).badgeMaskStage(run),

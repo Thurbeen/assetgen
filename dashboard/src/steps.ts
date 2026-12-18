@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, relative, resolve, sep } from "node:path";
+import { extname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { ContractError } from "../../core/src/contract.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
-import { GATE_2_STAGE } from "../../core/src/seeds.ts";
+import { GATE_2_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
+import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
@@ -62,6 +63,19 @@ function reportOf(config: Config): StepsReport {
 
 export const steps = (config: Config) => stepsOf(config, reportOf(config));
 
+function scoresOf(config: Config, step: Step): { tries?: TryScores } {
+  const scores =
+    step.kind === "stage" && step.stage === WINNER_STAGE
+      ? step.outputs.find((file) => file.name === "scores.json")
+      : undefined;
+  if (!scores) return {};
+  try {
+    return { tries: JSON.parse(readFileSync(join(config.store, scores.path), "utf8")) as TryScores };
+  } catch {
+    return {};
+  }
+}
+
 function stepsOf(config: Config, report: StepsReport) {
   const url = withUrl(config);
   return {
@@ -74,6 +88,7 @@ function stepsOf(config: Config, report: StepsReport) {
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
           label: labelled(config, step),
+          ...scoresOf(config, step),
           inputs: step.inputs.map(url),
           outputs: step.outputs.map(url),
           ...(step.progress ? { progress: { ...step.progress, samples: step.progress.samples.map(url) } } : {}),
@@ -167,11 +182,11 @@ function batchBTemplate(path: string): BatchBTemplate {
   }
 }
 
-function keptSeed(seed: unknown): number | undefined {
-  if (seed === undefined) return undefined;
-  if (typeof seed !== "number" || !Number.isInteger(seed) || seed < 1)
-    throw new Refused(400, "seed must be a whole number from 1");
-  return seed;
+function wholeNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1)
+    throw new Refused(400, `${field} must be a whole number from 1`);
+  return value;
 }
 
 export async function stageReview(config: Config, body: unknown) {
@@ -188,11 +203,14 @@ export async function stageReview(config: Config, body: unknown) {
       return approveGate2(config.store, {
         asset,
         round,
-        seed: keptSeed(request.seed),
+        seed: wholeNumber(request.seed, "seed"),
         by: "owner",
         comment,
         batchB: batchBTemplate(config.batchB),
       }).review;
+    if (stage === WINNER_STAGE && decision === "approved")
+      return approveWinner(config.store, { asset, round, pick: wholeNumber(request.try, "try"), by: "owner", comment })
+        .review;
     return recordReview(config.store, { asset, round, stage, decision, comment, by: "owner" });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);

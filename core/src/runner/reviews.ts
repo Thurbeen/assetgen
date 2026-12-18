@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { parseReviews, type Review } from "../documents.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import { isProduced, loadManifest, readReviews } from "./plan.ts";
-import { GATE_2_STAGE, seedsOf } from "../seeds.ts";
+import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
 import { assertRunnerStore, PIPELINE, Refusal } from "./queue.ts";
 
 export type ReviewRequest = Pick<Review, "asset" | "round" | "stage" | "decision" | "comment" | "by">;
@@ -11,7 +11,7 @@ export function recordReview(
   store: string,
   request: ReviewRequest,
   at = new Date(),
-  { keepsASeed = false }: { keepsASeed?: boolean } = {},
+  { choosesOne = false }: { choosesOne?: boolean } = {},
 ): Review {
   assertRunnerStore(store);
   const record = own(own(loadManifest(store, request.asset)?.rounds ?? {}, request.round)?.stages ?? {}, request.stage);
@@ -20,9 +20,14 @@ export function recordReview(
       `${request.asset} has no produced ${request.stage} in round ${request.round}: there is nothing to review`,
     );
   const choosesASeed = request.stage === GATE_2_STAGE && seedsOf(Object.keys(record.outputs)).size > 1;
-  if (choosesASeed && request.decision !== "redo" && !keepsASeed)
+  const approves = request.decision !== "redo" && !choosesOne;
+  if (choosesASeed && approves)
     throw new Refusal(
       `gate 2 of ${request.asset} is approved with its kept seed: assetgen gate-2 approve ${request.asset} ${request.round} <batch B template> --seed <n>`,
+    );
+  if (request.stage === WINNER_STAGE && approves)
+    throw new Refusal(
+      `the winner of ${request.asset} is approved with its try: assetgen winner approve ${request.asset} ${request.round} [--try <n>]`,
     );
   if (request.decision === "redo" && !request.comment.trim())
     throw new Refusal("a redo needs a comment that says what to change");
