@@ -216,6 +216,11 @@ function planAsset(
         for (const [path, sha256] of Object.entries(upstream.record.outputs))
           inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
     }
+    for (const { stage, round } of spec.approved ?? []) {
+      const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state ?? "not produced";
+      if (state !== "approved")
+        blockedBy ??= `${stage} in round ${round} is ${state}: this batch waits for its approval`;
+    }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
     for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
     if (blockedBy) {

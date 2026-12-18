@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { encode } from "fast-png";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -94,6 +95,19 @@ function interrupt(pod: Pod) {
   else pod.status = behaviour.interrupt_status;
 }
 
+const DRAWING_SIDE = 32;
+
+function drawing(name: string): Buffer {
+  const shade = createHash("sha256").update(name).digest()[0] ?? 0;
+  const rgb = new Uint8Array(DRAWING_SIDE * DRAWING_SIDE * 3);
+  for (let y = 0; y < DRAWING_SIDE; y++)
+    for (let x = 0; x < DRAWING_SIDE; x++) {
+      const subject = x >= 8 && x < 24 && y >= 6 && y < 28;
+      rgb.set(subject ? [250, 240, shade] : [10, 20, 30], (y * DRAWING_SIDE + x) * 3);
+    }
+  return Buffer.from(encode({ width: DRAWING_SIDE, height: DRAWING_SIDE, data: rgb, channels: 3, depth: 8 }));
+}
+
 function finishJob(pod: Pod, job: FakeJob): object {
   const identity = { pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key };
   const common = {
@@ -108,9 +122,10 @@ function finishJob(pod: Pod, job: FakeJob): object {
   const files = job.params.draws?.map((draw) => draw.output) ?? ["made.txt"];
   const outputs: Record<string, string> = {};
   for (const file of files) {
-    const bytes = Buffer.from(
-      file === "made.txt" ? `${job.stage} of ${job.asset} on a rented GPU` : `${file} of ${job.asset}`,
-    );
+    const bytes =
+      file === "made.txt"
+        ? Buffer.from(`${job.stage} of ${job.asset} on a rented GPU`)
+        : drawing(`${job.asset}/${file}`);
     pod.outputs.set(`${job.job_key}/${file}`, bytes);
     outputs[file] = createHash("sha256").update(bytes).digest("hex");
   }

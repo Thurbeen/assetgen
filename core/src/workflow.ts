@@ -73,9 +73,16 @@ const waitsOnUser = (run: Run, step: Step) =>
   step.state === "queued" &&
   run.steps.some((other) => other.kind === "stage" && other.stage === step.stage && other.state === "done");
 
-const imagesOf = (run: Run, stage: string) =>
-  run.steps.find((step) => step.kind === "stage" && step.stage === stage)?.outputs.filter((f) => f.media === "image")
-    .length ?? 0;
+const SEED_OUTPUT = /(?:^|\/)(seed-\d+)[.-][^/]*$/;
+
+function candidatesOf(run: Run, stage: string): number {
+  const images =
+    run.steps
+      .find((step) => step.kind === "stage" && step.stage === stage)
+      ?.outputs.filter((f) => f.media === "image") ?? [];
+  const seeds = new Set(images.flatMap((image) => SEED_OUTPUT.exec(image.path)?.[1] ?? []));
+  return seeds.size > 0 ? seeds.size : images.length;
+}
 
 function current(run: Run): { step: Step; status: PositionStatus } | undefined {
   const open = run.steps.filter((step) => step.state !== "done");
@@ -103,7 +110,7 @@ function positionOf(asset: AssetSteps, run: Run, spec: WorkflowSpec): AssetPosit
     stage: step.stage,
     status,
     ...(gate ? { gate: gate.id } : {}),
-    ...(status === "waits-on-user" ? { candidates: imagesOf(run, step.stage) } : {}),
+    ...(status === "waits-on-user" ? { candidates: candidatesOf(run, step.stage) } : {}),
     detail: step.detail,
   };
 }

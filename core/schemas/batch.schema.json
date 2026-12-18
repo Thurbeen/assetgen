@@ -278,6 +278,27 @@
               "description": "inputs by name, a relative path in the job's inputs folder"
             },
             "description": "inputs by stage that no stage of the batch produces, such as an approved image from an earlier batch; a stage waits while one is not the file it pins"
+          },
+          "approved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["stage", "round"],
+              "properties": {
+                "stage": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                  "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                },
+                "round": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                  "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch waits while one is not"
           }
         },
         "additionalProperties": false
