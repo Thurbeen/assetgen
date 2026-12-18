@@ -68,8 +68,10 @@ function openInput(boundaryEdges: number, nonManifoldEdges: number): Check {
 type Cli = { argv: string[]; timeoutSeconds: number };
 
 function runFailure(command: string, error: NodeJS.ErrnoException, timeoutSeconds: number): Error {
-  if (error.code === "ETIMEDOUT") return new Error(`${command} did not finish within ${timeoutSeconds} s and was stopped`);
-  if (error.code === "ENOBUFS") return new Error(`${command} printed more than ${OUTPUT_LIMIT_BYTES} bytes and was stopped`);
+  if (error.code === "ETIMEDOUT")
+    return new Error(`${command} did not finish within ${timeoutSeconds} s and was stopped`);
+  if (error.code === "ENOBUFS")
+    return new Error(`${command} printed more than ${OUTPUT_LIMIT_BYTES} bytes and was stopped`);
   return new Error(`cannot start ${command}: ${error.message}`);
 }
 
