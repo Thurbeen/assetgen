@@ -234,6 +234,7 @@ function buildFleet(root: string): string {
           { kind: "Question", id: "gate-palette-g14" },
           { kind: "Question", id: "gate-style-g3" },
           { kind: "ChangeRequest", url: "https://example.test/o/r/pull/1", name: "cr-open" },
+          { kind: "Artifact", id: "plan", title: "Batch plan", revision: 2 },
         ],
         answered: { "gate-style-g3": {} },
         conditions: [{ type: "Paused", status: "True" }],
@@ -470,6 +471,7 @@ describe("assetgen dashboard", () => {
     assert.deepEqual(review.findings, [{ id: "seam", title: "Seam on the back", severity: "minor" }]);
     assert.deepEqual(review.assets, ["gem", "rock"]);
     assert.deepEqual(review.runs, ["b7"]);
+    assert.equal(tasks[0].step, "Artifact: Batch plan r2", "with no step label, the latest Artifact is the step");
   });
 
   test("the review queue holds only assets QA passed, with all their current views", async () => {

@@ -69,15 +69,15 @@ export async function fleetTasks(config: Config) {
         const declared = status.declared ?? [];
         const answered = status.answered ?? {};
         const label = (key: string | undefined) => (key ? (task.metadata.labels?.[key] ?? "") : "");
-        const list = (key: string | undefined) => label(key).split(",").filter(Boolean);
+        const labelList = (key: string | undefined) => label(key).split(",").filter(Boolean);
         return {
           name: task.metadata.name,
           phase: status.phase ?? "",
           request: label(requestLabel),
           role: label(labels.role),
           step: label(labels.step) || latestStep(declared),
-          assets: list(labels.asset),
-          runs: list(labels.run),
+          assets: labelList(labels.asset),
+          runs: labelList(labels.run),
           questions: declared
             .filter((d) => d.kind === "Question" && d.id && !(d.id in answered))
             .map((d) => ({ id: d.id as string, text: d.text ?? "" })),
