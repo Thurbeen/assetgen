@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import profiles
@@ -149,8 +150,19 @@ def mark_stale_from(state: dict, stage: str) -> None:
             state["stages"][later]["status"] = "stale"
 
 
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def mark_started(folder: Path, stage: str) -> None:
+    state = load(folder)
+    state["stages"][stage]["started_at"] = now()
+    save(folder, state)
+
+
 def record(folder: Path, stage: str, status: str, metrics: dict, seconds: float, params: dict) -> dict:
     state = load(folder)
+    started_at = state["stages"][stage].get("started_at")
     following = STAGES[STAGES.index(stage) + 1 :]
     if following:
         mark_stale_from(state, following[0])
@@ -160,6 +172,8 @@ def record(folder: Path, stage: str, status: str, metrics: dict, seconds: float,
         "seconds": round(seconds, 1),
         "finished": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "params": params,
+        **({"started_at": started_at} if started_at else {}),
+        "ended_at": now(),
     }
     if status == "done" and params != state["params"][stage]:
         state["stages"][stage]["status"] = "stale"

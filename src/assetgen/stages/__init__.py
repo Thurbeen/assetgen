@@ -38,6 +38,7 @@ def main(stage: str, run, prompts=None) -> None:
 
 
 def run_one(stage: str, run, folder: Path) -> None:
+    asset.mark_started(folder, stage)
     state = asset.load(folder)
     params = state["params"][stage]
     started = time.monotonic()

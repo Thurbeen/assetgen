@@ -16,6 +16,7 @@ import {
   until,
   type World,
 } from "../../core/test/runner/support.ts";
+import { liveStore } from "../../core/test/live-store.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -53,6 +54,7 @@ type Step = {
 type RunCounts = { failed: number; running: number };
 type Report = {
   runner: boolean;
+  live: boolean;
   reason?: string;
   assets: { id: string; runs: { batch: string; state: string; steps: Step[] }[] }[];
   rentals: {
@@ -87,6 +89,7 @@ describe("every step of every run, through the dashboard", () => {
   let training: World;
   let trainingRun: ReturnType<typeof cliStart>;
   let legacy: string;
+  let live: ReturnType<typeof liveStore>;
   let base: string;
   let server: ChildProcess;
 
@@ -202,11 +205,13 @@ describe("every step of every run, through the dashboard", () => {
     const root = tempDir("dashboard-steps");
     legacy = join(root, "legacy");
     mkdirSync(legacy);
+    live = liveStore();
     const config = join(root, "dashboard.json");
     writeJson(config, {
       projects: [
         { id: "demo", store: world.store },
         { id: "old", store: legacy },
+        { id: "live", store: live.store, qa: { findings: live.findings, reviewed: live.reviewed } },
         {
           id: "train",
           store: training.store,
@@ -334,6 +339,55 @@ describe("every step of every run, through the dashboard", () => {
     const report = await steps("old");
     assert.equal(report.runner, false);
     assert.match(report.reason ?? "", /not a runner store/);
+  });
+
+  test("a live store's runs come from what its pipeline wrote, gzipped, and reading them writes nothing", async () => {
+    const snapshot = () =>
+      globSync("**/*", { cwd: live.store })
+        .sort()
+        .map((file) => `${file} ${statSync(join(live.store, file)).mtimeMs}`);
+    const before = snapshot();
+    const response = await fetch(`${base}/p/live/api/steps`, { headers: { "Accept-Encoding": "gzip" } });
+    assert.equal(response.headers.get("content-encoding"), "gzip");
+    const report = (await response.json()) as Report;
+    assert.equal(report.live, true);
+    const lantern = report.assets.find((a) => a.id === "lantern");
+    assert.deepEqual(
+      lantern?.runs.find((r) => r.batch === "first")?.steps.map((s) => `${s.id}:${s.state}`),
+      ["concept:done", "views:running", "views.qa:failed", "views.gate:queued"],
+    );
+    const counts = (await (await fetch(`${base}/p/live/api/summary`)).json()) as { counts: { runs: RunCounts } };
+    assert.deepEqual(counts.counts.runs, { failed: 2, running: 1 });
+    assert.deepEqual(snapshot(), before);
+  });
+
+  test("in a browser, at desktop and phone sizes, a live run opens on its steps with no runner review buttons", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
+        await browser.viewport(viewport);
+        await browser.open(`${base}/p/live/runs`, "document.querySelector('.run')");
+        await browser.evaluate(`document.querySelector('[data-run="lantern|first"] [data-action=toggle-run]').click()`);
+        await browser.until(
+          "document.querySelectorAll('.step').length === 4",
+          `${viewport.name}: the steps of lantern`,
+        );
+        assert.match(
+          await browser.evaluate<string>("document.querySelector('.step.kind-gate.s-failed')?.textContent ?? ''"),
+          /the glow spills past the frame/,
+        );
+        assert.equal(await browser.evaluate<number>("document.querySelectorAll('.step-actions').length"), 0);
+        assert.equal(
+          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+          true,
+          `${viewport.name}: a live run scrolls sideways`,
+        );
+      }
+    } finally {
+      await browser.close();
+    }
   });
 
   test("the summary counts the runs that failed and the runs still running, as the Runs filters do", async () => {
