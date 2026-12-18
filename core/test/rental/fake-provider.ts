@@ -38,7 +38,7 @@ type FakeJob = {
   asset: string;
   stage: string;
   output_dir: string;
-  params: { sleep_ms?: number; samples?: unknown[]; fail?: string };
+  params: { sleep_ms?: number; samples?: unknown[]; fail?: string; draws?: { output: string }[] };
 };
 
 type Pod = FakePodView & {
@@ -105,11 +105,18 @@ function finishJob(pod: Pod, job: FakeJob): object {
     gpu_samples: job.params.samples ?? [],
   };
   if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
-  const bytes = Buffer.from(`${job.stage} of ${job.asset} on a rented GPU`);
-  pod.outputs.set(`${job.job_key}/made.txt`, bytes);
+  const files = job.params.draws?.map((draw) => draw.output) ?? ["made.txt"];
+  const outputs: Record<string, string> = {};
+  for (const file of files) {
+    const bytes = Buffer.from(
+      file === "made.txt" ? `${job.stage} of ${job.asset} on a rented GPU` : `${file} of ${job.asset}`,
+    );
+    pod.outputs.set(`${job.job_key}/${file}`, bytes);
+    outputs[file] = createHash("sha256").update(bytes).digest("hex");
+  }
   if (!state.completed.some((done) => done.job_key === job.job_key && done.pod === pod.id))
     state.completed.push(identity);
-  return { ...common, status: "ok", outputs: { "made.txt": createHash("sha256").update(bytes).digest("hex") } };
+  return { ...common, status: "ok", outputs };
 }
 
 function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: string) {

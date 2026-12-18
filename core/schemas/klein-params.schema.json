@@ -15,7 +15,7 @@
     "seed": {
       "type": "integer",
       "minimum": 0,
-      "description": "the seed of every draw of the job"
+      "description": "the seed of every draw of the job that names none"
     },
     "width": {
       "type": "integer",
@@ -53,6 +53,11 @@
               "type": "string"
             },
             "description": "names of the job's inputs the image is redrawn from, in order; none for text to image"
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "the seed of this draw; the job's seed when absent"
           }
         },
         "additionalProperties": false

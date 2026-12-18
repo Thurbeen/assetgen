@@ -375,3 +375,32 @@ test("the views stage refuses to redraw when the runner holds no GPU lock for it
     /the views stage redraws on the GPU and the runner holds no GPU lock for it/,
   );
 });
+
+test("a draw that names its own seed is drawn with it, so one job can draw one prompt with two seeds", async () => {
+  const { world, worker } = await newWorld();
+  const batch = kleinBatch({
+    name: "b1",
+    project: "Fixture",
+    round: "r1",
+    url: worker.url,
+    profile: PROFILE,
+    assets: [asset("hero")],
+    stages: "concept",
+    ...noOwnerGate,
+  });
+  const params = batch.assets[0]?.params as Record<string, { draws: { output: string; seed?: number }[] }>;
+  const [draw] = params.concept?.draws ?? [];
+  if (!draw) throw new Error("the concept job has no draw");
+  params.concept = {
+    ...params.concept,
+    draws: [
+      { ...draw, output: "seed-1.png" },
+      { ...draw, output: "seed-2.png", seed: 8 },
+    ],
+  };
+  queue(world, batch);
+  const report = await run(world);
+  assert.deepEqual(report.failed, []);
+  const { outputs } = recordOf(world, "hero", "concept");
+  assert.notEqual(outputs["concept/r1/seed-1.png"], outputs["concept/r1/seed-2.png"]);
+});

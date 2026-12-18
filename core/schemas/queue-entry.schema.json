@@ -267,6 +267,31 @@
                   "additionalProperties": {}
                 },
                 "description": "params by stage, laid over the stage's own"
+              },
+              "inputs": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "patternProperties": {
+                    "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$": {
+                      "type": "object",
+                      "required": ["file", "sha256"],
+                      "properties": {
+                        "file": {
+                          "$ref": "common.schema.json#/$defs/store_path"
+                        },
+                        "sha256": {
+                          "$ref": "common.schema.json#/$defs/sha256"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "a file of the asset's folder, pinned by the sha256 it had when it was chosen"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "inputs by name, a relative path in the job's inputs folder"
+                },
+                "description": "inputs by stage that no stage of the batch produces, such as an approved image from an earlier batch; a stage waits while one is not the file it pins"
               }
             },
             "additionalProperties": false

@@ -325,7 +325,7 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
   for (const entry of entries) {
     const { batch } = entry;
     const refusal = refusals.get(entry);
-    const plans = refusal ? [] : planBatch(batch, manifests, decisions);
+    const plans = refusal ? [] : planBatch(store, batch, manifests, decisions);
     for (const spec of batch.assets) {
       const mine = plans.filter((plan) => plan.asset === spec.id);
       const steps = batch.stages.flatMap((definition) => {

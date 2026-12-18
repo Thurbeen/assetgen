@@ -167,6 +167,17 @@ function freeRound(manifest: Manifest | undefined, stage: string, first: string)
   }
 }
 
+type Pin = [name: string, pinned: { file: string; sha256: string }];
+
+function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
+  for (const [, pinned] of pins) {
+    const onDisk = sha256OfFileSync(join(store, asset, pinned.file));
+    if (onDisk !== pinned.sha256)
+      return `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
+  }
+  return undefined;
+}
+
 const REDO = 0;
 const ASSET_UNDER_WAY = 1;
 const NEW_ASSET = 2;
@@ -176,6 +187,7 @@ export const fileWithinRound = (path: string) => path.split("/").slice(2).join("
 export type FailedInThisRun = ReadonlyMap<string, string>;
 
 function planAsset(
+  store: string,
   batch: Batch,
   spec: Batch["assets"][number],
   manifest: Manifest | undefined,
@@ -204,6 +216,8 @@ function planAsset(
         for (const [path, sha256] of Object.entries(upstream.record.outputs))
           inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
     }
+    const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
+    for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
     if (blockedBy) {
       plans.set(definition.stage, {
         ...at,
@@ -238,7 +252,11 @@ function planAsset(
       found = recordByKey(manifest, jobKey(identity));
     }
     const key = jobKey(identity);
-    if (found && isProduced(found.record)) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    const done = found !== undefined && isProduced(found.record);
+    const stalePin = done ? undefined : stalePinOf(store, spec.id, pins);
+    if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    else if (stalePin)
+      plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true });
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
@@ -259,12 +277,13 @@ function planAsset(
 }
 
 export function planBatch(
+  store: string,
   batch: Batch,
   manifests: Manifests,
   decisions: Reviewed["decisions"],
   failed: FailedInThisRun = new Map(),
 ): StagePlan[] {
-  return batch.assets.flatMap((spec) => planAsset(batch, spec, manifests.get(spec.id), decisions, failed));
+  return batch.assets.flatMap((spec) => planAsset(store, batch, spec, manifests.get(spec.id), decisions, failed));
 }
 
 export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {

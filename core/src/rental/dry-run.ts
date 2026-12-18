@@ -40,10 +40,12 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
   const planned: PlannedRental[] = [];
   const lines: string[] = [];
   for (const { batch } of entries) {
-    const plans = planBatch(batch, manifests, decisions);
+    const plans = planBatch(store, batch, manifests, decisions);
     for (const group of rentedGroupsOf(batch)) {
       const { spec } = group;
-      const jobs = plansOfGroup(group, plans).filter((plan) => plan.kind !== "done").length;
+      const jobs = plansOfGroup(group, plans).filter(
+        (plan) => plan.kind === "runnable" || (plan.kind === "waiting" && !plan.blockedByFailure),
+      ).length;
       if (jobs === 0) continue;
       const price = rentals?.prices?.[spec.gpu_type];
       if (price === undefined)

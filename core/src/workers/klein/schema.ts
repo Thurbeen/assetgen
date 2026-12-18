@@ -12,6 +12,8 @@ const Draw = Type.Object(
     references: Type.Array(Type.String(), {
       description: "names of the job's inputs the image is redrawn from, in order; none for text to image",
     }),
+
+    seed: Type.Optional(Type.Integer({ minimum: 0, description: "the seed of this draw; the job's seed when absent" })),
   },
   closed,
 );
@@ -23,7 +25,7 @@ const drawing = {
       description: "the quality tier the core built the job for; the worker does not read it",
     }),
   ),
-  seed: Type.Integer({ minimum: 0, description: "the seed of every draw of the job" }),
+  seed: Type.Integer({ minimum: 0, description: "the seed of every draw of the job that names none" }),
   width: Type.Integer({ minimum: 16, multipleOf: 16 }),
   height: Type.Integer({ minimum: 16, multipleOf: 16 }),
   steps: Type.Integer({ minimum: 1 }),
