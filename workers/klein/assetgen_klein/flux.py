@@ -9,10 +9,11 @@ from PIL import Image
 
 from .model import Canvas, Drawing, Loads, Variant
 
-REPO = "black-forest-labs/FLUX.2-klein-4B"
-REVISION = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+REPO = "black-forest-labs/FLUX.2-klein-base-4B"
+REVISION = "a3b4f4849157f664bdbc776fd7453c2783562f4d"
 DEVICE = "cuda"
-GUIDANCE_SCALE = 1.0
+GUIDANCE_SCALE = 4.0
+NEGATIVE_PROMPT = ""
 VAE_TILE = 512
 VAE_SCALE = 8
 EMBEDS_KEPT = 128
@@ -64,7 +65,7 @@ class Flux2Klein:
         return {"encoder": self._loads["encoder"], "denoiser": self._loads["denoiser"]}
 
     def encode(self, variant: Variant, prompts: Sequence[str]) -> None:
-        wanted = [(variant.encoder_quant, prompt) for prompt in dict.fromkeys(prompts)]
+        wanted = [(variant.encoder_quant, prompt) for prompt in dict.fromkeys([*prompts, NEGATIVE_PROMPT])]
         missing = [key for key in wanted if key not in self._embeds]
         if not missing:
             return
@@ -169,8 +170,15 @@ class Flux2Klein:
             if drawing.references:
                 settings["image"] = [fit(image, canvas.width, canvas.height) for image in drawing.references]
             embed = self._embeds[(variant.encoder_quant, drawing.prompt)]
+            negative = self._embeds[(variant.encoder_quant, NEGATIVE_PROMPT)]
             generator = torch.Generator("cuda").manual_seed(drawing.seed)
-            drawn = pipe(**settings, prompt_embeds=embed.to(DEVICE, dtype), generator=generator, output_type="latent")
+            drawn = pipe(
+                **settings,
+                prompt_embeds=embed.to(DEVICE, dtype),
+                negative_prompt_embeds=negative.to(DEVICE, dtype),
+                generator=generator,
+                output_type="latent",
+            )
             latents.append(drawn.images.cpu())
         return [self._decode(latent) for latent in latents]
 

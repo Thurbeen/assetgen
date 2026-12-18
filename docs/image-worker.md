@@ -66,13 +66,13 @@ It holds no pipeline logic and never opens the store. A job names its input file
 | `default` | 7500 MiB | int8 text encoder, nf4 transformer, float16, tiled VAE | runs on an 8 GB card; the highest peak recorded on it is 6.4 GiB allocated |
 | `full` | 13312 MiB | no quantisation, bfloat16 | the model card of the pinned revision: "fits in ~13GB VRAM". Not run here. |
 
-The model is `black-forest-labs/FLUX.2-klein-4B` at revision `e7b7dc27f91deacad38e78976d1f2b499d76a294`, the one `src/assetgen/stages/concept.py` pins. The `inference` group pins the versions of torch, diffusers, transformers, bitsandbytes and accelerate that the repository's `uv.lock` holds, so the worker draws with the libraries the Python stage draws with.
+The model is `black-forest-labs/FLUX.2-klein-base-4B` (Apache-2.0) at revision `a3b4f4849157f664bdbc776fd7453c2783562f4d`, for every image stage: home previews draw it nf4 with the `default` variant, the rented HQ redraw with `full`, and the [turn adapter](turn-adapter.md) trains on it. Base 4B is not distilled, so each draw uses classifier-free guidance at 4.0 against an empty prompt, encoded with the job's prompts, and needs more steps than the distilled model's 4. The `inference` group pins the versions of torch, diffusers, transformers, bitsandbytes and accelerate that the repository's `uv.lock` holds, so the worker draws with the libraries the Python stage draws with.
 
 **Params.** `core/schemas/klein-params.schema.json` is the schema of a job's params, written from `core/src/workers/klein/schema.ts`. The worker validates against it.
 
 ```json
 {
-  "variant": "default", "tier": "draft", "seed": 8, "width": 768, "height": 1024, "steps": 4,
+  "variant": "default", "tier": "draft", "seed": 8, "width": 768, "height": 1024, "steps": 28,
   "draws": [{ "output": "concept_left.png", "prompt": "…", "references": ["concept/concept.png"] }]
 }
 ```
