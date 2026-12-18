@@ -250,8 +250,8 @@ test("after none of the designs is kept, the redrawn designs can be picked in th
 test("a pick takes the brief of the batch that names its round before a batch whose redo round it could be", async () => {
   const { world, worker } = await newWorld();
   for (const { name, round, prompt } of [
-    { name: "previews-second", round: "r1-2", prompt: "One hero in a short cape" },
-    { name: "previews-first", round: "r1", prompt: "One hero in a long coat" },
+    { name: "previews-a", round: "r1-2", prompt: "One hero in a short cape" },
+    { name: "previews-b", round: "r1", prompt: "One hero in a long coat" },
   ])
     queue(
       world,
