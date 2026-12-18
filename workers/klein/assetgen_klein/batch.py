@@ -95,7 +95,7 @@ def draw_job(model: Model, planned: Planned, sampler: Sampler, jobs_in_batch: in
     drawings = [
         Drawing(
             draw["prompt"],
-            params["seed"],
+            draw.get("seed", params["seed"]),
             tuple(
                 Image.open(planned.folder / job["inputs"][name]["path"]).convert("RGB") for name in draw["references"]
             ),

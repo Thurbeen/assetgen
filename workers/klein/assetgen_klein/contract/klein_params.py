@@ -9,6 +9,7 @@ class Draw(TypedDict):
     output: str
     prompt: str
     references: list[str]
+    seed: NotRequired[int]
 
 
 class KleinJobParams(TypedDict):
