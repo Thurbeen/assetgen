@@ -72,7 +72,7 @@ export function statusReport(store: string): StatusReport {
     store,
     batches: entries.map((entry) => {
       const refusal = refusals.get(entry);
-      const plans = refusal ? [] : planBatch(entry.batch, manifests, decisions);
+      const plans = refusal ? [] : planBatch(store, entry.batch, manifests, decisions);
       return {
         name: entry.batch.name,
         state: refusal ? "refused" : entry.state,

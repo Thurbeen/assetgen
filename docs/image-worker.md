@@ -93,7 +93,20 @@ A draw with no reference is text to image. A reference is the name of one of the
 | `views-draw` | `klein` | the front | checks | draws `concept_<side>.png` for the view set of the asset's kind, with the seed after the concept's |
 | `views` | `views` (in the runner's process) | the front, `views-draw` | owner | keeps the drawn views, checks left against right, asks for redraws |
 
-Placement is `local` by default. `rented` needs a `rental` block on the worker, which the klein worker does not have yet, so a rented klein stage is refused when the batch is queued. See [Rented GPUs](rental.md).
+Placement is `local` by default. `rented` needs a `rental` block on the worker: `kleinWorker({ rental })` adds one, and `batchA` below uses it. See [Rented GPUs](rental.md).
+
+### Batch A
+
+`batchA` in the same file builds rented batch A of the [workflow](steps.md#workflow) from the project config, the rental block and, per asset, the preview its owner picked at gate 1, pinned by path and sha256. Both stages are placed on the rental, so one instance draws every asset's stages back to back and is deleted when they are done, before anyone reviews them.
+
+| Stage | Needs | Gate | What it does |
+| --- | --- | --- | --- |
+| `concept` | | checks | redraws the pinned preview at the final tier, once per seed: `seed-1.png` with the asset's seed, `seed-2.png` with the next one |
+| `views` | `concept` | checks | draws each of the kind's views from each seed: `seed-1-back.png`, `seed-2-back.png` and so on, with the seed after the last HQ seed |
+
+- The preview is an input of the `concept` job, named `preview/<file>`, and every draw redraws from it: the HQ concepts are edits of the picked design, not new text-to-image draws.
+- A draw can name its own `seed`; without one it takes the job's. That is how one job draws both seeds with one model load.
+- The facing check of the `views` stage is not part of batch A: its redraw loop asks a local worker. Gate 2 shows every view to the owner instead.
 
 **Tiers.**
 
@@ -153,7 +166,7 @@ Pictures are read and written with fast-png. Resizing uses a resampler that give
 ## Not built in this unit
 
 - The cut-over of a running generation, and anything that writes to a store in use.
-- Views guided by a shape picture, and a concept redrawn from a source picture: both need a file from outside the store as a job input, which a batch cannot name yet.
+- Views guided by a shape picture, and a concept redrawn from a picture from outside the store. A batch can now pin a file of the asset's own folder as an input; a file from outside the store still has no way in.
 - The left view mirrored into the right one, a badge scale derived by hand, and a hexagon guide picture.
 - A command that reads a project config and an asset list and queues the batch: `kleinBatch` and `readProject` are functions for now.
 - A container image for the worker. `image` is `null` in the batches `kleinBatch` builds until one exists.

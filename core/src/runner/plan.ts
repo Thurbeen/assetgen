@@ -176,6 +176,7 @@ export const fileWithinRound = (path: string) => path.split("/").slice(2).join("
 export type FailedInThisRun = ReadonlyMap<string, string>;
 
 function planAsset(
+  store: string,
   batch: Batch,
   spec: Batch["assets"][number],
   manifest: Manifest | undefined,
@@ -203,6 +204,14 @@ function planAsset(
       else
         for (const [path, sha256] of Object.entries(upstream.record.outputs))
           inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
+    }
+    for (const [name, pinned] of Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {})) {
+      const onDisk = sha256OfFileSync(join(store, spec.id, pinned.file));
+      if (onDisk === pinned.sha256) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
+      else {
+        blockedBy ??= `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
+        blockedByFailure = true;
+      }
     }
     if (blockedBy) {
       plans.set(definition.stage, {
@@ -259,12 +268,13 @@ function planAsset(
 }
 
 export function planBatch(
+  store: string,
   batch: Batch,
   manifests: Manifests,
   decisions: Reviewed["decisions"],
   failed: FailedInThisRun = new Map(),
 ): StagePlan[] {
-  return batch.assets.flatMap((spec) => planAsset(batch, spec, manifests.get(spec.id), decisions, failed));
+  return batch.assets.flatMap((spec) => planAsset(store, batch, spec, manifests.get(spec.id), decisions, failed));
 }
 
 export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {

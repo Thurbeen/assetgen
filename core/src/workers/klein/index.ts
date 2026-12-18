@@ -1,3 +1,4 @@
+import type { RentalSpec } from "../../rental/schema.ts";
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
 import {
   conceptPrompt,
@@ -108,15 +109,18 @@ export const kleinWorker = ({
   url = KLEIN_URL,
   image = null,
   sentTogether = JOBS_SENT_TOGETHER,
+  rental,
 }: {
   url?: string;
   image?: string | null;
   sentTogether?: number;
+  rental?: RentalSpec;
 } = {}): Worker => ({
   transport: { kind: "http", url, batch: sentTogether },
   tool: KLEIN_TOOL,
   image,
   variants: KLEIN_VARIANTS,
+  ...(rental ? { rental } : {}),
 });
 
 export const viewsWorker = (): Worker => ({
@@ -198,6 +202,80 @@ export function kleinBatch({
           ? { [VIEWS_DRAW]: viewsDrawParams(asset, profile, tier), [VIEWS]: viewsParams(asset, profile, tier) }
           : {}),
       },
+    })),
+  };
+}
+
+export const HQ_SEEDS = 2;
+
+export type PinnedFile = { file: string; sha256: string };
+
+export type BatchAAsset = KleinAsset & { reference: PinnedFile };
+
+export type BatchA = {
+  name: string;
+  project: string;
+  round: string;
+  assets: BatchAAsset[];
+  profile: ProjectConfig;
+  rental: RentalSpec;
+  image?: string | null;
+};
+
+const seedNumbers = Array.from({ length: HQ_SEEDS }, (_, index) => index + 1);
+const seedFile = (seed: number) => `seed-${seed}.png`;
+const seedViewFile = (seed: number, side: Side) => `seed-${seed}-${side}.png`;
+const inputNameOf = (file: string) => {
+  const [stageName, , ...rest] = file.split("/");
+  return `${stageName}/${rest.join("/")}`;
+};
+
+export const hqConceptParams = (asset: BatchAAsset, profile: ProjectConfig): KleinParams => ({
+  ...canvasOf(asset, profile, "final"),
+  seed: asset.seed,
+  draws: seedNumbers.map((seed) => ({
+    output: seedFile(seed),
+    prompt: redrawPrompt(profile, asset, asset.editStyle),
+    references: [inputNameOf(asset.reference.file)],
+    seed: asset.seed + seed - 1,
+  })),
+});
+
+export const hqViewsParams = (asset: BatchAAsset, profile: ProjectConfig): KleinParams => ({
+  ...canvasOf(asset, profile, "final"),
+  seed: asset.seed + HQ_SEEDS,
+  draws: seedNumbers.flatMap((seed) =>
+    sidesOf(profile, asset).map((side) => ({
+      output: seedViewFile(seed, side),
+      prompt: viewPrompt(profile, asset, side),
+      references: [`${CONCEPT}/${seedFile(seed)}`],
+    })),
+  ),
+});
+
+export function batchA({ name, project, round, assets, profile, rental, image = null }: BatchA): Batch {
+  const without = assets.filter((asset) => sidesOf(profile, asset).length === 0).map((asset) => asset.id);
+  if (without.length > 0) throw new Error(`batch ${name}: ${without.join(", ")} have no views to draw`);
+  const rented = (stageName: string, needs: string[]): Batch["stages"][number] => ({
+    stage: stageName,
+    worker: KLEIN,
+    needs,
+    params: {},
+    gate: "checks",
+    placement: "rented",
+  });
+  return {
+    version: 2,
+    name,
+    project,
+    round,
+    workers: { [KLEIN]: kleinWorker({ image, rental }) },
+    stages: [rented(CONCEPT, []), rented(VIEWS, [CONCEPT])],
+    assets: assets.map((asset) => ({
+      id: asset.id,
+      kind: asset.kind,
+      params: { [CONCEPT]: hqConceptParams(asset, profile), [VIEWS]: hqViewsParams(asset, profile) },
+      inputs: { [CONCEPT]: { [inputNameOf(asset.reference.file)]: asset.reference } },
     })),
   };
 }

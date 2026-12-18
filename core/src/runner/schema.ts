@@ -1,5 +1,5 @@
 import Type, { type Static } from "typebox";
-import { FreeForm, MapOf, Name, Timestamp, Version } from "../schema/common.ts";
+import { FreeForm, MapOf, Name, Sha256, StorePath, Timestamp, Version } from "../schema/common.ts";
 import { RentalSpec } from "../rental/schema.ts";
 import { Tool, WorkerImage } from "../schema/store-v2.ts";
 
@@ -87,11 +87,25 @@ const BatchStage = Type.Object(
   closed,
 );
 
+const PinnedInput = Type.Object(
+  {
+    file: StorePath,
+    sha256: Sha256,
+  },
+  { ...closed, description: "a file of the asset's folder, pinned by the sha256 it had when it was chosen" },
+);
+
 const BatchAsset = Type.Object(
   {
     id: Name,
     kind: Type.String(),
     params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }),
+    inputs: Type.Optional(
+      MapOf(MapOf(PinnedInput, { description: "inputs by name" }), {
+        description:
+          "inputs by stage that no stage of the batch produces, such as an approved image from an earlier batch; a stage waits while one is not the file it pins",
+      }),
+    ),
   },
   closed,
 );

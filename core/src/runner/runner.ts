@@ -317,7 +317,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if (manifest) saveManifest(store, manifest);
     }
   };
-  const plansOf = (entry: QueueEntry) => planBatch(entry.batch, manifests, reviewed.decisions, failed);
+  const plansOf = (entry: QueueEntry) => planBatch(store, entry.batch, manifests, reviewed.decisions, failed);
 
   const record = (job: PlannedJob, more: Partial<StageRecord> & { state: StageRecord["state"] }) => {
     const manifest = manifests.get(job.asset) ?? {
