@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { readQueue } from "../../core/src/runner/queue.ts";
+import { PROFILE } from "../../core/test-klein/support.ts";
+import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+
+const BATCH_A = {
+  name: "a1",
+  project: "Fixture",
+  rental: {
+    image: "example/klein:1",
+    gpu_type: "NVIDIA GeForce RTX 4090",
+    port: 8188,
+    startup_seconds: 60,
+    seconds_per_job: 30,
+  },
+};
+
+const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
+const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
+
+const writeJson = (path: string, data: unknown) => {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, JSON.stringify(data));
+};
+
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+const previewed = (world: World, asset: string) =>
+  batch(
+    world,
+    `previews-${asset}`,
+    [{ id: asset, kind: "hero", brief: { prompt: `One ${asset}`, seed: 7 }, params: {} }],
+    [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+  );
+
+describe("gate 1 on the dashboard", () => {
+  let world: World;
+  let base: string;
+  let server: ChildProcess;
+  const gateOne = async () => {
+    const report = (await (await fetch(`${base}/p/demo/api/workflow`)).json()) as {
+      gates: { id: string; waiting: { asset: string }[] }[];
+    };
+    return report.gates.find((gate) => gate.id === "gate-1")?.waiting.map((w) => w.asset);
+  };
+  const picksOf = (asset: string) =>
+    readQueue(world.store).flatMap((entry) =>
+      entry.batch.assets.flatMap((spec) =>
+        spec.id === asset ? Object.values(spec.inputs?.concept ?? {}).map((pinned) => pinned.file) : [],
+      ),
+    );
+
+  before(async () => {
+    world = makeWorld();
+    for (const asset of ["kettle", "lamp"]) assert.equal(addBatch(world, previewed(world, asset)).code, 0);
+    cli(world, "run");
+    const project = join(tempDir("dashboard-designs"), "project.json");
+    writeJson(project, PROFILE);
+    const batchA = join(tempDir("dashboard-designs"), "batch-a.json");
+    writeJson(batchA, BATCH_A);
+    const config = join(tempDir("dashboard-designs"), "dashboard.json");
+    writeJson(config, { projects: [{ id: "demo", store: world.store, project_config: project, batch_a: batchA }] });
+    const port = await freePort();
+    base = `http://127.0.0.1:${port}`;
+    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
+      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
+    });
+    for (let i = 0; ; i++) {
+      try {
+        await fetch(`${base}/api/projects`);
+        break;
+      } catch {
+        if (i === 100) throw new Error("the dashboard never answered");
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  });
+
+  after(() => server?.kill());
+
+  test("picking a design through the API closes gate 1 and queues batch A; a design never drawn is refused", async () => {
+    assert.deepEqual(await gateOne(), ["kettle", "lamp"]);
+    const pick = (design: number) =>
+      fetch(`${base}/p/demo/api/designs/pick`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ asset: "kettle", round: "r1", design }),
+      });
+    assert.equal((await pick(9)).status, 409);
+    const picked = await pick(2);
+    assert.equal(picked.status, 200);
+    assert.deepEqual(await picked.json(), { batch: "a1-kettle" });
+    assert.deepEqual(picksOf("kettle"), ["preview/r1/design-2.png"]);
+    assert.deepEqual(await gateOne(), ["lamp"]);
+  });
+
+  const phone = VIEWPORTS.find((v) => v.name === "phone-390");
+  test("the run at gate 1 shows each design with its own pick button, and a pick queues batch A", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      if (phone) await browser.viewport(phone);
+      await browser.open(
+        `${base}/p/demo/workflow`,
+        `document.querySelector('[data-gate="gate-1"] a[data-waiting="lamp"]')`,
+      );
+      await browser.evaluate(`document.querySelector('[data-gate="gate-1"] a[data-waiting="lamp"]').click()`);
+      await browser.until(
+        `document.querySelectorAll('.run[data-run="lamp|previews-lamp"] [data-action="step-pick"]').length === 3`,
+        "three pick buttons on lamp's run",
+      );
+      const seen = await browser.evaluate<{ designs: string[]; approveAll: number; wide: boolean }>(`(() => ({
+        designs: [...document.querySelectorAll('.run[data-run="lamp|previews-lamp"] [data-action="step-pick"]')].map((b) => b.dataset.design),
+        approveAll: document.querySelectorAll('.run[data-run="lamp|previews-lamp"] [data-action="step-approve"]').length,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      }))()`);
+      assert.deepEqual(seen.designs, ["1", "2", "3"]);
+      assert.equal(seen.approveAll, 0, "gate 1 picks one design, it does not approve them all");
+      assert.equal(seen.wide, false);
+      await browser.evaluate(
+        `document.querySelector('.run[data-run="lamp|previews-lamp"] [data-action="step-pick"][data-design="3"]').click()`,
+      );
+      for (let i = 0; picksOf("lamp").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.deepEqual(picksOf("lamp"), ["preview/r1/design-3.png"]);
+    } finally {
+      await browser.close();
+    }
+  });
+});

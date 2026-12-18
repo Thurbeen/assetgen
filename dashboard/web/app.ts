@@ -2457,7 +2457,7 @@ function tryPicker(key: string, asset: string, run: Run, step: Step): string {
 }
 
 const PREVIEW_STAGE = "preview";
-const DESIGN_FILE = /^design_(\d+)\.png$/;
+const DESIGN_FILE = /^design-(\d+)\.png$/;
 
 type Design = { design: string; url: string };
 
