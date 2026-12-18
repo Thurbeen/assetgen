@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseProject } from "../../src/project/index.ts";
+import type { DryRun } from "../../src/rental/dry-run.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
 import type { Batch } from "../../src/runner/schema.ts";
 import { batchA, type BatchAAsset } from "../../src/workers/klein/index.ts";
@@ -12,9 +13,11 @@ import {
   creations,
   enabled,
   instanceRecords,
+  PRICE_PER_HOUR,
   present,
   rentalWorld,
   rentedWorker,
+  RTX_4090,
   startProvider,
   writeSettings,
 } from "./support.ts";
@@ -95,6 +98,12 @@ test("batch A redraws the approved preview with 2 seeds and draws back, left and
   const [rental] = run.report.rentals;
   assert.equal(rental?.outcome, "drained");
   assert.ok((rental?.billed_seconds ?? 0) > 0);
+
+  writeFileSync(join(world.store, "scout", PREVIEW), "drawn over after batch A ran");
+  const again = cliJson<RunReport>(world, "run");
+  assert.equal(again.code, 0, JSON.stringify(again.report));
+  assert.deepEqual(again.report.waiting, []);
+  assert.equal(creations(await provider.state()).length, 1);
 });
 
 test("batch A creates no instance when its projection passes the ceiling", async (t) => {
@@ -113,13 +122,16 @@ test("batch A creates no instance when its projection passes the ceiling", async
 test("batch A rents nothing for a redraw whose preview changed after it was approved", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t);
-  writeSettings(world, enabled(provider));
+  writeSettings(world, enabled(provider, { prices: { [RTX_4090]: PRICE_PER_HOUR } }));
   addBatch(world, batchWithGate2(world, ["scout"]));
   writeFileSync(join(world.store, "scout", PREVIEW), "drawn over by hand");
 
+  const dryRun = cliJson<DryRun>(world, "run", "--dry-run");
   const run = cliJson<RunReport>(world, "run");
 
+  assert.deepEqual(dryRun.report.rentals, []);
   assert.equal(creations(await provider.state()).length, 0);
+  assert.equal(run.report.waiting.find((waiting) => waiting.stage === "views")?.reason, "concept is not produced yet");
   assert.match(
     run.report.waiting.find((waiting) => waiting.stage === "concept")?.reason ?? "",
     /preview\/r1\/design-2\.png changed after it was pinned/,

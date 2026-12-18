@@ -192,6 +192,7 @@ function planAsset(
     const inputs: JobInput[] = [];
     let blockedBy: string | undefined;
     let blockedByFailure = false;
+    let stalePin: string | undefined;
     for (const need of definition.needs) {
       const upstream = plans.get(need);
       const gate = batch.stages.find((stage) => stage.stage === need)?.gate ?? "checks";
@@ -206,12 +207,10 @@ function planAsset(
           inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
     }
     for (const [name, pinned] of Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {})) {
+      inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
       const onDisk = sha256OfFileSync(join(store, spec.id, pinned.file));
-      if (onDisk === pinned.sha256) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
-      else {
-        blockedBy ??= `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
-        blockedByFailure = true;
-      }
+      if (onDisk !== pinned.sha256)
+        stalePin ??= `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
     }
     if (blockedBy) {
       plans.set(definition.stage, {
@@ -248,6 +247,8 @@ function planAsset(
     }
     const key = jobKey(identity);
     if (found && isProduced(found.record)) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    else if (stalePin)
+      plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true });
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;

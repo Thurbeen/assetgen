@@ -414,6 +414,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     save(record);
     const session: Session = { group, record, id: instance.id, url: started.url, given: new AbortController() };
     sessions.set(idOf(group), session);
+    releasedRecords.delete(idOf(group));
     deleteAtTheCeiling(session);
     return { url: started.url, pollMs: spec.poll_ms };
   }

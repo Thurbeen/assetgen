@@ -104,7 +104,7 @@ Placement is `local` by default. `rented` needs a `rental` block on the worker: 
 | `concept` | | checks | redraws the pinned preview at the final tier, once per seed: `seed-1.png` with the asset's seed, `seed-2.png` with the next one |
 | `views` | `concept` | checks | draws each of the kind's views from each seed: `seed-1-back.png`, `seed-2-back.png` and so on, with the seed after the last HQ seed |
 
-- The preview is an input of the `concept` job, named `preview/<file>`, and every draw redraws from it: the HQ concepts are edits of the picked design, not new text-to-image draws.
+- The preview is an input of the `concept` job, named `<stage>/<file>` after the stage folder it was drawn in (`preview/design-2.png` for `preview/r1/design-2.png`), and every draw redraws from it: the HQ concepts are edits of the picked design, not new text-to-image draws.
 - A draw can name its own `seed`; without one it takes the job's. That is how one job draws both seeds with one model load.
 - The facing check of the `views` stage is not part of batch A: its redraw loop asks a local worker. Gate 2 shows every view to the owner instead.
 

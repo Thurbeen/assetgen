@@ -225,10 +225,12 @@ export type BatchA = {
 const seedNumbers = Array.from({ length: HQ_SEEDS }, (_, index) => index + 1);
 const seedFile = (seed: number) => `seed-${seed}.png`;
 const seedViewFile = (seed: number, side: Side) => `seed-${seed}-${side}.png`;
-const inputNameOf = (file: string) => {
-  const [stageName, , ...rest] = file.split("/");
+function inputNameOf(file: string): string {
+  const [stageName, round, ...rest] = file.split("/");
+  if (!stageName || !round || rest.length === 0)
+    throw new Error(`the reference ${file} is not a stage output: it must be <stage>/<round>/<file>`);
   return `${stageName}/${rest.join("/")}`;
-};
+}
 
 export const hqConceptParams = (asset: BatchAAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "final"),
