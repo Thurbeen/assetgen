@@ -57,6 +57,7 @@ type Pod = FakePodView & {
 };
 
 const API_KEY = "test-key";
+const IDLE_CONNECTION_KEPT_MS = 10 * 60 * 1000;
 const HOST = "127.0.0.1";
 const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
 
@@ -370,4 +371,5 @@ const server = createServer(async (request, response) => {
   await api(request, response, url);
 });
 
+server.keepAliveTimeout = IDLE_CONNECTION_KEPT_MS;
 server.listen(0, HOST, () => console.log(JSON.stringify({ port: (server.address() as AddressInfo).port })));
