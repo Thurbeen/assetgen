@@ -10,6 +10,7 @@ import {
   batch,
   cli,
   cliStart,
+  fakeWorker,
   makeWorld,
   stage,
   tempDir,
@@ -17,6 +18,7 @@ import {
   type World,
 } from "../../core/test/runner/support.ts";
 import { liveStore } from "../../core/test/live-store.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -88,6 +90,7 @@ const writeJson = (path: string, data: unknown) => {
 
 describe("every step of every run, through the dashboard", () => {
   let world: World;
+  let gate2: World;
   let training: World;
   let trainingRun: ReturnType<typeof cliStart>;
   let legacy: string;
@@ -209,7 +212,26 @@ describe("every step of every run, through the dashboard", () => {
     trainingRun = cliStart(training, "run");
     await until(() => existsSync(join(training.store, "_pipeline", "jobs")), "the training job to start");
 
+    gate2 = makeWorld();
+    const cutouts = batch(
+      gate2,
+      "a1",
+      ["scout"],
+      [stage("cutout", { gate: "owner", params: { files: ["seed-1.cutout.png", "seed-2.cutout.png"] } })],
+    );
+    assert.equal(addBatch(gate2, cutouts).code, 0);
+    cli(gate2, "run");
+
     const root = tempDir("dashboard-steps");
+    const batchB = join(root, "batch-b.json");
+    writeJson(batchB, {
+      version: 2,
+      name: "b",
+      project: "Demo",
+      round: "r1",
+      workers: { fake: fakeWorker(gate2) },
+      stages: [stage("shape", { params: { files: ["shape.txt"] } })],
+    });
     legacy = join(root, "legacy");
     mkdirSync(legacy);
     live = liveStore();
@@ -218,6 +240,7 @@ describe("every step of every run, through the dashboard", () => {
       projects: [
         { id: "demo", store: world.store },
         { id: "old", store: legacy },
+        { id: "gate2", store: gate2.store, batch_b: batchB },
         { id: "live", store: live.store, qa: { findings: live.findings, reviewed: live.reviewed } },
         {
           id: "train",
@@ -508,6 +531,63 @@ describe("every step of every run, through the dashboard", () => {
       const report = await steps();
       assert.equal(step(report, "crate", "concept.gate").state, "done");
       assert.equal(step(report, "crate", "shape").detail, "ready to run");
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("gate 2 is refused without a kept seed", async () => {
+    const response = await fetch(`${base}/p/gate2/api/stage-reviews`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ asset: "scout", round: "r1", stage: "cutout", decision: "approved" }),
+    });
+
+    assert.equal(response.status, 409);
+    assert.match(((await response.json()) as { error: string }).error, /names no kept seed/);
+    assert.equal(step(await steps("gate2"), "scout", "cutout.gate").state, "queued");
+  });
+
+  test("in a browser, at desktop and phone sizes, gate 2 keeps the picked seed and queues batch B with it", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    const card = `[data-step="scout|r1|cutout"]`;
+    try {
+      for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
+        await browser.viewport(viewport);
+        await browser.open(`${base}/p/gate2/runs`, "document.querySelector('.run')");
+        await browser.evaluate(`document.querySelector('[data-run="scout|a1"] [data-action=toggle-run]').click()`);
+        await browser.until(`document.querySelector('${card}')`, `${viewport.name}: the gate 2 card`);
+        assert.deepEqual(
+          await browser.evaluate<string[]>(
+            `[...document.querySelectorAll('${card} input[name^=seed]')].map((i) => i.value)`,
+          ),
+          ["1", "2"],
+          `${viewport.name}: one choice per HQ seed`,
+        );
+        assert.equal(
+          await browser.evaluate<boolean>(`document.querySelector('${card} [data-action=step-approve]').disabled`),
+          true,
+          `${viewport.name}: Approve waits for a kept seed`,
+        );
+        assert.equal(
+          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+          true,
+          `${viewport.name}: the gate 2 card scrolls sideways`,
+        );
+      }
+      await browser.evaluate(`document.querySelector('${card} input[value="2"]').click()`);
+      await browser.until(
+        `!document.querySelector('${card} [data-action=step-approve]').disabled`,
+        "Approve once seed 2 is picked",
+      );
+      await browser.evaluate(`document.querySelector('${card} [data-action=step-approve]').click()`);
+      await browser.until(`!document.querySelector('${card}')`, "the approval to land");
+      const gate = step(await steps("gate2"), "scout", "cutout.gate");
+      assert.equal(gate.state, "done");
+      assert.equal(gate.decisions.at(-1)?.comment, "kept seed 2");
+      assert.ok(readQueue(gate2.store).some((entry) => entry.batch.name === "b-scout"));
     } finally {
       await browser.close();
     }

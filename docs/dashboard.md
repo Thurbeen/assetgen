@@ -75,6 +75,7 @@ A config with no `projects` list describes one project, with id `default`, named
 
 | Key | What it reads |
 | --- | --- |
+| `batch_b` | The path of the batch B template, a batch without `assets`, that approving [gate 2](steps.md#gate-2) on the Runs page queues with the kept seed. A relative path is read from the private profile folder, as `project_config` is. With none, gate 2 is approved with `assetgen gate-2 approve`. |
 | `project_config` | The path of the project's [project config](project-config.md); a relative path is read from the private profile folder (`$ASSETGEN_PROFILES`, else `~/.config/assetgen/profiles`). Its kinds give the icon style (`humanoid` is `character`, `creature` is `creature`, `object` is `prop`), its views per kind and per asset replace `review.views`, its `steps` are used when the dashboard config has none, and each review item carries the asset's view rules. |
 | `kinds` | Maps a kind to an icon style, over the project config's: `character`, `creature`, `armor`, `weapon`, `prop`, `tile`, `icon`, `item`, `vfx`, `surface`, `ui` or `brand`. A kind named like a style, or starting with one and a dash (`icon-class`), needs no entry. |
 | `progress.coverage` | `rows` of `id`, `kind`, `status`, `round` (such as `r1+r1-top`, a round plus single-view rounds) and the `present` views. |

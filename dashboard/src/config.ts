@@ -10,6 +10,7 @@ export type Config = {
   name: string;
   profile?: string;
   project?: ProjectConfig;
+  batchB?: string;
   store: string;
   kinds: Record<string, string>;
   progress: {
@@ -45,6 +46,7 @@ type Raw = {
   name?: string;
   profile?: string;
   project_config?: string;
+  batch_b?: string;
   store?: string;
   title?: string;
   kinds?: Record<string, string>;
@@ -160,6 +162,7 @@ function loadProject(raw: Raw): Config {
     name: raw.name ?? raw.id ?? DEFAULT_TITLE,
     ...(raw.profile ? { profile: raw.profile } : {}),
     ...(project ? { project } : {}),
+    ...(raw.batch_b ? { batchB: inProfiles(raw.batch_b) } : {}),
     store,
     kinds: { ...(project ? iconsOf(project) : {}), ...raw.kinds },
     progress: {

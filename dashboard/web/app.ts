@@ -321,6 +321,7 @@ const state = {
   runOpen: undefined as string | undefined,
   scrollToRun: undefined as string | undefined,
   stepNotes: {} as Record<string, string>,
+  stepSeeds: {} as Record<string, number>,
   stepSending: undefined as string | undefined,
   timeline: undefined as Timeline | "missing" | "failed" | undefined,
   timelineOf: undefined as string | undefined,
@@ -2410,15 +2411,42 @@ function filesBlock(title: string, files: StepFile[], group: string): string {
   return `<div class="files"><div class="mono note">${title}</div><div class="file-row">${files.map(tile).join("")}</div></div>`;
 }
 
+const GATE_2_STAGE = "cutout";
+const SEED_OUTPUT = /(?:^|\/)seed-(\d+)[.-][^/]*$/;
+
+function seedsToKeep(run: Run, step: Step): number[] {
+  if (step.kind !== "gate" || step.stage !== GATE_2_STAGE) return [];
+  const cutout = run.steps.find((s) => s.kind === "stage" && s.stage === GATE_2_STAGE);
+  const seeds = (cutout?.outputs ?? []).flatMap((file) => {
+    const seed = SEED_OUTPUT.exec(file.path)?.[1];
+    return seed ? [Number(seed)] : [];
+  });
+  return [...new Set(seeds)].sort((a, b) => a - b);
+}
+
+function seedPicker(key: string, asset: string, seeds: number[]): string {
+  if (seeds.length === 0) return "";
+  const choices = seeds
+    .map(
+      (seed) =>
+        `<label class="seed-choice"><input type="radio" name="seed-${esc(key)}" value="${seed}" data-step-seed="${esc(key)}" ${state.stepSeeds[key] === seed ? "checked" : ""}> Seed ${seed}</label>`,
+    )
+    .join("");
+  return `<fieldset class="seed-pick"><legend class="mono note">Keep one HQ seed of ${esc(asset)} for batch B</legend><div class="row">${choices}</div></fieldset>`;
+}
+
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && stepReady(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
   if (!state.steps?.runner || !stepReady(run.steps, step)) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
+  const seeds = seedsToKeep(run, step);
+  const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
+    ${seedPicker(key, asset, seeds)}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    <div class="row"><button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
+    <div class="row"><button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
     <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
 }
 
@@ -2671,10 +2699,12 @@ async function reviewStep(holder: HTMLElement, action: string) {
         stage: holder.dataset.stage,
         decision,
         comment,
+        ...(decision === "approved" && state.stepSeeds[key] !== undefined ? { seed: state.stepSeeds[key] } : {}),
       }),
     });
     if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
     delete state.stepNotes[key];
+    delete state.stepSeeds[key];
     toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${decision}`);
     state.steps = await getJson<StepsReport>("/api/steps");
   } catch (error) {
@@ -2684,6 +2714,14 @@ async function reviewStep(holder: HTMLElement, action: string) {
     render();
   }
 }
+
+document.addEventListener("change", (event) => {
+  const field = event.target;
+  if (field instanceof HTMLInputElement && field.dataset.stepSeed !== undefined) {
+    state.stepSeeds[field.dataset.stepSeed] = Number(field.value);
+    render();
+  }
+});
 
 document.addEventListener("input", (event) => {
   const field = event.target;

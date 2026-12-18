@@ -1,7 +1,9 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { ContractError } from "../../core/src/contract.ts";
+import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
+import { GATE_2_STAGE } from "../../core/src/seeds.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
@@ -153,20 +155,32 @@ const text = (value: unknown, field: string): string => {
   return value;
 };
 
+function keptSeed(seed: unknown): number | undefined {
+  if (seed === undefined) return undefined;
+  if (typeof seed !== "number" || !Number.isInteger(seed) || seed < 1)
+    throw new Refused(400, "seed must be a whole number from 1");
+  return seed;
+}
+
 export async function stageReview(config: Config, body: unknown) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
   const decision = DECISIONS.find((known) => known === request.decision);
   if (!decision) throw new Refused(400, `decision must be one of ${DECISIONS.join(", ")}`);
+  const asset = text(request.asset, "asset");
+  const round = text(request.round, "round");
+  const stage = text(request.stage, "stage");
   try {
-    return recordReview(config.store, {
-      asset: text(request.asset, "asset"),
-      round: text(request.round, "round"),
-      stage: text(request.stage, "stage"),
-      decision,
-      comment: typeof request.comment === "string" ? request.comment : "",
-      by: "owner",
-    });
+    if (stage === GATE_2_STAGE && decision === "approved" && config.batchB)
+      return approveGate2(config.store, {
+        asset,
+        round,
+        seed: keptSeed(request.seed),
+        by: "owner",
+        batchB: JSON.parse(readFileSync(config.batchB, "utf8")) as BatchBTemplate,
+      }).review;
+    const comment = typeof request.comment === "string" ? request.comment : "";
+    return recordReview(config.store, { asset, round, stage, decision, comment, by: "owner" });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
