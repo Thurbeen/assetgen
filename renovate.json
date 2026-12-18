@@ -21,6 +21,11 @@
     {
       "matchManagers": ["npm"],
       "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "bpy ships for one Python version per Blender release; keep requires-python until Blender moves",
+      "matchDepTypes": ["requires-python"],
+      "allowedVersions": "<3.14"
     }
   ],
   "customManagers": [
