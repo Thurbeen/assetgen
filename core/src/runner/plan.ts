@@ -5,6 +5,7 @@ import { ContractError } from "../contract.ts";
 import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
 import { missingSetting, readSettings } from "../rental/settings.ts";
 import { readJson, readManifest } from "../store.ts";
+import { TRY_INPUT, WINNER_STAGE } from "../seeds.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
@@ -229,6 +230,7 @@ function planAsset(
     }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
     for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
+    blockedBy ??= unpinnedTryOf(definition, spec.id, pins, plans.get(WINNER_STAGE));
     if (blockedBy) {
       plans.set(definition.stage, {
         ...at,
@@ -287,6 +289,19 @@ function planAsset(
     }
   }
   return [...plans.values()];
+}
+
+function unpinnedTryOf(
+  definition: Batch["stages"][number],
+  asset: string,
+  pins: [string, { sha256: string }][],
+  winner: StagePlan | undefined,
+): string | undefined {
+  if (!definition.needs.includes(WINNER_STAGE) || winner?.kind !== "done") return undefined;
+  const tries = pins.filter(([name]) => TRY_INPUT.test(name));
+  const [only] = tries;
+  if (tries.length === 1 && only && winner.record.inputs[only[0]] === only[1].sha256) return undefined;
+  return `${definition.stage} pins no shape try of this winner: approve the winner with assetgen winner approve ${asset} ${winner.round} [--try <n>]`;
 }
 
 export function planBatch(

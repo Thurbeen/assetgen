@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
@@ -138,5 +139,44 @@ test("once the texture ran, gate 2 cannot be approved again, so the asset never 
         batchB: { version: 2, name: "b", project: "Tabletop", round: "r1", workers: {}, stages: [] },
       }),
     /the texture of scout already ran for try 2: gate 2 cannot change the seed now/,
+  );
+});
+
+test("a second batch B of the asset textures nothing, since no try is pinned for it", async () => {
+  const world = makeWorld();
+  await queueShapeTries(world);
+  await queueShapeTries(world, "b-scout-again");
+  cliJson<RunReport>(world, "run");
+  assert.equal(cli(world, "winner", "approve", "scout", "r1").code, 0);
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.equal(textureJobs(world).length, 1);
+  assert.match(
+    run.report.waiting.find((waiting) => waiting.stage === "texture")?.reason ?? "",
+    /texture pins no shape try of this winner: approve the winner with assetgen winner approve/,
+  );
+});
+
+test("a pinned try that is not one of the winner's tries holds the texture", async () => {
+  const world = await shapeTriesRan();
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "3").code, 0);
+  const entryFile = join(world.store, "_pipeline", "queue", "b-scout.json");
+  const entry = JSON.parse(readFileSync(entryFile, "utf8"));
+  const stranger = "cutout/r1/seed-2.cutout.png";
+  entry.batch.assets[0].inputs.texture["shape/try-3.glb"] = {
+    file: stranger,
+    sha256: createHash("sha256")
+      .update(readFileSync(join(world.store, "scout", stranger)))
+      .digest("hex"),
+  };
+  writeFileSync(entryFile, JSON.stringify(entry));
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.deepEqual(textureJobs(world), []);
+  assert.match(
+    run.report.waiting.find((waiting) => waiting.stage === "texture")?.reason ?? "",
+    /texture pins no shape try of this winner/,
   );
 });

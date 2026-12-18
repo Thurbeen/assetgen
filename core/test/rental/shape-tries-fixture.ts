@@ -39,10 +39,10 @@ export async function writeTries(): Promise<Record<string, string>> {
   return Object.fromEntries(tries.map((path, index) => [`try-${index + 1}.glb`, path]));
 }
 
-export async function queueShapeTries(world: World): Promise<void> {
+export async function queueShapeTries(world: World, name = "b-scout"): Promise<void> {
   const cutouts = writeTallCutouts(world);
   const template = batchBTemplate({
-    name: "b-scout",
+    name,
     project: "Tabletop",
     round: "r1",
     tries: 3,
