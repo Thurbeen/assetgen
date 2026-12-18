@@ -39,7 +39,7 @@ Safe clip sources: Quaternius Universal Animation Library (CC0), CMU mocap, 100S
 | Clean, weld, prune, inspect | glTF-Transform 4.5.1 | MIT | Node |
 | Manifold check | manifold-3d 4.0.0, plus our own half-edge pass | Apache-2.0 | Node (WASM) |
 | Format check | glTF-Validator 2.0.0-dev.3.10 | Apache-2.0 | Node |
-| Retopology of AI meshes | QuadWild-BiMDF v0.0.2, or AutoRemesher 1.2.0; Blender planar decimate as baseline | GPL-3.0 / MIT / GPL | CLI in a container |
+| Retopology of AI meshes | QuadWild-BiMDF v0.0.2, built without Gurobi and Blossom5 ([retopology](retopology.md)); AutoRemesher 1.2.0 and Blender planar decimate as alternatives | GPL-3.0, separate process / MIT / GPL | CLI in a container |
 | UV unwrap | xatlas through glTF-Transform; Blender minimum-stretch (SLIM) | MIT / GPL | Node / Blender worker |
 | Bake high to low | Blender Cycles, 5.3.1 (the design proposed 5.2 LTS; [ruling](blender-worker.md#rulings)) | GPL, separate process | Blender worker |
 | LODs | meshoptimizer 1.3 `simplifyWithAttributes` | MIT | Node (WASM) |
@@ -48,6 +48,8 @@ Safe clip sources: Quaternius Universal Animation Library (CC0), CMU mocap, 100S
 | Skin weights | Blender data transfer; robust skin weights transfer | GPL / MIT | Blender worker |
 | Import and preview | Godot 4.7.2 headless (4.8 shipped on 10 December; the game stays on 4.7) | MIT | CLI |
 | Cutout | BiRefNet ONNX on ONNX Runtime (onnxruntime-node 1.31.1, CPU or CUDA); weights pinned in [cutout](cutout.md#the-weights) | MIT | Node |
+
+QuadWild-BiMDF is GPL-3.0: assetgen only runs it as a separate CLI process in its own container and reads the OBJ file it writes. None of its code is linked into or imported by assetgen.
 
 Godot's automatic LODs are on by default and its docs warn about skinned meshes, so the pipeline ships its own LODs and turns the automatic ones off for rigged assets.
 

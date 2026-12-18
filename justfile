@@ -7,7 +7,7 @@ default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit python-audit typescript python python-types blender klein (private-content "--range" "origin/main..HEAD")
+gate: workflows large-files lint audit python-audit typescript python python-types blender klein quadwild (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package. The dashboard imports the core, so the core is installed first.
 typescript *PACKAGES=typescript_packages:
@@ -68,6 +68,14 @@ klein:
     cd workers/klein && uv run --locked mypy
     cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- assetgen_klein/contract)"
     cd core && npm ci && npm run test:klein
+
+# Build the QuadWild-BiMDF image the retopo stage runs. $ASSETGEN_CONTAINER names the engine, podman by default.
+quadwild-image:
+    "${ASSETGEN_CONTAINER:-podman}" build --tag localhost/assetgen-quadwild:0.0.2 workers/quadwild
+
+# Build the QuadWild-BiMDF image and run the retopo stage with it through the runner.
+quadwild: quadwild-image
+    cd core && npm ci && npm run test:quadwild
 
 # Audit the GitHub Actions workflows: pinned actions, permissions, injection.
 workflows:
