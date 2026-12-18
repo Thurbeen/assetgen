@@ -27,6 +27,7 @@ const Params = Type.Object(
   {
     triangles: Type.Integer({ minimum: 1, description: "the profile's triangle budget for the game mesh" }),
     min_quad_fraction: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+    timeout_seconds: Type.Optional(Type.Integer({ minimum: 1 })),
     redo_comments: Type.Optional(Type.Array(Type.String())),
   },
   { additionalProperties: false },
@@ -40,6 +41,8 @@ const MODEL_FILE = "model.glb";
 const MANIFOLD_ACCEPTED = 1;
 const FIRST_SCALE = 1;
 const SCALE_MARGIN = 1.1;
+const DEFAULT_TIMEOUT_SECONDS = 3600;
+const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024;
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
@@ -62,12 +65,24 @@ function openInput(boundaryEdges: number, nonManifoldEdges: number): Check {
   };
 }
 
-function runCli(cli: string[], folder: string, scale: number): PolygonMesh {
-  const [command = "", ...rest] = cli;
-  const run = spawnSync(command, [...rest, folder, String(scale)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+type Cli = { argv: string[]; timeoutSeconds: number };
+
+function runFailure(command: string, error: NodeJS.ErrnoException, timeoutSeconds: number): Error {
+  if (error.code === "ETIMEDOUT") return new Error(`${command} did not finish within ${timeoutSeconds} s and was stopped`);
+  if (error.code === "ENOBUFS") return new Error(`${command} printed more than ${OUTPUT_LIMIT_BYTES} bytes and was stopped`);
+  return new Error(`cannot start ${command}: ${error.message}`);
+}
+
+function runCli({ argv, timeoutSeconds }: Cli, folder: string, scale: number): PolygonMesh {
+  const [command = "", ...rest] = argv;
+  const run = spawnSync(command, [...rest, folder, String(scale)], {
+    encoding: "utf8",
+    maxBuffer: OUTPUT_LIMIT_BYTES,
+    timeout: timeoutSeconds * 1000,
+  });
   process.stdout.write(run.stdout ?? "");
   process.stderr.write(run.stderr ?? "");
-  if (run.error) throw new Error(`cannot start ${command}: ${run.error.message}`);
+  if (run.error) throw runFailure(command, run.error, timeoutSeconds);
   if (run.status !== 0)
     throw new Error(
       `${command} ended with exit code ${run.status}: ${`${run.stdout ?? ""}\n${run.stderr ?? ""}`.trim().slice(-ERROR_TAIL_CHARACTERS)}`,
@@ -77,7 +92,7 @@ function runCli(cli: string[], folder: string, scale: number): PolygonMesh {
 
 const trianglesOf = (mesh: PolygonMesh) => mesh.faces.reduce((sum, face) => sum + face.length - 2, 0);
 
-function quadsWithinBudget(cli: string[], folder: string, budget: number): { quads: PolygonMesh; scale: number } {
+function quadsWithinBudget(cli: Cli, folder: string, budget: number): { quads: PolygonMesh; scale: number } {
   const first = runCli(cli, folder, FIRST_SCALE);
   if (trianglesOf(first) <= budget) return { quads: first, scale: FIRST_SCALE };
   const scale = FIRST_SCALE * Math.sqrt(trianglesOf(first) / budget) * SCALE_MARGIN;
@@ -106,7 +121,8 @@ async function retopologise(cli: string[], job: Job, dir: string): Promise<Answe
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, DENSE_FILE), weldedToObj(welded));
   const started = performance.now();
-  const { quads, scale } = quadsWithinBudget(cli, folder, params.triangles);
+  const timeoutSeconds = params.timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS;
+  const { quads, scale } = quadsWithinBudget({ argv: cli, timeoutSeconds }, folder, params.triangles);
   copyFileSync(join(folder, QUADS_FILE), join(out, QUADS_FILE));
   await writePolygonGlb(quads, join(out, MODEL_FILE));
   const mesh = await checkMesh(join(out, MODEL_FILE), {

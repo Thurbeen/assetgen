@@ -27,13 +27,14 @@ just quadwild-image
 
 1. Takes the one `.glb` input and welds its vertices.
 2. Refuses an open mesh before the tool runs: a boundary or non-manifold edge fails the check `maxOpenInputEdges`, which opens a finding. The stage keeps the welded input as `dense.obj`, to find the hole in.
-3. Writes `dense.obj`, runs the CLI on its folder and reads `quads.obj`. The CLI takes a scale, QuadWild's `scaleFact`: the quad count falls with its square. When the first quads at scale 1 are over the budget, the stage runs the CLI once more, at `sqrt(triangles / budget) × 1.1`. The CLI is `workers/quadwild/retopo.sh`, which runs the image with `podman` (`ASSETGEN_CONTAINER` names another engine, `ASSETGEN_QUADWILD_IMAGE` another image), with no network.
+3. Writes `dense.obj`, runs the CLI on its folder and reads `quads.obj`. The CLI takes a scale, QuadWild's `scaleFact`: the quad count falls with its square. When the first quads at scale 1 are over the budget, the stage runs the CLI once more, at `sqrt(triangles / budget) × 1.1`. The CLI is `workers/quadwild/retopo.sh`, which runs the image with `podman` (`ASSETGEN_CONTAINER` names another engine, `ASSETGEN_QUADWILD_IMAGE` another image), with no network and with `--init`, so stopping the CLI stops QuadWild in the container.
 4. Writes `quads.obj` and `model.glb`, and checks them.
 
 | Param | Meaning |
 | --- | --- |
 | `triangles` | Required. The profile's triangle budget, `game.triangles` in its TOML (2000 in `generic`). |
 | `min_quad_fraction` | The fraction of faces that must be quads. Default 0.9. |
+| `timeout_seconds` | How long one CLI run may take before it is stopped and the job fails with `did not finish within N s`. Default 3600. |
 
 The checks, each one a finding when it fails:
 

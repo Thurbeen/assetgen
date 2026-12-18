@@ -19,7 +19,7 @@ export function quadwildWorker(cli: string[] = [QUADWILD_CONTAINER_CLI], image: 
   };
 }
 
-export type RetopoParams = { triangles: number; min_quad_fraction?: number };
+export type RetopoParams = { triangles: number; min_quad_fraction?: number; timeout_seconds?: number };
 
 export function retopoStage(
   params: RetopoParams,

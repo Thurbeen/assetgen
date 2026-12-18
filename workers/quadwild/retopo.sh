@@ -10,4 +10,4 @@ case "$engine" in
     *podman) owner="--userns=keep-id" ;;
     *) owner="--user=$(id -u):$(id -g)" ;;
 esac
-exec "$engine" run --rm --pull=never --network=none "$owner" --volume="$(realpath "$1"):/work" "$image" /work "$2"
+exec "$engine" run --rm --init --pull=never --network=none "$owner" --volume="$(realpath "$1"):/work" "$image" /work "$2"
