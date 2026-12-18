@@ -33,6 +33,7 @@ Built so far:
 | [Turn adapter](turn-adapter.md) | Part of unit 17, in `workers/klein/assetgen_klein/turns/`: the turn dataset from approved views, a QLoRA run of klein base 4B on an 8 GB card that yields to other GPU users, and its evaluation against the model without it. |
 | [Cutout](cutout.md) | Unit 5, in `core/src/stages/cutout/`: BiRefNet's ONNX export in the runner's process, the pinned weights, CPU and CUDA, and the coverage and stray-island checks. |
 | [Project config](project-config.md) | `core/src/project/`: the one schema a project's kinds, views, pose and style go through, the view and pose rules, and how to add a project. |
+| [Retopology](retopology.md) | In `workers/quadwild/` and `core/src/workers/quadwild/`: the `retopo` stage, QuadWild-BiMDF in a CPU container, and its quad, budget, topology and manifold checks. |
 | [Rented GPUs](rental.md) | Unit 9, in `core/src/rental/`: the settings, the RunPod adapter and the fake provider, the budget guard, the watchdog, the dry run and the utilisation record. Nothing is rented. |
 
 Diagrams:
