@@ -21,12 +21,13 @@ export type DesignPick = {
   batchA: BatchATemplate;
 };
 
-function previewedAs(store: string, asset: string): { kind: string; brief: Brief } {
+function previewedAs(store: string, asset: string, round: string): { kind: string; brief: Brief } {
   const spec = readQueue(store)
-    .filter((entry) => entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE))
+    .filter((entry) => entry.batch.round === round && entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE))
     .flatMap((entry) => entry.batch.assets)
     .findLast((candidate) => candidate.id === asset && candidate.brief !== undefined);
-  if (!spec?.brief) throw new Refusal(`no queued batch draws the designs of ${asset}: there is no gate 1 to pick at`);
+  if (!spec?.brief)
+    throw new Refusal(`no queued batch draws the designs of ${asset}: there is no gate 1 to pick at in round ${round}`);
   return { kind: spec.kind, brief: spec.brief };
 }
 
@@ -47,7 +48,7 @@ export function pickDesign(
   const preview = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, PREVIEW_STAGE);
   const sha256 = own(preview?.outputs ?? {}, file);
   if (!sha256) throw new Refusal(`${asset} has no design ${design} in round ${round}: there is nothing to pick`);
-  const { kind, brief } = previewedAs(store, asset);
+  const { kind, brief } = previewedAs(store, asset, round);
   const name = `${template.name}-${asset}`;
   const drawn = built(() =>
     batchA({
@@ -67,15 +68,14 @@ export function pickDesign(
     throw new Refusal(`batch ${batch.name} is queued and a runner is working on the store: pick again once it stops`);
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
-  const queued: QueueEntry = earlier
-    ? { version: 2, state: "queued", added_at: new Date().toISOString(), batch }
-    : addToQueue(store, batch, "batch A");
-  if (earlier) writeEntry(store, queued);
   const review = recordReview(
     store,
     { asset, round, stage: PREVIEW_STAGE, decision: "approved", comment: `picked design ${design}`, by },
     new Date(),
     { choosesOne: true },
   );
+  if (!earlier) return { review, queued: addToQueue(store, batch, "batch A") };
+  const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
+  writeEntry(store, queued);
   return { review, queued };
 }

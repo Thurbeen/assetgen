@@ -180,3 +180,29 @@ test("a design the preview did not draw cannot be picked", async () => {
   assert.throws(() => pick(world, 4), /hero has no design 4 in round r1/);
   assert.deepEqual(queued(world), ["previews"]);
 });
+
+test("a pick builds batch A from the brief of the round it picks in, not from a later preview of the asset", async () => {
+  const { world, worker } = await newWorld();
+  const rounds = [
+    { round: "r1", prompt: "One hero in a short cape" },
+    { round: "r2", prompt: "One hero in a long coat" },
+  ];
+  for (const { round, prompt } of rounds)
+    queue(
+      world,
+      previewBatch({
+        name: `previews-${round}`,
+        project: "Fixture",
+        round,
+        url: worker.url,
+        profile: PROFILE,
+        assets: [{ ...hero, prompt }],
+      }),
+    );
+  assert.deepEqual((await run(world)).failed, []);
+
+  const { queued: entry } = pick(world, 1);
+
+  const concept = entry.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
+  assert.match(concept.draws[0]?.prompt ?? "", /short cape/);
+});

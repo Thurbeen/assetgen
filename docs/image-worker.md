@@ -103,7 +103,7 @@ Placement is `local` by default. `rented` needs a `rental` block on the worker: 
 `pickDesign` in `core/src/gate-1.ts` is gate 1. It takes the asset, the round, the design number and a batch A template (`name`, `project`, `rental`, and optionally `image` and `cutout`), and:
 
 - refuses a design the preview did not draw, and a batch A that cannot be built, such as for a kind with no views; nothing is recorded then;
-- queues batch A, named `<template name>-<asset>`, with the picked design pinned by its sha256 as the `concept` input and `approved` naming the preview's round, then records the approval of the preview with the comment `picked design <n>`;
+- records the approval of the preview with the comment `picked design <n>`, then queues batch A, named `<template name>-<asset>`, from the brief of that round's preview batch, with the picked design pinned by its sha256 as the `concept` input and `approved` naming the preview's round;
 - replaces a queued batch A of the same name when another design is picked, unless a runner is working on the store.
 
 A plain approval of a preview with more than one design is refused: gate 1 is passed by a pick only. A redo of the preview draws new designs and queues nothing. Changing any design file voids the approval, gate 1 waits again, and batch A waits until a new pick.
