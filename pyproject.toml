@@ -2,7 +2,7 @@
 name = "assetgen"
 version = "0.1.0"
 description = "Local text or image to game-ready 3D asset pipeline"
-requires-python = "==3.13.*"
+requires-python = "==3.15.*"
 dependencies = [
     "accelerate",
     "bitsandbytes>=0.51.0",

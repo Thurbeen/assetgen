@@ -2,7 +2,7 @@
 name = "assetgen-klein-worker"
 version = "1.0.0"
 description = "The image worker of assetgen: FLUX.2 klein 4B behind the HTTP job endpoint, files in, files out"
-requires-python = "==3.13.*"
+requires-python = "==3.15.*"
 dependencies = [
     "jsonschema==4.26.0",
     "numpy==2.5.5",

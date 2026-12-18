@@ -2,7 +2,7 @@
 name = "assetgen-blender-worker"
 version = "0.1.0"
 description = "The Blender worker of assetgen: one operation per job, files in, files out"
-requires-python = "==3.13.*"
+requires-python = "==3.15.*"
 dependencies = []
 
 [dependency-groups]
