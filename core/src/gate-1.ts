@@ -21,16 +21,19 @@ export type DesignPick = {
   batchA: BatchATemplate;
 };
 
-const drawsRound = (batchRound: string, round: string) => round === batchRound || round.startsWith(`${batchRound}-`);
+const isRedoOf = (batchRound: string, round: string) => round.startsWith(`${batchRound}-`);
 
-function previewedAs(store: string, asset: string, round: string): { kind: string; brief: Brief } {
-  const spec = readQueue(store)
-    .filter(
-      (entry) =>
-        drawsRound(entry.batch.round, round) && entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE),
-    )
+function briefIn(store: string, asset: string, drew: (batchRound: string) => boolean) {
+  return readQueue(store)
+    .filter((entry) => drew(entry.batch.round) && entry.batch.stages.some((stage) => stage.stage === PREVIEW_STAGE))
     .flatMap((entry) => entry.batch.assets)
     .findLast((candidate) => candidate.id === asset && candidate.brief !== undefined);
+}
+
+function previewedAs(store: string, asset: string, round: string): { kind: string; brief: Brief } {
+  const spec =
+    briefIn(store, asset, (batchRound) => batchRound === round) ??
+    briefIn(store, asset, (batchRound) => isRedoOf(batchRound, round));
   if (!spec?.brief)
     throw new Refusal(`no queued batch draws the designs of ${asset}: there is no gate 1 to pick at in round ${round}`);
   return { kind: spec.kind, brief: spec.brief };

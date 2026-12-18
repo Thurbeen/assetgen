@@ -246,3 +246,35 @@ test("after none of the designs is kept, the redrawn designs can be picked in th
   );
   assert.deepEqual(gateOne(world), []);
 });
+
+test("a pick takes the brief of the batch that names its round before a batch whose redo round it could be", async () => {
+  const { world, worker } = await newWorld();
+  for (const { name, round, prompt } of [
+    { name: "previews-second", round: "r1-2", prompt: "One hero in a short cape" },
+    { name: "previews-first", round: "r1", prompt: "One hero in a long coat" },
+  ])
+    queue(
+      world,
+      previewBatch({
+        name,
+        project: "Fixture",
+        round,
+        url: worker.url,
+        profile: PROFILE,
+        assets: [{ ...hero, prompt }],
+      }),
+    );
+  assert.deepEqual((await run(world)).failed, []);
+
+  const { queued: entry } = pickDesign(world.store, {
+    asset: "hero",
+    round: "r1-2",
+    design: 1,
+    by: "owner",
+    profile: PROFILE,
+    batchA: BATCH_A,
+  });
+
+  const concept = entry.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
+  assert.match(concept.draws[0]?.prompt ?? "", /short cape/);
+});
