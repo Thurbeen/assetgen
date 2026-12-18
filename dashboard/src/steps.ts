@@ -6,6 +6,7 @@ import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
+import { workflowOf } from "../../core/src/workflow.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
 
@@ -90,15 +91,34 @@ export function gzippedSteps(config: Config): Buffer {
   return body;
 }
 
-export function runCounts(config: Config): { failed: number; running: number } {
+export function workflow(config: Config) {
+  const report = workflowOf(reportOf(config), config.project?.workflow);
+  const runUrl = (asset: string, batch: string) =>
+    `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+  return {
+    ...report,
+    assets: report.assets.map((position) => ({ ...position, url: runUrl(position.asset, position.batch) })),
+    gates: report.gates.map((gate) => ({
+      ...gate,
+      waiting: gate.waiting.map((position) => ({ ...position, url: runUrl(position.asset, position.batch) })),
+    })),
+  };
+}
+
+export function runCounts(config: Config): { failed: number; running: number; waitingOnUser: number } {
   try {
-    const runs = reportOf(config).assets.flatMap((asset) => asset.runs);
+    const report = reportOf(config);
+    const runs = report.assets.flatMap((asset) => asset.runs);
     return {
       failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed")).length,
       running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,
+      waitingOnUser: workflowOf(report, config.project?.workflow).gates.reduce(
+        (sum, gate) => sum + gate.waiting.length,
+        0,
+      ),
     };
   } catch {
-    return { failed: 0, running: 0 };
+    return { failed: 0, running: 0, waitingOnUser: 0 };
   }
 }
 
