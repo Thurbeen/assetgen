@@ -86,6 +86,15 @@ function isFedBy(batch: Batch, earlier: string, stageName: string): boolean {
 
 const willBeQueued = (plan: StagePlan): boolean => plan.kind === "waiting" && !plan.blockedByFailure;
 
+function addTransfers(record: RentalInstance, transferred: Transferred) {
+  const transfers = record.transfers ?? { files: 0, bytes: 0, retries: 0 };
+  record.transfers = {
+    files: transfers.files + transferred.files,
+    bytes: transfers.bytes + transferred.bytes,
+    retries: transfers.retries + transferred.retries,
+  };
+}
+
 const idOf = (group: RentedGroup) => `${group.batch.name}/${group.worker}`;
 
 const instancePrefix = (storeId: string) => `assetgen-${storeId}-`;
@@ -491,12 +500,14 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const sampled = sampledSeconds(samples);
       session.record.jobs += 1;
       for (const part of ["model_load", "compute", "waiting"] as const) session.record.sampled[part] += sampled[part];
-      const transfers = session.record.transfers ?? { files: 0, bytes: 0, retries: 0 };
-      session.record.transfers = {
-        files: transfers.files + transferred.files,
-        bytes: transfers.bytes + transferred.bytes,
-        retries: transfers.retries + transferred.retries,
-      };
+      addTransfers(session.record, transferred);
+      save(session.record);
+    },
+
+    transferFailed(group: RentedGroup, transferred: Transferred) {
+      const session = sessions.get(idOf(group));
+      if (!session || transferred.files + transferred.retries === 0) return;
+      addTransfers(session.record, transferred);
       save(session.record);
     },
 

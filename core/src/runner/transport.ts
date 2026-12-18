@@ -15,7 +15,7 @@ export const RESULT_FILE = "result.json";
 const WORKER_PID_FILE = "worker.pid";
 const WORKER_LOG_FILE = "worker.log";
 const ERROR_TAIL_CHARACTERS = 500;
-const DEFAULT_POLL_MS = 1000;
+export const DEFAULT_POLL_MS = 1000;
 const LEFT_WORKER_POLL_MS = 50;
 
 const ZOMBIE = "Z";
@@ -196,55 +196,65 @@ const PROGRESS_FILE = "progress.json";
 
 export type Transferred = { files: number; bytes: number; retries: number };
 
-async function outputBytes(
-  url: string,
-  jobKey: string,
-  file: string,
-  signal?: AbortSignal,
-): Promise<Buffer | undefined> {
+type Fetched = { bytes: Buffer } | { problem: string };
+
+async function outputBytes(url: string, jobKey: string, file: string, signal?: AbortSignal): Promise<Fetched> {
   const path = file.split("/").map(encodeURIComponent).join("/");
   try {
     const response = await fetch(`${jobsUrl(url)}/${jobKey}/outputs/${path}`, signal ? { signal } : undefined);
-    return response.ok ? Buffer.from(await response.arrayBuffer()) : undefined;
-  } catch {
+    if (!response.ok) return { problem: `the worker answered ${response.status}` };
+    return { bytes: Buffer.from(await response.arrayBuffer()) };
+  } catch (error) {
     if (signal?.aborted) throw new JobFailure(`the transfer of the output ${file} was given up`);
-    return undefined;
+    return { problem: `the transfer broke: ${(error as Error).message}` };
   }
 }
 
-function showTransfer(dir: string, done: number, total: number) {
+function showTransfer(dir: string, file: string, done: number, total: number) {
   writeFileSync(
     join(dir, PROGRESS_FILE),
-    JSON.stringify({ step: done, total, unit: "outputs", message: "bringing the outputs back from the instance" }),
+    JSON.stringify({ step: done, total, unit: "outputs", message: `bringing ${file} back from the instance` }),
   );
 }
 
-export async function transferOutputs(url: string, run: JobRun, result: JobResult): Promise<Transferred> {
-  const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
-  if (result.status !== "ok") return transferred;
+const sha256Of = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+export async function transferOutputs(
+  url: string,
+  run: JobRun,
+  result: JobResult,
+  retryPauseMs: number,
+  transferred: Transferred,
+): Promise<void> {
+  if (result.status !== "ok") return;
   const outputs = Object.entries(result.outputs);
   for (const [file, sha256] of outputs) {
-    showTransfer(run.dir, transferred.files, outputs.length);
+    showTransfer(run.dir, file, transferred.files, outputs.length);
     const target = join(run.dir, run.job.output_dir, file);
     for (let attempt = 1; ; attempt += 1) {
-      const bytes = await outputBytes(url, run.job.job_key, file, run.signal);
-      if (bytes && createHash("sha256").update(bytes).digest("hex") === sha256) {
+      const fetched = await outputBytes(url, run.job.job_key, file, run.signal);
+      const problem =
+        "problem" in fetched
+          ? fetched.problem
+          : sha256Of(fetched.bytes) === sha256
+            ? undefined
+            : `its sha256 was ${sha256Of(fetched.bytes)}`;
+      if (problem === undefined && "bytes" in fetched) {
         mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(`${target}.part`, bytes);
+        writeFileSync(`${target}.part`, fetched.bytes);
         renameSync(`${target}.part`, target);
         transferred.files += 1;
-        transferred.bytes += bytes.length;
+        transferred.bytes += fetched.bytes.length;
         break;
       }
       if (attempt === OUTPUT_TRANSFER_ATTEMPTS)
         throw new JobFailure(
-          `the output ${file} did not come back whole from the instance after ${OUTPUT_TRANSFER_ATTEMPTS} transfers`,
+          `the output ${file} did not come back whole from the instance after ${OUTPUT_TRANSFER_ATTEMPTS} transfers: ${problem}`,
         );
       transferred.retries += 1;
+      await sleep(retryPauseMs * attempt, undefined, run.signal ? { signal: run.signal } : {}).catch(() => undefined);
     }
   }
-  showTransfer(run.dir, transferred.files, outputs.length);
-  return transferred;
 }
 
 export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise<JobResult | undefined> {

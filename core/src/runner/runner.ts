@@ -36,6 +36,7 @@ import {
 import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
+  DEFAULT_POLL_MS,
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
@@ -45,6 +46,7 @@ import {
   resultOfAnEarlierRun,
   runOnWorker,
   sendTogether,
+  type Transferred,
   transferOutputs,
 } from "./transport.ts";
 
@@ -430,13 +432,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
         },
       };
-      const { result, transferred } = await rentals
+      const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
+      const result = await rentals
         .onTheInstance(group, async (signal) => {
           const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal };
           const result = await runOnWorker(onTheInstance, run);
-          return { result, transferred: await transferOutputs(placed.url, run, result) };
+          await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
+          return result;
         })
         .catch(async (error: unknown) => {
+          rentals.transferFailed(group, transferred);
           const lost = error instanceof JobFailure ? await rentals.lost(group) : undefined;
           throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
         });

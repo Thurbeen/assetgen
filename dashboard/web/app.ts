@@ -2347,6 +2347,11 @@ function transfersText({ files, bytes, retries }: Rental["transfers"]): string {
   return `outputs back: ${files} ${files === 1 ? "file" : "files"}, ${bytesText(bytes)}${retried}`;
 }
 
+function withTransfers(transfers: Rental["transfers"]): string {
+  const text = transfersText(transfers);
+  return text ? ` · ${esc(text)}` : "";
+}
+
 function rentalsCard(rentals: Rentals): string {
   if (!rentals.instances.length && rentals.ceiling === null) return "";
   const live = rentals.instances.filter((i) => i.state !== "deleted");
@@ -2356,7 +2361,7 @@ function rentalsCard(rentals: Rentals): string {
     `<li class="rental ${i.forgotten ? "forgotten" : ""}"><span class="ellipsis"><b>${esc(i.gpu_type || "GPU")}</b>${i.gpu_count > 1 ? ` × ${i.gpu_count}` : ""} <span class="mono">${esc(i.id ?? i.name)}</span></span>
       <span class="badge s-${i.state === "deleted" ? "done" : i.forgotten ? "failed" : "running"}">${i.forgotten ? "Forgotten" : esc(i.state)}</span>
       <span class="mono">${money(i.cost)} · ${span(i.seconds)} · ${money(i.price_per_hour)}/h</span>
-      <span class="mono note">batch ${esc(i.batch)}${i.stages.length ? ` · ${esc(i.stages.join(", "))}` : ""} · since ${esc(clock(i.created_at))}${transfersText(i.transfers) ? ` · ${esc(transfersText(i.transfers))}` : ""}</span></li>`;
+      <span class="mono note">batch ${esc(i.batch)}${i.stages.length ? ` · ${esc(i.stages.join(", "))}` : ""} · since ${esc(clock(i.created_at))}${withTransfers(i.transfers)}</span></li>`;
   return `<section class="card rentals" aria-label="Rented GPUs">
     <div class="label">${icon("rental", "sm")} Rented GPUs ${rentals.enabled ? "" : `<span class="mono note">rentals disabled</span>`}</div>
     ${forgotten.length ? `<p class="alert" role="alert">${icon("alert", "sm")} ${forgotten.length} rented ${forgotten.length === 1 ? "GPU is" : "GPUs are"} still running with no batch running: delete ${forgotten.length === 1 ? "it" : "them"} or run the watchdog.</p>` : ""}
@@ -2501,7 +2506,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
   const metrics = metricsBlock(step.metrics);
   const where =
     step.kind === "stage" && (step.placement || step.rental)
-      ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${transfersText(step.rental.transfers) ? ` · ${esc(transfersText(step.rental.transfers))}` : ""}` : ""}</p>`
+      ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
     <div class="step-head"><span class="badge s-${step.state}">${STEP_STATE_LABEL[step.state]}</span><b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>

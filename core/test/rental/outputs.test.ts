@@ -12,7 +12,7 @@ const shapeOf = (world: World, asset: string) => readManifestJson(world, asset).
 const filesUnder = (dir: string): string[] =>
   existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: "utf8" }) : [];
 
-test("a rented job's outputs come back from the instance with their sha256 and are adopted before it is deleted", async (t) => {
+test("a rented job's outputs come back from the instance with their sha256 and are adopted, and it is deleted after", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
@@ -69,7 +69,7 @@ test("an output that never arrives whole fails the job, adopts nothing, and the 
   assert.equal(run.code, 1);
   assert.match(
     run.report.failed[0]?.error ?? "",
-    /the output made\.txt did not come back whole from the instance after 3 transfers/,
+    /the output made\.txt did not come back whole from the instance after 3 transfers: its sha256 was [0-9a-f]{64}/,
   );
   assert.equal(shapeOf(world, "anvil")?.state, "failed");
   assert.deepEqual(filesUnder(join(world.store, "anvil", "shape")), []);
@@ -77,5 +77,6 @@ test("an output that never arrives whole fails the job, adopts nothing, and the 
   const state = await provider.state();
   assert.equal(state.transfers.length, 3);
   assert.deepEqual(state.pods, []);
+  assert.deepEqual(instanceRecords(world)[0]?.transfers, { files: 0, bytes: 0, retries: 2 });
   assert.equal(run.report.rentals[0]?.outcome, "drained");
 });
