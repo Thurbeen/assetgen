@@ -5,6 +5,7 @@ import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./run
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { recordReview } from "./runner/reviews.ts";
 import { GATE_2_STAGE, seedOf } from "./seeds.ts";
+import { texturedTry } from "./shape-tries.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
 import { HQ_SEEDS } from "./workers/klein/index.ts";
 
@@ -32,6 +33,11 @@ export function approveGate2(
   store: string,
   { asset, round, seed, by, comment, batchB }: Gate2Approval,
 ): { review: Review; queued: QueueEntry } {
+  const textured = texturedTry(store, asset);
+  if (textured)
+    throw new Refusal(
+      `the texture of ${asset} already ran for try ${textured}: gate 2 cannot change the seed now, since exactly one texture job runs per asset`,
+    );
   if (seed === undefined)
     throw new Refusal(
       `the approval of gate 2 for ${asset} names no kept seed: name one of 1 to ${HQ_SEEDS}, the HQ concept that goes on to batch B`,

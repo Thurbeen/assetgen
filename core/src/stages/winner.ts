@@ -9,6 +9,7 @@ import { readPng } from "../mesh/image.ts";
 import { loadModel, type Model } from "../mesh/model.ts";
 import { checkSilhouette, DEFAULT_ALPHA_CUTOFF } from "../mesh/silhouette.ts";
 import { JobFailure, type JobRun } from "../runner/transport.ts";
+import { TRY_INPUT } from "../seeds.ts";
 import type { TryScore, TryScores } from "../shape-tries.ts";
 
 const Params = Type.Object(
@@ -21,7 +22,6 @@ const Params = Type.Object(
 
 const DEFAULT_SIZE = 128;
 const FILL = 0.9;
-const TRY_INPUT = /^shape\/try-(\d+)\.glb$/;
 const CUTOUT_INPUT = /^cutout\/seed-\d+(?:-(back|left|right|top))?\.cutout\.png$/;
 
 type Plane = (x: number, y: number, z: number) => [number, number];

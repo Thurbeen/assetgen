@@ -9,3 +9,5 @@ export const seedsOf = (paths: string[]): Set<string> => new Set(paths.flatMap((
 export const SHAPE_STAGE = "shape";
 export const WINNER_STAGE = "winner";
 export const TEXTURE_STAGE = "texture";
+
+export const TRY_INPUT = /^shape\/try-(\d+)\.glb$/;

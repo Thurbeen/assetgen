@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
+import { approveGate2 } from "../../src/gate-2.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import type { TryScores } from "../../src/shape-tries.ts";
 import { cli, cliJson, makeWorld, readManifestJson, type World, workerNotes } from "../runner/support.ts";
@@ -119,5 +120,23 @@ test("the plain stage approval is refused at the winner, because it names no try
         by: "owner",
       }),
     /the winner of scout is approved with its try: assetgen winner approve/,
+  );
+});
+
+test("once the texture ran, gate 2 cannot be approved again, so the asset never needs a second texture", async () => {
+  const world = await shapeTriesRan();
+  assert.equal(cli(world, "winner", "approve", "scout", "r1").code, 0);
+  cliJson<RunReport>(world, "run");
+
+  assert.throws(
+    () =>
+      approveGate2(world.store, {
+        asset: "scout",
+        round: "r1",
+        seed: 1,
+        by: "owner",
+        batchB: { version: 2, name: "b", project: "Tabletop", round: "r1", workers: {}, stages: [] },
+      }),
+    /the texture of scout already ran for try 2: gate 2 cannot change the seed now/,
   );
 });

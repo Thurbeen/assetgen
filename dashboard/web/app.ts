@@ -2442,7 +2442,7 @@ const WINNER_STAGE = "winner";
 
 function tryPicker(key: string, asset: string, run: Run, step: Step): string {
   if (step.kind !== "gate" || step.stage !== WINNER_STAGE) return "";
-  const winner = run.steps.find((s) => s.kind === "stage" && s.stage === WINNER_STAGE);
+  const winner = run.steps.find((s) => s.kind === "stage" && s.stage === WINNER_STAGE && s.round === step.round);
   if (!winner?.tries) return "";
   const { automatic, tries } = winner.tries;
   const picked = state.stepTries[key] ?? automatic;
@@ -2708,6 +2708,7 @@ async function reviewStep(holder: HTMLElement, action: string) {
     return;
   }
   const decision = action === "step-redo" ? "redo" : action === "step-qa" ? "qa-passed" : "approved";
+  const pickedTry = holder.querySelector<HTMLInputElement>("[data-step-try]:checked")?.value;
   state.stepSending = key;
   render();
   try {
@@ -2721,7 +2722,7 @@ async function reviewStep(holder: HTMLElement, action: string) {
         decision,
         comment,
         ...(decision === "approved" && state.stepSeeds[key] !== undefined ? { seed: state.stepSeeds[key] } : {}),
-        ...(decision === "approved" && state.stepTries[key] !== undefined ? { try: state.stepTries[key] } : {}),
+        ...(decision === "approved" && pickedTry ? { try: Number(pickedTry) } : {}),
       }),
     });
     if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
