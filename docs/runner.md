@@ -71,6 +71,7 @@ A batch names its assets, its stages in order and the workers that run them. `qu
 - A stage's inputs are every output file of the stages it `needs`, named `<stage>/<file>`.
 - An asset's `params.<stage>` are laid over the stage's own `params`.
 - An asset's `inputs.<stage>` adds inputs that no stage of the batch produces, such as an image approved in an earlier batch: each is a `file` of the asset's folder and the `sha256` it had when it was chosen, by input name. While the file on disk is not that file, a stage that still has to run waits, says why, and nothing is rented or projected for it; a stage that already ran stays done.
+- An asset's `approved` lists stage records of earlier batches, each a `stage` and a `round`, that must stay `approved`: every stage of the batch waits while one is not, so an approval that turns void holds the batch again.
 - `gate` says what the stage's outputs must reach before a later stage starts from them: `checks` needs `checked`, `qa` needs `qa-passed`, `owner` needs `approved`.
 - Batch states: `queued`, `running`, `waiting` (on an approval or the GPU), `done`, `failed`, `refused`.
 
