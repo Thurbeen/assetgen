@@ -74,6 +74,12 @@ export const ProjectConfig = Type.Object(
       description: "phrases of a prompt that ask for the front view, dropped from the prompts of the other views",
     }),
     facing_redraws: Type.Integer({ minimum: 0 }),
+    designs: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description: "the preview designs drawn per asset for gate 1, where the user picks one; 3 when absent",
+      }),
+    ),
     pose: Type.Object(
       { humanoid: Type.Enum(["A", "T"], { description: "the rig-ready pose of an animated humanoid" }) },
       closed,

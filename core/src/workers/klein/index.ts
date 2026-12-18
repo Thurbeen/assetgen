@@ -46,7 +46,7 @@ export type KleinAsset = {
 
 const sixteenths = (length: number) => Math.round(length / 16) * 16;
 
-function canvasOf(
+export function canvasOf(
   asset: KleinAsset,
   profile: ProjectConfig,
   tier: Tier,

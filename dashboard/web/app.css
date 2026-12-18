@@ -2770,6 +2770,22 @@ details.rules ul {
 }
 .seed-choice:has(input:checked) {
   border-color: var(--ember);
+.step-actions .designs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.step-actions .design {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.step-actions .design img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
+  border-radius: var(--radius);
+  background: var(--surface-2);
 }
 .rentals {
   margin-bottom: var(--gap);

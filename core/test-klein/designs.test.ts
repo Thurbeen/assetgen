@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { type BatchATemplate, pickDesign } from "../src/gate-1.ts";
+import { readQueue } from "../src/runner/queue.ts";
+import { recordReview } from "../src/runner/reviews.ts";
+import { previewBatch } from "../src/workers/klein/designs.ts";
+import type { KleinAsset } from "../src/workers/klein/index.ts";
+import { workflowReport } from "../src/workflow.ts";
+import { readManifestJson, type World } from "../test/runner/support.ts";
+import { PROFILE, queue, run, world as newWorld } from "./support.ts";
+
+const hero: KleinAsset = {
+  id: "hero",
+  kind: "hero",
+  prompt: "One hero, facing the viewer",
+  seed: 7,
+  width: 512,
+  height: 640,
+};
+
+const BATCH_A: BatchATemplate = {
+  name: "a1",
+  project: "Fixture",
+  rental: {
+    image: "example/klein:1",
+    gpu_type: "NVIDIA GeForce RTX 4090",
+    port: 8188,
+    startup_seconds: 60,
+    seconds_per_job: 30,
+  },
+};
+
+const sha256OfFile = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+const previewOf = (world: World) => {
+  const record = readManifestJson(world, "hero").rounds.r1?.stages.preview;
+  assert.ok(record, "the preview stage has a record");
+  return record;
+};
+
+const gateOne = (world: World) =>
+  workflowReport(world.store)
+    .gates.find((gate) => gate.id === "gate-1")
+    ?.waiting.map((position) => position.asset);
+
+const queued = (world: World) => readQueue(world.store).map((entry) => entry.batch.name);
+
+const pick = (world: World, design: number, profile = PROFILE) =>
+  pickDesign(world.store, { asset: "hero", round: "r1", design, by: "owner", profile, batchA: BATCH_A });
+
+async function previewed(designs?: number) {
+  const { world, worker } = await newWorld();
+  const profile = designs === undefined ? PROFILE : { ...PROFILE, designs };
+  queue(
+    world,
+    previewBatch({ name: "previews", project: "Fixture", round: "r1", url: worker.url, profile, assets: [hero] }),
+  );
+  assert.deepEqual((await run(world)).failed, []);
+  return world;
+}
+
+test("the preview stage draws the project's designs per asset, three by default, each its own seed, at the draft tier", async () => {
+  const world = await previewed();
+  const record = previewOf(world);
+  assert.deepEqual(Object.keys(record.outputs), [
+    "preview/r1/design-1.png",
+    "preview/r1/design-2.png",
+    "preview/r1/design-3.png",
+  ]);
+  assert.equal(new Set(Object.values(record.outputs)).size, 3, "three different pictures");
+  assert.equal(record.params.variant, "default");
+  assert.deepEqual(gateOne(world), ["hero"]);
+
+  assert.equal(Object.keys(previewOf(await previewed(2)).outputs).length, 2);
+});
+
+test("picking design 2 at gate 1 approves the preview and queues batch A with design 2's hash as the edit reference", async () => {
+  const world = await previewed();
+  const design = "preview/r1/design-2.png";
+
+  const { queued: entry } = pick(world, 2);
+
+  const [asset] = entry.batch.assets;
+  assert.deepEqual(asset?.inputs, {
+    concept: { "preview/design-2.png": { file: design, sha256: sha256OfFile(join(world.store, "hero", design)) } },
+  });
+  assert.deepEqual(asset?.approved, [{ stage: "preview", round: "r1" }]);
+  const concept = asset?.params.concept as { width: number; height: number; draws: { prompt: string }[] };
+  assert.deepEqual([concept.width, concept.height], [768, 960], "batch A keeps the asset's canvas at the final tier");
+  assert.match(concept.draws[0]?.prompt ?? "", /One hero, facing the viewer/);
+  assert.deepEqual(queued(world), ["previews", "a1-hero"]);
+  await run(world);
+  assert.equal(previewOf(world).state, "approved");
+  assert.deepEqual(gateOne(world), []);
+});
+
+test("the plain approval the dashboard sends for one stage is refused at gate 1, because it picks no design", async () => {
+  const world = await previewed();
+  assert.throws(
+    () =>
+      recordReview(world.store, {
+        asset: "hero",
+        round: "r1",
+        stage: "preview",
+        decision: "approved",
+        comment: "",
+        by: "owner",
+      }),
+    /picking one of its designs/,
+  );
+});
+
+test("rejecting every design asks for new previews and queues nothing", async () => {
+  const world = await previewed();
+  recordReview(world.store, {
+    asset: "hero",
+    round: "r1",
+    stage: "preview",
+    decision: "redo",
+    comment: "none of these",
+    by: "owner",
+  });
+  assert.deepEqual(queued(world), ["previews"]);
+});
+
+test("changing a design after the pick voids gate 1, and batch A waits for a new pick", async () => {
+  const world = await previewed();
+  pick(world, 2);
+  writeFileSync(join(world.store, "hero", "preview", "r1", "design-2.png"), "not the picked picture");
+
+  await run(world);
+
+  assert.equal(previewOf(world).state, "checked");
+  assert.deepEqual(gateOne(world), ["hero"]);
+  assert.equal(readManifestJson(world, "hero").rounds.r1?.stages.concept, undefined);
+});
+
+test("picking another design replaces the queued batch A, so one design per round goes on", async () => {
+  const world = await previewed();
+  pick(world, 1);
+
+  const { queued: entry } = pick(world, 3);
+
+  assert.deepEqual(queued(world), ["previews", "a1-hero"]);
+  assert.deepEqual(Object.keys(entry.batch.assets[0]?.inputs?.concept ?? {}), ["preview/design-3.png"]);
+  assert.deepEqual(
+    readQueue(world.store).find((e) => e.batch.name === "a1-hero")?.batch.assets[0]?.inputs?.concept,
+    entry.batch.assets[0]?.inputs?.concept,
+  );
+});
+
+test("a pick whose batch A cannot be built records nothing, so gate 1 still waits", async () => {
+  const { world, worker } = await newWorld();
+  const profile = { ...PROFILE, kinds: { ...PROFILE.kinds, badge: { body: "object" as const, views: [] } } };
+  const badge = { id: "badge", kind: "badge", prompt: "One badge", seed: 3 };
+  queue(
+    world,
+    previewBatch({ name: "previews", project: "Fixture", round: "r1", url: worker.url, profile, assets: [badge] }),
+  );
+  assert.deepEqual((await run(world)).failed, []);
+
+  assert.throws(
+    () => pickDesign(world.store, { asset: "badge", round: "r1", design: 1, by: "owner", profile, batchA: BATCH_A }),
+    /no views/,
+  );
+  assert.deepEqual(
+    workflowReport(world.store)
+      .gates.find((gate) => gate.id === "gate-1")
+      ?.waiting.map((w) => w.asset),
+    ["badge"],
+  );
+  assert.deepEqual(queued(world), ["previews"]);
+});
+
+test("a design the preview did not draw cannot be picked", async () => {
+  const world = await previewed();
+  assert.throws(() => pick(world, 4), /hero has no design 4 in round r1/);
+  assert.deepEqual(queued(world), ["previews"]);
+});
