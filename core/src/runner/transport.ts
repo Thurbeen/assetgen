@@ -204,7 +204,7 @@ export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): P
   return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run.signal));
 }
 
-export const OUTPUT_TRANSFER_ATTEMPTS = 3;
+export const TRANSFER_ATTEMPTS = 3;
 const PROGRESS_FILE = "progress.json";
 
 export type Transferred = { files: number; bytes: number; retries: number };
@@ -231,9 +231,11 @@ async function fetchOutput(
   part: string,
   signal?: AbortSignal,
 ): Promise<Fetched> {
-  const path = file.split("/").map(encodeURIComponent).join("/");
   try {
-    const response = await fetch(`${jobsUrl(url)}/${jobKey}/outputs/${path}`, signal ? { signal } : undefined);
+    const response = await fetch(
+      `${jobsUrl(url)}/${jobKey}/outputs/${encodedPath(file)}`,
+      signal ? { signal } : undefined,
+    );
     if (!response.ok || !response.body) return { problem: `the worker answered ${response.status}` };
     const { hash, counted, through } = hashing();
     await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), through, createWriteStream(part));
@@ -244,11 +246,8 @@ async function fetchOutput(
   }
 }
 
-function showTransfer(dir: string, file: string, done: number, total: number) {
-  writeFileSync(
-    join(dir, PROGRESS_FILE),
-    JSON.stringify({ step: done, total, unit: "outputs", message: `bringing ${file} back from the instance` }),
-  );
+function showTransfer(dir: string, message: string, done: number, total: number, unit: "inputs" | "outputs") {
+  writeFileSync(join(dir, PROGRESS_FILE), JSON.stringify({ step: done, total, unit, message }));
 }
 
 export async function transferOutputs(
@@ -260,8 +259,8 @@ export async function transferOutputs(
 ): Promise<void> {
   if (result.status !== "ok") return;
   const outputs = Object.entries(result.outputs);
-  for (const [file, sha256] of outputs) {
-    showTransfer(run.dir, file, transferred.files, outputs.length);
+  for (const [index, [file, sha256]] of outputs.entries()) {
+    showTransfer(run.dir, `bringing ${file} back from the instance`, index, outputs.length, "outputs");
     const target = join(run.dir, run.job.output_dir, file);
     const part = `${target}.part`;
     mkdirSync(dirname(target), { recursive: true });
@@ -283,9 +282,65 @@ export async function transferOutputs(
         break;
       }
       rmSync(part, { force: true });
-      if (attempt === OUTPUT_TRANSFER_ATTEMPTS)
+      if (attempt === TRANSFER_ATTEMPTS)
         throw new JobFailure(
-          `the output ${file} did not come back whole from the instance after ${OUTPUT_TRANSFER_ATTEMPTS} transfers: ${problem}`,
+          `the output ${file} did not come back whole from the instance after ${TRANSFER_ATTEMPTS} transfers: ${problem}`,
+        );
+      transferred.retries += 1;
+      await sleep(retryPauseMs * attempt, undefined, run.signal ? { signal: run.signal } : {}).catch(() => undefined);
+    }
+  }
+}
+
+const encodedPath = (file: string) => file.split("/").map(encodeURIComponent).join("/");
+
+async function sendInput(
+  url: string,
+  jobKey: string,
+  name: string,
+  from: string,
+  signal?: AbortSignal,
+): Promise<Fetched> {
+  try {
+    const response = await fetch(`${jobsUrl(url)}/${jobKey}/inputs/${encodedPath(name)}`, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: readFileSync(from),
+      ...(signal ? { signal } : {}),
+    });
+    const body = await response.text();
+    if (!response.ok) return { problem: `the worker answered ${response.status}: ${tail(body)}` };
+    const kept = JSON.parse(body) as { sha256?: unknown; bytes?: unknown };
+    if (typeof kept.sha256 !== "string" || typeof kept.bytes !== "number")
+      return { problem: `the worker answered a body with no sha256 and bytes: ${tail(body)}` };
+    return { sha256: kept.sha256, bytes: kept.bytes };
+  } catch (error) {
+    if (signal?.aborted) throw new JobFailure(`the transfer of the input ${name} was given up`);
+    return { problem: `the transfer broke: ${(error as Error).message}` };
+  }
+}
+
+export async function transferInputs(
+  url: string,
+  run: JobRun,
+  retryPauseMs: number,
+  transferred: Transferred,
+): Promise<void> {
+  const inputs = Object.entries(run.job.inputs);
+  for (const [index, [name, { path, sha256 }]] of inputs.entries()) {
+    showTransfer(run.dir, `sending ${name} to the instance`, index, inputs.length, "inputs");
+    for (let attempt = 1; ; attempt += 1) {
+      const sent = await sendInput(url, run.job.job_key, name, join(run.dir, path), run.signal);
+      const problem =
+        "problem" in sent ? sent.problem : sent.sha256 === sha256 ? undefined : `it arrived as ${sent.sha256}`;
+      if (problem === undefined && "bytes" in sent) {
+        transferred.files += 1;
+        transferred.bytes += sent.bytes;
+        break;
+      }
+      if (attempt === TRANSFER_ATTEMPTS)
+        throw new JobFailure(
+          `the input ${name} did not reach the instance whole after ${TRANSFER_ATTEMPTS} transfers: ${problem}`,
         );
       transferred.retries += 1;
       await sleep(retryPauseMs * attempt, undefined, run.signal ? { signal: run.signal } : {}).catch(() => undefined);
