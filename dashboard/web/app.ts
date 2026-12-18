@@ -266,6 +266,14 @@ type Waiting = {
   detail: string;
   url: string;
 };
+type AdapterLoop = {
+  loop: string;
+  every: number;
+  new_approvals: number;
+  rounds: { round: number; state: "training" | "keep" | "drop"; sha256?: string; verdict?: string; url: string }[];
+  kept: { round: number; sha256: string } | null;
+};
+
 type WorkflowReport = {
   runner: boolean;
   live: boolean;
@@ -286,6 +294,7 @@ type WorkflowReport = {
       forgotten: boolean;
     }[];
     cost: number;
+    adapters: AdapterLoop[];
   }[];
   gates: { id: string; label: string; waiting: Waiting[] }[];
   assets: Waiting[];
@@ -2692,6 +2701,7 @@ function laneItem(lane: WorkflowReport["lanes"][number], report: WorkflowReport)
         `<li data-pod="${esc(r.name)}"><span class="ellipsis"><b>${esc(r.gpu_type || "GPU")}</b> <span class="mono">${esc(r.id ?? r.name)}</span></span><span class="badge s-${r.state === "deleted" ? "done" : r.forgotten ? "failed" : "running"}">${esc(r.state)}${r.forgotten ? " · forgotten" : ""}</span><span class="mono note">${money(r.cost)} · batch ${esc(r.batch)}</span></li>`,
     )
     .join("");
+  const adapters = lane.adapters.map(adapterLoopItem).join("");
   const status = lane.built
     ? `<span class="mono note">${lane.rounds} ${lane.rounds === 1 ? "round" : "rounds"}${lane.place === "rented" ? ` · ${money(lane.cost)}` : ""}</span>`
     : `<span class="badge planned-badge">planned</span>`;
@@ -2699,7 +2709,23 @@ function laneItem(lane: WorkflowReport["lanes"][number], report: WorkflowReport)
     <div class="lane-head"><b>${esc(lane.label)}</b><span class="mono note">${PLACE_LABEL[lane.place]}</span>${status}</div>
     ${assets ? `<ul class="lane-assets">${assets}</ul>` : lane.built ? `<p class="mono note">No asset here now.</p>` : `<p class="mono note">Not built yet: no batch runs these stages.</p>`}
     ${pods ? `<ul class="lane-pods" aria-label="Pods">${pods}</ul>` : ""}
+    ${adapters ? `<ul class="lane-pods" aria-label="Adapter rounds">${adapters}</ul>` : ""}
   </li>`;
+}
+
+const ROUND_TONE = { training: "running", keep: "done", drop: "failed" } as const;
+
+const shortHash = (sha256: string | undefined) => (sha256 ? sha256.slice(0, 12) : "");
+
+function adapterLoopItem(loop: AdapterLoop): string {
+  const head = `<li data-adapter-loop="${esc(loop.loop)}"><span class="ellipsis"><b>${esc(loop.loop)} adapter</b> <span class="mono note">kept ${loop.kept ? `round ${loop.kept.round} · ${esc(shortHash(loop.kept.sha256))}` : "none"}</span></span><span class="mono note">${loop.new_approvals} of ${loop.every} approvals to the next round</span></li>`;
+  const rounds = loop.rounds
+    .map(
+      (r) =>
+        `<li data-adapter-round="${esc(`${loop.loop}-${r.round}`)}"><a href="${esc(r.url)}" data-nav class="ellipsis" title="${esc(r.verdict ?? "training")}">Round ${r.round} <span class="mono">${esc(shortHash(r.sha256))}</span></a><span class="badge s-${ROUND_TONE[r.state]}">${esc(r.state)}</span></li>`,
+    )
+    .join("");
+  return head + rounds;
 }
 
 function workflowView(): string {
