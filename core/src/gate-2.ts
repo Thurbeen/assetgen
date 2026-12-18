@@ -2,8 +2,9 @@ import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { fileWithinRound, loadManifest } from "./runner/plan.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
-import { GATE_2_STAGE, recordReview } from "./runner/reviews.ts";
-import { seedOf } from "./seeds.ts";
+import { isHeld, runnerLockName } from "./runner/lock.ts";
+import { recordReview } from "./runner/reviews.ts";
+import { GATE_2_STAGE, seedOf } from "./seeds.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
 import { HQ_SEEDS } from "./workers/klein/index.ts";
 
@@ -62,8 +63,10 @@ export function approveGate2(
     "batch B",
   );
   const earlier = readQueue(store).find((entry) => entry.batch.name === batch.name);
-  if (earlier?.state === "running")
-    throw new Refusal(`batch ${batch.name} is running: approve gate 2 of ${asset} again once it stops`);
+  if (earlier && isHeld(runnerLockName(store)))
+    throw new Refusal(
+      `batch ${batch.name} is queued and a runner is working on the store: approve gate 2 of ${asset} again once it stops`,
+    );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch B for ${asset} is refused: ${problems.join("; ")}`);
   const review = recordReview(

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { parseProject } from "../../src/project/index.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
+import { runnerLockName, tryLock } from "../../src/runner/lock.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import { workflowReport } from "../../src/workflow.ts";
 import type { Batch } from "../../src/runner/schema.ts";
@@ -187,4 +188,20 @@ test("a seed that is not a whole number is refused", async (t) => {
 
   assert.equal(approval.code, 2);
   assert.deepEqual(queued(world), ["a1.json"]);
+});
+
+test("batch B is not replaced while a runner works on the store", async (t) => {
+  const world = await gate2Waits(t);
+  const template = batchBTemplate(world);
+  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2").code, 0);
+  const before = readFileSync(join(world.store, "_pipeline", "queue", "b-scout.json"), "utf8");
+  const runner = await tryLock(runnerLockName(world.store), "test runner");
+  assert.ok("release" in runner);
+  t.after(() => runner.release());
+
+  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "1");
+
+  assert.equal(again.code, 1);
+  assert.match(again.stderr, /a runner is working on the store/);
+  assert.equal(readFileSync(join(world.store, "_pipeline", "queue", "b-scout.json"), "utf8"), before);
 });

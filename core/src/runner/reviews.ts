@@ -2,12 +2,10 @@ import { join } from "node:path";
 import { parseReviews, type Review } from "../documents.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import { isProduced, loadManifest, readReviews } from "./plan.ts";
-import { seedsOf } from "../seeds.ts";
+import { GATE_2_STAGE, seedsOf } from "../seeds.ts";
 import { assertRunnerStore, PIPELINE, Refusal } from "./queue.ts";
 
 export type ReviewRequest = Pick<Review, "asset" | "round" | "stage" | "decision" | "comment" | "by">;
-
-export const GATE_2_STAGE = "cutout";
 
 export function recordReview(
   store: string,

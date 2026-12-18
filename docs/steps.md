@@ -108,7 +108,7 @@ node core/src/cli.ts gate-2 approve scout r1 batch-b.json --seed 2 --store ~/ass
 - An approval that names no seed, or a seed with no cutout, is refused, and nothing is written.
 - It records one `approved` review of every cutout output, so changing any of them voids it.
 - It queues batch B from the template, a batch without `assets`, named `<template name>-<asset>`. Its asset pins the kept seed's cutouts (`seed-2.cutout.png`, `seed-2-back.cutout.png`, their mattes) as inputs of the template's first stage, and lists the cutout round under `approved`, so batch B waits while the approval is void.
-- Approving again, with the other seed or after a redo of the cutout, replaces batch B, unless it is running.
+- Approving again, with the other seed or after a redo of the cutout, replaces batch B. While a runner works on the store it is refused, because the runner holds the queued batch B in memory and would write it back.
 - The Approve button of the Runs page sends a plain stage review, which is refused on a cutout that holds more than one seed: it names no kept seed. Ask for a redo there, or approve with the command above.
 
 ## Review a stage

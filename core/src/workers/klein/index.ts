@@ -1,5 +1,5 @@
 import type { RentalSpec } from "../../rental/schema.ts";
-import { GATE_2_STAGE } from "../../runner/reviews.ts";
+import { GATE_2_STAGE } from "../../seeds.ts";
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
 import {
   conceptPrompt,
