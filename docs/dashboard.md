@@ -8,7 +8,7 @@
 - **QA findings**, `/monitor/qa`: one card per finding, with filters, a before-and-after slider for redraws and the prompt each redraw used;
 - **Gallery**, `/gallery`: every drawn asset by kind, each as its current front, with the same search and filters as `/review/all`. An asset opens with all its current views at large size, a fullscreen viewer, and its rounds as a timeline, newest first; an image a later round only copied is shown once, in the round that drew it. The gallery only shows: a link leads to the asset in Review. Tiles load lazily from `/thumb/<path>?w=160` (also 320 and 640), PNGs the server shrinks itself and keeps in memory, so a phone never downloads the full images of a grid. An image it cannot shrink (not 8-bit RGB or RGBA, or interlaced) is sent as it is.
 - **Review**, `/review`: a person approves an asset's current views or comments on them. A comment names views with tags in its text: `@front`, `@back`, `@left`, `@right` or `@top`, among the views the asset has. Each tag applies to the text after it, up to the next tag. Consecutive tags share one text, and text before the first tag is about the whole asset. Typing `@` offers the asset's views, an unknown tag is flagged before sending, and clicking a thumbnail while a comment is being written inserts its tag. It is keyboard-driven: `A` approves, `C` comments, `J`/`K` move between assets, `1`–`5` switch views, `F` opens the lightbox and `U` undoes within 10 s. `/review/waiting` and `/review/approved` list the decided assets. `/review/all` lists every drawn asset, whatever its state, with a search by name and filters by review status (to review, partly approved, waiting on a redraw, approved, not through QA), by QA status (open findings, findings closed, no findings) and by kind. Any asset opens from there with its current views, its history and its open QA findings, and takes Approve and Comment like the queue does; `J`/`K` and the previous and next buttons walk the filtered list;
-- **Fleet**, `/fleet`: Tasks, their open Questions and results, served only when the config names a Fleet command.
+- **Fleet**, `/fleet`: the agents working on the project. Each Fleet Task shows its role, phase and current step, its open Questions with their text, its Findings, its latest result and its open changes, with links to the assets and runs it works on. The page is served only when the config names a Fleet command. It only reads: it runs `fleet list task --json` and `fleet list changerequest --json`, and never writes Fleet's store.
 
 The page updates live over server-sent events. Its layout follows the screen:
 
@@ -56,7 +56,11 @@ A config with no `projects` list describes one project, with id `default`, named
     "views": { "tile": ["front", "top"] },
     "notify": [{ "name": "generator", "command": ["my-notifier", "send", "generator"], "intro": "Queue a redraw." }]
   },
-  "fleet": { "command": ["fleet"], "request_label": "example.dev/request" },
+  "fleet": {
+    "command": ["fleet"],
+    "request_label": "example.dev/request",
+    "labels": { "project": "example.dev/project", "role": "example.dev/role", "step": "example.dev/step", "asset": "example.dev/asset", "run": "example.dev/run" }
+  },
   "device": { "sample_seconds": 5 },
   "palette": {
     "colours": [{ "role": "Base", "name": "ink black", "hex": "#0d0b10" }],
@@ -85,6 +89,9 @@ A config with no `projects` list describes one project, with id `default`, named
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. An `accent` field on a manifest asset records the accent it was drawn with, and wins. |
 | `palette.proposals`, `palette.notify` | The proposals file (`{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`, written like the decisions file) and the commands told about each new proposal. |
 | `review.notify` | Commands run on every comment, with `intro` and the message as the last argument. |
+| `fleet.command` | The `fleet` command and its leading arguments, such as `["fleet", "--config", "/path/fleet.toml"]`. Without it, the Fleet page is off. |
+| `fleet.request_label` | The Task label shown as the request a Task works on. |
+| `fleet.labels` | The Task label keys the agent view reads, all optional. `project`: a Task whose label holds another project's id is hidden, and a Task without the label is shown in every project. `role`: such as generation, review, coordinator or training. `step`: the workflow step. When a Task has no `step` label, its latest Artifact, Decision, Ruling or Draft is shown instead. `asset` and `run`: comma-separated asset ids and batch names, linked to the asset in Review and to the Runs page. Set them when the Task is created, or later with `fleet label task <task> KEY=VALUE`. |
 
 ## Several projects
 

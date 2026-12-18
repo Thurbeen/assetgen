@@ -240,6 +240,29 @@ function buildFleet(root: string): string {
         result: { generation: 14, outcome: "stuck" },
       },
     },
+    {
+      metadata: {
+        name: "gem-review",
+        labels: {
+          "example/project": "default",
+          "example/role": "review",
+          "example/step": "qa",
+          "example/asset": "gem,rock",
+          "example/run": "b7",
+        },
+      },
+      status: {
+        phase: "Running",
+        declared: [
+          { kind: "Question", id: "gate-qa-g1", text: "Keep the glow?" },
+          { kind: "Finding", id: "seam", title: "Seam on the back", severity: "minor" },
+        ],
+      },
+    },
+    {
+      metadata: { name: "other-project-task", labels: { "example/project": "elsewhere" } },
+      status: { phase: "Running" },
+    },
   ]);
   writeJson(join(root, "crs.json"), [
     { metadata: { name: "cr-open" }, status: { conditions: [{ type: "Settled", status: "False" }] } },
@@ -320,7 +343,17 @@ describe("assetgen dashboard", () => {
           { name: "qa", command: [fleet, "send", "concept-qa"] },
         ],
       },
-      fleet: { command: [fleet], request_label: "example/request" },
+      fleet: {
+        command: [fleet],
+        request_label: "example/request",
+        labels: {
+          project: "example/project",
+          role: "example/role",
+          step: "example/step",
+          asset: "example/asset",
+          run: "example/run",
+        },
+      },
     });
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;
@@ -400,18 +433,43 @@ describe("assetgen dashboard", () => {
   test("fleet shows open questions, pauses, results and open changes", async () => {
     const { tasks } = await get<{
       tasks: {
-        questions: string[];
+        questions: { id: string; text: string }[];
         paused: boolean;
         request: string;
         result: { outcome: string };
         changes: string[];
       }[];
     }>("/api/fleet");
-    assert.deepEqual(tasks[0].questions, ["gate-palette-g14"]);
+    assert.deepEqual(tasks[0].questions, [{ id: "gate-palette-g14", text: "" }]);
     assert.equal(tasks[0].paused, true);
     assert.equal(tasks[0].request, "concept images");
     assert.equal(tasks[0].result.outcome, "stuck");
     assert.deepEqual(tasks[0].changes, ["https://example.test/o/r/pull/1"]);
+  });
+
+  test("the agent view shows the project's Tasks with role, step, Questions, Findings, assets and runs", async () => {
+    const { tasks } = await get<{
+      tasks: {
+        name: string;
+        role: string;
+        step: string;
+        questions: { id: string; text: string }[];
+        findings: { id: string; title: string; severity: string }[];
+        assets: string[];
+        runs: string[];
+      }[];
+    }>("/api/fleet");
+    assert.deepEqual(
+      tasks.map((t) => t.name),
+      ["concept-images", "gem-review"],
+    );
+    const review = tasks[1];
+    assert.equal(review.role, "review");
+    assert.equal(review.step, "qa");
+    assert.deepEqual(review.questions, [{ id: "gate-qa-g1", text: "Keep the glow?" }]);
+    assert.deepEqual(review.findings, [{ id: "seam", title: "Seam on the back", severity: "minor" }]);
+    assert.deepEqual(review.assets, ["gem", "rock"]);
+    assert.deepEqual(review.runs, ["b7"]);
   });
 
   test("the review queue holds only assets QA passed, with all their current views", async () => {

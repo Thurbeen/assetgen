@@ -23,7 +23,7 @@ export type Config = {
   };
   qa: { findings?: string; reviewed?: string };
   review: { decisions?: string; notify: Notify[]; views: Record<string, string[]> };
-  fleet?: { command: string[]; requestLabel?: string };
+  fleet?: { command: string[]; requestLabel?: string; labels: FleetLabels };
   palette?: Palette;
   device?: { proc: string; sys: string; nvidiaSmi: string[]; sampleSeconds: number };
   steps: StepLabels;
@@ -55,7 +55,7 @@ type Raw = {
     views?: Record<string, string[]>;
     notify?: { name: string; command: string[]; intro?: string }[];
   };
-  fleet?: { command?: string[]; request_label?: string };
+  fleet?: { command?: string[]; request_label?: string; labels?: Record<string, string> };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
   steps?: { labels?: Record<string, string>; gates?: Record<string, string>; order?: string[] };
   palette?: {
@@ -68,6 +68,8 @@ type Raw = {
 };
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+
+export type FleetLabels = { project?: string; role?: string; step?: string; asset?: string; run?: string };
 
 export type Dashboard = { title: string; projects: Config[] };
 
@@ -176,7 +178,7 @@ function loadProject(raw: Raw): Config {
       notify: (raw.review?.notify ?? []).map((n) => ({ name: n.name, command: n.command, intro: n.intro ?? "" })),
     },
     fleet: raw.fleet?.command?.length
-      ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label }
+      ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label, labels: textMap(raw.fleet.labels) }
       : undefined,
     steps: {
       labels: textMap(steps?.labels),

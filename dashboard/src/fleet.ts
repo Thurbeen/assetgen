@@ -6,7 +6,16 @@ const run = promisify(execFile);
 const FLEET_TIMEOUT_MS = 15_000;
 
 type Condition = { type?: string; status?: string };
-type Declared = { kind?: string; id?: string; url?: string; name?: string };
+type Declared = {
+  kind?: string;
+  id?: string;
+  url?: string;
+  name?: string;
+  text?: string;
+  title?: string;
+  severity?: string;
+  revision?: number;
+};
 type Task = {
   metadata: { name: string; labels?: Record<string, string> };
   status?: {
@@ -33,6 +42,15 @@ async function list<T>(command: string[], kind: string): Promise<T[]> {
 const holds = (conditions: Condition[] | undefined, type: string) =>
   (conditions ?? []).some((c) => c.type === type && c.status === "True");
 
+const STEP_KINDS = new Set(["Artifact", "Decision", "Ruling", "Draft"]);
+
+function latestStep(declared: Declared[]): string {
+  const last = declared.findLast((d) => d.kind && STEP_KINDS.has(d.kind));
+  if (!last) return "";
+  const revision = last.revision ? ` r${last.revision}` : "";
+  return `${last.kind}: ${last.title || last.text || last.id || ""}${revision}`;
+}
+
 export async function fleetTasks(config: Config) {
   if (!config.fleet) return { configured: false, tasks: [] };
   const [tasks, changes] = await Promise.all([
@@ -40,33 +58,45 @@ export async function fleetTasks(config: Config) {
     list<{ metadata: { name: string }; status?: { conditions?: Condition[] } }>(config.fleet.command, "changerequest"),
   ]);
   const open = new Set(changes.filter((c) => !holds(c.status?.conditions, "Settled")).map((c) => c.metadata.name));
-  const label = config.fleet.requestLabel;
+  const { requestLabel, labels } = config.fleet;
+  const project = labels.project;
   return {
     configured: true,
-    tasks: tasks.map((task) => {
-      const status = task.status ?? {};
-      const declared = status.declared ?? [];
-      const answered = status.answered ?? {};
-      return {
-        name: task.metadata.name,
-        phase: status.phase ?? "",
-        request: label ? (task.metadata.labels?.[label] ?? "") : "",
-        questions: declared
-          .filter((d) => d.kind === "Question" && d.id && !(d.id in answered))
-          .map((d) => d.id as string),
-        paused: holds(status.conditions, "Paused"),
-        needsAttention: holds(status.conditions, "NeedsAttention"),
-        result: status.result
-          ? {
-              outcome: status.result.outcome ?? "",
-              generation: status.result.generation ?? 0,
-              summary: status.result.summary ?? "",
-            }
-          : undefined,
-        changes: declared
-          .filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name))
-          .map((d) => d.url ?? ""),
-      };
-    }),
+    tasks: tasks
+      .filter((task) => !project || [undefined, config.id].includes(task.metadata.labels?.[project]))
+      .map((task) => {
+        const status = task.status ?? {};
+        const declared = status.declared ?? [];
+        const answered = status.answered ?? {};
+        const label = (key: string | undefined) => (key ? (task.metadata.labels?.[key] ?? "") : "");
+        const list = (key: string | undefined) => label(key).split(",").filter(Boolean);
+        return {
+          name: task.metadata.name,
+          phase: status.phase ?? "",
+          request: label(requestLabel),
+          role: label(labels.role),
+          step: label(labels.step) || latestStep(declared),
+          assets: list(labels.asset),
+          runs: list(labels.run),
+          questions: declared
+            .filter((d) => d.kind === "Question" && d.id && !(d.id in answered))
+            .map((d) => ({ id: d.id as string, text: d.text ?? "" })),
+          findings: declared
+            .filter((d) => d.kind === "Finding" && d.id)
+            .map((d) => ({ id: d.id as string, title: d.title ?? "", severity: d.severity ?? "" })),
+          paused: holds(status.conditions, "Paused"),
+          needsAttention: holds(status.conditions, "NeedsAttention"),
+          result: status.result
+            ? {
+                outcome: status.result.outcome ?? "",
+                generation: status.result.generation ?? 0,
+                summary: status.result.summary ?? "",
+              }
+            : undefined,
+          changes: declared
+            .filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name))
+            .map((d) => d.url ?? ""),
+        };
+      }),
   };
 }
