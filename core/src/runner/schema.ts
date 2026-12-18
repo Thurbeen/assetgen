@@ -95,13 +95,22 @@ const PinnedInput = Type.Object(
   { ...closed, description: "a file of the asset's folder, pinned by the sha256 it had when it was chosen" },
 );
 
+const PinnedInputs = Type.Record(
+  Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$" }),
+  PinnedInput,
+  {
+    additionalProperties: false,
+    description: "inputs by name, a relative path in the job's inputs folder",
+  },
+);
+
 const BatchAsset = Type.Object(
   {
     id: Name,
     kind: Type.String(),
     params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }),
     inputs: Type.Optional(
-      MapOf(MapOf(PinnedInput, { description: "inputs by name" }), {
+      MapOf(PinnedInputs, {
         description:
           "inputs by stage that no stage of the batch produces, such as an approved image from an earlier batch; a stage waits while one is not the file it pins",
       }),

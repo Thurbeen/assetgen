@@ -167,6 +167,17 @@ function freeRound(manifest: Manifest | undefined, stage: string, first: string)
   }
 }
 
+type Pin = [name: string, pinned: { file: string; sha256: string }];
+
+function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
+  for (const [, pinned] of pins) {
+    const onDisk = sha256OfFileSync(join(store, asset, pinned.file));
+    if (onDisk !== pinned.sha256)
+      return `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
+  }
+  return undefined;
+}
+
 const REDO = 0;
 const ASSET_UNDER_WAY = 1;
 const NEW_ASSET = 2;
@@ -192,7 +203,6 @@ function planAsset(
     const inputs: JobInput[] = [];
     let blockedBy: string | undefined;
     let blockedByFailure = false;
-    let stalePin: string | undefined;
     for (const need of definition.needs) {
       const upstream = plans.get(need);
       const gate = batch.stages.find((stage) => stage.stage === need)?.gate ?? "checks";
@@ -206,12 +216,8 @@ function planAsset(
         for (const [path, sha256] of Object.entries(upstream.record.outputs))
           inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
     }
-    for (const [name, pinned] of Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {})) {
-      inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
-      const onDisk = sha256OfFileSync(join(store, spec.id, pinned.file));
-      if (onDisk !== pinned.sha256)
-        stalePin ??= `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
-    }
+    const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
+    for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
     if (blockedBy) {
       plans.set(definition.stage, {
         ...at,
@@ -246,7 +252,9 @@ function planAsset(
       found = recordByKey(manifest, jobKey(identity));
     }
     const key = jobKey(identity);
-    if (found && isProduced(found.record)) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    const done = found !== undefined && isProduced(found.record);
+    const stalePin = done ? undefined : stalePinOf(store, spec.id, pins);
+    if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
     else if (stalePin)
       plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true });
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });

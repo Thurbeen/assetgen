@@ -137,3 +137,15 @@ test("batch A rents nothing for a redraw whose preview changed after it was appr
     /preview\/r1\/design-2\.png changed after it was pinned/,
   );
 });
+
+test("a pinned input whose name climbs out of the job folder is refused when queued", () => {
+  const world = rentalWorld();
+  const batch = batchWithGate2(world, ["scout"]);
+  const [asset] = batch.assets;
+  const queued = addBatch(world, {
+    ...batch,
+    assets: [{ ...present(asset), inputs: { concept: { "../escape.png": approvedPreview(world, "scout") } } }],
+  });
+  assert.equal(queued.code, 1);
+  assert.match(queued.stderr, /inputs\/concept/);
+});
