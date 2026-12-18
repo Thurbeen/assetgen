@@ -58,3 +58,18 @@ test("every job of a batch is answered with the fault that ended it, even when r
     assert.match(answer.error ?? "", /the batch ended before this job was drawn: StandInBroke/);
   }
 });
+
+test("a finished job's outputs are served by name, and nothing its result does not name", async () => {
+  const worker = await startStandInWorker(makeWorld());
+  const key = keyOf("served");
+  assert.equal(await worker.post("/jobs", job("served", "made.png", "One crate")), ACCEPTED);
+  const answer = await firstAnswer(worker, key);
+
+  const served = await fetch(`${worker.url}/jobs/${key}/outputs/made.png`);
+  assert.equal(served.status, 200);
+  const bytes = Buffer.from(await served.arrayBuffer());
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), answer.outputs["made.png"]);
+  for (const name of ["other.png", "..%2Fjob.json", "../job.json"])
+    assert.equal((await fetch(`${worker.url}/jobs/${key}/outputs/${name}`)).status, 404, name);
+  assert.equal((await fetch(`${worker.url}/jobs/${keyOf("unknown")}/outputs/made.png`)).status, 404);
+});

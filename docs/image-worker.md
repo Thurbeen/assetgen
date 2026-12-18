@@ -51,6 +51,7 @@ It holds no pipeline logic and never opens the store. A job names its input file
 | `POST /batches` with `{"jobs": [job, …]}` | 202 and the job keys; 400 when a job breaks `job.schema.json`. When a job key is posted again, the earlier job is still drawn and only its result is dropped. |
 | `POST /jobs` with one job | the same, for a batch of one |
 | `GET /jobs/<job key>` | 404 unknown, 202 while it waits or is drawn, 200 with the result |
+| `GET /jobs/<job key>/outputs/<path>` | 200 with the bytes of an output the job's ok result names; 404 for anything else. A runner that cannot see the worker's job folder, on a [rented instance](rental.md), fetches the outputs this way. |
 | `GET /variants` | the tool name and version, the model revision, and each variant's `min_vram_mib` |
 | `GET /gpu` | `{"pids": […]}`: the worker's own processes while it draws nothing, and none while a batch waits or is drawn. The runner does not count the processes of a batch's HTTP workers as another user of the card. |
 | `GET /status` | the batches drawn so far, each with its job keys and how often it loaded the encoder and the denoiser |
