@@ -256,7 +256,9 @@ async function main(): Promise<number> {
     print({ loops }, () =>
       loops.flatMap((loop) => [
         `${loop.loop}: ${loop.new_approvals} of ${loop.every} approvals to the next round, kept ${loop.kept ? `round ${loop.kept.round} ${loop.kept.sha256}` : "none"}`,
-        ...loop.rounds.map((round) => `  round ${round.round} (${round.batch}): ${round.state}${round.sha256 ? ` ${round.sha256}` : ""}`),
+        ...loop.rounds.map(
+          (round) => `  round ${round.round} (${round.batch}): ${round.state}${round.sha256 ? ` ${round.sha256}` : ""}`,
+        ),
       ]),
     );
     return 0;

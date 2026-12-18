@@ -54,7 +54,8 @@ export function initLoop(store: string, name: string, template: RoundTemplate, e
     rounds: earlier?.rounds ?? [],
   };
   const problems = batchProblems(roundBatch(name, loop, loop.rounds.length + 1));
-  if (problems.length) throw new Refusal(`the round template of the ${name} adapter is refused: ${problems.join("; ")}`);
+  if (problems.length)
+    throw new Refusal(`the round template of the ${name} adapter is refused: ${problems.join("; ")}`);
   writeRegistry(store, { ...registry, loops: { ...registry.loops, [name]: loop } });
   return loop;
 }
@@ -128,7 +129,8 @@ function roundReport(store: string, round: AdapterRound): AdapterRoundReport {
   const metrics = trained.record.metrics;
   const verdict = typeof metrics.verdict === "string" ? metrics.verdict : "no verdict";
   const won = verdict.startsWith("keep") && comparesWithBaseline(metrics.evaluation);
-  const seed = isObject(metrics.settings) && typeof metrics.settings.seed === "number" ? metrics.settings.seed : undefined;
+  const seed =
+    isObject(metrics.settings) && typeof metrics.settings.seed === "number" ? metrics.settings.seed : undefined;
   return {
     ...round,
     state: won ? "keep" : "drop",
@@ -165,5 +167,11 @@ export function adapterReport(store: string): AdapterLoopReport[] {
 
 export function keptAdapter(store: string, loop: string): KeptAdapter | null {
   const spec = own(readRegistry(store)?.loops ?? {}, loop);
-  return spec ? keptOf(store, loop, spec.rounds.map((round) => roundReport(store, round))) : null;
+  return spec
+    ? keptOf(
+        store,
+        loop,
+        spec.rounds.map((round) => roundReport(store, round)),
+      )
+    : null;
 }

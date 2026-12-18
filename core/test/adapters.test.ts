@@ -6,7 +6,17 @@ import { adapterReport } from "../src/adapters.ts";
 import { readQueue } from "../src/runner/queue.ts";
 import { recordReview } from "../src/runner/reviews.ts";
 import { workflowReport } from "../src/workflow.ts";
-import { addBatch, batch, cli, fakeWorker, makeWorld, readManifestJson, stage, tempDir, type World } from "./runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  fakeWorker,
+  makeWorld,
+  readManifestJson,
+  stage,
+  tempDir,
+  type World,
+} from "./runner/support.ts";
 
 const ADAPTER_INPUT = "adapter/turn.safetensors";
 
@@ -25,9 +35,7 @@ function roundTemplate(world: World, verdict: "keep" | "drop") {
     name: "adapters-turn",
     project: "Fixture",
     workers: { fake: fakeWorker(world) },
-    stages: [
-      stage("train", { params: { files: ["adapter.safetensors"], metrics: trainerMetrics(verdict) } }),
-    ],
+    stages: [stage("train", { params: { files: ["adapter.safetensors"], metrics: trainerMetrics(verdict) } })],
   };
 }
 
@@ -90,10 +98,7 @@ describe("adapter loop", () => {
     const world = makeWorld();
     initLoop(world, 1, "drop");
     const ids = drawnConcepts(world, 3);
-    const views = addBatch(
-      world,
-      batch(world, "views", ["hero"], [stage("views", { params: { adapter: "turn" } })]),
-    );
+    const views = addBatch(world, batch(world, "views", ["hero"], [stage("views", { params: { adapter: "turn" } })]));
     assert.equal(views.code, 0, views.stderr);
 
     approve(world, ids[0] as string);

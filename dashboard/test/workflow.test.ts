@@ -27,7 +27,11 @@ type Workflow = {
     label: string;
     built: boolean;
     rentals: { name: string; state: string }[];
-    adapters: { loop: string; kept: { round: number } | null; rounds: { round: number; state: string; url: string }[] }[];
+    adapters: {
+      loop: string;
+      kept: { round: number } | null;
+      rounds: { round: number; state: string; url: string }[];
+    }[];
   }[];
   gates: { id: string; label: string; waiting: Waiting[] }[];
   rentals: { warning: boolean };
@@ -109,13 +113,23 @@ describe("the workflow view", () => {
         stage("train", {
           params: {
             files: ["adapter.safetensors"],
-            metrics: { verdict: "keep: near-copy views 3 -> 1", evaluation: { near_copy_views: { baseline: 3, candidate: 1 } } },
+            metrics: {
+              verdict: "keep: near-copy views 3 -> 1",
+              evaluation: { near_copy_views: { baseline: 3, candidate: 1 } },
+            },
           },
         }),
       ],
     });
     assert.equal(cli(world, "adapters", "init", "turn", template, "--every", "1").code, 0);
-    recordReview(world.store, { asset: "lamp", round: "r1", stage: "preview", decision: "approved", comment: "", by: "owner" });
+    recordReview(world.store, {
+      asset: "lamp",
+      round: "r1",
+      stage: "preview",
+      decision: "approved",
+      comment: "",
+      by: "owner",
+    });
     cli(world, "run");
     writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled: true, ceiling: 50 } });
     rental(world, "a", { stages: ["concept"], deleted_at: new Date(Date.now() - 3_000_000).toISOString() });
