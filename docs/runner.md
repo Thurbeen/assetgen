@@ -61,7 +61,7 @@ A batch names its assets, its stages in order and the workers that run them. `qu
     }
   },
   "stages": [
-    { "stage": "concept", "worker": "klein", "needs": [], "params": { "steps": 4 }, "gate": "owner", "placement": "local" },
+    { "stage": "concept", "worker": "klein", "needs": [], "params": { "steps": 28 }, "gate": "owner", "placement": "local" },
     { "stage": "game", "worker": "game", "needs": ["concept"], "params": {}, "gate": "checks", "placement": "local" }
   ],
   "assets": [{ "id": "anvil", "kind": "prop", "params": { "concept": { "prompt": "an anvil", "seed": 7 } } }]

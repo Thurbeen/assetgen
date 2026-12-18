@@ -9,7 +9,7 @@ approved fronts and views ──► turn-dataset ──► pairs.json, evaluate.
                                turn-lora: QLoRA on klein base 4B ──► adapter.safetensors
                                     │ progress.json every 10 steps    samples/step-N.png
                                     ▼
-                               evaluate on the distilled 4B, same seeds, with and without the adapter
+                               evaluate on base 4B, same seeds, with and without the adapter
                                     ──► evaluation, verdict, adapter_sha256
 ```
 
@@ -55,14 +55,14 @@ The turn profile belongs to one project and stays outside the repository. A made
 | `model` | `klein-base-4b` | `stand-in` trains nothing and draws by cropping, for the tests. |
 | `steps`, `checkpoint_every` | 1500, 250 | Training steps, and how often a loss point, a sample and a resume state are kept. |
 | `rank`, `learning_rate`, `resolution`, `seed` | 16, 1e-4, 512, 0 | LoRA rank and alpha, AdamW rate, the side in pixels of the square whose area each image is fitted to, and the seed of pair order and drawings. |
-| `draw_steps` | 4 | Steps of the distilled model in the evaluation. |
+| `draw_steps` | 28 | Steps of klein base 4B in the evaluation, at guidance 4. |
 
-How it fits an 8 GB card: the text encoder (int8) encodes every caption first and leaves the card, and the VAE encodes every image. The VAE stays, in fp16, to decode the checkpoint samples. Then klein base 4B loads in nf4 with fp16 compute, the LoRA weights stay in fp32, gradients are checkpointed and scaled. The LoRA covers every attention projection of the double and single blocks. A 24 GB card would train the same LoRA on the bf16 base at a larger size; both write the same adapter format, which the distilled model loads.
+How it fits an 8 GB card: the text encoder (int8) encodes every caption first and leaves the card, and the VAE encodes every image. The VAE stays, in fp16, to decode the checkpoint samples. Then klein base 4B loads in nf4 with fp16 compute, the LoRA weights stay in fp32, gradients are checkpointed and scaled. The LoRA covers every attention projection of the double and single blocks. A 24 GB card would train the same LoRA on the bf16 base at a larger size; both write the same adapter format, which the drawing worker loads into base 4B.
 
 - **Progress.** Every 10 steps, `progress.json` in the job folder holds the step, the loss series (one point per checkpoint), the peak GPU memory and the last samples.
 - **Samples.** At each checkpoint the base model draws one held-out pair with the adapter as it stands: 28 steps, guidance 4.
 - **Yielding.** Before it loads anything, and every 10 steps, it asks `nvidia-smi` (or `$ASSETGEN_NVIDIA_SMI`) for other processes that hold 256 MiB or more of the card. When one does, it keeps its state and ends the job failed with `waiting before loading for another GPU user` or `paused at step N for another GPU user`. The runner has no paused state for a job, so a pause shows as a failed stage, a `assetgen.stage.failed` event and exit code 1, with that message; anything that alerts on a failed stage sees it. An idle CUDA context of another process counts as a user, so training gives way rather than risk the other process's memory. The next `run` resumes from that step, with its loss series and samples. The state is written to a new folder that then replaces the old one, so a kill while it is written leaves the previous state whole. The state is kept in `$ASSETGEN_TURNS_STATE/<job key>` (default `~/.cache/assetgen/turns/`) and removed once the job succeeds.
-- **Evaluation.** The distilled klein 4B draws each held-out pair and both profile sides (left, right) of each `evaluate` asset, with the same seed and `draw_steps`, first without the adapter, then with it. It draws at the size of the front, which is larger than the training size; this is the size the views stage draws at. The drawings are outputs under `eval/`; `set_views` counts the side views drawn per arm.
+- **Evaluation.** Klein base 4B, the model every image stage draws with, draws each held-out pair and both profile sides (left, right) of each `evaluate` asset, with the same seed and `draw_steps`, first without the adapter, then with it. It draws at the size of the front, which is larger than the training size; this is the size the views stage draws at. The drawings are outputs under `eval/`; `set_views` counts the side views drawn per arm.
 
 | Measure | How |
 | --- | --- |

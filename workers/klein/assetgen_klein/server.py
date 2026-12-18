@@ -227,6 +227,9 @@ def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
                     digest.update(chunk)
                     kept.write(chunk)
                     left -= len(chunk)
+            if left > 0:
+                part.unlink()
+                return self._answer(HTTPStatus.BAD_REQUEST, {"error": f"the body ended {left} bytes short"})
             part.replace(path)
             self._answer(HTTPStatus.OK, {"sha256": digest.hexdigest(), "bytes": path.stat().st_size})
 
