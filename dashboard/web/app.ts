@@ -195,6 +195,7 @@ type Step = {
   inputs: StepFile[];
   outputs: StepFile[];
   metrics?: Record<string, unknown>;
+  tries?: { automatic: number; tries: { try: number; score: number }[] };
   checks: { name: string; passed: boolean; value: number | null; limit: number; message: string }[];
   findings: { id: string; source: string; severity: string; status: string; what: string }[];
   decisions: { decision: string; by: string; at: string; comment: string }[];
@@ -323,6 +324,7 @@ const state = {
   scrollToRun: undefined as string | undefined,
   stepNotes: {} as Record<string, string>,
   stepSeeds: {} as Record<string, number>,
+  stepTries: {} as Record<string, number>,
   stepSending: undefined as string | undefined,
   timeline: undefined as Timeline | "missing" | "failed" | undefined,
   timelineOf: undefined as string | undefined,
@@ -2436,6 +2438,23 @@ function seedPicker(key: string, asset: string, seeds: number[]): string {
   return `<fieldset class="seed-pick"><legend class="mono note">Keep one HQ seed of ${esc(asset)} for batch B</legend><div class="row">${choices}</div></fieldset>`;
 }
 
+const WINNER_STAGE = "winner";
+
+function tryPicker(key: string, asset: string, run: Run, step: Step): string {
+  if (step.kind !== "gate" || step.stage !== WINNER_STAGE) return "";
+  const winner = run.steps.find((s) => s.kind === "stage" && s.stage === WINNER_STAGE);
+  if (!winner?.tries) return "";
+  const { automatic, tries } = winner.tries;
+  const picked = state.stepTries[key] ?? automatic;
+  const choices = tries
+    .map((entry) => {
+      const silhouette = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`)?.url;
+      return `<label class="seed-choice try-choice"><input type="radio" name="try-${esc(key)}" value="${entry.try}" data-step-try="${esc(key)}" ${picked === entry.try ? "checked" : ""}>${silhouette ? `<img src="${esc(silhouette)}" alt="Front silhouette of try ${entry.try}" width="44" height="44">` : ""} Try ${entry.try} · ${Math.round(entry.score * 100)} % match${entry.try === automatic ? " · automatic" : ""}</label>`;
+    })
+    .join("");
+  return `<fieldset class="seed-pick"><legend class="mono note">Texture one shape try of ${esc(asset)}: the best silhouette match unless you pick another</legend><div class="row">${choices}</div></fieldset>`;
+}
+
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && stepReady(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
@@ -2446,6 +2465,7 @@ function stepActions(asset: string, run: Run, step: Step): string {
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
     ${seedPicker(key, asset, seeds)}
+    ${tryPicker(key, asset, run, step)}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
     <div class="row"><button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
     <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
@@ -2701,11 +2721,13 @@ async function reviewStep(holder: HTMLElement, action: string) {
         decision,
         comment,
         ...(decision === "approved" && state.stepSeeds[key] !== undefined ? { seed: state.stepSeeds[key] } : {}),
+        ...(decision === "approved" && state.stepTries[key] !== undefined ? { try: state.stepTries[key] } : {}),
       }),
     });
     if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
     delete state.stepNotes[key];
     delete state.stepSeeds[key];
+    delete state.stepTries[key];
     toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${decision}`);
     state.steps = await getJson<StepsReport>("/api/steps");
   } catch (error) {
@@ -2720,6 +2742,10 @@ document.addEventListener("change", (event) => {
   const field = event.target;
   if (field instanceof HTMLInputElement && field.dataset.stepSeed !== undefined) {
     state.stepSeeds[field.dataset.stepSeed] = Number(field.value);
+    render();
+  }
+  if (field instanceof HTMLInputElement && field.dataset.stepTry !== undefined) {
+    state.stepTries[field.dataset.stepTry] = Number(field.value);
     render();
   }
 });

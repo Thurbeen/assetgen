@@ -19,6 +19,7 @@ import {
 } from "../../core/test/runner/support.ts";
 import { liveStore } from "../../core/test/live-store.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
+import { queueShapeTries } from "../../core/test/rental/shape-tries-fixture.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -52,6 +53,7 @@ type Step = {
     gpu_memory_mib?: number;
   };
   metrics?: Record<string, unknown>;
+  tries?: { automatic: number; tries: { try: number; score: number }[] };
 };
 type RunCounts = { failed: number; running: number };
 type Transfers = { files: number; bytes: number; retries: number };
@@ -91,6 +93,7 @@ const writeJson = (path: string, data: unknown) => {
 describe("every step of every run, through the dashboard", () => {
   let world: World;
   let gate2: World;
+  let shapeTries: World;
   let training: World;
   let trainingRun: ReturnType<typeof cliStart>;
   let legacy: string;
@@ -222,6 +225,10 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(addBatch(gate2, cutouts).code, 0);
     cli(gate2, "run");
 
+    shapeTries = makeWorld();
+    await queueShapeTries(shapeTries);
+    cli(shapeTries, "run");
+
     const root = tempDir("dashboard-steps");
     const batchB = join(root, "batch-b.json");
     writeJson(batchB, {
@@ -241,6 +248,7 @@ describe("every step of every run, through the dashboard", () => {
         { id: "demo", store: world.store },
         { id: "old", store: legacy },
         { id: "gate2", store: gate2.store, batch_b: batchB },
+        { id: "tries", store: shapeTries.store },
         { id: "live", store: live.store, qa: { findings: live.findings, reviewed: live.reviewed } },
         {
           id: "train",
@@ -591,6 +599,68 @@ describe("every step of every run, through the dashboard", () => {
       assert.equal(gate.state, "done");
       assert.equal(gate.decisions.at(-1)?.comment, "kept seed 2: thin left arm");
       assert.ok(readQueue(gate2.store).some((entry) => entry.batch.name === "b-scout"));
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("the winner step lists every shape try with its silhouette score and the automatic pick", async () => {
+    const winner = step(await steps("tries"), "scout", "winner");
+
+    assert.equal(winner.tries?.automatic, 2);
+    assert.deepEqual(
+      winner.tries?.tries.map((entry) => entry.try),
+      [1, 2, 3],
+    );
+    assert.ok(winner.outputs.some((file) => file.name === "try-2-front.png" && file.media === "image"));
+  });
+
+  test("in a browser, at desktop and phone sizes, the owner sees the tries' scores and picks the one to texture", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    const card = `[data-step="scout|r1|winner"]`;
+    try {
+      for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
+        await browser.viewport(viewport);
+        await browser.open(`${base}/p/tries/runs`, "document.querySelector('.run')");
+        await browser.evaluate(`document.querySelector('[data-run="scout|b-scout"] [data-action=toggle-run]').click()`);
+        await browser.until(`document.querySelector('${card}')`, `${viewport.name}: the winner card`);
+        assert.deepEqual(
+          await browser.evaluate<string[]>(
+            `[...document.querySelectorAll('${card} input[name^=try]')].map((i) => i.value + (i.checked ? " checked" : ""))`,
+          ),
+          ["1", "2 checked", "3"],
+          `${viewport.name}: one choice per try, the best match picked`,
+        );
+        assert.match(
+          await browser.evaluate<string>(
+            `document.querySelector('${card} .try-choice:has(input[value="2"])').textContent`,
+          ),
+          /Try 2 · \d+ % match · automatic/,
+          `${viewport.name}: the score and the automatic pick`,
+        );
+        assert.equal(
+          await browser.evaluate<number>(`document.querySelectorAll('${card} .try-choice img').length`),
+          3,
+          `${viewport.name}: each try shows its silhouette`,
+        );
+        assert.equal(
+          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+          true,
+          `${viewport.name}: the winner card scrolls sideways`,
+        );
+      }
+      await browser.evaluate(`document.querySelector('${card} input[value="3"]').click()`);
+      await browser.until(`document.querySelector('${card} input[value="3"]').checked`, "try 3 picked");
+      await browser.evaluate(`document.querySelector('${card} [data-action=step-approve]').click()`);
+      await browser.until(`!document.querySelector('${card}')`, "the approval to land");
+      const gate = step(await steps("tries"), "scout", "winner.gate");
+      assert.equal(gate.state, "done");
+      assert.equal(gate.decisions.at(-1)?.comment, "picked try 3 over the automatic try 2");
+      const texture = readQueue(shapeTries.store).find((entry) => entry.batch.name === "b-scout")?.batch.assets[0]
+        ?.inputs?.["texture"];
+      assert.ok(texture?.["shape/try-3.glb"], JSON.stringify(texture));
     } finally {
       await browser.close();
     }

@@ -40,7 +40,9 @@ export function approveGate2(
   const kept = Object.entries(cutout?.outputs ?? {}).filter(([path]) => seedOf(path) === `seed-${seed}`);
   if (kept.length === 0)
     throw new Refusal(`${asset} has no cutout of seed ${seed} in round ${round}: there is nothing to keep`);
-  const [first] = batchB.stages;
+  const keptInputs = Object.fromEntries(
+    kept.map(([path, sha256]) => [`${GATE_2_STAGE}/${fileWithinRound(path)}`, { file: path, sha256 }]),
+  );
   const batch = parseBatch(
     {
       ...batchB,
@@ -50,13 +52,7 @@ export function approveGate2(
           id: asset,
           kind: kindOf(store, asset),
           params: {},
-          inputs: first
-            ? {
-                [first.stage]: Object.fromEntries(
-                  kept.map(([path, sha256]) => [`${GATE_2_STAGE}/${fileWithinRound(path)}`, { file: path, sha256 }]),
-                ),
-              }
-            : {},
+          inputs: Object.fromEntries(batchB.stages.map(({ stage }) => [stage, keptInputs])),
           approved: [{ stage: GATE_2_STAGE, round }],
         },
       ],
@@ -81,7 +77,7 @@ export function approveGate2(
       by,
     },
     new Date(),
-    { keepsASeed: true },
+    { choosesOne: true },
   );
   if (!earlier) return { review, queued: addToQueue(store, batch, "batch B") };
   const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };

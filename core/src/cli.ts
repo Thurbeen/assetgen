@@ -9,6 +9,7 @@ import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
 import { runnerLockName, tryLock } from "./runner/lock.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
+import { approveWinner } from "./shape-tries.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
@@ -36,6 +37,9 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   gate-2 approve ASSET ROUND TEMPLATE --seed N [--by NAME]
                      approve the cutouts of gate 2, keep HQ seed N, and queue batch B
                      from the TEMPLATE file (a batch without assets) with that seed only
+  winner approve ASSET ROUND [--try N] [--by NAME]
+                     approve the shape try that batch B textures: the try whose silhouette
+                     best matches the approved views, or try N when given
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
   --json         print the report as JSON
@@ -63,6 +67,7 @@ function options() {
         store: { type: "string" },
         batch: { type: "string" },
         seed: { type: "string" },
+        try: { type: "string" },
         by: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
@@ -237,6 +242,21 @@ async function main(): Promise<number> {
     });
     print({ approved: asset, seed, queued: queued.batch.name }, () => [
       `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} queued`,
+    ]);
+    return 0;
+  }
+  if (command === "winner" && rest.length === 3 && rest[0] === "approve") {
+    const [, asset, round] = rest as [string, string, string];
+    if (values.try !== undefined && !/^[1-9][0-9]*$/.test(values.try))
+      refuse(`--try ${values.try} is not a try number`);
+    const { winner, queued } = approveWinner(store as string, {
+      asset,
+      round,
+      pick: values.try === undefined ? undefined : Number(values.try),
+      by: values.by ?? "owner",
+    });
+    print({ approved: asset, winner, queued: queued.batch.name }, () => [
+      `the winner of ${asset} approved: try ${winner} is textured in batch ${queued.batch.name}`,
     ]);
     return 0;
   }

@@ -2762,6 +2762,12 @@ details.rules ul {
   border-radius: var(--radius);
   cursor: pointer;
 }
+.try-choice img {
+  width: 44px;
+  height: 44px;
+  background: var(--line);
+  border-radius: 4px;
+}
 .seed-choice:has(input:checked) {
   border-color: var(--ember);
 }
