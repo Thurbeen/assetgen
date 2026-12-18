@@ -38,7 +38,7 @@ type DryRun = {
 
 test("a dry run prints what would be created and its cost from the price table, and creates nothing", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { prices: { [RTX_4090]: PRICE_PER_HOUR } }));
   const batch = rentedBatch("b1", ["anvil", "barrel", "crate"]);
   const rental = batch.workers["gpu"]?.rental;

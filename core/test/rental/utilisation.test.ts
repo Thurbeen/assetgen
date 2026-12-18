@@ -36,7 +36,7 @@ async function drained(
   minComputeShare: number | undefined,
 ) {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, minComputeShare === undefined ? {} : { minComputeShare }));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 200, samples: samples(computeUtil) }));
   const run = cliJson<RunReport>(world, "run");
@@ -107,7 +107,7 @@ test("a batch at or over the threshold opens no finding, and neither does one wi
 
 test("a finding a person closed stays closed when the batch rents again", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { minComputeShare: 0.9 }));
   addBatch(world, rentedBatch("b1", ["anvil"], { samples: samples(1) }));
   cli(world, "run");

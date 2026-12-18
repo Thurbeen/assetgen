@@ -45,6 +45,7 @@ import {
   resultOfAnEarlierRun,
   runOnWorker,
   sendTogether,
+  transferOutputs,
 } from "./transport.ts";
 
 export type RunOptions = {
@@ -429,15 +430,17 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
         },
       };
-      const result = await rentals
-        .onTheInstance(group, (signal) =>
-          runOnWorker(onTheInstance, { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal }),
-        )
+      const { result, transferred } = await rentals
+        .onTheInstance(group, async (signal) => {
+          const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal };
+          const result = await runOnWorker(onTheInstance, run);
+          return { result, transferred: await transferOutputs(placed.url, run, result) };
+        })
         .catch(async (error: unknown) => {
           const lost = error instanceof JobFailure ? await rentals.lost(group) : undefined;
           throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
         });
-      rentals.observe(group, result.gpu_samples ?? []);
+      rentals.observe(group, result.gpu_samples ?? [], transferred);
       return await finish(job, dir, document, result, commit);
     })().catch(async (error: unknown): Promise<Outcome> => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;

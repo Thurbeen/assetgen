@@ -41,7 +41,7 @@ type RentalStatus = {
 
 test("with rentals disabled a rented batch creates nothing and the message names rentals.enabled", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, { baseUrl: provider.url, ceiling: 100 });
   assert.equal(addBatch(world, rentedBatch("b1", ["anvil", "barrel"])).code, 0);
 
@@ -55,7 +55,7 @@ test("with rentals disabled a rented batch creates nothing and the message names
 
 test("with no ceiling a rented batch creates nothing and the message names rentals.ceiling", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, { enabled: true, baseUrl: provider.url });
   addBatch(world, rentedBatch("b1", ["anvil"]));
 
@@ -74,7 +74,7 @@ test("with no settings file at all a rented batch is refused and names rentals.e
 
 test("with rentals enabled and a ceiling the queue drains on one instance, which is deleted", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"]));
 
@@ -100,7 +100,7 @@ test("with rentals enabled and a ceiling the queue drains on one instance, which
 
 test("the instance is created with the worker's image, GPU type, port and volume", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { never_start: true });
+  const provider = await startProvider(t, { never_start: true });
   writeSettings(world, enabled(provider, { startTimeoutSeconds: 0.2 }));
   const batch = rentedBatch("b1", ["anvil"]);
   const rental = batch.workers["gpu"]?.rental;
@@ -137,7 +137,7 @@ test("the instance is created with the worker's image, GPU type, port and volume
 
 test("creation is refused when the projected cost alone passes the ceiling, and the batch reports what remains", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   const projected = projectedCost(3);
   writeSettings(world, enabled(provider, { ceiling: projected - 0.01 }));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"]));
@@ -158,7 +158,7 @@ test("creation is refused when the projected cost alone passes the ceiling, and 
 test("creation is refused once what is spent plus the projection passes the ceiling", async (t) => {
   const world = rentalWorld();
   const costly = 3600 * 50;
-  const provider = await startProvider(t, world, { prices: { [RTX_4090]: { secure: costly, community: costly } } });
+  const provider = await startProvider(t, { prices: { [RTX_4090]: { secure: costly, community: costly } } });
   writeSettings(world, enabled(provider, { ceiling: 1e9 }));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 100 }));
   assert.equal(cliJson<RunReport>(world, "run").code, 0);
@@ -185,7 +185,7 @@ test("creation is refused once what is spent plus the projection passes the ceil
 
 test("a provider that refuses the creation leaves nothing behind and the batch says why", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { refuse_create: { status: 402, detail: "insufficient balance" } });
+  const provider = await startProvider(t, { refuse_create: { status: 402, detail: "insufficient balance" } });
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"]));
 
@@ -201,7 +201,7 @@ test("a provider that refuses the creation leaves nothing behind and the batch s
 
 test("a slow start is waited for and counted as start-up seconds", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { start_delay_ms: 300 });
+  const provider = await startProvider(t, { start_delay_ms: 300 });
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
 
@@ -217,7 +217,7 @@ test("a slow start is waited for and counted as start-up seconds", async (t) => 
 
 test("an instance left by a killed runner is deleted by the watchdog, and an instance of someone else is not", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   await provider.seedPod("someone-elses-pod");
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 5000 }));
@@ -242,7 +242,7 @@ test("an instance left by a killed runner is deleted by the watchdog, and an ins
 
 test("the next run deletes the instance a killed runner left before it rents again", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 400 }));
   const runner = cliStart(world, "run");
@@ -267,7 +267,7 @@ test("the next run deletes the instance a killed runner left before it rents aga
 
 test("an instance older than rentals.maxInstanceSeconds is deleted by the watchdog while its runner still runs", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { maxInstanceSeconds: 0.2 }));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 3000 }));
   const runner = cliStart(world, "run");
@@ -283,7 +283,7 @@ test("an instance older than rentals.maxInstanceSeconds is deleted by the watchd
 
 test("an interruption mid-batch loses one job, and after a restart no finished job runs again", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { interrupt_on_post: 2 });
+  const provider = await startProvider(t, { interrupt_on_post: 2 });
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"], { sleep_ms: 200 }));
 
@@ -330,7 +330,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
 
 test("an instance the provider terminated is noticed the same way", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { interrupt_on_post: 1, interrupt_status: "TERMINATED" });
+  const provider = await startProvider(t, { interrupt_on_post: 1, interrupt_status: "TERMINATED" });
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 200 }));
 
@@ -346,7 +346,7 @@ test("an instance the provider terminated is noticed the same way", async (t) =>
 
 test("a job the worker fails does not end the rental: the other jobs run on the same instance", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel"]);
   batch.assets[0] = { id: "anvil", kind: "prop", params: { shape: { fail: "out of memory" } } };
@@ -365,7 +365,7 @@ test("a job the worker fails does not end the rental: the other jobs run on the 
 
 test("no instance is created until every job of the rented stage is queued", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel"]);
   batch.workers["local"] = {
@@ -389,7 +389,7 @@ test("no instance is created until every job of the rented stage is queued", asy
 
 test("the instance stays for the idle window and is deleted when it ends", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { idleWindowSeconds: 0.4 }));
   addBatch(world, rentedBatch("b1", ["anvil"]));
 
@@ -403,7 +403,7 @@ test("the instance stays for the idle window and is deleted when it ends", async
 
 test("an instance the provider will not delete is reported, stays in the ledger and fails the run", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { refuse_delete: true });
+  const provider = await startProvider(t, { refuse_delete: true });
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
 
@@ -421,7 +421,7 @@ test("an instance the provider will not delete is reported, stays in the ledger 
 
 test("two rented stages that share a worker run back to back on one instance", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { ceiling: projectedCost(4) + 0.0001 }));
   const batch = rentedBatch("b1", ["anvil", "barrel"]);
   batch.stages = [present(batch.stages[0]), { ...present(batch.stages[0]), stage: "texture", needs: ["shape"] }];
@@ -463,7 +463,7 @@ async function killedMidJob(
 
 test("a rented stage fed by a local stage rents once, after the local stage has run for every asset", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel", "crate"]);
   batch.workers["fake"] = fakeWorker(world);
@@ -482,7 +482,7 @@ test("a rented stage fed by a local stage rents once, after the local stage has 
 
 test("a worker whose rented stages become ready at different times rents once and runs them all on it", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel"]);
   batch.workers["fake"] = fakeWorker(world);
@@ -506,7 +506,7 @@ test("a worker whose rented stages become ready at different times rents once an
 
 test("a rented stage whose inputs wait on an approval rents nothing and says what it waits for", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel"]);
   batch.workers["fake"] = fakeWorker(world);
@@ -522,7 +522,7 @@ test("a rented stage whose inputs wait on an approval rents nothing and says wha
 
 test("the store keeps its own id, so a moved store still finds and deletes its instance", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 5000 }));
   await killedMidJob(world, provider);
@@ -541,7 +541,7 @@ test("the store keeps its own id, so a moved store still finds and deletes its i
 
 test("a record is not closed while the provider still lists its instance under another prefix", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 5000 }));
   await killedMidJob(world, provider);
@@ -558,7 +558,7 @@ test("a record is not closed while the provider still lists its instance under a
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   test(`a runner stopped with ${signal} deletes its instance before it ends`, async (t) => {
     const world = rentalWorld();
-    const provider = await startProvider(t, world);
+    const provider = await startProvider(t);
     writeSettings(world, enabled(provider));
     addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 5000 }));
 
@@ -573,7 +573,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 test("an instance that turns up after its record was closed is deleted and billed until then", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   cli(world, "run");
@@ -595,7 +595,7 @@ test("an instance that turns up after its record was closed is deleted and bille
 test("a job that would run past the ceiling is stopped and its instance deleted", async (t) => {
   const world = rentalWorld();
   const perSecond = 3600;
-  const provider = await startProvider(t, world, {
+  const provider = await startProvider(t, {
     prices: { [RTX_4090]: { secure: perSecond, community: perSecond } },
   });
   writeSettings(world, enabled(provider, { ceiling: 1 }));
@@ -615,7 +615,7 @@ test("a job that would run past the ceiling is stopped and its instance deleted"
 
 test("a run of local stages only asks the provider nothing, even with rentals enabled", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil"]);
   batch.workers = { fake: fakeWorker(world) };
@@ -628,7 +628,7 @@ test("a run of local stages only asks the provider nothing, even with rentals en
 
 test("a runner stopped while its instance starts deletes it, and a second signal changes nothing", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { never_start: true });
+  const provider = await startProvider(t, { never_start: true });
   writeSettings(world, enabled(provider, { startTimeoutSeconds: 30 }));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   const runner = cliStart(world, "run");
@@ -644,7 +644,7 @@ test("a runner stopped while its instance starts deletes it, and a second signal
 
 test("a rented stage that feeds a local stage that feeds a rented stage on the same worker still runs", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel", "crate"]);
   batch.workers["fake"] = fakeWorker(world);
@@ -678,7 +678,7 @@ test("a rented stage that feeds a local stage that feeds a rented stage on the s
 
 test("an asset whose local stage failed does not keep the other assets from the rented stage", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel", "crate"]);
   batch.workers["fake"] = fakeWorker(world);
@@ -697,7 +697,7 @@ test("an asset whose local stage failed does not keep the other assets from the 
 test("a runner whose job was stopped at the ceiling ends even when the worker never answers and the instance cannot be deleted", async (t) => {
   const world = rentalWorld();
   const perSecond = 3600;
-  const provider = await startProvider(t, world, {
+  const provider = await startProvider(t, {
     prices: { [RTX_4090]: { secure: perSecond, community: perSecond } },
     refuse_delete: true,
   });
@@ -716,7 +716,7 @@ test("a runner whose job was stopped at the ceiling ends even when the worker ne
 
 test("the watchdog fails when rentals are enabled and it cannot ask the provider", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   delete world.env["RUNPOD_API_KEY"];
 
@@ -733,7 +733,7 @@ test("the watchdog has nothing to do and succeeds while rentals are disabled and
 
 test("a record whose instance was never created costs nothing once the provider says it lists none", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   cli(world, "run");
@@ -762,7 +762,7 @@ const PER_SECOND = 3600;
 
 test("an idle instance is deleted when the ceiling is reached, also while a local job runs", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, {
+  const provider = await startProvider(t, {
     prices: { [RTX_4090]: { secure: PER_SECOND, community: PER_SECOND } },
   });
   writeSettings(world, enabled(provider, { ceiling: 2, idleWindowSeconds: 60 }));
@@ -784,7 +784,7 @@ test("an idle instance is deleted when the ceiling is reached, also while a loca
 
 test("an instance that is still starting when the ceiling is reached is deleted", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, {
+  const provider = await startProvider(t, {
     never_start: true,
     prices: { [RTX_4090]: { secure: PER_SECOND, community: PER_SECOND } },
   });
@@ -807,7 +807,7 @@ test("an instance that is still starting when the ceiling is reached is deleted"
 
 test("a runner stopped while it deletes its instance waits for the deletion", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { delete_delay_ms: 1500 });
+  const provider = await startProvider(t, { delete_delay_ms: 1500 });
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   const runner = cliStart(world, "run");
@@ -825,7 +825,7 @@ test("a runner stopped while it deletes its instance waits for the deletion", as
 
 test("a lost job is rented for again while another asset's next rented stage waits on an approval", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world, { interrupt_on_post: 2 });
+  const provider = await startProvider(t, { interrupt_on_post: 2 });
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 200 });
   batch.stages = [
@@ -848,7 +848,7 @@ test("a lost job is rented for again while another asset's next rented stage wai
 
 test("two rented workers whose stages feed each other both run", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   const batch = rentedBatch("b1", ["anvil", "barrel"]);
   const [first] = batch.stages;

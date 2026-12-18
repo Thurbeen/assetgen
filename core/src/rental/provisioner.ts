@@ -3,7 +3,7 @@ import { own } from "../runner/files.ts";
 import type { StagePlan } from "../runner/plan.ts";
 import { ensureStoreId, storeIdOf } from "../runner/queue.ts";
 import type { Batch, BatchState } from "../runner/schema.ts";
-import { JobFailure } from "../runner/transport.ts";
+import { JobFailure, type Transferred } from "../runner/transport.ts";
 import { overCeiling, projectedSeconds, usd } from "./budget.ts";
 import { billedSeconds, costOf, costOfSeconds, readInstance, readInstances, spent, writeInstance } from "./ledger.ts";
 import type { RunnerEvent } from "../runner/schema.ts";
@@ -354,6 +354,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       deleted_at: null,
       jobs: 0,
       sampled: { model_load: 0, compute: 0, waiting: 0 },
+      transfers: { files: 0, bytes: 0, retries: 0 },
     };
     save(record);
     if (stopping) {
@@ -484,12 +485,18 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       return renting;
     },
 
-    observe(group: RentedGroup, samples: GpuSample[]) {
+    observe(group: RentedGroup, samples: GpuSample[], transferred: Transferred) {
       const session = sessions.get(idOf(group));
       if (!session) return;
       const sampled = sampledSeconds(samples);
       session.record.jobs += 1;
       for (const part of ["model_load", "compute", "waiting"] as const) session.record.sampled[part] += sampled[part];
+      const transfers = session.record.transfers ?? { files: 0, bytes: 0, retries: 0 };
+      session.record.transfers = {
+        files: transfers.files + transferred.files,
+        bytes: transfers.bytes + transferred.bytes,
+        retries: transfers.retries + transferred.retries,
+      };
       save(session.record);
     },
 

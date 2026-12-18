@@ -1,8 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 
 export type FakeBehaviour = {
   refuse_create?: { status: number; detail: string };
@@ -13,6 +11,7 @@ export type FakeBehaviour = {
   refuse_delete: boolean;
   delete_delay_ms: number;
   prices: Record<string, { secure: number; community: number }>;
+  cut_transfers: number;
 };
 
 export type FakePodView = {
@@ -31,6 +30,7 @@ export type FakeState = {
   created: Record<string, unknown>[];
   posts: { pod: string; asset: string; stage: string; job_key: string }[];
   completed: { pod: string; asset: string; stage: string; job_key: string }[];
+  transfers: { pod: string; job_key: string; file: string; whole: boolean }[];
 };
 
 type FakeJob = {
@@ -48,14 +48,12 @@ type Pod = FakePodView & {
   worker?: Server;
   workerPort?: number;
   jobs: Map<string, { job: FakeJob; doneAt: number }>;
+  outputs: Map<string, Buffer>;
 };
 
 const API_KEY = "test-key";
 const HOST = "127.0.0.1";
 const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
-
-const [jobsDir] = process.argv.slice(2);
-if (!jobsDir) throw new Error("usage: fake-provider.ts JOBS_DIR");
 
 const behaviour: FakeBehaviour = {
   start_delay_ms: 0,
@@ -64,9 +62,10 @@ const behaviour: FakeBehaviour = {
   refuse_delete: false,
   delete_delay_ms: 0,
   prices: {},
+  cut_transfers: 0,
 };
 const pods = new Map<string, Pod>();
-const state: Omit<FakeState, "pods"> = { requests: [], created: [], posts: [], completed: [] };
+const state: Omit<FakeState, "pods"> = { requests: [], created: [], posts: [], completed: [], transfers: [] };
 
 const bodyOf = (request: IncomingMessage): Promise<string> =>
   new Promise((resolve) => {
@@ -106,13 +105,20 @@ function finishJob(pod: Pod, job: FakeJob): object {
     gpu_samples: job.params.samples ?? [],
   };
   if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
-  const bytes = `${job.stage} of ${job.asset} on a rented GPU`;
-  const out = join(jobsDir as string, job.job_key, job.output_dir);
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "made.txt"), bytes);
+  const bytes = Buffer.from(`${job.stage} of ${job.asset} on a rented GPU`);
+  pod.outputs.set(`${job.job_key}/made.txt`, bytes);
   if (!state.completed.some((done) => done.job_key === job.job_key && done.pod === pod.id))
     state.completed.push(identity);
   return { ...common, status: "ok", outputs: { "made.txt": createHash("sha256").update(bytes).digest("hex") } };
+}
+
+function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: string) {
+  const bytes = pod.outputs.get(`${jobKey}/${decodeURIComponent(file)}`);
+  if (!bytes) return send(response, 404, { error: "no such output" });
+  const whole = state.transfers.filter((transfer) => !transfer.whole).length >= behaviour.cut_transfers;
+  state.transfers.push({ pod: pod.id, job_key: jobKey, file, whole });
+  response.writeHead(200, { "content-type": "application/octet-stream" });
+  response.end(whole ? bytes : bytes.subarray(0, bytes.length / 2));
 }
 
 function workerOf(pod: Pod): Server {
@@ -126,6 +132,8 @@ function workerOf(pod: Pod): Server {
       pod.jobs.set(job.job_key, { job, doneAt: Date.now() + (job.params.sleep_ms ?? 0) });
       return send(response, 202, { job_key: job.job_key });
     }
+    const output = request.url?.match(/^\/jobs\/([^/]+)\/outputs\/(.+)$/);
+    if (request.method === "GET" && output) return sendOutput(pod, response, output[1] ?? "", output[2] ?? "");
     const known = pod.jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return send(response, 404, { error: "no such job" });
     if (Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });
@@ -160,6 +168,7 @@ function addPod(body: Record<string, unknown>): Pod {
     startedAt: null,
     ports: (body["ports"] as string[] | undefined) ?? [],
     jobs: new Map(),
+    outputs: new Map(),
   };
   pods.set(pod.id, pod);
   if (!behaviour.never_start) setTimeout(() => start(pod), behaviour.start_delay_ms);
