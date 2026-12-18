@@ -91,7 +91,7 @@ A config with no `projects` list describes one project, with id `default`, named
 | `review.notify` | Commands run on every comment, with `intro` and the message as the last argument. |
 | `fleet.command` | The `fleet` command and its leading arguments, such as `["fleet", "--config", "/path/fleet.toml"]`. Without it, the Fleet page is off. |
 | `fleet.request_label` | The Task label shown as the request a Task works on. |
-| `fleet.labels` | The Task label keys the agent view reads, all optional. `project`: a Task whose label holds another project's id is hidden, and a Task without the label is shown in every project. `role`: such as generation, review, coordinator or training. `step`: the workflow step. When a Task has no `step` label, its latest Artifact, Decision, Ruling or Draft is shown instead. `asset` and `run`: comma-separated asset ids and batch names, linked to the asset in Review and to the Runs page. Set them when the Task is created, or later with `fleet label task <task> KEY=VALUE`. |
+| `fleet.labels` | The Task label keys the agent view reads, all optional. `project`: a Task whose label holds another project's id is hidden, and a Task with no such label, or an empty one, is shown in every project. `role`: such as generation, review, coordinator or training. `step`: the workflow step. When a Task has no `step` label, its latest Artifact, Decision, Ruling or Draft is shown instead. `asset` and `run`: comma-separated asset ids (spaces around a comma are ignored) and batch names, linked to the asset in Review and to the Runs page. Set them when the Task is created, or later with `fleet label task <task> KEY=VALUE`. |
 
 ## Several projects
 

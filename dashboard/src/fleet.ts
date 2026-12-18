@@ -46,9 +46,10 @@ const STEP_KINDS = new Set(["Artifact", "Decision", "Ruling", "Draft"]);
 
 function latestStep(declared: Declared[]): string {
   const last = declared.findLast((d) => d.kind && STEP_KINDS.has(d.kind));
-  if (!last) return "";
+  const name = last?.title || last?.text || last?.id;
+  if (!last || !name) return "";
   const revision = last.revision ? ` r${last.revision}` : "";
-  return `${last.kind}: ${last.title || last.text || last.id || ""}${revision}`;
+  return `${last.kind}: ${name}${revision}`;
 }
 
 export async function fleetTasks(config: Config) {
@@ -63,13 +64,17 @@ export async function fleetTasks(config: Config) {
   return {
     configured: true,
     tasks: tasks
-      .filter((task) => !project || [undefined, config.id].includes(task.metadata.labels?.[project]))
+      .filter((task) => !project || [undefined, "", config.id].includes(task.metadata.labels?.[project]))
       .map((task) => {
         const status = task.status ?? {};
         const declared = status.declared ?? [];
         const answered = status.answered ?? {};
         const label = (key: string | undefined) => (key ? (task.metadata.labels?.[key] ?? "") : "");
-        const labelList = (key: string | undefined) => label(key).split(",").filter(Boolean);
+        const labelList = (key: string | undefined) =>
+          label(key)
+            .split(",")
+            .map((entry) => entry.trim())
+            .filter(Boolean);
         return {
           name: task.metadata.name,
           phase: status.phase ?? "",

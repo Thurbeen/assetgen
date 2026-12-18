@@ -248,7 +248,7 @@ function buildFleet(root: string): string {
           "example/project": "default",
           "example/role": "review",
           "example/step": "qa",
-          "example/asset": "gem,rock",
+          "example/asset": "gem, rock",
           "example/run": "b7",
         },
       },
@@ -263,6 +263,10 @@ function buildFleet(root: string): string {
     {
       metadata: { name: "other-project-task", labels: { "example/project": "elsewhere" } },
       status: { phase: "Running" },
+    },
+    {
+      metadata: { name: "shared-task", labels: { "example/project": "" } },
+      status: { phase: "Running", declared: [{ kind: "Decision" }] },
     },
   ]);
   writeJson(join(root, "crs.json"), [
@@ -462,8 +466,9 @@ describe("assetgen dashboard", () => {
     }>("/api/fleet");
     assert.deepEqual(
       tasks.map((t) => t.name),
-      ["concept-images", "gem-review"],
+      ["concept-images", "gem-review", "shared-task"],
     );
+    assert.equal(tasks[2].step, "", "a declaration with no title, text or id names no step");
     const review = tasks[1];
     assert.equal(review.role, "review");
     assert.equal(review.step, "qa");
