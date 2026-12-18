@@ -1,4 +1,5 @@
 import type { RentalSpec } from "../../rental/schema.ts";
+import { GATE_2_STAGE } from "../../runner/reviews.ts";
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
 import {
   conceptPrompt,
@@ -222,8 +223,6 @@ export type BatchA = {
   image?: string | null;
   cutout?: Record<string, unknown>;
 };
-
-export const GATE_2_STAGE = "cutout";
 
 export const cutoutWorker = (): Worker => ({
   transport: { kind: "in-process", stage: GATE_2_STAGE },

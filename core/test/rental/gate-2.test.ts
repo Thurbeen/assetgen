@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { parseProject } from "../../src/project/index.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
+import { recordReview } from "../../src/runner/reviews.ts";
 import { workflowReport } from "../../src/workflow.ts";
 import type { Batch } from "../../src/runner/schema.ts";
 import { batchA } from "../../src/workers/klein/index.ts";
@@ -137,4 +138,53 @@ test("changing any cutout after gate 2 voids the approval and batch B waits", as
     run.report.waiting.find((waiting) => waiting.stage === "shape")?.reason ?? "",
     /cutout in round r1 is checked: this batch waits for its approval/,
   );
+});
+
+test("the plain stage approval the dashboard sends is refused at gate 2, because it names no seed", async (t) => {
+  const world = await gate2Waits(t);
+
+  assert.throws(
+    () =>
+      recordReview(world.store, {
+        asset: "scout",
+        round: "r1",
+        stage: "cutout",
+        decision: "approved",
+        comment: "",
+        by: "owner",
+      }),
+    /gate 2 of scout is approved with its kept seed: assetgen gate-2 approve/,
+  );
+  assert.equal(existsSync(join(world.store, "_pipeline", "reviews.json")), false);
+});
+
+test("approving gate 2 again with the other seed replaces batch B", async (t) => {
+  const world = await gate2Waits(t);
+  const template = batchBTemplate(world);
+  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2").code, 0);
+
+  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "1");
+
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(queued(world), ["a1.json", "b-scout.json"]);
+  const run = cliJson<RunReport>(world, "run");
+  assert.equal(run.code, 0, run.stderr + JSON.stringify(run.report));
+  const shape = present(readManifestJson(world, "scout").rounds["r1"]?.stages["shape"]) as unknown as {
+    inputs: Record<string, string>;
+  };
+  assert.deepEqual(
+    Object.keys(shape.inputs).sort(),
+    filesOf(1)
+      .map((file) => `cutout/${file}`)
+      .sort(),
+  );
+});
+
+test("a seed that is not a whole number is refused", async (t) => {
+  const world = await gate2Waits(t);
+
+  const approval = cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--seed", "2x");
+
+  assert.equal(approval.code, 2);
+  assert.deepEqual(queued(world), ["a1.json"]);
 });

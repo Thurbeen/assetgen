@@ -225,8 +225,9 @@ async function main(): Promise<number> {
   }
   if (command === "gate-2" && rest.length === 4 && rest[0] === "approve") {
     const [, asset, round, template] = rest as [string, string, string, string];
-    const seed = values.seed === undefined ? undefined : Number.parseInt(values.seed, 10);
-    if (seed !== undefined && !(seed >= 1)) refuse(`--seed ${values.seed} is not a seed number`);
+    if (values.seed !== undefined && !/^[1-9][0-9]*$/.test(values.seed))
+      refuse(`--seed ${values.seed} is not a seed number`);
+    const seed = values.seed === undefined ? undefined : Number(values.seed);
     const { queued } = approveGate2(store as string, {
       asset,
       round,

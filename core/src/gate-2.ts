@@ -1,11 +1,11 @@
-import { basename } from "node:path";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { fileWithinRound, loadManifest } from "./runner/plan.ts";
-import { addToQueue, batchProblems, readQueue, Refusal } from "./runner/queue.ts";
-import { recordReview } from "./runner/reviews.ts";
+import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
+import { GATE_2_STAGE, recordReview } from "./runner/reviews.ts";
+import { seedOf } from "./seeds.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
-import { GATE_2_STAGE, HQ_SEEDS } from "./workers/klein/index.ts";
+import { HQ_SEEDS } from "./workers/klein/index.ts";
 
 export type BatchBTemplate = Omit<Batch, "assets">;
 
@@ -17,16 +17,12 @@ export type Gate2Approval = {
   batchB: BatchBTemplate;
 };
 
-function isOfSeed(path: string, seed: number): boolean {
-  const file = basename(path);
-  return file.startsWith(`seed-${seed}.`) || file.startsWith(`seed-${seed}-`);
-}
-
 function kindOf(store: string, asset: string): string {
   const spec = readQueue(store)
+    .filter((entry) => entry.batch.stages.some((stage) => stage.stage === GATE_2_STAGE))
     .flatMap((entry) => entry.batch.assets)
     .find((candidate) => candidate.id === asset);
-  if (!spec) throw new Refusal(`no queued batch names ${asset}: there is no gate 2 to approve`);
+  if (!spec) throw new Refusal(`no queued batch cuts out ${asset}: there is no gate 2 to approve`);
   return spec.kind;
 }
 
@@ -39,7 +35,7 @@ export function approveGate2(
       `the approval of gate 2 for ${asset} names no kept seed: name one of 1 to ${HQ_SEEDS}, the HQ concept that goes on to batch B`,
     );
   const cutout = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, GATE_2_STAGE);
-  const kept = Object.entries(cutout?.outputs ?? {}).filter(([path]) => isOfSeed(path, seed));
+  const kept = Object.entries(cutout?.outputs ?? {}).filter(([path]) => seedOf(path) === `seed-${seed}`);
   if (kept.length === 0)
     throw new Refusal(`${asset} has no cutout of seed ${seed} in round ${round}: there is nothing to keep`);
   const [first] = batchB.stages;
@@ -65,17 +61,19 @@ export function approveGate2(
     },
     "batch B",
   );
-  if (readQueue(store).some((entry) => entry.batch.name === batch.name))
-    throw new Refusal(`batch ${batch.name} is already in the queue: gate 2 of ${asset} was approved before`);
+  const earlier = readQueue(store).find((entry) => entry.batch.name === batch.name);
+  if (earlier?.state === "running")
+    throw new Refusal(`batch ${batch.name} is running: approve gate 2 of ${asset} again once it stops`);
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch B for ${asset} is refused: ${problems.join("; ")}`);
-  const review = recordReview(store, {
-    asset,
-    round,
-    stage: GATE_2_STAGE,
-    decision: "approved",
-    comment: `kept seed ${seed}`,
-    by,
-  });
-  return { review, queued: addToQueue(store, batch, "batch B") };
+  const review = recordReview(
+    store,
+    { asset, round, stage: GATE_2_STAGE, decision: "approved", comment: `kept seed ${seed}`, by },
+    new Date(),
+    { keepsASeed: true },
+  );
+  if (!earlier) return { review, queued: addToQueue(store, batch, "batch B") };
+  const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
+  writeEntry(store, queued);
+  return { review, queued };
 }
