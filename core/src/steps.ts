@@ -37,7 +37,7 @@ export type StepProgress = {
 };
 export type StepRental = Pick<
   RentalInstance,
-  "name" | "id" | "gpu_type" | "gpu_count" | "state" | "cost" | "forgotten"
+  "name" | "id" | "gpu_type" | "gpu_count" | "state" | "cost" | "forgotten" | "transfers"
 >;
 
 export type Step = {
@@ -155,8 +155,8 @@ export function readProgress(store: string, jobKey: string): StepProgress | unde
 function rentalOf(rentals: RentalInstance[], batch: string, stage: string): StepRental | undefined {
   const found = rentals.findLast((instance) => instance.batch === batch && instance.stages.includes(stage));
   if (!found) return undefined;
-  const { name, id, gpu_type, gpu_count, state, cost, forgotten } = found;
-  return { name, id, gpu_type, gpu_count, state, cost, forgotten };
+  const { name, id, gpu_type, gpu_count, state, cost, forgotten, transfers } = found;
+  return { name, id, gpu_type, gpu_count, state, cost, forgotten, transfers };
 }
 
 function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step, "started_at" | "ended_at"> {

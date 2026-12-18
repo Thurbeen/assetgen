@@ -36,6 +36,7 @@ import {
 import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
+  DEFAULT_POLL_MS,
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
@@ -45,6 +46,8 @@ import {
   resultOfAnEarlierRun,
   runOnWorker,
   sendTogether,
+  type Transferred,
+  transferOutputs,
 } from "./transport.ts";
 
 export type RunOptions = {
@@ -429,15 +432,20 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
         },
       };
+      const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
       const result = await rentals
-        .onTheInstance(group, (signal) =>
-          runOnWorker(onTheInstance, { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal }),
-        )
+        .onTheInstance(group, async (signal) => {
+          const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal };
+          const result = await runOnWorker(onTheInstance, run);
+          await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
+          return result;
+        })
         .catch(async (error: unknown) => {
+          rentals.transferFailed(group, transferred);
           const lost = error instanceof JobFailure ? await rentals.lost(group) : undefined;
           throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
         });
-      rentals.observe(group, result.gpu_samples ?? []);
+      rentals.observe(group, result.gpu_samples ?? [], transferred);
       return await finish(job, dir, document, result, commit);
     })().catch(async (error: unknown): Promise<Outcome> => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;

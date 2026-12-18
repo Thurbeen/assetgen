@@ -23,6 +23,7 @@ export type RentalInstance = {
   seconds: number;
   cost: number;
   forgotten: boolean;
+  transfers: { files: number; bytes: number; retries: number };
 };
 
 export type RentalsReport = {
@@ -48,6 +49,15 @@ function readSettings(store: string): { enabled: boolean; ceiling: number | null
   const settings = existsSync(path) ? readJson(path) : undefined;
   const rentals = isRecord(settings) && isRecord(settings.rentals) ? settings.rentals : {};
   return { enabled: rentals.enabled === true, ceiling: number(rentals.ceiling) ?? null };
+}
+
+function transfersOf(raw: unknown): RentalInstance["transfers"] {
+  const counted = isRecord(raw) ? raw : {};
+  return {
+    files: number(counted.files) ?? 0,
+    bytes: number(counted.bytes) ?? 0,
+    retries: number(counted.retries) ?? 0,
+  };
 }
 
 function readInstance(raw: unknown, runningBatches: Set<string>, now: number): RentalInstance | undefined {
@@ -80,6 +90,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     seconds,
     cost: (price * seconds) / SECONDS_PER_HOUR,
     forgotten: state !== "deleted" && !runningBatches.has(batch),
+    transfers: transfersOf(raw.transfers),
   };
 }
 

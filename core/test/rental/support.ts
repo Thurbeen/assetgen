@@ -20,12 +20,8 @@ export type Provider = {
   seedPod: (name: string) => Promise<void>;
 };
 
-export async function startProvider(
-  t: TestContext,
-  world: World,
-  behaviour: Partial<FakeBehaviour> = {},
-): Promise<Provider> {
-  const child = spawn(process.execPath, [FAKE_PROVIDER, join(world.store, "_pipeline", "jobs")], {
+export async function startProvider(t: TestContext, behaviour: Partial<FakeBehaviour> = {}): Promise<Provider> {
+  const child = spawn(process.execPath, [FAKE_PROVIDER], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   t.after(() => child.kill("SIGKILL"));
@@ -132,6 +128,7 @@ export function instanceRecords(world: World): {
   deleted_at: string | null;
   price_per_hour: number;
   jobs: number;
+  transfers?: { files: number; bytes: number; retries: number };
 }[] {
   const dir = join(world.store, "_pipeline", "rentals", "instances");
   return existsSync(dir) ? readdirSync(dir).map((file) => readJsonFile(join(dir, file))) : [];

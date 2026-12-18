@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, parseJobResult } from "../documents.ts";
@@ -14,7 +15,7 @@ export const RESULT_FILE = "result.json";
 const WORKER_PID_FILE = "worker.pid";
 const WORKER_LOG_FILE = "worker.log";
 const ERROR_TAIL_CHARACTERS = 500;
-const DEFAULT_POLL_MS = 1000;
+export const DEFAULT_POLL_MS = 1000;
 const LEFT_WORKER_POLL_MS = 50;
 
 const ZOMBIE = "Z";
@@ -188,6 +189,72 @@ export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): P
   if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
   const sent = alreadySent ? Promise.resolve() : postJson(jobsUrl(transport.url), run.job, run.signal);
   return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run.signal));
+}
+
+export const OUTPUT_TRANSFER_ATTEMPTS = 3;
+const PROGRESS_FILE = "progress.json";
+
+export type Transferred = { files: number; bytes: number; retries: number };
+
+type Fetched = { bytes: Buffer } | { problem: string };
+
+async function outputBytes(url: string, jobKey: string, file: string, signal?: AbortSignal): Promise<Fetched> {
+  const path = file.split("/").map(encodeURIComponent).join("/");
+  try {
+    const response = await fetch(`${jobsUrl(url)}/${jobKey}/outputs/${path}`, signal ? { signal } : undefined);
+    if (!response.ok) return { problem: `the worker answered ${response.status}` };
+    return { bytes: Buffer.from(await response.arrayBuffer()) };
+  } catch (error) {
+    if (signal?.aborted) throw new JobFailure(`the transfer of the output ${file} was given up`);
+    return { problem: `the transfer broke: ${(error as Error).message}` };
+  }
+}
+
+function showTransfer(dir: string, file: string, done: number, total: number) {
+  writeFileSync(
+    join(dir, PROGRESS_FILE),
+    JSON.stringify({ step: done, total, unit: "outputs", message: `bringing ${file} back from the instance` }),
+  );
+}
+
+const sha256Of = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+export async function transferOutputs(
+  url: string,
+  run: JobRun,
+  result: JobResult,
+  retryPauseMs: number,
+  transferred: Transferred,
+): Promise<void> {
+  if (result.status !== "ok") return;
+  const outputs = Object.entries(result.outputs);
+  for (const [file, sha256] of outputs) {
+    showTransfer(run.dir, file, transferred.files, outputs.length);
+    const target = join(run.dir, run.job.output_dir, file);
+    for (let attempt = 1; ; attempt += 1) {
+      const fetched = await outputBytes(url, run.job.job_key, file, run.signal);
+      const problem =
+        "problem" in fetched
+          ? fetched.problem
+          : sha256Of(fetched.bytes) === sha256
+            ? undefined
+            : `its sha256 was ${sha256Of(fetched.bytes)}`;
+      if (problem === undefined && "bytes" in fetched) {
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(`${target}.part`, fetched.bytes);
+        renameSync(`${target}.part`, target);
+        transferred.files += 1;
+        transferred.bytes += fetched.bytes.length;
+        break;
+      }
+      if (attempt === OUTPUT_TRANSFER_ATTEMPTS)
+        throw new JobFailure(
+          `the output ${file} did not come back whole from the instance after ${OUTPUT_TRANSFER_ATTEMPTS} transfers: ${problem}`,
+        );
+      transferred.retries += 1;
+      await sleep(retryPauseMs * attempt, undefined, run.signal ? { signal: run.signal } : {}).catch(() => undefined);
+    }
+  }
 }
 
 export async function resultOfAnEarlierRun(worker: Worker, run: JobRun): Promise<JobResult | undefined> {

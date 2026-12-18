@@ -8,6 +8,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, TypedDict, cast
+from urllib.parse import unquote
 
 from .batch import TOOL_NAME, TOOL_VERSION, run_batch
 from .contract.job import Job
@@ -20,6 +21,7 @@ SCHEMAS = Path(__file__).resolve().parents[3] / "core" / "schemas"
 STAND_IN = "stand-in"
 FLUX = "flux2-klein-4b"
 JOBS_PATH = "/jobs/"
+OUTPUTS_PART = "/outputs/"
 RESULTS_KEPT = 1024
 
 
@@ -71,6 +73,13 @@ class Worker:
     def result_of(self, key: str) -> tuple[bool, JobResult | None]:
         with self._guard:
             return key in self._results, self._results.get(key)
+
+    def output_of(self, key: str, name: str) -> Path | None:
+        with self._guard:
+            result = self._results.get(key)
+            if result is None or result["status"] != "ok" or name not in result["outputs"]:
+                return None
+            return self._jobs_dir / key / self._latest[key]["output_dir"] / name
 
     def status(self) -> dict[str, Any]:
         with self._guard:
@@ -183,6 +192,16 @@ def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
             except Invalid as invalid:
                 self._answer(HTTPStatus.BAD_REQUEST, {"error": str(invalid)})
 
+        def _send_output(self, path: Path | None) -> None:
+            if path is None or not path.is_file():
+                return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such output"})
+            payload = path.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("content-type", "application/octet-stream")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
         def do_GET(self) -> None:
             if self.path == "/variants":
                 return self._answer(HTTPStatus.OK, declared(model))
@@ -192,7 +211,9 @@ def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
                 return self._answer(HTTPStatus.OK, worker.status())
             if not self.path.startswith(JOBS_PATH):
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": f"no such path {self.path}"})
-            key = self.path.removeprefix(JOBS_PATH)
+            key, outputs, name = self.path.removeprefix(JOBS_PATH).partition(OUTPUTS_PART)
+            if outputs:
+                return self._send_output(worker.output_of(key, unquote(name)))
             known, result = worker.result_of(key)
             if not known:
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such job"})

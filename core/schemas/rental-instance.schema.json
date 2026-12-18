@@ -134,6 +134,27 @@
       },
       "additionalProperties": false,
       "description": "seconds from the GPU samples the worker reported"
+    },
+    "transfers": {
+      "type": "object",
+      "required": ["files", "bytes", "retries"],
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "transfers that came back cut short or changed and were made again"
+        }
+      },
+      "additionalProperties": false,
+      "description": "the outputs brought back from the instance, each checked against its sha256"
     }
   },
   "additionalProperties": false,

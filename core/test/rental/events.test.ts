@@ -17,7 +17,7 @@ const CEILING = 20;
 
 test("a rented run publishes each state of its instance with its price, its cost and the total against the ceiling", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { ceiling: CEILING }));
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"]));
   const { events, publish } = capture();
@@ -77,7 +77,7 @@ test("a rented run publishes each state of its instance with its price, its cost
 
 test("a refused rental publishes why, with the total against the ceiling", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider, { ceiling: 0.01 }));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   const { events, publish } = capture();
@@ -103,7 +103,7 @@ test("a refused rental publishes why, with the total against the ceiling", async
 
 test("a rental event that cannot be published is reported and the instance is still deleted", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   const warnings: string[] = [];
@@ -128,7 +128,7 @@ test("a rental event that cannot be published is reported and the instance is st
 
 test("closing the rentals waits until their last event is published", async (t) => {
   const world = rentalWorld();
-  const provider = await startProvider(t, world);
+  const provider = await startProvider(t);
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"]));
   const published: string[] = [];

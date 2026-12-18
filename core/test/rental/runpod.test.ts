@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { ProviderError } from "../../src/rental/provider.ts";
 import { runpod } from "../../src/rental/runpod.ts";
 import { providerBaseUrl, providerFor, RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL } from "../../src/rental/settings.ts";
-import { makeWorld } from "../runner/support.ts";
 import { RTX_4090, startProvider } from "./support.ts";
 
 const request = { name: "assetgen-test", image: "ghcr.io/example/shape:1", gpuType: RTX_4090, gpuCount: 1, port: 8188 };
@@ -17,7 +16,7 @@ async function untilRunning(provider: ReturnType<typeof runpod>, id: string) {
 }
 
 test("the adapter creates, gets, lists and deletes an instance over the published contract", async (t) => {
-  const fake = await startProvider(t, makeWorld());
+  const fake = await startProvider(t);
   const provider = runpod({ baseUrl: fake.url, apiKey: "test-key" });
 
   const created = await provider.createInstance(request);
@@ -37,7 +36,7 @@ test("the adapter creates, gets, lists and deletes an instance over the publishe
 });
 
 test("the adapter follows the list's cursor to the last page", async (t) => {
-  const fake = await startProvider(t, makeWorld());
+  const fake = await startProvider(t);
   const provider = runpod({ baseUrl: fake.url, apiKey: "test-key", pageSize: 2 });
   for (const name of ["a", "b", "c", "d", "e"]) await provider.createInstance({ ...request, name });
   assert.deepEqual(
@@ -48,7 +47,7 @@ test("the adapter follows the list's cursor to the last page", async (t) => {
 });
 
 test("the adapter reads the price of one GPU of a type for the cloud it is asked about", async (t) => {
-  const fake = await startProvider(t, makeWorld());
+  const fake = await startProvider(t);
   const provider = runpod({ baseUrl: fake.url, apiKey: "test-key" });
   assert.equal(await provider.priceOf(RTX_4090, "SECURE"), 0.89);
   assert.equal(await provider.priceOf(RTX_4090, "COMMUNITY"), 0.5);
@@ -56,7 +55,7 @@ test("the adapter reads the price of one GPU of a type for the cloud it is asked
 });
 
 test("a refusal carries the status and the provider's own words", async (t) => {
-  const fake = await startProvider(t, makeWorld(), {
+  const fake = await startProvider(t, {
     refuse_create: { status: 400, detail: "this GPU could not be placed" },
   });
   const provider = runpod({ baseUrl: fake.url, apiKey: "test-key" });
@@ -76,7 +75,7 @@ test("a provider that cannot be reached is a provider error that says where", as
 });
 
 test("a body that is not the published pod is refused with the field named", async (t) => {
-  const fake = await startProvider(t, makeWorld());
+  const fake = await startProvider(t);
   const answer = (body: object) => async () =>
     new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   const provider = runpod({
