@@ -2770,6 +2770,7 @@ details.rules ul {
 }
 .seed-choice:has(input:checked) {
   border-color: var(--ember);
+}
 .step-actions .designs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
