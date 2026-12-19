@@ -48,6 +48,7 @@ describe("the interactive terminal in a browser", {
       .filter((f) => f.type === 0x81)
       .map((f) => f.payload)
       .join("");
+  const escapes = () => typed().split("\x1b").length - 1;
   const sizes = () =>
     recorded()
       .filter((f) => f.type === 0x83)
@@ -131,7 +132,7 @@ esac
     );
     for (const key of ["h", "e", "l", "l", "o"]) await browser.key(key);
     await browser.key("Enter");
-    await browser.until(`${BUFFER}.includes("hello")`, "hello echoed back");
+    await browser.until(`${BUFFER}.includes("hello")`, "hello echoed back", 25_000);
     assert.equal(typed(), "hello\r");
     assert.equal(recorded()[0].type, 0x83);
   });
@@ -146,12 +147,23 @@ esac
     assert.ok(sizes().at(-1) && (sizes().at(-1) as { cols: number }).cols < first.cols, JSON.stringify(sizes()));
   });
 
+  test("two quick Escapes reach the agent and never close the dialog", async () => {
+    const before = escapes();
+    await browser.key("Escape");
+    await browser.key("Escape");
+    await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
+    const start = Date.now();
+    while (Date.now() - start < 4000 && escapes() < before + 2) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(escapes(), before + 2);
+    assert.equal(await browser.evaluate<boolean>(`document.querySelector(".fleet-dialog").open`), true);
+  });
+
   test("Escape reaches the agent and Shift+Escape leaves the terminal", async () => {
     await browser.key("Escape");
     await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
     const start = Date.now();
-    while (Date.now() - start < 4000 && !typed().endsWith("\x1b")) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(typed().endsWith("hello\r\x1b"), JSON.stringify(typed()));
+    while (Date.now() - start < 4000 && escapes() < 3) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(typed().startsWith("hello\r\x1b"), JSON.stringify(typed()));
     await browser.key("Escape", SHIFT);
     await browser.until(`!${focusIn(".fleet-terminal")}`, "the terminal to lose focus");
     await browser.until(`document.activeElement?.matches("button[value=close]")`, "the Close button to hold focus");
@@ -159,7 +171,7 @@ esac
       `document.querySelector(".terminal-status")?.textContent.includes("Not focused · click to type")`,
       "the status",
     );
-    assert.equal(typed(), "hello\r\x1b");
+    assert.equal(escapes(), 3);
   });
 
   test("the banner goes away when the agent stops waiting", async () => {

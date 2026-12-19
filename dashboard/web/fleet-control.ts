@@ -154,6 +154,8 @@ export const attentionText = (task: string) => `${task} waits on you: a permissi
 const watchers = new Set<(tasks: WatchedTask[]) => void>();
 let watched: WatchedTask[] = [];
 
+export const terminalOpen = () => watchers.size > 0;
+
 export function announceTasks(tasks: WatchedTask[]) {
   watched = tasks;
   for (const watcher of watchers) watcher(tasks);
@@ -322,6 +324,13 @@ async function terminal(task: string) {
   };
   holder.addEventListener("focusin", showStatus);
   holder.addEventListener("focusout", () => setTimeout(showStatus, 0));
+  el.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && !event.shiftKey && typing && focused()) event.preventDefault();
+    },
+    true,
+  );
   el.addEventListener("cancel", (event) => {
     if (typing && focused()) event.preventDefault();
   });
@@ -345,14 +354,19 @@ async function terminal(task: string) {
       headers: headers(true),
       body: JSON.stringify({ id: session, ...body }),
     }).then(
-      (res) => {
-        if (!res.ok) notify(`The terminal refused that: ${res.status}`, "error");
-      },
-      () => notify("The terminal could not be reached", "error"),
+      (res) => res.ok,
+      () => false,
     );
-  let sending: Promise<void> = Promise.resolve();
+  let sending: Promise<boolean> = Promise.resolve(true);
+  let failed = false;
   const enqueue = (body: object) => {
-    sending = sending.then(() => post(body));
+    sending = sending.then(async (ok) => {
+      if (!ok || failed) return false;
+      if (await post(body)) return true;
+      failed = true;
+      notify("The terminal refused your typing; the rest was dropped", "error");
+      return false;
+    });
   };
   let queued = "";
   term.onData((data) => {

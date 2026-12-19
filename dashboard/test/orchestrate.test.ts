@@ -668,6 +668,16 @@ describe("typing into a terminal", () => {
     terminal.close();
   });
 
+  test("an id works only for the identity that opened it", async () => {
+    const { base } = await setup({ terminal_input: true });
+    const terminal = await open(base, APP_TOKEN);
+    const id = terminal.ready.id;
+    assert.equal((await send(base, SECRET, { id, resize: { rows: 20, cols: 90 } })).status, 403);
+    assert.equal((await send(base, SECRET, { id, input: "x" })).status, 403);
+    assert.equal((await send(base, APP_TOKEN, { id, input: "x" })).status, 200);
+    terminal.close();
+  });
+
   test("once the viewer leaves, its id is gone", async () => {
     const { base } = await setup({});
     const terminal = await open(base, APP_TOKEN);

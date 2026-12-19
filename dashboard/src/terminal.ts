@@ -12,7 +12,8 @@ const MAX_OPEN_TERMINALS = 4;
 
 let open = 0;
 const children = new Set<ReturnType<typeof spawn>>();
-const streams = new Map<string, ReturnType<typeof spawn>>();
+const streams = new Map<string, { child: ReturnType<typeof spawn>; who: string }>();
+const MAX_QUEUED_BYTES = 1 << 20;
 
 export function stopTerminals() {
   for (const child of children) {
@@ -48,15 +49,17 @@ function relay(res: ServerResponse, type: number, payload: Buffer): boolean {
 
 const validSize = (value: unknown) => Number.isInteger(value) && (value as number) >= 10 && (value as number) <= 500;
 
-export async function terminalInput(body: unknown, typing: boolean) {
+export async function terminalInput(body: unknown, who: string, typing: boolean) {
   const { id, input, paste, resize } = (body ?? {}) as {
     id?: unknown;
     input?: unknown;
     paste?: unknown;
     resize?: { rows?: unknown; cols?: unknown };
   };
-  const child = typeof id === "string" ? streams.get(id) : undefined;
-  if (!child) throw new Refused(404, "no such terminal");
+  const opened = typeof id === "string" ? streams.get(id) : undefined;
+  if (!opened) throw new Refused(404, "no such terminal");
+  if (opened.who !== who) throw new Refused(403, "this terminal belongs to another caller");
+  const { child } = opened;
   const frames: Buffer[] = [];
   if (typeof input === "string" && input) frames.push(frame(Up.input, input));
   if (typeof paste === "string" && paste) frames.push(frame(Up.paste, paste));
@@ -67,6 +70,7 @@ export async function terminalInput(body: unknown, typing: boolean) {
   if (!frames.length) throw new Refused(400, "send input, paste or resize");
   if (!typing && (input !== undefined || paste !== undefined))
     throw new Refused(403, "this terminal is read-only for you");
+  if ((child.stdin?.writableLength ?? 0) > MAX_QUEUED_BYTES) throw new Refused(429, "the session is not reading yet");
   child.stdin?.write(Buffer.concat(frames));
   return { ok: true };
 }
@@ -74,6 +78,7 @@ export async function terminalInput(body: unknown, typing: boolean) {
 export async function terminal(
   config: Config,
   task: string,
+  who: string,
   typing: boolean,
   url: URL,
   req: IncomingMessage,
@@ -84,6 +89,7 @@ export async function terminal(
     return res.end("too many terminals open");
   }
   open++;
+  const id = randomBytes(16).toString("hex");
   let viewerLeft = false;
   let stream: ReturnType<typeof spawn> | undefined;
   let closed = false;
@@ -94,6 +100,7 @@ export async function terminal(
   };
   req.on("close", () => {
     viewerLeft = true;
+    streams.delete(id);
     if (!stream || stream.exitCode !== null) return release();
     stream.stdin?.end(frame(Up.detach, ""));
     setTimeout(() => stream?.kill(), DETACH_GRACE_MS).unref();
@@ -110,9 +117,8 @@ export async function terminal(
   }
   const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "ignore"] });
   stream = child;
-  const id = randomBytes(16).toString("hex");
   children.add(child);
-  streams.set(id, child);
+  streams.set(id, { child, who });
   child.on("exit", () => {
     children.delete(child);
     streams.delete(id);

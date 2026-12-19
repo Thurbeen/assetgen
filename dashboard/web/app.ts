@@ -1,6 +1,7 @@
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
 import {
   announceTasks,
+  terminalOpen,
   type FleetControl,
   handleFleetAction,
   initFleetControl,
@@ -1972,7 +1973,7 @@ initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
-  if (route() === "fleet" && !document.hidden) refreshFleet().then(render, () => undefined);
+  if (terminalOpen() && !document.hidden) refreshFleet().then(render, () => undefined);
 }, FLEET_REFRESH_MS);
 
 applyRail();

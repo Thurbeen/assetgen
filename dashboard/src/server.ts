@@ -272,10 +272,15 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
     if (!(await fleetTasks(config)).tasks.some((t) => t.name === task))
       return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
     if (!opensStream(res)) return;
-    return await terminal(config, task, mayType(who, control), url, req, res);
+    return await terminal(config, task, who, mayType(who, control), url, req, res);
   }
   if (req.method === "POST" && action === "terminal/input")
-    return await postJson(req, res, (body) => terminalInput(body, mayType(who, control)), MAX_TERMINAL_INPUT_BYTES);
+    return await postJson(
+      req,
+      res,
+      (body) => terminalInput(body, who, mayType(who, control)),
+      MAX_TERMINAL_INPUT_BYTES,
+    );
   if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
   return send(res, 405, "text/plain", "method not allowed");
 }
