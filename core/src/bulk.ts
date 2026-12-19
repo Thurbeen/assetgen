@@ -71,7 +71,8 @@ export function bulkRootInConfig(store: string, configFile: string): string | un
     const entryStore = text(entry.store);
     return entryStore !== undefined && resolve(entryStore) === resolve(store);
   };
-  if (!Array.isArray(config.projects)) return sameStore(config) ? (text(config.bulk) ?? machineRoot) : undefined;
+  if (!Array.isArray(config.projects))
+    return config.store === undefined || sameStore(config) ? (text(config.bulk) ?? machineRoot) : undefined;
   const project = (config.projects as ProjectEntry[]).find(sameStore);
   if (!project) return undefined;
   const id = typeof project.id === "string" ? project.id : undefined;

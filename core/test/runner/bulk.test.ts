@@ -111,6 +111,11 @@ test("bulk paths in the project config expand ~/, and a broken config is a clear
   assert.equal(cli(world, "run").code, 0);
   assert.ok(existsSync(join(world.env.HOME as string, "bulk", "demo", "anvil", "shape", "r1", "shape.txt")));
 
+  writeFileSync(config, JSON.stringify({ bulk: "~/single" }));
+  assert.equal(addBatch(world, batch(world, "b2", ["crate"], [stage("shape")])).code, 0);
+  assert.equal(cli(world, "run").code, 0);
+  assert.ok(existsSync(join(world.env.HOME as string, "single", "crate", "shape", "r1", "shape.txt")));
+
   writeFileSync(config, "{ not json");
   const broken = cli(world, "status");
   assert.equal(broken.code, 2, broken.stderr);
