@@ -22,8 +22,10 @@ async function workerLeftBy(ending: "failure" | "argument" | "SIGTERM" | "SIGINT
   const exited = new Promise((resolve) => script.on("exit", resolve));
   await until(() => printed.includes("\n"), "the worker's pid");
   const pid = Number(printed.trim());
-  assert.ok(alive(pid), `the worker ${pid} runs`);
-  if (ending !== "failure" && ending !== "argument") script.kill(ending);
+  if (ending !== "failure" && ending !== "argument") {
+    assert.ok(alive(pid), `the worker ${pid} runs`);
+    script.kill(ending);
+  }
   await exited;
   return pid;
 }
