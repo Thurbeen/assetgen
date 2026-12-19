@@ -48,6 +48,7 @@ export type Step = {
   kind: "stage" | "gate";
   label: string;
   gate?: Gate;
+  needs?: string[];
   state: StepState;
   detail: string;
   round?: string;
@@ -350,11 +351,14 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
         const plan = mine.find((candidate) => candidate.stage === definition.stage);
         return plan
           ? [
-              withPlacement(
-                stageStep(plan, mine, definition.worker, context),
-                definition.placement,
-                rentalOf(context.rentals, batch.name, definition.stage),
-              ),
+              {
+                ...withPlacement(
+                  stageStep(plan, mine, definition.worker, context),
+                  definition.placement,
+                  rentalOf(context.rentals, batch.name, definition.stage),
+                ),
+                needs: definition.needs,
+              },
               gateStep(plan, definition.gate, context),
             ]
           : [];

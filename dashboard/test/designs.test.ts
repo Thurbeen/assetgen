@@ -209,26 +209,21 @@ describe("gate 1 on the dashboard", () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       if (phone) await browser.viewport(phone);
-      await browser.open(
-        `${base}/p/demo/workflow`,
-        `document.querySelector('[data-gate="gate-1"] a[data-waiting="lamp"]')`,
+      await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-node="gate-1"]')`);
+      await browser.evaluate(
+        `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );
-      await browser.evaluate(`document.querySelector('[data-gate="gate-1"] a[data-waiting="lamp"]').click()`);
-      await browser.until(
-        `document.querySelectorAll('.run[data-run="lamp|previews-lamp"] [data-action="step-pick"]').length === 3`,
-        "three pick buttons on lamp's run",
-      );
+      const picks = `.graph-panel [data-asset="lamp"] [data-action="step-pick"]`;
+      await browser.until(`document.querySelectorAll('${picks}').length === 3`, "three pick buttons in gate 1's panel");
       const seen = await browser.evaluate<{ designs: string[]; approveAll: number; wide: boolean }>(`(() => ({
-        designs: [...document.querySelectorAll('.run[data-run="lamp|previews-lamp"] [data-action="step-pick"]')].map((b) => b.dataset.design),
-        approveAll: document.querySelectorAll('.run[data-run="lamp|previews-lamp"] [data-action="step-approve"]').length,
+        designs: [...document.querySelectorAll('${picks}')].map((b) => b.dataset.design),
+        approveAll: document.querySelectorAll('.graph-panel [data-asset="lamp"] [data-action="step-approve"]').length,
         wide: document.documentElement.scrollWidth > innerWidth,
       }))()`);
       assert.deepEqual(seen.designs, ["1", "2", "3"]);
       assert.equal(seen.approveAll, 0, "gate 1 picks one design, it does not approve them all");
       assert.equal(seen.wide, false);
-      await browser.evaluate(
-        `document.querySelector('.run[data-run="lamp|previews-lamp"] [data-action="step-pick"][data-design="3"]').click()`,
-      );
+      await browser.evaluate(`document.querySelector('${picks}[data-design="3"]').click()`);
       for (let i = 0; picksOf("lamp").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(picksOf("lamp"), ["preview/r1/design-3.png"]);
     } finally {
@@ -289,11 +284,13 @@ describe("gate 1 after the designs were drawn again", () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       if (phone) await browser.viewport(phone);
-      await browser.open(
-        `${base}/p/demo/workflow`,
-        `document.querySelector('[data-gate="gate-1"] a[data-waiting="vase"]')`,
+      await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-node="gate-1"]')`);
+      await browser.evaluate(
+        `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );
-      await browser.evaluate(`document.querySelector('[data-gate="gate-1"] a[data-waiting="vase"]').click()`);
+      const vase = `.graph-panel li[data-asset="vase"] a.lane-asset`;
+      await browser.until(`document.querySelector('${vase}')`, "vase in gate 1's panel");
+      await browser.evaluate(`document.querySelector('${vase}').click()`);
       const buttons = `.run[data-run="vase|previews-vase"] [data-action="step-pick"]`;
       await browser.until(`document.querySelectorAll('${buttons}').length === 6`, "six pick buttons on vase's run");
       const seen = await browser.evaluate<{ picks: string[]; labels: string[] }>(`(() => ({

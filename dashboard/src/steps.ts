@@ -12,8 +12,10 @@ import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import { type BatchATemplate, pickDesign } from "../../core/src/gate-1.ts";
-import { workflowOf } from "../../core/src/workflow.ts";
+import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
+import { type GraphNode, workflowGraph as graphOf } from "../../core/src/workflow-graph.ts";
 import type { Config } from "./config.ts";
+import { fleetTasks } from "./fleet.ts";
 import { Refused } from "./review.ts";
 
 const FILE_TYPES: Record<string, string> = {
@@ -134,6 +136,58 @@ export function workflow(config: Config) {
       ...gate,
       waiting: gate.waiting.map((position) => ({ ...position, url: runUrl(position.asset, position.batch) })),
     })),
+  };
+}
+
+const OPEN_STATES = new Set(["waiting", "running", "failed", "blocked"]);
+
+export async function workflowGraph(config: Config) {
+  const base = `/p/${config.id}`;
+  const runUrl = (asset: string, batch: string) => `${base}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+  const flow = workflow(config);
+  const lanes = new Map(flow.lanes.map((lane) => [lane.id, lane]));
+  const graph = graphOf(reportOf(config), workflowSpec(config.project?.workflow));
+  const { tasks } = await fleetTasks(config);
+  const named = (node: GraphNode) => {
+    const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));
+    return tasks.filter((task) => wanted.has(task.step));
+  };
+  return {
+    ...graph,
+    runner: flow.runner,
+    live: flow.live,
+    rentals: flow.rentals,
+    nodes: graph.nodes.map((node) => {
+      const label = node.stage ? (config.steps.labels[node.stage] ?? node.label) : node.label;
+      const open = node.assets.filter((asset) => OPEN_STATES.has(asset.state));
+      const shown = open.length ? open : node.assets;
+      const first = node.assets.find((asset) => asset.state === "waiting") ?? open[0];
+      const lane = node.lane ? lanes.get(node.lane) : undefined;
+      return {
+        ...node,
+        label,
+        assets: node.assets.map((asset) => ({ ...asset, url: runUrl(asset.asset, asset.batch) })),
+        agents: named({ ...node, label }).map(({ name, role, agentState, phase }) => ({
+          name,
+          role,
+          agentState,
+          phase,
+        })),
+        lane: lane && {
+          id: lane.id,
+          label: lane.label,
+          place: lane.place,
+          rentals: lane.rentals,
+          cost: lane.cost,
+          adapters: lane.adapters,
+        },
+        links: {
+          review: `${base}/review/all${shown.length ? `?assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
+          runs: `${base}/runs`,
+          ...(node.kind === "user gate" && first ? { gate: runUrl(first.asset, first.batch) } : {}),
+        },
+      };
+    }),
   };
 }
 

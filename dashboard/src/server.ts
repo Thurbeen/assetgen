@@ -26,6 +26,7 @@ import {
   steps,
   storeFile,
   workflow,
+  workflowGraph,
 } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
@@ -108,6 +109,10 @@ function summary(dashboard: Dashboard, config: Config) {
       forgottenRentals: forgottenRentals(config),
       ...runCountsOf(config),
     },
+    workflowDigest: createHash("sha1")
+      .update(JSON.stringify(workflow(config)))
+      .digest("hex")
+      .slice(0, 16),
   };
 }
 
@@ -397,6 +402,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
               Vary: "Accept-Encoding",
             })
           : sendJson(res, 200, steps(config));
+      if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
       if (path.startsWith("/file/")) {
         const file = storeFile(config, decodeURIComponent(path.slice(6)));

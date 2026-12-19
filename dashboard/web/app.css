@@ -2848,21 +2848,13 @@ details.rules ul {
 .stage-card {
   margin-bottom: 0;
 }
-.workflow-top {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: var(--gap);
-  margin-bottom: var(--gap);
-}
-.waiting-list,
 .lane-assets,
 .lane-pods,
-.lanes {
+.blocked-reasons {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.waiting-list a,
 .lane-asset {
   display: flex;
   align-items: center;
@@ -2872,32 +2864,21 @@ details.rules ul {
   color: inherit;
   text-decoration: none;
 }
-.waiting-list .note {
-  margin-left: auto;
-  flex: none;
-}
 .ceiling-warning {
   color: var(--ember-2);
   margin: 8px 0 0;
 }
-.lanes {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: var(--gap);
-}
-.lane {
-  min-width: 0;
-}
-.lane.planned {
-  opacity: 0.6;
-  border-style: dashed;
-}
 .lane-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
   gap: 4px 10px;
   margin-bottom: 6px;
+}
+.lane-head h2 {
+  margin: 0;
+  font-size: 18px;
 }
 .lane-asset .badge {
   margin-left: auto;
@@ -2910,12 +2891,201 @@ details.rules ul {
   padding: 6px 0;
   border-top: 1px solid var(--line);
 }
-.planned-badge {
-  border: 1px dashed var(--line);
-  background: none;
+.blocked-reasons li {
+  display: flex;
+  gap: 6px;
+  color: #ffc58a;
+  overflow-wrap: anywhere;
 }
-.outside {
-  margin-top: var(--gap);
+.workflow-graph {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.workflow-graph.with-panel {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+}
+.graph-panel {
+  min-width: 0;
+  margin: 0;
+}
+.graph-links {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.graph-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.graph-canvas {
+  height: min(64vh, 620px);
+  min-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.graph-canvas:active {
+  cursor: grabbing;
+}
+.graph-canvas:focus-visible {
+  outline: 2px solid var(--ember-2);
+  outline-offset: 2px;
+}
+.graph-canvas svg {
+  display: block;
+  font: 12px var(--sans);
+}
+.graph-edge {
+  fill: none;
+  stroke: var(--field-line);
+  stroke-width: 2;
+}
+.graph-edge.hot {
+  stroke: var(--ember-2);
+  stroke-width: 3;
+}
+.graph-arrow {
+  fill: var(--field-line);
+}
+.graph-node {
+  cursor: pointer;
+  outline: none;
+}
+.node-box {
+  fill: var(--surface);
+  stroke: var(--line-2);
+  stroke-width: 2;
+}
+.graph-node.planned .node-box {
+  stroke-dasharray: 7 5;
+}
+.pill.s-waits-for-rental rect {
+  fill: #3a2f12;
+  stroke: #f0c35a;
+  stroke-dasharray: 3 2;
+}
+.pill.s-waits-for-rental text {
+  fill: #f0c35a;
+}
+.graph-node.w-rental .node-box {
+  stroke: var(--arcane);
+}
+.graph-node.selected .node-box {
+  fill: var(--surface-2);
+  stroke: var(--ember-2);
+  stroke-width: 3;
+}
+.graph-node:hover .node-box {
+  stroke: var(--text);
+}
+.graph-node:focus-visible .node-box {
+  stroke: var(--ember-2);
+  stroke-width: 4;
+}
+.node-label {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+.node-kind,
+.node-reason {
+  fill: var(--muted);
+  font-size: 12px;
+}
+.node-reason {
+  display: none;
+  fill: #ffc58a;
+}
+.graph-node.has-reason:hover .node-reason,
+.graph-node.has-reason:focus .node-reason {
+  display: inline;
+}
+.graph-node.has-reason:hover .node-kind,
+.graph-node.has-reason:focus .node-kind {
+  display: none;
+}
+.where rect {
+  fill: none;
+  stroke: var(--field-line);
+}
+.graph-node.w-rental .where rect {
+  fill: #2a2147;
+  stroke: var(--arcane);
+}
+.where text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.graph-node.w-rental .where text {
+  fill: #cdb9ff;
+}
+.pill text,
+.agent-chip text,
+.agent-more {
+  font-size: 11px;
+  font-weight: 600;
+}
+.pill.s-waiting rect {
+  fill: #3a2f12;
+}
+.pill.s-waiting text {
+  fill: #f0c35a;
+}
+.pill.s-running rect {
+  fill: #2a2147;
+}
+.pill.s-running text {
+  fill: #cdb9ff;
+}
+.pill.s-done rect {
+  fill: #17301f;
+}
+.pill.s-done text {
+  fill: #86dc9b;
+}
+.pill.s-failed rect {
+  fill: #4a1820;
+}
+.pill.s-failed text {
+  fill: #ffa3ae;
+}
+.pill.s-blocked rect {
+  fill: #2c2833;
+  stroke: #c8c2d6;
+  stroke-dasharray: 3 2;
+}
+.pill.s-blocked text {
+  fill: #d8d3e3;
+}
+.agent-chip rect {
+  fill: #12303a;
+  stroke: #5fb3c9;
+}
+.agent-chip text {
+  fill: #a8e6f5;
+}
+.agent-more {
+  fill: var(--muted);
+}
+@media (max-width: 900px) {
+  .workflow-graph.with-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .graph-canvas {
+    height: min(58vh, 460px);
+  }
+}
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .graph-tools .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 .fleet-controls {
