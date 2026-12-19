@@ -54,6 +54,31 @@ describe("the interactive terminal in a browser", {
     recorded()
       .filter((f) => f.type === 0x83)
       .map((f) => JSON.parse(f.payload) as { rows: number; cols: number });
+  const eventually = async (condition: () => boolean, what: string, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (!condition()) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+  const settle = () =>
+    browser.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+  const stubInput = (reply: string) =>
+    browser.evaluate(`(() => {
+      window.__real ??= window.fetch;
+      window.__inputPosts = 0;
+      window.fetch = (url, init) => String(url).endsWith("/terminal/input") ? (window.__inputPosts++, ${reply}) : window.__real(url, init);
+    })()`);
+  const unstub = () => browser.evaluate(`window.fetch = window.__real ?? window.fetch`);
+  const reopen = async () => {
+    await browser.evaluate(`document.querySelector(".fleet-dialog").close()`);
+    await browser.evaluate(`document.querySelector("[data-action=fleet-terminal]").click()`);
+    await browser.until(
+      `document.querySelector(".terminal-status")?.textContent.includes("Typing into")`,
+      "the terminal to reopen",
+    );
+    await browser.until(focusIn(".fleet-terminal"), "the terminal to hold focus");
+  };
   const focusIn = (selector: string) => `document.activeElement?.closest(${JSON.stringify(selector)})`;
 
   before(async () => {
@@ -94,11 +119,7 @@ esac
         await new Promise((r) => setTimeout(r, 100));
       }
     }
-    browser = await Browser.launch(chromium as string, [
-      "--use-angle=swiftshader",
-      "--enable-unsafe-swiftshader",
-      "--ignore-gpu-blocklist",
-    ]);
+    browser = await Browser.launch(chromium as string, { webgl: true });
     await browser.viewport({ name: "wide", width: 1400, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `sessionStorage.setItem("assetgen-fleet-secret", ${JSON.stringify(TOKEN)})`,
@@ -146,9 +167,7 @@ esac
     const first = sizes()[0];
     await browser.viewport({ name: "narrow", width: 900, height: 600, touch: false });
     await browser.until(`${TERMINAL}`, "the terminal to stay open");
-    const start = Date.now();
-    while (Date.now() - start < 8000 && !sizes().some((s) => s.cols < first.cols))
-      await new Promise((r) => setTimeout(r, 50));
+    await eventually(() => sizes().some((s) => s.cols < first.cols), "a narrower resize frame");
     assert.ok(sizes().at(-1) && (sizes().at(-1) as { cols: number }).cols < first.cols, JSON.stringify(sizes()));
   });
 
@@ -164,7 +183,9 @@ esac
     await browser.evaluate(`${TERMINAL}.clearSelection()`);
   });
 
-  test("losing the WebGL context leaves a working terminal", async () => {
+  test("losing the WebGL context leaves a working terminal", async (t) => {
+    const available = await browser.evaluate<boolean>(`Boolean(document.createElement("canvas").getContext("webgl2"))`);
+    if (!available) return t.skip("this Chromium offers no WebGL (SwiftShader is unavailable)");
     const rendering = `document.querySelector(".fleet-terminal .xterm-rows")`;
     const lost = await browser.evaluate<boolean>(
       `(() => { for (const canvas of document.querySelectorAll(".fleet-terminal canvas")) { const ext = canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context"); if (ext) { ext.loseContext(); return true; } } return false; })()`,
@@ -180,23 +201,33 @@ esac
 
   test("a refused send is retried in order, with one toast", async () => {
     await browser.evaluate(`(() => {
-      window.__toasts = 0;
-      new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains("toast")) window.__toasts++; }).observe(document.body, { childList: true, subtree: true });
-      const real = window.fetch;
-      let refused = 0;
-      window.fetch = (url, init) => String(url).endsWith("/terminal/input") && refused++ < 2 ? Promise.resolve(new Response("{}", { status: 429 })) : real(url, init);
-      window.__real = real;
+      window.__toasts = [];
+      new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains("toast")) window.__toasts.push(n.textContent); }).observe(document.body, { childList: true, subtree: true });
     })()`);
+    await stubInput(
+      `window.__inputPosts <= 2 ? Promise.resolve(new Response("{}", { status: 429 })) : window.__real(url, init)`,
+    );
     await browser.evaluate(`${TERMINAL}.focus()`);
     const before = typed().length;
     await browser.key("p");
     await browser.key("q");
-    const start = Date.now();
-    while (Date.now() - start < 8000 && !typed().slice(before).includes("pq"))
-      await new Promise((r) => setTimeout(r, 50));
+    await eventually(() => typed().slice(before).includes("pq"), "the retried keys");
     assert.equal(typed().slice(before), "pq");
-    assert.equal(await browser.evaluate(`window.__toasts`), 1);
-    await browser.evaluate(`window.fetch = window.__real`);
+    assert.equal((await browser.evaluate<string[]>(`window.__toasts`)).length, 1);
+    await unstub();
+  });
+
+  test("input past the buffer cap is dropped with one toast and typing carries on", async () => {
+    const before = typed();
+    await browser.evaluate(`${TERMINAL}.focus(); ${TERMINAL}.paste("x".repeat(70000))`);
+    await browser.until(
+      `window.__toasts.some((text) => text.includes("Typing paused: the session is not keeping up"))`,
+      "the paused toast",
+    );
+    await settle();
+    assert.equal(typed(), before);
+    await browser.key("m");
+    await eventually(() => typed() === `${before}m`, "typing to carry on");
   });
 
   test("two quick Escapes reach the agent and never close the dialog", async () => {
@@ -207,8 +238,7 @@ esac
     await browser.key("Escape");
     await browser.key("Escape");
     await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
-    const start = Date.now();
-    while (Date.now() - start < 4000 && escapes() < before + 2) await new Promise((r) => setTimeout(r, 50));
+    await eventually(() => escapes() >= before + 2, "two Escapes");
     assert.equal(escapes(), before + 2);
     assert.deepEqual(await browser.evaluate(`window.__prevented`), [true, true]);
     assert.equal(await browser.evaluate<boolean>(`document.querySelector(".fleet-dialog").open`), true);
@@ -217,8 +247,7 @@ esac
   test("Escape reaches the agent and Shift+Escape leaves the terminal", async () => {
     await browser.key("Escape");
     await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
-    const start = Date.now();
-    while (Date.now() - start < 4000 && escapes() < 3) await new Promise((r) => setTimeout(r, 50));
+    await eventually(() => escapes() >= 3, "the Escape");
     assert.ok(typed().endsWith("\x1b"), JSON.stringify(typed()));
     await browser.key("Escape", SHIFT);
     await browser.until(`!${focusIn(".fleet-terminal")}`, "the terminal to lose focus");
@@ -239,20 +268,25 @@ esac
     );
   });
 
-  test("a vanished session stops typing and says why", async () => {
-    await browser.evaluate(`(() => {
-      const real = window.fetch;
-      window.fetch = (url, init) => String(url).endsWith("/terminal/input") ? Promise.resolve(new Response("{}", { status: 404 })) : real(url, init);
-    })()`);
-    await browser.evaluate(`${TERMINAL}.focus()`);
-    const before = typed();
-    await browser.key("r");
-    await browser.until(
-      `document.querySelector(".terminal-status")?.textContent === "Typing stopped: the session is gone · reopen the terminal"`,
-      "the stop reason",
-    );
-    await browser.key("s");
-    await new Promise((r) => setTimeout(r, 500));
-    assert.equal(typed(), before);
-  });
+  for (const [name, reply, reason] of [
+    ["a vanished session", `Promise.resolve(new Response("{}", { status: 404 }))`, "the session is gone"],
+    ["a refused input", `Promise.resolve(new Response("{}", { status: 400 }))`, "the terminal refused the input"],
+    ["a dropped connection", `Promise.reject(new TypeError("offline"))`, "the connection dropped"],
+  ]) {
+    test(`${name} stops typing, says why and sends nothing twice`, async () => {
+      await reopen();
+      await stubInput(reply);
+      const before = typed();
+      await browser.key("r");
+      await browser.until(
+        `document.querySelector(".terminal-status")?.textContent === ${JSON.stringify(`Typing stopped: ${reason} · reopen the terminal`)}`,
+        "the stop reason",
+      );
+      await browser.key("s");
+      await settle();
+      assert.equal(typed(), before);
+      assert.equal(await browser.evaluate(`window.__inputPosts`), 1);
+      await unstub();
+    });
+  }
 });
