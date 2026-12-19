@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseAdapterRegistry, parseBatch, type StageRecord } from "./documents.ts";
 import { own, writeJsonAtomic } from "./runner/files.ts";
-import { isProduced, loadManifest, readReviews } from "./runner/plan.ts";
+import { GATE_NEEDS, loadManifest, RANK, readReviews } from "./runner/plan.ts";
 import { addToQueue, assertRunnerStore, batchProblems, PIPELINE, Refusal, readQueue } from "./runner/queue.ts";
 import type { AdapterLoop, AdapterRegistry, Batch, QueueEntry } from "./runner/schema.ts";
 import { readJson } from "./store.ts";
@@ -87,7 +87,7 @@ export function settleRounds(store: string): void {
   for (const loop of Object.values(registry.loops))
     loop.rounds = loop.rounds.map((round) => {
       if (round.state) return round;
-      const { state, sha256, verdict } = roundReport(store, round);
+      const { state, sha256, verdict } = roundReport(store, round, loop.template);
       if (state === "training" || !sha256 || !verdict) return round;
       changed = true;
       return { ...round, state, sha256, verdict };
@@ -118,12 +118,19 @@ export type AdapterLoopReport = {
 
 type Trained = { record: StageRecord; path: string; sha256: string };
 
-function trainedOf(store: string, asset: string): Trained | undefined {
+function passedItsGate(template: RoundTemplate, stage: string, record: StageRecord): boolean {
+  const gate = template.stages.find((candidate) => candidate.stage === stage)?.gate ?? "checks";
+  return RANK[record.state] >= RANK[GATE_NEEDS[gate]];
+}
+
+function trainedOf(store: string, round: AdapterRound, template: RoundTemplate): Trained | undefined {
   let found: Trained | undefined;
-  for (const { stages } of Object.values(loadManifest(store, asset)?.rounds ?? {}))
-    for (const record of Object.values(stages)) {
+  for (const { stages } of Object.values(loadManifest(store, round.asset)?.rounds ?? {}))
+    for (const [stage, record] of Object.entries(stages)) {
       const adapter = Object.entries(record.outputs).find(([path]) => path.endsWith(ADAPTER_FILE));
-      if (adapter && isProduced(record)) found = { record, path: adapter[0], sha256: adapter[1] };
+      if (!adapter || !passedItsGate(template, stage, record)) continue;
+      if (round.sha256 && adapter[1] !== round.sha256) continue;
+      found = { record, path: adapter[0], sha256: adapter[1] };
     }
   return found;
 }
@@ -141,8 +148,8 @@ function heldOutOf(metrics: Record<string, unknown>): string[] {
   return files.flatMap((file) => (isObject(file) && file.held_out === true ? [String(file.path)] : []));
 }
 
-function roundReport(store: string, round: AdapterRound): AdapterRoundReport {
-  const trained = trainedOf(store, round.asset);
+function roundReport(store: string, round: AdapterRound, template: RoundTemplate): AdapterRoundReport {
+  const trained = trainedOf(store, round, template);
   if (!trained) return { state: "training", ...round };
   const metrics = trained.record.metrics;
   const verdict = typeof metrics.verdict === "string" ? metrics.verdict : "no verdict";
@@ -178,7 +185,7 @@ export function adapterReport(store: string): AdapterLoopReport[] {
   if (!registry) return [];
   const approvals = approvalCount(store);
   return Object.entries(registry.loops).map(([loop, spec]) => {
-    const rounds = spec.rounds.map((round) => roundReport(store, round));
+    const rounds = spec.rounds.map((round) => roundReport(store, round, spec.template));
     return {
       loop,
       every: spec.every,
@@ -196,7 +203,7 @@ export function keptAdapter(store: string, loop: string): KeptAdapter | null {
     ? keptOf(
         store,
         loop,
-        spec.rounds.map((round) => roundReport(store, round)),
+        spec.rounds.map((round) => roundReport(store, round, spec.template)),
       )
     : null;
 }

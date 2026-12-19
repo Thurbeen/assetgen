@@ -18,7 +18,7 @@ image stage with params.adapter = "<loop>" ──► input adapter/<loop>.safete
 | Field | What it holds |
 | --- | --- |
 | `every` | New approvals that queue the next round. Default 50. |
-| `template` | The round's batch without `round` and `assets`. Its stage that writes a `.safetensors` output trains, such as `turn-dataset` then `turn-lora`. Its params name the held-out set and the seed, so every round is judged on the same held-out set with the same seeds. |
+| `template` | The round's batch without `round` and `assets`. Its stage that writes a `.safetensors` output trains and evaluates in one job, as `turn-lora` does after `turn-dataset`; its record's metrics decide the round. Its params name the held-out set and the seed, so every round is judged on the same held-out set with the same seeds. |
 | `approvals_counted` | Approved stage records counted when the last round was queued, or when the loop was made. Approvals from before the loop do not count. |
 | `rounds` | One record per queued round: `round`, `batch`, `asset`, `queued_at` and `approvals`. Once its training record is produced, the runner settles it before it plans: `state` (`keep` or `drop`), `sha256` of the adapter and `verdict`. A settled round never changes, so a redo of its training cannot swap the kept adapter. |
 
@@ -37,7 +37,7 @@ Until it is settled, a round's state comes from the manifest of its asset:
 
 | State | When |
 | --- | --- |
-| `training` | No produced record of the round writes a `.safetensors` yet. |
+| `training` | No record of the round that writes a `.safetensors` has passed its stage's gate yet: `checked` for a `checks` gate, `approved` for an `owner` gate. A failed check or an approval still to come keeps the round here. |
 | `keep` | The record's `metrics.verdict` starts with `keep`, and `metrics.evaluation` maps each measure to its `baseline` and `candidate`. The worker drew both with the same seeds. |
 | `drop` | Any other verdict, or no evaluation against the baseline. |
 

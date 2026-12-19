@@ -29,19 +29,19 @@ function trainerMetrics(verdict: "keep" | "drop") {
   };
 }
 
-function roundTemplate(world: World, verdict: "keep" | "drop") {
+function roundTemplate(world: World, verdict: "keep" | "drop", gate: "checks" | "owner" = "checks") {
   return {
     version: 2,
     name: "adapters-turn",
     project: "Fixture",
     workers: { fake: fakeWorker(world) },
-    stages: [stage("train", { params: { files: ["adapter.safetensors"], metrics: trainerMetrics(verdict) } })],
+    stages: [stage("train", { gate, params: { files: ["adapter.safetensors"], metrics: trainerMetrics(verdict) } })],
   };
 }
 
-function initLoop(world: World, every: number, verdict: "keep" | "drop") {
+function initLoop(world: World, every: number, verdict: "keep" | "drop", gate: "checks" | "owner" = "checks") {
   const file = join(tempDir("template"), "turn.json");
-  writeFileSync(file, JSON.stringify(roundTemplate(world, verdict)));
+  writeFileSync(file, JSON.stringify(roundTemplate(world, verdict, gate)));
   const done = cli(world, "adapters", "init", "turn", file, "--every", String(every));
   assert.equal(done.code, 0, done.stderr);
 }
@@ -97,6 +97,30 @@ const settled = (world: World) =>
   ).loops.turn.rounds.map((round) => [round.state, round.sha256]);
 
 describe("adapter loop", () => {
+  test("a round whose training waits at its gate is not settled and keeps no adapter until the gate passes", () => {
+    const world = makeWorld();
+    initLoop(world, 1, "keep", "owner");
+    const ids = drawnConcepts(world, 1);
+    approve(world, ids[0] as string);
+    assert.equal(cli(world, "run").code, 0);
+    let [loop] = adapterReport(world.store);
+    assert.equal(loop?.rounds[0]?.state, "training");
+    assert.equal(loop?.kept, null);
+    assert.deepEqual(settled(world), [[undefined, undefined]]);
+    recordReview(world.store, {
+      asset: "turn-1",
+      round: "r1",
+      stage: "train",
+      decision: "approved",
+      comment: "",
+      by: "owner",
+    });
+    assert.equal(cli(world, "run").code, 0);
+    [loop] = adapterReport(world.store);
+    assert.equal(loop?.rounds[0]?.state, "keep");
+    assert.equal(loop?.kept?.round, 1);
+  });
+
   test("a stage redone and approved stays done when its approval keeps a new adapter", () => {
     const world = makeWorld();
     initLoop(world, 1, "keep");
