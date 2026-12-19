@@ -128,8 +128,21 @@ def test_a_staging_entry_that_vanishes_while_the_folder_is_listed_does_not_stop_
     config = home / ".config"
     config.mkdir()
     (config / ".assetsmith.migrating-notapid").mkdir()
-    monkeypatch.setattr(compat.Path, "glob", lambda self, pattern: [config / f".assetsmith.migrating-{DEAD_PID + 1}"])
+    gone = config / f".assetsmith.migrating-{DEAD_PID + 1}"
+    monkeypatch.setattr(compat.Path, "glob", lambda self, pattern: [gone])
     compat.migrate_legacy_roots()
+    assert not gone.exists()
+    assert (config / ".assetsmith.migrating-notapid").exists()
+
+
+@pytest.mark.parametrize("suffix", ["9" * 400, "\u00b2", "1e3", "0x10", "-5", "0", "4194305", "\u0663"])
+def test_a_staging_name_that_is_not_a_pid_is_skipped_without_a_crash(home, suffix):
+    config = home / ".config"
+    config.mkdir()
+    odd = config / f".assetsmith.migrating-{suffix}"
+    odd.mkdir()
+    compat.migrate_legacy_roots()
+    assert odd.exists()
 
 
 def test_an_old_root_that_is_a_symlink_is_copied_as_a_link_and_never_followed(home):

@@ -7,6 +7,7 @@ from pathlib import Path
 LEGACY_NAME = "assetgen"
 NAME = "assetsmith"
 MARKER = f".migrated-from-{LEGACY_NAME}"
+MAX_PID = 4194304
 STAGING_PREFIX = f".{NAME}.migrating-"
 
 warned_variables: set[str] = set()
@@ -56,7 +57,7 @@ def process_exists(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except OSError:
+    except (OSError, OverflowError, ValueError):
         return True
     return True
 
@@ -68,7 +69,9 @@ def remove_stale_staging(parent: Path) -> None:
         return
     for entry in entries:
         suffix = entry.name.removeprefix(STAGING_PREFIX)
-        if not suffix.isdigit() or int(suffix) == 0 or process_exists(int(suffix)):
+        if not (suffix.isascii() and suffix.isdigit()) or len(suffix) > 7:
+            continue
+        if not 1 <= int(suffix) <= MAX_PID or process_exists(int(suffix)):
             continue
         shutil.rmtree(entry, ignore_errors=True)
 

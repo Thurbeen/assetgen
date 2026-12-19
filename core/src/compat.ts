@@ -57,6 +57,8 @@ const present = (path: string) => {
 
 const STAGING_PREFIX = ".assetsmith.migrating-";
 
+const MAX_PID = 4194304;
+
 const processExists = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -74,8 +76,9 @@ function removeStaleStaging(parent: string, list: (folder: string) => string[]) 
     return;
   }
   for (const name of names.filter((entry) => entry.startsWith(STAGING_PREFIX))) {
-    const pid = Number(name.slice(STAGING_PREFIX.length));
-    if (!Number.isInteger(pid) || pid <= 0 || processExists(pid)) continue;
+    const suffix = name.slice(STAGING_PREFIX.length);
+    const pid = /^\d+$/.test(suffix) ? Number(suffix) : 0;
+    if (pid < 1 || pid > MAX_PID || processExists(pid)) continue;
     try {
       rmSync(join(parent, name), { recursive: true, force: true });
     } catch {}
