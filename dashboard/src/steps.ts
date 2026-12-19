@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { adapterReport } from "../../core/src/adapters.ts";
+import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
@@ -30,6 +31,7 @@ const DECISIONS = ["approved", "redo", "qa-passed"] as const;
 
 const withUrl = (config: Config) => (file: StepFile) => ({
   ...file,
+  place: file.path ? placeOf(config.store, file.path) : "missing",
   url: file.path ? `/p/${config.id}/file/${file.path.split("/").map(encodeURIComponent).join("/")}` : "",
 });
 
@@ -72,7 +74,7 @@ function scoresOf(config: Config, step: Step): { tries?: TryScores } {
       : undefined;
   if (!scores) return {};
   try {
-    return { tries: JSON.parse(readFileSync(join(config.store, scores.path), "utf8")) as TryScores };
+    return { tries: JSON.parse(readFileSync(fileIn(config.store, scores.path), "utf8")) as TryScores };
   } catch {
     return {};
   }
@@ -167,7 +169,7 @@ const allowed = (relativePath: string) => {
 
 export function storeFile(config: Config, relativePath: string): { path: string; type: string } | undefined {
   if (!allowed(relativePath) || !existsSync(config.store)) return undefined;
-  const root = realpathSync(config.store);
+  const root = realpathSync(rootHolding(config.store, relativePath));
   const path = resolve(root, relativePath);
   if (!path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile()) return undefined;
   const real = realpathSync(path);

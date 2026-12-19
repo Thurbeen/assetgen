@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { useBulkRoot } from "../../core/src/bulk.ts";
 import { type ProjectConfig, readProject } from "../../core/src/project/index.ts";
 
 export type Notify = { name: string; command: string[]; intro: string };
@@ -13,6 +14,7 @@ export type Config = {
   batchA?: string;
   batchB?: string;
   store: string;
+  bulk?: string;
   kinds: Record<string, string>;
   progress: {
     coverage?: string;
@@ -50,6 +52,7 @@ type Raw = {
   batch_a?: string;
   batch_b?: string;
   store?: string;
+  bulk?: string;
   title?: string;
   kinds?: Record<string, string>;
   progress?: Record<string, string>;
@@ -124,7 +127,7 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
 
 export type Dashboard = { title: string; projects: Config[] };
 
-type RawDashboard = Raw & { projects?: Raw[] };
+type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };
 
 const DEFAULT_TITLE = "assetgen";
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -140,6 +143,8 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
   const raw: RawDashboard = path ? JSON.parse(readFileSync(path, "utf8")) : {};
   const title = raw.projects ? (raw.title ?? DEFAULT_TITLE) : DEFAULT_TITLE;
   const shared = { fleet: raw.fleet, device: raw.device };
+  const bulkOf = (project: Raw) =>
+    project.bulk || (raw.bulk_root && project.id ? join(raw.bulk_root, project.id) : undefined);
   if (raw.projects !== undefined && !isListOfObjects(raw.projects))
     throw new Error("projects must be a list of objects");
   if (raw.projects && !raw.projects.every(hasTextIdAndStore))
@@ -147,12 +152,13 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
   if (raw.projects && storeFlag)
     throw new Error("--store names the store of a single-store config: this config lists projects");
   const projects = raw.projects
-    ? raw.projects.map((project) => loadProject({ ...shared, ...project }))
+    ? raw.projects.map((project) => loadProject({ ...shared, ...project, bulk: bulkOf(project) }))
     : [
         loadProject({
           ...raw,
           id: "default",
           name: raw.title,
+          bulk: raw.bulk || raw.bulk_root,
           store: storeFlag || process.env.ASSETGEN_STORE || raw.store,
         }),
       ];
@@ -197,6 +203,8 @@ function loadProject(raw: Raw): Config {
   if (typeof storeValue !== "string" || !storeValue)
     throw new Error(`the dashboard needs a store as text: --store, ASSETGEN_STORE or "store" in the config`);
   const store = expandHome(storeValue);
+  const bulk = raw.bulk ? expandHome(raw.bulk) : undefined;
+  useBulkRoot(store, bulk);
   const under = (value?: string) => {
     if (!value) return undefined;
     const path = expandHome(value);
@@ -214,6 +222,7 @@ function loadProject(raw: Raw): Config {
     ...(raw.batch_a ? { batchA: inProfiles(raw.batch_a) } : {}),
     ...(raw.batch_b ? { batchB: inProfiles(raw.batch_b) } : {}),
     store,
+    ...(bulk ? { bulk } : {}),
     kinds: { ...(project ? iconsOf(project) : {}), ...raw.kinds },
     progress: {
       coverage: under(progress.coverage),

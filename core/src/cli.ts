@@ -16,6 +16,7 @@ import { type RunReport, runQueue } from "./runner/runner.ts";
 import { resumeBatch, stopBatch } from "./runner/stop.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
+import { BULK_ROOT_VARIABLE, useBulkRoot } from "./bulk.ts";
 import { reportLines, verifyStore } from "./verify.ts";
 
 const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
@@ -55,6 +56,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      and assets): each N new approvals (default 50) queue its next round
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
+  --bulk PATH    where new bulky outputs and job folders go; default: the BULK_ROOT variable, else the store
   --json         print the report as JSON
 
 exit: 0 done, 1 a job failed, a batch was refused or verify found a difference, 2 wrong usage
@@ -78,6 +80,7 @@ function options() {
       allowPositionals: true,
       options: {
         store: { type: "string" },
+        bulk: { type: "string" },
         batch: { type: "string" },
         seed: { type: "string" },
         try: { type: "string" },
@@ -141,6 +144,7 @@ const [command, ...rest] = positionals;
 const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
+useBulkRoot(store, values.bulk ?? (process.env[BULK_ROOT_VARIABLE] || undefined));
 
 const print = (report: unknown, lines: () => string[]) =>
   console.log(values.json ? JSON.stringify(report, null, 1) : lines().join("\n"));

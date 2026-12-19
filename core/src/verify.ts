@@ -5,6 +5,7 @@ import { join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { ContractError } from "./contract.ts";
 import { listAssets, type NamedFile, namedFiles, readManifest } from "./store.ts";
+import { rootHolding } from "./bulk.ts";
 
 export type FileProblem = { asset: string; round: string; stage: string; file: string; expected: string };
 
@@ -46,6 +47,9 @@ async function readInside(folder: string, file: string): Promise<Reading> {
   }
 }
 
+const assetFolderHolding = (store: string, asset: string, file: string): string =>
+  join(rootHolding(store, `${asset}/${file}`), asset);
+
 async function eachAtOnce<Item>(items: Item[], limit: number, work: (item: Item) => Promise<void>): Promise<void> {
   let next = 0;
   const worker = async () => {
@@ -78,7 +82,7 @@ export async function verifyStore(store: string): Promise<VerifyReport> {
   }
   report.files = named.length;
   await eachAtOnce(named, HASHES_AT_ONCE, async ({ asset, round, stage, file, sha256: expected }) => {
-    const reading = await readInside(join(store, asset), file);
+    const reading = await readInside(assetFolderHolding(store, asset, file), file);
     if ("missing" in reading) report.missing.push({ asset, round, stage, file, expected });
     else if ("error" in reading) report.unreadable.push({ asset, round, stage, file, expected, error: reading.error });
     else if (reading.sha256 === expected) report.matched += 1;

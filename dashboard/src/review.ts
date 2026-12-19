@@ -11,6 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { fileIn } from "../../core/src/bulk.ts";
 import { promisify } from "node:util";
 import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
 import type { Config, Notify } from "./config.ts";
@@ -57,7 +58,7 @@ function manifestEntries(config: Config): ManifestEntry[] {
 }
 
 function existing(config: Config, relativePath: unknown): string | undefined {
-  return typeof relativePath === "string" && existsSync(join(config.store, relativePath)) ? relativePath : undefined;
+  return typeof relativePath === "string" && existsSync(fileIn(config.store, relativePath)) ? relativePath : undefined;
 }
 
 function redrawOf(config: Config, finding: Finding, entries: ManifestEntry[]) {
@@ -127,7 +128,7 @@ function roundCandidates(
   files: Record<string, string>,
 ): Map<string, View> {
   const single = singleViewOf(round);
-  const onDisk = Object.keys(files).filter((file) => existsSync(join(config.store, asset, file)));
+  const onDisk = Object.keys(files).filter((file) => existsSync(fileIn(config.store, `${asset}/${file}`)));
   const candidates = new Map<string, View>();
   const add = (view: string, file: string) => {
     if (!candidates.has(view)) candidates.set(view, { round, path: `${asset}/${file}`, sha: files[file] || file });
@@ -184,7 +185,7 @@ export function assetTimeline(config: Config, asset: string) {
     return {
       round,
       current: images.some((i) => i.current),
-      at: Math.max(0, ...images.map((i) => statSync(join(config.store, i.path)).mtimeMs)),
+      at: Math.max(0, ...images.map((i) => statSync(fileIn(config.store, i.path)).mtimeMs)),
       images,
     };
   });
@@ -285,7 +286,8 @@ function rigPoseImages(
   for (const [round, entry] of Object.entries(rounds))
     for (const [file, sha] of Object.entries(filesOfRound(entry))) {
       const view = rigPoseViewOfFile(basename(file));
-      if (view && existsSync(join(config.store, asset, file))) found[view] = { round, path: `${asset}/${file}`, sha };
+      if (view && existsSync(fileIn(config.store, `${asset}/${file}`)))
+        found[view] = { round, path: `${asset}/${file}`, sha };
     }
   const shown = VIEW_ORDER.filter((view) => found[view]);
   if (!shown.length) return undefined;
@@ -309,7 +311,7 @@ function rigPoseItems(config: Config, history: Map<string, Decision[]>): ReviewI
       views: Object.fromEntries(
         Object.entries(images.views).map(([view, image]) => [view, { ...image, new: false, approved }]),
       ),
-      newest: Math.max(...Object.values(images.views).map((v) => statSync(join(config.store, v.path)).mtimeMs)),
+      newest: Math.max(...Object.values(images.views).map((v) => statSync(fileIn(config.store, v.path)).mtimeMs)),
       ...(last ? { last } : {}),
       history: rigHistory,
       ...(knowsKind(config, row.kind) ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind }) } : {}),
@@ -362,7 +364,7 @@ export function reviewState(config: Config) {
           { ...v, new: approved.ever.size > 0 && !approved.ever.has(v.sha), approved: approved.still.has(v.sha) },
         ]),
       ),
-      newest: Math.max(...Object.values(views).map((v) => statSync(join(config.store, v.path)).mtimeMs)),
+      newest: Math.max(...Object.values(views).map((v) => statSync(fileIn(config.store, v.path)).mtimeMs)),
       last: forRound.at(-1),
       history: assetHistory,
       ...(knowsKind(config, row.kind) ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind }) } : {}),

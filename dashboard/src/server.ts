@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { rootHolding } from "../../core/src/bulk.ts";
 import { APP_TOKEN_ENV, type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
@@ -121,7 +122,7 @@ async function homePage(dashboard: Dashboard, config: Config) {
 }
 
 function storeImage(config: Config, relativePath: string): string | undefined {
-  const root = realpathSync(config.store);
+  const root = realpathSync(rootHolding(config.store, relativePath));
   const path = resolve(root, relativePath);
   const inStore =
     extname(path) === ".png" &&

@@ -99,6 +99,8 @@ A config with no `projects` list describes one project, with id `default`, named
 
 ## Several projects
 
+Each project may name a `bulk` folder next to its `store`: the bulk root its runner writes new outputs to (see [bulk storage](runner.md#bulk-storage)). A top-level `bulk_root` is the machine's default: a project with no `bulk` uses `<bulk_root>/<project id>`, and a single-store config uses `bulk_root` as it is. The runner of that project takes the same folder as `--bulk` or `BULK_ROOT`. The dashboard serves files from both places and labels each file of a run with where it lives, synced store or bulk disk.
+
 A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name` (shown in the switcher), `store` and `profile` (the style profile, shown with the project). `fleet` and `device` sit at the top level and are shared; the device metrics, the disk included, follow the first project's store. The top-level `title` names the dashboard and defaults to `assetgen`. A single-store config's `title` names its one project, and the dashboard is called `assetgen`. `--store` and `ASSETGEN_STORE` apply only to a single-store config: with a `projects` list, `--store` is an error and the variable is ignored.
 
 ```json

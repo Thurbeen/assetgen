@@ -11,6 +11,7 @@ import { type JobIdentity, jobKey } from "./key.ts";
 import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
+import { fileIn } from "../bulk.ts";
 
 export const RANK: Record<StageState, number> = {
   queued: 0,
@@ -95,7 +96,7 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     const voided = (why: string) =>
       notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
     if (latest && latest.outputs[path] !== produced) voided("is not the file that was reviewed");
-    else if (latest && sha256OfFileSync(join(store, asset, path)) !== produced) voided("changed");
+    else if (latest && sha256OfFileSync(fileIn(store, `${asset}/${path}`)) !== produced) voided("changed");
     else if (latest) {
       decisions.push(latest.decision);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
@@ -191,7 +192,7 @@ type Pin = [name: string, pinned: { file: string; sha256: string }];
 
 function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
   for (const [, pinned] of pins) {
-    const onDisk = sha256OfFileSync(join(store, asset, pinned.file));
+    const onDisk = sha256OfFileSync(fileIn(store, `${asset}/${pinned.file}`));
     if (onDisk !== pinned.sha256)
       return `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
   }
