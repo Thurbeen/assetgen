@@ -31,6 +31,7 @@ Built so far:
 | [Steps](steps.md) | Unit 3, in `core/src/steps.ts` and `dashboard/`: the step contract every run is shown through, how a new stage or a training plugs in, stage reviews, and rented GPUs against the ceiling. |
 | [Image worker](image-worker.md) | Unit 4, in `workers/klein/` and `core/src/workers/klein/`: FLUX.2 klein behind the HTTP job endpoint, the concept and views stages with their tiers, the facing check, and the mask, badge and palette steps in TypeScript. |
 | [Turn adapter](turn-adapter.md) | Part of unit 17, in `workers/klein/assetgen_klein/turns/`: the turn dataset from approved views, a QLoRA run of klein base 4B on an 8 GB card that yields to other GPU users, and its evaluation against the model without it. |
+| [Adapter loop](adapters.md) | Unit W9: adapter rounds every 50 approvals, kept by sha256 only when their evaluation wins, and given to image jobs as a pinned input. |
 | [Cutout](cutout.md) | Unit 5, in `core/src/stages/cutout/`: BiRefNet's ONNX export in the runner's process, the pinned weights, CPU and CUDA, and the coverage and stray-island checks. |
 | [Project config](project-config.md) | `core/src/project/`: the one schema a project's kinds, views, pose and style go through, the view and pose rules, and how to add a project. |
 | [Retopology](retopology.md) | In `workers/quadwild/` and `core/src/workers/quadwild/`: the `retopo` stage, QuadWild-BiMDF in a CPU container, and its quad, budget, topology and manifold checks. |

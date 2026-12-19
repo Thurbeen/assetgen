@@ -8,20 +8,30 @@ import {
   addBatch,
   batch,
   cli,
+  fakeWorker,
   makeWorld,
-  readManifestJson,
-  review,
   stage,
   tempDir,
   type World,
 } from "../../core/test/runner/support.ts";
+import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 
 type Waiting = { asset: string; stage: string; candidates: number; url: string };
 type Workflow = {
-  lanes: { id: string; label: string; built: boolean; rentals: { name: string; state: string }[] }[];
+  lanes: {
+    id: string;
+    label: string;
+    built: boolean;
+    rentals: { name: string; state: string }[];
+    adapters: {
+      loop: string;
+      kept: { round: number } | null;
+      rounds: { round: number; state: string; url: string }[];
+    }[];
+  }[];
   gates: { id: string; label: string; waiting: Waiting[] }[];
   rentals: { warning: boolean };
 };
@@ -92,8 +102,33 @@ describe("the workflow view", () => {
     );
     assert.equal(addBatch(world, outside).code, 0);
     cli(world, "run");
-    const outputs = readManifestJson(world, "lamp").rounds.r1?.stages.preview?.outputs ?? {};
-    review(world, [{ asset: "lamp", stage: "preview", decision: "approved", outputs }]);
+    const template = join(tempDir("adapter-template"), "turn.json");
+    writeJson(template, {
+      version: 2,
+      name: "adapters-turn",
+      project: "Fixture",
+      workers: { fake: fakeWorker(world) },
+      stages: [
+        stage("train", {
+          params: {
+            files: ["adapter.safetensors"],
+            metrics: {
+              verdict: "keep: near-copy views 3 -> 1",
+              evaluation: { near_copy_views: { baseline: 3, candidate: 1 } },
+            },
+          },
+        }),
+      ],
+    });
+    assert.equal(cli(world, "adapters", "init", "turn", template, "--every", "1").code, 0);
+    recordReview(world.store, {
+      asset: "lamp",
+      round: "r1",
+      stage: "preview",
+      decision: "approved",
+      comment: "",
+      by: "owner",
+    });
     cli(world, "run");
     writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled: true, ceiling: 50 } });
     rental(world, "a", { stages: ["concept"], deleted_at: new Date(Date.now() - 3_000_000).toISOString() });
@@ -131,6 +166,11 @@ describe("the workflow view", () => {
       [["lamp", 2]],
     );
     assert.equal(report.rentals.warning, true);
+    const adapters = report.lanes.find((lane) => lane.id === "adapters")?.adapters ?? [];
+    assert.deepEqual(
+      adapters.map((loop) => [loop.loop, loop.kept?.round, loop.rounds.map((r) => [r.round, r.state, r.url])]),
+      [["turn", 1, [[1, "keep", "/p/demo/runs?run=turn-1%7Cadapters-turn-1"]]]],
+    );
     const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as { counts: { waitingOnUser: number } };
     assert.equal(summary.counts.waitingOnUser, 2, "the nav count is what the gate cards list");
   });
@@ -154,6 +194,7 @@ describe("the workflow view", () => {
           warning: boolean;
           pods: Record<string, string>;
           outside: string[];
+          rounds: Record<string, string>;
         }>(`(() => {
           const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
           const lanes = [...document.querySelectorAll('.lane')];
@@ -167,13 +208,15 @@ describe("the workflow view", () => {
             warning: Boolean(document.querySelector('.ceiling-warning')),
             outside: [...document.querySelectorAll('.outside [data-asset]')].filter(shown).map((a) => a.dataset.asset),
             pods: Object.fromEntries([...document.querySelectorAll('[data-pod]')].map((p) => [p.dataset.pod, p.textContent])),
+            rounds: Object.fromEntries([...document.querySelectorAll('[data-lane="adapters"] [data-adapter-round]')].filter(shown).map((r) => [r.dataset.adapterRound, r.textContent])),
           };
         })()`);
         assert.equal(seen.wide, false, "no horizontal scroll");
         assert.deepEqual(seen.lanes, ["previews", "batch-a", "cutout", "batch-b", "cpu", "adapters"]);
         assert.deepEqual(seen.hidden, []);
         assert.deepEqual(seen.gates, { "gate-1": "1", "gate-2": "1" });
-        assert.deepEqual(seen.planned, ["cpu", "adapters"]);
+        assert.deepEqual(seen.planned, ["cpu"]);
+        assert.match(seen.rounds["turn-1"] ?? "", /Round 1 [0-9a-f]{12}\s*keep/);
         assert.equal(seen.errors, 0, "a planned lane is not an error");
         assert.equal(seen.warning, true, "spent is past 80 % of the ceiling");
         assert.match(seen.pods.a ?? "", /deleted/);

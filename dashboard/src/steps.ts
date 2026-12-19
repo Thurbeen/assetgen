@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
+import { adapterReport } from "../../core/src/adapters.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
@@ -111,11 +112,18 @@ export function gzippedSteps(config: Config): Buffer {
 }
 
 export function workflow(config: Config) {
-  const report = workflowOf(reportOf(config), config.project?.workflow);
+  const report = workflowOf(reportOf(config), config.project?.workflow, adapterReport(config.store));
   const runUrl = (asset: string, batch: string) =>
     `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
     ...report,
+    lanes: report.lanes.map((lane) => ({
+      ...lane,
+      adapters: lane.adapters.map((loop) => ({
+        ...loop,
+        rounds: loop.rounds.map((round) => ({ ...round, url: runUrl(round.asset, round.batch) })),
+      })),
+    })),
     assets: report.assets.map((position) => ({ ...position, url: runUrl(position.asset, position.batch) })),
     gates: report.gates.map((gate) => ({
       ...gate,

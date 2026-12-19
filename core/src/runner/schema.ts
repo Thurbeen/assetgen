@@ -209,3 +209,44 @@ export type QueueEntry = Static<typeof QueueEntry>;
 export type RunnerEvent = Static<typeof RunnerEvent>;
 export type Gate = Static<typeof Gate>;
 export type Placement = Static<typeof Placement>;
+
+const AdapterRound = Type.Object(
+  {
+    round: Type.Integer({ minimum: 1 }),
+    batch: Name,
+    asset: Name,
+    queued_at: Timestamp,
+    approvals: Type.Integer({ minimum: 0, description: "approved stage records counted when the round was queued" }),
+    state: Type.Optional(
+      Type.Enum(["keep", "drop"], { description: "set once, when the round's training record is produced" }),
+    ),
+    sha256: Type.Optional(Sha256),
+    verdict: Type.Optional(Type.String()),
+  },
+  closed,
+);
+
+const AdapterLoop = Type.Object(
+  {
+    every: Type.Integer({ minimum: 1, description: "new approvals that queue the next round" }),
+    template: Type.Omit(Batch, ["round", "assets"], {
+      description: "the round's batch without round and assets; its stage that writes a .safetensors trains",
+    }),
+    approvals_counted: Type.Integer({ minimum: 0 }),
+    rounds: Type.Array(AdapterRound),
+  },
+  closed,
+);
+
+export const AdapterRegistry = Type.Object(
+  { version: Version(1), loops: MapOf(AdapterLoop, { description: "adapter loops by name, such as turn or style" }) },
+  {
+    ...closed,
+    title: "Adapter registry",
+    description:
+      "_pipeline/adapters.json: training rounds per adapter loop; the kept adapter comes from the latest round whose evaluation won",
+  },
+);
+
+export type AdapterRegistry = Static<typeof AdapterRegistry>;
+export type AdapterLoop = Static<typeof AdapterLoop>;

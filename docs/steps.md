@@ -89,7 +89,7 @@ The defaults:
 | `gate-1`, Gate 1: pick a design | `preview` |
 | `gate-2`, Gate 2: concept and views | `concept`, `views`, `cutout` |
 
-A lane is planned until a batch in the queue runs one of its stages. Its rounds are the batch rounds that run its stages; its pods are the rental records whose stages are its own. A project config's `workflow` replaces the lanes or the gates:
+A lane is planned until a batch in the queue runs one of its stages. A lane whose stages include those of an [adapter loop](adapters.md)'s round template also lists that loop's rounds. Its rounds are the batch rounds that run its stages; its pods are the rental records whose stages are its own. A project config's `workflow` replaces the lanes or the gates:
 
 ```json
 { "workflow": { "lanes": [{ "id": "draw", "label": "Drawing", "place": "home", "stages": ["concept"] }] } }
