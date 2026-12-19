@@ -31,7 +31,7 @@ from .errors import AssetError
 
 
 def legacy_main() -> None:
-    compat.warn("assetgen is deprecated, use assetsmith")
+    compat.warn_legacy_command()
     main()
 
 

@@ -88,7 +88,7 @@ test("the Fleet publisher runs fleet event publish on the board", async () => {
     "--board",
     BOARD,
     "--type",
-    "assetsmith.stage.produced",
+    "assetgen.stage.produced",
     "--subject",
     "anvil/concept",
     "--key",
@@ -109,11 +109,11 @@ test("the command line publishes through fleet when it is installed", () => {
     .split("\n")
     .map((line) => line.split("\t")[5]);
   assert.deepEqual(types, [
-    "assetsmith.batch.started",
-    "assetsmith.stage.running",
-    "assetsmith.stage.produced",
-    "assetsmith.stage.checked",
-    "assetsmith.batch.finished",
+    "assetgen.batch.started",
+    "assetgen.stage.running",
+    "assetgen.stage.produced",
+    "assetgen.stage.checked",
+    "assetgen.batch.finished",
   ]);
 });
 

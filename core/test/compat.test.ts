@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  utimesSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -128,4 +129,33 @@ test("a folder that only the old name holds is used with a warning", () => {
   mkdirSync(join(root, "cache", "assetsmith"));
   assert.equal(usableRoot(join(root, "cache", "assetsmith"), warn), join(root, "cache", "assetsmith"));
   assert.equal(usableRoot(join(root, "none", "assetsmith"), warn), join(root, "none", "assetsmith"));
+});
+
+test("a staging folder left by a crashed copy is removed after an hour and a fresh one is left", () => {
+  const { root, env } = home();
+  const config = join(root, ".config");
+  mkdirSync(config, { recursive: true });
+  const stale = join(config, ".assetsmith.migrating-1");
+  const fresh = join(config, ".assetsmith.migrating-2");
+  mkdirSync(stale);
+  mkdirSync(fresh);
+  const twoHoursAgo = new Date(Date.now() - 2 * 3600_000);
+  utimesSync(stale, twoHoursAgo, twoHoursAgo);
+  migrateLegacyRoots(env, collect().warn);
+  assert.ok(!existsSync(stale));
+  assert.ok(existsSync(fresh));
+});
+
+test("an old root that is a symlink is copied as a link and never followed", () => {
+  const { root, env } = home();
+  const elsewhere = join(root, "elsewhere");
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, "big.bin"), "data");
+  mkdirSync(join(root, ".config"), { recursive: true });
+  symlinkSync(elsewhere, join(root, ".config", "assetgen"));
+  migrateLegacyRoots(env, collect().warn);
+  const created = join(root, ".config", "assetsmith");
+  assert.ok(lstatSync(created).isSymbolicLink());
+  assert.equal(readlinkSync(created), elsewhere);
+  assert.ok(!existsSync(join(elsewhere, ".migrated-from-assetgen")));
 });

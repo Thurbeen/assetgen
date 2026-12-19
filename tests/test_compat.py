@@ -1,5 +1,6 @@
 import os
 import stat
+import time
 
 import pytest
 
@@ -108,3 +109,29 @@ def test_the_old_command_warns_on_stderr_and_runs_the_same_cli(monkeypatch, caps
     captured = capsys.readouterr()
     assert "assetgen is deprecated, use assetsmith" in captured.err
     assert "generic" in captured.out
+
+
+def test_a_staging_folder_left_by_a_crashed_copy_is_removed_after_an_hour_and_a_fresh_one_is_left(home):
+    config = home / ".config"
+    config.mkdir()
+    stale, fresh = config / ".assetsmith.migrating-1", config / ".assetsmith.migrating-2"
+    stale.mkdir()
+    fresh.mkdir()
+    two_hours_ago = time.time() - 7200
+    os.utime(stale, (two_hours_ago, two_hours_ago))
+    compat.migrate_legacy_roots()
+    assert not stale.exists()
+    assert fresh.exists()
+
+
+def test_an_old_root_that_is_a_symlink_is_copied_as_a_link_and_never_followed(home):
+    elsewhere = home / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "big.bin").write_text("data")
+    (home / ".config").mkdir()
+    (home / ".config" / "assetgen").symlink_to(elsewhere)
+    compat.migrate_legacy_roots()
+    created = home / ".config" / "assetsmith"
+    assert created.is_symlink()
+    assert os.readlink(created) == str(elsewhere)
+    assert not (elsewhere / ".migrated-from-assetgen").exists()

@@ -41,9 +41,9 @@ test("a key is stored through secret-tool's stdin, never its arguments, and read
   const tool = fakeSecretTool(t);
   storeRentalKey(KEY, tool.env);
   assert.equal(tool.stdin(), KEY);
-  assert.equal(
+  assert.match(
     tool.argv(),
-    "argv [store] [--label] [assetsmith rental key] [service] [assetsmith] [kind] [rental] [provider] [runpod]\n",
+    /^argv \[store\] \[--label\] \[assetsmith rental key\] \[service\] \[assetsmith\] \[kind\] \[rental\] \[provider\] \[runpod\]\n/,
   );
   assert.equal(lookupRentalKey(tool.env), KEY);
   assert.equal(tool.argv().includes(KEY), false);
@@ -70,11 +70,11 @@ test("the new service name is looked up before the old one", (t) => {
   assert.equal(lookupRentalKey(tool.env), KEY);
 });
 
-test("a key is stored under the new service name only", (t) => {
+test("a key is stored under both service names, so the previous release finds it", (t) => {
   const tool = fakeSecretTool(t);
   storeRentalKey(KEY, tool.env);
   assert.equal(tool.holds("assetsmith"), true);
-  assert.equal(tool.holds("assetgen"), false);
+  assert.equal(tool.holds("assetgen"), true);
 });
 
 test("clearing removes the key under both service names", (t) => {

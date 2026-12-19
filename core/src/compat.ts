@@ -1,4 +1,4 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -35,11 +35,11 @@ export function envVar(env: NodeJS.ProcessEnv, suffix: string, warn: Warn = warn
 const MARKER = `.migrated-from-${legacyName("assetsmith")}`;
 
 function copyRoot(old: string, created: string) {
-  const staging = join(dirname(created), `.${basename(created)}.migrating-${process.pid}`);
+  const staging = join(dirname(created), `${STAGING_PREFIX}${process.pid}`);
   rmSync(staging, { recursive: true, force: true });
   try {
     cpSync(old, staging, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
-    writeFileSync(join(staging, MARKER), `${new Date().toISOString()}\n`);
+    if (!lstatSync(old).isSymbolicLink()) writeFileSync(join(staging, MARKER), `${new Date().toISOString()}\n`);
     renameSync(staging, created);
   } finally {
     rmSync(staging, { recursive: true, force: true });
@@ -55,10 +55,27 @@ const present = (path: string) => {
   }
 };
 
+const STALE_STAGING_MS = 3600_000;
+const STAGING_PREFIX = ".assetsmith.migrating-";
+
+function removeStaleStaging(parent: string) {
+  let names: string[];
+  try {
+    names = readdirSync(parent);
+  } catch {
+    return;
+  }
+  for (const name of names.filter((entry) => entry.startsWith(STAGING_PREFIX))) {
+    const path = join(parent, name);
+    if (Date.now() - lstatSync(path).mtimeMs > STALE_STAGING_MS) rmSync(path, { recursive: true, force: true });
+  }
+}
+
 export function migrateLegacyRoots(env: NodeJS.ProcessEnv = process.env, warn: Warn = warnOnStderr) {
   const home = env.HOME || homedir();
   const parents = [env.XDG_CONFIG_HOME || join(home, ".config"), env.XDG_STATE_HOME || join(home, ".local", "state")];
   for (const parent of parents) {
+    removeStaleStaging(parent);
     const old = join(parent, legacyName("assetsmith"));
     const created = join(parent, "assetsmith");
     if (!present(old) || present(created)) continue;

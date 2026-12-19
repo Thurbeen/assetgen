@@ -1,18 +1,25 @@
 import os
 import shutil
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 LEGACY_NAME = "assetgen"
 NAME = "assetsmith"
 MARKER = f".migrated-from-{LEGACY_NAME}"
+STAGING_PREFIX = f".{NAME}.migrating-"
+STALE_STAGING_SECONDS = 3600
 
 warned_variables: set[str] = set()
 
 
 def warn(message: str) -> None:
     print(f"{NAME}: {message}", file=sys.stderr)
+
+
+def warn_legacy_command() -> None:
+    warn(f"{LEGACY_NAME} is deprecated, use {NAME}")
 
 
 def env_var(suffix: str, default: str | None = None) -> str | None:
@@ -35,8 +42,9 @@ def migrate_legacy_roots() -> None:
         Path(os.environ.get("XDG_STATE_HOME") or home / ".local" / "state"),
     ]
     for parent in parents:
+        remove_stale_staging(parent)
         old, created = parent / LEGACY_NAME, parent / NAME
-        if not old.is_dir() or os.path.lexists(created):
+        if not os.path.lexists(old) or os.path.lexists(created):
             continue
         try:
             copy_root(old, created)
@@ -45,12 +53,23 @@ def migrate_legacy_roots() -> None:
             warn(f"could not copy {old} to {created}: {error}")
 
 
+def remove_stale_staging(parent: Path) -> None:
+    if not parent.is_dir():
+        return
+    for entry in parent.glob(f"{STAGING_PREFIX}*"):
+        if time.time() - entry.lstat().st_mtime > STALE_STAGING_SECONDS:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
 def copy_root(old: Path, created: Path) -> None:
-    staging = created.parent / f".{created.name}.migrating-{os.getpid()}"
+    staging = created.parent / f"{STAGING_PREFIX}{os.getpid()}"
     shutil.rmtree(staging, ignore_errors=True)
     try:
-        shutil.copytree(old, staging, symlinks=True)
-        (staging / MARKER).write_text(f"{datetime.now(UTC).isoformat()}\n")
+        if old.is_symlink():
+            staging.symlink_to(os.readlink(old))
+        else:
+            shutil.copytree(old, staging, symlinks=True)
+            (staging / MARKER).write_text(f"{datetime.now(UTC).isoformat()}\n")
         staging.rename(created)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

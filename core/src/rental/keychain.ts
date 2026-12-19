@@ -31,8 +31,10 @@ const lookupIn = (env: NodeJS.ProcessEnv, attributes: string[]): string | undefi
 export const lookupRentalKey = (env: NodeJS.ProcessEnv): string | undefined =>
   lookupIn(env, ATTRIBUTES) ?? lookupIn(env, LEGACY_ATTRIBUTES);
 
-export const storeRentalKey = (key: string, env: NodeJS.ProcessEnv) =>
-  void run(env, ["store", "--label", LABEL, ...ATTRIBUTES], key);
+export function storeRentalKey(key: string, env: NodeJS.ProcessEnv) {
+  run(env, ["store", "--label", LABEL, ...ATTRIBUTES], key);
+  run(env, ["store", "--label", legacyName(LABEL), ...LEGACY_ATTRIBUTES], key);
+}
 
 export function clearRentalKey(env: NodeJS.ProcessEnv) {
   for (const attributes of [ATTRIBUTES, LEGACY_ATTRIBUTES]) run(env, ["clear", ...attributes]);
@@ -68,8 +70,10 @@ export async function lookupRentalKeyAsync(env: NodeJS.ProcessEnv, timeoutMs = T
   return current.status === "absent" ? lookupAsyncIn(env, LEGACY_ATTRIBUTES, timeoutMs) : current;
 }
 
-export const storeRentalKeyAsync = async (key: string, env: NodeJS.ProcessEnv) =>
-  void (await runAsync(env, ["store", "--label", LABEL, ...ATTRIBUTES], key, TIMEOUT_MS));
+export async function storeRentalKeyAsync(key: string, env: NodeJS.ProcessEnv) {
+  await runAsync(env, ["store", "--label", LABEL, ...ATTRIBUTES], key, TIMEOUT_MS);
+  await runAsync(env, ["store", "--label", legacyName(LABEL), ...LEGACY_ATTRIBUTES], key, TIMEOUT_MS);
+}
 
 export async function clearRentalKeyAsync(env: NodeJS.ProcessEnv) {
   for (const attributes of [ATTRIBUTES, LEGACY_ATTRIBUTES])

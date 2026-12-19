@@ -69,7 +69,7 @@ test("a stopped job keeps its folder, is not started again, and runs again once 
   const events = readFileSync(join(world.store, "_pipeline", "events.jsonl"), "utf8")
     .trim()
     .split("\n");
-  const stopped = events.map((line) => JSON.parse(line)).find((event) => event.type === "assetsmith.stage.stopped");
+  const stopped = events.map((line) => JSON.parse(line)).find((event) => event.type === "assetgen.stage.stopped");
   assert.equal(stopped?.data.reason, REASON);
   const status = cliJson<StatusReport>(world, "status");
   assert.deepEqual(status.report.batches[0]?.assets[0]?.stages[0], {

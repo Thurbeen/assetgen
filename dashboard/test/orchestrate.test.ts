@@ -368,6 +368,7 @@ describe("Fleet orchestration, switched on", () => {
     const first = applied().at(-1)?.items[0];
     assert.equal(first?.metadata.name, "review-lantern");
     assert.equal(first?.metadata.labels?.["assetsmith.dev/project"], "default", "a started Task carries its project");
+    assert.equal(first?.metadata.labels?.["assetgen.dev/project"], "default", "and under the previous release's label");
     assert.equal(first?.spec.brief, "Review lantern.");
     assert.equal(first?.spec.dispatch, false);
     assert.equal((await post("dispatch", { id })).status, 200);

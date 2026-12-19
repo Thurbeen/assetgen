@@ -1,3 +1,4 @@
+import { legacyName } from "../compat.ts";
 import { execFile } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -37,7 +38,7 @@ export function fleetPublisher(env: NodeJS.ProcessEnv = process.env): Publisher 
         "--board",
         BOARD,
         "--type",
-        type,
+        legacyName(type),
         "--subject",
         subject,
         "--key",
