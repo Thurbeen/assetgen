@@ -11,7 +11,7 @@ import { type KleinAsset, kleinBatch } from "../../core/src/workers/klein/index.
 const USAGE = "usage: node examples/tabletop/demo.ts STORE";
 const EXAMPLE = import.meta.dirname;
 const WORKER_DIR = join(EXAMPLE, "..", "..", "workers", "klein");
-const PYTHON = process.env.ASSETGEN_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
+const PYTHON = process.env.ASSETSMITH_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const LISTENING = /listening on (http:\S+)/;
 const WORKER_START_LIMIT_MS = 30_000;
 const ROUND = "r1";
@@ -28,7 +28,7 @@ if (existsSync(join(store, "_pipeline"))) {
   process.exit(1);
 }
 if (!existsSync(PYTHON)) {
-  console.error(`${PYTHON} is not there: run uv sync --locked in workers/klein, or set ASSETGEN_KLEIN_PYTHON`);
+  console.error(`${PYTHON} is not there: run uv sync --locked in workers/klein, or set ASSETSMITH_KLEIN_PYTHON`);
   process.exit(1);
 }
 
@@ -67,7 +67,7 @@ function startStandInWorker() {
 }
 
 const show = async (event: RunnerEvent) =>
-  console.log(`${event.type.replace("assetgen.", "").padEnd(16)} ${event.subject}`);
+  console.log(`${event.type.replace("assetsmith.", "").padEnd(16)} ${event.subject}`);
 
 const drawnViews = (asset: ProjectAsset) =>
   viewsOf(project, asset).filter((view) =>

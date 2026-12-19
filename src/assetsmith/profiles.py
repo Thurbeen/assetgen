@@ -34,13 +34,13 @@ def parse_override(text: str, params: dict) -> tuple[str, str, object]:
 
 
 def private_folder() -> Path:
-    if os.environ.get("ASSETGEN_PROFILES"):
-        return Path(os.environ["ASSETGEN_PROFILES"])
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetgen" / "profiles"
+    if os.environ.get("ASSETSMITH_PROFILES"):
+        return Path(os.environ["ASSETSMITH_PROFILES"])
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetsmith" / "profiles"
 
 
 def _files() -> dict[str, Path]:
-    bundled = Path(str(resources.files("assetgen") / "profiles"))
+    bundled = Path(str(resources.files("assetsmith") / "profiles"))
     folders = [bundled, private_folder()]
     return {p.stem: p for folder in folders if folder.is_dir() for p in folder.glob("*.toml")}
 

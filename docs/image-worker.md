@@ -2,7 +2,7 @@
 
 Unit 4 of the [plan](plan.md#the-17-units). The FLUX.2 klein code of the concept and views stages now runs in `workers/klein/`, a worker behind the [runner](runner.md)'s job contract. Everything that is not inference is TypeScript in `core/`: prompts, view sets, quality tiers, the facing check with its redraw loop, and the mask, badge and palette steps. What belongs to one project (its style, side prompts, view sets, palette and mask settings) is read from files outside the repository.
 
-The Python stages in `src/assetgen` are unchanged. Nothing here writes to a store in use, and the cut-over is a later step.
+The Python stages in `src/assetsmith` are unchanged. Nothing here writes to a store in use, and the cut-over is a later step.
 
 ```text
 core (TypeScript)                              workers/klein (Python)
@@ -37,7 +37,7 @@ The worker sets `HF_HUB_OFFLINE=1` unless the variable is already set, so the mo
 cd workers/klein
 uv sync --locked            # no torch: enough for the checks and the stand-in model
 uv run ruff check && uv run ruff format --check && uv run mypy
-./generate-contract.sh      # rewrite assetgen_klein/contract/ from core/schemas/
+./generate-contract.sh      # rewrite assetsmith_klein/contract/ from core/schemas/
 cd ../../core
 npm run test:klein          # the runner against the worker with the stand-in model
 ```
@@ -88,7 +88,7 @@ A draw with no reference is text to image. A reference is the name of one of the
 
 **Result.** `outputs` with the sha256 of each PNG, `model_revision` (`<repo>@<revision>`), `tool_versions`, and `metrics`: `variant`, `draws`, `jobs_in_batch`, `model_load_seconds`, `draw_seconds`, `seconds`, `peak_vram_mib`. `gpu_samples` holds one sample per `--sample-seconds` with the utilisation and memory `nvidia-smi` reports and the phase (`load`, `compute`, `io`); each second of a batch belongs to exactly one job, so the samples of a batch add up to its duration. The runner validates the samples and does not keep them yet; the worker keeps the last 1024 results.
 
-**Types.** `assetgen_klein/contract/` is generated from `job`, `job-result` and `klein-params` schema files by `generate-contract.sh`, and CI fails when the committed files differ. Every message is validated with `jsonschema` against the same files. The Python is fully annotated and passes `mypy --strict`; torch, diffusers and transformers are opaque to the checker, in CI and locally alike.
+**Types.** `assetsmith_klein/contract/` is generated from `job`, `job-result` and `klein-params` schema files by `generate-contract.sh`, and CI fails when the committed files differ. Every message is validated with `jsonschema` against the same files. The Python is fully annotated and passes `mypy --strict`; torch, diffusers and transformers are opaque to the checker, in CI and locally alike.
 
 ## Stages
 

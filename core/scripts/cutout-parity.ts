@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decode } from "fast-png";
+import { envVar } from "../src/compat.ts";
 import { busyUsers, nvidiaSmiProbe } from "../src/runner/gpu.ts";
 import { lock } from "../src/runner/lock.ts";
 import { ALPHA_CUTOFF } from "../src/stages/cutout/checks.ts";
@@ -53,9 +54,9 @@ function compare(matte: Uint8Array, reference: Uint8Array): Comparison {
 }
 
 const gpuLock = onGpu
-  ? await lock(process.env["ASSETGEN_GPU_LOCK"] || "assetgen-gpu", `cutout-parity pid ${process.pid}`)
+  ? await lock(envVar(process.env, "GPU_LOCK") || "assetsmith-gpu", `cutout-parity pid ${process.pid}`)
   : undefined;
-const work = mkdtempSync(join(tmpdir(), "assetgen-cutout-parity-"));
+const work = mkdtempSync(join(tmpdir(), "assetsmith-cutout-parity-"));
 try {
   if (onGpu) {
     const users = busyUsers(await nvidiaSmiProbe()());
@@ -80,7 +81,7 @@ try {
       stage: "cutout",
       inputs: { "concept.png": { path: "inputs/concept.png", sha256: "0".repeat(64) } },
       params: {},
-      tool: { name: "assetgen-cutout", version: "parity" },
+      tool: { name: "assetsmith-cutout", version: "parity" },
       image: null,
       assetgen_commit: "parity",
       output_dir: "out",

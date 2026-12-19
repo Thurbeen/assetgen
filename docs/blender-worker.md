@@ -20,7 +20,7 @@ uv run mypy                    # strict, against the Blender API stubs
 ./generate-contract.sh         # rewrite the Python contract types after a schema change
 
 cd ../../core
-npm run test:blender           # the worker behind the runner; needs Blender 5.3.1 on the PATH or in ASSETGEN_BLENDER
+npm run test:blender           # the worker behind the runner; needs Blender 5.3.1 on the PATH or in ASSETSMITH_BLENDER
 ```
 
 ## Using it from a batch
@@ -41,7 +41,7 @@ const batch = {
 };
 ```
 
-- `blenderWorker()` is a subprocess worker with the tool `blender` pinned to `BLENDER_VERSION`, no image and one variant that needs no VRAM, so its jobs never take the GPU lock. It finds the binary in `ASSETGEN_BLENDER`, else on the `PATH`.
+- `blenderWorker()` is a subprocess worker with the tool `blender` pinned to `BLENDER_VERSION`, no image and one variant that needs no VRAM, so its jobs never take the GPU lock. It finds the binary in `ASSETSMITH_BLENDER`, else on the `PATH`.
 - `blenderStage(operation)` gives the stage the name in the table below and puts the operation in the stage's params, where the worker reads it.
 
 | Operation | Stage | Inputs | Outputs |
@@ -62,7 +62,7 @@ Runs a character's model code inside Blender, on an empty scene, and returns the
 | Param | Default | Meaning |
 | --- | --- | --- |
 | `script` | the job's only `.py` input | the input to run, as `<stage>/<file>` |
-| `out_env` | `ASSETGEN_MODEL_OUT` | the environment variable that tells the script where to write |
+| `out_env` | `ASSETSMITH_MODEL_OUT` | the environment variable that tells the script where to write |
 
 - A script that writes one or more `.glb` files into the folder `out_env` names has exported its own model: those files are the outputs. A script written for another variable keeps working with `out_env` set to that variable's name.
 - A script that writes none leaves its scene to the worker, which exports it as `model.glb`: modifiers applied, +Y up, skins and actions, no cameras or lights.
@@ -109,7 +109,7 @@ Counts the self-intersections of each mesh of a glb.
 
 ## The contract in Python
 
-`workers/blender/assetgen_blender/contract/` holds the `Job` and `JobResult` types, generated from `core/schemas/job.schema.json` and `job-result.schema.json` by `generate-contract.sh` (datamodel-code-generator). CI regenerates them and fails on a difference, so the Python types cannot drift from the schemas.
+`workers/blender/assetsmith_blender/contract/` holds the `Job` and `JobResult` types, generated from `core/schemas/job.schema.json` and `job-result.schema.json` by `generate-contract.sh` (datamodel-code-generator). CI regenerates them and fails on a difference, so the Python types cannot drift from the schemas.
 
 The worker checks `job.json` against the generated type when it reads it and `result.json` before it writes it: required fields, unknown fields and the type of every value. It does not check string patterns such as the shape of a sha256; the runner checks those on both documents.
 
@@ -139,7 +139,7 @@ The worker runs on Blender **5.3.1**, held in `BLENDER_VERSION` and in the CI wo
 | No network | `--offline-mode`, `--factory-startup`, and a worker that imports no network module. | Blender has no switch that forbids a script's own sockets. |
 | Drawing on the CPU | The worker's command sets `LIBGL_ALWAYS_SOFTWARE=1` and Mesa as the GLX and EGL vendor through `/usr/bin/env`, and passes `--gpu-backend opengl --debug-gpu-backend-no-fallback`. | The worker declares that it needs no VRAM, so its jobs run outside the GPU lock; a render on the card would overlap a GPU job. It needs Mesa installed. |
 | Type checker | mypy 2.4.1 in strict mode with `fake-bpy-module-latest` as the Blender stubs. | The stubs miss two enum values and one colour assignment; each has a `type: ignore` that mypy reports once the stubs are fixed. |
-| Python outside `workers/` | A test in `core/test/` fails on any `.py` file outside `workers/`, `src/assetgen/`, `tests/` and `scripts/`. | `src/assetgen/` and `tests/` are the Python pipeline, which unit 16 removes; `scripts/` holds the repository's own checks. |
+| Python outside `workers/` | A test in `core/test/` fails on any `.py` file outside `workers/`, `src/assetsmith/`, `tests/` and `scripts/`. | `src/assetsmith/` and `tests/` are the Python pipeline, which unit 16 removes; `scripts/` holds the repository's own checks. |
 
 ## Not built in this unit
 

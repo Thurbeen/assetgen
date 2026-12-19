@@ -1,8 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/palette-proposals.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/palette-proposals.schema.json",
   "type": "object",
-  "required": ["version", "proposals"],
+  "required": [
+    "version",
+    "proposals"
+  ],
   "properties": {
     "version": {
       "type": "integer",
@@ -12,7 +15,13 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "at", "status", "note", "changes"],
+        "required": [
+          "id",
+          "at",
+          "status",
+          "note",
+          "changes"
+        ],
         "properties": {
           "id": {
             "type": "string"

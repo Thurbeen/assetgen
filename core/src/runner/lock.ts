@@ -14,7 +14,7 @@ const HOLDER_ANSWER_MS = 5000;
 const UNIX_SOCKETS = "/proc/net/unix";
 
 export const runnerLockName = (store: string) =>
-  `assetgen-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
+  `assetsmith-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
 
 export function isHeld(name: string): boolean {
   try {

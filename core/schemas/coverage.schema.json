@@ -1,8 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/coverage.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/coverage.schema.json",
   "type": "object",
-  "required": ["total", "covered", "partial", "missing", "rows"],
+  "required": [
+    "total",
+    "covered",
+    "partial",
+    "missing",
+    "rows"
+  ],
   "properties": {
     "total": {
       "type": "integer",
@@ -24,7 +30,13 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "kind", "status", "round", "present"],
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "round",
+          "present"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -33,7 +45,11 @@
             "type": "string"
           },
           "status": {
-            "enum": ["covered", "partial", "missing"]
+            "enum": [
+              "covered",
+              "partial",
+              "missing"
+            ]
           },
           "round": {
             "anyOf": [
@@ -80,7 +96,10 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["what", "reason"],
+        "required": [
+          "what",
+          "reason"
+        ],
         "properties": {
           "what": {
             "type": "string"

@@ -1,6 +1,6 @@
 # Tabletop: an example project
 
-A made-up project that shows assetgen with its own kinds, views, pose and style, and nothing from any real game. [`project.json`](project.json) is its project config, [`assets.json`](assets.json) the assets of one batch. [docs/project-config.md](../../docs/project-config.md) explains every field.
+A made-up project that shows assetsmith with its own kinds, views, pose and style, and nothing from any real game. [`project.json`](project.json) is its project config, [`assets.json`](assets.json) the assets of one batch. [docs/project-config.md](../../docs/project-config.md) explains every field.
 
 | Kind      | Body     | Animated       | Views drawn after the front                                                                 |
 | --------- | -------- | -------------- | ------------------------------------------------------------------------------------------- |

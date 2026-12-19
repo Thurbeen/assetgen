@@ -19,9 +19,9 @@ rigged.glb + checks ◀── shared clips, inverted faces counted per clip ◀�
 | `creature` | refused: see below | none |
 | `object`, or a kind that is not animated | refused: it gets no skeleton | none |
 
-The mesh comes from the rig-pose images where the project has them: the cutout and the later stages build from them instead of the concept (`assetgen rig-pose`). So the mesh stands in the pose the skeleton is built in.
+The mesh comes from the rig-pose images where the project has them: the cutout and the later stages build from them instead of the concept (`assetsmith rig-pose`). So the mesh stands in the pose the skeleton is built in.
 
-The shared clips are `idle` and `walk`, 25 frames each, in [skeletons.py](../workers/blender/assetgen_blender/skeletons.py). Each is an action and a muted NLA track of its rig, so a file with two skeletons still exports every clip.
+The shared clips are `idle` and `walk`, 25 frames each, in [skeletons.py](../workers/blender/assetsmith_blender/skeletons.py). Each is an action and a muted NLA track of its rig, so a file with two skeletons still exports every clip.
 
 ## The check
 

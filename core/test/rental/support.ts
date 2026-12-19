@@ -146,7 +146,7 @@ export function present<T>(value: T | undefined): T {
 const CUTOUT_MODEL = standInModel(32);
 
 export function standInCutout(world: World): Record<string, unknown> {
-  const cache = join(world.env["HOME"] ?? "", ".cache", "assetgen", "models");
+  const cache = join(world.env["HOME"] ?? "", ".cache", "assetsmith", "models");
   mkdirSync(cache, { recursive: true });
   writeFileSync(join(cache, `${CUTOUT_MODEL.sha256}.onnx`), CUTOUT_MODEL.bytes);
   return {

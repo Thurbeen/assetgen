@@ -70,7 +70,7 @@ export function stopBatch(store: string, name: string, reason: string, publish: 
 
 async function publishStop(store: string, batch: string, job: StoppedJob, reason: string, publish: Publisher) {
   const event: RunnerEvent = {
-    type: "assetgen.stage.stopped",
+    type: "assetsmith.stage.stopped",
     subject: `${job.asset}/${job.stage}`,
     key: [batch, job.job_key, "stopped", new Date().toISOString(), process.hrtime.bigint()].join("/"),
     correlation: batch,
@@ -78,7 +78,7 @@ async function publishStop(store: string, batch: string, job: StoppedJob, reason
   };
   recordEvent(store, event);
   await publish(event).catch((error: unknown) =>
-    console.error(`assetgen: the event is not published: ${(error as Error).message}`),
+    console.error(`assetsmith: the event is not published: ${(error as Error).message}`),
   );
 }
 

@@ -12,5 +12,5 @@ for schema in job job-result; do
     --use-standard-collections \
     --disable-timestamp \
     --formatters ruff-format \
-    --output "assetgen_blender/contract/$(echo "$schema" | tr - _).py"
+    --output "assetsmith_blender/contract/$(echo "$schema" | tr - _).py"
 done

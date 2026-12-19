@@ -246,7 +246,7 @@ function buildFleet(root: string): string {
       metadata: {
         name: "a-task-with-two-long-questions",
         labels: {
-          "assetgen.dev/project": "default",
+          "assetsmith.dev/project": "default",
           "example/step": "an-unusually-long-step-name-that-cannot-break-anywhere-on-a-narrow-phone-screen",
         },
       },
@@ -283,7 +283,7 @@ const desktop = VIEWPORTS[0];
 const VISIBLE = `(e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[hidden]") && !e.closest(".sr-only"); }`;
 const NAME = `(e) => (e.getAttribute("aria-label") || e.textContent || e.id || e.className).trim().replace(/\\s+/g, " ").slice(0, 40)`;
 
-describe("assetgen dashboard in a browser", {
+describe("assetsmith dashboard in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let root: string;
@@ -298,7 +298,7 @@ describe("assetgen dashboard in a browser", {
   };
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-dashboard-browser-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-browser-"));
     const config = buildFixture(root);
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;

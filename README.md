@@ -1,6 +1,6 @@
-# assetgen
+# assetsmith
 
-assetgen turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. It draws a concept, redraws it from the other sides, cuts each view out, builds a mesh from them, and bakes a light model (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. It uses open-weight models only: no paid service and no account.
+assetsmith turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. It draws a concept, redraws it from the other sides, cuts each view out, builds a mesh from them, and bakes a light model (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. It uses open-weight models only: no paid service and no account.
 
 A web dashboard follows every run step by step, and a person reviews and approves the drawn views there.
 
@@ -38,15 +38,15 @@ To run the real models on an NVIDIA GPU (measured on an RTX 2080, 8 GB):
 
 ```sh
 uv sync
-uv run assetgen setup        # model code and weights, about 30 GB
-uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv run assetsmith setup        # model code and weights, about 30 GB
+uv run assetsmith new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
 ```
 
 ## Docs
 
 | Page | What it holds |
 | --- | --- |
-| [Local pipeline](docs/local-pipeline.md) | The `assetgen` command, its stages, profiles, timings and model licences. |
+| [Local pipeline](docs/local-pipeline.md) | The `assetsmith` command, its stages, profiles, timings and model licences. |
 | [Dashboard](docs/dashboard.md) | Its pages, its config, several projects, and running it as a service. |
 | [Project config](docs/project-config.md) | A project's kinds, views, pose and style. |
 | [Runner](docs/runner.md) and [store contract](docs/store-contract.md) | Batches, jobs and workers, and the files an asset store holds. |
@@ -54,4 +54,4 @@ uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apr
 
 ## Contributing
 
-`just gate` runs every check CI runs; [docs/ci.md](docs/ci.md) lists them. [AGENTS.md](AGENTS.md) holds the rules for agents, and [.agents/skills/assetgen](.agents/skills/assetgen/SKILL.md) tells an agent how to run the pipeline. The repository is public, so a private project's names stay out of it: see [docs/private-content.md](docs/private-content.md).
+`just gate` runs every check CI runs; [docs/ci.md](docs/ci.md) lists them. [AGENTS.md](AGENTS.md) holds the rules for agents, and [.agents/skills/assetsmith](.agents/skills/assetsmith/SKILL.md) tells an agent how to run the pipeline. The repository is public, so a private project's names stay out of it: see [docs/private-content.md](docs/private-content.md).

@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { envVar } from "../../compat.ts";
 import { bodyOf, kindOf } from "../../project/rules.ts";
 import type { ProjectConfig } from "../../project/schema.ts";
 import type { Batch, Gate, Worker } from "../../runner/schema.ts";
@@ -35,7 +36,7 @@ export const STAGE_OF_OPERATION = {
 export type BlenderOperation = keyof typeof STAGE_OF_OPERATION;
 
 export function findBlender(env: NodeJS.ProcessEnv = process.env): string {
-  const named = env.ASSETGEN_BLENDER;
+  const named = envVar(env, "BLENDER");
   if (named) return named;
   const found = (env.PATH ?? "")
     .split(delimiter)
@@ -43,7 +44,7 @@ export function findBlender(env: NodeJS.ProcessEnv = process.env): string {
     .find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
   if (!found)
     throw new Error(
-      `blender is not on the PATH: install Blender ${BLENDER_VERSION} or set ASSETGEN_BLENDER to its binary`,
+      `blender is not on the PATH: install Blender ${BLENDER_VERSION} or set ASSETSMITH_BLENDER to its binary`,
     );
   return found;
 }

@@ -1,18 +1,18 @@
-"""assetgen: local text or image to game-ready 3D asset.
+"""assetsmith: local text or image to game-ready 3D asset.
 
 Every command prints JSON on stdout, so a script or an agent can drive it.
 
-  assetgen new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
+  assetsmith new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
                [--project project.json --kind KIND]
-  assetgen run <asset dir> [--from shape] [--to game]
-  assetgen stage <stage> <asset dir> [--set shape.seed=7]
-  assetgen show <asset dir>
-  assetgen rig-pose <asset dir> <approved image> [--view front|back|left|right]
-  assetgen inspect <asset dir> --colour-by-height | --colour-by-facing
-  assetgen guide <asset dir> [--proxy slab]
-  assetgen profiles
-  assetgen setup [--models flux2-klein-4b z-image-turbo]
-  assetgen ui [--work work] [--port 7860]
+  assetsmith run <asset dir> [--from shape] [--to game]
+  assetsmith stage <stage> <asset dir> [--set shape.seed=7]
+  assetsmith show <asset dir>
+  assetsmith rig-pose <asset dir> <approved image> [--view front|back|left|right]
+  assetsmith inspect <asset dir> --colour-by-height | --colour-by-facing
+  assetsmith guide <asset dir> [--proxy slab]
+  assetsmith profiles
+  assetsmith setup [--models flux2-klein-4b z-image-turbo]
+  assetsmith ui [--work work] [--port 7860]
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png, from rig_pose*.png over the concept view each stands for),
@@ -34,12 +34,12 @@ def main(argv=None) -> None:
     try:
         command(argv)
     except AssetError as error:
-        sys.exit(f"assetgen: {error}")
+        sys.exit(f"assetsmith: {error}")
 
 
 def command(argv=None) -> None:
     parser = argparse.ArgumentParser(
-        prog="assetgen", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="assetsmith", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     commands = parser.add_subparsers(dest="command", required=True)
 

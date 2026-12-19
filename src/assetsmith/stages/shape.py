@@ -11,7 +11,7 @@ from . import main
 
 TRIPOSG_WEIGHTS = ("VAST-AI/TripoSG", "2c1c516d22d58db486a058d98d31bb6177344e06")
 TRIPOSG_CODE = ("https://github.com/VAST-AI-Research/TripoSG.git", "fc5c40990181e2a756c4e0b1c2f4d6b5202faf8c")
-HOME = Path(os.environ.get("ASSETGEN_HOME", Path.home() / ".cache" / "assetgen"))
+HOME = Path(os.environ.get("ASSETSMITH_HOME", Path.home() / ".cache" / "assetsmith"))
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:
@@ -70,7 +70,7 @@ def triposg_commit(code: Path) -> str:
 def load_triposg() -> None:
     code = HOME / "TripoSG"
     if triposg_commit(code) != TRIPOSG_CODE[1]:
-        raise SystemExit(f"TripoSG code at {code} is missing or not at {TRIPOSG_CODE[1][:8]}: run `assetgen setup`")
+        raise SystemExit(f"TripoSG code at {code} is missing or not at {TRIPOSG_CODE[1][:8]}: run `assetsmith setup`")
     sys.path[:0] = [str(code), str(code / "scripts")]
     diso = types.ModuleType("diso")
     vars(diso)["DiffDMC"] = MarchingCubes

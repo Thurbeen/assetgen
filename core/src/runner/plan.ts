@@ -325,7 +325,7 @@ function unpinnedTryOf(
   const tries = pins.filter(([name]) => TRY_INPUT.test(name));
   const [only] = tries;
   if (tries.length === 1 && only && winner.record.inputs[only[0]] === only[1].sha256) return undefined;
-  return `${definition.stage} pins no shape try of this winner: approve the winner with assetgen winner approve ${asset} ${winner.round} [--try <n>]`;
+  return `${definition.stage} pins no shape try of this winner: approve the winner with assetsmith winner approve ${asset} ${winner.round} [--try <n>]`;
 }
 
 export function planBatch(

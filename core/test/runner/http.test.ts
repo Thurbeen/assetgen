@@ -110,7 +110,7 @@ const run = (world: World) =>
     store: world.store,
     publish: capture().publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
   });
 
@@ -168,7 +168,7 @@ test("a job posted by a killed runner is not posted again, even from another com
     await first.exited;
     worker.gate.open = true;
 
-    assert.equal(await cliStartWith(world, { ASSETGEN_COMMIT: "a-later-commit" }, "run").exited, 0);
+    assert.equal(await cliStartWith(world, { ASSETSMITH_COMMIT: "a-later-commit" }, "run").exited, 0);
 
     assert.deepEqual(worker.posts, ["anvil/concept"]);
     const record = readManifestJson(world, "anvil").rounds.r1?.stages.concept;
@@ -194,7 +194,7 @@ test("a GPU job is not started when the card cannot be probed once the lock is h
     store: world.store,
     publish: capture().publish,
     gpu: flaky,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
   });
   assert.match(report.failed[0]?.error ?? "", /no local card was found/);

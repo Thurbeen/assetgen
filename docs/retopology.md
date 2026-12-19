@@ -13,7 +13,7 @@ shape/model.glb ─▶ stage.ts ─▶ dense.obj ─▶ retopo.sh ─▶ contain
 - QuadWild-BiMDF v0.0.2, the latest release, tag commit `eef4fc390f071c4194196b0bea3b6fc243893adf`, read from the GitHub releases and tags on 18 December 2026. `main` is 23 commits ahead of the tag; the image builds the tag.
 - [workers/quadwild/Dockerfile](../workers/quadwild/Dockerfile) builds it from source on Debian 13 (`trixie-20261123-slim`, pinned by digest), without Gurobi (`QUADRETOPOLOGY_WITH_GUROBI=0`) and without Blossom5 (`SATSUMA_ENABLE_BLOSSOM5=0`; its submodule is not fetched). The release's prebuilt binaries are not used.
 - The build applies one upstream fix made after the tag, commit `a6b6b96d7c23`: it adds the missing `return 0` at the end of `main()`. Built with GCC 14 without it, `quad_from_patches` writes its output and then never exits.
-- QuadWild-BiMDF is GPL-3.0. assetgen only starts it as a separate process in its own container and reads the OBJ file it writes. No QuadWild code is linked into or imported by assetgen.
+- QuadWild-BiMDF is GPL-3.0. assetsmith only starts it as a separate process in its own container and reads the OBJ file it writes. No QuadWild code is linked into or imported by assetsmith.
 
 Build the image once:
 
@@ -27,7 +27,7 @@ just quadwild-image
 
 1. Takes the one `.glb` input and welds its vertices.
 2. Refuses an open mesh before the tool runs: a boundary or non-manifold edge fails the check `maxOpenInputEdges`, which opens a finding. The stage keeps the welded input as `dense.obj`, to find the hole in.
-3. Writes `dense.obj`, runs the CLI on its folder and reads `quads.obj`. The CLI takes a scale, QuadWild's `scaleFact`: the quad count falls with its square. When the first quads at scale 1 are over the budget, the stage runs the CLI once more, at `sqrt(triangles / budget) × 1.1`. The CLI is `workers/quadwild/retopo.sh`, which runs the image with `podman` (`ASSETGEN_CONTAINER` names another engine, `ASSETGEN_QUADWILD_IMAGE` another image), with no network and with `--init`, so stopping the CLI stops QuadWild in the container.
+3. Writes `dense.obj`, runs the CLI on its folder and reads `quads.obj`. The CLI takes a scale, QuadWild's `scaleFact`: the quad count falls with its square. When the first quads at scale 1 are over the budget, the stage runs the CLI once more, at `sqrt(triangles / budget) × 1.1`. The CLI is `workers/quadwild/retopo.sh`, which runs the image with `podman` (`ASSETSMITH_CONTAINER` names another engine, `ASSETSMITH_QUADWILD_IMAGE` another image), with no network and with `--init`, so stopping the CLI stops QuadWild in the container.
 4. Writes `quads.obj` and `model.glb`, and checks them.
 
 | Param | Meaning |

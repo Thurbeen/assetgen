@@ -12,5 +12,5 @@ for schema in job job-result klein-params; do
     --use-standard-collections \
     --disable-timestamp \
     --formatters ruff-format \
-    --output "assetgen_klein/contract/$(echo "$schema" | tr - _).py"
+    --output "assetsmith_klein/contract/$(echo "$schema" | tr - _).py"
 done

@@ -57,14 +57,14 @@ python:
     uv run --locked ruff format --check
     cd core && npm ci
     uv run --locked pytest
-    cd core && ASSETGEN_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
+    cd core && ASSETSMITH_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
 
-# Lint, type check and test the Blender worker. Needs Blender on the path or in $ASSETGEN_BLENDER.
+# Lint, type check and test the Blender worker. Needs Blender on the path or in $ASSETSMITH_BLENDER.
 blender:
     cd workers/blender && uv run --locked ruff check
     cd workers/blender && uv run --locked ruff format --check
     cd workers/blender && uv run --locked mypy
-    cd workers/blender && ./generate-contract.sh && git diff --exit-code -- assetgen_blender/contract
+    cd workers/blender && ./generate-contract.sh && git diff --exit-code -- assetsmith_blender/contract
     cd core && npm ci && npm run test:blender
 
 # Lint and type check the klein image worker, check its generated types, and run it through the runner with its stand-in model.
@@ -72,12 +72,12 @@ klein:
     cd workers/klein && uv run --locked ruff check
     cd workers/klein && uv run --locked ruff format --check
     cd workers/klein && uv run --locked mypy
-    cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- assetgen_klein/contract)"
+    cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- assetsmith_klein/contract)"
     cd core && npm ci && npm run test:klein
 
-# Build the QuadWild-BiMDF image the retopo stage runs. $ASSETGEN_CONTAINER names the engine, podman by default.
+# Build the QuadWild-BiMDF image the retopo stage runs. $ASSETSMITH_CONTAINER names the engine, podman by default.
 quadwild-image:
-    "${ASSETGEN_CONTAINER:-podman}" build --tag localhost/assetgen-quadwild:0.0.2 workers/quadwild
+    "${ASSETSMITH_CONTAINER:-podman}" build --tag localhost/assetsmith-quadwild:0.0.2 workers/quadwild
 
 # Build the QuadWild-BiMDF image and run the retopo stage with it through the runner.
 quadwild: quadwild-image

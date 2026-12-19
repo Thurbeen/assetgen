@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from assetgen.stages.shape import MarchingCubes
+from assetsmith.stages.shape import MarchingCubes
 
 
 @pytest.mark.parametrize("outside_sign", [1.0, -1.0])
@@ -49,7 +49,7 @@ def test_the_extracted_surface_faces_outward_after_triposg_flips_it(outside_sign
 
 
 def test_a_field_with_no_known_value_says_so():
-    from assetgen.stages.shape import mesh_from
+    from assetsmith.stages.shape import mesh_from
 
     with pytest.raises(RuntimeError, match="no mesh"):
         mesh_from(None)

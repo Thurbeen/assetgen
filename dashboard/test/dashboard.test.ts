@@ -295,7 +295,7 @@ function freePort(): Promise<number> {
   });
 }
 
-describe("assetgen dashboard", () => {
+describe("assetsmith dashboard", () => {
   let root: string;
   let store: string;
   let base: string;
@@ -327,7 +327,7 @@ describe("assetgen dashboard", () => {
     ).toReview;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-dashboard-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-"));
     store = buildStore(root);
     const qa = buildQa(root);
     const fleet = buildFleet(root);
@@ -894,7 +894,7 @@ describe("a project config drives kinds, reviewed views, rules and step labels",
   const get = async <T>(path: string): Promise<T> => (await fetch(base + path)).json() as Promise<T>;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-dashboard-project-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-project-"));
     const store = buildStore(root);
     const qa = buildQa(root);
     const project = join(root, "garden.project.json");
@@ -975,13 +975,13 @@ describe("a project config drives kinds, reviewed views, rules and step labels",
   test("a relative project config is read from the private profile folder", () => {
     const relative = join(root, "relative.json");
     writeJson(relative, { title: "Garden", project_config: "garden.project.json" });
-    const saved = process.env.ASSETGEN_PROFILES;
-    process.env.ASSETGEN_PROFILES = root;
+    const saved = process.env.ASSETSMITH_PROFILES;
+    process.env.ASSETSMITH_PROFILES = root;
     try {
       assert.equal(loadDashboard(relative, root).projects[0]?.project?.name, "Garden");
     } finally {
-      if (saved === undefined) delete process.env.ASSETGEN_PROFILES;
-      else process.env.ASSETGEN_PROFILES = saved;
+      if (saved === undefined) delete process.env.ASSETSMITH_PROFILES;
+      else process.env.ASSETSMITH_PROFILES = saved;
     }
   });
 });

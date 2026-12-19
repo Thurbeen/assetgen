@@ -21,7 +21,7 @@ wheels = [
 ]
 
 [[package]]
-name = "assetgen-blender-worker"
+name = "assetsmith-blender-worker"
 version = "0.1.0"
 source = { virtual = "." }
 

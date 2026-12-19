@@ -8,7 +8,7 @@ What the design proposed, what it asked the owner, what the owner answered, and 
 - **Python only inside workers.** PyTorch inference and Blender stay Python, behind one job contract: files in, files out, no pipeline logic, no store access.
 - **3D route by asset class.** Characters stay code-authored on the shared rigs, now with an AI mesh as reference and an AI texture. Rigid assets take an AI mesh through retopology and baking. A six-asset bake-off decides before anything scales.
 - **Local and rented GPUs, same workers.** Every GPU worker is one container that runs on the RTX 2080 or on a rented GPU; a batch chooses. No stage is tied to one place: the 3D models run locally whenever a variant fits the card. Rented GPUs are created per batch and deleted when the queue empties, under a hard budget ceiling.
-- **Fleet runs the agents.** Fleet has no plain job kind, so batches run in assetgen's own runner and report to a Fleet Board. QA, fixer and coder agents stay Fleet Tasks.
+- **Fleet runs the agents.** Fleet has no plain job kind, so batches run in assetsmith's own runner and report to a Fleet Board. QA, fixer and coder agents stay Fleet Tasks.
 
 ## What the design asked the owner
 

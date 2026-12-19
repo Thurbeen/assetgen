@@ -83,7 +83,7 @@ const run = (world: World, gpu: GpuProbe = idleGpu) =>
     store: world.store,
     publish: capture().publish,
     gpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
   });
 

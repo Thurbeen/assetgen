@@ -258,7 +258,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   const control = config.fleet?.control;
   const switchedOn = action.startsWith("terminal") ? control?.terminal : control?.orchestration;
   if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
-  if (req.headers["x-assetgen-fleet"] !== "1")
+  if (req.headers["x-assetsmith-fleet"] !== "1")
     return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
   const who = caller(req, control);
   if (!who)
@@ -287,7 +287,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
 
 async function settingsRoute(config: Config, action: string, req: IncomingMessage, res: ServerResponse) {
   if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  if (req.headers["x-assetgen-fleet"] !== "1")
+  if (req.headers["x-assetsmith-fleet"] !== "1")
     return sendJson(res, 403, { error: "a Settings request must come from the dashboard page" });
   const control = config.fleet?.control;
   const who = control && caller(req, control);
@@ -432,7 +432,7 @@ if (import.meta.main) {
   const dashboard = loadDashboard(configPath(values.config), values.store);
   const server = createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port)));
   server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
-    console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
+    console.log(`assetsmith dashboard on http://${values.host}:${values.port}/`);
   });
   process.once("SIGTERM", () => stopGracefully(server));
   if (process.env[APP_TOKEN_ENV]) process.stdin.once("close", () => stopGracefully(server)).resume();

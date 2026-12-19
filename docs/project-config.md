@@ -1,13 +1,13 @@
 # Project config
 
-assetgen serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file; they never name a kind, a view set or a style of their own. The Python pipeline builds its concept, redraw and view prompts from it too, for an asset created with `--project` and `--kind`; every other param still comes from its TOML profile.
+assetsmith serves any game. What belongs to one game sits in that game's project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file; they never name a kind, a view set or a style of their own. The Python pipeline builds its concept, redraw and view prompts from it too, for an asset created with `--project` and `--kind`; every other param still comes from its TOML profile.
 
 | What | Where |
 | --- | --- |
 | Schema | `core/src/project/schema.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) |
 | View and pose rules | `core/src/project/rules.ts` |
 | Example project | [`examples/tabletop/`](../examples/tabletop/README.md) |
-| A real project's config | `<name>.project.json` in the private profile folder: `$ASSETGEN_PROFILES`, else `~/.config/assetgen/profiles`. Never in this repository. |
+| A real project's config | `<name>.project.json` in the private profile folder: `$ASSETSMITH_PROFILES`, else `~/.config/assetsmith/profiles`. Never in this repository. |
 
 ```text
 project.json ──► readProject ──► view and pose rules ──┬─► concept and view prompts (kleinBatch)
@@ -95,7 +95,7 @@ approved concept (locked)  ──redraw──►  rig_pose.png, rig_pose_<view>.
 
 In the store they are `rig_pose.png` (the front) and `rig_pose_<view>.png`, in a round of their own. The dashboard shows them beside the approved concept, as a review item of their own whose approvals use the round `rig-pose:<concept round>:<rounds>`: approving or commenting on them never touches the concept's approval. They are reviewed as one set, so redrawing one view asks for a new review of the set, and they can be approved only once the concept is. A redrawn concept has a new round, so it voids their approval. A comment sends them back for a redraw.
 
-Once approved, `assetgen rig-pose <asset dir> <image> --view <view>` brings one into a Python work folder, once the concept view it stands for is drawn, and marks the cutout and later stages stale: go on with `assetgen run <asset dir> --from cutout`. The cutout reads a rig-pose image over the concept view it stands for (front, back, left or right), so the shape and game stages, rigging included, build from it. A rig-pose image counts only while the concept image it stands for keeps the bytes it had when the rig-pose image was brought in: redraw that view, for example with a plain `assetgen run` that starts at the concept, and the cutout reads the new concept view again and lists the outdated image under `outdated_rig_poses` in its metrics. A top view has no Python stage: a runner batch passes it, like any image, to the cutout stage that needs the stage which drew it.
+Once approved, `assetsmith rig-pose <asset dir> <image> --view <view>` brings one into a Python work folder, once the concept view it stands for is drawn, and marks the cutout and later stages stale: go on with `assetsmith run <asset dir> --from cutout`. The cutout reads a rig-pose image over the concept view it stands for (front, back, left or right), so the shape and game stages, rigging included, build from it. A rig-pose image counts only while the concept image it stands for keeps the bytes it had when the rig-pose image was brought in: redraw that view, for example with a plain `assetsmith run` that starts at the concept, and the cutout reads the new concept view again and lists the outdated image under `outdated_rig_poses` in its metrics. A top view has no Python stage: a runner batch passes it, like any image, to the cutout stage that needs the stage which drew it.
 
 ## The review checklist
 
@@ -108,10 +108,10 @@ node core/src/cli.ts project rules examples/tabletop/project.json scout meeple
 
 ## Add a project from zero
 
-1. Copy [`examples/tabletop/project.json`](../examples/tabletop/project.json) to `~/.config/assetgen/profiles/<name>.project.json` (or `$ASSETGEN_PROFILES`). A real project's file never goes in this repository: see [Private content check](private-content.md).
+1. Copy [`examples/tabletop/project.json`](../examples/tabletop/project.json) to `~/.config/assetsmith/profiles/<name>.project.json` (or `$ASSETSMITH_PROFILES`). A real project's file never goes in this repository: see [Private content check](private-content.md).
 2. List your kinds under `kinds`. For each, set `body`, `animated` if it gets a skeleton, its `views`, and `square` for flat or wide subjects such as tiles.
 3. Pick `pose.humanoid`: `A` or `T`.
 4. Write your style and palette in `style.concept` and `style.edit`, and your background and light in `framing`.
 5. Name the assets whose views or body differ from their kind's under `assets`, each with a `reason`.
-6. Check it: `node core/src/cli.ts project check ~/.config/assetgen/profiles/<name>.project.json [assets.json]`.
+6. Check it: `node core/src/cli.ts project check ~/.config/assetsmith/profiles/<name>.project.json [assets.json]`.
 7. Build a batch with `kleinBatch({ profile: readProject(path), assets, ... })`, as `core/test-klein/example-project.test.ts` does, and queue it: see [Runner](runner.md).

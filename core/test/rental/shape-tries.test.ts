@@ -120,7 +120,7 @@ test("the plain stage approval is refused at the winner, because it names no try
         comment: "",
         by: "owner",
       }),
-    /the winner of scout is approved with its try: assetgen winner approve/,
+    /the winner of scout is approved with its try: assetsmith winner approve/,
   );
 });
 
@@ -154,7 +154,7 @@ test("a second batch B of the asset textures nothing, since no try is pinned for
   assert.equal(textureJobs(world).length, 1);
   assert.match(
     run.report.waiting.find((waiting) => waiting.stage === "texture")?.reason ?? "",
-    /texture pins no shape try of this winner: approve the winner with assetgen winner approve/,
+    /texture pins no shape try of this winner: approve the winner with assetsmith winner approve/,
   );
 });
 

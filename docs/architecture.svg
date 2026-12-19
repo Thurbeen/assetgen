@@ -48,8 +48,8 @@
     <text x="355" y="72" text-anchor="middle" font-size="11.5">run, monitor, review every stage</text>
     <text x="830" y="48" text-anchor="middle" font-weight="600">Fleet</text>
     <text x="830" y="66" text-anchor="middle" font-size="11.5">agent Tasks: QA, fixer, coder</text>
-    <text x="830" y="81" text-anchor="middle" font-size="11.5">Board "assetgen" events</text>
-    <text x="435" y="176" text-anchor="middle" font-weight="600">assetgen core (TypeScript on Node)</text>
+    <text x="830" y="81" text-anchor="middle" font-size="11.5">Board "assetsmith" events</text>
+    <text x="435" y="176" text-anchor="middle" font-weight="600">assetsmith core (TypeScript on Node)</text>
     <text x="435" y="196" text-anchor="middle" font-size="11.5">runner and queue · stage contract · gates</text>
     <text x="435" y="212" text-anchor="middle" font-size="11.5">GPU lock · cloud provisioner · budget guard · CLI</text>
     <text x="830" y="176" text-anchor="middle" font-weight="600">Asset store</text>
@@ -83,7 +83,7 @@
     <text x="668" y="208" text-anchor="middle" font-size="11">writer</text>
     <text x="566" y="124" font-size="11">publishes events, starts Tasks</text>
     <text x="838" y="116" font-size="11">agents call the</text>
-    <text x="838" y="130" font-size="11">assetgen CLI</text>
+    <text x="838" y="130" font-size="11">assetsmith CLI</text>
     <text x="308" y="290" font-size="11">job.json per stage and asset</text>
   </g>
 </svg>

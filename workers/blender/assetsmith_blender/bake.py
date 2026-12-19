@@ -11,7 +11,7 @@ from . import scene
 from .jobs import JobFolder, Metrics, OperationFailure
 
 BAKED_FILE = "baked.glb"
-PART_ATTRIBUTE = "assetgen_part"
+PART_ATTRIBUTE = "assetsmith_part"
 DEFAULT_SIZE = 1024
 DEFAULT_MARGIN_PIXELS = 8
 CAGE_SHARE_OF_DIAGONAL = 0.02

@@ -26,23 +26,23 @@ test("a rented run publishes each state of its instance with its price, its cost
     store: world.store,
     publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
     env: world.env,
   });
 
   assert.equal(report.ok, true, JSON.stringify(report));
-  const rental = events.filter((event) => event.type.startsWith("assetgen.rental."));
+  const rental = events.filter((event) => event.type.startsWith("assetsmith.rental."));
   for (const event of rental) parseRunnerEvent(event, event.type);
   assert.deepEqual(
     rental.map((event) => event.type),
     [
-      "assetgen.rental.requested",
-      "assetgen.rental.starting",
-      "assetgen.rental.running",
-      "assetgen.rental.running",
-      "assetgen.rental.running",
-      "assetgen.rental.deleted",
+      "assetsmith.rental.requested",
+      "assetsmith.rental.starting",
+      "assetsmith.rental.running",
+      "assetsmith.rental.running",
+      "assetsmith.rental.running",
+      "assetsmith.rental.deleted",
     ],
   );
   const podId = rental[1]?.data.pod_id;
@@ -86,12 +86,12 @@ test("a refused rental publishes why, with the total against the ceiling", async
     store: world.store,
     publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
     env: world.env,
   });
 
-  const refused = events.filter((event) => event.type === "assetgen.rental.refused");
+  const refused = events.filter((event) => event.type === "assetsmith.rental.refused");
   assert.equal(refused.length, 1);
   assert.equal(refused[0]?.subject, "b1/gpu");
   assert.equal(refused[0]?.data.state, "refused");
@@ -111,10 +111,10 @@ test("a rental event that cannot be published is reported and the instance is st
   const report = await runQueue({
     store: world.store,
     publish: async (event) => {
-      if (event.type.startsWith("assetgen.rental.")) throw new Error("fleet timed out");
+      if (event.type.startsWith("assetsmith.rental.")) throw new Error("fleet timed out");
     },
     gpu: idleGpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
     env: world.env,
     warn: (message) => warnings.push(message),
@@ -142,7 +142,7 @@ test("closing the rentals waits until their last event is published", async (t) 
       published.push(event.type);
     },
     gpu: idleGpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
     env: world.env,
     onRentals: (rentals) => {
@@ -155,5 +155,5 @@ test("closing the rentals waits until their last event is published", async (t) 
   });
 
   await closed;
-  assert.equal(publishedWhenClosed.filter((type) => type === "assetgen.rental.deleted").length, 1);
+  assert.equal(publishedWhenClosed.filter((type) => type === "assetsmith.rental.deleted").length, 1);
 });

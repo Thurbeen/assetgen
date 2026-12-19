@@ -61,7 +61,7 @@ wheels = [
 ]
 
 [[package]]
-name = "assetgen-klein-worker"
+name = "assetsmith-klein-worker"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

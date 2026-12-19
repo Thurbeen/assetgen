@@ -1,5 +1,6 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { currentName } from "../compat.ts";
 import { PIPELINE } from "./queue.ts";
 import type { RunnerEvent } from "./schema.ts";
 
@@ -22,7 +23,9 @@ export function readEvents(store: string): RecordedEvent[] {
     .split("\n")
     .flatMap((line) => {
       try {
-        return line ? [JSON.parse(line) as RecordedEvent] : [];
+        if (!line) return [];
+        const event = JSON.parse(line) as RecordedEvent;
+        return [{ ...event, type: currentName(event.type) }];
       } catch {
         return [];
       }

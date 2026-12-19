@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/rental-instance.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/rental-instance.schema.json",
   "type": "object",
   "required": [
     "version",
@@ -32,7 +32,9 @@
       "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
     },
     "provider": {
-      "enum": ["runpod"]
+      "enum": [
+        "runpod"
+      ]
     },
     "id": {
       "anyOf": [
@@ -108,7 +110,15 @@
       "description": "null while the instance may still exist: it is billed until this is set"
     },
     "ended": {
-      "enum": ["drained", "interrupted", "refused", "start-timeout", "budget", "stopped", "watchdog"]
+      "enum": [
+        "drained",
+        "interrupted",
+        "refused",
+        "start-timeout",
+        "budget",
+        "stopped",
+        "watchdog"
+      ]
     },
     "jobs": {
       "type": "integer",
@@ -117,7 +127,11 @@
     },
     "sampled": {
       "type": "object",
-      "required": ["model_load", "compute", "waiting"],
+      "required": [
+        "model_load",
+        "compute",
+        "waiting"
+      ],
       "properties": {
         "model_load": {
           "type": "number",
@@ -137,7 +151,11 @@
     },
     "transfers": {
       "type": "object",
-      "required": ["files", "bytes", "retries"],
+      "required": [
+        "files",
+        "bytes",
+        "retries"
+      ],
       "properties": {
         "files": {
           "type": "integer",

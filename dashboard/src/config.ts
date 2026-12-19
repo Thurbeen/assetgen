@@ -101,11 +101,11 @@ export type FleetControl = {
 
 export type FleetLabels = { project: string; role: string; step?: string; asset?: string; run?: string };
 
-export const DEFAULT_FLEET_LABELS = { project: "assetgen.dev/project", role: "assetgen.dev/role" };
+export const DEFAULT_FLEET_LABELS = { project: "assetsmith.dev/project", role: "assetsmith.dev/role" };
 
 const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
-export const APP_TOKEN_ENV = "ASSETGEN_APP_TOKEN";
+export const APP_TOKEN_ENV = "ASSETSMITH_APP_TOKEN";
 
 function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   const path = (value: unknown) => (typeof value === "string" && value ? expandHome(value) : undefined);
@@ -132,13 +132,13 @@ export type Dashboard = { title: string; projects: Config[]; configFile?: string
 
 type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };
 
-const DEFAULT_TITLE = "assetgen";
+const DEFAULT_TITLE = "assetsmith";
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export function configPath(flag: string | undefined): string | undefined {
   if (flag) return flag;
-  if (process.env.ASSETGEN_DASHBOARD_CONFIG) return process.env.ASSETGEN_DASHBOARD_CONFIG;
-  const fallback = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "dashboard.json");
+  if (process.env.ASSETSMITH_DASHBOARD_CONFIG) return process.env.ASSETSMITH_DASHBOARD_CONFIG;
+  const fallback = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetsmith", "dashboard.json");
   return existsSync(fallback) ? fallback : undefined;
 }
 
@@ -162,7 +162,7 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
           id: "default",
           name: raw.title,
           bulk: raw.bulk || raw.bulk_root,
-          store: storeFlag || process.env.ASSETGEN_STORE || raw.store,
+          store: storeFlag || process.env.ASSETSMITH_STORE || raw.store,
         }),
       ];
   if (!projects.length) throw new Error("the config lists no project");
@@ -188,8 +188,8 @@ const hasTextIdAndStore = (project: Raw) =>
   typeof project.id === "string" && typeof project.store === "string" && project.store !== "";
 
 const profilesFolder = () =>
-  process.env.ASSETGEN_PROFILES ||
-  join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "profiles");
+  process.env.ASSETSMITH_PROFILES ||
+  join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetsmith", "profiles");
 
 const inProfiles = (value: string) => {
   const path = expandHome(value);
@@ -204,7 +204,7 @@ const iconsOf = (project: ProjectConfig): Record<string, string> =>
 function loadProject(raw: Raw): Config {
   const storeValue = raw.store;
   if (typeof storeValue !== "string" || !storeValue)
-    throw new Error(`the dashboard needs a store as text: --store, ASSETGEN_STORE or "store" in the config`);
+    throw new Error(`the dashboard needs a store as text: --store, ASSETSMITH_STORE or "store" in the config`);
   const store = expandHome(storeValue);
   const bulk = raw.bulk ? expandHome(raw.bulk) : undefined;
   useBulkRoot(store, bulk);

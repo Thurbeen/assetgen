@@ -1,4 +1,5 @@
 import Type, { type Static } from "typebox";
+import { legacyName } from "../compat.ts";
 import { FreeForm, MapOf, Name, Sha256, StorePath, Timestamp, Version } from "../schema/common.ts";
 import { RentalSpec } from "../rental/schema.ts";
 import { Stop, Tool, WorkerImage } from "../schema/store-v2.ts";
@@ -175,7 +176,7 @@ export const QueueEntry = Type.Object(
 
 export const RunnerEvent = Type.Object(
   {
-    type: Type.String({ pattern: "^assetgen\\.(stage|batch|rental)\\.[a-z-]+$" }),
+    type: Type.String({ pattern: `^(assetsmith|${legacyName("assetsmith")})\\.(stage|batch|rental)\\.[a-z-]+$` }),
     subject: Type.String({
       description:
         "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, <batch>/<worker> for a refused rental",
@@ -187,7 +188,7 @@ export const RunnerEvent = Type.Object(
   {
     ...closed,
     title: "Runner event",
-    description: "an assetgen.stage.*, assetgen.batch.* or assetgen.rental.* event the runner publishes",
+    description: "an assetsmith.stage.*, assetsmith.batch.* or assetsmith.rental.* event the runner publishes",
   },
 );
 
@@ -205,7 +206,7 @@ export const StoreMarker = Type.Object(
   {
     ...closed,
     title: "Store marker",
-    description: "_pipeline/store.json: marks a store the runner may write, created by assetgen init",
+    description: "_pipeline/store.json: marks a store the runner may write, created by assetsmith init",
   },
 );
 

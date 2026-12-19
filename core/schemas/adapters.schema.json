@@ -1,8 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/adapters.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/adapters.schema.json",
   "type": "object",
-  "required": ["version", "loops"],
+  "required": [
+    "version",
+    "loops"
+  ],
   "properties": {
     "version": {
       "type": "integer",
@@ -12,7 +15,12 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["every", "template", "approvals_counted", "rounds"],
+        "required": [
+          "every",
+          "template",
+          "approvals_counted",
+          "rounds"
+        ],
         "properties": {
           "every": {
             "type": "integer",
@@ -21,7 +29,13 @@
           },
           "template": {
             "type": "object",
-            "required": ["version", "name", "project", "workers", "stages"],
+            "required": [
+              "version",
+              "name",
+              "project",
+              "workers",
+              "stages"
+            ],
             "properties": {
               "version": {
                 "type": "integer",
@@ -39,16 +53,26 @@
                 "type": "object",
                 "additionalProperties": {
                   "type": "object",
-                  "required": ["transport", "tool", "image", "variants"],
+                  "required": [
+                    "transport",
+                    "tool",
+                    "image",
+                    "variants"
+                  ],
                   "properties": {
                     "transport": {
                       "anyOf": [
                         {
                           "type": "object",
-                          "required": ["kind", "argv"],
+                          "required": [
+                            "kind",
+                            "argv"
+                          ],
                           "properties": {
                             "kind": {
-                              "enum": ["subprocess"]
+                              "enum": [
+                                "subprocess"
+                              ]
                             },
                             "argv": {
                               "type": "array",
@@ -63,10 +87,15 @@
                         },
                         {
                           "type": "object",
-                          "required": ["kind", "url"],
+                          "required": [
+                            "kind",
+                            "url"
+                          ],
                           "properties": {
                             "kind": {
-                              "enum": ["http"]
+                              "enum": [
+                                "http"
+                              ]
                             },
                             "url": {
                               "type": "string",
@@ -86,10 +115,15 @@
                         },
                         {
                           "type": "object",
-                          "required": ["kind", "stage"],
+                          "required": [
+                            "kind",
+                            "stage"
+                          ],
                           "properties": {
                             "kind": {
-                              "enum": ["in-process"]
+                              "enum": [
+                                "in-process"
+                              ]
                             },
                             "stage": {
                               "type": "string",
@@ -118,7 +152,9 @@
                       "type": "object",
                       "additionalProperties": {
                         "type": "object",
-                        "required": ["min_vram_mib"],
+                        "required": [
+                          "min_vram_mib"
+                        ],
                         "properties": {
                           "min_vram_mib": {
                             "type": "integer",
@@ -132,7 +168,13 @@
                     },
                     "rental": {
                       "type": "object",
-                      "required": ["image", "gpu_type", "port", "startup_seconds", "seconds_per_job"],
+                      "required": [
+                        "image",
+                        "gpu_type",
+                        "port",
+                        "startup_seconds",
+                        "seconds_per_job"
+                      ],
                       "properties": {
                         "image": {
                           "type": "string",
@@ -170,12 +212,18 @@
                           "minimum": 1
                         },
                         "cloud": {
-                          "enum": ["SECURE", "COMMUNITY"],
+                          "enum": [
+                            "SECURE",
+                            "COMMUNITY"
+                          ],
                           "description": "the provider's cloud tier; the provider's own default when absent"
                         },
                         "volume": {
                           "type": "object",
-                          "required": ["id", "path"],
+                          "required": [
+                            "id",
+                            "path"
+                          ],
                           "properties": {
                             "id": {
                               "type": "string",
@@ -211,7 +259,14 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["stage", "worker", "needs", "params", "gate", "placement"],
+                  "required": [
+                    "stage",
+                    "worker",
+                    "needs",
+                    "params",
+                    "gate",
+                    "placement"
+                  ],
                   "properties": {
                     "stage": {
                       "type": "string",
@@ -235,11 +290,19 @@
                       "additionalProperties": {}
                     },
                     "gate": {
-                      "enum": ["checks", "qa", "owner"],
+                      "enum": [
+                        "checks",
+                        "qa",
+                        "owner"
+                      ],
                       "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
                     },
                     "placement": {
-                      "enum": ["local", "rented", "auto"]
+                      "enum": [
+                        "local",
+                        "rented",
+                        "auto"
+                      ]
                     }
                   },
                   "additionalProperties": false
@@ -257,7 +320,13 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["round", "batch", "asset", "queued_at", "approvals"],
+              "required": [
+                "round",
+                "batch",
+                "asset",
+                "queued_at",
+                "approvals"
+              ],
               "properties": {
                 "round": {
                   "type": "integer",
@@ -282,7 +351,10 @@
                   "description": "approved stage records counted when the round was queued"
                 },
                 "state": {
-                  "enum": ["keep", "drop"],
+                  "enum": [
+                    "keep",
+                    "drop"
+                  ],
                   "description": "set once, when the round's training record has passed its stage's gate"
                 },
                 "sha256": {

@@ -163,8 +163,8 @@ function rentalOf(rentals: RentalInstance[], batch: string, stage: string): Step
 function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step, "started_at" | "ended_at"> {
   if (!jobKey) return {};
   const mine = events.filter((event) => event.data.job_key === jobKey);
-  const start = mine.findLast((event) => event.type === "assetgen.stage.running");
-  const end = start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "assetgen.stage.running");
+  const start = mine.findLast((event) => event.type === "assetsmith.stage.running");
+  const end = start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "assetsmith.stage.running");
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
 }
 
@@ -256,7 +256,7 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
     .filter(about)
     .map(({ id, source, severity, status, what, at }) => ({ id, source, severity, status, what, at }));
   const checkedAt = context.events.findLast(
-    (event) => event.type === "assetgen.stage.checked" && event.data.job_key === record.job_key,
+    (event) => event.type === "assetsmith.stage.checked" && event.data.job_key === record.job_key,
   )?.at;
   const endedAt = decisions.at(-1)?.at ?? checkedAt;
   const decided = endedAt ? { ended_at: endedAt } : {};

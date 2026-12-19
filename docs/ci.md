@@ -28,9 +28,9 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 | `python-audit` | `uv audit --locked` on `uv.lock`. Any advisory fails it, except the four listed under [uv audit](#uv-audit), and those only until a fixed version is out. | `audit (Python)` |
 | `python-types` | [ty](https://docs.astral.sh/ty/) over `src/` and `workers/`, configured under `[tool.ty]` in [pyproject.toml](../pyproject.toml). Any diagnostic fails it. | `types (Python)` |
 | `python` | `ruff check` and `ruff format --check` through `uv run --locked`, which fails on a stale lockfile; `npm ci` in `core`, because the pipeline builds a project's prompts with the core; `pytest`; then `npm run test:python` in `core`, which runs a Python stage through the runner. | `pipeline (Python)` |
-| `blender` | In `workers/blender`: `ruff check`, `ruff format --check` and `mypy` in strict mode through `uv run --locked`, then a fresh generation of the Python contract types, which must leave no diff. Then `npm run test:blender` in `core`, which runs the [Blender worker](blender-worker.md) behind the runner. It needs Blender 5.3.1 and Mesa, on the path or in `ASSETGEN_BLENDER`. | `Blender worker (Python)` |
+| `blender` | In `workers/blender`: `ruff check`, `ruff format --check` and `mypy` in strict mode through `uv run --locked`, then a fresh generation of the Python contract types, which must leave no diff. Then `npm run test:blender` in `core`, which runs the [Blender worker](blender-worker.md) behind the runner. It needs Blender 5.3.1 and Mesa, on the path or in `ASSETSMITH_BLENDER`. | `Blender worker (Python)` |
 | `klein` | In `workers/klein`: `ruff check`, `ruff format --check` and strict `mypy` through `uv run --locked`, and the generated contract types compared with the JSON Schemas; then `npm run test:klein` in `core`, which runs the worker with its stand-in model through the runner. | `klein worker (Python)` |
-| `quadwild` | Builds the QuadWild-BiMDF image with `just quadwild-image` (podman, or the engine `ASSETGEN_CONTAINER` names), then `npm run test:quadwild` in `core`, which runs the [retopo stage](retopology.md) with the real container through the runner. | `QuadWild retopology (container)` |
+| `quadwild` | Builds the QuadWild-BiMDF image with `just quadwild-image` (podman, or the engine `ASSETSMITH_CONTAINER` names), then `npm run test:quadwild` in `core`, which runs the [retopo stage](retopology.md) with the real container through the runner. | `QuadWild retopology (container)` |
 | `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
 | `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
 | `private-content` | The [private content check](private-content.md). The gate gives it `--range origin/main..HEAD`, CI gives it the event. | `check` |
@@ -81,7 +81,7 @@ ty cannot read some modules, and treats them as follows, under `[tool.ty.analysi
 
 - `bpy`, `bmesh` and `pymeshlab` are compiled modules with no type information, so their members are `Any`.
 - `gpu` and `mathutils` exist only inside Blender, so their members are `Any` here too. The `blender` recipe checks the worker against Blender's type stubs with mypy in strict mode.
-- `image_process` and `triposg` come from the TripoSG checkout that `assetgen.stages.shape` puts on `sys.path` at run time, so they need not resolve.
+- `image_process` and `triposg` come from the TripoSG checkout that `assetsmith.stages.shape` puts on `sys.path` at run time, so they need not resolve.
 
 ## Rules left off
 

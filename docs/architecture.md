@@ -12,7 +12,7 @@ Every stage, whether a model, Blender, Godot or plain TypeScript, is the same th
 
 | State | Set by | Meaning |
 | --- | --- | --- |
-| `queued → running → produced` | runner | Outputs written to a new immutable round, with sha256 and provenance (worker image digest, model revision, tool versions, seed, assetgen commit). |
+| `queued → running → produced` | runner | Outputs written to a new immutable round, with sha256 and provenance (worker image digest, model revision, tool versions, seed, assetsmith commit). |
 | `failed` | runner | The job failed. Its error is recorded, the later stages of that asset wait, and the other assets go on. |
 | `stopped` | a person, with `stop` | The job was stopped by hand. Its reason is recorded, its folder is kept, and no run starts it until `resume` ([stopping a batch](runner.md#stopping-a-batch)). |
 | `checked` | runner | The stage's automatic checks passed. A failed check opens a finding and stops the asset at this stage. |
@@ -23,10 +23,10 @@ Downstream stages start only from approved inputs. An approval is void if the ha
 
 ## Batches and agents on Fleet
 
-- **Batches** are queue entries in the store, executed by the runner as a user service. Fleet 3.45 has no command or job kind (a Task is always an agent session), so wrapping a batch in a Task would add a session that does nothing. A `CronTask` or an agent can still launch one with `assetgen run`.
-- **Events.** The runner publishes `assetgen.stage.*` and `assetgen.batch.*` events to a Fleet Board. Agents subscribe to it; the dashboard gets the same events over its existing server-sent stream.
+- **Batches** are queue entries in the store, executed by the runner as a user service. Fleet 3.45 has no command or job kind (a Task is always an agent session), so wrapping a batch in a Task would add a session that does nothing. A `CronTask` or an agent can still launch one with `assetsmith run`.
+- **Events.** The runner publishes `assetsmith.stage.*` and `assetsmith.batch.*` events to a Fleet Board. Agents subscribe to it; the dashboard gets the same events over its existing server-sent stream.
 - **Agents** are Fleet Tasks started from templates: QA (per stage, read-only, writes findings), fixer (answers a finding or a redo comment by changing parameters or prompts and re-queuing), coder (writes or edits a character's model code). A `Workflow` chains them where a stage needs several.
-- **Fleet stores no content.** Its Artifact kind is a declaration without storage or checksums, so assetgen keeps its own store. The dashboard reads Fleet through `fleet … --json` and `fleet watch`; there is no HTTP API to call.
+- **Fleet stores no content.** Its Artifact kind is a declaration without storage or checksums, so assetsmith keeps its own store. The dashboard reads Fleet through `fleet … --json` and `fleet watch`; there is no HTTP API to call.
 
 ## Language: TypeScript, not Go
 

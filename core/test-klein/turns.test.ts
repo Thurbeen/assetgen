@@ -9,7 +9,7 @@ import { makeWorld, readManifestJson, tempDir, type World } from "../test/runner
 import { queue, run } from "./support.ts";
 
 const WORKER_DIR = join(import.meta.dirname, "..", "..", "workers", "klein");
-const PYTHON = process.env.ASSETGEN_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
+const PYTHON = process.env.ASSETSMITH_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const SIDES = ["back", "left", "right"] as const;
 
 function picture(width: number, height: number, box: [number, number, number, number]): Uint8Array {
@@ -67,7 +67,7 @@ function sourceStore(assets: SourceAsset[]): { store: string; approvals: string;
 
 const turnsWorker = {
   transport: { kind: "subprocess" as const, argv: [PYTHON, join(WORKER_DIR, "turns.py")] },
-  tool: { name: "assetgen-turns", version: "1.0.0" },
+  tool: { name: "assetsmith-turns", version: "1.0.0" },
   image: null,
   variants: { default: { min_vram_mib: 0 } },
 };
@@ -126,10 +126,10 @@ function turnBatch(
 
 type Record_ = { state: string; outputs: Record<string, string>; metrics: Record<string, unknown> };
 function isolate(): (lines: string, fromCall?: number) => void {
-  process.env.ASSETGEN_TURNS_STATE = tempDir("turn-state");
+  process.env.ASSETSMITH_TURNS_STATE = tempDir("turn-state");
   const folder = tempDir("turn-smi");
   const smi = join(folder, "nvidia-smi");
-  process.env.ASSETGEN_NVIDIA_SMI = smi;
+  process.env.ASSETSMITH_NVIDIA_SMI = smi;
   const gpuUsers = (lines: string, fromCall = 1) => {
     writeFileSync(join(folder, "calls"), "");
     writeFileSync(

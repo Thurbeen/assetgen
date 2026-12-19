@@ -9,7 +9,7 @@ from ..errors import AssetError
 def main(stage: str, run, prompts=None) -> None:
     folders = [Path(arg) for arg in sys.argv[1:]]
     if not folders:
-        raise SystemExit(f"usage: python -m assetgen.stages.{stage} <asset folder>...")
+        raise SystemExit(f"usage: python -m assetsmith.stages.{stage} <asset folder>...")
     if prompts and len(folders) > 1:
         try:
             prompts([(folder, asset.load(folder)) for folder in folders])

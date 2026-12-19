@@ -67,7 +67,7 @@ def digest(salt: str, phrase: str) -> str:
 
 
 def default_config() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetgen" / "private-content.toml"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetsmith" / "private-content.toml"
 
 
 def private_names(config: dict) -> list[str]:

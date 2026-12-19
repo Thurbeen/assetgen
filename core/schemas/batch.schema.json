@@ -1,8 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/batch.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/batch.schema.json",
   "type": "object",
-  "required": ["version", "name", "project", "round", "workers", "stages", "assets"],
+  "required": [
+    "version",
+    "name",
+    "project",
+    "round",
+    "workers",
+    "stages",
+    "assets"
+  ],
   "properties": {
     "version": {
       "type": "integer",
@@ -25,16 +33,26 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["transport", "tool", "image", "variants"],
+        "required": [
+          "transport",
+          "tool",
+          "image",
+          "variants"
+        ],
         "properties": {
           "transport": {
             "anyOf": [
               {
                 "type": "object",
-                "required": ["kind", "argv"],
+                "required": [
+                  "kind",
+                  "argv"
+                ],
                 "properties": {
                   "kind": {
-                    "enum": ["subprocess"]
+                    "enum": [
+                      "subprocess"
+                    ]
                   },
                   "argv": {
                     "type": "array",
@@ -49,10 +67,15 @@
               },
               {
                 "type": "object",
-                "required": ["kind", "url"],
+                "required": [
+                  "kind",
+                  "url"
+                ],
                 "properties": {
                   "kind": {
-                    "enum": ["http"]
+                    "enum": [
+                      "http"
+                    ]
                   },
                   "url": {
                     "type": "string",
@@ -72,10 +95,15 @@
               },
               {
                 "type": "object",
-                "required": ["kind", "stage"],
+                "required": [
+                  "kind",
+                  "stage"
+                ],
                 "properties": {
                   "kind": {
-                    "enum": ["in-process"]
+                    "enum": [
+                      "in-process"
+                    ]
                   },
                   "stage": {
                     "type": "string",
@@ -104,7 +132,9 @@
             "type": "object",
             "additionalProperties": {
               "type": "object",
-              "required": ["min_vram_mib"],
+              "required": [
+                "min_vram_mib"
+              ],
               "properties": {
                 "min_vram_mib": {
                   "type": "integer",
@@ -118,7 +148,13 @@
           },
           "rental": {
             "type": "object",
-            "required": ["image", "gpu_type", "port", "startup_seconds", "seconds_per_job"],
+            "required": [
+              "image",
+              "gpu_type",
+              "port",
+              "startup_seconds",
+              "seconds_per_job"
+            ],
             "properties": {
               "image": {
                 "type": "string",
@@ -156,12 +192,18 @@
                 "minimum": 1
               },
               "cloud": {
-                "enum": ["SECURE", "COMMUNITY"],
+                "enum": [
+                  "SECURE",
+                  "COMMUNITY"
+                ],
                 "description": "the provider's cloud tier; the provider's own default when absent"
               },
               "volume": {
                 "type": "object",
-                "required": ["id", "path"],
+                "required": [
+                  "id",
+                  "path"
+                ],
                 "properties": {
                   "id": {
                     "type": "string",
@@ -197,7 +239,14 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["stage", "worker", "needs", "params", "gate", "placement"],
+        "required": [
+          "stage",
+          "worker",
+          "needs",
+          "params",
+          "gate",
+          "placement"
+        ],
         "properties": {
           "stage": {
             "type": "string",
@@ -221,11 +270,19 @@
             "additionalProperties": {}
           },
           "gate": {
-            "enum": ["checks", "qa", "owner"],
+            "enum": [
+              "checks",
+              "qa",
+              "owner"
+            ],
             "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
           },
           "placement": {
-            "enum": ["local", "rented", "auto"]
+            "enum": [
+              "local",
+              "rented",
+              "auto"
+            ]
           }
         },
         "additionalProperties": false
@@ -236,7 +293,11 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "kind", "params"],
+        "required": [
+          "id",
+          "kind",
+          "params"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -261,7 +322,10 @@
               "patternProperties": {
                 "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$": {
                   "type": "object",
-                  "required": ["file", "sha256"],
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
                   "properties": {
                     "file": {
                       "$ref": "common.schema.json#/$defs/store_path"
@@ -283,7 +347,10 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["stage", "round"],
+              "required": [
+                "stage",
+                "round"
+              ],
               "properties": {
                 "stage": {
                   "type": "string",
@@ -302,7 +369,10 @@
           },
           "brief": {
             "type": "object",
-            "required": ["prompt", "seed"],
+            "required": [
+              "prompt",
+              "seed"
+            ],
             "properties": {
               "prompt": {
                 "type": "string",

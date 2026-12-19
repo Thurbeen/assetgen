@@ -74,7 +74,7 @@ def train(folder: JobFolder) -> None:
     shown = (held_out or trained)[0]
     trainer, drawer = models(params.get("model", "klein-base-4b"), settings.draw_steps)
 
-    state = Path(os.environ.get("ASSETGEN_TURNS_STATE", Path.home() / ".cache" / "assetgen" / "turns"))
+    state = Path(os.environ.get("ASSETSMITH_TURNS_STATE", Path.home() / ".cache" / "assetsmith" / "turns"))
     state = state / folder.job["job_key"]
     samples = folder.out / "samples"
     if (state / "samples").exists():

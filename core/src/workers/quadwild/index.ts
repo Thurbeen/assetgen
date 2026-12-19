@@ -3,7 +3,7 @@ import type { Batch, Worker } from "../../runner/schema.ts";
 
 export const QUADWILD_VERSION = "0.0.2";
 export const QUADWILD_TOOL = "quadwild-bimdf";
-export const QUADWILD_IMAGE = `localhost/assetgen-quadwild:${QUADWILD_VERSION}`;
+export const QUADWILD_IMAGE = `localhost/assetsmith-quadwild:${QUADWILD_VERSION}`;
 export const RETOPO_STAGE = "retopo";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..", "..", "..");
