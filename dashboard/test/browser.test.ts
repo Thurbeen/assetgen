@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,6 +21,7 @@ const READY: Record<string, string> = {
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.lane')",
+  "/fleet": "document.querySelector('.task')",
 };
 const ROUTES = Object.keys(READY);
 const ASSET_READY = "document.querySelector('.stage img')";
@@ -37,7 +38,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/review", "/gallery"];
+const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -227,8 +228,38 @@ function buildFixture(root: string): string {
       notify: [],
     },
     device: { sample_seconds: 1, nvidia_smi: ["nvidia-smi-is-not-installed-here"] },
+    fleet: { command: [buildFleet(root)], labels: { step: "example/step" } },
   });
   return config;
+}
+
+const LONG_QUESTION =
+  "1. Pick the redraw scope for every asset that failed the palette check in the last round: A redraw all of them now, B redraw only the ones with a major finding, C wait for the next style adapter round. Recommend B: it keeps the rented batch small, see https://example.test/a/very/long/link/to/the/batch/plan/that/has/no/place/to/break.";
+
+function buildFleet(root: string): string {
+  const tasks = join(root, "tasks.json");
+  writeJson(tasks, [
+    {
+      metadata: {
+        name: "a-task-with-two-long-questions",
+        labels: {
+          "assetgen.dev/project": "default",
+          "example/step": "an-unusually-long-step-name-that-cannot-break-anywhere-on-a-narrow-phone-screen",
+        },
+      },
+      status: {
+        phase: "Running",
+        declared: [
+          { kind: "Question", id: "gate-scope-g1", text: LONG_QUESTION },
+          { kind: "Question", id: "gate-palette-g1", text: LONG_QUESTION },
+        ],
+      },
+    },
+  ]);
+  const fleet = join(root, "fleet");
+  writeFileSync(fleet, `#!/bin/sh\ncase "$1 $2" in 'list task') cat '${tasks}';; *) echo '[]';; esac\n`);
+  chmodSync(fleet, 0o755);
+  return fleet;
 }
 
 function freePort(): Promise<number> {
@@ -791,5 +822,37 @@ describe("assetgen dashboard in a browser", {
       left: true,
       right: true,
     });
+  });
+  test("a Fleet card clamps long Question text to two lines and fits a phone", async () => {
+    for (const viewport of [desktop, ...phones, ...landscapes]) {
+      await at(viewport, "/fleet");
+      const card = await browser.evaluate<{
+        width: number;
+        lines: number[];
+        height: number;
+        overflow: string[];
+        clipped: string[];
+        focusedLines: number;
+      }>(`(() => {
+        const visible = ${VISIBLE};
+        const task = document.querySelector(".task");
+        const texts = [...task.querySelectorAll(".question-text")];
+        return {
+          width: innerWidth,
+          lines: texts.map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))),
+          height: Math.round(task.getBoundingClientRect().height),
+          overflow: [task, ...task.querySelectorAll("*")].filter(visible).filter((e) => e.getBoundingClientRect().right > Math.min(innerWidth, task.getBoundingClientRect().right) + 1).map((e) => e.tagName + "." + e.className),
+          clipped: ${viewport.touch} ? [...task.querySelectorAll("*")].filter(visible).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className) : [],
+          focusedLines: (() => { texts[0].focus(); const r = Math.round(texts[0].getBoundingClientRect().height / parseFloat(getComputedStyle(texts[0]).lineHeight)); texts[0].blur(); return r; })(),
+        };
+      })()`);
+      assert.equal(card.width, viewport.width, `${viewport.name} the page keeps the device width`);
+      assert.deepEqual(card.overflow, [], `${viewport.name} nothing runs past the card`);
+      assert.deepEqual(card.clipped, [], `${viewport.name} no text is cut off sideways`);
+      if (!landscapes.includes(viewport))
+        assert.ok(card.height < viewport.height / 2, `${viewport.name} card height ${card.height}`);
+      assert.deepEqual(card.lines, [2, 2], `${viewport.name} question lines`);
+      assert.ok(card.focusedLines > 2, `${viewport.name} a focused Question shows its full text`);
+    }
   });
 });
