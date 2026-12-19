@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
+import { recordReview } from "../../core/src/runner/reviews.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
@@ -230,6 +231,80 @@ describe("gate 1 on the dashboard", () => {
       );
       for (let i = 0; picksOf("lamp").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(picksOf("lamp"), ["preview/r1/design-3.png"]);
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+describe("gate 1 after the designs were drawn again", () => {
+  let world: World;
+  let base: string;
+  let server: ChildProcess;
+  const pinnedOf = (asset: string) =>
+    readQueue(world.store).flatMap((entry) =>
+      entry.batch.assets.flatMap((spec) =>
+        spec.id === asset ? Object.values(spec.inputs?.concept ?? {}).map((pin) => pin.file) : [],
+      ),
+    );
+
+  before(async () => {
+    world = makeWorld();
+    assert.equal(addBatch(world, previewed(world, "vase")).code, 0);
+    cli(world, "run");
+    recordReview(world.store, {
+      asset: "vase",
+      round: "r1",
+      stage: "preview",
+      decision: "redo",
+      comment: "rounder",
+      by: "owner",
+    });
+    cli(world, "run");
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
+  });
+
+  after(() => server?.kill());
+
+  test("the steps report offers every round's designs, newest round first", async () => {
+    const report = (await (await fetch(`${base}/p/demo/api/steps`)).json()) as {
+      assets: { id: string; previews?: { round: string; designs: { path: string; url: string }[] }[] }[];
+    };
+    const vase = report.assets.find((asset) => asset.id === "vase");
+    assert.deepEqual(
+      vase?.previews?.map(({ round, designs }) => [round, designs.map((design) => design.path.split("/").at(-1))]),
+      [
+        ["r1-2", DESIGNS],
+        ["r1", DESIGNS],
+      ],
+    );
+    assert.ok(vase?.previews?.every(({ designs }) => designs.every((design) => design.url)));
+  });
+
+  const phone = VIEWPORTS.find((v) => v.name === "phone-390");
+  test("the run at gate 1 labels each round, and a pick from the redrawn round is stored", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      if (phone) await browser.viewport(phone);
+      await browser.open(
+        `${base}/p/demo/workflow`,
+        `document.querySelector('[data-gate="gate-1"] a[data-waiting="vase"]')`,
+      );
+      await browser.evaluate(`document.querySelector('[data-gate="gate-1"] a[data-waiting="vase"]').click()`);
+      const buttons = `.run[data-run="vase|previews-vase"] [data-action="step-pick"]`;
+      await browser.until(`document.querySelectorAll('${buttons}').length === 6`, "six pick buttons on vase's run");
+      const seen = await browser.evaluate<{ picks: string[]; labels: string[] }>(`(() => ({
+        picks: [...document.querySelectorAll('${buttons}')].map((b) => b.dataset.round + "/" + b.dataset.design),
+        labels: [...document.querySelectorAll('.run[data-run="vase|previews-vase"] [data-design-round]')].map((l) => l.textContent.trim()),
+      }))()`);
+      assert.deepEqual(seen.picks, ["r1-2/1", "r1-2/2", "r1-2/3", "r1/1", "r1/2", "r1/3"]);
+      assert.deepEqual(seen.labels, ["Round r1-2, the newest", "Round r1"]);
+      await browser.evaluate(`document.querySelector('${buttons}[data-round="r1-2"][data-design="2"]').click()`);
+      for (let i = 0; pinnedOf("vase").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.deepEqual(pinnedOf("vase"), ["preview/r1-2/design-2.png"]);
     } finally {
       await browser.close();
     }

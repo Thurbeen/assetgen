@@ -281,7 +281,7 @@ type StepsReport = {
   live: boolean;
   keepsASeed?: boolean;
   reason?: string;
-  assets: { id: string; kind: string; runs: Run[] }[];
+  assets: { id: string; kind: string; runs: Run[]; previews?: PreviewRound[] }[];
   rentals: Rentals;
 };
 type Waiting = {
@@ -2610,19 +2610,38 @@ const PREVIEW_STAGE = "preview";
 const DESIGN_FILE = /^design-(\d+)\.png$/;
 
 type Design = { design: string; url: string };
+type PreviewRound = { round: string; designs: StepFile[] };
+type DesignRound = { round: string; designs: Design[] };
 
-const designsOf = (run: Run, step: Step): Design[] =>
-  (run.steps.find((s) => s.kind === "stage" && s.stage === step.stage)?.outputs ?? []).flatMap((file) => {
+const designsIn = (files: StepFile[]): Design[] =>
+  files.flatMap((file) => {
     const design = DESIGN_FILE.exec(file.name)?.[1];
     return design && file.url ? [{ design, url: file.url }] : [];
   });
 
-function designPicks(asset: string, designs: Design[], step: Step, key: string, busy: boolean): string {
-  const pick = ({ design, url }: Design) =>
-    `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}"><button class="btn approve" data-action="step-pick" data-design="${esc(design)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
+function designRoundsOf(asset: string, run: Run, step: Step): DesignRound[] {
+  const recorded = state.steps?.assets.find((a) => a.id === asset)?.previews ?? [];
+  const rounds = recorded.map(({ round, designs }) => ({ round, designs: designsIn(designs) }));
+  if (rounds.some(({ designs }) => designs.length)) return rounds.filter(({ designs }) => designs.length);
+  const current = designsIn(run.steps.find((s) => s.kind === "stage" && s.stage === step.stage)?.outputs ?? []);
+  return current.length ? [{ round: step.round ?? "", designs: current }] : [];
+}
+
+function designPicks(asset: string, rounds: DesignRound[], step: Step, key: string, busy: boolean): string {
+  const pick =
+    (round: string) =>
+    ({ design, url }: Design) =>
+      `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}, round ${esc(round)}"><button class="btn approve" data-action="step-pick" data-round="${esc(round)}" data-design="${esc(design)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
+  const labelled = rounds.length > 1;
+  const groups = rounds
+    .map(
+      ({ round, designs }, index) =>
+        `${labelled ? `<p class="mono note" data-design-round="${esc(round)}">Round ${esc(round)}${index === 0 ? ", the newest" : ""}</p>` : ""}<div class="designs">${designs.map(pick(round)).join("")}</div>`,
+    )
+    .join("");
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
-    <p class="mono note">Gate 1: pick one design. Batch A redraws it in high quality.</p>
-    <div class="designs">${designs.map(pick).join("")}</div>
+    <p class="mono note">Gate 1: pick one design${labelled ? " from any round" : ""}. Batch A redraws it in high quality.</p>
+    ${groups}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
     <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div></div>`;
 }
@@ -2633,8 +2652,8 @@ function stepActions(asset: string, run: Run, step: Step): string {
   if (!state.steps?.runner || !stepReady(run.steps, step)) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
-  const designs = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designsOf(run, step) : [];
-  if (designs.length) return designPicks(asset, designs, step, key, busy);
+  const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
+  if (rounds.length) return designPicks(asset, rounds, step, key, busy);
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
@@ -2909,7 +2928,7 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
   state.stepSending = key;
   render();
   try {
-    const where = { asset: holder.dataset.asset, round: holder.dataset.round };
+    const where = { asset: holder.dataset.asset, round: (picking && clicked?.dataset.round) || holder.dataset.round };
     const res = await fetch(`${BASE}/api/${picking ? "designs/pick" : "stage-reviews"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

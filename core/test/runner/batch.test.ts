@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
+import { stepsReport } from "../../src/steps.ts";
 import type { StatusReport } from "../../src/runner/status.ts";
 import { heroManifest, makeStore } from "../fixture-store.ts";
 import {
@@ -369,6 +370,8 @@ test("a batch that names an asset with a version 1 manifest is refused and the m
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), heroManifest());
   assert.deepEqual(started(world), ["anvil/concept"]);
   assert.match(cli(world, "status").stdout, /batch b1: refused/);
+  const hero = stepsReport(world.store).assets.find((asset) => asset.id === "hero");
+  assert.deepEqual([hero?.runs[0]?.state, hero?.previews], ["refused", undefined]);
 });
 
 test("a manifest that cannot be read refuses the batch that names it and the other batches run", () => {
