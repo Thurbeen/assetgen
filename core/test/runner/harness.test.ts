@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { until } from "./support.ts";
@@ -8,8 +8,11 @@ import { until } from "./support.ts";
 const STRAY_WORKER = join(import.meta.dirname, "stray-worker.ts");
 
 const alive = (pid: number) => {
-  const stat = `/proc/${pid}/stat`;
-  return existsSync(stat) && !/^\d+ \(.*\) Z/.test(readFileSync(stat, "utf8"));
+  try {
+    return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return false;
+  }
 };
 
 async function workerLeftBy(ending: "failure" | "argument" | "SIGTERM" | "SIGINT" | "SIGHUP"): Promise<number> {
