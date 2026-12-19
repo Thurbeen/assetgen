@@ -51,10 +51,12 @@ function built(build: () => Batch): Batch {
   }
 }
 
+const FINISHED = new Set(["done", "refused"]);
+
 function queuedBatchAOf(store: string, asset: string, round: string): string | undefined {
   return readQueue(store).find(
     (entry) =>
-      entry.state === "queued" &&
+      !FINISHED.has(entry.state) &&
       entry.batch.assets.some(
         (spec) =>
           spec.id === asset &&

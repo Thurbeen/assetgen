@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { readQueue } from "../../core/src/runner/queue.ts";
+import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
@@ -142,13 +142,15 @@ describe("gate 1 with no rental to run batch A", () => {
     assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "queued"]);
   });
 
-  test("with rentals off again, a new pick is refused while an earlier batch A still waits in the queue", async () => {
+  test("with rentals off again, a new pick is refused while an earlier batch A is still in the queue, even after a runner pass", async () => {
     writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
     const pinned = () =>
       readQueue(world.store).flatMap((entry) =>
         entry.batch.assets.flatMap((spec) => Object.values(spec.inputs?.concept ?? {}).map((pin) => pin.file)),
       );
     assert.deepEqual(pinned(), ["preview/r1/design-3.png"]);
+    for (const entry of readQueue(world.store))
+      if (entry.batch.name === "a1-kettle") writeEntry(world.store, { ...entry, state: "waiting" });
     const picked = await pickAt(base, "kettle", 1);
     assert.equal(picked.status, 409);
     assert.match(((await picked.json()) as { error: string }).error, /a1-kettle is queued with an earlier pick/);
