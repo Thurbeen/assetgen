@@ -1887,7 +1887,7 @@ details.rules ul {
 .provenance summary {
   cursor: pointer;
   font-weight: 600;
-  min-height: 28px;
+  min-height: 44px;
   display: flex;
   align-items: center;
 }

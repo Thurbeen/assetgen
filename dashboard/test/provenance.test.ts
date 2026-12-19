@@ -84,12 +84,20 @@ function buildStore(root: string): string {
             params: { profile: "generic", seed: 2, steps: 4, guidance: 3.5, width: 768, height: 1024 },
             metrics: {
               model: "flux2-klein-4b",
-              sides: ["back", "left"],
-              prompts: ["Seen from behind.", "Seen from its left."],
+              prompts: { "concept_back.png": "Seen from behind.", "concept_left.png": "Seen from its left." },
             },
             outputs: { "views/r1/concept_back.png": SHA, "views/r1/concept_left.png": SHA },
           }),
           cutout: v2Stage({ outputs: { "cutout/r1/cutout.png": SHA } }),
+        },
+      },
+      r0: {
+        created_at: "2025-12-01T10:00:00Z",
+        stages: {
+          views: v2Stage({
+            metrics: { sides: ["back", "left"], prompts: ["An older back.", "An older left."] },
+            outputs: { "views/r0/concept_left.png": SHA },
+          }),
         },
       },
     },
@@ -182,12 +190,14 @@ describe("the prompt and generation details of an image", () => {
     });
   });
 
-  test("a view drawn before views recorded a prompt per file takes the prompt of its side", async () => {
+  test("a view gives the prompt recorded for its file, and one drawn before that the prompt of its side", async () => {
     const found = (await (await provenance("teapot/views/r1/concept_left.png")).json()) as Provenance;
     assert.deepEqual(
-      [found.prompt, found.guidance, found.references, found.rules],
-      ["Seen from its left.", 3.5, ["concept/concept.png"], ["profile generic"]],
+      [found.prompt, found.model, found.guidance, found.references, found.rules],
+      ["Seen from its left.", "flux2-klein-4b", 3.5, ["concept/concept.png"], ["profile generic"]],
     );
+    const older = (await (await provenance("teapot/views/r0/concept_left.png")).json()) as Provenance;
+    assert.equal(older.prompt, "An older left.");
   });
 
   test("an image whose stage recorded no prompt says so, and a path outside the store is refused", async () => {

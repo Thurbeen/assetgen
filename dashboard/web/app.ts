@@ -803,7 +803,9 @@ function provenancePanel(path: string | undefined): string {
   if (!path) return "";
   const known = state.provenance.get(path);
   if (known === undefined) void loadProvenance(path);
-  if (known === undefined || known === "loading" || known === "none") return "";
+  if (known === undefined || known === "loading") return "";
+  if (known === "none")
+    return `<details class="provenance" ${state.provenanceOpen ? "open" : ""}><summary>Provenance</summary><p class="note">No generation record for this image.</p></details>`;
   const p = known;
   const details: [string, string | null][] = [
     ["Model", p.model && (p.revision ? `${p.model} @ ${p.revision}` : p.model)],

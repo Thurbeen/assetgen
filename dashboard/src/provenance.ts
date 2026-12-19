@@ -60,7 +60,7 @@ function provenanceIn(stage: string, round: string, record: StageRecord, file: s
     stage,
     round,
     prompt: promptOf(record, file, draw),
-    model: text(params.model, metrics.model, record.model),
+    model: text(metrics.model, params.model, record.model),
     revision: text(recorded.model_revision, metrics.revision, record.model_revision),
     seed: number(draw?.seed, params.seed, recorded.seed, record.seed),
     steps: number(params.steps, params.num_inference_steps),
