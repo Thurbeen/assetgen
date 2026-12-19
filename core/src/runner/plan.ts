@@ -8,6 +8,7 @@ import { readJson, readManifest } from "../store.ts";
 import { TRY_INPUT, WINNER_STAGE } from "../seeds.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
+import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 
@@ -160,6 +161,23 @@ function recordByKey(manifest: Manifest | undefined, key: string): { record: Sta
   return undefined;
 }
 
+function ranWithAnotherAdapter(
+  manifest: Manifest | undefined,
+  identity: JobIdentity,
+  loop: unknown,
+): { record: StageRecord; round: string } | undefined {
+  if (typeof loop !== "string") return undefined;
+  const name = adapterInputName(loop);
+  const { [name]: _current, ...others } = identity.inputs;
+  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {})) {
+    const record = own(stages, identity.stage);
+    const ran = record?.inputs[name];
+    if (record && record.job_key === jobKey({ ...identity, inputs: ran ? { ...others, [name]: ran } : others }))
+      return { record, round };
+  }
+  return undefined;
+}
+
 function freeRound(manifest: Manifest | undefined, stage: string, first: string): string {
   for (let attempt = 1; ; attempt += 1) {
     const round = attempt === 1 ? first : `${first}-${attempt}`;
@@ -231,6 +249,9 @@ function planAsset(
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
     for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
     blockedBy ??= unpinnedTryOf(definition, spec.id, pins, plans.get(WINNER_STAGE));
+    const params = { ...definition.params, ...own(spec.params, definition.stage) };
+    const adapter = typeof params.adapter === "string" ? keptAdapter(store, params.adapter) : null;
+    if (adapter) inputs.push({ name: adapterInputName(adapter.loop), file: adapter.file, sha256: adapter.sha256 });
     if (blockedBy) {
       plans.set(definition.stage, {
         ...at,
@@ -245,7 +266,6 @@ function planAsset(
       throw new Refusal(
         `batch ${batch.name}: stage ${definition.stage} names the worker ${definition.worker}, which the batch does not define`,
       );
-    const params = { ...definition.params, ...own(spec.params, definition.stage) };
     const identity: JobIdentity = {
       stage: definition.stage,
       asset: spec.id,
@@ -256,13 +276,15 @@ function planAsset(
     };
     const comments: string[] = [];
     let redo: Todo["redo"];
-    let found = recordByKey(manifest, jobKey(identity));
+    const lookup = () =>
+      recordByKey(manifest, jobKey(identity)) ?? ranWithAnotherAdapter(manifest, identity, params.adapter);
+    let found = lookup();
     while (found?.record.state === "redo") {
       const comment = decisions.get(found.record)?.comment ?? "";
       comments.push(comment);
       redo = { of: found.round, comment };
       identity.params = { ...params, redo_comments: [...comments] };
-      found = recordByKey(manifest, jobKey(identity));
+      found = lookup();
     }
     const key = jobKey(identity);
     const done = found !== undefined && isProduced(found.record);

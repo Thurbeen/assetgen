@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { queueDueRounds } from "../adapters.ts";
 import { parseReviews, type Review } from "../documents.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import { isProduced, loadManifest, readReviews } from "./plan.ts";
@@ -37,5 +38,6 @@ export function recordReview(
   const entry: Review = { ...request, outputs: { ...record.outputs }, at: at.toISOString() };
   const path = join(store, PIPELINE, "reviews.json");
   writeJsonAtomic(path, parseReviews({ version: 2, entries: [...readReviews(store), entry] }, path));
+  if (entry.decision === "approved") queueDueRounds(store, at);
   return entry;
 }

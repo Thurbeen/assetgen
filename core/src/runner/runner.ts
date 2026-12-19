@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { settleRounds } from "../adapters.ts";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, type Manifest, parseJob, parseManifestV2, type StageRecord } from "../documents.ts";
 import {
@@ -318,7 +319,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if (manifest) saveManifest(store, manifest);
     }
   };
-  const plansOf = (entry: QueueEntry) => planBatch(store, entry.batch, manifests, reviewed.decisions, failed);
+  const plansOf = (entry: QueueEntry) => {
+    settleRounds(store);
+    return planBatch(store, entry.batch, manifests, reviewed.decisions, failed);
+  };
 
   const record = (job: PlannedJob, more: Partial<StageRecord> & { state: StageRecord["state"] }) => {
     const manifest = manifests.get(job.asset) ?? {

@@ -45,6 +45,7 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file, version 2 | the dashboard and the QA agents, through the core |
 | `findings` | `_pipeline/findings.json`: findings about an asset or a whole batch, version 2 | the runner |
 | `settings` | `_pipeline/settings.json`: what the owner sets for a store, such as the [rental](rental.md#settings) settings | the owner |
+| `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md), their round template and their rounds | `assetgen adapters init`, and the core when an approval queues a round |
 | `rental-instance`, `rental-batch` | `_pipeline/rentals/instances/<name>.json` and `_pipeline/rentals/batches/<batch>.json`: what was rented and how its billed seconds were used | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `klein-params` | the params of a job of the [image worker](image-worker.md) | the core |

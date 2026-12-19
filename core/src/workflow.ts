@@ -1,3 +1,4 @@
+import { type AdapterLoopReport, adapterReport } from "./adapters.ts";
 import type { ProjectConfig } from "./project/schema.ts";
 import type { RentalInstance } from "./rentals-report.ts";
 import { seedsOf } from "./seeds.ts";
@@ -14,7 +15,12 @@ export const DEFAULT_WORKFLOW: WorkflowSpec = {
     { id: "cutout", label: "Home cutout", place: "home", stages: ["cutout"] },
     { id: "batch-b", label: "Rented batch B", place: "rented", stages: ["shape", "winner", "texture"] },
     { id: "cpu", label: "CPU: retopo, bake, rig", place: "cpu", stages: ["retopo", "bake", "rig", "game"] },
-    { id: "adapters", label: "Adapter loop", place: "home", stages: ["train", "evaluate"] },
+    {
+      id: "adapters",
+      label: "Adapter loop",
+      place: "home",
+      stages: ["train", "evaluate", "turn-dataset", "turn-lora"],
+    },
   ],
   gates: [
     { id: "gate-1", label: "Gate 1: pick a design", stages: ["preview"] },
@@ -50,6 +56,7 @@ export type LaneReport = LaneSpec & {
   rounds: number;
   rentals: LaneRental[];
   cost: number;
+  adapters: AdapterLoopReport[];
 };
 
 export type GateReport = UserGateSpec & { waiting: AssetPosition[] };
@@ -130,9 +137,13 @@ function assetPosition(asset: AssetSteps, spec: WorkflowSpec): AssetPosition | u
 }
 
 export const workflowReport = (store: string, configured: ProjectConfig["workflow"] = {}, now = Date.now()) =>
-  workflowOf(stepsReport(store, now), configured);
+  workflowOf(stepsReport(store, now), configured, adapterReport(store));
 
-export function workflowOf(report: StepsReport, configured: ProjectConfig["workflow"] = {}): WorkflowReport {
+export function workflowOf(
+  report: StepsReport,
+  configured: ProjectConfig["workflow"] = {},
+  adapters: AdapterLoopReport[] = [],
+): WorkflowReport {
   const spec = workflowSpec(configured);
   const runs = report.assets.flatMap((asset) => asset.runs.map((run) => ({ asset, run })));
   const latest = report.assets.flatMap((asset) => {
@@ -150,6 +161,7 @@ export function workflowOf(report: StepsReport, configured: ProjectConfig["workf
       rounds: new Set(using.map(({ run }) => `${run.batch}/${run.round}`)).size,
       rentals,
       cost: rentals.reduce((sum, rental) => sum + rental.cost, 0),
+      adapters: adapters.filter((loop) => loop.stages.some(mine)),
     };
   });
   const gates = spec.gates.map((gate) => ({
