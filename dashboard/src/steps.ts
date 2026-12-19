@@ -139,7 +139,7 @@ export function workflow(config: Config) {
   };
 }
 
-const OPEN_STATES = new Set(["waiting", "running", "failed", "blocked"]);
+const OPEN_STATES = new Set(["queued", "running", "waiting-for-you", "failed", "blocked"]);
 
 export async function workflowGraph(config: Config) {
   const base = `/p/${config.id}`;
@@ -161,7 +161,7 @@ export async function workflowGraph(config: Config) {
       const label = node.stage ? (config.steps.labels[node.stage] ?? node.label) : node.label;
       const open = node.assets.filter((asset) => OPEN_STATES.has(asset.state));
       const shown = open.length ? open : node.assets;
-      const first = node.assets.find((asset) => asset.state === "waiting") ?? open[0];
+      const first = node.assets.find((asset) => asset.state === "waiting-for-you") ?? open[0];
       const lane = node.lane ? lanes.get(node.lane) : undefined;
       return {
         ...node,

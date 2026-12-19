@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
-import { ceilingWarning, DEFAULT_WORKFLOW, workflowReport, workflowSpec } from "../src/workflow.ts";
+import { stepsReport } from "../src/steps.ts";
+import { ceilingWarning, DEFAULT_WORKFLOW, workflowOf, workflowReport, workflowSpec } from "../src/workflow.ts";
+import { workflowGraph } from "../src/workflow-graph.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
 const approve = (world: World, asset: string, name: string) => {
@@ -151,4 +153,23 @@ test("the ceiling warning starts past 80 % and never fires with no ceiling to sp
   assert.equal(ceilingWarning(80.5, 100), true);
   assert.equal(ceilingWarning(0, 0), false);
   assert.equal(ceilingWarning(5, null), false);
+});
+
+test("a picked design waits for a rental at the project's first stage after the previews, whatever its name", () => {
+  const world = makeWorld();
+  const previews = batch(world, "b1", ["vase"], [stage("preview", { gate: "owner", params: { files: ["design.png"] } })]);
+  assert.equal(addBatch(world, previews).code, 0);
+  cli(world, "run");
+  approve(world, "vase", "preview");
+  const configured = {
+    lanes: [
+      { id: "previews", label: "Previews", place: "home" as const, stages: ["preview"] },
+      { id: "drawing", label: "Drawing", place: "rented" as const, stages: ["sketch", "turnaround"] },
+    ],
+  };
+  const report = stepsReport(world.store);
+  const vase = workflowOf(report, configured).assets.find((a) => a.asset === "vase");
+  assert.deepEqual([vase?.status, vase?.lane], ["waits-on-rental", "drawing"]);
+  const sketch = workflowGraph(report, workflowSpec(configured)).nodes.find((n) => n.id === "sketch");
+  assert.deepEqual([sketch?.counts.blocked, sketch?.blocked], [1, ["rentals off"]]);
 });

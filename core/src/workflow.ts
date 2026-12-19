@@ -134,15 +134,14 @@ const laneRental = ({ name, id, batch, gpu_type, state, cost, forgotten }: Renta
   forgotten,
 });
 
-export const BATCH_A_FIRST_STAGE = "concept";
-
 const pickedPreviewsOnly = (run: Run) =>
   run.steps.some((step) => step.kind === "gate" && step.stage === PREVIEW_STAGE) &&
   run.steps.every((step) => step.stage === PREVIEW_STAGE);
 
 function waitingForARental(position: AssetPosition, run: Run, spec: WorkflowSpec): AssetPosition {
   if (position.status !== "done" || !pickedPreviewsOnly(run)) return position;
-  const lane = spec.lanes.find((candidate) => candidate.stages.includes(BATCH_A_FIRST_STAGE))?.id ?? null;
+  const next = spec.lanes.flatMap((candidate) => candidate.stages).find((stage) => stage !== PREVIEW_STAGE);
+  const lane = spec.lanes.find((candidate) => next !== undefined && candidate.stages.includes(next))?.id ?? null;
   return { ...position, lane, stage: null, status: "waits-on-rental", detail: WAITS_FOR_A_RENTAL };
 }
 

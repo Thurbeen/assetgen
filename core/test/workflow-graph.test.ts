@@ -73,44 +73,44 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
 
   test("the counts say how many assets are where, and why one is blocked", () => {
     assert.deepEqual(node("preview")?.counts, {
-      waiting: 0,
+      queued: 0,
+      "waiting-for-you": 0,
       running: 0,
       done: 4,
       failed: 0,
       blocked: 0,
-      "waits-for-rental": 0,
     });
     assert.deepEqual(node("gate-1")?.counts, {
-      waiting: 1,
+      queued: 0,
+      "waiting-for-you": 1,
       running: 0,
       done: 3,
       failed: 0,
       blocked: 0,
-      "waits-for-rental": 0,
     });
     assert.deepEqual(node("concept")?.counts, {
-      waiting: 0,
+      queued: 0,
+      "waiting-for-you": 0,
       running: 0,
       done: 2,
       failed: 1,
       blocked: 1,
-      "waits-for-rental": 0,
     });
     assert.deepEqual(node("gate-2")?.counts, {
-      waiting: 1,
+      queued: 0,
+      "waiting-for-you": 1,
       running: 0,
       done: 1,
       failed: 0,
       blocked: 2,
-      "waits-for-rental": 0,
     });
     assert.deepEqual(node("shape")?.counts, {
-      waiting: 0,
+      queued: 0,
+      "waiting-for-you": 0,
       running: 0,
       done: 1,
       failed: 0,
       blocked: 3,
-      "waits-for-rental": 0,
     });
     assert.ok(node("concept")?.blocked.some((reason) => /preview/.test(reason)));
     assert.deepEqual(node("preview")?.blocked, []);
@@ -120,7 +120,7 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     assert.deepEqual(
       node("gate-1")?.assets.map((a) => [a.asset, a.state, a.batch]),
       [
-        ["kettle", "waiting", "b1"],
+        ["kettle", "waiting-for-you", "b1"],
         ["crate", "done", "b1"],
         ["lamp", "done", "b1"],
         ["stool", "done", "b1"],
@@ -140,12 +140,12 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     assert.ok(!planned.includes("concept"));
     assert.ok(full.edges.some((e) => e.from === "shape" && e.to === "winner"));
     assert.deepEqual(full.nodes.find((n) => n.id === "texture")?.counts, {
-      waiting: 0,
+      queued: 0,
+      "waiting-for-you": 0,
       running: 0,
       done: 0,
       failed: 0,
       blocked: 0,
-      "waits-for-rental": 0,
     });
     assert.equal(node("concept")?.planned, false);
   });
@@ -163,13 +163,13 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     approve(rented, "vase", "preview");
     cli(rented, "run");
     const concept = workflowGraph(stepsReport(rented.store), workflowSpec()).nodes.find((n) => n.id === "concept");
-    assert.equal(concept?.counts["waits-for-rental"], 1);
+    assert.equal(concept?.counts.blocked, 1);
     assert.equal(concept?.planned, true);
     assert.deepEqual(
       concept?.assets.map((a) => [a.asset, a.state, a.batch]),
-      [["vase", "waits-for-rental", "p1"]],
+      [["vase", "blocked", "p1"]],
     );
-    assert.ok(concept?.blocked.some((reason) => /rental/.test(reason)));
+    assert.deepEqual(concept?.blocked, ["rentals off"]);
   });
 
   test("a store with no runs shows every stage and gate of the spec in order, all planned", () => {
@@ -220,7 +220,17 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
       lane.id === "batch-a" ? { ...lane, stages: ["views", "concept"] } : lane,
     );
     const nodes = workflowGraph(stepsReport(rented.store), { ...DEFAULT_WORKFLOW, lanes }).nodes;
-    assert.equal(nodes.find((n) => n.id === "views")?.counts["waits-for-rental"], 1);
-    assert.equal(nodes.find((n) => n.id === "concept")?.counts["waits-for-rental"], 0);
+    assert.equal(nodes.find((n) => n.id === "views")?.counts.blocked, 1);
+    assert.equal(nodes.find((n) => n.id === "concept")?.counts.blocked, 0);
+  });
+
+  test("a running node gives the share of its work done when the worker reports progress", () => {
+    const report = stepsReport(world.store);
+    const step = report.assets.find((a) => a.id === "kettle")?.runs[0]?.steps.find((s) => s.stage === "preview");
+    assert.ok(step);
+    Object.assign(step, { state: "running", progress: { step: 3, total: 4, series: {}, samples: [] } });
+    const preview = workflowGraph(report, usedOnly).nodes.find((n) => n.id === "preview");
+    assert.deepEqual([preview?.counts.running, preview?.percent], [1, 75]);
+    assert.equal(node("preview")?.percent, undefined);
   });
 });
