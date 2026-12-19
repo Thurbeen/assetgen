@@ -292,7 +292,7 @@ test("previews draw on distilled klein 4B and batch A on base 4B, and a project 
     workflow: { models: { previews: "klein-base-4b" as const, "batch-a": "klein-4b" as const } },
   };
   const preview = previewBatch({ name: "p", project: "Fixture", round: "r1", profile: swapped, assets: [hero] });
-  assert.equal((preview.assets[0]?.params.preview as { model?: string }).model, "klein-base-4b");
+  assert.equal((preview.assets[0]?.params.preview as { model?: string } | undefined)?.model, "klein-base-4b");
   const repicked = pick(world, 1, swapped).queued.batch.assets[0]?.params.concept as { model?: string };
   assert.equal(repicked.model, "klein-4b");
 });

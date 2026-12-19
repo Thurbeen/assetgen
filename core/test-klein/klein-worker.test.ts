@@ -93,7 +93,7 @@ test("a batch of concept and views jobs gives rounds with sha256, provenance and
     sha256OfFile(join(world.store, "sword", "concept", "r1", "concept.png")),
   );
   assert.deepEqual(concept.provenance, {
-    model_revision: "stand-in@1",
+    model_revision: "stand-in@1/klein-base-4b",
     tool_versions: concept.provenance.tool_versions,
     seed: 11,
     assetgen_commit: "testcommit",
