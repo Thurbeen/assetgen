@@ -134,13 +134,16 @@ const laneRental = ({ name, id, batch, gpu_type, state, cost, forgotten }: Renta
   forgotten,
 });
 
-const BATCH_A_LANE = "batch-a";
+const BATCH_A_FIRST_STAGE = "concept";
 
-const onlyPreviews = (run: Run) => run.steps.every((step) => step.stage === PREVIEW_STAGE);
+const pickedPreviewsOnly = (run: Run) =>
+  run.steps.some((step) => step.kind === "gate" && step.stage === PREVIEW_STAGE) &&
+  run.steps.every((step) => step.stage === PREVIEW_STAGE);
 
-function waitingForARental(position: AssetPosition, run: Run): AssetPosition {
-  if (position.status !== "done" || !onlyPreviews(run)) return position;
-  return { ...position, lane: BATCH_A_LANE, stage: null, status: "waits-on-rental", detail: WAITS_FOR_A_RENTAL };
+function waitingForARental(position: AssetPosition, run: Run, spec: WorkflowSpec): AssetPosition {
+  if (position.status !== "done" || !pickedPreviewsOnly(run)) return position;
+  const lane = spec.lanes.find((candidate) => candidate.stages.includes(BATCH_A_FIRST_STAGE))?.id ?? null;
+  return { ...position, lane, stage: null, status: "waits-on-rental", detail: WAITS_FOR_A_RENTAL };
 }
 
 function assetPosition(asset: AssetSteps, spec: WorkflowSpec): AssetPosition | undefined {
@@ -149,7 +152,7 @@ function assetPosition(asset: AssetSteps, spec: WorkflowSpec): AssetPosition | u
   const latest = positions.at(-1);
   return (
     positions.find((position) => position.status === "waits-on-user") ??
-    (latest && last ? waitingForARental(latest, last) : latest)
+    (latest && last ? waitingForARental(latest, last, spec) : latest)
   );
 }
 

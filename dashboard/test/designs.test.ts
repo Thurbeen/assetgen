@@ -129,6 +129,17 @@ describe("gate 1 with no rental to run batch A", () => {
       readQueue(world.store).map((entry) => entry.batch.name),
       queuedBefore,
     );
+    const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
+    assert.equal(kettle?.status, "waits-on-rental");
+  });
+
+  test("once rentals are allowed, picking again queues batch A", async () => {
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    const picked = await pickAt(base, "kettle", 3);
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.deepEqual(await picked.json(), { batch: "a1-kettle" });
+    const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
+    assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "queued"]);
   });
 });
 
