@@ -81,7 +81,7 @@ def failed(job: Job, model: Model, error: str) -> JobResult:
         "status": "failed",
         "outputs": {},
         "metrics": {},
-        "model_revision": model.revision_of(job["params"].get("model", DEFAULT_MODEL)),
+        "model_revision": model.revision,
         "tool_versions": model.tool_versions(),
         "error": error[-ERROR_TAIL_CHARACTERS:],
     }

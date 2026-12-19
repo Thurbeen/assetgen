@@ -70,7 +70,7 @@ A job's `params.model` picks one of two pinned models, both Apache-2.0:
 
 | `model` | Repository and revision | Guidance | Used by |
 | --- | --- | --- | --- |
-| `klein-4b` | `black-forest-labs/FLUX.2-klein-4B` at `e7b7dc27f91deacad38e78976d1f2b499d76a294` | 1.0: distilled, 4 steps | home previews, nf4 with the `default` variant |
+| `klein-4b` | `black-forest-labs/FLUX.2-klein-4B` at `e7b7dc27f91deacad38e78976d1f2b499d76a294` | 1.0: distilled, made for 4 steps; the steps come from the draft tier | home previews, nf4 with the `default` variant |
 | `klein-base-4b` | `black-forest-labs/FLUX.2-klein-base-4B` at `a3b4f4849157f664bdbc776fd7453c2783562f4d` | 4.0 against an empty prompt | the rented HQ redraw of batch A with `full`, any job that names no model, and the [turn adapter](turn-adapter.md)'s training |
 
 The project config's `workflow.models` sets the model of the `previews` and `batch-a` lanes; those are the defaults. The model is in the params, so it is in the job key, and the result's `model_revision` names the repository and revision that drew. The worker caches prompt embeddings per model and reloads the transformer when a job asks for the other model. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either with `use_adapter`. The `inference` group pins the versions of torch, diffusers, transformers, bitsandbytes and accelerate that the repository's `uv.lock` holds, so the worker draws with the libraries the Python stage draws with.
