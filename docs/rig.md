@@ -40,4 +40,4 @@ A rider model holds only parts named `rider*` and `mount*` (any case; the params
 
 ## Tests
 
-`core/test-blender/rig.test.ts` runs Blender on the [example project](../examples/tabletop/README.md). A T-pose humanoid and a rider on a mount, both built from the shared skeletons, play the shared clips with no inverted face. The rider file has two skins. A creature and a still kind are refused, and so is a rider with a third part. A rider thinner at the hips folds triangles in `walk` and fails `maxInvertedFaces`. The tests also check that the clips drive only the rider's joints.
+`core/test-blender/rig.test.ts` runs Blender on the [example project](../examples/tabletop/README.md). A T-pose humanoid and a rider on a mount, both built from the shared skeletons, play the shared clips with no inverted face. The rider file has two skins. A creature and a still kind are refused, and so is a rider with a third part. A rider thinner at the hips folds triangles in `walk` and fails `maxInvertedFaces`. The tests also check that the clips drive only the rider's joints, and that a rider with two rider parts rigs after `uvs` and `bake`, the order the workflow runs.

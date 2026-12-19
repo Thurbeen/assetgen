@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Final
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -10,6 +11,7 @@ from . import scene
 from .jobs import JobFolder, Metrics, OperationFailure
 
 BAKED_FILE = "baked.glb"
+PART_ATTRIBUTE = "assetgen_part"
 DEFAULT_SIZE = 1024
 DEFAULT_MARGIN_PIXELS = 8
 CAGE_SHARE_OF_DIAGONAL = 0.02
@@ -135,6 +137,40 @@ def image_node(tree: bpy.types.NodeTree, image: bpy.types.Image) -> bpy.types.No
     return node
 
 
+def tag_parts(parts: list[bpy.types.Object]) -> list[str]:
+    for index, part in enumerate(parts):
+        mesh = scene.mesh_of(part)
+        layer = mesh.attributes.new(PART_ATTRIBUTE, "INT", "FACE")
+        assert isinstance(layer, bpy.types.IntAttribute)
+        layer.data.foreach_set("value", [index] * len(mesh.polygons))
+    return [part.name for part in parts]
+
+
+def keep_faces_of(part: bpy.types.Object, index: int) -> None:
+    mesh = scene.mesh_of(part)
+    soup = bmesh.new()
+    soup.from_mesh(mesh)
+    layer = soup.faces.layers.int[PART_ATTRIBUTE]
+    bmesh.ops.delete(soup, geom=[face for face in soup.faces if face[layer] != index], context="FACES")
+    soup.to_mesh(mesh)
+    soup.free()
+    mesh.attributes.remove(mesh.attributes[PART_ATTRIBUTE])
+
+
+def split_parts(joined: bpy.types.Object, names: list[str]) -> None:
+    parts: list[bpy.types.Object] = []
+    for index in range(len(names)):
+        part = joined.copy()
+        assert part is not None
+        part.data = scene.mesh_of(joined).copy()
+        scene.current().collection.objects.link(part)
+        keep_faces_of(part, index)
+        parts.append(part)
+    bpy.data.objects.remove(joined)
+    for part, name in zip(parts, names, strict=True):
+        part.name = name
+
+
 def target_material(
     low: bpy.types.Object, images: dict[str, bpy.types.Image]
 ) -> tuple[bpy.types.Material, dict[str, bpy.types.Node]]:
@@ -185,6 +221,7 @@ def run(job: JobFolder) -> Metrics:
     high_triangles = scene.counts()["triangles"]
     low_name, low_parts = loaded(job, "low")
     require_uvs(low_name, low_parts)
+    low_names = tag_parts(low_parts)
     low = scene.join(low_parts)
     cage = job.number("cage_extrusion", CAGE_SHARE_OF_DIAGONAL * diagonal(low))
     render = scene.current()
@@ -206,6 +243,7 @@ def run(job: JobFolder) -> Metrics:
         image.pack()
     for part in high:
         bpy.data.objects.remove(part)
+    split_parts(low, low_names)
     scene.export_glb(job.out / BAKED_FILE)
     return {
         "high": high_name,

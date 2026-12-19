@@ -120,13 +120,13 @@ def refuse_unclaimed(name: str, parts: list[bpy.types.Object], prefixes: tuple[s
         )
 
 
-def named_parts(name: str, parts: list[bpy.types.Object], wanted: str) -> bpy.types.Object:
+def named_parts(name: str, parts: list[bpy.types.Object], wanted: str) -> list[bpy.types.Object]:
     found = [part for part in parts if claims(part, wanted)]
     if not found:
         raise OperationFailure(
             f"a rider model holds a rider part and a mount part; {name} has no part named {wanted}*: {', '.join(p.name for p in parts)}"
         )
-    return scene.join(found)
+    return found
 
 
 def run(job: JobFolder) -> Checked:
@@ -149,8 +149,8 @@ def run(job: JobFolder) -> Checked:
     if body == "rider":
         prefixes = (job.text("rider_part", "rider"), job.text("mount_part", "mount"))
         refuse_unclaimed(name, parts, prefixes)
-        rider = named_parts(name, parts, prefixes[0])
-        mount = named_parts(name, parts, prefixes[1])
+        riders, mounts = (named_parts(name, parts, prefix) for prefix in prefixes)
+        rider, mount = scene.join(riders), scene.join(mounts)
         skinned = [rider, mount]
         animated, rig = rider, rig_part(rider, "rider-rig", humanoid_bones, uniform=True)
         mount_bones = skeletons.mount()

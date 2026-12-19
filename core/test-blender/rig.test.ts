@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { before, test } from "node:test";
 import { readProject } from "../src/project/index.ts";
 import type { Batch } from "../src/runner/schema.ts";
-import { blenderStage, blenderWorker, rigParams, rigStage } from "../src/workers/blender/index.ts";
+import {
+  bakeStage,
+  bakeWorker,
+  blenderStage,
+  blenderWorker,
+  rigParams,
+  rigStage,
+} from "../src/workers/blender/index.ts";
 import { addBatch, CLI, makeWorld, stage, type World } from "../test/runner/support.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
@@ -15,6 +22,7 @@ const EXAMPLE = readProject(join(REPOSITORY, "examples", "tabletop", "project.js
 const RIG_RUN_TIMEOUT_MS = 600_000;
 const SHARED_CLIPS = ["idle", "walk"];
 const HUMANOID_BONES = 17;
+const BAKED_MAP_SIDE = 32;
 
 type StageRecord = {
   state: string;
@@ -50,6 +58,24 @@ function rigBatch(asset: { id: string; kind: string }, script: string, rigAs = a
   };
 }
 
+function bakedRiderBatch(asset: { id: string; kind: string }, script: string): Batch {
+  return {
+    version: 2,
+    name: asset.id,
+    project: "Tabletop",
+    round: "r1",
+    workers: { source, blender: blenderWorker(), bake: bakeWorker() },
+    stages: [
+      stage("code", { worker: "source", params: { files: { "model.py": join(FIXTURES, script) } } }),
+      { ...blenderStage("model", { needs: ["code"], params: { script: "code/model.py" } }), stage: "retopo" },
+      blenderStage("unwrap", { needs: ["retopo"] }),
+      bakeStage({ high: "retopo/model.glb", low: "uvs/unwrapped.glb", size: BAKED_MAP_SIDE }),
+      rigStage(rigParams(EXAMPLE, { ...asset, id: "beetle-rider" })),
+    ],
+    assets: [{ id: asset.id, kind: asset.kind, params: {} }],
+  };
+}
+
 const stageOf = (world: World, asset: string, name: string): StageRecord => {
   const manifest = JSON.parse(readFileSync(join(world.store, asset, "manifest.json"), "utf8")) as {
     rounds: Record<string, { stages: Record<string, StageRecord> }>;
@@ -71,6 +97,10 @@ before(
     world = makeWorld();
     assert.equal(addBatch(world, rigBatch({ id: "scout", kind: "meeple" }, "humanoid_model.py")).code, 0);
     assert.equal(addBatch(world, rigBatch({ id: "beetle-rider", kind: "meeple" }, "rider_model.py")).code, 0);
+    assert.equal(
+      addBatch(world, bakedRiderBatch({ id: "packed-rider", kind: "meeple" }, "packed_rider_model.py")).code,
+      0,
+    );
     assert.equal(
       addBatch(world, rigBatch({ id: "thin-rider", kind: "meeple" }, "thin_rider_model.py", "beetle-rider")).code,
       0,
@@ -144,4 +174,10 @@ test("a rider too thin at the hips folds triangles in walk, and maxInvertedFaces
   const rig = stageOf(world, "thin-rider", "rig");
   const inverted = rig.checks?.find((check) => check.name === "maxInvertedFaces");
   assert.equal(inverted?.passed, false, JSON.stringify(rig.checks));
+});
+
+test("a rider with two rider parts, baked before it is rigged, keeps its parts apart and gets two skeletons", () => {
+  const rig = stageOf(world, "packed-rider", "rig");
+  assert.equal(rig.state, "checked", rig.error ?? JSON.stringify(rig.checks));
+  assert.equal(gltfOf(world, "packed-rider").skins?.length, 2);
 });
