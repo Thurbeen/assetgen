@@ -4,7 +4,7 @@ Where the system stands on 15 December 2026, the 17 units that move it to the [a
 
 ## Starting point
 
-- **Code.** `github.com/Thurbeen/assetgen` main is about 2,485 lines of Python: five stages (`concept → views → cutout → shape → game`), in-process PyTorch, 666 lines of Blender Python in the game stage, a Gradio UI. There is no CI.
+- **Code.** `github.com/Thurbeen/assetsmith` main is about 2,485 lines of Python: five stages (`concept → views → cutout → shape → game`), in-process PyTorch, 666 lines of Blender Python in the game stage, a Gradio UI. There is no CI.
 - **Production runs outside the repo.** The production store (1.6 GB, 12,090 files) lives in a folder outside the repository and is driven by scripts in its own `_pipeline/` folder (`store.py`, `run_queue.sh`, palette and mask scripts). The QA agent is a Fleet Task with its own `findings.json`. None of that is versioned in assetsmith.
 - **Concepts.** Every asset of the first project has concept images, and most wait for human review. Its kinds, their views and their counts belong to its private [project config](project-config.md); nothing in this design depends on them.
 - **Dashboard.** PR #5 (open) and PR #6 (draft) are TypeScript on Node 26 with no runtime dependency. They cover monitoring, QA findings and concept review, and read the store's files directly.

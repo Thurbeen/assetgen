@@ -41,7 +41,7 @@ Remove each of these in the release after this one.
 
 Order matters: (a) Switch the live dashboard service to the new code first. (b) Then use the new command line and the desktop app. After the migration, edit only the new config folder: the old folders are the backup, and nothing reads them. Editing the old config changes nothing.
 
-1. Rename the GitHub repository from `Thurbeen/assetgen` to `Thurbeen/assetsmith`. GitHub redirects the old URL. Then change the URLs in `README.md` and the docs in one commit; the release asset behind the demo image keeps its link.
+1. Done on 2026-12-19: the GitHub repository is `Thurbeen/assetsmith`, the old URL redirects, and `README.md` and the docs link to the new URL.
 2. Update the remotes of every checkout.
 3. Switch the dashboard service. The old unit is `assetgen-dashboard.service` under `~/.config/systemd/user/`; the new one is `assetsmith-dashboard.service` (see [Dashboard](dashboard.md#run-it-as-a-service)). Write the new unit, start it next to the old one (both pass `--reuse-port`), check `/api/projects`, stop and disable the old one, delete its file, run `systemctl --user daemon-reload`.
 4. Move the environment: change `ASSETGEN_*` in unit files, shell profiles and scripts to `ASSETSMITH_*`, then check stderr for no deprecation line.
@@ -53,4 +53,4 @@ Order matters: (a) Switch the live dashboard service to the new code first. (b) 
 
 ## The check
 
-`just lint` runs `git grep -i assetgen` over the tracked files and fails on any match outside `former_name_files` in the justfile. Anywhere, a match of `former_name_tokens` in the justfile does not count: the old variable names, the lock and board names, the old label, event and header names, the old storage key, `assetgen_commit`, and `github.com/Thurbeen/assetgen`. Whole files are exempt only where they are a compatibility helper or exercise one. The list holds this page, the compatibility helpers, the generated event schema, and the tests that exercise them.
+`just lint` runs `git grep -i assetgen` over the tracked files and fails on any match outside `former_name_files` in the justfile. Anywhere, a match of `former_name_tokens` in the justfile does not count: the old variable names, the lock and board names, the old label, event and header names, the old storage key, and `assetgen_commit`. Whole files are exempt only where they are a compatibility helper or exercise one. The list holds this page, the compatibility helpers, the generated event schema, and the tests that exercise them.
