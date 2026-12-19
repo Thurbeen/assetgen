@@ -242,7 +242,10 @@ function buildFleet(root: string): string {
     {
       metadata: {
         name: "a-task-with-two-long-questions",
-        labels: { "example/step": "an-unusually-long-step-name-that-cannot-break-anywhere-on-a-narrow-phone-screen" },
+        labels: {
+          "assetgen.dev/project": "default",
+          "example/step": "an-unusually-long-step-name-that-cannot-break-anywhere-on-a-narrow-phone-screen",
+        },
       },
       status: {
         phase: "Running",
