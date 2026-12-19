@@ -71,7 +71,7 @@ A project of the dashboard config can rename steps and reorder them. Without thi
 
 ## Workflow
 
-`workflowReport` in `core/src/workflow.ts` reads the same steps and places each asset in a lane. A run's position is its first open step: a failed step first, then a stage done whose owner approval waits, then a running step, then the first queued one. A run with every step done, or a refused one, has no lane; the page lists a refused run, and a step in no lane, under "Outside the lanes". An asset's position is that of a run whose owner approval waits, in any of its batches, else that of its latest run. An approval that waits at a stage no gate lists shows in its lane but counts at no gate. An approval that turns void, because the file it approved changed, opens the gate again, so the asset moves back to it. A waiting gate counts its candidates: the seeds among the stage's images when they are named `seed-<n>`, else its images.
+`workflowReport` in `core/src/workflow.ts` reads the same steps and places each asset in a lane. A run's position is its first open step: a failed step first, then a stage done whose owner approval waits, then a running step, then the first queued one. A run with every step done, or a refused one, has no lane. An asset's position is that of a run whose owner approval waits, in any of its batches, else that of its latest run. An approval that waits at a stage no gate lists shows in its lane but counts at no gate. An approval that turns void, because the file it approved changed, opens the gate again, so the asset moves back to it. A waiting gate counts its candidates: the seeds among the stage's images when they are named `seed-<n>`, else its images.
 
 The defaults:
 
@@ -94,6 +94,8 @@ A lane is planned until a batch in the queue runs one of its stages. A lane whos
 ```json
 { "workflow": { "lanes": [{ "id": "draw", "label": "Drawing", "place": "home", "stages": ["concept"] }] } }
 ```
+
+`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps as the [dashboard's graph](dashboard.md): a node for each stage a run uses and for each gate of the spec, and an edge for each `needs` of a step. A stage step carries the `needs` of its stage definition in the batch; a run from a store with no runner has none, and its stages chain in order. A stage of the lanes that no run uses is a planned node after the stage before it in lane order, and a gate none of whose stages ran is a planned node in its place.
 
 ## Gate 2
 

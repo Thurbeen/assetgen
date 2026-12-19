@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -49,6 +49,40 @@ function freePort(): Promise<number> {
     });
   });
 }
+
+type GraphNode = {
+  id: string;
+  label: string;
+  kind: string;
+  runs: string;
+  planned: boolean;
+  counts: Record<string, number>;
+  blocked: string[];
+  agents: { name: string; role: string }[];
+  links: { review: string; runs: string; gate?: string };
+  assets: { asset: string; state: string; url: string }[];
+};
+type Graph = { nodes: GraphNode[]; edges: { from: string; to: string }[] };
+
+const fakeFleet = (dir: string) => {
+  const tasks = join(dir, "tasks.json");
+  const task = (name: string, project: string, step: string) => ({
+    metadata: {
+      name,
+      labels: { "assetsmith.dev/project": project, "assetsmith.dev/role": "generation", "example/step": step },
+    },
+    status: { phase: "Running", agentState: "working", sessionState: "Running" },
+  });
+  writeJson(tasks, [
+    task("drawer", "demo", "concept"),
+    task("other-project", "elsewhere", "concept"),
+    task("no-step", "demo", ""),
+  ]);
+  const fleet = join(dir, "fleet");
+  writeFileSync(fleet, `#!/bin/sh\ncase "$1 $2" in 'list task') cat '${tasks}';; *) echo '[]';; esac\n`);
+  chmodSync(fleet, 0o755);
+  return fleet;
+};
 
 const rental = (world: World, name: string, more: object) =>
   writeJson(join(world.store, "_pipeline", "rentals", "instances", `${name}.json`), {
@@ -130,12 +164,39 @@ describe("the workflow view", () => {
       by: "owner",
     });
     cli(world, "run");
+    const picked = batch(
+      world,
+      "b3",
+      ["mug"],
+      [stage("preview", { gate: "owner", params: { files: ["design.png"] } })],
+    );
+    assert.equal(addBatch(world, picked).code, 0);
+    cli(world, "run");
+    recordReview(world.store, {
+      asset: "mug",
+      round: "r1",
+      stage: "preview",
+      decision: "approved",
+      comment: "",
+      by: "owner",
+    });
     writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled: true, ceiling: 50 } });
     rental(world, "a", { stages: ["concept"], deleted_at: new Date(Date.now() - 3_000_000).toISOString() });
     rental(world, "b", { stages: ["shape"], deleted_at: null });
 
-    const config = join(tempDir("dashboard-workflow"), "dashboard.json");
-    writeJson(config, { projects: [{ id: "demo", store: world.store }] });
+    const folder = tempDir("dashboard-workflow");
+    const config = join(folder, "dashboard.json");
+    const bare = makeWorld();
+    writeJson(config, {
+      projects: [
+        { id: "bare", store: bare.store },
+        {
+          id: "demo",
+          store: world.store,
+          fleet: { command: [fakeFleet(folder)], labels: { step: "example/step" } },
+        },
+      ],
+    });
     const port = await freePort();
     base = `http://127.0.0.1:${port}`;
     server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
@@ -169,84 +230,258 @@ describe("the workflow view", () => {
     const adapters = report.lanes.find((lane) => lane.id === "adapters")?.adapters ?? [];
     assert.deepEqual(
       adapters.map((loop) => [loop.loop, loop.kept?.round, loop.rounds.map((r) => [r.round, r.state, r.url])]),
-      [["turn", 1, [[1, "keep", "/p/demo/runs?run=turn-1%7Cadapters-turn-1"]]]],
+      [
+        [
+          "turn",
+          1,
+          [
+            [1, "keep", "/p/demo/runs?run=turn-1%7Cadapters-turn-1"],
+            [2, "training", "/p/demo/runs?run=turn-2%7Cadapters-turn-2"],
+          ],
+        ],
+      ],
     );
     const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as { counts: { waitingOnUser: number } };
     assert.equal(summary.counts.waitingOnUser, 2, "the nav count is what the gate cards list");
   });
 
-  const viewports = VIEWPORTS.filter((v) => v.name === "laptop" || v.name === "phone-390");
+  const graph = async (): Promise<Graph> => {
+    const response = await fetch(`${base}/p/demo/api/workflow/graph`);
+    assert.equal(response.status, 200);
+    return (await response.json()) as Graph;
+  };
+
+  test("the graph API has the nodes and edges of the project, with counts, agents and links", async () => {
+    const { nodes, edges } = await graph();
+    assert.deepEqual(
+      nodes.filter((node) => !node.planned).map((node) => [node.id, node.kind, node.runs]),
+      [
+        ["preview", "stage", "local"],
+        ["train", "stage", "local"],
+        ["polish", "stage", "local"],
+        ["gate-1", "user gate", "local"],
+        ["concept", "rented batch", "rental"],
+        ["cutout", "stage", "local"],
+        ["gate-2", "user gate", "local"],
+        ["shape", "rented batch", "rental"],
+      ],
+    );
+    assert.ok(edges.some((edge) => edge.from === "gate-1" && edge.to === "concept"));
+    const planned = nodes.filter((node) => node.planned).map((node) => node.id);
+    assert.ok(planned.includes("views") && planned.includes("bake"), planned.join());
+    assert.deepEqual(
+      nodes
+        .find((node) => node.id === "concept")
+        ?.assets.filter((a) => a.state === "waits-for-rental")
+        .map((a) => a.asset),
+      ["mug"],
+    );
+    const at = (id: string) => nodes.find((node) => node.id === id) as GraphNode;
+    assert.equal(at("gate-1").counts.waiting, 1);
+    assert.equal(at("gate-2").counts.waiting, 1);
+    assert.equal(at("polish").counts.failed, 1);
+    assert.deepEqual(
+      at("concept").agents.map((agent) => [agent.name, agent.role]),
+      [["drawer", "generation"]],
+    );
+    assert.deepEqual(at("preview").agents, []);
+    assert.equal(at("gate-1").links.gate, "/p/demo/runs?run=kettle%7Cb1");
+    assert.equal(at("gate-1").links.review, "/p/demo/review/all?assets=kettle");
+    assert.equal(at("preview").links.runs, "/p/demo/runs");
+    assert.deepEqual(
+      at("gate-1")
+        .assets.filter((asset) => asset.state === "waiting")
+        .map((asset) => [asset.asset, asset.url]),
+      [["kettle", "/p/demo/runs?run=kettle%7Cb1"]],
+    );
+  });
+
+  const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";
+  const ORDER = ["preview", "train", "polish", "gate-1", "concept", "cutout", "gate-2", "shape"];
+  const viewBox = `document.querySelector('.graph-canvas svg').getAttribute('viewBox')`;
+  const viewports = VIEWPORTS.filter((v) => v.name === "laptop" || v.name === "phone-360");
   for (const viewport of viewports)
-    test(`at ${viewport.width} px every lane and both gates show, with no sideways scroll`, {
-      skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+    test(`at ${viewport.width} px the graph shows the nodes, their counts and agents, and nothing overflows`, {
+      skip,
     }, async () => {
       const browser = await Browser.launch(findChromium() as string);
       try {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.lane')");
+        await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
         const seen = await browser.evaluate<{
           wide: boolean;
-          lanes: string[];
-          hidden: string[];
-          gates: Record<string, string>;
+          nodes: string[];
           planned: string[];
-          errors: number;
+          rentalWait: string | null;
+          edges: string[];
+          counts: Record<string, string[]>;
+          label: string;
+          chip: string | null;
+          lanes: number;
+          where: Record<string, string>;
           warning: boolean;
-          pods: Record<string, string>;
-          outside: string[];
-          rounds: Record<string, string>;
         }>(`(() => {
-          const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-          const lanes = [...document.querySelectorAll('.lane')];
+          const nodes = [...document.querySelectorAll('.graph-node:not(.planned)')];
           return {
             wide: document.documentElement.scrollWidth > innerWidth,
-            lanes: lanes.map((l) => l.dataset.lane),
-            hidden: lanes.filter((l) => !shown(l)).map((l) => l.dataset.lane),
-            gates: Object.fromEntries([...document.querySelectorAll('[data-gate]')].filter(shown).map((g) => [g.dataset.gate, g.querySelector('.count')?.textContent ?? ''])),
-            planned: lanes.filter((l) => l.classList.contains('planned')).map((l) => l.dataset.lane),
-            errors: document.querySelectorAll('.lane.planned .alert, .lane.planned .s-failed').length,
+            nodes: nodes.map((n) => n.dataset.node),
+            planned: [...document.querySelectorAll('.graph-node.planned')].map((n) => n.dataset.node),
+            rentalWait: document.querySelector('[data-node="concept"] [data-count="waits-for-rental"]')?.textContent.trim() ?? null,
+            edges: [...document.querySelectorAll('.graph-edge')].map((e) => e.dataset.edge),
+            counts: Object.fromEntries(nodes.map((n) => [n.dataset.node, [...n.querySelectorAll('[data-count]')].map((c) => c.textContent.trim())])),
+            label: document.querySelector('[data-node="gate-1"]').getAttribute('aria-label'),
+            chip: document.querySelector('[data-node="concept"] [data-agent="drawer"]')?.textContent ?? null,
+            lanes: document.querySelectorAll('.lane').length,
+            where: Object.fromEntries(nodes.map((n) => [n.dataset.node, n.dataset.where])),
             warning: Boolean(document.querySelector('.ceiling-warning')),
-            outside: [...document.querySelectorAll('.outside [data-asset]')].filter(shown).map((a) => a.dataset.asset),
-            pods: Object.fromEntries([...document.querySelectorAll('[data-pod]')].map((p) => [p.dataset.pod, p.textContent])),
-            rounds: Object.fromEntries([...document.querySelectorAll('[data-lane="adapters"] [data-adapter-round]')].filter(shown).map((r) => [r.dataset.adapterRound, r.textContent])),
           };
         })()`);
         assert.equal(seen.wide, false, "no horizontal scroll");
-        assert.deepEqual(seen.lanes, ["previews", "batch-a", "cutout", "batch-b", "cpu", "adapters"]);
-        assert.deepEqual(seen.hidden, []);
-        assert.deepEqual(seen.gates, { "gate-1": "1", "gate-2": "1" });
-        assert.deepEqual(seen.planned, ["cpu"]);
-        assert.match(seen.rounds["turn-1"] ?? "", /Round 1 [0-9a-f]{12}\s*keep/);
-        assert.equal(seen.errors, 0, "a planned lane is not an error");
+        assert.deepEqual(seen.nodes, ORDER);
+        assert.ok(seen.edges.includes("gate-1>concept") && seen.edges.includes("cutout>gate-2"), seen.edges.join());
+        assert.ok(seen.planned.includes("views") && seen.planned.includes("bake"), "planned stages show");
+        assert.equal(seen.rentalWait, "1 waits for a rental");
+        assert.deepEqual(seen.counts["gate-1"], ["1 waiting", "2 done"]);
+        assert.deepEqual(seen.counts["gate-2"], ["1 waiting", "1 blocked"]);
+        assert.deepEqual(seen.counts.polish, ["1 failed"]);
+        assert.match(seen.label, /Gate 1: pick a design.*your gate.*1 waiting/);
+        assert.match(seen.chip ?? "", /drawer/);
+        assert.equal(seen.lanes, 0, "the lane page is gone");
+        assert.equal(seen.where.concept, "rental");
+        assert.equal(seen.where.preview, "local");
         assert.equal(seen.warning, true, "spent is past 80 % of the ceiling");
-        assert.match(seen.pods.a ?? "", /deleted/);
-        assert.doesNotMatch(seen.pods.a ?? "", /running/);
-        assert.match(seen.pods.b ?? "", /running/);
-        assert.deepEqual(seen.outside, ["jar"], "an asset in no lane still shows");
 
-        await browser.evaluate(`document.querySelector('[data-gate="gate-1"] a[data-waiting="kettle"]').click()`);
-        await browser.until(
-          `location.pathname.endsWith('/runs') && document.querySelector('.run[data-run="kettle|b1"] [data-action="step-approve"]')`,
-          "kettle's run to open with its approval",
+        await browser.evaluate(`document.querySelector('.graph-canvas').focus()`);
+        const fitted = await browser.evaluate<string>(viewBox);
+        await browser.key("+");
+        const zoomed = await browser.evaluate<string>(viewBox);
+        assert.notEqual(zoomed, fitted, "+ zooms in");
+        await browser.key("-");
+        await browser.key("-");
+        const out = await browser.evaluate<string>(viewBox);
+        assert.notEqual(out, zoomed, "- zooms out");
+        await browser.key("ArrowRight");
+        assert.notEqual(await browser.evaluate<string>(viewBox), out, "an arrow pans");
+        await browser.key("0");
+        assert.equal(await browser.evaluate<string>(viewBox), fitted, "0 fits");
+        await browser.evaluate(`document.querySelector('[data-action="graph-zoom-in"]').click()`);
+        assert.notEqual(await browser.evaluate<string>(viewBox), fitted, "Zoom in zooms in");
+        await browser.evaluate(`document.querySelector('[data-action="graph-fit"]').click()`);
+        assert.equal(await browser.evaluate<string>(viewBox), fitted, "Fit fits");
+
+        if (viewport.touch) {
+          const small = await browser.evaluate<string[]>(
+            `[...document.querySelectorAll('.graph-node, .graph-tools button')].map((e) => ({ n: e.dataset.node || e.textContent.trim(), r: e.getBoundingClientRect() })).filter((x) => x.r.width < 44 || x.r.height < 44).map((x) => x.n + ' ' + Math.round(x.r.width) + 'x' + Math.round(x.r.height))`,
+          );
+          assert.deepEqual(small, [], "nodes and buttons are 44 px targets");
+        }
+
+        let reached = false;
+        for (let i = 0; i < 40 && !reached; i++) {
+          await browser.key("Tab");
+          reached = await browser.evaluate<boolean>(`document.activeElement.matches('.graph-node')`);
+        }
+        assert.ok(reached, "Tab reaches a node");
+        assert.equal(await browser.evaluate<string>(`document.activeElement.dataset.node`), "preview");
+        await browser.key("Enter");
+        await browser.until(`document.querySelector('.graph-panel [data-asset="kettle"]')`, "the panel to list kettle");
+        assert.match(
+          await browser.evaluate<string>(`document.querySelector('.graph-panel h2').textContent`),
+          /preview/,
         );
-        await browser.until(
-          `(() => { const r = document.querySelector('.run[data-run="kettle|b1"] .step-actions').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`,
-          "kettle's run to scroll into view",
-        );
-        await browser.evaluate(
-          `[...document.querySelectorAll('a[data-nav][href$="/workflow"]')].find((a) => a.getBoundingClientRect().width > 0).click()`,
-        );
-        await browser.until(
-          `document.querySelector('[data-gate="gate-2"] a[data-waiting="lamp"]')`,
-          "the workflow page again",
-        );
-        await browser.evaluate(`document.querySelector('[data-gate="gate-2"] a[data-waiting="lamp"]').click()`);
-        await browser.until(
-          `(() => { const el = document.querySelector('.run[data-run="lamp|b1"] .step-actions'); if (!el) return false; const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`,
-          "lamp's approve action in view on a second visit",
+        assert.equal(
+          await browser.evaluate<string>(`document.activeElement.dataset.node`),
+          "preview",
+          "focus stays on the node",
         );
       } finally {
         await browser.close();
       }
     });
+
+  for (const viewport of [
+    { name: "desktop-1300", width: 1300, height: 700, touch: false },
+    { name: "phone-360x740", width: 360, height: 740, touch: true },
+  ])
+    test(`at ${viewport.name} an empty store opens its planned pipeline at a readable size`, { skip }, async () => {
+      const browser = await Browser.launch(findChromium() as string);
+      try {
+        await browser.viewport(viewport);
+        await browser.open(`${base}/p/bare/workflow`, "document.querySelector('.graph-node')");
+        const seen = await browser.evaluate<{ label: number; nodes: number; notice: string }>(`(() => {
+          const labels = [...document.querySelectorAll('.graph-node .node-label')];
+          return {
+            label: Math.min(...labels.map((l) => l.getBoundingClientRect().height)),
+            nodes: labels.length,
+            notice: [...document.querySelectorAll('.note')].map((n) => n.textContent.trim()).find((t) => t.startsWith('Nothing has run')) ?? '',
+          };
+        })()`);
+        assert.ok(seen.nodes > 10, "the whole pipeline is drawn");
+        assert.ok(seen.label >= 12, `node labels are ${seen.label} px high`);
+        assert.equal(seen.notice, "Nothing has run yet: every stage is planned.");
+      } finally {
+        await browser.close();
+      }
+    });
+
+  test("a project where something has run does not say that every stage is planned", { skip }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      const notice = await browser.evaluate<boolean>(
+        `[...document.querySelectorAll('.note')].some((n) => n.textContent.trim().startsWith('Nothing has run'))`,
+      );
+      assert.equal(notice, false);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("a pod that stops while another starts, with the same counts, updates the open panel", { skip }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await browser.viewport(VIEWPORTS[0]);
+      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      await browser.evaluate(
+        `document.querySelector('[data-node="shape"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      const pod = (name: string) => `document.querySelector('.graph-panel [data-pod="${name}"]')?.textContent`;
+      await browser.until(`${pod("b")}.includes('running')`, "pod b running");
+      rental(world, "b", { stages: ["shape"], deleted_at: new Date().toISOString() });
+      rental(world, "c", { stages: ["shape"], deleted_at: null });
+      await browser.until(
+        `${pod("b")}.includes('deleted') && ${pod("c")}.includes('running')`,
+        "the pods to change",
+        15000,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("a gate's panel keeps its actions, and the graph stays where it was when its counts change", {
+    skip,
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await browser.viewport(VIEWPORTS[0]);
+      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      await browser.evaluate(`document.querySelector('[data-action="graph-zoom-in"]').click()`);
+      const origin = `${viewBox}.split(' ').slice(0, 2).join(' ')`;
+      await browser.evaluate(`document.querySelector('[data-node="gate-1"]').focus()`);
+      await browser.key("Enter");
+      await browser.until(`document.querySelector('.graph-panel [data-action="step-approve"]')`, "the approve action");
+      const zoomed = await browser.evaluate<string>(origin);
+      assert.ok(await browser.evaluate(`document.querySelector('.graph-panel [data-action="step-redo"]')`));
+      await browser.evaluate(`document.querySelector('.graph-panel [data-action="step-approve"]').click()`);
+      await browser.until(
+        `!document.querySelector('[data-node="gate-1"] [data-count="waiting"]')`,
+        "the gate to have nothing waiting",
+      );
+      assert.equal(await browser.evaluate<string>(origin), zoomed, "the view is kept");
+      assert.ok(await browser.evaluate(`document.querySelector('.graph-panel h2')`), "the selection is kept");
+    } finally {
+      await browser.close();
+    }
+  });
 });

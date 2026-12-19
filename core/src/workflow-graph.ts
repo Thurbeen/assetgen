@@ -1,0 +1,218 @@
+import type { AssetSteps, Run, Step, StepsReport } from "./steps.ts";
+import { positionsOf, type WorkflowSpec } from "./workflow.ts";
+
+export type NodeKind = "stage" | "user gate" | "rented batch";
+export type NodeState = "waiting" | "running" | "done" | "failed" | "blocked" | "waits-for-rental";
+export type NodeCounts = Record<NodeState, number>;
+export type GraphAsset = {
+  asset: string;
+  kind: string;
+  batch: string;
+  round: string;
+  stage: string;
+  state: NodeState;
+  detail: string;
+};
+export type GraphNode = {
+  id: string;
+  label: string;
+  kind: NodeKind;
+  runs: "local" | "rental";
+  lane: string | null;
+  stage?: string;
+  gate?: string;
+  rank: number;
+  planned: boolean;
+  counts: NodeCounts;
+  blocked: string[];
+  assets: GraphAsset[];
+};
+export type GraphEdge = { from: string; to: string };
+export type WorkflowGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
+
+const STATE_ORDER: NodeState[] = ["failed", "waiting", "waits-for-rental", "running", "blocked", "done"];
+
+const stageStep = (run: Run, stage: string) => run.steps.find((step) => step.kind === "stage" && step.stage === stage);
+const gateSteps = (run: Run, stage: string) => run.steps.filter((step) => step.kind === "gate" && step.stage === stage);
+
+function needsOf(run: Run, step: Step): string[] {
+  if (step.needs) return step.needs;
+  const stages = run.steps.filter((other) => other.kind === "stage");
+  const previous = stages[stages.indexOf(step) - 1];
+  return previous ? [previous.stage] : [];
+}
+
+const settled = (run: Run, stage: string) =>
+  stageStep(run, stage)?.state === "done" && gateSteps(run, stage).every((gate) => gate.state === "done");
+
+function stageState(run: Run, step: Step): NodeState {
+  if (step.state === "done") return "done";
+  if (step.state === "failed") return "failed";
+  if (step.state === "running") return "running";
+  if (step.state === "stopped") return "blocked";
+  return needsOf(run, step).every((need) => settled(run, need)) ? "waiting" : "blocked";
+}
+
+function gateState(run: Run, step: Step): NodeState {
+  if (step.state === "done") return "done";
+  if (step.state === "failed") return "failed";
+  return stageStep(run, step.stage)?.state === "done" ? "waiting" : "blocked";
+}
+
+const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
+
+function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: string) => Step | undefined) {
+  return assets
+    .flatMap((asset) =>
+      stages.flatMap((stage) => {
+        const run = latestRun(asset, stage);
+        const step = run && pick(run, stage);
+        return run && step ? [{ asset, run, step }] : [];
+      }),
+    )
+    .map(({ asset, run, step }) => ({
+      asset,
+      run,
+      step,
+      state: step.kind === "gate" ? gateState(run, step) : stageState(run, step),
+    }));
+}
+
+function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | "blocked" | "assets"> {
+  const counts: NodeCounts = {
+    waiting: 0,
+    running: 0,
+    done: 0,
+    failed: 0,
+    blocked: 0,
+    "waits-for-rental": 0,
+  };
+  for (const { state } of found) counts[state]++;
+  const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ step }) => step.detail))];
+  const assets = found
+    .map(({ asset, run, step, state }) => ({
+      asset: asset.id,
+      kind: asset.kind,
+      batch: run.batch,
+      round: run.round,
+      stage: step.stage,
+      state,
+      detail: step.detail,
+    }))
+    .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
+  return { counts, blocked, assets };
+}
+
+function stagesUsed(report: StepsReport): string[] {
+  const seen = new Set<string>();
+  for (const asset of report.assets)
+    for (const run of asset.runs) for (const step of run.steps) if (step.kind === "stage") seen.add(step.stage);
+  return [...seen];
+}
+
+function flow(report: StepsReport): GraphEdge[] {
+  const edges = new Map<string, GraphEdge>();
+  for (const asset of report.assets)
+    for (const run of asset.runs)
+      for (const step of run.steps.filter((candidate) => candidate.kind === "stage"))
+        for (const need of needsOf(run, step)) edges.set(`${need}>${step.stage}`, { from: need, to: step.stage });
+  return [...edges.values()];
+}
+
+function ranks(ids: string[], edges: GraphEdge[]): Map<string, number> {
+  const rank = new Map<string, number>();
+  const visiting = new Set<string>();
+  const of = (id: string): number => {
+    const known = rank.get(id);
+    if (known !== undefined) return known;
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const value = Math.max(-1, ...edges.filter((edge) => edge.to === id).map((edge) => of(edge.from))) + 1;
+    visiting.delete(id);
+    rank.set(id, value);
+    return value;
+  };
+  for (const id of ids) of(id);
+  return rank;
+}
+
+export function workflowGraph(report: StepsReport, spec: WorkflowSpec): WorkflowGraph {
+  const used = stagesUsed(report);
+  const pipeline = [...new Set([...spec.lanes.flatMap((lane) => lane.stages), ...used])];
+  const laneOf = (stage: string) => spec.lanes.find((lane) => lane.stages.includes(stage));
+  const stageEdges = flow(report);
+  pipeline.forEach((stage, at) => {
+    const before = pipeline[at - 1];
+    if (!used.includes(stage) && before !== undefined) stageEdges.push({ from: before, to: stage });
+  });
+  const edges = [...stageEdges];
+  const nodes: Omit<GraphNode, "rank">[] = pipeline.map((stage) => {
+    const lane = laneOf(stage);
+    const rented = lane?.place === "rented";
+    const planned = !used.includes(stage);
+    return {
+      id: stage,
+      label: stage,
+      kind: rented ? "rented batch" : "stage",
+      runs: rented ? "rental" : "local",
+      lane: lane?.id ?? null,
+      stage,
+      planned,
+      ...describe(planned ? [] : placed(report.assets, [stage], stageStep)),
+    };
+  });
+  for (const gate of spec.gates) {
+    const mine = pipeline.filter((stage) => gate.stages.includes(stage));
+    const finals = mine.filter((stage) => !stageEdges.some((edge) => edge.from === stage && mine.includes(edge.to)));
+    if (!finals.length) continue;
+    for (const edge of stageEdges.filter((candidate) => finals.includes(candidate.from))) {
+      edges.splice(edges.indexOf(edge), 1, { from: gate.id, to: edge.to });
+    }
+    for (const stage of finals) edges.push({ from: stage, to: gate.id });
+    nodes.push({
+      id: gate.id,
+      label: gate.label,
+      kind: "user gate",
+      runs: "local",
+      lane: null,
+      gate: gate.id,
+      planned: !mine.some((stage) => used.includes(stage)),
+      ...describe(
+        placed(
+          report.assets,
+          finals.filter((stage) => used.includes(stage)),
+          (run, stage) => gateSteps(run, stage).find((step) => step.gate === "owner"),
+        ),
+      ),
+    });
+  }
+  for (const position of positionsOf(report, spec).filter((candidate) => candidate.status === "waits-on-rental")) {
+    const first = spec.lanes.find((lane) => lane.id === position.lane)?.stages[0];
+    const node = nodes.find((candidate) => candidate.stage === first);
+    if (!node || !first) continue;
+    node.counts["waits-for-rental"]++;
+    node.blocked = [...new Set([...node.blocked, position.detail])];
+    node.assets = [
+      ...node.assets,
+      {
+        asset: position.asset,
+        kind: position.kind,
+        batch: position.batch,
+        round: position.round,
+        stage: first,
+        state: "waits-for-rental" as const,
+        detail: position.detail,
+      },
+    ].sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
+  }
+  const rank = ranks(
+    nodes.map((node) => node.id),
+    edges,
+  );
+  return {
+    nodes: nodes.map((node) => ({ ...node, rank: rank.get(node.id) ?? 0 })).sort((a, b) => a.rank - b.rank),
+    edges: [...new Map(edges.map((edge) => [`${edge.from}>${edge.to}`, edge])).values()].sort(
+      (a, b) => (rank.get(a.from) ?? 0) - (rank.get(b.from) ?? 0) || (rank.get(a.to) ?? 0) - (rank.get(b.to) ?? 0),
+    ),
+  };
+}

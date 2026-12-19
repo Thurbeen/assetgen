@@ -134,7 +134,7 @@ const laneRental = ({ name, id, batch, gpu_type, state, cost, forgotten }: Renta
   forgotten,
 });
 
-const BATCH_A_FIRST_STAGE = "concept";
+export const BATCH_A_FIRST_STAGE = "concept";
 
 const pickedPreviewsOnly = (run: Run) =>
   run.steps.some((step) => step.kind === "gate" && step.stage === PREVIEW_STAGE) &&
@@ -156,6 +156,13 @@ function assetPosition(asset: AssetSteps, spec: WorkflowSpec): AssetPosition | u
   );
 }
 
+export function positionsOf(report: StepsReport, spec: WorkflowSpec): AssetPosition[] {
+  return report.assets.flatMap((asset) => {
+    const position = assetPosition(asset, spec);
+    return position ? [position] : [];
+  });
+}
+
 export const workflowReport = (store: string, configured: ProjectConfig["workflow"] = {}, now = Date.now()) =>
   workflowOf(stepsReport(store, now), configured, adapterReport(store));
 
@@ -166,10 +173,7 @@ export function workflowOf(
 ): WorkflowReport {
   const spec = workflowSpec(configured);
   const runs = report.assets.flatMap((asset) => asset.runs.map((run) => ({ asset, run })));
-  const latest = report.assets.flatMap((asset) => {
-    const position = assetPosition(asset, spec);
-    return position ? [position] : [];
-  });
+  const latest = positionsOf(report, spec);
   const lanes = spec.lanes.map((lane): LaneReport => {
     const mine = (stage: string) => lane.stages.includes(stage);
     const using = runs.filter(({ run }) => run.steps.some((step) => mine(step.stage)));
