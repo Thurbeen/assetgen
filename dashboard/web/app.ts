@@ -263,7 +263,7 @@ type Waiting = {
   batch: string;
   lane: string | null;
   stage: string | null;
-  status: "waits-on-user" | "failed" | "stopped" | "running" | "queued" | "done";
+  status: "waits-on-user" | "waits-on-rental" | "failed" | "stopped" | "running" | "queued" | "done";
   gate?: string;
   candidates?: number;
   detail: string;
@@ -2663,6 +2663,7 @@ function runsView(): string {
 const PLACE_LABEL = { home: "home GPU", rented: "rented GPU", cpu: "CPU" } as const;
 const POSITION_LABEL: Record<Waiting["status"], string> = {
   "waits-on-user": "waits on you",
+  "waits-on-rental": "waits for a rental",
   failed: "failed",
   stopped: "stopped",
   running: "running",
@@ -2671,6 +2672,7 @@ const POSITION_LABEL: Record<Waiting["status"], string> = {
 };
 const POSITION_TONE: Record<Waiting["status"], string> = {
   "waits-on-user": "queued",
+  "waits-on-rental": "queued",
   failed: "failed",
   stopped: "stopped",
   running: "running",
