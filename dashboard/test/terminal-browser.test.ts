@@ -289,4 +289,13 @@ esac
       await unstub();
     });
   }
+
+  test("a launch token kept under the previous release's storage key still opens a terminal", async () => {
+    await browser.evaluate(`document.querySelector(".fleet-dialog").close()`);
+    await browser.evaluate(
+      `sessionStorage.removeItem("assetsmith-fleet-secret"); sessionStorage.setItem("assetgen-fleet-secret", ${JSON.stringify(TOKEN)})`,
+    );
+    await browser.evaluate(`document.querySelector("[data-action=fleet-terminal]").click()`);
+    await browser.until(`${TERMINAL}`, "the terminal to open with the old key");
+  });
 });

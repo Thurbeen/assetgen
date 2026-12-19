@@ -351,6 +351,10 @@ describe("GET /api/home", () => {
         },
       },
       {
+        metadata: { name: "oldwick", labels: { "assetgen.dev/project": "lantern", "assetgen.dev/role": "builder" } },
+        status: { agentState: "working", sessionState: "Running" },
+      },
+      {
         metadata: { name: "neighbour", labels: { "assetsmith.dev/project": "meadow" } },
         status: { agentState: "working", sessionState: "Running" },
       },
@@ -406,7 +410,7 @@ describe("GET /api/home", () => {
     ]);
     assert.deepEqual(
       body.running?.map((item) => item.text),
-      ["Agent wick (builder) is working"],
+      ["Agent wick (builder) is working", "Agent oldwick (builder) is working"],
     );
     assert.deepEqual(
       body.waiting?.map((item) => item.text),

@@ -1,3 +1,4 @@
+import { legacyName } from "../../core/src/compat.ts";
 import { Refused } from "./review.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -55,6 +56,8 @@ function latestStep(declared: Declared[]): string {
   return `${last.kind}: ${name}${revision}`;
 }
 
+const labelOf = (task: Task, key: string) => task.metadata.labels?.[key] ?? task.metadata.labels?.[legacyName(key)];
+
 export async function fleetTasks(config: Config) {
   if (!config.fleet) return { configured: false, tasks: [] };
   const [tasks, changes] = await Promise.all([
@@ -66,12 +69,12 @@ export async function fleetTasks(config: Config) {
   return {
     configured: true,
     tasks: tasks
-      .filter((task) => task.metadata.labels?.[labels.project] === config.id)
+      .filter((task) => labelOf(task, labels.project) === config.id)
       .map((task) => {
         const status = task.status ?? {};
         const declared = status.declared ?? [];
         const answered = status.answered ?? {};
-        const label = (key: string | undefined) => (key ? (task.metadata.labels?.[key] ?? "") : "");
+        const label = (key: string | undefined) => (key ? (labelOf(task, key) ?? "") : "");
         const labelList = (key: string | undefined) =>
           label(key)
             .split(",")

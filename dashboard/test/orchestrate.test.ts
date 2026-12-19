@@ -132,6 +132,11 @@ describe("who may act", () => {
     assert.equal(caller(withToken("launch-token-for-tests"), control), undefined);
     assert.equal(identityOf(app), "app-or-tailnet");
   });
+
+  test("the secret header of the previous release is still accepted", () => {
+    const old = { headers: { "x-assetgen-secret": "launch-token-for-tests" }, socket: { remoteAddress: "127.0.0.1" } };
+    assert.equal(caller(old as unknown as IncomingMessage, { ...control, appToken: "launch-token-for-tests" }), "app");
+  });
 });
 
 describe("Fleet orchestration, off by default", () => {
@@ -463,6 +468,11 @@ describe("Fleet orchestration, switched on", () => {
       headers: { "x-assetsmith-secret": SECRET },
     });
     assert.equal(res.status, 403);
+  });
+
+  test("the page header of the previous release still passes the page check", async () => {
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, { headers: { "x-assetgen-fleet": "1" } });
+    assert.equal(res.status, 401);
   });
 
   test("the terminal needs the same identity as an action", async () => {

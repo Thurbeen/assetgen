@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
+import { legacyName } from "../../core/src/compat.ts";
 import type { Config, FleetControl } from "./config.ts";
 import { assertProjectTask } from "./fleet.ts";
 import { Refused } from "./review.ts";
@@ -56,11 +57,13 @@ function sameText(given: string, expected: string): boolean {
 
 export const mayType = (who: string, control: FleetControl) => who === "app" || control.terminalInput;
 
+export const headerOf = (req: IncomingMessage, name: string) => req.headers[name] ?? req.headers[legacyName(name)];
+
 export function caller(req: IncomingMessage, control: FleetControl): string | undefined {
   const login = req.headers["tailscale-user-login"];
   if (typeof login === "string" && control.logins.includes(login) && LOOPBACK.has(req.socket.remoteAddress ?? ""))
     return login;
-  const given = req.headers["x-assetsmith-secret"];
+  const given = headerOf(req, "x-assetsmith-secret");
   if (control.appToken && typeof given === "string" && sameText(given, control.appToken)) return "app";
   const secret = control.secretFile ? readSecret(control.secretFile) : undefined;
   if (secret && typeof given === "string" && sameText(given, secret)) return "secret";

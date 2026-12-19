@@ -5,10 +5,11 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { rootHolding } from "../../core/src/bulk.ts";
-import { APP_TOKEN_ENV, type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
+import { envVar, migrateLegacyRoots } from "../../core/src/compat.ts";
+import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
-import { caller, fleetAction, fleetControlSummary, isTaskName, mayType, templates } from "./orchestrate.ts";
+import { caller, fleetAction, headerOf, fleetControlSummary, isTaskName, mayType, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
@@ -258,7 +259,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   const control = config.fleet?.control;
   const switchedOn = action.startsWith("terminal") ? control?.terminal : control?.orchestration;
   if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
-  if (req.headers["x-assetsmith-fleet"] !== "1")
+  if (headerOf(req, "x-assetsmith-fleet") !== "1")
     return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
   const who = caller(req, control);
   if (!who)
@@ -287,7 +288,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
 
 async function settingsRoute(config: Config, action: string, req: IncomingMessage, res: ServerResponse) {
   if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  if (req.headers["x-assetsmith-fleet"] !== "1")
+  if (headerOf(req, "x-assetsmith-fleet") !== "1")
     return sendJson(res, 403, { error: "a Settings request must come from the dashboard page" });
   const control = config.fleet?.control;
   const who = control && caller(req, control);
@@ -429,11 +430,12 @@ if (import.meta.main) {
       "reuse-port": { type: "boolean", default: false },
     },
   });
+  migrateLegacyRoots();
   const dashboard = loadDashboard(configPath(values.config), values.store);
   const server = createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port)));
   server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
     console.log(`assetsmith dashboard on http://${values.host}:${values.port}/`);
   });
   process.once("SIGTERM", () => stopGracefully(server));
-  if (process.env[APP_TOKEN_ENV]) process.stdin.once("close", () => stopGracefully(server)).resume();
+  if (envVar(process.env, "APP_TOKEN")) process.stdin.once("close", () => stopGracefully(server)).resume();
 }
