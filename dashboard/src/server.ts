@@ -227,6 +227,8 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   if (req.method === "GET" && action === "terminal") {
     const task = url.searchParams.get("task");
     if (!isTaskName(task)) return sendJson(res, 400, { error: "task is not a valid name" });
+    if (!(await fleetTasks(config)).tasks.some((t) => t.name === task))
+      return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
     return await terminal(config, task, url, req, res);
   }
   if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));

@@ -48,8 +48,13 @@ process.stdin.on("end", () => process.exit(0));
 function fakeFleet(root: string): string {
   writeJson(join(root, "tasks.json"), [
     {
-      metadata: { name: "lantern-review" },
+      metadata: { name: "lantern-review", labels: { "assetgen.dev/project": "default" } },
       status: { phase: "Running", declared: [{ kind: "Question", id: "gate-glow-g1", text: "Keep the glow?" }] },
+    },
+    { metadata: { name: "stranger-task" }, status: { phase: "Running" } },
+    {
+      metadata: { name: "neighbour-task", labels: { "assetgen.dev/project": "elsewhere" } },
+      status: { phase: "Running" },
     },
   ]);
   writeJson(join(root, "crs.json"), []);
@@ -285,6 +290,28 @@ describe("Fleet orchestration, switched on", () => {
     assert.deepEqual(actions(root).at(-1), ["attach", "--wake", "--json", "lantern-review"]);
   });
 
+  test("only this project's Tasks are listed, and a Task of another project or none is never acted on", async () => {
+    const { tasks } = (await (await fetch(`${base}/api/fleet`)).json()) as { tasks: { name: string }[] };
+    assert.deepEqual(
+      tasks.map((t) => t.name),
+      ["lantern-review"],
+    );
+    const before = actions(root).length;
+    for (const task of ["stranger-task", "neighbour-task"]) {
+      for (const [action, body] of [
+        ["send", { task, text: "hi" }],
+        ["pause", { task }],
+        ["wake", { task }],
+      ] as const)
+        assert.equal((await post(action, body)).status, 404, `${action} ${task}`);
+      const terminal = await fetch(`${base}/api/fleet/terminal?task=${task}&cols=80&rows=24`, {
+        headers: { "x-assetgen-fleet": "1", "x-assetgen-secret": SECRET },
+      });
+      assert.equal(terminal.status, 404, `terminal ${task}`);
+    }
+    assert.equal(actions(root).length, before, "Fleet was never asked to act");
+  });
+
   test("a bad Task name or Question id is refused before Fleet is called", async () => {
     const before = actions(root).length;
     assert.equal((await post("pause", { task: "--all" })).status, 400);
@@ -332,10 +359,16 @@ describe("Fleet orchestration, switched on", () => {
         .filter(Boolean)
         .map(
           (line) =>
-            JSON.parse(line) as { items: { metadata: { name: string }; spec: { dispatch: boolean; brief: string } }[] },
+            JSON.parse(line) as {
+              items: {
+                metadata: { name: string; labels?: Record<string, string> };
+                spec: { dispatch: boolean; brief: string };
+              }[];
+            },
         );
     const first = applied().at(-1)?.items[0];
     assert.equal(first?.metadata.name, "review-lantern");
+    assert.equal(first?.metadata.labels?.["assetgen.dev/project"], "default", "a started Task carries its project");
     assert.equal(first?.spec.brief, "Review lantern.");
     assert.equal(first?.spec.dispatch, false);
     assert.equal((await post("dispatch", { id })).status, 200);

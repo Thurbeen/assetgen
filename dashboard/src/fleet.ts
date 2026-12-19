@@ -1,3 +1,4 @@
+import { Refused } from "./review.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Config } from "./config.ts";
@@ -60,11 +61,10 @@ export async function fleetTasks(config: Config) {
   ]);
   const open = new Set(changes.filter((c) => !holds(c.status?.conditions, "Settled")).map((c) => c.metadata.name));
   const { requestLabel, labels } = config.fleet;
-  const project = labels.project;
   return {
     configured: true,
     tasks: tasks
-      .filter((task) => !project || [undefined, "", config.id].includes(task.metadata.labels?.[project]))
+      .filter((task) => task.metadata.labels?.[labels.project] === config.id)
       .map((task) => {
         const status = task.status ?? {};
         const declared = status.declared ?? [];
@@ -104,4 +104,9 @@ export async function fleetTasks(config: Config) {
         };
       }),
   };
+}
+
+export async function assertProjectTask(config: Config, name: string) {
+  const { tasks } = await fleetTasks(config);
+  if (!tasks.some((task) => task.name === name)) throw new Refused(404, `${name} is not one of this project's Tasks`);
 }

@@ -3,6 +3,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import type { Config, FleetControl } from "./config.ts";
+import { assertProjectTask } from "./fleet.ts";
 import { Refused } from "./review.ts";
 
 const FLEET_TIMEOUT_MS = 15_000;
@@ -14,7 +15,11 @@ const DECLARED_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 type Fleet = NonNullable<Config["fleet"]>;
-type Manifest = { kind?: string; metadata?: { name?: string }; spec?: Record<string, unknown> };
+type Manifest = {
+  kind?: string;
+  metadata?: { name?: string; labels?: Record<string, string> };
+  spec?: Record<string, unknown>;
+};
 type Template = { budget?: string; variables?: string[]; tasks?: Manifest[] };
 type Start = { project: string; names: string[]; manifests: Manifest[]; at: number };
 
@@ -157,12 +162,18 @@ function fill(value: unknown, variables: Record<string, string>): unknown {
 const applyArgs = (manifests: Manifest[], dispatch: boolean) =>
   JSON.stringify({ items: manifests.map((m) => ({ ...m, spec: { ...m.spec, dispatch } })) });
 
+function labelled(config: Config, manifest: Manifest): Manifest {
+  const labels = { ...manifest.metadata?.labels, [(config.fleet as Fleet).labels.project]: config.id };
+  return { ...manifest, metadata: { ...manifest.metadata, labels } };
+}
+
 export async function fleetAction(config: Config, who: string, action: string, body: unknown) {
   const fleet = config.fleet as Fleet;
   const input = (body ?? {}) as Record<string, unknown>;
   throttle(fleet.control.actionsPerMinute);
   if (action === "send") {
     const task = matching(input.task, TASK_NAME, "task");
+    await assertProjectTask(config, task);
     const message = text(input.text, "text");
     const answers = input.answers === undefined ? [] : ["--answers", matching(input.answers, DECLARED_ID, "answers")];
     await act(fleet, who, "send", ["send", task, ...answers, "--", message], ["send", task, ...answers]);
@@ -170,6 +181,7 @@ export async function fleetAction(config: Config, who: string, action: string, b
   }
   if (action === "pause" || action === "wake") {
     const task = matching(input.task, TASK_NAME, "task");
+    await assertProjectTask(config, task);
     const args = action === "pause" ? ["pause", task] : ["attach", "--wake", "--json", task];
     await act(fleet, who, action, args, args);
     return { ok: true };
@@ -180,7 +192,7 @@ export async function fleetAction(config: Config, who: string, action: string, b
     const variables = Object.fromEntries(
       (template.variables ?? []).map((key) => [key, text(given[key], key).trim()]),
     ) as Record<string, string>;
-    const manifests = (template.tasks ?? []).map((task) => fill(task, variables) as Manifest);
+    const manifests = (template.tasks ?? []).map((task) => labelled(config, fill(task, variables) as Manifest));
     if (!manifests.length || manifests.some((m) => m.kind !== "Task"))
       throw new Refused(400, "a template holds Tasks only");
     const names = manifests.map((m) => matching(m.metadata?.name, TASK_NAME, "Task name"));
