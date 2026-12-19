@@ -68,6 +68,7 @@ type Raw = {
     templates?: Record<string, string>;
     access?: { secret_file?: string; tailnet_logins?: string[] };
     audit?: string;
+    actions_per_minute?: number;
   };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
   steps?: { labels?: Record<string, string>; gates?: Record<string, string>; order?: string[] };
@@ -89,9 +90,12 @@ export type FleetControl = {
   secretFile?: string;
   logins: string[];
   audit?: string;
+  actionsPerMinute: number;
 };
 
 export type FleetLabels = { project?: string; role?: string; step?: string; asset?: string; run?: string };
+
+const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
 function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   const path = (value: unknown) => (typeof value === "string" && value ? expandHome(value) : undefined);
@@ -105,6 +109,10 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
     secretFile: path(fleet.access?.secret_file),
     logins: Array.isArray(logins) ? logins.filter((login) => typeof login === "string" && login) : [],
     audit: path(fleet.audit),
+    actionsPerMinute:
+      Number.isInteger(fleet.actions_per_minute) && (fleet.actions_per_minute as number) > 0
+        ? (fleet.actions_per_minute as number)
+        : DEFAULT_ACTIONS_PER_MINUTE,
   };
 }
 

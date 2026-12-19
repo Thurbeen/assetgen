@@ -62,11 +62,20 @@ function fakeFleet(root: string): string {
     `#!/bin/sh
 printf '%s\\0' "$@" >> '${join(root, "calls")}'
 printf '\\n' >> '${join(root, "calls")}'
-case "$1" in
-  list) [ "$2" = task ] && cat '${join(root, "tasks.json")}' || cat '${join(root, "crs.json")}';;
-  attach) cat '${join(root, "attach.json")}';;
-  get) [ "$3" = review-taken ] || exit 1; echo '{}';;
-  apply) input=$(cat); printf '%s\\n' "$input" >> '${join(root, "applied")}'; case "$input" in *review-broken*'"dispatch":true'*) exit 1;; esac;;
+case "$*" in
+  "list task --json") cat '${join(root, "tasks.json")}';;
+  "list changerequest --json") cat '${join(root, "crs.json")}';;
+  "attach --json "*|"attach --wake --json "*) [ $# -le 4 ] && cat '${join(root, "attach.json")}' || exit 2;;
+  "pause "*) [ $# -eq 2 ] || exit 2;;
+  "delete task "*) [ $# -eq 3 ] || exit 2;;
+  "send "*" -- "*) ;;
+  "apply --create-only -f -")
+    input=$(cat); printf '%s\\n' "$input" >> '${join(root, "applied")}'
+    case "$input" in *review-taken*) exit 5;; esac;;
+  "apply -f -")
+    input=$(cat); printf '%s\\n' "$input" >> '${join(root, "applied")}'
+    case "$input" in *review-broken*) exit 1;; esac;;
+  *) echo "fake fleet: unexpected arguments: $*" >&2; exit 2;;
 esac
 `,
   );
@@ -113,7 +122,14 @@ const calls = (root: string): string[][] =>
 const actions = (root: string) => calls(root).filter((argv) => argv[0] !== "list");
 
 describe("who may act", () => {
-  const control = { orchestration: true, terminal: true, templates: {}, logins: [LOGIN], secretFile: undefined };
+  const control = {
+    orchestration: true,
+    terminal: true,
+    templates: {},
+    logins: [LOGIN],
+    secretFile: undefined,
+    actionsPerMinute: 20,
+  };
   const request = (remoteAddress: string, login: string) =>
     ({ headers: { "tailscale-user-login": login }, socket: { remoteAddress } }) as unknown as IncomingMessage;
 
@@ -206,6 +222,7 @@ describe("Fleet orchestration, switched on", () => {
         templates: { "review step": join(root, "review-step.json") },
         access: { secret_file: join(root, "secret"), tailnet_logins: [LOGIN] },
         audit: join(root, "audit.jsonl"),
+        actions_per_minute: 1000,
       },
     });
     ({ base, server } = await startDashboard(config, store));
@@ -326,6 +343,14 @@ describe("Fleet orchestration, switched on", () => {
     assert.equal((await post("dispatch", { id })).status, 404, "a start is dispatched once");
   });
 
+  test("a start belongs to its project and is dispatched or cancelled once", async () => {
+    const { id } = (await (await post("start", { template: "review step", variables: { asset: "hall" } })).json()) as {
+      id: string;
+    };
+    const [dispatched, cancelled] = await Promise.all([post("dispatch", { id }), post("cancel", { id })]);
+    assert.deepEqual([dispatched.status, cancelled.status].sort(), [200, 404]);
+  });
+
   test("cancelling a start deletes the undispatched Tasks", async () => {
     const { id } = (await (await post("start", { template: "review step", variables: { asset: "well" } })).json()) as {
       id: string;
@@ -335,10 +360,9 @@ describe("Fleet orchestration, switched on", () => {
   });
 
   test("a start never reuses the name of a Task that already exists", async () => {
-    const before = actions(root).filter((argv) => argv[0] === "apply").length;
     const res = await post("start", { template: "review step", variables: { asset: "taken" } });
     assert.equal(res.status, 409);
-    assert.equal(actions(root).filter((argv) => argv[0] === "apply").length, before);
+    assert.deepEqual(actions(root).at(-1), ["apply", "--create-only", "-f", "-"]);
   });
 
   test("a dispatch that fails can be tried again or cancelled", async () => {
@@ -411,5 +435,46 @@ describe("Fleet orchestration, switched on", () => {
   test("the terminal needs the same identity as an action", async () => {
     const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, { headers: { "x-assetgen-fleet": "1" } });
     assert.equal(res.status, 401);
+  });
+});
+
+describe("Fleet actions are throttled", () => {
+  let root: string;
+  let base: string;
+  let server: ChildProcess;
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "assetgen-orchestrate-throttle-"));
+    const store = join(root, "store");
+    mkdirSync(store);
+    writeFileSync(join(root, "secret"), SECRET);
+    const config = join(root, "dashboard.json");
+    writeJson(config, {
+      title: "Fixture",
+      fleet: {
+        command: [fakeFleet(root)],
+        orchestration: true,
+        access: { secret_file: join(root, "secret") },
+        actions_per_minute: 1,
+      },
+    });
+    ({ base, server } = await startDashboard(config, store));
+  });
+
+  after(() => {
+    server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("past the limit an action answers 429 and Fleet is not called", async () => {
+    const pause = () =>
+      fetch(`${base}/api/fleet/pause`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-assetgen-fleet": "1", "x-assetgen-secret": SECRET },
+        body: JSON.stringify({ task: "lantern-review" }),
+      });
+    assert.equal((await pause()).status, 200);
+    assert.equal((await pause()).status, 429);
+    assert.equal(actions(root).length, 1);
   });
 });

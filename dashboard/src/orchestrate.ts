@@ -6,8 +6,8 @@ import type { Config, FleetControl } from "./config.ts";
 import { Refused } from "./review.ts";
 
 const FLEET_TIMEOUT_MS = 15_000;
-const ACTIONS_PER_MINUTE = 20;
 const START_TTL_MS = 15 * 60_000;
+const NAME_TAKEN = 5;
 const MAX_TEXT = 8000;
 const TASK_NAME = /^[a-z0-9][a-z0-9.-]*$/;
 const DECLARED_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -16,7 +16,7 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 type Fleet = NonNullable<Config["fleet"]>;
 type Manifest = { kind?: string; metadata?: { name?: string }; spec?: Record<string, unknown> };
 type Template = { budget?: string; variables?: string[]; tasks?: Manifest[] };
-type Start = { names: string[]; manifests: Manifest[]; at: number };
+type Start = { project: string; names: string[]; manifests: Manifest[]; at: number };
 
 const starts = new Map<string, Start>();
 const recent: number[] = [];
@@ -88,10 +88,10 @@ const matching = (value: unknown, pattern: RegExp, field: string): string => {
   return value;
 };
 
-function throttle() {
+function throttle(limit: number) {
   const now = Date.now();
   while (recent.length && now - recent[0] > 60_000) recent.shift();
-  if (recent.length >= ACTIONS_PER_MINUTE) throw new Refused(429, "too many actions in the last minute");
+  if (recent.length >= limit) throw new Refused(429, "too many actions in the last minute");
   recent.push(now);
 }
 
@@ -160,7 +160,7 @@ const applyArgs = (manifests: Manifest[], dispatch: boolean) =>
 export async function fleetAction(config: Config, who: string, action: string, body: unknown) {
   const fleet = config.fleet as Fleet;
   const input = (body ?? {}) as Record<string, unknown>;
-  throttle();
+  throttle(fleet.control.actionsPerMinute);
   if (action === "send") {
     const task = matching(input.task, TASK_NAME, "task");
     const message = text(input.text, "text");
@@ -184,27 +184,40 @@ export async function fleetAction(config: Config, who: string, action: string, b
     if (!manifests.length || manifests.some((m) => m.kind !== "Task"))
       throw new Refused(400, "a template holds Tasks only");
     const names = manifests.map((m) => matching(m.metadata?.name, TASK_NAME, "Task name"));
-    for (const name of names)
-      if ((await runFleet(fleet, ["get", "task", name])).code === 0)
-        throw new Refused(409, `a Task named ${name} already exists`);
-    await act(fleet, who, "start", ["apply", "-"], ["apply", ...names], applyArgs(manifests, false));
+    const made: string[] = [];
+    for (const [i, manifest] of manifests.entries()) {
+      const created = await runFleet(fleet, ["apply", "--create-only", "-f", "-"], applyArgs([manifest], false));
+      audit(fleet.control, who, "start", ["apply", "--create-only", names[i]], created.code);
+      if (created.code !== 0) {
+        for (const name of made) await runFleet(fleet, ["delete", "task", name]);
+        if (created.code === NAME_TAKEN) throw new Refused(409, `a Task named ${names[i]} already exists`);
+        throw new Refused(502, `fleet apply failed with exit code ${created.code}`);
+      }
+      made.push(names[i]);
+    }
     const id = randomUUID();
-    starts.set(id, { names, manifests, at: Date.now() });
+    starts.set(id, { project: config.id, names, manifests, at: Date.now() });
     return { id, budget: template.budget ?? "", tasks: manifests.map(limitsOf) };
   }
   if (action === "dispatch" || action === "cancel") {
     const id = typeof input.id === "string" ? input.id : "";
     const start = starts.get(id);
-    if (!start || Date.now() - start.at > START_TTL_MS) throw new Refused(404, "no such start waiting");
-    const names = [...start.names];
-    if (action === "dispatch")
-      await act(fleet, who, "dispatch", ["apply", "-"], ["apply", ...names], applyArgs(start.manifests, true));
-    else
-      for (const name of names) {
-        await act(fleet, who, "cancel", ["delete", "task", name], ["delete", "task", name]);
-        start.names = start.names.filter((left) => left !== name);
-      }
+    if (!start || start.project !== config.id || Date.now() - start.at > START_TTL_MS)
+      throw new Refused(404, "no such start waiting");
     starts.delete(id);
+    const names = [...start.names];
+    try {
+      if (action === "dispatch")
+        await act(fleet, who, "dispatch", ["apply", "-f", "-"], ["apply", ...names], applyArgs(start.manifests, true));
+      else
+        for (const name of names) {
+          await act(fleet, who, "cancel", ["delete", "task", name], ["delete", "task", name]);
+          start.names = start.names.filter((left) => left !== name);
+        }
+    } catch (error) {
+      if (start.names.length) starts.set(id, start);
+      throw error;
+    }
     return { ok: true, tasks: names };
   }
   throw new Refused(404, "no such action");

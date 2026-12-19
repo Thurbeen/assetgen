@@ -228,6 +228,7 @@ async function terminal(task: string) {
   const { Terminal } = (await import(`${location.origin}/xterm.mjs`)) as {
     Terminal: new (options: object) => XTerm;
   };
+  if (!el.open) return;
   const term = new Terminal({
     disableStdin: true,
     cursorBlink: false,
