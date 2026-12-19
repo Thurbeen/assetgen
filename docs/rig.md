@@ -25,7 +25,11 @@ The shared clips are `idle` and `walk`, 25 frames each, in [skeletons.py](../wor
 
 ## The check
 
-`maxInvertedFaces` must be 0. Every third frame of every clip, each triangle's posed normal is compared with its rest normal turned by its dominant bone. A triangle that faces the other way counts as inverted. In the tests, a thinner rider showed 3 folded crotch triangles in `walk`, so the check can fail.
+`maxInvertedFaces` must be 0. Every third frame of every clip, each triangle's posed normal is compared, in world space, with its rest normal turned by its dominant bone. A triangle that faces the other way counts as inverted.
+
+`maxUnweightedVertices` must be 0: a vertex with no bone weight stays still while the clips play, which would also hide it from the first check.
+
+A rider model holds only parts named `rider*` and `mount*` (any case; the params `rider_part` and `mount_part` change the prefixes). Any other part fails the job and is named.
 
 ## What riders and creatures still need
 
@@ -36,4 +40,4 @@ The shared clips are `idle` and `walk`, 25 frames each, in [skeletons.py](../wor
 
 ## Tests
 
-`core/test-blender/rig.test.ts` runs Blender on the [example project](../examples/tabletop/README.md). A T-pose humanoid and a rider on a mount, both built from the shared skeletons, play the shared clips with no inverted face. The rider file has two skins. A creature and a still kind are refused.
+`core/test-blender/rig.test.ts` runs Blender on the [example project](../examples/tabletop/README.md). A T-pose humanoid and a rider on a mount, both built from the shared skeletons, play the shared clips with no inverted face. The rider file has two skins. A creature and a still kind are refused, and so is a rider with a third part. A rider thinner at the hips folds triangles in `walk` and fails `maxInvertedFaces`. The tests also check that the clips drive only the rider's joints.

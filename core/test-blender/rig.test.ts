@@ -14,6 +14,7 @@ const SOURCE_WORKER = join(import.meta.dirname, "fixture-source-worker.ts");
 const EXAMPLE = readProject(join(REPOSITORY, "examples", "tabletop", "project.json"));
 const RIG_RUN_TIMEOUT_MS = 600_000;
 const SHARED_CLIPS = ["idle", "walk"];
+const HUMANOID_BONES = 17;
 
 type StageRecord = {
   state: string;
@@ -21,7 +22,10 @@ type StageRecord = {
   metrics: Record<string, unknown>;
   checks?: { name: string; passed: boolean; value: number | null }[];
 };
-type Gltf = { skins?: unknown[]; animations?: { name: string }[] };
+type Gltf = {
+  skins?: { joints: number[] }[];
+  animations?: { name: string; channels: { target: { node: number } }[] }[];
+};
 
 const source = {
   transport: { kind: "subprocess" as const, argv: [process.execPath, SOURCE_WORKER] },
@@ -30,7 +34,7 @@ const source = {
   variants: { default: { min_vram_mib: 0 } },
 };
 
-function rigBatch(asset: { id: string; kind: string }, script: string): Batch {
+function rigBatch(asset: { id: string; kind: string }, script: string, rigAs = asset.id): Batch {
   return {
     version: 2,
     name: asset.id,
@@ -40,7 +44,7 @@ function rigBatch(asset: { id: string; kind: string }, script: string): Batch {
     stages: [
       stage("code", { worker: "source", params: { files: { "model.py": join(FIXTURES, script) } } }),
       blenderStage("model", { needs: ["code"], params: { script: "code/model.py" } }),
-      rigStage(rigParams(EXAMPLE, asset), { needs: ["model"] }),
+      rigStage(rigParams(EXAMPLE, { ...asset, id: rigAs }), { needs: ["model"] }),
     ],
     assets: [{ id: asset.id, kind: asset.kind, params: {} }],
   };
@@ -67,6 +71,14 @@ before(
     world = makeWorld();
     assert.equal(addBatch(world, rigBatch({ id: "scout", kind: "meeple" }, "humanoid_model.py")).code, 0);
     assert.equal(addBatch(world, rigBatch({ id: "beetle-rider", kind: "meeple" }, "rider_model.py")).code, 0);
+    assert.equal(
+      addBatch(world, rigBatch({ id: "thin-rider", kind: "meeple" }, "thin_rider_model.py", "beetle-rider")).code,
+      0,
+    );
+    assert.equal(
+      addBatch(world, rigBatch({ id: "saddled-rider", kind: "meeple" }, "saddled_rider_model.py", "beetle-rider")).code,
+      0,
+    );
     const done = spawnSync(process.execPath, [CLI, "run", "--json", "--store", world.store], {
       env: world.env,
       encoding: "utf8",
@@ -80,7 +92,10 @@ before(
 const noInvertedFace = (record: StageRecord) =>
   assert.deepEqual(
     record.checks?.map((check) => [check.name, check.passed, check.value]),
-    [["maxInvertedFaces", true, 0]],
+    [
+      ["maxInvertedFaces", true, 0],
+      ["maxUnweightedVertices", true, 0],
+    ],
   );
 
 test("a humanoid of the example project is rigged on the shared humanoid in its T pose and plays the shared clips with no inverted face", () => {
@@ -101,7 +116,14 @@ test("a rider of the example project gets two skeletons: the rider plays the sha
   assert.deepEqual(Object.keys(rig.metrics.skeletons as object).sort(), ["mount-rig", "rider-rig"]);
   const gltf = gltfOf(world, "beetle-rider");
   assert.equal(gltf.skins?.length, 2);
-  assert.deepEqual([...new Set(gltf.animations?.map((clip) => clip.name))].sort(), SHARED_CLIPS);
+  assert.deepEqual(gltf.animations?.map((clip) => clip.name).sort(), SHARED_CLIPS);
+  const riderJoints = new Set(gltf.skins?.find((skin) => skin.joints.length === HUMANOID_BONES)?.joints);
+  const driven = gltf.animations?.flatMap((clip) => clip.channels.map((channel) => channel.target.node)) ?? [];
+  assert.deepEqual(
+    driven.filter((node) => !riderJoints.has(node)),
+    [],
+    "the clips drive only the rider's joints",
+  );
 });
 
 test("a creature of the example project is refused by the rig stage, which names what it lacks", () => {
@@ -110,4 +132,16 @@ test("a creature of the example project is refused by the rig stage, which names
     /creature needs a skeleton of its own/,
   );
   assert.throws(() => rigParams(EXAMPLE, { id: "coin-token", kind: "token" }), /not animated/);
+});
+
+test("a rider with a part that is neither the rider nor the mount is refused, and names the part", () => {
+  const rig = stageOf(world, "saddled-rider", "rig");
+  assert.equal(rig.state, "failed");
+  assert.match(rig.error ?? "", /saddle/);
+});
+
+test("a rider too thin at the hips folds triangles in walk, and maxInvertedFaces fails", () => {
+  const rig = stageOf(world, "thin-rider", "rig");
+  const inverted = rig.checks?.find((check) => check.name === "maxInvertedFaces");
+  assert.equal(inverted?.passed, false, JSON.stringify(rig.checks));
 });

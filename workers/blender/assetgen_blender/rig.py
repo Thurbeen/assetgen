@@ -66,10 +66,16 @@ def dominant_bones(part: bpy.types.Object, mesh: bpy.types.Mesh) -> list[str | N
     return dominant
 
 
+def unweighted_vertices(part: bpy.types.Object) -> int:
+    return sum(1 for vertex in scene.mesh_of(part).vertices if sum(g.weight for g in vertex.groups) <= 0)
+
+
 def inverted_faces(part: bpy.types.Object, rig: bpy.types.Object, clips: list[str]) -> dict[str, int]:
     mesh = scene.mesh_of(part)
     mesh.calc_loop_triangles()
-    rest = [triangle.normal.copy() for triangle in mesh.loop_triangles]
+    to_world = part.matrix_world.to_3x3().inverted().transposed()
+    rig_to_world = rig.matrix_world.to_3x3()
+    rest = [to_world @ triangle.normal for triangle in mesh.loop_triangles]
     dominant = dominant_bones(part, mesh)
     animation = rig.animation_data
     pose = rig.pose
@@ -88,8 +94,12 @@ def inverted_faces(part: bpy.types.Object, rig: bpy.types.Object, clips: list[st
                 if bone is None:
                     continue
                 moved = pose.bones[bone]
-                turn = (moved.matrix @ moved.bone.matrix_local.inverted()).to_3x3()
-                if (turn @ normal).dot(triangle.normal) < 0:
+                turn = (
+                    rig_to_world
+                    @ (moved.matrix @ moved.bone.matrix_local.inverted()).to_3x3()
+                    @ rig_to_world.inverted()
+                )
+                if (turn @ normal).dot(to_world @ triangle.normal) < 0:
                     inverted += 1
             evaluated.to_mesh_clear()
         counted[clip] = inverted
@@ -98,8 +108,20 @@ def inverted_faces(part: bpy.types.Object, rig: bpy.types.Object, clips: list[st
     return counted
 
 
+def claims(part: bpy.types.Object, prefix: str) -> bool:
+    return part.name.lower().startswith(prefix.lower())
+
+
+def refuse_unclaimed(name: str, parts: list[bpy.types.Object], prefixes: tuple[str, str]) -> None:
+    unclaimed = [part.name for part in parts if not any(claims(part, prefix) for prefix in prefixes)]
+    if unclaimed:
+        raise OperationFailure(
+            f"a rider model holds only rider and mount parts; {name} also holds {', '.join(unclaimed)}: name each part {prefixes[0]}* or {prefixes[1]}*"
+        )
+
+
 def named_parts(name: str, parts: list[bpy.types.Object], wanted: str) -> bpy.types.Object:
-    found = [part for part in parts if part.name.startswith(wanted)]
+    found = [part for part in parts if claims(part, wanted)]
     if not found:
         raise OperationFailure(
             f"a rider model holds a rider part and a mount part; {name} has no part named {wanted}*: {', '.join(p.name for p in parts)}"
@@ -125,8 +147,11 @@ def run(job: JobFolder) -> Checked:
         raise OperationFailure(f"{name} holds no mesh")
     humanoid_bones = skeletons.humanoid(pose)
     if body == "rider":
-        rider = named_parts(name, parts, job.text("rider_part", "rider"))
-        mount = named_parts(name, parts, job.text("mount_part", "mount"))
+        prefixes = (job.text("rider_part", "rider"), job.text("mount_part", "mount"))
+        refuse_unclaimed(name, parts, prefixes)
+        rider = named_parts(name, parts, prefixes[0])
+        mount = named_parts(name, parts, prefixes[1])
+        skinned = [rider, mount]
         animated, rig = rider, rig_part(rider, "rider-rig", humanoid_bones, uniform=True)
         mount_bones = skeletons.mount()
         rig_part(mount, "mount-rig", mount_bones, uniform=False)
@@ -134,9 +159,11 @@ def run(job: JobFolder) -> Checked:
     else:
         animated = scene.join(parts)
         rig = rig_part(animated, "rig", humanoid_bones, uniform=True)
+        skinned = [animated]
         skeleton_sizes = {"rig": len(humanoid_bones)}
     clips = skeletons.add_shared_clips(rig)
     inverted = inverted_faces(animated, rig, clips)
+    unweighted = sum(unweighted_vertices(part) for part in skinned)
     scene.export_glb(job.out / RIGGED_FILE)
     total = sum(inverted.values())
     checks: list[Check] = [
@@ -146,7 +173,14 @@ def run(job: JobFolder) -> Checked:
             "value": float(total),
             "limit": 0.0,
             "message": f"{total} faces turn inside out while the shared clips play: {inverted}",
-        }
+        },
+        {
+            "name": "maxUnweightedVertices",
+            "passed": unweighted == 0,
+            "value": float(unweighted),
+            "limit": 0.0,
+            "message": f"{unweighted} vertices follow no bone",
+        },
     ]
     metrics: Metrics = {
         "model": name,
@@ -155,6 +189,7 @@ def run(job: JobFolder) -> Checked:
         "skeletons": skeleton_sizes,
         "clips": clips,
         "inverted_faces": inverted,
+        "unweighted_vertices": unweighted,
         "rigged": scene.measure(job.out / RIGGED_FILE),
     }
     return Checked(metrics, checks)
