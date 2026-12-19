@@ -42,6 +42,8 @@ Needs Rust through rustup (`app/rust-toolchain.toml` pins the version), Node 26,
 app/src-tauri/target/debug/assetsmith-app
 ```
 
+`npm run install-desktop` in `app/` builds the release binary and puts the app in the desktop's menu: a desktop entry in `$XDG_DATA_HOME/applications` (`~/.local/share` by default) and the exported PNGs in the `hicolor` icon theme there. Both are named after the binary, which is the window's app id on Wayland, so the window, the taskbar and the menu show the icon; the entry's name is `productName`. `app/test/desktop-entry.test.ts` installs into a temporary folder and checks it.
+
 `npm run bundle` in `app/` builds an AppImage with the Tauri CLI. The default of `ASSETSMITH_HOME` is the checkout path compiled into the binary, so a bundle built here runs on another machine only with `ASSETSMITH_HOME` set.
 
 `just app` builds the app and checks that it starts and that the server stops with it.

@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/",
     "bundle": "npm run icons && tauri build --bundles appimage",
-    "icons": "node ../brand/icons.ts app src-tauri/icons"
+    "icons": "node ../brand/icons.ts app src-tauri/icons",
+    "install-desktop": "npm run icons && cargo build --release --manifest-path src-tauri/Cargo.toml && node scripts/install-desktop.ts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
