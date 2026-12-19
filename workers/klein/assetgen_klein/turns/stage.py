@@ -90,7 +90,11 @@ def train(folder: JobFolder) -> None:
     run = Run(trainer, settings, state, folder.progress, checkpoint)
     run.train(trained, shown)
     adapter = folder.out / "adapter.safetensors"
-    trainer.save_adapter(adapter)
+    staging = folder.out / ".adapter.partial"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    os.replace(trainer.save_adapter(staging), adapter)
+    shutil.rmtree(staging)
     peak = trainer.peak_gpu_mib()
     trainer.release()
     trained_seconds = round(time.monotonic() - started)

@@ -1,7 +1,5 @@
 import json
 import random
-import shutil
-import tempfile
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -156,16 +154,15 @@ class KleinTrainer:
         weights: dict[str, Any] = get_peft_model_state_dict(self._pipe.transformer)
         return weights
 
-    def save_adapter(self, path: Path) -> None:
+    def save_adapter(self, folder: Path) -> Path:
         from diffusers import Flux2KleinPipeline
         from diffusers.utils import convert_state_dict_to_diffusers
 
         weights = {name: tensor.to(DTYPE) for name, tensor in self._lora_weights().items()}
-        with tempfile.TemporaryDirectory() as folder:
-            Flux2KleinPipeline.save_lora_weights(
-                folder, transformer_lora_layers=convert_state_dict_to_diffusers(weights), safe_serialization=True
-            )
-            shutil.move(Path(folder, "pytorch_lora_weights.safetensors"), path)
+        Flux2KleinPipeline.save_lora_weights(
+            folder, transformer_lora_layers=convert_state_dict_to_diffusers(weights), safe_serialization=True
+        )
+        return folder / "pytorch_lora_weights.safetensors"
 
     def save_state(self, folder: Path, step: int) -> None:
         from safetensors.torch import save_file
