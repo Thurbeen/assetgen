@@ -14,6 +14,7 @@ from .train import LORA_TARGETS, Pair, Settings, fitted
 SAMPLE_STEPS = 28
 SAMPLE_GUIDANCE = 4.0
 DTYPE = torch.float16
+ADAPTER_FILE = "adapter.safetensors"
 TOOLS = ("torch", "diffusers", "transformers", "peft", "bitsandbytes", "accelerate")
 
 
@@ -160,9 +161,12 @@ class KleinTrainer:
 
         weights = {name: tensor.to(DTYPE) for name, tensor in self._lora_weights().items()}
         Flux2KleinPipeline.save_lora_weights(
-            folder, transformer_lora_layers=convert_state_dict_to_diffusers(weights), safe_serialization=True
+            folder,
+            transformer_lora_layers=convert_state_dict_to_diffusers(weights),
+            safe_serialization=True,
+            weight_name=ADAPTER_FILE,
         )
-        return folder / "pytorch_lora_weights.safetensors"
+        return folder / ADAPTER_FILE
 
     def save_state(self, folder: Path, step: int) -> None:
         from safetensors.torch import save_file

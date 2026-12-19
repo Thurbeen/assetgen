@@ -299,7 +299,7 @@ test("rendered pairs are refused when their id names a held-out or approved asse
   }
 });
 
-test("the adapter is staged beside its output, so a full system temp folder does not fail the job", async () => {
+test("the adapter lands as the only output besides samples and drawings, with no staging folder left, even with no usable system temp folder", async () => {
   const source = sourceStore([
     { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
     { id: "crate", kind: "prop", round: "r1", decision: "approved" },
