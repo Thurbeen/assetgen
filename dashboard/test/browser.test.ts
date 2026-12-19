@@ -11,6 +11,7 @@ import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const READY: Record<string, string> = {
+  "/home": "document.querySelector('.home-block')",
   "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
   "/monitor": "document.querySelector('.chart')",
   "/monitor/qa": "document.querySelector('.finding')",
@@ -38,7 +39,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
+const PRIMARY_ROUTES = ["/home", "/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;

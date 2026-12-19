@@ -166,6 +166,14 @@ type Timeline = {
   current: { view: string; path: string; round: string }[];
   rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[];
 };
+type HomeItem = { text: string; who: string; since?: string; action?: { label: string; href: string } };
+type HomeReport = {
+  projects: { id: string; title: string }[];
+  running: HomeItem[];
+  waiting: HomeItem[];
+  blocked: HomeItem[];
+  recent: HomeItem[];
+};
 type FleetTask = {
   name: string;
   phase: string;
@@ -329,6 +337,7 @@ const state = {
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
+  home: undefined as HomeReport | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowReport | undefined,
   runFilter: "all" as RunFilter,
@@ -409,7 +418,18 @@ const kindIcon = (kind: string | undefined) => {
 };
 
 type Route =
-  "overview" | "monitor" | "qa" | "runs" | "workflow" | "review" | "waiting" | "approved" | "all" | "gallery" | "fleet";
+  | "home"
+  | "overview"
+  | "monitor"
+  | "qa"
+  | "runs"
+  | "workflow"
+  | "review"
+  | "waiting"
+  | "approved"
+  | "all"
+  | "gallery"
+  | "fleet";
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -423,9 +443,11 @@ function route(): Route {
   if (path === "/monitor") return "monitor";
   if (path === "/runs") return "runs";
   if (path === "/workflow") return "workflow";
-  return "overview";
+  if (path === "/overview") return "overview";
+  return "home";
 }
 const SECTION_PATH: Record<Route, string> = {
+  home: "/home",
   overview: "/overview",
   monitor: "/monitor",
   qa: "/monitor/qa",
@@ -483,6 +505,7 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
+  if (r === "home" && (force || !state.home)) state.home = await getJson<HomeReport>("/api/home");
   if (r === "workflow" && (force || !state.workflow)) state.workflow = await getJson<WorkflowReport>("/api/workflow");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet))
@@ -526,6 +549,7 @@ const runsTip = ({ failed, running }: Counts["runs"]) =>
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   const items: NavItem[] = [
+    { route: "home", icon: "home", label: "Home", short: "Home", group: "Overview" },
     { route: "overview", icon: "overview", label: "Overview", short: "Overview", group: "Overview" },
     {
       route: "monitor",
@@ -655,7 +679,7 @@ function appBar(): string {
 
 function tabs(): string {
   const here = route();
-  const shown: Route[] = ["overview", "monitor", "qa", "workflow", "runs", "review", "gallery"];
+  const shown: Route[] = ["home", "overview", "monitor", "qa", "workflow", "runs", "review", "gallery"];
   if (state.summary?.fleet) shown.push("fleet");
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
@@ -756,6 +780,7 @@ function toggleSidebar() {
 
 function render() {
   const views: Record<Route, () => string> = {
+    home: homeView,
     overview: overviewView,
     monitor: monitorView,
     qa: qaView,
@@ -1905,7 +1930,7 @@ initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
 setInterval(refreshAgo, 1000);
 
 applyRail();
-if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.overview);
+if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.home);
 Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(
   ([sprite, summary]) => {
     const holder = document.createElement("div");
@@ -1990,6 +2015,62 @@ function swatchGrid(swatches: (Swatch & { mark?: string })[], editable: boolean)
 }
 
 const STATUS_TONE: Record<string, string> = { proposed: "wait", sampled: "warn", accepted: "ok", rejected: "attn" };
+
+const HOME_BLOCKS: {
+  key: "running" | "waiting" | "blocked" | "recent";
+  title: string;
+  icon: IconKey;
+  empty: string;
+}[] = [
+  { key: "running", title: "Running now", icon: "live", empty: "Nothing runs. Queue a batch to start." },
+  {
+    key: "waiting",
+    title: "Waiting on you",
+    icon: "waiting",
+    empty: "Nothing waits on you. Design picks, approvals, reviews and agent questions show up here.",
+  },
+  {
+    key: "blocked",
+    title: "Blocked",
+    icon: "alert",
+    empty:
+      "Nothing is blocked. A batch you stopped, rentals that are off, a gate or a failed job shows up here with its cause.",
+  },
+  {
+    key: "recent",
+    title: "Recent",
+    icon: "history",
+    empty: "Nothing finished yet. Finished and failed jobs and agent results show up here.",
+  },
+];
+
+function homeItem(item: HomeItem): string {
+  const when = item.since ? ` · ${ago(Date.parse(item.since))}` : "";
+  const action = item.action
+    ? `<a class="btn ghost" data-nav href="${esc(item.action.href)}">${esc(item.action.label)}</a>`
+    : "";
+  return `<li><span class="home-text">${esc(item.text)}</span><span class="mono note">${esc(item.who)}${when}</span>${action}</li>`;
+}
+
+function homeView(): string {
+  const report = state.home;
+  if (!report) return `${head("home", "Home")}${waitingFor("home", "Loading Home…")}`;
+  const projects =
+    report.projects.length > 1
+      ? `<section class="panel home-block"><h2>${icon("all")} Projects</h2><ul class="home-list">${report.projects
+          .map((p) => `<li><a data-nav href="/p/${encodeURIComponent(p.id)}/home">${esc(p.title)}</a></li>`)
+          .join("")}</ul></section>`
+      : "";
+  const blocks = HOME_BLOCKS.map(
+    (block) =>
+      `<section class="panel home-block" data-home="${block.key}"><h2>${icon(block.icon)} ${block.title}</h2>${
+        report[block.key].length
+          ? `<ul class="home-list">${report[block.key].map(homeItem).join("")}</ul>`
+          : `<p class="muted home-empty">${esc(block.empty)}</p>`
+      }</section>`,
+  ).join("");
+  return `${head("home", "Home")}<div class="home">${blocks}${projects}</div>`;
+}
 
 function overviewView(): string {
   const c = state.summary?.counts;
@@ -2836,6 +2917,14 @@ document.addEventListener("input", (event) => {
 const RUNS_REFRESH_MS = 5000;
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
+  if (route() === "home" && !document.hidden)
+    getJson<HomeReport>("/api/home")
+      .then((report) => {
+        if (JSON.stringify(report) === JSON.stringify(state.home)) return;
+        state.home = report;
+        render();
+      })
+      .catch(() => undefined);
   if (route() === "workflow" && !document.hidden)
     getJson<WorkflowReport>("/api/workflow")
       .then((report) => {

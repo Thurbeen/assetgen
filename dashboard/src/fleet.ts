@@ -21,6 +21,8 @@ type Task = {
   metadata: { name: string; labels?: Record<string, string> };
   status?: {
     phase?: string;
+    agentState?: string;
+    sessionState?: string;
     declared?: Declared[];
     answered?: Record<string, unknown>;
     conditions?: Condition[];
@@ -78,6 +80,8 @@ export async function fleetTasks(config: Config) {
         return {
           name: task.metadata.name,
           phase: status.phase ?? "",
+          agentState: status.agentState ?? "",
+          sessionState: status.sessionState ?? "",
           request: label(requestLabel),
           role: label(labels.role),
           step: label(labels.step) || latestStep(declared),

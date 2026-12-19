@@ -168,7 +168,7 @@ describe("a dashboard of several projects", () => {
     const moved = await fetch(`${base}/monitor?x=1`, { redirect: "manual" });
     assert.equal(moved.status, 302);
     assert.equal(moved.headers.get("location"), "/p/meadow/monitor?x=1");
-    assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/overview");
+    assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/home");
     assert.equal((await get<Summary>("/api/summary")).project.id, "meadow");
     assert.equal((await fetch(`${base}/p/nowhere/api/summary`)).status, 404);
   });

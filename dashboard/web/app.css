@@ -2970,3 +2970,29 @@ details.rules ul {
   overflow: auto;
   max-height: 70vh;
 }
+.home {
+  display: grid;
+  gap: var(--gap);
+}
+.home-block {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.home-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.home-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.home-text {
+  flex: 1 1 320px;
+}
