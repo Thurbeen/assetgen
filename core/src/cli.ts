@@ -13,6 +13,7 @@ import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
+import { resumeBatch, stopBatch } from "./runner/stop.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
 import { reportLines, verifyStore } from "./verify.ts";
@@ -31,6 +32,13 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   run --dry-run      print what a run would rent, on which GPU type and at what projected
                      cost from the rentals.prices table; creates nothing and runs no job
   status             the state of every stage of every asset of the queued batches
+  stop --batch NAME --reason TEXT
+                     record that a person stopped the batch: its running stages become
+                     stopped with the reason, and run starts none of its jobs; kills
+                     nothing and keeps every job folder; refused while a runner works
+  resume --batch NAME
+                     clear the stop: the next run starts the stopped jobs again in the
+                     job folders they left
   rentals            what rented instances have cost against rentals.ceiling, and the
                      instances that have no deletion on record
   rentals watchdog   delete every rented instance of this store that outlived the batch
@@ -75,6 +83,7 @@ function options() {
         try: { type: "string" },
         every: { type: "string" },
         by: { type: "string" },
+        reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
@@ -194,6 +203,25 @@ async function main(): Promise<number> {
   if (command === "status" && rest.length === 0) {
     const report = statusReport(store as string);
     print(report, () => statusLines(report));
+    return 0;
+  }
+  if (command === "stop" && rest.length === 0) {
+    if (!values.batch) refuse("stop needs --batch NAME");
+    if (!values.reason?.trim()) refuse("stop needs --reason TEXT");
+    const stopped = await stopBatch(store as string, values.batch, values.reason, fleetPublisher() ?? silent);
+    print({ stopped: values.batch, jobs: stopped }, () => [
+      ...stopped.map((job) => `stopped  ${job.asset}  ${job.stage}  ${job.round}`),
+      `batch ${values.batch}: stopped (${values.reason}); its job folders are kept, resume it with: resume --batch ${values.batch}`,
+    ]);
+    return 0;
+  }
+  if (command === "resume" && rest.length === 0) {
+    if (!values.batch) refuse("resume needs --batch NAME");
+    const resumed = await resumeBatch(store as string, values.batch);
+    print({ resumed: values.batch, jobs: resumed }, () => [
+      ...resumed.map((job) => `resumed  ${job.asset}  ${job.stage}  ${job.round}`),
+      `batch ${values.batch}: the next run starts its stopped jobs again`,
+    ]);
     return 0;
   }
   if (command === "run" && rest.length === 0 && values["dry-run"]) {

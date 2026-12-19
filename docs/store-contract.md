@@ -58,7 +58,7 @@ The version 1 writers are outside this repository: a production store is driven 
 
 A version 2 manifest declares `"version": 2`. Each stage of a round records:
 
-- `state`: `queued`, `running`, `failed`, `produced`, `checked`, `qa-passed`, `approved` or `redo`, and `error` when it failed;
+- `state`: `queued`, `running`, `failed`, `stopped`, `produced`, `checked`, `qa-passed`, `approved` or `redo`, `error` when it failed, and `stop` (`reason`, `at`) when a person stopped it;
 - `job_key`, `inputs` (name to sha256), `params`, `tool` (name and version) and `image` (the worker image digest, `null` for a stage that runs in the core's process);
 - `outputs` (path to sha256), `metrics`, and `checks` when the stage ran automatic checks: each with its `name`, `passed`, `value`, `limit` and `message`;
 - `provenance`: `model_revision`, `tool_versions`, `seed`, `assetgen_commit`.

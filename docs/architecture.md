@@ -14,6 +14,7 @@ Every stage, whether a model, Blender, Godot or plain TypeScript, is the same th
 | --- | --- | --- |
 | `queued → running → produced` | runner | Outputs written to a new immutable round, with sha256 and provenance (worker image digest, model revision, tool versions, seed, assetgen commit). |
 | `failed` | runner | The job failed. Its error is recorded, the later stages of that asset wait, and the other assets go on. |
+| `stopped` | a person, with `stop` | The job was stopped by hand. Its reason is recorded, its folder is kept, and no run starts it until `resume` ([stopping a batch](runner.md#stopping-a-batch)). |
 | `checked` | runner | The stage's automatic checks passed. A failed check opens a finding and stops the asset at this stage. |
 | `qa-passed` | QA agent | The agent looked at the outputs against the approved concept and has no open finding. |
 | `approved` or `redo` | the owner, or the gate policy | Approval is tied to the output hashes, as it is today for concepts. A redo is a new round with the owner's comment as input; a fixer or coder agent picks it up. |

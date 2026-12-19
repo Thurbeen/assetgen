@@ -44,7 +44,17 @@
               "required": ["state", "job_key", "inputs", "params", "tool", "image", "outputs", "metrics", "provenance"],
               "properties": {
                 "state": {
-                  "enum": ["queued", "running", "failed", "produced", "checked", "qa-passed", "approved", "redo"]
+                  "enum": [
+                    "queued",
+                    "running",
+                    "failed",
+                    "stopped",
+                    "produced",
+                    "checked",
+                    "qa-passed",
+                    "approved",
+                    "redo"
+                  ]
                 },
                 "job_key": {
                   "$ref": "common.schema.json#/$defs/job_key"
@@ -157,6 +167,20 @@
                 "error": {
                   "type": "string",
                   "description": "why the job failed; present when the state is failed"
+                },
+                "stop": {
+                  "type": "object",
+                  "required": ["reason", "at"],
+                  "properties": {
+                    "reason": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "$ref": "common.schema.json#/$defs/timestamp"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "why and when a person stopped the job; the runner starts it again only after a resume"
                 }
               },
               "additionalProperties": false

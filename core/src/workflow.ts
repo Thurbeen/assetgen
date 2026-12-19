@@ -33,7 +33,7 @@ export const workflowSpec = (configured: ProjectConfig["workflow"] = {}): Workfl
   gates: configured.gates ?? DEFAULT_WORKFLOW.gates,
 });
 
-export type PositionStatus = "waits-on-user" | "failed" | "running" | "queued" | "done";
+export type PositionStatus = "waits-on-user" | "failed" | "stopped" | "running" | "queued" | "done";
 
 export type AssetPosition = {
   asset: string;
@@ -94,6 +94,8 @@ function current(run: Run): { step: Step; status: PositionStatus } | undefined {
   const open = run.steps.filter((step) => step.state !== "done");
   const failed = open.find((step) => step.state === "failed");
   if (failed) return { step: failed, status: "failed" };
+  const stopped = open.find((step) => step.state === "stopped");
+  if (stopped) return { step: stopped, status: "stopped" };
   const waiting = open.find((step) => waitsOnUser(run, step));
   if (waiting) return { step: waiting, status: "waits-on-user" };
   const running = open.find((step) => step.state === "running");

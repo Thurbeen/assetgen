@@ -20,7 +20,7 @@ import { PIPELINE, readQueue } from "./runner/queue.ts";
 import type { Batch, BatchState, Gate } from "./runner/schema.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 
-export type StepState = "queued" | "running" | "done" | "failed";
+export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
 export type Media = "image" | "model" | "other";
 export type StepFile = { name: string; path: string; sha256: string; media: Media };
 export type StepDecision = { decision: Review["decision"]; by: string; at: string; comment: string };
@@ -218,6 +218,8 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
   };
   if (previous?.state === "failed")
     return { ...base, ...empty, ...known, state: "failed", detail: "failed", error: previous.error ?? "" };
+  if (previous?.state === "stopped")
+    return { ...base, ...empty, ...known, state: "stopped", detail: `stopped: ${previous.stop?.reason ?? ""}` };
   if (previous?.state === "running") {
     const progress = jobKey ? readProgress(context.store, jobKey) : undefined;
     return { ...base, ...empty, ...known, state: "running", detail: "running", ...(progress ? { progress } : {}) };

@@ -1,6 +1,6 @@
 # Runner
 
-Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `init`, `run`, `status` and `queue` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
+Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `init`, `run`, `status`, `queue`, `stop` and `resume` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
 
 The runner does not write to the production store yet. It writes only to a store that holds `_pipeline/store.json`, which the `init` command creates and only in an empty folder; the file also holds the store's own random id. It also refuses a batch that names an asset whose manifest is version 1. Every test runs on a store in a temporary folder.
 
@@ -23,6 +23,8 @@ node src/cli.ts run --dry-run --store ~/assets          # what a run would rent 
 node src/cli.ts rentals --store ~/assets                # what rented instances have cost against the ceiling
 node src/cli.ts rentals watchdog --store ~/assets       # delete rented instances that outlived their batch
 node src/cli.ts status --store ~/assets                 # every stage of every asset
+node src/cli.ts stop --batch NAME --reason TEXT --store ~/assets   # record that a person stopped a batch
+node src/cli.ts resume --batch NAME --store ~/assets    # clear the stop: the next run starts its jobs again
 ```
 
 Each takes `--json`. `--store` defaults to `ASSETGEN_STORE`.
@@ -74,7 +76,7 @@ A batch names its assets, its stages in order and the workers that run them. `qu
 - An asset's optional `brief` (`prompt`, `seed`, `style`, `edit_style`, `width`, `height`) keeps what the asset is drawn from, so a later batch starts from the same brief, as batch A does after [gate 1](image-worker.md#designs-and-gate-1).
 - An asset's `approved` lists stage records of earlier batches, each a `stage` and a `round`, that must stay `approved`: every stage of the batch still to run waits while one is not, so an approval that turns void holds the batch again; a stage that already ran stays done.
 - `gate` says what the stage's outputs must reach before a later stage starts from them: `checks` needs `checked`, `qa` needs `qa-passed`, `owner` needs `approved`.
-- Batch states: `queued`, `running`, `waiting` (on an approval or the GPU), `done`, `failed`, `refused`.
+- Batch states: `queued`, `running`, `waiting` (on an approval or the GPU), `stopped` (by a person, see [stopping a batch](#stopping-a-batch)), `done`, `failed`, `refused`.
 
 ## The job and its key
 
@@ -103,17 +105,19 @@ plan every queued batch ──► pick the next job ──► GPU job? take the 
 - **Round.** Outputs go to the batch's round. When that round already holds a produced record of the stage, they go to `<round>-2`, then `<round>-3`: a produced record is never rewritten. A round created for a redo records `redo_of` and the `comment`.
 - **Writing.** Each output file and each manifest is written to a temporary file, synced, renamed over its name, and the folder is synced.
 - **Failure.** A failed job is recorded in the manifest as `failed` with its `error`. The later stages of that asset wait; the other assets go on. A job is tried once per run; the next `run` tries a failed job again.
-- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` has the key of the job it planned, and starts the worker again when there is none or the left result cannot be taken (a failed result, a wrong hash); an HTTP worker is asked for a job whose folder was left, and is posted it only when it does not know it, reports it failed, or gave a result the runner cannot take; the folder of a failed HTTP job is kept for that. A result the worker holds for a job the store has no folder for is not taken up. The record keeps the commit the job was started from. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
+- **A killed runner.** The job folder holds `job.json` and, once the worker ends, `result.json`. The next run first waits for every worker a killed runner left running (it knows them by pid and start time). It then takes a left result when the folder's `job.json` has the key of the job it planned, and starts the worker again when there is none or the left result cannot be taken (a failed result, a wrong hash). It starts it in the folder it left, with only the left `result.json` removed, so a worker that keeps its own state there, as the turn-adapter training does, continues from it; an HTTP worker is asked for a job whose folder was left, and is posted it only when it does not know it, reports it failed, or gave a result the runner cannot take; the folder of a failed HTTP job is kept for that. A result the worker holds for a job the store has no folder for is not taken up. The record keeps the commit the job was started from. The left `job.json` is compared, never trusted: the round and every path come from the plan. One gap remains: a runner killed in the instant between starting a worker and recording its pid starts that job again.
 
 ### Stage states
 
 ```text
 queued ─► running ─► produced ─► checked ─► qa-passed ─► approved
-             │                      └────────────┴──────────┴─► redo ─► a new round
-             └─► failed (retried by the next run)
+  ▲          │                      └────────────┴──────────┴─► redo ─► a new round
+  │          ├─► failed (retried by the next run)
+  │          └─► stopped (by `stop`, held by every run)
+  └───────────────────┘ resume
 ```
 
-The runner sets `running`, `failed`, `produced` and `checked`. A result can carry `checks`, the verdicts of the automatic checks run on its outputs. When every one passed, or the result has none, `checked` follows `produced` once every output matches the sha256 its result names. When one did not pass, the runner opens a finding for it in `_pipeline/findings.json` (source `check`) and the stage stays `produced`: its outputs are kept, the stages after it wait, `run` lists it under `waiting`, and no later run draws it again. An owner's approval of its files, or a redo request, moves it on. The [views stage](image-worker.md#the-facing-check) is the first to send checks; unit 7 brings the mesh checks. `qa-passed`, `approved` and `redo` come from `_pipeline/reviews.json`, written from outside; the runner reads it before each job and copies the outcome into the manifest. A result that says ok and names no output fails the job.
+The runner sets `running`, `failed`, `produced` and `checked`; `stop` sets `stopped` and `resume` sets `queued`. A result can carry `checks`, the verdicts of the automatic checks run on its outputs. When every one passed, or the result has none, `checked` follows `produced` once every output matches the sha256 its result names. When one did not pass, the runner opens a finding for it in `_pipeline/findings.json` (source `check`) and the stage stays `produced`: its outputs are kept, the stages after it wait, `run` lists it under `waiting`, and no later run draws it again. An owner's approval of its files, or a redo request, moves it on. The [views stage](image-worker.md#the-facing-check) is the first to send checks; unit 7 brings the mesh checks. `qa-passed`, `approved` and `redo` come from `_pipeline/reviews.json`, written from outside; the runner reads it before each job and copies the outcome into the manifest. A result that says ok and names no output fails the job.
 
 ### Reviews
 
@@ -130,6 +134,20 @@ An entry of `reviews.json` decides the output files it names, each with the sha2
 A decision counts only while the sha256 in the entry, the sha256 in the manifest and the sha256 of the file's bytes on disk are the same. Once the bytes change, `status` shows `approval void: <file> changed` and the stage is back to `checked`.
 
 A redo request runs the stage again with the comments in `params.redo_comments`, which changes the job key.
+
+## Stopping a batch
+
+A worker killed by hand, or a runner killed with its workers, leaves its stages `running` and its queue entry `running`. `stop` records what happened:
+
+```sh
+node src/cli.ts stop --batch turns-1 --reason "the card is needed for something else" --store ~/assets
+node src/cli.ts resume --batch turns-1 --store ~/assets
+```
+
+- **`stop`** turns every `running` stage of the batch into `stopped`, with `stop: { reason, at }` on its record, turns the queue entry `stopped` with the same `stop`, and publishes `assetgen.stage.stopped` for each stage. It kills nothing and keeps every file of the job folders: outputs, logs, samples, a worker's own state. It is refused while a runner holds the store's lock, and when the batch has no `running` stage.
+- **`run`** starts no job of a stopped batch. It lists each of its open stages under `waiting`, with `stopped: <reason>`, and keeps their job folders.
+- **`resume`** turns the stopped stages back to `queued`, drops the `stop`, and sets the queue entry `waiting`. The next `run` starts the job again in the folder it left, as after [a killed runner](#what-the-runner-does-with-a-job).
+- **`status`** and the dashboard show `stopped` with the reason, apart from `running` and `failed`.
 
 ## Workers
 
@@ -174,6 +192,7 @@ The runner publishes through a function it is given. The `run` command gives it 
 | `assetgen.stage.running` | a worker is about to start | `batch`, `asset`, `stage`, `round`, `job_key`, `state` |
 | `assetgen.stage.produced`, `assetgen.stage.checked` | the outputs are recorded | the same |
 | `assetgen.stage.failed` | a job failed | the same, and `error` |
+| `assetgen.stage.stopped` | `stop` recorded a stop | the same, and `reason` |
 | `assetgen.batch.finished` | a batch ran a job or changed state | `batch`, `state`, `ran`, `failed`, `waiting` |
 | `assetgen.batch.refused` | a batch breaks a rule | `batch`, `state`, `reason` |
 | `assetgen.rental.*` | a rented instance changes state | see [Rented GPUs](rental.md#events) |

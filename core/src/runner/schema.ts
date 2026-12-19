@@ -1,7 +1,7 @@
 import Type, { type Static } from "typebox";
 import { FreeForm, MapOf, Name, Sha256, StorePath, Timestamp, Version } from "../schema/common.ts";
 import { RentalSpec } from "../rental/schema.ts";
-import { Tool, WorkerImage } from "../schema/store-v2.ts";
+import { Stop, Tool, WorkerImage } from "../schema/store-v2.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -155,10 +155,17 @@ export const Batch = Type.Object(
   { ...closed, title: "Batch", description: "the stages to run for a list of assets, with the workers that run them" },
 );
 
-export const BatchState = Type.Enum(["queued", "running", "waiting", "done", "failed", "refused"]);
+export const BatchState = Type.Enum(["queued", "running", "waiting", "stopped", "done", "failed", "refused"]);
 
 export const QueueEntry = Type.Object(
-  { version: Version(2), state: BatchState, added_at: Timestamp, batch: Batch, refusal: Type.Optional(Type.String()) },
+  {
+    version: Version(2),
+    state: BatchState,
+    added_at: Timestamp,
+    batch: Batch,
+    refusal: Type.Optional(Type.String()),
+    stop: Type.Optional(Stop),
+  },
   {
     ...closed,
     title: "Queue entry",
