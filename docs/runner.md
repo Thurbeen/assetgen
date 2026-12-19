@@ -183,7 +183,7 @@ A model worker loads its model once for many jobs, so the runner hands it many a
 
 ## The GPU
 
-- **One lock.** A GPU job holds the lock named by `ASSETSMITH_GPU_LOCK` (default `assetsmith-gpu`) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
+- **One lock.** A GPU job holds the lock named by `ASSETSMITH_GPU_LOCK` (default `assetgen-gpu`, kept so a runner of the previous release excludes this one) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
 - **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The card's size is read first; the lock is then taken before the probe for other processes and before a left job is taken up. An HTTP worker can answer `GET <url>/gpu` with `{"pids": […]}`, its own processes while it is idle; the runner does not count those of any HTTP worker of the batch, so the memory a model server keeps between batches does not hold its next batch.
 
 ## Events

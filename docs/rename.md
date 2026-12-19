@@ -11,17 +11,17 @@ The project was called assetgen. It is now assetsmith. This page lists what chan
 | `~/.config/assetgen`, `~/.local/state/assetgen`, `~/.local/share/assetgen` | the same paths under `assetsmith` |
 | `~/.cache/assetgen` (model cache) | `~/.cache/assetsmith` |
 | Fleet labels `assetgen.dev/*` | `assetsmith.dev/*` |
-| Event types `assetgen.stage.*`, `assetgen.batch.*`, `assetgen.rental.*`, and the Fleet board `assetgen` | `assetsmith.*`, board `assetsmith` |
+| Event types `assetgen.stage.*`, `assetgen.batch.*`, `assetgen.rental.*` | `assetsmith.*` |
 | Headers `X-Assetgen-Fleet`, `X-Assetgen-Secret` | `X-Assetsmith-Fleet`, `X-Assetsmith-Secret` |
 | Session storage key `assetgen-fleet-secret` | `assetsmith-fleet-secret` |
 | libsecret service `assetgen` | `assetsmith` |
 | Desktop app with a working product name and the title "(working name)", identifier `dev.thurbeen.assetgen`, crate `assetgen-app` | product `assetsmith`, identifier `dev.thurbeen.assetsmith`, crate `assetsmith-app` |
 | Skill `assetgen` | skill `assetsmith` (`.agents/skills/assetsmith`, linked from `.claude/skills/assetsmith`) |
-| Schema ids `https://assetgen.invalid/...`, lock name `assetgen-gpu`, container image `localhost/assetgen-quadwild` | `assetsmith.invalid`, `assetsmith-gpu`, `localhost/assetsmith-quadwild` |
+| Schema ids `https://assetgen.invalid/...`, container image `localhost/assetgen-quadwild` | `assetsmith.invalid`, `localhost/assetsmith-quadwild` |
 
 The desktop window title is the product name alone.
 
-Unchanged: the field `assetgen_commit` in store documents. It is part of the store format, and a rename needs a store schema version of its own. The Node command (`core/package.json` `bin`) is now `assetsmith` with no old alias.
+Unchanged for this release: the GPU lock `assetgen-gpu` and the store lock prefix `assetgen-runner-` (an old and a new runner exclude each other on the 8 GB card), and the Fleet board `assetgen` that events are published to (subscribers keep working). Both move with the service switch below. Also unchanged: the field `assetgen_commit` in store documents. It is part of the store format, and a rename needs a store schema version of its own. The Node command (`core/package.json` `bin`) is now `assetsmith` with no old alias.
 
 ## Compatibility for one release
 
@@ -41,10 +41,10 @@ Remove each of these in the release after this one.
 
 1. Rename the GitHub repository from `Thurbeen/assetgen` to `Thurbeen/assetsmith`. GitHub redirects the old URL. Then change the URLs in `README.md` and the docs in one commit; the release asset behind the demo image keeps its link.
 2. Update the remotes of every checkout.
-3. Switch the dashboard service. The old unit is `assetgen-dashboard.service` under `~/.config/systemd/user/`; the new one is `assetsmith-dashboard.service` (see [Dashboard](dashboard.md#run-it-as-a-service)). Write the new unit, start it next to the old one (both pass `--reuse-port`), check `/api/projects`, stop and disable the old one, delete its file, run `systemctl --user daemon-reload`. Stop the old unit before the new one runs a GPU stage: the lock name changed, so the two do not exclude each other.
+3. Switch the dashboard service. The old unit is `assetgen-dashboard.service` under `~/.config/systemd/user/`; the new one is `assetsmith-dashboard.service` (see [Dashboard](dashboard.md#run-it-as-a-service)). Write the new unit, start it next to the old one (both pass `--reuse-port`), check `/api/projects`, stop and disable the old one, delete its file, run `systemctl --user daemon-reload`.
 4. Move the environment: change `ASSETGEN_*` in unit files, shell profiles and scripts to `ASSETSMITH_*`, then check stderr for no deprecation line.
 5. Check the migrated folders (`~/.config/assetsmith`, `~/.local/state/assetsmith`), then delete the old ones by hand once nothing reads them. Rename `~/.cache/assetgen` to `~/.cache/assetsmith`.
-6. Point Fleet subscribers at the board `assetsmith` and the event types `assetsmith.*`. Tasks already running keep their old labels and stay visible.
+6. Point Fleet subscribers at the event types `assetsmith.*`. The board name `assetgen` stays until a later change renames it together with the lock names; switch the subscribers in the same step. Tasks already running keep their old labels and stay visible.
 7. Rebuild the QuadWild image: `just quadwild-image` tags `localhost/assetsmith-quadwild`.
 8. Reinstall the desktop app under its new identifier. The old install is a separate app.
 9. In the release after this one, delete the compatibility code listed above. `former_name_files` in the [justfile](../justfile) then shrinks to this page.

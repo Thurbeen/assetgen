@@ -13,8 +13,10 @@ const address = (name: string) => `\0${name}`;
 const HOLDER_ANSWER_MS = 5000;
 const UNIX_SOCKETS = "/proc/net/unix";
 
+export const GPU_LOCK_NAME = "assetgen-gpu";
+
 export const runnerLockName = (store: string) =>
-  `assetsmith-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
+  `assetgen-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
 
 export function isHeld(name: string): boolean {
   try {

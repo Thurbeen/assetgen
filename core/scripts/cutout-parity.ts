@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { decode } from "fast-png";
 import { envVar } from "../src/compat.ts";
 import { busyUsers, nvidiaSmiProbe } from "../src/runner/gpu.ts";
-import { lock } from "../src/runner/lock.ts";
+import { GPU_LOCK_NAME, lock } from "../src/runner/lock.ts";
 import { ALPHA_CUTOFF } from "../src/stages/cutout/checks.ts";
 import { cutout } from "../src/stages/cutout/stage.ts";
 
@@ -54,7 +54,7 @@ function compare(matte: Uint8Array, reference: Uint8Array): Comparison {
 }
 
 const gpuLock = onGpu
-  ? await lock(envVar(process.env, "GPU_LOCK") || "assetsmith-gpu", `cutout-parity pid ${process.pid}`)
+  ? await lock(envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME, `cutout-parity pid ${process.pid}`)
   : undefined;
 const work = mkdtempSync(join(tmpdir(), "assetsmith-cutout-parity-"));
 try {

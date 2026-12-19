@@ -8,7 +8,7 @@ import { dryRun } from "./rental/dry-run.ts";
 import { openRentals, type Rentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
-import { runnerLockName, tryLock } from "./runner/lock.ts";
+import { GPU_LOCK_NAME, runnerLockName, tryLock } from "./runner/lock.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
@@ -69,8 +69,6 @@ const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const EXIT_CRASHED = 3;
 migrateLegacyRoots();
-
-const DEFAULT_GPU_LOCK = "assetsmith-gpu";
 
 function refuse(message: string): never {
   console.error(`assetsmith: ${message}\n\n${USAGE}`);
@@ -274,7 +272,7 @@ async function main(): Promise<number> {
       onRentals: stopOnASignal,
       publish: fleet ?? silent,
       gpu: nvidiaSmiProbe(),
-      gpuLock: envVar(process.env, "GPU_LOCK") || DEFAULT_GPU_LOCK,
+      gpuLock: envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME,
       commit: commit(),
       warn,
       ...(values.batch === undefined ? {} : { only: values.batch }),
