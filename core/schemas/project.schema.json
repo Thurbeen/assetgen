@@ -97,8 +97,8 @@
           "required": ["body", "views"],
           "properties": {
             "body": {
-              "enum": ["humanoid", "creature", "object"],
-              "description": "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs"
+              "enum": ["humanoid", "creature", "rider", "object"],
+              "description": "humanoid: two arms and two legs; creature: any other body with limbs; rider: a humanoid on a mount, two parts with a skeleton each; object: no limbs"
             },
             "animated": {
               "type": "boolean",
@@ -145,8 +145,8 @@
               "description": "replaces the views of the asset's kind"
             },
             "body": {
-              "enum": ["humanoid", "creature", "object"],
-              "description": "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs"
+              "enum": ["humanoid", "creature", "rider", "object"],
+              "description": "humanoid: two arms and two legs; creature: any other body with limbs; rider: a humanoid on a mount, two parts with a skeleton each; object: no limbs"
             },
             "rig_pose": {
               "type": "array",

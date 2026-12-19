@@ -46,6 +46,16 @@ def mesh_objects() -> list[bpy.types.Object]:
     return sorted((o for o in current().objects if o.type == "MESH"), key=lambda o: o.name)
 
 
+def join(parts: list[bpy.types.Object]) -> bpy.types.Object:
+    bpy.ops.object.select_all(action="DESELECT")
+    for part in parts:
+        part.select_set(True)
+    make_active(parts[0])
+    if len(parts) > 1:
+        bpy.ops.object.join()
+    return parts[0]
+
+
 def load_glb(path: Path) -> None:
     bpy.ops.import_scene.gltf(filepath=str(path))
     for helper in [

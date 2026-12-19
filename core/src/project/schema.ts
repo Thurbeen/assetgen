@@ -14,9 +14,12 @@ export type View = "front" | Side;
 
 const sideList = (description: string) => Type.Array(Side, { uniqueItems: true, description });
 
-export const Body = Type.Enum(["humanoid", "creature", "object"], {
-  description: "humanoid: two arms and two legs; creature: any other body with limbs; object: no limbs",
+export const Body = Type.Enum(["humanoid", "creature", "rider", "object"], {
+  description:
+    "humanoid: two arms and two legs; creature: any other body with limbs; rider: a humanoid on a mount, two parts with a skeleton each; object: no limbs",
 });
+
+export type Body = Static<typeof Body>;
 
 export const Background = Type.Enum(["field", "dark", "full-bleed", "composed"], {
   description:

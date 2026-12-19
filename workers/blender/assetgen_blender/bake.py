@@ -49,16 +49,6 @@ def require_uvs(name: str, parts: list[bpy.types.Object]) -> None:
         )
 
 
-def joined(parts: list[bpy.types.Object]) -> bpy.types.Object:
-    bpy.ops.object.select_all(action="DESELECT")
-    for part in parts:
-        part.select_set(True)
-    scene.make_active(parts[0])
-    if len(parts) > 1:
-        bpy.ops.object.join()
-    return parts[0]
-
-
 def diagonal(part: bpy.types.Object) -> float:
     corners = [part.matrix_world @ Vector(corner) for corner in part.bound_box]
     lowest = Vector(tuple(min(c[axis] for c in corners) for axis in range(3)))
@@ -195,7 +185,7 @@ def run(job: JobFolder) -> Metrics:
     high_triangles = scene.counts()["triangles"]
     low_name, low_parts = loaded(job, "low")
     require_uvs(low_name, low_parts)
-    low = joined(low_parts)
+    low = scene.join(low_parts)
     cage = job.number("cage_extrusion", CAGE_SHARE_OF_DIAGONAL * diagonal(low))
     render = scene.current()
     render.render.engine = "CYCLES"  # type: ignore[assignment]

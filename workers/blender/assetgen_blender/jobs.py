@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import cast
 
 from .contract.job import Job
-from .contract.job_result import JobResult
+from .contract.job_result import Check, JobResult
 from .validate import problems
 
 RESULT_FILE = "result.json"
@@ -15,6 +15,12 @@ type Metrics = dict[str, object]
 
 class OperationFailure(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Checked:
+    metrics: Metrics
+    checks: list[Check]
 
 
 @dataclass(frozen=True)

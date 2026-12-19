@@ -181,7 +181,7 @@ const inProfiles = (value: string) => {
   return isAbsolute(path) ? path : join(profilesFolder(), path);
 };
 
-const ICON_OF_BODY = { humanoid: "character", creature: "creature", object: "prop" } as const;
+const ICON_OF_BODY = { humanoid: "character", creature: "creature", rider: "character", object: "prop" } as const;
 
 const iconsOf = (project: ProjectConfig): Record<string, string> =>
   Object.fromEntries(Object.entries(project.kinds).map(([kind, { body }]) => [kind, ICON_OF_BODY[body]]));

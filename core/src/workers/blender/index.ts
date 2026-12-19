@@ -1,5 +1,7 @@
 import { statSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { bodyOf, kindOf } from "../../project/rules.ts";
+import type { ProjectConfig } from "../../project/schema.ts";
 import type { Batch, Gate, Worker } from "../../runner/schema.ts";
 
 export const BLENDER_VERSION = "5.3.1";
@@ -28,6 +30,7 @@ export const STAGE_OF_OPERATION = {
   unwrap: "uvs",
   intersections: "intersections",
   bake: "bake",
+  rig: "rig",
 } as const;
 export type BlenderOperation = keyof typeof STAGE_OF_OPERATION;
 
@@ -111,4 +114,21 @@ export function bakeStage(
   { worker = BAKE_WORKER, needs = [params.high, params.low].map((input) => input.split("/")[0] ?? input) } = {},
 ): Batch["stages"][number] {
   return blenderStage("bake", { worker, needs, params });
+}
+
+export type RigParams = { body: "humanoid" | "rider"; pose: "A" | "T" };
+
+export function rigParams(project: ProjectConfig, asset: { id: string; kind: string }): RigParams {
+  if (!kindOf(project, asset.kind).animated)
+    throw new Error(`${asset.id} is not animated: its kind ${asset.kind} gets no skeleton`);
+  const body = bodyOf(project, asset);
+  if (body !== "humanoid" && body !== "rider")
+    throw new Error(
+      `${asset.id} is a ${body}: the rig stage rigs humanoids and riders; a creature needs a skeleton of its own (docs/rig.md)`,
+    );
+  return { body, pose: project.pose.humanoid };
+}
+
+export function rigStage(params: RigParams, { needs = ["bake"] }: { needs?: string[] } = {}): Batch["stages"][number] {
+  return blenderStage("rig", { needs, params });
 }
