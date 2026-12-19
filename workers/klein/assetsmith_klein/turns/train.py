@@ -93,7 +93,7 @@ class Drawer(Protocol):
 def foreign_gpu_users(own: int = os.getpid()) -> list[str]:
     try:
         answer = subprocess.run(
-            [env_var("NVIDIA_SMI", "nvidia-smi"), *GPU_USERS],
+            [env_var("NVIDIA_SMI") or "nvidia-smi", *GPU_USERS],
             capture_output=True,
             text=True,
             timeout=10,
