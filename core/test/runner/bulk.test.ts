@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { placeOf, useBulkRoot } from "../../src/bulk.ts";
+import { jobsFolder, newFileIn, placeOf, useBulkRoot } from "../../src/bulk.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import type { VerifyReport } from "../../src/verify.ts";
 import { addBatch, batch, cli, cliJson, makeWorld, readManifestJson, stage, tempDir } from "./support.ts";
@@ -58,4 +58,24 @@ test("without a bulk root every output stays in the store", () => {
   assert.equal(cli(world, "run").code, 0);
   assert.ok(existsSync(join(world.store, "anvil", "shape", "r1", "shape.txt")));
   assert.equal(placeOf(world.store, "anvil/shape/r1/shape.txt"), "synced");
+});
+
+test("a path the store already holds is rewritten there, and job folders are read from the bulk root first", () => {
+  const root = tempDir("places");
+  const store = join(root, "store");
+  const bulk = join(root, "bulk");
+  for (const folder of [
+    join(store, "anvil", "shape", "r1"),
+    join(store, "_pipeline", "jobs", "k"),
+    join(bulk, "_pipeline", "jobs", "k"),
+  ])
+    mkdirSync(folder, { recursive: true });
+  writeFileSync(join(store, "anvil", "shape", "r1", "model.glb"), "old");
+  writeFileSync(join(store, "_pipeline", "jobs", "k", "progress.json"), "{}");
+  writeFileSync(join(bulk, "_pipeline", "jobs", "k", "progress.json"), "{}");
+  useBulkRoot(store, bulk);
+  assert.equal(newFileIn(store, "anvil/shape/r1/model.glb"), join(store, "anvil", "shape", "r1", "model.glb"));
+  assert.equal(newFileIn(store, "anvil/shape/r1/new.glb"), join(bulk, "anvil", "shape", "r1", "new.glb"));
+  assert.equal(placeOf(store, "_pipeline/jobs/k/progress.json"), "bulk");
+  assert.equal(jobsFolder(store), join(bulk, "_pipeline", "jobs"));
 });

@@ -56,7 +56,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      and assets): each N new approvals (default 50) queue its next round
 
   --store PATH   the asset store; default: the ASSETGEN_STORE variable
---bulk PATH    where new bulky outputs and job folders go; default: the BULK_ROOT variable, else the store
+  --bulk PATH    where new bulky outputs and job folders go; default: the BULK_ROOT variable, else the store
   --json         print the report as JSON
 
 exit: 0 done, 1 a job failed, a batch was refused or verify found a difference, 2 wrong usage

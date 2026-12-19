@@ -16,12 +16,16 @@ export function useBulkRoot(store: string, bulk: string | undefined) {
 export const bulkRootOf = (store: string): string | undefined => bulkRoots.get(resolve(store));
 
 export const newFileIn = (store: string, relativePath: string): string =>
-  join(bulkRootOf(store) ?? store, relativePath);
+  existsSync(join(store, relativePath)) ? join(store, relativePath) : join(bulkRootOf(store) ?? store, relativePath);
+
+const JOB_FOLDERS = "_pipeline/jobs/";
 
 export function placeOf(store: string, relativePath: string): Place {
-  if (existsSync(join(store, relativePath))) return "synced";
   const bulk = bulkRootOf(store);
-  return bulk && existsSync(join(bulk, relativePath)) ? "bulk" : "missing";
+  const inBulk = bulk !== undefined && existsSync(join(bulk, relativePath));
+  if (inBulk && relativePath.startsWith(JOB_FOLDERS)) return "bulk";
+  if (existsSync(join(store, relativePath))) return "synced";
+  return inBulk ? "bulk" : "missing";
 }
 
 export const rootHolding = (store: string, relativePath: string): string =>
@@ -30,7 +34,7 @@ export const rootHolding = (store: string, relativePath: string): string =>
 export const fileIn = (store: string, relativePath: string): string =>
   join(rootHolding(store, relativePath), relativePath);
 
-export const jobsFolder = (store: string): string => newFileIn(store, join("_pipeline", "jobs"));
+export const jobsFolder = (store: string): string => join(bulkRootOf(store) ?? store, "_pipeline", "jobs");
 
 const IMAGES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 

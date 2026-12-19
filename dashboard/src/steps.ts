@@ -2,7 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { adapterReport } from "../../core/src/adapters.ts";
-import { placeOf, rootHolding } from "../../core/src/bulk.ts";
+import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
@@ -74,7 +74,7 @@ function scoresOf(config: Config, step: Step): { tries?: TryScores } {
       : undefined;
   if (!scores) return {};
   try {
-    return { tries: JSON.parse(readFileSync(join(config.store, scores.path), "utf8")) as TryScores };
+    return { tries: JSON.parse(readFileSync(fileIn(config.store, scores.path), "utf8")) as TryScores };
   } catch {
     return {};
   }
