@@ -1,7 +1,20 @@
+import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { addBatch, batch, cliStart, makeWorld, stage, started, tempDir, until, workerNotes } from "./support.ts";
 
 const ending = process.argv[2];
+if (ending === "argument") {
+  const holder = spawn(
+    process.execPath,
+    ["-e", "setInterval(() => {}, 1000)", "--", `--profile=${tempDir("argument")}`],
+    {
+      cwd: "/",
+      stdio: "ignore",
+    },
+  );
+  process.stdout.write(`${holder.pid}\n`);
+  throw new Error("a test failed while a process named its folder in an argument");
+}
 const world = makeWorld();
 addBatch(
   world,

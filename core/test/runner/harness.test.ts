@@ -12,7 +12,7 @@ const alive = (pid: number) => {
   return existsSync(stat) && !/^\d+ \(.*\) Z/.test(readFileSync(stat, "utf8"));
 };
 
-async function workerLeftBy(ending: "failure" | "SIGTERM" | "SIGINT" | "SIGHUP"): Promise<number> {
+async function workerLeftBy(ending: "failure" | "argument" | "SIGTERM" | "SIGINT" | "SIGHUP"): Promise<number> {
   const script = spawn(process.execPath, [STRAY_WORKER, ending], { stdio: ["ignore", "pipe", "ignore"] });
   let printed = "";
   script.stdout.on("data", (chunk) => (printed += chunk));
@@ -20,12 +20,12 @@ async function workerLeftBy(ending: "failure" | "SIGTERM" | "SIGINT" | "SIGHUP")
   await until(() => printed.includes("\n"), "the worker's pid");
   const pid = Number(printed.trim());
   assert.ok(alive(pid), `the worker ${pid} runs`);
-  if (ending !== "failure") script.kill(ending);
+  if (ending !== "failure" && ending !== "argument") script.kill(ending);
   await exited;
   return pid;
 }
 
-for (const ending of ["failure", "SIGTERM", "SIGINT", "SIGHUP"] as const)
+for (const ending of ["failure", "argument", "SIGTERM", "SIGINT", "SIGHUP"] as const)
   test(`a worker started by a test is stopped when the test process ends by ${ending}`, async () => {
     const pid = await workerLeftBy(ending);
     await until(() => !alive(pid), `the worker ${pid} to stop`).catch(() => {

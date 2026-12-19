@@ -24,7 +24,8 @@ const STOP_PASSES = 5;
 const tempDirs: string[] = [];
 
 function processesIn(dirs: string[]): number[] {
-  const inside = (text: string) => dirs.some((dir) => text === dir || text.includes(`${dir}/`));
+  const inside = (text: string) =>
+    dirs.some((dir) => `${text}\0`.includes(`${dir}/`) || `${text}\0`.includes(`${dir}\0`));
   return readdirSync("/proc")
     .filter((entry) => /^\d+$/.test(entry) && Number(entry) !== process.pid)
     .filter((pid) => {
