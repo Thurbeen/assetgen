@@ -25,13 +25,13 @@ project.json ──► readProject ──► view and pose rules ──┬─►
 | `style.concept` | Style and palette, added after an asset's prompt for its concept. |
 | `style.edit` | Put before an asset's prompt when its concept is redrawn from a reference. |
 | `framing` | Background, light and margin, added to the concept and every view. Never shadows: `project check` refuses a framing that mentions them. |
-| `shadow` | `none` (the default): no cast shadow on the ground or the background, only the subject's own shading. `ground`: a soft shadow right under the subject. Added to the concept and every view. |
+| `shadow` | `none` (the default): no cast shadow on the ground or the background, only the subject's own shading. `ground`: a soft shadow right under the subject. Added to the concept and every view. With `none`, the review checklist adds `shadow_on_approved`: a cast shadow on an approved image is a note, never a redraw; it goes only when the image is redrawn for another reason. |
 | `consistency` | Optional: what else stays the same between views, added after the generic consistency rule. |
 | `front_phrases` | Phrases of a prompt that ask for the front view, dropped from the other views' prompts. |
 | `facing_redraws` | The most redraws of the right view when left and right face the same way. |
 | `designs` | Optional: how many preview designs are drawn per asset for gate 1, where you pick one. 3 when absent. |
 | `pose.humanoid` | `A` or `T`: the rig-ready pose of every animated humanoid. |
-| `kinds.<kind>.body` | `humanoid` (two arms, two legs), `creature` (any other body with limbs) or `object`. |
+| `kinds.<kind>.body` | `humanoid` (two arms, two legs), `creature` (any other body with limbs), `rider` (a humanoid on a mount: two parts, the rider in the project pose and the mount in its rest pose, each with its own skeleton) or `object`. |
 | `kinds.<kind>.animated` | The kind gets a skeleton: its source image and every view show the rig-ready pose. |
 | `kinds.<kind>.views` | The views drawn after the front: any of `back`, `left`, `right`, `top`. |
 | `kinds.<kind>.square` | Drawn on a square canvas of `canvas.square_side`. |

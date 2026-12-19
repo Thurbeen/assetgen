@@ -1,4 +1,4 @@
-import { type Kind, type ProjectConfig, parseProject, SIDES, type Side, type View } from "./schema.ts";
+import { type Body, type Kind, type ProjectConfig, parseProject, SIDES, type Side, type View } from "./schema.ts";
 
 export type ProjectAsset = { id: string; kind: string; prompt: string };
 
@@ -39,9 +39,14 @@ export const VIEW_RULES: Record<View, ViewRule> = {
 export const CONSISTENCY =
   "Same subject as the reference image: the same parts, props, hands and palette, in the same places and the same pose. Draw only what the reference shows, seen from this angle, and add nothing.";
 
+const ARMS = {
+  A: "arms held down and out at about 45 degrees and clear of the body",
+  T: "arms straight out to the sides level with the shoulders and clear of the body",
+} as const;
+
 const POSES = {
-  A: "Neutral rig-ready A pose: standing straight, arms held down and out at about 45 degrees and clear of the body, legs apart, hands open with the fingers apart, nothing held across the body, not an action pose.",
-  T: "Neutral rig-ready T pose: standing straight, arms straight out to the sides level with the shoulders and clear of the body, legs apart, hands open with the fingers apart, nothing held across the body, not an action pose.",
+  A: `Neutral rig-ready A pose: standing straight, ${ARMS.A}, legs apart, hands open with the fingers apart, nothing held across the body, not an action pose.`,
+  T: `Neutral rig-ready T pose: standing straight, ${ARMS.T}, legs apart, hands open with the fingers apart, nothing held across the body, not an action pose.`,
   creature:
     "Neutral rig-ready rest pose: standing still, every limb visible and apart from the body and from the other limbs, tail and wings clear of the body, not an action pose.",
 } as const;
@@ -76,6 +81,9 @@ export function framingRule(project: ProjectConfig, asset: AssetRef): string {
 
 export const shadowRule = (project: ProjectConfig): string => SHADOWS[project.shadow ?? "none"];
 
+export const SHADOW_ON_APPROVED =
+  "A cast shadow on an approved image is a note, never a redraw: it goes only when the image is redrawn for another reason. A new image keeps the no-shadow rule.";
+
 const shadowOf = (project: ProjectConfig, asset: AssetRef) =>
   onAField(project, asset) ? shadowRule(project) : undefined;
 
@@ -102,10 +110,17 @@ export function sidesOf(project: ProjectConfig, asset: AssetRef): Side[] {
 
 export const viewsOf = (project: ProjectConfig, asset: AssetRef): View[] => ["front", ...sidesOf(project, asset)];
 
+const riderPose = (pose: keyof typeof ARMS) =>
+  `Rig-ready rider and mount, drawn as two separate parts that touch but do not merge: the rider sits upright on the mount in the neutral ${pose} pose, ${ARMS[pose]}, hands open with the fingers apart, legs clear of the mount's body, holding nothing; the mount stands still in its neutral rest pose, every limb visible and apart from its body and from the other limbs, tail and wings clear of the body. Not an action pose.`;
+
+export const bodyOf = (project: ProjectConfig, asset: AssetRef): Body =>
+  ownRules(project, asset.id)?.body ?? kindOf(project, asset.kind).body;
+
 export function poseRule(project: ProjectConfig, asset: AssetRef): string | undefined {
-  const { animated, body: kindBody } = kindOf(project, asset.kind);
-  const body = ownRules(project, asset.id)?.body ?? kindBody;
+  const { animated } = kindOf(project, asset.kind);
+  const body = bodyOf(project, asset);
   if (!animated || body === "object") return undefined;
+  if (body === "rider") return riderPose(project.pose.humanoid);
   return body === "humanoid" ? POSES[project.pose.humanoid] : POSES.creature;
 }
 
@@ -203,6 +218,7 @@ export type ViewChecklist = {
   consistency: string[];
   framing: string;
   shadow?: string;
+  shadow_on_approved?: string;
   rig_pose?: RigPoseChecklist;
   reason?: string;
 };
@@ -228,6 +244,7 @@ export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChec
     consistency: [CONSISTENCY, ...(project.consistency ? [project.consistency] : [])],
     framing: framingRule(project, asset),
     ...(shadow ? { shadow } : {}),
+    ...(shadow && (project.shadow ?? "none") === "none" ? { shadow_on_approved: SHADOW_ON_APPROVED } : {}),
     ...(rigViews.length
       ? { rig_pose: { views: rigViews.map(ruleEntry), ...(pose ? { pose } : {}), against: RIG_POSE_AGAINST } }
       : {}),

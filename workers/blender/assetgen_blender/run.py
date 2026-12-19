@@ -5,16 +5,17 @@ from pathlib import Path
 
 import bpy
 
-from . import bake, intersections, model, render, unwrap
+from . import bake, intersections, model, render, rig, unwrap
 from .contract.job_result import JobResult
-from .jobs import JobFolder, Metrics, OperationFailure, hashed_outputs, read_job, write_result
+from .jobs import Checked, JobFolder, Metrics, OperationFailure, hashed_outputs, read_job, write_result
 
-OPERATIONS: dict[str, Callable[[JobFolder], Metrics]] = {
+OPERATIONS: dict[str, Callable[[JobFolder], Metrics | Checked]] = {
     "model": model.run,
     "render": render.run,
     "unwrap": unwrap.run,
     "intersections": intersections.run,
     "bake": bake.run,
+    "rig": rig.run,
 }
 
 
@@ -26,7 +27,7 @@ def require_pinned_blender(job: JobFolder) -> None:
         )
 
 
-def operation_of(job: JobFolder) -> Callable[[JobFolder], Metrics]:
+def operation_of(job: JobFolder) -> Callable[[JobFolder], Metrics | Checked]:
     name = job.job["params"].get("operation")
     if not isinstance(name, str) or name not in OPERATIONS:
         raise OperationFailure(f"the param operation is {name!r}; operations: {', '.join(OPERATIONS)}")
@@ -50,7 +51,11 @@ def main(arguments: list[str]) -> None:
         require_pinned_blender(job)
         run = operation_of(job)
         job.out.mkdir(parents=True, exist_ok=True)
-        result["metrics"] = run(job)
+        outcome = run(job)
+        if isinstance(outcome, Checked):
+            result["metrics"], result["checks"] = outcome.metrics, outcome.checks
+        else:
+            result["metrics"] = outcome
         result["outputs"] = hashed_outputs(job.out)
     except OperationFailure as failure:
         result["status"] = "failed"

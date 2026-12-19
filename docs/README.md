@@ -36,6 +36,7 @@ Built so far:
 | [Project config](project-config.md) | `core/src/project/`: the one schema a project's kinds, views, pose and style go through, the view and pose rules, and how to add a project. |
 | [Retopology](retopology.md) | In `workers/quadwild/` and `core/src/workers/quadwild/`: the `retopo` stage, QuadWild-BiMDF in a CPU container, and its quad, budget, topology and manifold checks. |
 | [Bake](bake.md) | In `workers/blender/assetgen_blender/bake.py` and `core/src/workers/blender/bake-stage.ts`: the `bake` stage, a Blender high-to-low bake of base colour, roughness, metallic and normal maps onto the UVs of the game mesh, and its texture checks. |
+| [Rig](rig.md) | In `workers/blender/assetgen_blender/rig.py` and `skeletons.py`: the `rig` stage, the shared humanoid and mount skeletons, the shared clips, the body plans it rigs, and its inverted-face check. |
 | [Rented GPUs](rental.md) | Unit 9, in `core/src/rental/`: the settings, the RunPod adapter and the fake provider, the budget guard, the watchdog, the dry run and the utilisation record. Nothing is rented. |
 
 Diagrams:
