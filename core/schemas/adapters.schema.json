@@ -283,7 +283,7 @@
                 },
                 "state": {
                   "enum": ["keep", "drop"],
-                  "description": "set once, when the round's training record is produced"
+                  "description": "set once, when the round's training record has passed its stage's gate"
                 },
                 "sha256": {
                   "$ref": "common.schema.json#/$defs/sha256"

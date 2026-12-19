@@ -82,7 +82,7 @@ The defaults:
 | `cutout`, Home cutout | home | `cutout` |
 | `batch-b`, Rented batch B | rented | `shape`, `winner`, `texture` |
 | `cpu`, CPU: retopo, bake, rig | cpu | `retopo`, `bake`, `rig`, `game` |
-| `adapters`, Adapter loop | home | `train`, `evaluate` |
+| `adapters`, Adapter loop | home | `train`, `evaluate`, `turn-dataset`, `turn-lora` |
 
 | Gate | Stages |
 | --- | --- |

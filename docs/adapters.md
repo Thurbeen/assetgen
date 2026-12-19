@@ -20,7 +20,7 @@ image stage with params.adapter = "<loop>" ──► input adapter/<loop>.safete
 | `every` | New approvals that queue the next round. Default 50. |
 | `template` | The round's batch without `round` and `assets`. Its stage that writes a `.safetensors` output trains and evaluates in one job, as `turn-lora` does after `turn-dataset`; its record's metrics decide the round. Its params name the held-out set and the seed, so every round is judged on the same held-out set with the same seeds. |
 | `approvals_counted` | Approved stage records counted when the last round was queued, or when the loop was made. Approvals from before the loop do not count. |
-| `rounds` | One record per queued round: `round`, `batch`, `asset`, `queued_at` and `approvals`. Once its training record is produced, the runner settles it before it plans: `state` (`keep` or `drop`), `sha256` of the adapter and `verdict`. A settled round never changes, so a redo of its training cannot swap the kept adapter. |
+| `rounds` | One record per queued round: `round`, `batch`, `asset`, `queued_at` and `approvals`. Once its training record has passed its stage's gate, the runner settles it before it plans: `state` (`keep` or `drop`), `sha256` of the adapter and `verdict`. A settled round never changes, so a redo of its training cannot swap the kept adapter. |
 
 ```sh
 node core/src/cli.ts adapters init turn round-template.json --every 50 --store ~/stores/meadow

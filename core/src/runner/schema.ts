@@ -218,7 +218,9 @@ const AdapterRound = Type.Object(
     queued_at: Timestamp,
     approvals: Type.Integer({ minimum: 0, description: "approved stage records counted when the round was queued" }),
     state: Type.Optional(
-      Type.Enum(["keep", "drop"], { description: "set once, when the round's training record is produced" }),
+      Type.Enum(["keep", "drop"], {
+        description: "set once, when the round's training record has passed its stage's gate",
+      }),
     ),
     sha256: Type.Optional(Sha256),
     verdict: Type.Optional(Type.String()),

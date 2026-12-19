@@ -35,7 +35,9 @@ function roundTemplate(world: World, verdict: "keep" | "drop", gate: "checks" | 
     name: "adapters-turn",
     project: "Fixture",
     workers: { fake: fakeWorker(world) },
-    stages: [stage("train", { gate, params: { files: ["adapter.safetensors"], metrics: trainerMetrics(verdict) } })],
+    stages: [
+      stage("turn-lora", { gate, params: { files: ["adapter.safetensors"], metrics: trainerMetrics(verdict) } }),
+    ],
   };
 }
 
@@ -110,7 +112,7 @@ describe("adapter loop", () => {
     recordReview(world.store, {
       asset: "turn-1",
       round: "r1",
-      stage: "train",
+      stage: "turn-lora",
       decision: "approved",
       comment: "",
       by: "owner",

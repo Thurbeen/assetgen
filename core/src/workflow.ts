@@ -15,7 +15,12 @@ export const DEFAULT_WORKFLOW: WorkflowSpec = {
     { id: "cutout", label: "Home cutout", place: "home", stages: ["cutout"] },
     { id: "batch-b", label: "Rented batch B", place: "rented", stages: ["shape", "winner", "texture"] },
     { id: "cpu", label: "CPU: retopo, bake, rig", place: "cpu", stages: ["retopo", "bake", "rig", "game"] },
-    { id: "adapters", label: "Adapter loop", place: "home", stages: ["train", "evaluate"] },
+    {
+      id: "adapters",
+      label: "Adapter loop",
+      place: "home",
+      stages: ["train", "evaluate", "turn-dataset", "turn-lora"],
+    },
   ],
   gates: [
     { id: "gate-1", label: "Gate 1: pick a design", stages: ["preview"] },
