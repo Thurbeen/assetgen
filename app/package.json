@@ -6,10 +6,11 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "cargo build --manifest-path src-tauri/Cargo.toml",
+    "build": "npm run icons && cargo build --manifest-path src-tauri/Cargo.toml",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/",
-    "bundle": "tauri build --bundles appimage"
+    "bundle": "npm run icons && tauri build --bundles appimage",
+    "icons": "node ../brand/icons.ts app src-tauri/icons"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",

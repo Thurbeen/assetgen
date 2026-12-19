@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { exportIcons, ICON_SIZES, MASTER, SMALL } from "../../brand/icons.ts";
 import { ICONS } from "../web/icons.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,6 +20,9 @@ const symbols = [...new Set(Object.values(ICONS))].map((name) => {
 writeFileSync(join(dist, "icons.svg"), `<svg xmlns="http://www.w3.org/2000/svg">${symbols.join("")}</svg>\n`);
 copyFileSync(join(lucide, "LICENSE"), join(dist, "icons.LICENSE.txt"));
 for (const file of ["index.html", "app.css"]) copyFileSync(join(root, "web", file), join(dist, file));
+copyFileSync(MASTER, join(dist, "icon.svg"));
+copyFileSync(SMALL, join(dist, "icon-small.svg"));
+exportIcons(join(root, "node_modules", ".bin", "tauri"), dist, ICON_SIZES.dashboard);
 const xterm = join(root, "node_modules", "@xterm", "xterm");
 copyFileSync(join(xterm, "lib", "xterm.mjs"), join(dist, "xterm.mjs"));
 copyFileSync(join(xterm, "css", "xterm.css"), join(dist, "xterm.css"));

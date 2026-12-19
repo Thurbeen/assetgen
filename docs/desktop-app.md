@@ -19,6 +19,18 @@ app (Tauri, Rust) ──spawns──► node dashboard/src/server.ts --host 127.
 | `ASSETSMITH_HOME` | the checkout the app was built from | where `dashboard/src/server.ts` is |
 | `ASSETSMITH_NODE` | `node` on the path | the Node 26 that runs the server |
 
+## Icon
+
+`brand/icon.svg` is the icon's master. `brand/icon-small.svg` is a simpler drawing of it for sizes below 48 px, where the master's tree is too fine to read. Both are hand-written SVG, with no lettering, so the icon outlives a change of name.
+
+```text
+brand/icon-small.svg ──tauri icon──► 16, 32 px          ┐
+brand/icon.svg       ──tauri icon──► 48 to 512 px       ├─► app/src-tauri/icons/   (window, menu entry, AppImage)
+                                                         └─► dashboard/dist/        (favicon, touch icon, web app manifest)
+```
+
+`npm run icons` in `app/` (run by `npm run build` and `npm run bundle`) and `npm run build` in `dashboard/` export the PNGs with the Tauri CLI, through `brand/icons.ts`, which lists the sizes. The PNGs are not committed. Each export writes `icons.json`, the hash of the SVG every PNG came from, and the tests in `app/test/icons.test.ts` and `dashboard/test/icons.test.ts` fail when a PNG is missing, the wrong size, or older than its SVG. The window takes the first icon `bundle.icon` lists in `tauri.conf.json`, the 512 px one. A plain `cargo build` needs `npm run icons` first.
+
 ## Build and run
 
 Needs Rust through rustup (`app/rust-toolchain.toml` pins the version), Node 26, and WebKitGTK 4.1 (`webkit2gtk-4.1` on Arch, `libwebkit2gtk-4.1-dev` on Debian and Ubuntu).
@@ -26,7 +38,7 @@ Needs Rust through rustup (`app/rust-toolchain.toml` pins the version), Node 26,
 ```sh
 (cd core && npm ci)
 (cd dashboard && npm ci && npm run build)
-(cd app && npm ci && npm run build)
+(cd app && npm ci && npm run build)    # exports the icons, then builds
 app/src-tauri/target/debug/assetsmith-app
 ```
 

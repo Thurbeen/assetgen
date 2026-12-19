@@ -47,12 +47,14 @@ const PAGES = [
   "/settings",
 ];
 const STATIC: Record<string, string> = {
-  ".js": "text/javascript",
-  ".mjs": "text/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".txt": "text/plain",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".png": "image/png",
 };
+const THEME_COLOUR = "#0d0a0c";
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
 const MAX_TERMINAL_INPUT_BYTES = 1 << 20;
@@ -78,6 +80,22 @@ const projectOf = (config: Config) => ({
   name: config.name,
   ...(config.profile ? { profile: config.profile } : {}),
 });
+
+function webManifest(dashboard: Dashboard) {
+  return {
+    name: dashboard.title,
+    short_name: dashboard.title,
+    start_url: "/",
+    display: "standalone",
+    background_color: THEME_COLOUR,
+    theme_color: THEME_COLOUR,
+    icons: [
+      { src: "/192x192.png", sizes: "192x192", type: "image/png" },
+      { src: "/512x512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+    ],
+  };
+}
 
 function projects(dashboard: Dashboard) {
   return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
@@ -380,6 +398,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
       if (PAGES.includes(path))
         return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
+      if (path === "/manifest.webmanifest")
+        return send(res, 200, "application/manifest+json; charset=utf-8", JSON.stringify(webManifest(dashboard)));
       if (path === "/api/settings") return sendJson(res, 200, await settingsState(dashboard, config, process.env));
       if (path === "/api/summary") return sendJson(res, 200, summary(dashboard, config));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
@@ -415,7 +435,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
       const file = path.slice(1);
       if (/^[\w.-]+$/.test(file) && STATIC[extname(file)] && existsSync(join(DIST, file))) {
-        return send(res, 200, `${STATIC[extname(file)]}; charset=utf-8`, readFileSync(join(DIST, file)));
+        return send(res, 200, STATIC[extname(file)], readFileSync(join(DIST, file)));
       }
       send(res, 404, "text/plain", "not found");
     } catch (error) {

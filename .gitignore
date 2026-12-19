@@ -5,3 +5,4 @@ __pycache__/
 dashboard/node_modules/
 dashboard/dist/
 node_modules/
+app/src-tauri/icons/

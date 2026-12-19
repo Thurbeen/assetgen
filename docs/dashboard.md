@@ -25,7 +25,7 @@ The page updates live over server-sent events. Its layout follows the screen:
 
 On a touch screen every control is at least 44 px, a sideways swipe on the review image changes the view, and the comment box moves to the top of the screen so it stays above the keyboard.
 
-It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) and its fit and WebGL addons (MIT) into the page for the terminal view.
+It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) and its fit and WebGL addons (MIT) into the page for the terminal view. It exports the favicon, the touch icon and the web app manifest's icons from `brand/` with the Tauri CLI, as the [desktop app](desktop-app.md#icon) says; the server serves `/manifest.webmanifest` with the dashboard's `title` as the app's name.
 
 ```sh
 (cd core && npm ci)
