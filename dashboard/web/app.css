@@ -1176,6 +1176,8 @@ input[type="color"] {
   user-select: none;
 }
 .stage img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -1341,7 +1343,7 @@ input[type="color"] {
 .tag-option img {
   width: 30px;
   height: 30px;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 6px;
   background: #cfd2d6;
 }
@@ -2805,6 +2807,7 @@ details.rules ul {
 .try-choice img {
   width: 44px;
   height: 44px;
+  object-fit: contain;
   background: var(--line);
   border-radius: 4px;
 }
