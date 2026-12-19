@@ -16,19 +16,13 @@ names, terms, word list  ──refresh──►  scripts/private-content-hashes.
 - with `--range A..B`, each commit in that range: its message, author and committer, the lines it adds and the paths it adds or changes, against each parent. A name added by one commit and removed by a later one still fails;
 - with `--event <file>`, a GitHub event payload: the pull request's title, body, branch name and commits, or a push's branch name and pushed commits;
 
-  | Push | Commits read |
-  | --- | --- |
-  | To the default branch | `before..after`. None when `before` is unusable: the first push, or a force-push whose earlier head is gone. |
-  | To another branch, fast-forward | `before..after`, without the commits the default branch already holds. |
-  | To another branch, forced, or a new branch, or `before` missing from the clone | Every commit of the pushed head that the default branch does not hold: from the merge base with it to the pushed head. |
-
-  A branch's run never reads a commit the default branch already holds, so a rebase or a merge of the default branch brings none of its history into the check. The clone needs `origin/<default branch>`; without it the check reads `before..after`, or the whole history of the pushed head when `before` is unusable.
+  On a branch it reads only the commits the default branch does not hold, so a rebase brings none of `main`'s history into the check. The clone needs `origin/<default branch>`.
 
 - with `--text-file <file>`, any other file, such as a commit message being written.
 
 It prints the place and the line, never the name, and exits 1.
 
-The workflow `.github/workflows/private-content.yml` runs it on every push and on every pull request, including when the title or the description is edited. Locally `just gate` runs it with `--range origin/main..HEAD` (see [AGENTS.md](../AGENTS.md)), and `prek install` runs it on every commit and commit message. Each of them calls the `private-content` recipe of the [justfile](../justfile), which passes its arguments to the script.
+`.github/workflows/private-content.yml` runs it on every push and pull request, including an edit of the title or description. Locally the gate and the commit hooks run it through the `private-content` recipe; see [CI and the gate](ci.md).
 
 The check comes after the fact on GitHub: a name that reached a pushed commit or a pull request is already public. Run the gate before pushing.
 

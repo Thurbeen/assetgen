@@ -17,23 +17,12 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 
 ## Recipes
 
-`just gate` runs all of them. `just <recipe>` runs one.
+`just gate` runs all of them, `just <recipe>` one. Each CI job is named after what it checks and runs one recipe. What a recipe needs beyond the [AGENTS.md](../AGENTS.md#gate) list:
 
-| Recipe | What it runs | Check on a pull request |
-| --- | --- | --- |
-| `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each of `core` and `dashboard`. `tsc` runs in strict mode. | `core (TypeScript)`, `dashboard (TypeScript)` |
-| `app` | `npm ci` in `core`, `npm ci` and `npm run build` in `dashboard`, then `npm ci`, `npm run typecheck` and `npm test` in `app`, and `cargo test --locked` in `app/src-tauri`: it builds the [desktop app](desktop-app.md) with Cargo and launches it against a temporary store. It needs Rust through rustup and WebKitGTK 4.1; CI installs the Debian packages Tauri documents and Xvfb. | `desktop app (Tauri)` |
-| `lint` | Biome's linter and formatter check over `app/`, `core/` and `dashboard/`, configured in [biome.json](../biome.json): 2 spaces, 120 columns. An error, a warning or a file the formatter would change fails it; `npx biome format --write` fixes the format. It also fails on the project's former name in any tracked file outside the list `former_name_files` of the justfile, see [Rename](rename.md). | `lint (TypeScript)` |
-| `audit` | `npm audit` on every tracked `package-lock.json`. Any advisory fails it. | `audit (npm)` |
-| `python-audit` | `uv audit --locked` on `uv.lock`. Any advisory fails it, except the four listed under [uv audit](#uv-audit), and those only until a fixed version is out. | `audit (Python)` |
-| `python-types` | [ty](https://docs.astral.sh/ty/) over `src/` and `workers/`, configured under `[tool.ty]` in [pyproject.toml](../pyproject.toml). Any diagnostic fails it. | `types (Python)` |
-| `python` | `ruff check` and `ruff format --check` through `uv run --locked`, which fails on a stale lockfile; `npm ci` in `core`, because the pipeline builds a project's prompts with the core; `pytest`; then `npm run test:python` in `core`, which runs a Python stage through the runner. | `pipeline (Python)` |
-| `blender` | In `workers/blender`: `ruff check`, `ruff format --check` and `mypy` in strict mode through `uv run --locked`, then a fresh generation of the Python contract types, which must leave no diff. Then `npm run test:blender` in `core`, which runs the [Blender worker](blender-worker.md) behind the runner. It needs Blender 5.3.1 and Mesa, on the path or in `ASSETSMITH_BLENDER`. | `Blender worker (Python)` |
-| `klein` | In `workers/klein`: `ruff check`, `ruff format --check` and strict `mypy` through `uv run --locked`, and the generated contract types compared with the JSON Schemas; then `npm run test:klein` in `core`, which runs the worker with its stand-in model through the runner. | `klein worker (Python)` |
-| `quadwild` | Builds the QuadWild-BiMDF image with `just quadwild-image` (podman, or the engine `ASSETSMITH_CONTAINER` names), then `npm run test:quadwild` in `core`, which runs the [retopo stage](retopology.md) with the real container through the runner. | `QuadWild retopology (container)` |
-| `workflows` | zizmor over `.github/workflows`: every action pinned to a commit, permissions, injection. | `workflows (zizmor)` |
-| `large-files` | Fails on a file over 1024 KiB in the commit at `HEAD`. | `large files` |
-| `private-content` | The [private content check](private-content.md). The gate gives it `--range origin/main..HEAD`, CI gives it the event. | `check` |
+- `app`: Rust through rustup and WebKitGTK 4.1, and a display or Xvfb. It builds and launches the [desktop app](desktop-app.md).
+- `blender`: Blender 5.3.1 and Mesa, on the path or in `ASSETSMITH_BLENDER`. It runs the [Blender worker](blender-worker.md).
+- `quadwild`: podman, or the container engine `ASSETSMITH_CONTAINER` names. It builds the QuadWild-BiMDF image and runs the [retopo stage](retopology.md) in it.
+- The gate gives `private-content` `--range origin/main..HEAD`; CI gives it the event. See [private content](private-content.md).
 
 Two more checks run on a pull request:
 
@@ -61,7 +50,7 @@ The push hook checks the checkout, not the commits being pushed: push the branch
 
 A check that belongs to an existing recipe, such as one more test command in `python`, is a line in that recipe and nothing else.
 
-`tests/test_gate.py` fails when a recipe of the gate runs in no workflow, when a job of `ci.yml` runs no recipe of the gate, when a job or a step may fail or be skipped without failing the run, when `all-checks` does not need a job, does not run after a failure or stops failing on a failed or cancelled job, when the TypeScript matrix and the justfile name different packages, and when the hook or [AGENTS.md](../AGENTS.md) runs something other than `just gate`.
+`tests/test_gate.py` fails when the justfile, `ci.yml`, the hooks and AGENTS.md disagree.
 
 A new TypeScript package is one word in three places: `typescript_packages` in the justfile, `matrix.package` in `ci.yml`, and `files.includes` in `biome.json` for the linter.
 
@@ -69,27 +58,15 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 
 - Every `uses:` names a full commit sha, with the version in a comment: `actions/checkout@<sha> # v7.0.1`. zizmor fails an action pinned to a tag, and `tests/test_gate.py` fails one without the version comment.
 - Tools the recipes fetch carry an exact version in the justfile (`uvx zizmor@1.33.1`), and the workflows install an exact `just`.
-- [renovate.json](../renovate.json) keeps all of it current once the Renovate app is installed on the repository: actions by digest, the npm and uv lockfiles, the `uvx` versions and the `just` version. It waits 7 days after a release, 14 for npm, before it proposes an update, and merges an update whose checks pass.
+- [renovate.json](../renovate.json) keeps all of it current once the Renovate app is installed on the repository.
 
 ## uv audit
 
-`orjson`, which `gradio` pulls in, has four advisories with no fixed version: `PYSEC-2026-4403`, `PYSEC-2026-4404`, `PYSEC-2026-4405` and `PYSEC-2026-4406`. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`: the recipe fails again as soon as a fixed version is published, and on any other advisory. Once `uv.lock` holds the fixed version, empty the list: `orjson_advisories_with_no_fixed_version := ""`.
+`orjson`, which `gradio` pulls in, has advisories with no fixed version. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`, so the recipe fails again as soon as a fixed version is published. Once `uv.lock` holds it, empty that list.
 
-## Type check
+## The former name
 
-ty cannot read some modules, and treats them as follows, under `[tool.ty.analysis]`:
-
-- `bpy`, `bmesh` and `pymeshlab` are compiled modules with no type information, so their members are `Any`.
-- `gpu` and `mathutils` exist only inside Blender, so their members are `Any` here too. The `blender` recipe checks the worker against Blender's type stubs with mypy in strict mode.
-- `image_process` and `triposg` come from the TripoSG checkout that `assetsmith.stages.shape` puts on `sys.path` at run time, so they need not resolve.
-
-## Rules left off
-
-These need a change in source files, so they are off until someone makes it:
-
-| Check | State |
-| --- | --- |
-| Biome `style/noDescendingSpecificity` | Off. Its 18 findings in `dashboard/web/app.css` compare selectors that style different elements, such as `.nav a[aria-current] .ic` and `.empty .ic`. |
+`lint` fails on the project's former name in any tracked file outside `former_name_files` in the justfile, except where it matches `former_name_tokens`. Those files keep the previous release's names working: commands, variables, config folders, labels, event types, headers and the keychain service. Delete them in the release after the rename ([#86](https://github.com/Thurbeen/assetsmith/issues/86) tracks the remaining steps), and shrink `former_name_files` to the justfile itself, whose lint command names the former name.
 
 ## Repository settings
 
