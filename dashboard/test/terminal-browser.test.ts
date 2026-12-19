@@ -38,7 +38,7 @@ describe("the interactive terminal in a browser", {
 
   const task = (agentState: string) => [
     {
-      metadata: { name: "lantern-review", labels: { "assetgen.dev/project": "default" } },
+      metadata: { name: "lantern-review", labels: { "assetsmith.dev/project": "default" } },
       status: { phase: "Running", sessionState: "Running", agentState },
     },
   ];
@@ -82,7 +82,7 @@ describe("the interactive terminal in a browser", {
   const focusIn = (selector: string) => `document.activeElement?.closest(${JSON.stringify(selector)})`;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-terminal-browser-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-terminal-browser-"));
     const store = join(root, "store");
     mkdirSync(store);
     writeJson(join(root, "tasks.json"), task("attention"));
@@ -108,7 +108,7 @@ esac
     server = spawn(
       process.execPath,
       [SERVER, "--config", config, "--store", store, "--host", "127.0.0.1", "--port", String(port)],
-      { stdio: "ignore", env: { ...process.env, ASSETGEN_APP_TOKEN: TOKEN } },
+      { stdio: "ignore", env: { ...process.env, ASSETSMITH_APP_TOKEN: TOKEN } },
     );
     for (let i = 0; i < 100; i++) {
       try {
@@ -122,7 +122,7 @@ esac
     browser = await Browser.launch(chromium as string, { webgl: true });
     await browser.viewport({ name: "wide", width: 1400, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `sessionStorage.setItem("assetgen-fleet-secret", ${JSON.stringify(TOKEN)})`,
+      source: `sessionStorage.setItem("assetsmith-fleet-secret", ${JSON.stringify(TOKEN)})`,
     });
     await browser.open(`${base}/fleet`, "document.querySelector('.task')");
   });
@@ -289,4 +289,13 @@ esac
       await unstub();
     });
   }
+
+  test("a launch token kept under the previous release's storage key still opens a terminal", async () => {
+    await browser.evaluate(`document.querySelector(".fleet-dialog").close()`);
+    await browser.evaluate(
+      `sessionStorage.removeItem("assetsmith-fleet-secret"); sessionStorage.setItem("assetgen-fleet-secret", ${JSON.stringify(TOKEN)})`,
+    );
+    await browser.evaluate(`document.querySelector("[data-action=fleet-terminal]").click()`);
+    await browser.until(`${TERMINAL}`, "the terminal to open with the old key");
+  });
 });

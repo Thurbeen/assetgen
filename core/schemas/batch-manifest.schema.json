@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/batch-manifest.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/batch-manifest.schema.json",
   "type": "object",
   "required": ["round", "profile", "model", "assets"],
   "properties": {

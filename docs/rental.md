@@ -37,9 +37,9 @@ The owner's settings for a store are in `_pipeline/settings.json` (`core/schemas
 | `rentals.baseUrl` | `https://api.runpod.io/v2` when rentals are enabled; nothing while they are disabled | The provider's API. The tests point it at the fake provider. |
 | `rentals.prices` | none | The price table of a dry run: USD per hour for one GPU, by RunPod GPU type id. The example holds the prices the [cloud](cloud.md#provider-prices) page read on 15 December 2026. |
 
-The API key is read from the `RUNPOD_API_KEY` environment variable, and only once rentals are enabled with a ceiling. When the variable is unset, the key comes from the OS keychain through libsecret (Linux) with `secret-tool lookup service assetgen kind rental provider runpod`. A failed lookup or a missing `secret-tool` means no key. `ASSETGEN_SECRET_TOOL` names another program in its place; the tests use it. One keychain entry serves every project. The [dashboard's Settings page](dashboard.md#settings) stores and removes that keychain entry, passing the key on stdin.
+The API key is read from the `RUNPOD_API_KEY` environment variable, and only once rentals are enabled with a ceiling. When the variable is unset, the key comes from the OS keychain through libsecret (Linux) with `secret-tool lookup service assetsmith kind rental provider runpod`. A failed lookup or a missing `secret-tool` means no key. `ASSETSMITH_SECRET_TOOL` names another program in its place; the tests use it. One keychain entry serves every project. The [dashboard's Settings page](dashboard.md#settings) stores and removes that keychain entry, passing the key on stdin.
 
-With rentals disabled, or with no ceiling, `assetgen run` refuses a batch that has a rented stage and names the setting:
+With rentals disabled, or with no ceiling, `assetsmith run` refuses a batch that has a rented stage and names the setting:
 
 ```text
 refused  batch props-1: the batch places a stage on a rented GPU: rentals.enabled is not true in _pipeline/settings.json: nothing is rented until the owner enables it
@@ -56,7 +56,7 @@ A stage with `"placement": "rented"` runs on a rented instance. Its worker needs
   "image": "sha256:<digest of the worker image>",
   "variants": { "default": { "min_vram_mib": 24000 } },
   "rental": {
-    "image": "ghcr.io/thurbeen/assetgen-shape@sha256:<digest>",
+    "image": "ghcr.io/thurbeen/assetsmith-shape@sha256:<digest>",
     "gpu_type": "NVIDIA GeForce RTX 4090",
     "port": 8188,
     "startup_seconds": 120,
@@ -100,7 +100,7 @@ A stage with `"placement": "rented"` runs on a rented instance. Its worker needs
 - **A refusal by the provider** (no capacity, no balance) creates nothing. The runner still asks the provider for an instance of that name and deletes it, in case the creation went through after all.
 - **A slow start** is waited for up to `rentals.startTimeoutSeconds` and counts as start-up seconds.
 - **An interruption** (the instance stops, fails or is deleted under a job) fails the job it was running, deletes what is left of the instance and leaves the batch's other jobs waiting. The next `run` rents again. Jobs are found by their [key](runner.md#the-job-and-its-key), so only the lost job runs again. RunPod's current API has no spot instances; the same path covers any loss of the instance.
-- **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `assetgen run` deletes its instances before it ends and exits 1, also while an instance is still starting or being deleted. A second signal does not cut the deletion short. A runner killed outright leaves an instance behind; the next `run` deletes it before anything else, and so does the watchdog.
+- **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `assetsmith run` deletes its instances before it ends and exits 1, also while an instance is still starting or being deleted. A second signal does not cut the deletion short. A runner killed outright leaves an instance behind; the next `run` deletes it before anything else, and so does the watchdog.
 - **Local batches.** A run asks the provider nothing unless the queue holds a rented stage or an instance has no deletion on record.
 
 The `run` report gains a `rentals` list: per batch and worker the last outcome (`drained`, `refused` or `interrupted`) and its reason, the jobs that remain, and the jobs that ran, the billed seconds and the cost summed over the instances the run rented for it.
@@ -111,11 +111,11 @@ The runner publishes an event each time a rented instance's record changes, in t
 
 | Type | When |
 | --- | --- |
-| `assetgen.rental.requested` | the record is written, before the provider is asked for an instance |
-| `assetgen.rental.starting` | the provider gave the instance an id |
-| `assetgen.rental.running` | the worker on the instance answers, and again after each job it runs |
-| `assetgen.rental.deleted` | the instance is deleted, by the runner or the watchdog |
-| `assetgen.rental.refused` | no instance was created; the subject is `<batch>/<worker>` |
+| `assetsmith.rental.requested` | the record is written, before the provider is asked for an instance |
+| `assetsmith.rental.starting` | the provider gave the instance an id |
+| `assetsmith.rental.running` | the worker on the instance answers, and again after each job it runs |
+| `assetsmith.rental.deleted` | the instance is deleted, by the runner or the watchdog |
+| `assetsmith.rental.refused` | no instance was created; the subject is `<batch>/<worker>` |
 
 | Data | Meaning |
 | --- | --- |
@@ -131,7 +131,7 @@ The runner publishes an event each time a rented instance's record changes, in t
 | `ended` | on `deleted`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog` |
 | `reason` | on `refused`: why no instance was created |
 
-A refused event has no `pod_id`, `price_per_hour`, `cost` or `jobs`. The events of `assetgen rentals watchdog` are not published: it runs outside the runner.
+A refused event has no `pod_id`, `price_per_hour`, `cost` or `jobs`. The events of `assetsmith rentals watchdog` are not published: it runs outside the runner.
 
 ## The watchdog
 
@@ -140,7 +140,7 @@ node src/cli.ts rentals watchdog --store ~/assets   # run it from a timer
 node src/cli.ts rentals --store ~/assets            # spent, ceiling, and instances with no deletion on record
 ```
 
-Every instance is named `assetgen-<store id>-<batch>-<worker>-<time>`, and its record is written before the provider is asked to create it. The store id is 12 random hex digits kept in `_pipeline/store.json`, written by `assetgen init` or at the first rental, so it follows the store when its folder moves and two stores at the same path on two machines do not share it. A copy of the store does share it: a watchdog run on the copy deletes the original's instance, which costs the job it was running. The watchdog lists the provider's instances and looks only at the ones whose name starts with this store's prefix or that an open record names. It deletes one when:
+Every instance is named `assetsmith-<store id>-<batch>-<worker>-<time>`, and its record is written before the provider is asked to create it. The store id is 12 random hex digits kept in `_pipeline/store.json`, written by `assetsmith init` or at the first rental, so it follows the store when its folder moves and two stores at the same path on two machines do not share it. A copy of the store does share it: a watchdog run on the copy deletes the original's instance, which costs the job it was running. The watchdog lists the provider's instances and looks only at the ones whose name starts with this store's prefix or that an open record names. It deletes one when:
 
 - no runner is working on the store, so the batch that created it is over;
 - its batch is not `running`, or no record names it;

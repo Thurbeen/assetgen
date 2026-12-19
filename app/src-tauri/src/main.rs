@@ -5,20 +5,25 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod compat;
+
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 const SERVER_START_TIMEOUT: Duration = Duration::from_secs(20);
 const SERVER_STOP_GRACE: Duration = Duration::from_secs(5);
-const LAUNCH_TOKEN_ENV: &str = "ASSETGEN_APP_TOKEN";
-const FLEET_SECRET_STORAGE_KEY: &str = "assetgen-fleet-secret";
-const WORKING_NAME_NOTE: &str = "working name";
+const LAUNCH_TOKEN_ENV: &str = "ASSETSMITH_APP_TOKEN";
+const FLEET_SECRET_STORAGE_KEY: &str = "assetsmith-fleet-secret";
 
 struct DashboardServer(Mutex<Option<Child>>);
 
 fn repository_root() -> PathBuf {
-    std::env::var_os("ASSETGEN_HOME")
+    compat::env_var("HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+        })
 }
 
 fn free_loopback_port() -> std::io::Result<u16> {
@@ -32,9 +37,14 @@ fn launch_token() -> std::io::Result<String> {
 }
 
 fn start_dashboard_server(port: u16, token: &str) -> std::io::Result<Child> {
-    let node = std::env::var_os("ASSETGEN_NODE").unwrap_or_else(|| "node".into());
+    let node = compat::env_var("NODE").unwrap_or_else(|| "node".into());
     Command::new(node)
-        .arg(repository_root().join("dashboard").join("src").join("server.ts"))
+        .arg(
+            repository_root()
+                .join("dashboard")
+                .join("src")
+                .join("server.ts"),
+        )
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .env(LAUNCH_TOKEN_ENV, token)
         .stdin(Stdio::piped())
@@ -87,7 +97,7 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(DashboardServer(Mutex::new(Some(server))))
         .setup(move |app| {
-            let title = format!("{} ({WORKING_NAME_NOTE})", app.package_info().name);
+            let title = app.package_info().name.clone();
             let server_url: tauri::Url = url.parse()?;
             let server_origin = server_url.origin();
             let origin = server_origin.ascii_serialization();

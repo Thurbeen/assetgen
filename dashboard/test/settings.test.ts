@@ -101,17 +101,17 @@ describe("the Settings page's server", () => {
   let config: string;
 
   const read = async (path = "/p/lantern/api/settings") => (await fetch(`${base}${path}`)).json() as Promise<State>;
-  const post = (path: string, body: unknown, headers: Record<string, string> = { "x-assetgen-secret": SECRET }) =>
+  const post = (path: string, body: unknown, headers: Record<string, string> = { "x-assetsmith-secret": SECRET }) =>
     fetch(`${base}/p/lantern/api/settings/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetgen-fleet": "1", ...headers },
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", ...headers },
       body: JSON.stringify(body),
     });
   const argv = () => (existsSync(join(root, "argv.log")) ? readFileSync(join(root, "argv.log"), "utf8") : "");
   const settingsFile = () => join(root, "lantern-store", "_pipeline", "settings.json");
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-settings-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-settings-"));
     provider = await fakeProvider();
     for (const asset of ["moss-lamp", "iron-gate"]) writeJson(join(root, "lantern-store", asset, "manifest.json"), {});
     writeJson(settingsFile(), { version: 2, rentals: { ceiling: 12, baseUrl: provider.url } });
@@ -131,7 +131,7 @@ describe("the Settings page's server", () => {
       },
     });
     ({ base, server, output } = await startDashboard(config, {
-      ASSETGEN_SECRET_TOOL: fakeSecretTool(root),
+      ASSETSMITH_SECRET_TOOL: fakeSecretTool(root),
       RUNPOD_API_KEY: "env-key-that-is-not-the-keychains",
     }));
   });
@@ -183,11 +183,11 @@ describe("the Settings page's server", () => {
 
   test("an action without the identity or the page's header is refused and touches nothing", async () => {
     assert.equal((await post("rental-key", { key: KEY }, {})).status, 401);
-    assert.equal((await post("rental-key", { key: KEY }, { "x-assetgen-secret": "wrong" })).status, 401);
+    assert.equal((await post("rental-key", { key: KEY }, { "x-assetsmith-secret": "wrong" })).status, 401);
     assert.equal((await post("rentals", { enabled: true }, {})).status, 401);
     const noHeader = await fetch(`${base}/p/lantern/api/settings/rental-key`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetgen-secret": SECRET },
+      headers: { "content-type": "application/json", "x-assetsmith-secret": SECRET },
       body: JSON.stringify({ key: KEY }),
     });
     assert.equal(noHeader.status, 403);
@@ -240,13 +240,13 @@ describe("the Settings page's server", () => {
   test("removing the key clears it from the keychain", async () => {
     assert.equal((await post("rental-key/remove", {})).status, 200);
     assert.equal((await read()).rental.keychain, "absent");
-    assert.match(argv(), /\[clear\] \[service\] \[assetgen\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
+    assert.match(argv(), /\[clear\] \[service\] \[assetsmith\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
   });
 
   test("a project of another id does not change this project's store", async () => {
     const res = await fetch(`${base}/p/ghost/api/settings/rentals`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetgen-fleet": "1", "x-assetgen-secret": SECRET },
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
       body: JSON.stringify({ enabled: true }),
     });
     assert.equal(res.status, 409);
@@ -260,11 +260,11 @@ describe("the Settings page with no identity configured", () => {
   let server: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-settings-open-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-settings-open-"));
     mkdirSync(join(root, "store"));
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", store: join(root, "store") });
-    ({ base, server } = await startDashboard(config, { ASSETGEN_SECRET_TOOL: fakeSecretTool(root) }));
+    ({ base, server } = await startDashboard(config, { ASSETSMITH_SECRET_TOOL: fakeSecretTool(root) }));
   });
 
   after(() => {
@@ -277,7 +277,7 @@ describe("the Settings page with no identity configured", () => {
     assert.equal(state.rental.canAct, false);
     const res = await fetch(`${base}/p/default/api/settings/rentals`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetgen-fleet": "1", "x-assetgen-secret": SECRET },
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
       body: JSON.stringify({ enabled: true }),
     });
     assert.equal(res.status, 401);
@@ -293,16 +293,16 @@ describe("a slow or missing keychain", () => {
   let missingServer: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-settings-slow-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-settings-slow-"));
     mkdirSync(join(root, "store"));
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", store: join(root, "store") });
     const slow = join(root, "secret-tool");
     writeFileSync(slow, "#!/bin/sh\nsleep 5\nexit 1\n");
     chmodSync(slow, 0o755);
-    ({ base, server } = await startDashboard(config, { ASSETGEN_SECRET_TOOL: slow }));
+    ({ base, server } = await startDashboard(config, { ASSETSMITH_SECRET_TOOL: slow }));
     ({ base: missingBase, server: missingServer } = await startDashboard(config, {
-      ASSETGEN_SECRET_TOOL: join(root, "no-such-tool"),
+      ASSETSMITH_SECRET_TOOL: join(root, "no-such-tool"),
     }));
   });
 

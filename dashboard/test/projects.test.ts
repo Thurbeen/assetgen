@@ -83,7 +83,7 @@ describe("a dashboard of several projects", () => {
   const approvals = (store: string) => join(store, "_pipeline", "approvals.json");
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-projects-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-projects-"));
     meadow = buildStore(root, "meadow-store", ["stone", "fence", "well"]);
     harbor = buildStore(root, "harbor-store", ["buoy"]);
     const config = join(root, "dashboard.json");
@@ -107,7 +107,7 @@ describe("a dashboard of several projects", () => {
         },
       ],
     });
-    ({ base, server } = await startServer([], { ASSETGEN_DASHBOARD_CONFIG: config }));
+    ({ base, server } = await startServer([], { ASSETSMITH_DASHBOARD_CONFIG: config }));
   });
 
   after(() => {
@@ -119,7 +119,7 @@ describe("a dashboard of several projects", () => {
     const listed = await get<{ title: string; projects: { id: string; name: string; profile?: string }[] }>(
       "/api/projects",
     );
-    assert.equal(listed.title, "assetgen");
+    assert.equal(listed.title, "assetsmith");
     assert.deepEqual(listed.projects, [
       { id: "meadow", name: "Meadow", profile: "meadow-style" },
       { id: "harbor", name: "Harbor", profile: "harbor-style" },
@@ -188,7 +188,7 @@ describe("a dashboard of several projects", () => {
           await browser.evaluate<boolean>("document.scrollingElement.scrollWidth <= innerWidth"),
           `${viewport.name}: the page scrolls sideways`,
         );
-        assert.match(await browser.evaluate<string>("document.title"), /^assetgen · Meadow · /);
+        assert.match(await browser.evaluate<string>("document.title"), /^assetsmith · Meadow · /);
         await browser.evaluate(
           `(() => { const s = [...document.querySelectorAll("select[data-project]")].find((e) => e.getBoundingClientRect().width > 1); s.value = "harbor"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
         );
@@ -211,7 +211,7 @@ describe("a dashboard of several projects", () => {
 
 describe("a dashboard configured with one store", () => {
   test("serves it as the only project, named after its title", async () => {
-    const root = mkdtempSync(join(tmpdir(), "assetgen-one-store-"));
+    const root = mkdtempSync(join(tmpdir(), "assetsmith-one-store-"));
     const store = buildStore(root, "store", ["stone"]);
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Example", progress: { coverage: "_pipeline/coverage.json" } });
@@ -231,15 +231,15 @@ describe("a dashboard configured with one store", () => {
 });
 
 describe("the projects config", () => {
-  const outside = process.env.ASSETGEN_STORE;
+  const outside = process.env.ASSETSMITH_STORE;
   before(() => {
-    delete process.env.ASSETGEN_STORE;
+    delete process.env.ASSETSMITH_STORE;
   });
   after(() => {
-    if (outside !== undefined) process.env.ASSETGEN_STORE = outside;
+    if (outside !== undefined) process.env.ASSETSMITH_STORE = outside;
   });
   const write = (data: unknown) => {
-    const root = mkdtempSync(join(tmpdir(), "assetgen-config-"));
+    const root = mkdtempSync(join(tmpdir(), "assetsmith-config-"));
     writeJson(join(root, "dashboard.json"), data);
     return join(root, "dashboard.json");
   };
@@ -259,14 +259,14 @@ describe("the projects config", () => {
     assert.throws(() => loadDashboard(write({ store: 5 }), undefined), /store as text/);
   });
 
-  test("refuses --store with a projects list, and never applies ASSETGEN_STORE to a listed project", () => {
+  test("refuses --store with a projects list, and never applies ASSETSMITH_STORE to a listed project", () => {
     const config = write({ projects: [{ id: "default", store: "/stores/listed" }] });
     assert.throws(() => loadDashboard(config, "/stores/flag"), /--store/);
-    process.env.ASSETGEN_STORE = "/stores/env";
+    process.env.ASSETSMITH_STORE = "/stores/env";
     try {
       assert.equal(loadDashboard(config, undefined).projects[0]?.store, "/stores/listed");
     } finally {
-      delete process.env.ASSETGEN_STORE;
+      delete process.env.ASSETSMITH_STORE;
     }
   });
 });

@@ -2,7 +2,7 @@
 
 Unit 5 of the [plan](plan.md#the-17-units), built in `core/src/stages/cutout/`: BiRefNet's ONNX export run through ONNX Runtime in the runner's own process. It takes images and writes, for each, the alpha matte and the cut-out image, with the stage's two automatic checks. It builds on the [runner](runner.md).
 
-The Python stage `src/assetgen/stages/cutout.py` is untouched and still works; unit 16 removes it.
+The Python stage `src/assetsmith/stages/cutout.py` is untouched and still works; unit 16 removes it.
 
 ```text
 concept/<name>.png ──► resize to 1024×1024 ──► BiRefNet (ONNX) ──► matte at the image's size ──► <name>.matte.png   grey, 8 bits
@@ -17,7 +17,7 @@ concept/<name>.png ──► resize to 1024×1024 ──► BiRefNet (ONNX) ─�
 "workers": {
   "cutout": {
     "transport": { "kind": "in-process", "stage": "cutout" },
-    "tool": { "name": "assetgen-cutout", "version": "1.0.0" },
+    "tool": { "name": "assetsmith-cutout", "version": "1.0.0" },
     "image": null,
     "variants": { "default": { "min_vram_mib": 0 }, "cuda": { "min_vram_mib": 6000 } }
   }
@@ -61,7 +61,7 @@ The stage never picks the GPU by itself. It asks ONNX Runtime for CUDA when the 
 
 `onnx/model.onnx` is byte for byte the file `BiRefNet-general-epoch_244.onnx` of the official release `v1` on GitHub: both have the same sha256, read on 16 December 2026. The Hugging Face copy is the one pinned because its URL names a revision; a release asset has no digest and can be replaced.
 
-The file is downloaded on first use to `<cache>/models/<sha256>.onnx`, where `<cache>` is `ASSETGEN_CACHE`, else `$XDG_CACHE_HOME/assetgen`, else `~/.cache/assetgen`. A download whose sha256 is not the pinned one is refused and not kept, and one that receives no byte for 60 seconds fails the job. A partial file left by a killed runner is removed before the next download. The removal goes by process id, so runners that share a cache folder must share a host. The cached file is hashed again before every job. The first GPU job on a machine downloads while it holds the GPU lock. No weight is in the repository.
+The file is downloaded on first use to `<cache>/models/<sha256>.onnx`, where `<cache>` is `ASSETSMITH_CACHE`, else `$XDG_CACHE_HOME/assetsmith`, else `~/.cache/assetsmith`. A download whose sha256 is not the pinned one is refused and not kept, and one that receives no byte for 60 seconds fails the job. A partial file left by a killed runner is removed before the next download. The removal goes by process id, so runners that share a cache folder must share a host. The cached file is hashed again before every job. The first GPU job on a machine downloads while it holds the GPU lock. No weight is in the repository.
 
 Provenance of a record: `model_revision` is `<repository>/<file>@<revision>`, `metrics.model_sha256` is the file's sha256, and `tool_versions` names `onnxruntime-node` and `fast-png`. For a `model` given in the params, the name and the revision are what the batch says; only the sha256 is checked.
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/rental-batch.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/rental-batch.schema.json",
   "type": "object",
   "required": ["version", "batch", "instances", "jobs", "billed_seconds", "cost", "split", "compute_share"],
   "properties": {

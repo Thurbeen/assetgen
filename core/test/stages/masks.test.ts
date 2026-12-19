@@ -76,7 +76,7 @@ async function runSteps(
     store: world.store,
     publish: capture().publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
   });
   return {

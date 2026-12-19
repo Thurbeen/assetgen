@@ -100,7 +100,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     });
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetgen-rig-pose-"));
+    root = mkdtempSync(join(tmpdir(), "assetsmith-rig-pose-"));
     store = buildStore(root);
     const project = join(root, "garden.project.json");
     writeJson(project, {
@@ -130,7 +130,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     base = `http://127.0.0.1:${port}`;
     server = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", String(port)], {
       stdio: "ignore",
-      env: { ...process.env, ASSETGEN_DASHBOARD_CONFIG: config },
+      env: { ...process.env, ASSETSMITH_DASHBOARD_CONFIG: config },
     });
     for (let i = 0; i < 100; i++) {
       try {

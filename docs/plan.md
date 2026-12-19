@@ -4,8 +4,8 @@ Where the system stands on 15 December 2026, the 17 units that move it to the [a
 
 ## Starting point
 
-- **Code.** `Thurbeen/assetgen` main is about 2,485 lines of Python: five stages (`concept → views → cutout → shape → game`), in-process PyTorch, 666 lines of Blender Python in the game stage, a Gradio UI. There is no CI.
-- **Production runs outside the repo.** The production store (1.6 GB, 12,090 files) lives in a folder outside the repository and is driven by scripts in its own `_pipeline/` folder (`store.py`, `run_queue.sh`, palette and mask scripts). The QA agent is a Fleet Task with its own `findings.json`. None of that is versioned in assetgen.
+- **Code.** `github.com/Thurbeen/assetgen` main is about 2,485 lines of Python: five stages (`concept → views → cutout → shape → game`), in-process PyTorch, 666 lines of Blender Python in the game stage, a Gradio UI. There is no CI.
+- **Production runs outside the repo.** The production store (1.6 GB, 12,090 files) lives in a folder outside the repository and is driven by scripts in its own `_pipeline/` folder (`store.py`, `run_queue.sh`, palette and mask scripts). The QA agent is a Fleet Task with its own `findings.json`. None of that is versioned in assetsmith.
 - **Concepts.** Every asset of the first project has concept images, and most wait for human review. Its kinds, their views and their counts belong to its private [project config](project-config.md); nothing in this design depends on them.
 - **Dashboard.** PR #5 (open) and PR #6 (draft) are TypeScript on Node 26 with no runtime dependency. They cover monitoring, QA findings and concept review, and read the store's files directly.
 - **3D.** The TripoSG route was rejected as ugly. The quality study traced the loss to decimation to 2,000 triangles and four-image texture projection, not to the raw mesh. Code-authored characters looked best but are stiff, flat-coloured and use 11 to 28 materials. One character built as code was rejected twice on look; its animations were accepted.
@@ -37,7 +37,7 @@ The design page wrote "Needs GPU spend" on unit 8. The owner's later decision ru
 
 | # | Unit | What changes | Proven by |
 | --- | --- | --- | --- |
-| 1 | Store contract | TypeScript package for the manifest, rounds, sha256, provenance and approvals. Reads the current production store as it is; `assetgen verify`. Replaces `asset.py` and `_pipeline/store.py`. | `verify` exits non-zero on a copy of the store with one changed byte, and zero on the live store. |
+| 1 | Store contract | TypeScript package for the manifest, rounds, sha256, provenance and approvals. Reads the current production store as it is; `assetsmith verify`. Replaces `asset.py` and `_pipeline/store.py`. | `verify` exits non-zero on a copy of the store with one changed byte, and zero on the live store. |
 | 2 | Runner | Queue, stage contract, job keys, GPU lock, Board events, CLI. The existing Python stages run unchanged behind it as the first workers. Replaces `runner.py`, `cli.py`, `run_queue.sh`. | Killing the runner mid-batch and restarting finishes the batch with no stage run twice. |
 | 3 | Dashboard on the core | After PRs #5 and #6 land: launch a batch, per-stage review queue, gate policy, metrics per stage, a 3D viewer. | End-to-end test: approve a stage in the browser, the next stage is queued; change the file, the approval is void. |
 | 4 | Image worker | The klein concept and views code moves into `workers/klein` behind the HTTP job endpoint. Mask and palette scripts become TypeScript. | Same seed and prompt give the same image hash as today; throughput not below the recorded 292 images per hour. |
@@ -52,7 +52,7 @@ The design page wrote "Needs GPU spend" on unit 8. The owner's later decision ru
 | 13 | Animation | Clip library per rig, per-asset clips as code, retargeting of licensed-clean sources. | Every required clip is present and loops within tolerance. |
 | 14 | Godot import and preview | Headless import with the game's settings, in-game turntable, delivery change opened by an agent. | Import ends with zero warnings; the preview video exists for each approved asset. |
 | 15 | Agent templates | QA, fixer and coder as Fleet Task templates and Workflows; findings stored through the core. | A seeded defect is found by QA, fixed by the fixer and re-approved without manual steps. |
-| 16 | Remove Python | Delete `src/assetgen`, Gradio and the uv project; add CI. | CI fails if a `.py` file exists outside `workers/`. |
+| 16 | Remove Python | Delete `src/assetsmith`, Gradio and the uv project; add CI. | CI fails if a `.py` file exists outside `workers/`. |
 | 17 | Style training (optional) | A training worker behind the job endpoint: approved concepts in, a klein style adapter out, pinned by hash in later image jobs. Waits on enough approved concepts. | On a fixed prompt set, QA findings per image with the adapter against without it. |
 
 ## The four-lane workflow

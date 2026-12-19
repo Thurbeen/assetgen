@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import Type, { type Static } from "typebox";
+import { envVar, usableRoot } from "../../compat.ts";
 import { JobFailure } from "../../runner/transport.ts";
 import { Sha256 } from "../../schema/common.ts";
 import { sha256OfFile } from "../../verify.ts";
@@ -48,7 +49,8 @@ export const BIREFNET_HALF_PRECISION = birefnet(
 );
 
 export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  const cache = env["ASSETGEN_CACHE"] || join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "assetgen");
+  const cache =
+    envVar(env, "CACHE") || usableRoot(join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "assetsmith"));
   return join(cache, "models");
 }
 

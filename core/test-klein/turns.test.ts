@@ -9,7 +9,7 @@ import { makeWorld, readManifestJson, tempDir, type World } from "../test/runner
 import { queue, run } from "./support.ts";
 
 const WORKER_DIR = join(import.meta.dirname, "..", "..", "workers", "klein");
-const PYTHON = process.env.ASSETGEN_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
+const PYTHON = process.env.ASSETSMITH_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const SIDES = ["back", "left", "right"] as const;
 
 function picture(width: number, height: number, box: [number, number, number, number]): Uint8Array {
@@ -67,7 +67,7 @@ function sourceStore(assets: SourceAsset[]): { store: string; approvals: string;
 
 const turnsWorker = {
   transport: { kind: "subprocess" as const, argv: [PYTHON, join(WORKER_DIR, "turns.py")] },
-  tool: { name: "assetgen-turns", version: "1.0.0" },
+  tool: { name: "assetsmith-turns", version: "1.0.0" },
   image: null,
   variants: { default: { min_vram_mib: 0 } },
 };
@@ -125,11 +125,13 @@ function turnBatch(
 }
 
 type Record_ = { state: string; outputs: Record<string, string>; metrics: Record<string, unknown> };
-function isolate(): (lines: string, fromCall?: number) => void {
-  process.env.ASSETGEN_TURNS_STATE = tempDir("turn-state");
+function isolate(prefix = "ASSETSMITH"): (lines: string, fromCall?: number) => void {
+  delete process.env.ASSETSMITH_TURNS_STATE;
+  delete process.env.ASSETSMITH_NVIDIA_SMI;
+  process.env[`${prefix}_TURNS_STATE`] = tempDir("turn-state");
   const folder = tempDir("turn-smi");
   const smi = join(folder, "nvidia-smi");
-  process.env.ASSETGEN_NVIDIA_SMI = smi;
+  process.env[`${prefix}_NVIDIA_SMI`] = smi;
   const gpuUsers = (lines: string, fromCall = 1) => {
     writeFileSync(join(folder, "calls"), "");
     writeFileSync(
@@ -257,6 +259,20 @@ test("training pauses at its checkpoint while another process holds the GPU, and
     [10, 20, 30],
   );
   assert.ok(lora.outputs["turn-lora/r1/samples/step-00010.png"], "the sample from before the pause is kept");
+});
+
+test("the previous release's variable names still point at the GPU probe", async () => {
+  const source = sourceStore([
+    { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
+    { id: "crate", kind: "prop", round: "r1", decision: "approved" },
+    { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
+  ]);
+  const world = makeWorld();
+  const gpuUsers = isolate("ASSETGEN");
+  queue(world, turnBatch(source));
+  gpuUsers("4242, 5100\\n");
+  const waiting = await run(world);
+  assert.match(waiting.failed[0]?.error ?? "", /waiting before loading for another GPU user: pid 4242/);
 });
 
 test("an asset to evaluate that has trained pairs is refused, since the adapter has seen its turns", async () => {

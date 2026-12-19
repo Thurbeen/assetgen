@@ -6,7 +6,13 @@ import { SECRET_TOOL_VARIABLE } from "../../src/rental/keychain.ts";
 import { providerBaseUrl, providerFor, RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL } from "../../src/rental/settings.ts";
 import { RTX_4090, startProvider } from "./support.ts";
 
-const request = { name: "assetgen-test", image: "ghcr.io/example/shape:1", gpuType: RTX_4090, gpuCount: 1, port: 8188 };
+const request = {
+  name: "assetsmith-test",
+  image: "ghcr.io/example/shape:1",
+  gpuType: RTX_4090,
+  gpuCount: 1,
+  port: 8188,
+};
 
 async function untilRunning(provider: ReturnType<typeof runpod>, id: string) {
   for (;;) {
@@ -27,7 +33,7 @@ test("the adapter creates, gets, lists and deletes an instance over the publishe
   assert.match(running.endpoints[8188] ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.deepEqual(
     (await provider.listInstances()).map((instance) => instance.name),
-    ["assetgen-test"],
+    ["assetsmith-test"],
   );
 
   await provider.deleteInstance(created.id);
@@ -126,7 +132,7 @@ test("a pod of someone else that is not the published shape does not break the l
   const pods = [
     {
       id: "p1",
-      name: "assetgen-ours",
+      name: "assetsmith-ours",
       status: "RUNNING",
       cost: 0.89,
       createdAt: "2026-12-16T10:00:00Z",
@@ -140,7 +146,7 @@ test("a pod of someone else that is not the published shape does not break the l
   assert.deepEqual(
     listed.map(({ id, name, status }) => ({ id, name, status })),
     [
-      { id: "p1", name: "assetgen-ours", status: "running" },
+      { id: "p1", name: "assetsmith-ours", status: "running" },
       { id: "p2", name: "someone-elses", status: "failed" },
     ],
   );

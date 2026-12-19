@@ -27,7 +27,7 @@ node src/cli.ts stop --batch NAME --reason TEXT --store ~/assets   # record that
 node src/cli.ts resume --batch NAME --store ~/assets    # clear the stop: the next run starts its jobs again
 ```
 
-Each takes `--json`. `--store` defaults to `ASSETGEN_STORE`.
+Each takes `--json`. `--store` defaults to `ASSETSMITH_STORE`.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -57,7 +57,7 @@ A batch names its assets, its stages in order and the workers that run them. `qu
     },
     "game": {
       "transport": { "kind": "subprocess", "argv": ["node", "/repo/core/src/runner/workers/python-stage.ts", "/repo/.venv/bin/python"] },
-      "tool": { "name": "assetgen-python", "version": "0.1.0" },
+      "tool": { "name": "assetsmith-python", "version": "0.1.0" },
       "image": null,
       "variants": { "default": { "min_vram_mib": 0 } }
     }
@@ -86,7 +86,7 @@ A job is one stage of one asset. Its key is the sha256 of the canonical JSON (ob
 { "stage": "…", "asset": "…", "inputs": { "<name>": "<sha256>" }, "params": {}, "tool": { "name": "…", "version": "…" }, "image": "sha256:… or null" }
 ```
 
-The round, the batch, the placement and the assetgen commit are not hashed. So a job that some batch already produced, in any round, is skipped, and changing one param, one input byte, the tool version or the image digest makes a new job. A seed is a param.
+The round, the batch, the placement and the assetsmith commit are not hashed. So a job that some batch already produced, in any round, is skipped, and changing one param, one input byte, the tool version or the image digest makes a new job. A seed is a param.
 
 ## What the runner does with a job
 
@@ -148,7 +148,7 @@ node src/cli.ts stop --batch turns-1 --reason "the card is needed for something 
 node src/cli.ts resume --batch turns-1 --store ~/assets
 ```
 
-- **`stop`** turns every `running` stage of the batch into `stopped`, with `stop: { reason, at }` on its record, turns the queue entry `stopped` with the same `stop`, and publishes `assetgen.stage.stopped` for each stage. It kills nothing and keeps every file of the job folders: outputs, logs, samples, a worker's own state. It is refused while a runner holds the store's lock, and when the batch has no `running` or `stopped` stage and its queue entry is not `running`. A queue entry a killed runner left `running`, with no stage running, can be stopped: only the entry changes. A batch whose stages are all already stopped, through another batch that asks for the same jobs, is stopped too: only its queue entry takes the new reason, and each record keeps its first one.
+- **`stop`** turns every `running` stage of the batch into `stopped`, with `stop: { reason, at }` on its record, turns the queue entry `stopped` with the same `stop`, and publishes `assetsmith.stage.stopped` for each stage. It kills nothing and keeps every file of the job folders: outputs, logs, samples, a worker's own state. It is refused while a runner holds the store's lock, and when the batch has no `running` or `stopped` stage and its queue entry is not `running`. A queue entry a killed runner left `running`, with no stage running, can be stopped: only the entry changes. A batch whose stages are all already stopped, through another batch that asks for the same jobs, is stopped too: only its queue entry takes the new reason, and each record keeps its first one.
 - **`run`** starts no job of a stopped batch, and no job whose record is stopped, whichever batch asks for it. It lists each of its open stages under `waiting`, with `stopped: <reason>`, and keeps their job folders.
 - **`resume`** turns the stopped stages back to `queued`, drops the `stop`, and sets the queue entry `waiting`. The next `run` starts the job again in a fresh job folder. A worker that keeps its own state outside the job folder, as the turn worker does, continues from there. A stage record is shared by every batch that asks for the same job, so resuming any of them clears the stop on that record and lets its job run; each other batch stays `stopped` in the queue until it is resumed too.
 - **`status`** and the dashboard show `stopped` with the reason, apart from `running` and `failed`.
@@ -183,23 +183,23 @@ A model worker loads its model once for many jobs, so the runner hands it many a
 
 ## The GPU
 
-- **One lock.** A GPU job holds the lock named by `ASSETGEN_GPU_LOCK` (default `assetgen-gpu`) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
+- **One lock.** A GPU job holds the lock named by `ASSETSMITH_GPU_LOCK` (default `assetgen-gpu`, kept so a runner of the previous release excludes this one) while its worker runs. A second runner waits for it. The lock is a Linux abstract socket: the kernel frees it when the runner dies, so a kill leaves no stale lock. A second lock of the same kind keeps two runners off one store.
 - **The probe.** Before a GPU job starts, the runner asks `nvidia-smi` which processes hold memory on the card. If one holds 256 MiB or more, the job is not started, and `run` lists it as waiting with the process name and pid. A desktop compositor holds less and does not count. When `nvidia-smi` cannot list the processes or does not answer in 10 seconds, the runner treats the card as absent and fails the GPU job. The card's size is read first; the lock is then taken before the probe for other processes and before a left job is taken up. An HTTP worker can answer `GET <url>/gpu` with `{"pids": […]}`, its own processes while it is idle; the runner does not count those of any HTTP worker of the batch, so the memory a model server keeps between batches does not hold its next batch.
 
 ## Events
 
-The runner publishes through a function it is given. The `run` command gives it one that calls `fleet event publish --board assetgen`, and skips publishing with one line on stderr when `fleet` is not on the `PATH`. A publish that fails is reported once and never fails a job. The Board is not created by the runner.
+The runner publishes through a function it is given. The `run` command gives it one that calls `fleet event publish --board assetsmith`, and skips publishing with one line on stderr when `fleet` is not on the `PATH`. A publish that fails is reported once and never fails a job. The Board is not created by the runner.
 
 | Type | When | Data |
 | --- | --- | --- |
-| `assetgen.batch.started`, `assetgen.batch.resumed` | before the first job of a batch in a run | `batch`, `state` |
-| `assetgen.stage.running` | a worker is about to start | `batch`, `asset`, `stage`, `round`, `job_key`, `state` |
-| `assetgen.stage.produced`, `assetgen.stage.checked` | the outputs are recorded | the same |
-| `assetgen.stage.failed` | a job failed | the same, and `error` |
-| `assetgen.stage.stopped` | `stop` recorded a stop | the same, and `reason` |
-| `assetgen.batch.finished` | a batch ran a job or changed state | `batch`, `state`, `ran`, `failed`, `waiting` |
-| `assetgen.batch.refused` | a batch breaks a rule | `batch`, `state`, `reason` |
-| `assetgen.rental.*` | a rented instance changes state | see [Rented GPUs](rental.md#events) |
+| `assetsmith.batch.started`, `assetsmith.batch.resumed` | before the first job of a batch in a run | `batch`, `state` |
+| `assetsmith.stage.running` | a worker is about to start | `batch`, `asset`, `stage`, `round`, `job_key`, `state` |
+| `assetsmith.stage.produced`, `assetsmith.stage.checked` | the outputs are recorded | the same |
+| `assetsmith.stage.failed` | a job failed | the same, and `error` |
+| `assetsmith.stage.stopped` | `stop` recorded a stop | the same, and `reason` |
+| `assetsmith.batch.finished` | a batch ran a job or changed state | `batch`, `state`, `ran`, `failed`, `waiting` |
+| `assetsmith.batch.refused` | a batch breaks a rule | `batch`, `state`, `reason` |
+| `assetsmith.rental.*` | a rented instance changes state | see [Rented GPUs](rental.md#events) |
 
 The subject is `<asset>/<stage>` or the batch name, the correlation is the batch name, and every event has a key of its own. A publish is given 10 seconds. A batch that has nothing to run publishes nothing.
 
@@ -207,7 +207,7 @@ Each event is also appended, with its time as `at`, to `_pipeline/events.jsonl` 
 
 ## The Python stage worker
 
-`core/src/runner/workers/python-stage.ts` runs a stage of the existing Python pipeline unchanged: it builds the asset folder the stage expects from the job's inputs and params, runs `python -m assetgen.stages.<stage>`, and returns every file the stage wrote at the top of the asset folder. Job params: `profile`, `prompt`, and any param of the stage. The effective params the stage recorded come back in the metrics.
+`core/src/runner/workers/python-stage.ts` runs a stage of the existing Python pipeline unchanged: it builds the asset folder the stage expects from the job's inputs and params, runs `python -m assetsmith.stages.<stage>`, and returns every file the stage wrote at the top of the asset folder. Job params: `profile`, `prompt`, and any param of the stage. The effective params the stage recorded come back in the metrics.
 
 The test runs the `game` stage, the one Python stage that needs no GPU (Blender on the CPU), on a box mesh.
 

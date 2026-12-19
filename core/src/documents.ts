@@ -71,7 +71,7 @@ export const parseRunnerEvent = parser(RunnerEvent);
 export const parseStoreMarker = parser(StoreMarker);
 export const parseAdapterRegistry = parser(AdapterRegistry);
 
-export const SCHEMA_ID_BASE = "https://assetgen.invalid/schemas";
+export const SCHEMA_ID_BASE = "https://assetsmith.invalid/schemas";
 
 const COMMON = "common";
 

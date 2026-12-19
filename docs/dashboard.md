@@ -35,9 +35,9 @@ npm run typecheck
 
 The server answers only requests addressed to `--host`, a loopback name or a name given with `--allowed-host`, so a web page cannot reach it through DNS rebinding. Bound to `0.0.0.0`, it needs every name or address people use listed with `--allowed-host`.
 
-The config is private: keep it outside the repository. The server reads `--config`, else the file named by `ASSETGEN_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetgen/dashboard.json` (`~/.config/assetgen/dashboard.json`) when it exists.
+The config is private: keep it outside the repository. The server reads `--config`, else the file named by `ASSETSMITH_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetsmith/dashboard.json` (`~/.config/assetsmith/dashboard.json`) when it exists.
 
-A config with no `projects` list describes one project, with id `default`, named after its `title`. Its store is `--store`, else `ASSETGEN_STORE`, else `store` in the config. Paths in a project are relative to its store unless absolute, and `~/` means the home folder. Every section is optional: a missing one leaves its panel empty.
+A config with no `projects` list describes one project, with id `default`, named after its `title`. Its store is `--store`, else `ASSETSMITH_STORE`, else `store` in the config. Paths in a project are relative to its store unless absolute, and `~/` means the home folder. Every section is optional: a missing one leaves its panel empty.
 
 ```json
 {
@@ -77,8 +77,8 @@ A config with no `projects` list describes one project, with id `default`, named
 | Key | What it reads |
 | --- | --- |
 | `batch_a` | The path of the batch A template that a pick at gate 1 queues: a JSON object with `name`, `project`, `rental`, and optionally `image` and `cutout`, as `pickDesign` takes it ([gate 1](image-worker.md#designs-and-gate-1)). A relative path is read from the private profile folder, like `project_config`. Without it, a pick is recorded and batch A waits for a rental. |
-| `batch_b` | The path of the batch B template, a batch without `assets`, that approving [gate 2](steps.md#gate-2) on the Runs page queues with the kept seed. A relative path is read from the private profile folder, as `project_config` is. With none, gate 2 is approved with `assetgen gate-2 approve`. |
-| `project_config` | The path of the project's [project config](project-config.md); a relative path is read from the private profile folder (`$ASSETGEN_PROFILES`, else `~/.config/assetgen/profiles`). Its kinds give the icon style (`humanoid` is `character`, `creature` is `creature`, `object` is `prop`), its views per kind and per asset replace `review.views`, its `steps` are used when the dashboard config has none, and each review item carries the asset's view rules. |
+| `batch_b` | The path of the batch B template, a batch without `assets`, that approving [gate 2](steps.md#gate-2) on the Runs page queues with the kept seed. A relative path is read from the private profile folder, as `project_config` is. With none, gate 2 is approved with `assetsmith gate-2 approve`. |
+| `project_config` | The path of the project's [project config](project-config.md); a relative path is read from the private profile folder (`$ASSETSMITH_PROFILES`, else `~/.config/assetsmith/profiles`). Its kinds give the icon style (`humanoid` is `character`, `creature` is `creature`, `object` is `prop`), its views per kind and per asset replace `review.views`, its `steps` are used when the dashboard config has none, and each review item carries the asset's view rules. |
 | `kinds` | Maps a kind to an icon style, over the project config's: `character`, `creature`, `armor`, `weapon`, `prop`, `tile`, `icon`, `item`, `vfx`, `surface`, `ui` or `brand`. A kind named like a style, or starting with one and a dash (`icon-class`), needs no entry. |
 | `progress.coverage` | `rows` of `id`, `kind`, `status`, `round` (such as `r1+r1-top`, a round plus single-view rounds) and the `present` views. |
 | `progress.manifests` | `<name>.json` with `round` and `assets` (`id`, `views`, `description`). |
@@ -95,13 +95,13 @@ A config with no `projects` list describes one project, with id `default`, named
 | `review.notify` | Commands run on every comment, with `intro` and the message as the last argument. |
 | `fleet.command` | The `fleet` command and its leading arguments, such as `["fleet", "--config", "/path/fleet.toml"]`. Without it, the Fleet page is off. |
 | `fleet.request_label` | The Task label shown as the request a Task works on. |
-| `fleet.labels` | The Task label keys the agent view reads. `project`, by default `assetgen.dev/project`: the dashboard shows and acts on a Task only when this label holds the project's id. Every other Task on the machine is never listed, and a message, pause, wake or terminal for one is refused with 404. A Task started from a template gets the label. `role`, by default `assetgen.dev/role`: such as generation, review, coordinator or training. `step`: the workflow step. When a Task has no `step` label, its latest Artifact, Decision, Ruling or Draft is shown instead. `asset` and `run`: comma-separated asset ids (spaces around a comma are ignored) and batch names, linked to the asset in Review and to the Runs page. Set them when the Task is created, or later with `fleet label task <task> KEY=VALUE`. |
+| `fleet.labels` | The Task label keys the agent view reads. `project`, by default `assetsmith.dev/project`: the dashboard shows and acts on a Task only when this label holds the project's id. Every other Task on the machine is never listed, and a message, pause, wake or terminal for one is refused with 404. A Task started from a template gets the label. `role`, by default `assetsmith.dev/role`: such as generation, review, coordinator or training. `step`: the workflow step. When a Task has no `step` label, its latest Artifact, Decision, Ruling or Draft is shown instead. `asset` and `run`: comma-separated asset ids (spaces around a comma are ignored) and batch names, linked to the asset in Review and to the Runs page. Set them when the Task is created, or later with `fleet label task <task> KEY=VALUE`. |
 
 ## Several projects
 
 Each project may name a `bulk` folder next to its `store`: the bulk root its runner writes new outputs to (see [bulk storage](runner.md#bulk-storage)). A top-level `bulk_root` is the machine's default: a project with no `bulk` uses `<bulk_root>/<project id>`, and a single-store config uses `bulk_root` as it is. The runner of that project takes the same folder as `--bulk` or `BULK_ROOT`. The dashboard serves files from both places and labels each file of a run with where it lives, synced store or bulk disk.
 
-A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name` (shown in the switcher), `store` and `profile` (the style profile, shown with the project). `fleet` and `device` sit at the top level and are shared; the device metrics, the disk included, follow the first project's store. The top-level `title` names the dashboard and defaults to `assetgen`. A single-store config's `title` names its one project, and the dashboard is called `assetgen`. `--store` and `ASSETGEN_STORE` apply only to a single-store config: with a `projects` list, `--store` is an error and the variable is ignored.
+A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name` (shown in the switcher), `store` and `profile` (the style profile, shown with the project). `fleet` and `device` sit at the top level and are shared; the device metrics, the disk included, follow the first project's store. The top-level `title` names the dashboard and defaults to `assetsmith`. A single-store config's `title` names its one project, and the dashboard is called `assetsmith`. `--store` and `ASSETSMITH_STORE` apply only to a single-store config: with a `projects` list, `--store` is an error and the variable is ignored.
 
 ```json
 {
@@ -131,9 +131,9 @@ Two switches under `fleet`, both off by default, add controls to the Fleet page 
   "command": ["fleet"],
   "orchestration": true,
   "terminal_view": true,
-  "templates": { "review step": "~/.config/assetgen/fleet-templates/review-step.json" },
-  "access": { "secret_file": "~/.config/assetgen/fleet-secret", "tailnet_logins": ["someone@example.test"] },
-  "audit": "~/.local/state/assetgen/fleet-actions.jsonl"
+  "templates": { "review step": "~/.config/assetsmith/fleet-templates/review-step.json" },
+  "access": { "secret_file": "~/.config/assetsmith/fleet-secret", "tailnet_logins": ["someone@example.test"] },
+  "audit": "~/.local/state/assetsmith/fleet-actions.jsonl"
 }
 ```
 
@@ -144,12 +144,12 @@ Two switches under `fleet`, both off by default, add controls to the Fleet page 
 | `terminal_input` | Lets every allowed caller type into a Task's terminal, not only the app. Off unless `true`. |
 | `templates` | Names the Task templates a step starts from. Each is a JSON file: `budget` (text shown before a start), `variables` (names filled in on the page) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). |
 | `access.tailnet_logins` | Logins that may act when `tailscale serve` is in front of the dashboard. The `Tailscale-User-Login` header is trusted only on a connection from loopback, which is where `tailscale serve` connects from. |
-| `access.secret_file` | A file holding a secret. A caller who sends it as `X-Assetgen-Secret` may act. The page asks for it once and keeps it in the tab's session storage. The file is read on every request, so it can be changed without a restart. |
+| `access.secret_file` | A file holding a secret. A caller who sends it as `X-Assetsmith-Secret` may act. The page asks for it once and keeps it in the tab's session storage. The file is read on every request, so it can be changed without a restart. |
 | `audit` | A JSON Lines file. Each action appends when, who, the command with the message text left out, and the exit code. |
 
-The [desktop app](desktop-app.md) passes a random launch token in `ASSETGEN_APP_TOKEN` and puts it in its window's session storage; the server takes it like the secret, as the caller `app`.
+The [desktop app](desktop-app.md) passes a random launch token in `ASSETSMITH_APP_TOKEN` and puts it in its window's session storage; the server takes it like the secret, as the caller `app`.
 
-Without an allowed login, the secret or the launch token, every action and the terminal answer 401. Every Fleet request must also carry the header `X-Assetgen-Fleet: 1`, which the page sends. Another site cannot send it without a CORS preflight, which the dashboard never answers. Actions are POSTs that need JSON and the same origin as the page. Task names and Question ids are checked before Fleet is called. Arguments go to `fleet` as separate arguments, never through a shell. At most 20 actions run in a minute, or `actions_per_minute`.
+Without an allowed login, the secret or the launch token, every action and the terminal answer 401. Every Fleet request must also carry the header `X-Assetsmith-Fleet: 1`, which the page sends. Another site cannot send it without a CORS preflight, which the dashboard never answers. Actions are POSTs that need JSON and the same origin as the page. Task names and Question ids are checked before Fleet is called. Arguments go to `fleet` as separate arguments, never through a shell. At most 20 actions run in a minute, or `actions_per_minute`.
 
 | Action | Command |
 | --- | --- |
@@ -165,7 +165,7 @@ A message, an answer, a wake and a start each ask for confirmation first, since 
 
 The terminal view runs `fleet attach --json <task>`, starts the stream it names, and relays the session's snapshot and output to the page, where [xterm.js](https://xtermjs.org) (MIT) draws it with its WebGL renderer (falling back to the DOM renderer when the context is lost or unavailable) and fits it to the dialog. The first event of a view is `ready`, with `{"id", "typing"}`: a random 128-bit id for that view and whether the caller may type. The first frame written to the stream is a `resize`, which sizes the session's screen for every viewer, as attaching from a terminal does. At most four terminal views are open at once, and a slow viewer slows the relay rather than filling memory.
 
-**Typing.** The desktop app (the `app` caller) may type. Any other caller may only when `fleet.terminal_input` is `true`, a new key that is off by default. Typing has one route: `POST /api/fleet/terminal/input` with the body `{"id", "input"?, "paste"?, "resize"?: {"rows", "cols"}}`, which needs the `X-Assetgen-Fleet` header and an allowed identity like every Fleet request. It writes `input` as an input frame (`0x81`), `paste` as a paste frame (`0x82`) and `resize` as a resize frame (`0x83`) to that view's stream, and nothing else is ever written to a session. A caller who may not type gets 403 for `input` and `paste` but may still resize; an unknown or closed id is 404; rows and cols outside 10 to 500 are 400; a body over 1 MiB is 413. `GET /api/summary` carries `fleetControl.typing`: `"app"` (only the app), `"config"` (every allowed caller) or `false`; the Fleet button says "Terminal" when typing is available to the page and "Terminal (read-only)" otherwise.
+**Typing.** The desktop app (the `app` caller) may type. Any other caller may only when `fleet.terminal_input` is `true`, a new key that is off by default. Typing has one route: `POST /api/fleet/terminal/input` with the body `{"id", "input"?, "paste"?, "resize"?: {"rows", "cols"}}`, which needs the `X-Assetsmith-Fleet` header and an allowed identity like every Fleet request. It writes `input` as an input frame (`0x81`), `paste` as a paste frame (`0x82`) and `resize` as a resize frame (`0x83`) to that view's stream, and nothing else is ever written to a session. A caller who may not type gets 403 for `input` and `paste` but may still resize; an unknown or closed id is 404; rows and cols outside 10 to 500 are 400; a body over 1 MiB is 413. `GET /api/summary` carries `fleetControl.typing`: `"app"` (only the app), `"config"` (every allowed caller) or `false`; the Fleet button says "Terminal" when typing is available to the page and "Terminal (read-only)" otherwise.
 
 | Key | What it does |
 | --- | --- |
@@ -192,25 +192,25 @@ Settings, `/settings`, opens from the gear next to "Collapse sidebar" in the sid
 
 | Action | What it does |
 | --- | --- |
-| Save key | `secret-tool store --label "assetgen rental key" service assetgen kind rental provider runpod`, with the key on stdin. It is never in an argument, a file, a log or the audit file. |
-| Remove key | `secret-tool clear service assetgen kind rental provider runpod`. |
+| Save key | `secret-tool store --label "assetsmith rental key" service assetsmith kind rental provider runpod`, with the key on stdin. It is never in an argument, a file, a log or the audit file. |
+| Remove key | `secret-tool clear service assetsmith kind rental provider runpod`. |
 | Test | Lists the account's pods with the key stored in the keychain, never `RUNPOD_API_KEY` (`GET /pods`, read-only) on `rentals.baseUrl` or the RunPod API. It creates nothing. |
 | Turn rentals on or off | Writes `rentals.enabled` in `_pipeline/settings.json` and keeps the other keys. Rentals are off until switched on, and turning them on asks for confirmation that shows the ceiling. Turning them off asks for none. |
 
-`secret-tool` is the command line tool of libsecret, the keychain interface on Linux. The dashboard runs it asynchronously, so a locked keyring stalls no other route; `ASSETGEN_SECRET_TOOL` names another program in its place. The same keychain entry is the key `assetgen run` uses when `RUNPOD_API_KEY` is unset (see [rental](rental.md#settings)).
+`secret-tool` is the command line tool of libsecret, the keychain interface on Linux. The dashboard runs it asynchronously, so a locked keyring stalls no other route; `ASSETSMITH_SECRET_TOOL` names another program in its place. The same keychain entry is the key `assetsmith run` uses when `RUNPOD_API_KEY` is unset (see [rental](rental.md#settings)).
 
 The actions are `POST /api/settings/<action>` and need the same identity, header, JSON and origin as the [Fleet actions](#fleet-actions-and-terminals), and are written to the same `audit` file and counted in `actions_per_minute`. They need `fleet.access` (and so `fleet.command`) but not `fleet.orchestration`. With no allowed login or secret configured they answer 401 and the page shows them disabled.
 
 ## Run it as a service
 
-A systemd user unit, `~/.config/systemd/user/assetgen-dashboard.service`:
+A systemd user unit, `~/.config/systemd/user/assetsmith-dashboard.service`:
 
 ```ini
 [Unit]
-Description=assetgen dashboard
+Description=assetsmith dashboard
 
 [Service]
-WorkingDirectory=%h/src/assetgen/dashboard
+WorkingDirectory=%h/src/assetsmith/dashboard
 ExecStart=/usr/bin/node src/server.ts --host 127.0.0.1 --port 8780 --reuse-port
 Restart=always
 
@@ -220,8 +220,10 @@ WantedBy=default.target
 
 ```sh
 systemctl --user daemon-reload
-systemctl --user enable --now assetgen-dashboard
+systemctl --user enable --now assetsmith-dashboard
 ```
+
+The unit used to have another name: [Rename](rename.md) says how to switch.
 
 `--reuse-port` binds with `SO_REUSEPORT`, which Node supports on Linux and a few other systems, not on macOS. Two instances that both pass it share the port. So a unit under a new name can replace one already started with the flag, with no gap: start the new unit, check that it answers (`curl -fsS http://127.0.0.1:8780/api/projects`), then stop the old one. On SIGTERM the dashboard closes its listener at once, so the kernel sends new connections to the other instance. It answers the requests already in flight, ends its event streams, which the page reopens on the other instance, stops any terminal relay it runs, and exits within 10 seconds. A terminal view stops there and is opened again by hand. A restart of one unit stops it before it starts again, so it leaves a short gap. While both run, the kernel spreads connections between them, and each serialises writes to the decisions file only within its own process, so keep the overlap short. Without the flag a second instance fails with `EADDRINUSE`.
 

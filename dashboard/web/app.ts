@@ -695,7 +695,7 @@ function sidebar(): string {
   const toggle = narrowOrShort.matches
     ? ""
     : `<button class="side-toggle" data-action="collapse" aria-expanded="${!rail}" data-tip="${rail ? "Expand sidebar" : "Collapse sidebar"}">${icon(rail ? "expand" : "collapse")}<span class="nav-label">${rail ? "Expand sidebar" : "Collapse sidebar"}</span><kbd>[</kbd></button>`;
-  return `<div class="brand"><span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetgen")}</span></div>
+  return `<div class="brand"><span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></div>
     ${projectSwitcher(true)}
     <nav class="nav" id="side-nav" aria-label="Sections">${lists}</nav>
     <div class="side-foot">
@@ -844,7 +844,7 @@ function render() {
   }
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${[state.summary?.title ?? "assetgen", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
+  document.title = `${[state.summary?.title ?? "assetsmith", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {

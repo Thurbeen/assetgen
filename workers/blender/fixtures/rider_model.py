@@ -1,6 +1,6 @@
 from mathutils import Vector
 
-from assetgen_blender import skeletons
+from assetsmith_blender import skeletons
 
 MOUNT = Vector((0.8, 1.6, 1.0))
 RIDER_HEIGHT = 0.9

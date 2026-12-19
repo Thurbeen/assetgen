@@ -7,7 +7,7 @@ import type { Batch } from "../src/runner/schema.ts";
 import { addBatch, cli, cliJson, makeWorld, readManifestJson, stage } from "../test/runner/support.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
-const PYTHON = process.env.ASSETGEN_PYTHON ?? join(REPOSITORY, ".venv", "bin", "python");
+const PYTHON = process.env.ASSETSMITH_PYTHON ?? join(REPOSITORY, ".venv", "bin", "python");
 const ADAPTER = join(REPOSITORY, "core", "src", "runner", "workers", "python-stage.ts");
 const SHAPE_FIXTURE = join(import.meta.dirname, "fixture-shape-worker.ts");
 
@@ -28,7 +28,7 @@ function gameBatch(game: Record<string, unknown>): Batch {
       },
       "python-game": {
         transport: { kind: "subprocess", argv: [process.execPath, ADAPTER, PYTHON] },
-        tool: { name: "assetgen-python", version: "0.1.0" },
+        tool: { name: "assetsmith-python", version: "0.1.0" },
         image: null,
         variants: noGpu,
       },
@@ -42,7 +42,10 @@ function gameBatch(game: Record<string, unknown>): Batch {
 }
 
 test("the Python game stage runs unchanged as a subprocess worker and its outputs land in a new round with sha256 and provenance", () => {
-  assert.ok(existsSync(PYTHON), `${PYTHON} is missing: run uv sync --locked in the repository, or set ASSETGEN_PYTHON`);
+  assert.ok(
+    existsSync(PYTHON),
+    `${PYTHON} is missing: run uv sync --locked in the repository, or set ASSETSMITH_PYTHON`,
+  );
   const world = makeWorld();
   const params = {
     profile: "generic",
@@ -69,7 +72,7 @@ test("the Python game stage runs unchanged as a subprocess worker and its output
   assert.match(game.outputs["game/r1/game.glb"] ?? "", /^[0-9a-f]{64}$/);
   assert.equal(game.provenance.seed, 5);
   assert.equal(game.provenance.assetgen_commit, "testcommit");
-  assert.equal((game.provenance.tool_versions as Record<string, string>)["assetgen-python"], "0.1.0");
+  assert.equal((game.provenance.tool_versions as Record<string, string>)["assetsmith-python"], "0.1.0");
   assert.match((game.provenance.tool_versions as Record<string, string>).python ?? "", /^3\.13\./);
   assert.equal(cli(world, "verify").code, 0);
 

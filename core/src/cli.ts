@@ -2,12 +2,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { envVar, migrateLegacyRoots } from "./compat.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
 import { openRentals, type Rentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { nvidiaSmiProbe } from "./runner/gpu.ts";
-import { runnerLockName, tryLock } from "./runner/lock.ts";
+import { GPU_LOCK_NAME, runnerLockName, tryLock } from "./runner/lock.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
@@ -55,7 +56,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      train an adapter LOOP from the TEMPLATE file (a batch without round
                      and assets): each N new approvals (default 50) queue its next round
 
-  --store PATH   the asset store; default: the ASSETGEN_STORE variable
+  --store PATH   the asset store; default: the ASSETSMITH_STORE variable
   --bulk PATH    where new bulky outputs and job folders go; default: the BULK_ROOT variable, else the store's bulk setting in the dashboard config, else the store
   --json         print the report as JSON
 
@@ -67,10 +68,10 @@ example: node core/src/cli.ts run --store ~/assets --json`;
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const EXIT_CRASHED = 3;
-const DEFAULT_GPU_LOCK = "assetgen-gpu";
+migrateLegacyRoots();
 
 function refuse(message: string): never {
-  console.error(`assetgen: ${message}\n\n${USAGE}`);
+  console.error(`assetsmith: ${message}\n\n${USAGE}`);
   process.exit(EXIT_USAGE);
 }
 
@@ -98,7 +99,7 @@ function options() {
 }
 
 function commit(): string {
-  const given = process.env.ASSETGEN_COMMIT;
+  const given = envVar(process.env, "COMMIT");
   if (given) return given;
   try {
     return execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], {
@@ -141,8 +142,8 @@ if (values.help) {
 }
 const [command, ...rest] = positionals;
 
-const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
-if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
+const store = values.store ?? (envVar(process.env, "STORE") || undefined);
+if (!store) refuse("no store: pass --store PATH or set ASSETSMITH_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 const bulk = values.bulk ?? (process.env[BULK_ROOT_VARIABLE] || undefined) ?? bulkRootFromConfig(store);
 useBulkRoot(store, bulk);
@@ -172,7 +173,7 @@ function readBatchFile(path: string): unknown {
 
 async function watchdog(store: string): Promise<number> {
   assertRunnerStore(store);
-  const rentals = openRentals({ store, env: process.env, warn: (message) => console.error(`assetgen: ${message}`) });
+  const rentals = openRentals({ store, env: process.env, warn: (message) => console.error(`assetsmith: ${message}`) });
   const alone = await tryLock(runnerLockName(store), `watchdog pid ${process.pid}`);
   try {
     const deleted = await rentals.sweep(
@@ -255,8 +256,8 @@ async function main(): Promise<number> {
   if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
   if (command === "run" && rest.length === 0) {
     const fleet = fleetPublisher();
-    if (!fleet) console.error("assetgen: fleet is not installed: events are not published");
-    const warn = (message: string) => console.error(`assetgen: ${message}`);
+    if (!fleet) console.error("assetsmith: fleet is not installed: events are not published");
+    const warn = (message: string) => console.error(`assetsmith: ${message}`);
     const stopOnASignal = (rentals: Rentals) => {
       let stopping = false;
       for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
@@ -271,7 +272,7 @@ async function main(): Promise<number> {
       onRentals: stopOnASignal,
       publish: fleet ?? silent,
       gpu: nvidiaSmiProbe(),
-      gpuLock: process.env.ASSETGEN_GPU_LOCK || DEFAULT_GPU_LOCK,
+      gpuLock: envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME,
       commit: commit(),
       warn,
       ...(values.batch === undefined ? {} : { only: values.batch }),
@@ -339,11 +340,11 @@ try {
   process.exitCode = await main();
 } catch (error) {
   if (error instanceof Refusal || error instanceof ContractError) {
-    console.error(`assetgen: ${error.message}`);
+    console.error(`assetsmith: ${error.message}`);
     process.exitCode = EXIT_FAILED;
   } else {
     console.error(
-      `assetgen: the command itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      `assetsmith: the command itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
     );
     process.exitCode = EXIT_CRASHED;
   }

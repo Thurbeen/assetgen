@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/manifest-v1.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/manifest-v1.schema.json",
   "type": "object",
   "required": ["project", "id", "kind", "rounds"],
   "properties": {

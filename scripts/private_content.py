@@ -67,7 +67,10 @@ def digest(salt: str, phrase: str) -> str:
 
 
 def default_config() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetgen" / "private-content.toml"
+    folder = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    current = folder / "assetsmith" / "private-content.toml"
+    legacy = folder / "assetgen" / "private-content.toml"
+    return legacy if legacy.exists() and not current.exists() else current
 
 
 def private_names(config: dict) -> list[str]:

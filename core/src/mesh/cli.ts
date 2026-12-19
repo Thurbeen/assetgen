@@ -217,11 +217,11 @@ export async function runCheck(argv: string[]): Promise<number> {
     return result.passed ? 0 : EXIT_FAILED;
   } catch (error) {
     if (WRONG_INPUT.some((kind) => error instanceof kind)) {
-      console.error(`assetgen check: ${(error as Error).message}\n\n${USAGE}`);
+      console.error(`assetsmith check: ${(error as Error).message}\n\n${USAGE}`);
       return EXIT_USAGE;
     }
     console.error(
-      `assetgen check: the check itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      `assetsmith check: the check itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
     );
     return EXIT_BROKEN;
   }

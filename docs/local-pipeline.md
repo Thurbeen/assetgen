@@ -1,6 +1,6 @@
 # Local pipeline
 
-The `assetgen` command turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
+The `assetsmith` command turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
@@ -17,9 +17,9 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 `views.<side>_shape` names an image in the asset folder, such as a plain outline of a hex tile seen from above. That side is then drawn from the front and the shape image together, so a rigid object keeps an exact outline in a view the model would not otherwise rotate to.
 
-`assetgen guide <folder>` makes those images from the asset's own proxy mesh, `raw.glb` from the shape stage. It renders the mesh in flat grey for each view the asset gets, with orthographic cameras that follow the view rules (the top view straight down, the profiles at 90 degrees), and sets `views.<side>_shape`. Run the views stage again to redraw those views from the guides. `--proxy slab` renders a flat square slab instead, for a tile that has no mesh yet. Rendering needs no GPU.
+`assetsmith guide <folder>` makes those images from the asset's own proxy mesh, `raw.glb` from the shape stage. It renders the mesh in flat grey for each view the asset gets, with orthographic cameras that follow the view rules (the top view straight down, the profiles at 90 degrees), and sets `views.<side>_shape`. Run the views stage again to redraw those views from the guides. `--proxy slab` renders a flat square slab instead, for a tile that has no mesh yet. Rendering needs no GPU.
 
-The concept and views stages take several asset folders in one process: `python -m assetgen.stages.concept <folder>...`, then the same with `views`. The batch encodes every prompt with one text-encoder load and keeps the denoiser and VAE on the GPU for every asset and redraw. A failing asset is recorded as failed and the others go on. Once `assetgen setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check on every model load.
+The concept and views stages take several asset folders in one process: `python -m assetsmith.stages.concept <folder>...`, then the same with `views`. The batch encodes every prompt with one text-encoder load and keeps the denoiser and VAE on the GPU for every asset and redraw. A failing asset is recorded as failed and the others go on. Once `assetsmith setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check on every model load.
 
 ## Install
 
@@ -27,30 +27,30 @@ Linux with an NVIDIA GPU (measured on an RTX 2080, 8 GB), [uv](https://docs.astr
 
 ```sh
 uv sync
-uv run assetgen setup          # TripoSG code + weights (about 30 GB in ~/.cache)
+uv run assetsmith setup          # TripoSG code + weights (about 30 GB in ~/.cache)
 ```
 
-`ASSETGEN_HOME` moves the TripoSG checkout (default `~/.cache/assetgen`); weights use the Hugging Face cache.
+`ASSETSMITH_HOME` moves the TripoSG checkout (default `~/.cache/assetsmith`); weights use the Hugging Face cache.
 
 ## Use
 
 ```sh
-uv run assetgen new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
-uv run assetgen new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
-uv run assetgen stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
-uv run assetgen run work/dwarf --from game                     # then the stages after it
-uv run assetgen show work/dwarf                                # status, params, metrics (JSON)
-uv run assetgen rig-pose work/dwarf left.png --view left       # then: run work/dwarf --from cutout
-uv run assetgen ui                                             # web interface on http://127.0.0.1:7860
+uv run assetsmith new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv run assetsmith new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
+uv run assetsmith stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
+uv run assetsmith run work/dwarf --from game                     # then the stages after it
+uv run assetsmith show work/dwarf                                # status, params, metrics (JSON)
+uv run assetsmith rig-pose work/dwarf left.png --view left       # then: run work/dwarf --from cutout
+uv run assetsmith ui                                             # web interface on http://127.0.0.1:7860
 ```
 
-Every command prints JSON. `assetgen --help` lists them all.
+Every command prints JSON. `assetsmith --help` lists them all.
 
 ## Profiles
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. `subject` changes only the concept and views wording: one subject on a plain light grey background, with view prompts that fit any subject, not only characters.
 
-A profile that belongs to one project stays out of this repository. Put its TOML file in the private profile folder: `$ASSETGEN_PROFILES`, else `$XDG_CONFIG_HOME/assetgen/profiles` (`~/.config/assetgen/profiles`). `assetgen profiles` lists the bundled and the private profiles together, and a private profile wins over a bundled one of the same name. A profile for every project goes in `src/assetgen/profiles/`.
+A profile that belongs to one project stays out of this repository. Put its TOML file in the private profile folder: `$ASSETSMITH_PROFILES`, else `$XDG_CONFIG_HOME/assetsmith/profiles` (`~/.config/assetsmith/profiles`). `assetsmith profiles` lists the bundled and the private profiles together, and a private profile wins over a bundled one of the same name. A profile for every project goes in `src/assetsmith/profiles/`.
 
 An asset created with `--project <config> --kind <kind>` takes its concept, redraw and view prompts, and its views, from that [project config](project-config.md): the core prints them with `node core/src/cli.ts project prompts`, so the view and pose rules are written once. Its profile still gives every other param. Without `--project`, the profile's prompts apply as before. Building those prompts needs Node and `npm ci` in `core/`.
 

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/event.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/event.schema.json",
   "type": "object",
   "required": ["type", "subject", "key", "correlation", "data"],
   "properties": {
     "type": {
       "type": "string",
-      "pattern": "^assetgen\\.(stage|batch|rental)\\.[a-z-]+$"
+      "pattern": "^(assetsmith|assetgen)\\.(stage|batch|rental)\\.[a-z-]+$"
     },
     "subject": {
       "type": "string",
@@ -27,5 +27,5 @@
   },
   "additionalProperties": false,
   "title": "Runner event",
-  "description": "an assetgen.stage.*, assetgen.batch.* or assetgen.rental.* event the runner publishes"
+  "description": "an assetsmith.stage.*, assetsmith.batch.* or assetsmith.rental.* event the runner publishes"
 }

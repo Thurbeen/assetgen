@@ -87,7 +87,7 @@ test("a runner started from the CLI finds its bulk root in the project config, a
   writeFileSync(config, JSON.stringify({ bulk_root: bulkRoot, projects: [{ id: "demo", store: world.store }] }));
   assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
 
-  world.env = { ...world.env, ASSETGEN_DASHBOARD_CONFIG: config };
+  world.env = { ...world.env, ASSETSMITH_DASHBOARD_CONFIG: config };
   const run = cli(world, "run");
   assert.equal(run.code, 0, run.stderr);
   assert.ok(existsSync(join(bulkRoot, "demo", "anvil", "shape", "r1", "shape.txt")));
@@ -107,7 +107,7 @@ test("bulk paths in the project config expand ~/, and a broken config is a clear
   const config = join(tempDir("config"), "projects.json");
   writeFileSync(config, JSON.stringify({ bulk_root: "~/bulk", projects: [{ id: "demo", store: world.store }] }));
   assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
-  world.env = { ...world.env, ASSETGEN_DASHBOARD_CONFIG: config };
+  world.env = { ...world.env, ASSETSMITH_DASHBOARD_CONFIG: config };
   assert.equal(cli(world, "run").code, 0);
   assert.ok(existsSync(join(world.env.HOME as string, "bulk", "demo", "anvil", "shape", "r1", "shape.txt")));
 

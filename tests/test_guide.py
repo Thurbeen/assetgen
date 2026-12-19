@@ -6,9 +6,9 @@ import pytest
 import trimesh
 from PIL import Image
 
-from assetgen import asset, cli, guide
-from assetgen.errors import AssetError
-from assetgen.stages import concept, views
+from assetsmith import asset, cli, guide
+from assetsmith.errors import AssetError
+from assetsmith.stages import concept, views
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "tabletop"
 WIDTH, HEIGHT, DEPTH = 2.0, 1.0, 0.5

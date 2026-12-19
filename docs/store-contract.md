@@ -1,6 +1,6 @@
 # Store contract
 
-Unit 1 of the [plan](plan.md#the-17-units), built in `core/`: the store contract of assetgen, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and the `verify` command.
+Unit 1 of the [plan](plan.md#the-17-units), built in `core/`: the store contract of assetsmith, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and the `verify` command.
 
 It needs Node 26 or later, which runs the TypeScript directly. [TypeBox](https://github.com/sinclairzx81/typebox) is the one runtime dependency: it builds the JSON Schemas, derives the types and validates.
 
@@ -15,7 +15,7 @@ npm run schemas      # rewrite schemas/*.schema.json after a schema change
 ## Verify a store
 
 ```sh
-node src/cli.ts verify --store ~/assets          # or set ASSETGEN_STORE
+node src/cli.ts verify --store ~/assets          # or set ASSETSMITH_STORE
 node src/cli.ts verify --store ~/assets --json
 ```
 
@@ -45,16 +45,16 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file, version 2 | the dashboard and the QA agents, through the core |
 | `findings` | `_pipeline/findings.json`: findings about an asset or a whole batch, version 2 | the runner |
 | `settings` | `_pipeline/settings.json`: what the owner sets for a store, such as the [rental](rental.md#settings) settings | the owner |
-| `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md), their round template and their rounds | `assetgen adapters init`, and the core when an approval queues a round |
+| `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md), their round template and their rounds | `assetsmith adapters init`, and the core when an approval queues a round |
 | `rental-instance`, `rental-batch` | `_pipeline/rentals/instances/<name>.json` and `_pipeline/rentals/batches/<batch>.json`: what was rented and how its billed seconds were used | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `klein-params` | the params of a job of the [image worker](image-worker.md) | the core |
 | `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |
-| `event` | an `assetgen.stage.*` or `assetgen.batch.*` event | the runner |
+| `event` | an `assetsmith.stage.*` or `assetsmith.batch.*` event | the runner |
 | `store` | `_pipeline/store.json`, the mark of a store the runner may write | the `init` command |
 | `common` | the types the other files share, under `$defs` | |
 
-The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder and reviewed in a dashboard that is not on `main` yet (see the [plan](plan.md#starting-point)). This layout is not the `asset.json` work folder that `uv run assetgen` writes. The version 1 schemas describe the files those programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
+The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder and reviewed in a dashboard that is not on `main` yet (see the [plan](plan.md#starting-point)). This layout is not the `asset.json` work folder that `uv run assetsmith` writes. The version 1 schemas describe the files those programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
 
 A version 2 manifest declares `"version": 2`. Each stage of a round records:
 

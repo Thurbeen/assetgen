@@ -39,7 +39,7 @@ function picture(boxes: Box[]): Uint8Array {
   return encode({ width: WIDTH, height: HEIGHT, data: rgb, channels: 3, depth: 8 });
 }
 
-const cacheOf = (world: World) => join(world.env["HOME"] ?? "", ".cache", "assetgen", "models");
+const cacheOf = (world: World) => join(world.env["HOME"] ?? "", ".cache", "assetsmith", "models");
 
 function seedModelCache(world: World) {
   mkdirSync(cacheOf(world), { recursive: true });
@@ -75,7 +75,7 @@ function cutoutBatch(world: World, name: string, png: Uint8Array, params: Record
         },
         cutout: {
           transport: { kind: "in-process", stage: "cutout" },
-          tool: { name: "assetgen-cutout", version: "1.0.0" },
+          tool: { name: "assetsmith-cutout", version: "1.0.0" },
           image: null,
           variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } },
         },
@@ -273,7 +273,7 @@ test("a fault inside the stage fails its job and the run goes on to the next ass
   spec.assets.push({ id: "barrel", kind: "prop", params: {} });
   addBatch(world, spec);
 
-  const run = cliJson<RunReport>({ ...world, env: { ...world.env, ASSETGEN_CACHE: blocked } }, "run");
+  const run = cliJson<RunReport>({ ...world, env: { ...world.env, ASSETSMITH_CACHE: blocked } }, "run");
   assert.equal(run.code, 1);
   assert.equal(run.report.ran, 2);
   assert.deepEqual(run.report.failed.map((failure) => failure.asset).sort(), ["anvil", "barrel"]);

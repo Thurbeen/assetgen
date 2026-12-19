@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { envVar } from "./compat.ts";
 import { copyFileAtomic } from "./runner/files.ts";
 
 export const BULK_ROOT_VARIABLE = "BULK_ROOT";
@@ -55,8 +56,8 @@ const text = (value: unknown): string | undefined =>
   typeof value === "string" && value ? expandHome(value) : undefined;
 
 export const projectsConfigFile = (env: NodeJS.ProcessEnv): string =>
-  env.ASSETGEN_DASHBOARD_CONFIG ||
-  join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "dashboard.json");
+  envVar(env, "DASHBOARD_CONFIG") ||
+  join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetsmith", "dashboard.json");
 
 export function bulkRootInConfig(store: string, configFile: string): string | undefined {
   if (!existsSync(configFile)) return undefined;

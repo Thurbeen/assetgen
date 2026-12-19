@@ -50,7 +50,7 @@ Safe clip sources: Quaternius Universal Animation Library (CC0), CMU mocap, 100S
 | Import and preview | Godot 4.7.2 headless (4.8 shipped on 10 December; the game stays on 4.7) | MIT | CLI |
 | Cutout | BiRefNet ONNX on ONNX Runtime (onnxruntime-node 1.31.1, CPU or CUDA); weights pinned in [cutout](cutout.md#the-weights) | MIT | Node |
 
-QuadWild-BiMDF is GPL-3.0: assetgen only runs it as a separate CLI process in its own container and reads the OBJ file it writes. None of its code is linked into or imported by assetgen.
+QuadWild-BiMDF is GPL-3.0: assetsmith only runs it as a separate CLI process in its own container and reads the OBJ file it writes. None of its code is linked into or imported by assetsmith.
 
 Godot's automatic LODs are on by default and its docs warn about skinned meshes, so the pipeline ships its own LODs and turns the automatic ones off for rigged assets.
 

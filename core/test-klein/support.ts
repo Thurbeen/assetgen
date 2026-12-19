@@ -11,7 +11,7 @@ import type { Batch } from "../src/runner/schema.ts";
 import { capture, idleGpu, makeWorld, type World } from "../test/runner/support.ts";
 
 const WORKER_DIR = join(import.meta.dirname, "..", "..", "workers", "klein");
-const PYTHON = process.env.ASSETGEN_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
+const PYTHON = process.env.ASSETSMITH_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const LISTENING = /listening on (http:\S+)/;
 
 const started: ChildProcess[] = [];
@@ -35,7 +35,7 @@ export async function startStandInWorker(
   jobsDir = join(world.store, "_pipeline", "jobs"),
 ): Promise<StandInWorker> {
   if (!existsSync(PYTHON))
-    throw new Error(`${PYTHON} is not there: run uv sync --locked in workers/klein, or set ASSETGEN_KLEIN_PYTHON`);
+    throw new Error(`${PYTHON} is not there: run uv sync --locked in workers/klein, or set ASSETSMITH_KLEIN_PYTHON`);
   const child = spawn(
     PYTHON,
     [
@@ -86,7 +86,7 @@ export function run(world: World, gpu: GpuProbe = idleGpu): Promise<RunReport> {
     store: world.store,
     publish: capture().publish,
     gpu,
-    gpuLock: world.env.ASSETGEN_GPU_LOCK ?? "",
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
     commit: "testcommit",
   });
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/batch.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/batch.schema.json",
   "type": "object",
   "required": ["version", "name", "project", "round", "workers", "stages", "assets"],
   "properties": {

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from assetgen import cli, profiles
-from assetgen.errors import AssetError
+from assetsmith import cli, profiles
+from assetsmith.errors import AssetError
 
 MOON_BASE = """
 [concept]
@@ -28,7 +28,7 @@ def test_a_private_profile_is_listed_and_merged_over_generic(private_profiles: P
 
 def test_the_profiles_command_prints_a_private_profile(private_profiles: Path, monkeypatch, capsys):
     (private_profiles / "moon-base.toml").write_text(MOON_BASE)
-    monkeypatch.setattr("sys.argv", ["assetgen", "profiles"])
+    monkeypatch.setattr("sys.argv", ["assetsmith", "profiles"])
 
     cli.main()
 
@@ -43,9 +43,9 @@ def test_a_private_profile_wins_over_a_bundled_one_of_the_same_name(private_prof
 
 
 def test_the_private_folder_defaults_to_the_user_config_directory(tmp_path: Path, monkeypatch):
-    monkeypatch.delenv("ASSETGEN_PROFILES")
+    monkeypatch.delenv("ASSETSMITH_PROFILES")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    folder = tmp_path / "assetgen" / "profiles"
+    folder = tmp_path / "assetsmith" / "profiles"
     folder.mkdir(parents=True)
     (folder / "moon-base.toml").write_text(MOON_BASE)
 
@@ -53,7 +53,7 @@ def test_the_private_folder_defaults_to_the_user_config_directory(tmp_path: Path
 
 
 def test_a_missing_private_folder_leaves_the_bundled_profiles(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("ASSETGEN_PROFILES", str(tmp_path / "absent"))
+    monkeypatch.setenv("ASSETSMITH_PROFILES", str(tmp_path / "absent"))
 
     assert profiles.names() == ["chibi", "detailed", "generic", "subject"]
 

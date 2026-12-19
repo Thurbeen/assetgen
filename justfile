@@ -1,5 +1,7 @@
 typescript_packages := "core dashboard"
 largest_tracked_file_kib := "1024"
+former_name_files := "docs/rename.md justfile core/schemas/event.schema.json core/src/compat.ts src/assetsmith/compat.py workers/klein/assetsmith_klein/compat.py app/src-tauri/src/compat.rs core/test/compat.test.ts core/test/runner/journal.test.ts core/test/runner/old-names.test.ts core/test/rental/keychain.test.ts core/test/quadwild-env.test.ts core/test-klein/turns.test.ts dashboard/test/home.test.ts dashboard/test/migration.test.ts dashboard/test/orchestrate.test.ts dashboard/test/terminal-browser.test.ts tests/test_compat.py tests/test_private_content.py"
+former_name_tokens := 'ASSETGEN_[A-Z_]+|assetgen-gpu|assetgen-runner-|assetgen\.dev/|assetgen\.(stage|batch|rental)\.|BOARD = "assetgen"|X-Assetgen-|assetgen-fleet-secret|assetgen_commit|github\.com/Thurbeen/assetgen|assetgen = "assetsmith\.cli:legacy_main"|"assetgen" / "private-content\.toml"'
 orjson_advisories_with_no_fixed_version := "PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406"
 
 # Show the recipes.
@@ -23,11 +25,20 @@ app:
     cd core && npm ci
     cd dashboard && npm ci && npm run build
     cd app && npm ci && npm run typecheck && npm test
+    cd app/src-tauri && cargo test --locked
 
-# Lint the TypeScript packages.
+# Lint the TypeScript packages, and fail on the project's former name outside the files that keep the previous release's names working. See docs/rename.md.
 lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
     npm ci
     npx biome ci --error-on-warnings
+    excluded=()
+    for file in {{ former_name_files }}; do excluded+=(":!$file"); done
+    (git grep -iIn assetgen -- . "${excluded[@]}" || true) | TOKENS='{{ former_name_tokens }}' perl -ne 's/$ENV{TOKENS}//gi; if (/assetgen/i) { print; $found = 1 } END { exit $found }' || {
+        echo "the former name appears outside the files that keep it: see docs/rename.md" >&2
+        exit 1
+    }
 
 # Fail on a known vulnerability in an npm dependency.
 audit:
@@ -57,14 +68,14 @@ python:
     uv run --locked ruff format --check
     cd core && npm ci
     uv run --locked pytest
-    cd core && ASSETGEN_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
+    cd core && ASSETSMITH_PYTHON="{{ justfile_directory() }}/.venv/bin/python" npm run test:python
 
-# Lint, type check and test the Blender worker. Needs Blender on the path or in $ASSETGEN_BLENDER.
+# Lint, type check and test the Blender worker. Needs Blender on the path or in $ASSETSMITH_BLENDER.
 blender:
     cd workers/blender && uv run --locked ruff check
     cd workers/blender && uv run --locked ruff format --check
     cd workers/blender && uv run --locked mypy
-    cd workers/blender && ./generate-contract.sh && git diff --exit-code -- assetgen_blender/contract
+    cd workers/blender && ./generate-contract.sh && git diff --exit-code -- assetsmith_blender/contract
     cd core && npm ci && npm run test:blender
 
 # Lint and type check the klein image worker, check its generated types, and run it through the runner with its stand-in model.
@@ -72,12 +83,12 @@ klein:
     cd workers/klein && uv run --locked ruff check
     cd workers/klein && uv run --locked ruff format --check
     cd workers/klein && uv run --locked mypy
-    cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- assetgen_klein/contract)"
+    cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- assetsmith_klein/contract)"
     cd core && npm ci && npm run test:klein
 
-# Build the QuadWild-BiMDF image the retopo stage runs. $ASSETGEN_CONTAINER names the engine, podman by default.
+# Build the QuadWild-BiMDF image the retopo stage runs. $ASSETSMITH_CONTAINER names the engine, podman by default.
 quadwild-image:
-    "${ASSETGEN_CONTAINER:-podman}" build --tag localhost/assetgen-quadwild:0.0.2 workers/quadwild
+    "${ASSETSMITH_CONTAINER:-podman}" build --tag localhost/assetsmith-quadwild:0.0.2 workers/quadwild
 
 # Build the QuadWild-BiMDF image and run the retopo stage with it through the runner.
 quadwild: quadwild-image

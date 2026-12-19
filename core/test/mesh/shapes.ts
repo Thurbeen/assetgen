@@ -20,7 +20,7 @@ export type Shape = {
 };
 
 export function scratchFolder(): string {
-  return mkdtempSync(join(tmpdir(), "assetgen-mesh-"));
+  return mkdtempSync(join(tmpdir(), "assetsmith-mesh-"));
 }
 
 const FACE_UV_CELL = 0.3;

@@ -97,7 +97,7 @@ function addTransfers(record: RentalInstance, transferred: Transferred) {
 
 const idOf = (group: RentedGroup) => `${group.batch.name}/${group.worker}`;
 
-const instancePrefix = (storeId: string) => `assetgen-${storeId}-`;
+const instancePrefix = (storeId: string) => `assetsmith-${storeId}-`;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const MS_PER_HOUR = 3_600_000;
 
@@ -148,7 +148,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   const theProvider = (): Provider => (provider ??= providerFor(rentals, env));
 
   const rentalEvent = (subject: string, batch: string, state: string, data: object): RunnerEvent => ({
-    type: `assetgen.rental.${state}`,
+    type: `assetsmith.rental.${state}`,
     subject,
     key: [subject, state, new Date().toISOString(), process.hrtime.bigint()].join("/"),
     correlation: batch,
@@ -210,7 +210,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
       trouble(
-        `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run assetgen rentals watchdog`,
+        `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run assetsmith rentals watchdog`,
       );
       return false;
     }
@@ -392,7 +392,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       );
       if (left === undefined)
         trouble(
-          `the creation of ${record.name} failed and the provider could not be asked whether it exists: run assetgen rentals watchdog`,
+          `the creation of ${record.name} failed and the provider could not be asked whether it exists: run assetsmith rentals watchdog`,
         );
       else close(record, "refused", left === 0 ? record.created_at : undefined);
       return refused(group, `no instance was created: ${error.message}`, record);

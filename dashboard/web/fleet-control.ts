@@ -38,7 +38,8 @@ type Fitter = { proposeDimensions(): { cols: number; rows: number } | undefined;
 type TerminalDialog = HTMLDialogElement & { terminal?: XTerm };
 type WatchedTask = { name: string; agentState: string };
 
-const SECRET_KEY = "assetgen-fleet-secret";
+const SECRET_KEY = "assetsmith-fleet-secret";
+const LEGACY_SECRET_KEY = "assetgen-fleet-secret";
 const TERMINAL_COLS = 120;
 const TERMINAL_ROWS = 36;
 const RESIZE_DEBOUNCE_MS = 150;
@@ -74,7 +75,7 @@ export function initFleetControl(options: {
 
 function secret(): string {
   try {
-    return sessionStorage.getItem(SECRET_KEY) ?? "";
+    return sessionStorage.getItem(SECRET_KEY) ?? sessionStorage.getItem(LEGACY_SECRET_KEY) ?? "";
   } catch {
     return "";
   }
@@ -83,9 +84,9 @@ function secret(): string {
 function headers(json: boolean): Record<string, string> {
   const given = secret();
   return {
-    "X-Assetgen-Fleet": "1",
+    "X-Assetsmith-Fleet": "1",
     ...(json ? { "Content-Type": "application/json" } : {}),
-    ...(given ? { "X-Assetgen-Secret": given } : {}),
+    ...(given ? { "X-Assetsmith-Secret": given } : {}),
   };
 }
 

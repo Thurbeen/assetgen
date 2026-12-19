@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/approvals.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/approvals.schema.json",
   "type": "object",
   "required": ["version", "entries"],
   "properties": {

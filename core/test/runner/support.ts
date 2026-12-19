@@ -56,7 +56,7 @@ process.on("exit", () => stopProcessesAndRemove(tempDirs));
 for (const [signal, code] of Object.entries(SIGNAL_EXIT)) process.once(signal, () => process.exit(code));
 
 export function tempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `assetgen-${prefix}-`));
+  const dir = mkdtempSync(join(tmpdir(), `assetsmith-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
@@ -98,8 +98,8 @@ export function makeWorld(options: { fleet?: boolean; gpuLock?: string; initiali
   const env = {
     PATH: bin,
     HOME: root,
-    ASSETGEN_GPU_LOCK: options.gpuLock ?? `assetgen-test-gpu-${process.pid}-${Math.random().toString(36).slice(2)}`,
-    ASSETGEN_COMMIT: "testcommit",
+    ASSETSMITH_GPU_LOCK: options.gpuLock ?? `assetsmith-test-gpu-${process.pid}-${Math.random().toString(36).slice(2)}`,
+    ASSETSMITH_COMMIT: "testcommit",
   };
   return { ...world, env };
 }

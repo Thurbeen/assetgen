@@ -9,33 +9,41 @@ import { providerFor, RUNPOD_API_KEY_VARIABLE } from "../../src/rental/settings.
 const KEY = "rp-fake-key-for-tests";
 
 function fakeSecretTool(t: { after: (cleanup: () => void) => void }) {
-  const root = mkdtempSync(join(tmpdir(), "assetgen-secret-tool-"));
+  const root = mkdtempSync(join(tmpdir(), "assetsmith-secret-tool-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const tool = join(root, "secret-tool");
   writeFileSync(
     tool,
     `#!/bin/sh
 { printf 'argv'; for a in "$@"; do printf ' [%s]' "$a"; done; printf '\\n'; } >> '${join(root, "argv.log")}'
+service=; previous=
+for a in "$@"; do [ "$previous" = service ] && service=$a; previous=$a; done
 case "$1" in
-  store) cat > '${join(root, "stdin.log")}'; cp '${join(root, "stdin.log")}' '${join(root, "key")}';;
-  lookup) cat '${join(root, "key")}' 2>/dev/null || exit 1;;
-  clear) rm -f '${join(root, "key")}';;
+  store) cat > '${join(root, "stdin.log")}'; cp '${join(root, "stdin.log")}' "${join(root, "key-")}$service";;
+  lookup) cat "${join(root, "key-")}$service" 2>/dev/null || exit 1;;
+  clear) rm -f "${join(root, "key-")}$service";;
   *) exit 2;;
 esac
 `,
   );
   chmodSync(tool, 0o755);
   const read = (name: string) => (existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "");
-  return { env: { [SECRET_TOOL_VARIABLE]: tool }, argv: () => read("argv.log"), stdin: () => read("stdin.log") };
+  return {
+    env: { [SECRET_TOOL_VARIABLE]: tool },
+    argv: () => read("argv.log"),
+    stdin: () => read("stdin.log"),
+    holds: (service: string) => existsSync(join(root, `key-${service}`)),
+    seed: (service: string, key: string) => writeFileSync(join(root, `key-${service}`), key),
+  };
 }
 
 test("a key is stored through secret-tool's stdin, never its arguments, and read back", (t) => {
   const tool = fakeSecretTool(t);
   storeRentalKey(KEY, tool.env);
   assert.equal(tool.stdin(), KEY);
-  assert.equal(
+  assert.match(
     tool.argv(),
-    "argv [store] [--label] [assetgen rental key] [service] [assetgen] [kind] [rental] [provider] [runpod]\n",
+    /^argv \[store\] \[--label\] \[assetsmith rental key\] \[service\] \[assetsmith\] \[kind\] \[rental\] \[provider\] \[runpod\]\n/,
   );
   assert.equal(lookupRentalKey(tool.env), KEY);
   assert.equal(tool.argv().includes(KEY), false);
@@ -46,7 +54,36 @@ test("clearing the key removes it", (t) => {
   storeRentalKey(KEY, tool.env);
   clearRentalKey(tool.env);
   assert.equal(lookupRentalKey(tool.env), undefined);
-  assert.match(tool.argv(), /\[clear\] \[service\] \[assetgen\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
+  assert.match(tool.argv(), /\[clear\] \[service\] \[assetsmith\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
+});
+
+test("a key kept under the old service name is still found", (t) => {
+  const tool = fakeSecretTool(t);
+  tool.seed("assetgen", KEY);
+  assert.equal(lookupRentalKey(tool.env), KEY);
+});
+
+test("the new service name is looked up before the old one", (t) => {
+  const tool = fakeSecretTool(t);
+  tool.seed("assetgen", "old-key");
+  tool.seed("assetsmith", KEY);
+  assert.equal(lookupRentalKey(tool.env), KEY);
+});
+
+test("a key is stored under both service names, so the previous release finds it", (t) => {
+  const tool = fakeSecretTool(t);
+  storeRentalKey(KEY, tool.env);
+  assert.equal(tool.holds("assetsmith"), true);
+  assert.equal(tool.holds("assetgen"), true);
+});
+
+test("clearing removes the key under both service names", (t) => {
+  const tool = fakeSecretTool(t);
+  tool.seed("assetgen", KEY);
+  storeRentalKey(KEY, tool.env);
+  clearRentalKey(tool.env);
+  assert.equal(tool.holds("assetsmith"), false);
+  assert.equal(tool.holds("assetgen"), false);
 });
 
 test("a missing binary means no key", () => {

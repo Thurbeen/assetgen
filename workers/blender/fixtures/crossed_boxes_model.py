@@ -18,4 +18,4 @@ def boxes(name: str, second_box_size: float, second_box_at: tuple[float, float, 
 
 boxes("knot", 1.0, (0.5, 0.5, 0.5))
 boxes("stack", 0.5, (0.0, 0.0, 0.75))
-bpy.ops.export_scene.gltf(filepath=str(Path(os.environ["ASSETGEN_MODEL_OUT"]) / "knot.glb"), export_format="GLB")
+bpy.ops.export_scene.gltf(filepath=str(Path(os.environ["ASSETSMITH_MODEL_OUT"]) / "knot.glb"), export_format="GLB")

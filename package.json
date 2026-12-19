@@ -1,5 +1,5 @@
 {
-  "name": "assetgen-tools",
+  "name": "assetsmith-tools",
   "private": true,
   "type": "module",
   "devDependencies": {

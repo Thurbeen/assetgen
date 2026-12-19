@@ -13,7 +13,7 @@ approved fronts and views ──► turn-dataset ──► pairs.json, evaluate.
                                     ──► evaluation, verdict, adapter_sha256
 ```
 
-The code is in `workers/klein/assetgen_klein/turns/`; `workers/klein/turns.py` is the command the batch names.
+The code is in `workers/klein/assetsmith_klein/turns/`; `workers/klein/turns.py` is the command the batch names.
 
 ## turn-dataset
 
@@ -61,7 +61,7 @@ How it fits an 8 GB card: the text encoder (int8) encodes every caption first an
 
 - **Progress.** Every 10 steps, `progress.json` in the job folder holds the step, the loss series (one point per checkpoint), the peak GPU memory and the last samples.
 - **Samples.** At each checkpoint the base model draws one held-out pair with the adapter as it stands: 28 steps, guidance 4.
-- **Yielding.** Before it loads anything, and every 10 steps, it asks `nvidia-smi` (or `$ASSETGEN_NVIDIA_SMI`) for other processes that hold 256 MiB or more of the card. When one does, it keeps its state and ends the job failed with `waiting before loading for another GPU user` or `paused at step N for another GPU user`. The runner has no paused state for a job, so a pause shows as a failed stage, a `assetgen.stage.failed` event and exit code 1, with that message; anything that alerts on a failed stage sees it. An idle CUDA context of another process counts as a user, so training gives way rather than risk the other process's memory. The next `run` resumes from that step, with its loss series and samples. The state is written to a new folder that then replaces the old one, so a kill while it is written leaves the previous state whole. The state is kept in `$ASSETGEN_TURNS_STATE/<job key>` (default `~/.cache/assetgen/turns/`) and removed once the job succeeds.
+- **Yielding.** Before it loads anything, and every 10 steps, it asks `nvidia-smi` (or `$ASSETSMITH_NVIDIA_SMI`) for other processes that hold 256 MiB or more of the card. When one does, it keeps its state and ends the job failed with `waiting before loading for another GPU user` or `paused at step N for another GPU user`. The runner has no paused state for a job, so a pause shows as a failed stage, a `assetsmith.stage.failed` event and exit code 1, with that message; anything that alerts on a failed stage sees it. An idle CUDA context of another process counts as a user, so training gives way rather than risk the other process's memory. The next `run` resumes from that step, with its loss series and samples. The state is written to a new folder that then replaces the old one, so a kill while it is written leaves the previous state whole. The state is kept in `$ASSETSMITH_TURNS_STATE/<job key>` (default `~/.cache/assetsmith/turns/`) and removed once the job succeeds.
 - **Evaluation.** Klein base 4B, the model every image stage draws with, draws each held-out pair and both profile sides (left, right) of each `evaluate` asset, with the same seed and `draw_steps`, first without the adapter, then with it. It draws at the size of the front, which is larger than the training size; this is the size the views stage draws at. The drawings are outputs under `eval/`; `set_views` counts the side views drawn per arm.
 
 | Measure | How |

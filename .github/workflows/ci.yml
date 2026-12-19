@@ -207,7 +207,7 @@ jobs:
           tar -xJf "$archive" --strip-components=1 -C "$HOME/blender"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libxkbcommon0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libsm6 libice6
-          echo "ASSETGEN_BLENDER=$HOME/blender/blender" >> "$GITHUB_ENV"
+          echo "ASSETSMITH_BLENDER=$HOME/blender/blender" >> "$GITHUB_ENV"
       - run: just blender
 
   klein:

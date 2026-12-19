@@ -35,7 +35,7 @@ const answer = (socket: Socket) =>
   });
 
 before(async () => {
-  root = mkdtempSync(join(tmpdir(), "assetgen-shutdown-"));
+  root = mkdtempSync(join(tmpdir(), "assetsmith-shutdown-"));
   mkdirSync(join(root, "store"));
   writeFileSync(join(root, "dashboard.json"), JSON.stringify({ title: "Fixture" }));
   port = await freePort();

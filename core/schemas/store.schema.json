@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetgen.invalid/schemas/store.schema.json",
+  "$id": "https://assetsmith.invalid/schemas/store.schema.json",
   "type": "object",
   "required": ["version"],
   "properties": {
@@ -16,5 +16,5 @@
   },
   "additionalProperties": false,
   "title": "Store marker",
-  "description": "_pipeline/store.json: marks a store the runner may write, created by assetgen init"
+  "description": "_pipeline/store.json: marks a store the runner may write, created by assetsmith init"
 }

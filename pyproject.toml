@@ -1,5 +1,5 @@
 [project]
-name = "assetgen"
+name = "assetsmith"
 version = "0.1.0"
 description = "Local text or image to game-ready 3D asset pipeline"
 requires-python = "==3.13.*"
@@ -30,7 +30,8 @@ dependencies = [
 ]
 
 [project.scripts]
-assetgen = "assetgen.cli:main"
+assetsmith = "assetsmith.cli:main"
+assetgen = "assetsmith.cli:legacy_main"
 
 [build-system]
 requires = ["uv_build"]

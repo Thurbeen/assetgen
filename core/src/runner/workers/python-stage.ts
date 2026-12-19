@@ -8,8 +8,8 @@ import { RESULT_FILE } from "../transport.ts";
 
 const USAGE = `usage: python-stage.ts PYTHON JOB
 
-Runs one stage of the Python pipeline (python -m assetgen.stages.<stage>) for a job, unchanged.
-  PYTHON  the interpreter of the environment that holds the assetgen package
+Runs one stage of the Python pipeline (python -m assetsmith.stages.<stage>) for a job, unchanged.
+  PYTHON  the interpreter of the environment that holds the assetsmith package
   JOB     the path of job.json; result.json is written beside it
 
 Job params: profile (default generic), prompt, project and kind (a project config's path and the asset's
@@ -58,7 +58,7 @@ const asset = {
 };
 writeFileSync(join(folder, ASSET_FILE), JSON.stringify(asset, null, 2));
 
-const run = spawnSync(python, ["-m", `assetgen.stages.${job.stage}`, folder], {
+const run = spawnSync(python, ["-m", `assetsmith.stages.${job.stage}`, folder], {
   encoding: "utf8",
   stdio: ["ignore", "pipe", "pipe"],
   maxBuffer: 64 * 1024 * 1024,
@@ -74,7 +74,7 @@ const lastWords = `${run.stdout ?? ""}\n${run.stderr ?? ""}`.trim().split("\n").
 const failure = run.error
   ? `cannot start ${python}: ${run.error.message}`
   : run.status !== 0
-    ? `python -m assetgen.stages.${job.stage} ended with exit code ${run.status}: ${lastWords.slice(-ERROR_TAIL_CHARACTERS)}`
+    ? `python -m assetsmith.stages.${job.stage} ended with exit code ${run.status}: ${lastWords.slice(-ERROR_TAIL_CHARACTERS)}`
     : recorded.status !== "done"
       ? `the stage recorded the status ${recorded.status ?? "(none)"}: ${text(recorded.metrics?.error, lastWords)}`
       : undefined;

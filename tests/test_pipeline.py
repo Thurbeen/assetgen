@@ -9,7 +9,7 @@ import pytest
 import trimesh
 from PIL import Image
 
-from assetgen import asset
+from assetsmith import asset
 
 
 def upright(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
@@ -41,7 +41,7 @@ def red_top_blue_bottom(size=(384, 512)) -> Image.Image:
 
 
 def run_cli(*args) -> dict:
-    out = subprocess.run([sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True, check=False)
+    out = subprocess.run([sys.executable, "-m", "assetsmith.cli", *args], capture_output=True, text=True, check=False)
     assert out.returncode == 0, out.stderr[-3000:]
     return json.loads(out.stdout)
 
@@ -119,7 +119,7 @@ def test_rerunning_a_stage_marks_the_later_ones_stale(shaped_asset: Path):
 
 
 def run_cli_raw(*args) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-m", "assetgen.cli", *args], capture_output=True, text=True, check=False)
+    return subprocess.run([sys.executable, "-m", "assetsmith.cli", *args], capture_output=True, text=True, check=False)
 
 
 def test_a_crashed_stage_is_recorded_as_failed_and_the_command_fails(shaped_asset: Path):
@@ -165,7 +165,7 @@ def test_a_stage_records_the_params_it_started_with(shaped_asset: Path):
 
 
 def test_a_surface_behind_another_is_hidden_from_that_view():
-    from assetgen.stages.game import visible
+    from assetsmith.stages.game import visible
 
     grid = np.stack(np.meshgrid(np.linspace(-0.5, 0.5, 200), np.linspace(0, 1, 200)), -1).reshape(-1, 2)
     near = np.column_stack([grid[:, 0], np.full(len(grid), -0.4), grid[:, 1]])
@@ -209,7 +209,7 @@ def test_a_new_crash_replaces_an_earlier_failure(shaped_asset: Path):
 def wait_for_stage_process(folder: Path, stage: str, seconds: float = 30) -> None:
     import time
 
-    wanted = f"assetgen.stages.{stage}\0{folder}".encode()
+    wanted = f"assetsmith.stages.{stage}\0{folder}".encode()
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
@@ -227,7 +227,7 @@ def test_an_interrupted_stage_is_recorded_as_failed(shaped_asset: Path):
     import signal
 
     process = subprocess.Popen(
-        [sys.executable, "-m", "assetgen.cli", "stage", "game", str(shaped_asset)],
+        [sys.executable, "-m", "assetsmith.cli", "stage", "game", str(shaped_asset)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
