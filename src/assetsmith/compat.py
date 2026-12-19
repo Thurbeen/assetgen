@@ -1,7 +1,6 @@
 import os
 import shutil
 import sys
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,7 +8,6 @@ LEGACY_NAME = "assetgen"
 NAME = "assetsmith"
 MARKER = f".migrated-from-{LEGACY_NAME}"
 STAGING_PREFIX = f".{NAME}.migrating-"
-STALE_STAGING_SECONDS = 3600
 
 warned_variables: set[str] = set()
 
@@ -53,12 +51,26 @@ def migrate_legacy_roots() -> None:
             warn(f"could not copy {old} to {created}: {error}")
 
 
+def process_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def remove_stale_staging(parent: Path) -> None:
-    if not parent.is_dir():
+    try:
+        entries = list(parent.glob(f"{STAGING_PREFIX}*"))
+    except OSError:
         return
-    for entry in parent.glob(f"{STAGING_PREFIX}*"):
-        if time.time() - entry.lstat().st_mtime > STALE_STAGING_SECONDS:
-            shutil.rmtree(entry, ignore_errors=True)
+    for entry in entries:
+        suffix = entry.name.removeprefix(STAGING_PREFIX)
+        if not suffix.isdigit() or int(suffix) == 0 or process_exists(int(suffix)):
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
 
 
 def copy_root(old: Path, created: Path) -> None:

@@ -55,27 +55,42 @@ const present = (path: string) => {
   }
 };
 
-const STALE_STAGING_MS = 3600_000;
 const STAGING_PREFIX = ".assetsmith.migrating-";
 
-function removeStaleStaging(parent: string) {
+const processExists = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+};
+
+function removeStaleStaging(parent: string, list: (folder: string) => string[]) {
   let names: string[];
   try {
-    names = readdirSync(parent);
+    names = list(parent);
   } catch {
     return;
   }
   for (const name of names.filter((entry) => entry.startsWith(STAGING_PREFIX))) {
-    const path = join(parent, name);
-    if (Date.now() - lstatSync(path).mtimeMs > STALE_STAGING_MS) rmSync(path, { recursive: true, force: true });
+    const pid = Number(name.slice(STAGING_PREFIX.length));
+    if (!Number.isInteger(pid) || pid <= 0 || processExists(pid)) continue;
+    try {
+      rmSync(join(parent, name), { recursive: true, force: true });
+    } catch {}
   }
 }
 
-export function migrateLegacyRoots(env: NodeJS.ProcessEnv = process.env, warn: Warn = warnOnStderr) {
+export function migrateLegacyRoots(
+  env: NodeJS.ProcessEnv = process.env,
+  warn: Warn = warnOnStderr,
+  list: (folder: string) => string[] = readdirSync,
+) {
   const home = env.HOME || homedir();
   const parents = [env.XDG_CONFIG_HOME || join(home, ".config"), env.XDG_STATE_HOME || join(home, ".local", "state")];
   for (const parent of parents) {
-    removeStaleStaging(parent);
+    removeStaleStaging(parent, list);
     const old = join(parent, legacyName("assetsmith"));
     const created = join(parent, "assetsmith");
     if (!present(old) || present(created)) continue;

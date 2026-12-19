@@ -166,8 +166,11 @@ const applyArgs = (manifests: Manifest[], dispatch: boolean) =>
   JSON.stringify({ items: manifests.map((m) => ({ ...m, spec: { ...m.spec, dispatch } })) });
 
 function labelled(config: Config, manifest: Manifest): Manifest {
-  const project = (config.fleet as Fleet).labels.project;
-  const labels = { ...manifest.metadata?.labels, [project]: config.id, [legacyName(project)]: config.id };
+  const written = { ...manifest.metadata?.labels, [(config.fleet as Fleet).labels.project]: config.id };
+  const labels = {
+    ...Object.fromEntries(Object.entries(written).map(([key, value]) => [legacyName(key), value])),
+    ...written,
+  };
   return { ...manifest, metadata: { ...manifest.metadata, labels } };
 }
 

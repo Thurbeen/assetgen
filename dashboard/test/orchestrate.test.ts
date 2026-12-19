@@ -199,7 +199,10 @@ describe("Fleet orchestration, switched on", () => {
         {
           apiVersion: "fleet/v1alpha1",
           kind: "Task",
-          metadata: { name: "review-{{asset}}" },
+          metadata: {
+            name: "review-{{asset}}",
+            labels: { "assetsmith.dev/role": "reviewer", "assetsmith.dev/asset": "{{asset}}", plain: "kept" },
+          },
           spec: {
             harness: "claude",
             model: "example-model",
@@ -369,6 +372,10 @@ describe("Fleet orchestration, switched on", () => {
     assert.equal(first?.metadata.name, "review-lantern");
     assert.equal(first?.metadata.labels?.["assetsmith.dev/project"], "default", "a started Task carries its project");
     assert.equal(first?.metadata.labels?.["assetgen.dev/project"], "default", "and under the previous release's label");
+    assert.equal(first?.metadata.labels?.["assetsmith.dev/role"], "reviewer");
+    assert.equal(first?.metadata.labels?.["assetgen.dev/role"], "reviewer", "every label of the template is mirrored");
+    assert.equal(first?.metadata.labels?.["assetgen.dev/asset"], "lantern");
+    assert.equal(first?.metadata.labels?.plain, "kept");
     assert.equal(first?.spec.brief, "Review lantern.");
     assert.equal(first?.spec.dispatch, false);
     assert.equal((await post("dispatch", { id })).status, 200);

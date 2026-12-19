@@ -1,6 +1,5 @@
 import os
 import stat
-import time
 
 import pytest
 
@@ -111,17 +110,26 @@ def test_the_old_command_warns_on_stderr_and_runs_the_same_cli(monkeypatch, caps
     assert "generic" in captured.out
 
 
-def test_a_staging_folder_left_by_a_crashed_copy_is_removed_after_an_hour_and_a_fresh_one_is_left(home):
+DEAD_PID = 2**22 + 12345
+
+
+def test_a_staging_folder_of_a_process_that_is_gone_is_removed_and_one_of_a_live_process_is_kept(home):
     config = home / ".config"
     config.mkdir()
-    stale, fresh = config / ".assetsmith.migrating-1", config / ".assetsmith.migrating-2"
-    stale.mkdir()
-    fresh.mkdir()
-    two_hours_ago = time.time() - 7200
-    os.utime(stale, (two_hours_ago, two_hours_ago))
+    dead, alive = config / f".assetsmith.migrating-{DEAD_PID}", config / f".assetsmith.migrating-{os.getpid()}"
+    dead.mkdir()
+    alive.mkdir()
     compat.migrate_legacy_roots()
-    assert not stale.exists()
-    assert fresh.exists()
+    assert not dead.exists()
+    assert alive.exists()
+
+
+def test_a_staging_entry_that_vanishes_while_the_folder_is_listed_does_not_stop_the_start(home, monkeypatch):
+    config = home / ".config"
+    config.mkdir()
+    (config / ".assetsmith.migrating-notapid").mkdir()
+    monkeypatch.setattr(compat.Path, "glob", lambda self, pattern: [config / f".assetsmith.migrating-{DEAD_PID + 1}"])
+    compat.migrate_legacy_roots()
 
 
 def test_an_old_root_that_is_a_symlink_is_copied_as_a_link_and_never_followed(home):

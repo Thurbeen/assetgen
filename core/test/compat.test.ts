@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
-  utimesSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -131,19 +130,28 @@ test("a folder that only the old name holds is used with a warning", () => {
   assert.equal(usableRoot(join(root, "none", "assetsmith"), warn), join(root, "none", "assetsmith"));
 });
 
-test("a staging folder left by a crashed copy is removed after an hour and a fresh one is left", () => {
+const DEAD_PID = 2 ** 22 + 12345;
+
+test("a staging folder of a process that is gone is removed and one of a live process is kept", () => {
   const { root, env } = home();
   const config = join(root, ".config");
   mkdirSync(config, { recursive: true });
-  const stale = join(config, ".assetsmith.migrating-1");
-  const fresh = join(config, ".assetsmith.migrating-2");
-  mkdirSync(stale);
-  mkdirSync(fresh);
-  const twoHoursAgo = new Date(Date.now() - 2 * 3600_000);
-  utimesSync(stale, twoHoursAgo, twoHoursAgo);
+  const dead = join(config, `.assetsmith.migrating-${DEAD_PID}`);
+  const alive = join(config, `.assetsmith.migrating-${process.pid}`);
+  mkdirSync(dead);
+  mkdirSync(alive);
   migrateLegacyRoots(env, collect().warn);
-  assert.ok(!existsSync(stale));
-  assert.ok(existsSync(fresh));
+  assert.ok(!existsSync(dead));
+  assert.ok(existsSync(alive));
+});
+
+test("a staging entry that vanishes while the folder is listed does not stop the start", () => {
+  const { root, env } = home();
+  const config = join(root, ".config");
+  mkdirSync(config, { recursive: true });
+  symlinkSync(join(root, "nowhere"), join(config, `.assetsmith.migrating-${DEAD_PID}`));
+  writeFileSync(join(config, ".assetsmith.migrating-notapid"), "");
+  assert.doesNotThrow(() => migrateLegacyRoots(env, collect().warn, () => [`.assetsmith.migrating-${DEAD_PID + 1}`]));
 });
 
 test("an old root that is a symlink is copied as a link and never followed", () => {

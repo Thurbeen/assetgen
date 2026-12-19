@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseRunnerEvent } from "../../src/documents.ts";
 import { runQueue } from "../../src/runner/runner.ts";
@@ -156,4 +157,30 @@ test("closing the rentals waits until their last event is published", async (t) 
 
   await closed;
   assert.equal(publishedWhenClosed.filter((type) => type === "assetsmith.rental.deleted").length, 1);
+});
+
+test("a rented run writes its rental events to the journal under the names the previous release reads", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider, { ceiling: CEILING }));
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+  const { publish } = capture();
+  await runQueue({
+    store: world.store,
+    publish,
+    gpu: idleGpu,
+    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
+    commit: "testcommit",
+    env: world.env,
+  });
+  const types = readFileSync(`${world.store}/_pipeline/events.jsonl`, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).type as string)
+    .filter((type) => type.includes(".rental."));
+  assert.ok(types.length > 0);
+  assert.deepEqual(
+    types.filter((type) => !type.startsWith("assetgen.rental.")),
+    [],
+  );
 });
