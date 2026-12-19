@@ -2524,6 +2524,11 @@ details.rules ul {
   background: rgba(162, 123, 255, 0.18);
   border-color: rgba(162, 123, 255, 0.5);
 }
+.badge.s-stopped {
+  color: var(--ember-2);
+  background: rgba(255, 107, 44, 0.16);
+  border-color: rgba(255, 107, 44, 0.5);
+}
 .badge.s-done {
   color: #9fe0b0;
   background: rgba(63, 143, 90, 0.2);
@@ -2640,6 +2645,10 @@ details.rules ul {
   background: var(--arcane);
   border-color: var(--arcane);
 }
+.dot.s-stopped {
+  background: var(--ember);
+  border-color: var(--ember);
+}
 .dot.s-done {
   background: var(--moss);
   border-color: var(--moss);
@@ -2666,6 +2675,9 @@ details.rules ul {
 }
 .step.s-running {
   border-left-color: var(--arcane);
+}
+.step.s-stopped {
+  border-left-color: var(--ember);
 }
 .step.s-done {
   border-left-color: var(--moss);

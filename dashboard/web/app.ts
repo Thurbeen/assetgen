@@ -180,7 +180,7 @@ type FleetTask = {
   result?: { outcome: string; generation: number; summary: string };
   changes: string[];
 };
-type StepState = "queued" | "running" | "done" | "failed";
+type StepState = "queued" | "running" | "stopped" | "done" | "failed";
 type StepFile = { name: string; path: string; sha256: string; media: "image" | "model" | "other"; url: string };
 type Step = {
   id: string;
@@ -262,7 +262,7 @@ type Waiting = {
   batch: string;
   lane: string | null;
   stage: string | null;
-  status: "waits-on-user" | "failed" | "running" | "queued" | "done";
+  status: "waits-on-user" | "failed" | "stopped" | "running" | "queued" | "done";
   gate?: string;
   candidates?: number;
   detail: string;
@@ -2330,6 +2330,7 @@ document.addEventListener("focusout", (event) => {
 const STEP_STATE_LABEL: Record<StepState, string> = {
   queued: "Queued",
   running: "Running",
+  stopped: "Stopped",
   done: "Done",
   failed: "Failed",
 };
@@ -2397,7 +2398,7 @@ function stageTable(report: StepsReport): string {
   for (const asset of report.assets)
     for (const run of asset.runs)
       for (const step of run.steps) {
-        const counts = stages.get(step.stage) ?? { queued: 0, running: 0, done: 0, failed: 0, review: 0 };
+        const counts = stages.get(step.stage) ?? { queued: 0, running: 0, stopped: 0, done: 0, failed: 0, review: 0 };
         if (step.kind === "stage") counts[step.state] += 1;
         else if (stepReady(run.steps, step)) counts.review += 1;
         else if (step.state === "failed") counts.failed += 1;
@@ -2405,11 +2406,11 @@ function stageTable(report: StepsReport): string {
       }
   if (!stages.size) return "";
   return `<section class="card stage-card" aria-label="Steps by stage"><div class="label">${icon("runs", "sm")} By stage</div>
-    <div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Stage</th><th scope="col">Queued</th><th scope="col">Running</th><th scope="col">Done</th><th scope="col">Failed</th><th scope="col">To review</th></tr></thead>
+    <div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Stage</th><th scope="col">Queued</th><th scope="col">Running</th><th scope="col">Stopped</th><th scope="col">Done</th><th scope="col">Failed</th><th scope="col">To review</th></tr></thead>
     <tbody>${[...stages]
       .map(
         ([stage, c]) =>
-          `<tr><th scope="row">${esc(stage)}</th><td>${c.queued}</td><td>${c.running}</td><td>${c.done}</td><td class="${c.failed ? "bad" : ""}">${c.failed}</td><td class="${c.review ? "hot" : ""}">${c.review}</td></tr>`,
+          `<tr><th scope="row">${esc(stage)}</th><td>${c.queued}</td><td>${c.running}</td><td>${c.stopped}</td><td>${c.done}</td><td class="${c.failed ? "bad" : ""}">${c.failed}</td><td class="${c.review ? "hot" : ""}">${c.review}</td></tr>`,
       )
       .join("")}</tbody></table></div></section>`;
 }
@@ -2656,6 +2657,7 @@ const PLACE_LABEL = { home: "home GPU", rented: "rented GPU", cpu: "CPU" } as co
 const POSITION_LABEL: Record<Waiting["status"], string> = {
   "waits-on-user": "waits on you",
   failed: "failed",
+  stopped: "stopped",
   running: "running",
   queued: "queued",
   done: "done",
@@ -2663,6 +2665,7 @@ const POSITION_LABEL: Record<Waiting["status"], string> = {
 const POSITION_TONE: Record<Waiting["status"], string> = {
   "waits-on-user": "queued",
   failed: "failed",
+  stopped: "stopped",
   running: "running",
   queued: "queued",
   done: "done",
