@@ -4,7 +4,9 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -17,9 +19,45 @@ import type { GpuProbe } from "../../src/runner/gpu.ts";
 export const CLI = join(import.meta.dirname, "..", "..", "src", "cli.ts");
 const FAKE_WORKER = join(import.meta.dirname, "fake-worker.ts");
 
+const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
+const STOP_PASSES = 5;
+const tempDirs: string[] = [];
+
+function processesIn(dirs: string[]): number[] {
+  const inside = (text: string) =>
+    dirs.some((dir) => `${text}\0`.includes(`${dir}/`) || `${text}\0`.includes(`${dir}\0`));
+  return readdirSync("/proc")
+    .filter((entry) => /^\d+$/.test(entry) && Number(entry) !== process.pid)
+    .filter((pid) => {
+      try {
+        const cwd = readlinkSync(`/proc/${pid}/cwd`);
+        return inside(cwd) || inside(readFileSync(`/proc/${pid}/cmdline`, "utf8"));
+      } catch {
+        return false;
+      }
+    })
+    .map(Number);
+}
+
+function stopProcessesAndRemove(dirs: string[]) {
+  for (let pass = 0; pass < STOP_PASSES; pass++) {
+    const left = processesIn(dirs);
+    if (left.length === 0) break;
+    for (const pid of left) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  }
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+}
+
+process.on("exit", () => stopProcessesAndRemove(tempDirs));
+for (const [signal, code] of Object.entries(SIGNAL_EXIT)) process.once(signal, () => process.exit(code));
+
 export function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), `assetgen-${prefix}-`));
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+  tempDirs.push(dir);
   return dir;
 }
 
