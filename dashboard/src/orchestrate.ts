@@ -90,14 +90,14 @@ const matching = (value: unknown, pattern: RegExp, field: string): string => {
   return value;
 };
 
-function throttle(limit: number) {
+export function throttle(limit: number) {
   const now = Date.now();
   while (recent.length && now - recent[0] > 60_000) recent.shift();
   if (recent.length >= limit) throw new Refused(429, "too many actions in the last minute");
   recent.push(now);
 }
 
-function audit(control: FleetControl, who: string, action: string, argv: string[], code: number) {
+export function audit(control: FleetControl, who: string, action: string, argv: string[], code: number) {
   if (!control.audit) return;
   try {
     appendFileSync(control.audit, `${JSON.stringify({ at: new Date().toISOString(), who, action, argv, code })}\n`);

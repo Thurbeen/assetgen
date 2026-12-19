@@ -37,7 +37,7 @@ The owner's settings for a store are in `_pipeline/settings.json` (`core/schemas
 | `rentals.baseUrl` | `https://api.runpod.io/v2` when rentals are enabled; nothing while they are disabled | The provider's API. The tests point it at the fake provider. |
 | `rentals.prices` | none | The price table of a dry run: USD per hour for one GPU, by RunPod GPU type id. The example holds the prices the [cloud](cloud.md#provider-prices) page read on 15 December 2026. |
 
-The API key is read from the `RUNPOD_API_KEY` environment variable, and only once rentals are enabled with a ceiling.
+The API key is read from the `RUNPOD_API_KEY` environment variable, and only once rentals are enabled with a ceiling. When the variable is unset, the key comes from the OS keychain through libsecret (Linux) with `secret-tool lookup service assetgen kind rental provider runpod`. A failed lookup or a missing `secret-tool` means no key. `ASSETGEN_SECRET_TOOL` names another program in its place; the tests use it. One keychain entry serves every project. The [dashboard's Settings page](dashboard.md#settings) stores and removes that keychain entry, passing the key on stdin.
 
 With rentals disabled, or with no ceiling, `assetgen run` refuses a batch that has a rented stage and names the setting:
 

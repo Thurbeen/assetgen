@@ -2996,3 +2996,93 @@ details.rules ul {
 .home-text {
   flex: 1 1 320px;
 }
+.settings {
+  display: grid;
+  gap: 24px;
+  max-width: 960px;
+}
+.settings-section h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.settings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.settings-table th,
+.settings-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line, #333);
+}
+.settings-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+}
+.settings-facts dt {
+  opacity: 0.7;
+}
+.settings-facts dd {
+  margin: 0;
+}
+.settings-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.settings-key label {
+  display: grid;
+  gap: 4px;
+}
+.settings-key input {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px;
+  min-width: 0;
+}
+.foot-actions {
+  display: flex;
+  gap: 6px;
+}
+.foot-actions .side-toggle {
+  flex: 1;
+  min-width: 0;
+}
+.settings-link {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  position: relative;
+}
+.settings-link .nav-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.settings-link .ic {
+  width: 20px;
+  height: 20px;
+}
+.settings-link:hover,
+.settings-link[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+}
+.rail .foot-actions {
+  flex-direction: column;
+}
+@media (max-height: 500px) {
+  .rail .side-foot {
+    display: flex;
+  }
+}

@@ -125,7 +125,7 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   };
 }
 
-export type Dashboard = { title: string; projects: Config[] };
+export type Dashboard = { title: string; projects: Config[]; configFile?: string };
 
 type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };
 
@@ -170,7 +170,7 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
     if (ids.has(id)) throw new Error(`project id ${id} is listed twice`);
     ids.add(id);
   }
-  return { title, projects };
+  return { title, projects, ...(path ? { configFile: path } : {}) };
 }
 
 const textMap = (value: unknown): Record<string, string> =>
