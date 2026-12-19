@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["core/**", "dashboard/**", "examples/**"]
+    "includes": ["app/**", "core/**", "dashboard/**", "examples/**"]
   },
   "formatter": {
     "enabled": true,

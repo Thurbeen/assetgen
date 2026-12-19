@@ -62,6 +62,7 @@ export function caller(req: IncomingMessage, control: FleetControl): string | un
   if (typeof login === "string" && control.logins.includes(login) && LOOPBACK.has(req.socket.remoteAddress ?? ""))
     return login;
   const given = req.headers["x-assetgen-secret"];
+  if (control.appToken && typeof given === "string" && sameText(given, control.appToken)) return "app";
   const secret = control.secretFile ? readSecret(control.secretFile) : undefined;
   if (secret && typeof given === "string" && sameText(given, secret)) return "secret";
   return undefined;

@@ -18,6 +18,7 @@ The design is dated 15 December 2026 (revision 8). Unit 1 is built (see below); 
 | [Private content check](private-content.md) | Not part of the design: how the repository keeps a private project's names out, and how to refresh its hash list. |
 | [Local pipeline](local-pipeline.md) | Not part of the design: the `assetgen` command that runs every stage on one local GPU, its profiles, timings and model licences. |
 | [Dashboard](dashboard.md) | Not part of the design: the web page that follows runs and takes reviews, its config, and running it as a service. |
+| [Desktop app](desktop-app.md) | Not part of the design: the Tauri window around the dashboard, how it starts the server, and how to build and run it. |
 | [CI and the gate](ci.md) | Not part of the design: the checks on a pull request, the one gate behind them, how to add a check, and the repository settings they expect. |
 
 Built so far:

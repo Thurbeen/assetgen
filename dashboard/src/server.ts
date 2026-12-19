@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
+import { APP_TOKEN_ENV, type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { caller, fleetAction, fleetControlSummary, isTaskName, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal } from "./terminal.ts";
@@ -385,4 +385,5 @@ if (import.meta.main) {
     console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
   });
   process.once("SIGTERM", () => stopGracefully(server));
+  if (process.env[APP_TOKEN_ENV]) process.stdin.once("close", () => stopGracefully(server)).resume();
 }

@@ -143,6 +143,18 @@ describe("who may act", () => {
     assert.equal(caller(request("100.64.0.7", LOGIN), control), undefined);
     assert.equal(caller(request("127.0.0.1", "stranger@example.test"), control), undefined);
   });
+
+  test("the desktop app's launch token acts as the app, and only that token", () => {
+    const withToken = (secret: string) =>
+      ({
+        headers: { "x-assetgen-secret": secret },
+        socket: { remoteAddress: "127.0.0.1" },
+      }) as unknown as IncomingMessage;
+    const app = { ...control, appToken: "launch-token-for-tests" };
+    assert.equal(caller(withToken("launch-token-for-tests"), app), "app");
+    assert.equal(caller(withToken("another-token"), app), undefined);
+    assert.equal(caller(withToken("launch-token-for-tests"), control), undefined);
+  });
 });
 
 describe("Fleet orchestration, off by default", () => {

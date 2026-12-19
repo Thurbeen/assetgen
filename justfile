@@ -7,7 +7,7 @@ default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit python-audit typescript python python-types blender klein quadwild (private-content "--range" "origin/main..HEAD")
+gate: workflows large-files lint audit python-audit typescript app python python-types blender klein quadwild (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package. The dashboard imports the core, so the core is installed first.
 typescript *PACKAGES=typescript_packages:
@@ -17,6 +17,12 @@ typescript *PACKAGES=typescript_packages:
         if [ "$package" = dashboard ]; then (cd core && npm ci); fi
         (cd "$package" && npm ci && npm run typecheck && npm test)
     done
+
+# Build the desktop app and launch it against a temporary store. Needs Rust (rustup) and WebKitGTK 4.1; it starts its own Xvfb when no display is set.
+app:
+    cd core && npm ci
+    cd dashboard && npm ci && npm run build
+    cd app && npm ci && npm run typecheck && npm test
 
 # Lint the TypeScript packages.
 lint:
