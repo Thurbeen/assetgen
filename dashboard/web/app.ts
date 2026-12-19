@@ -181,7 +181,16 @@ type FleetTask = {
   changes: string[];
 };
 type StepState = "queued" | "running" | "stopped" | "done" | "failed";
-type StepFile = { name: string; path: string; sha256: string; media: "image" | "model" | "other"; url: string };
+type StepFile = {
+  name: string;
+  path: string;
+  sha256: string;
+  media: "image" | "model" | "other";
+  url: string;
+  place: "synced" | "bulk" | "missing";
+};
+
+const FILE_PLACE = { synced: "synced store", bulk: "bulk disk", missing: "missing" } as const;
 type Step = {
   id: string;
   stage: string;
@@ -2421,8 +2430,8 @@ function filesBlock(title: string, files: StepFile[], group: string): string {
   lightboxGroups[group] = images.map((f) => ({ src: f.url, label: f.name }));
   const tile = (f: StepFile) => {
     if (f.media === "image" && f.url)
-      return `<button class="thumb" data-lightbox="${esc(group)}" data-index="${images.indexOf(f)}"><img loading="lazy" src="${esc(f.url)}" alt="${esc(f.name)}"><span class="tag">${esc(f.name)}</span></button>`;
-    const label = `${f.media === "model" ? "3D model" : "file"} · ${f.name}`;
+      return `<button class="thumb" data-lightbox="${esc(group)}" data-index="${images.indexOf(f)}" data-place="${f.place}" title="${FILE_PLACE[f.place]}"><img loading="lazy" src="${esc(f.url)}" alt="${esc(f.name)}"><span class="tag">${esc(f.name)} · ${FILE_PLACE[f.place]}</span></button>`;
+    const label = `${f.media === "model" ? "3D model" : "file"} · ${f.name} · ${FILE_PLACE[f.place]}`;
     return f.url
       ? `<a class="btn ghost file" href="${esc(f.url)}" download>${esc(label)}</a>`
       : `<span class="mono">${esc(label)}</span>`;

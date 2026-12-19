@@ -135,6 +135,10 @@ A decision counts only while the sha256 in the entry, the sha256 in the manifest
 
 A redo request runs the stage again with the comments in `params.redo_comments`, which changes the job key.
 
+## Bulk storage
+
+A store may have a bulk root: a folder on a large local disk that is not synced. `--bulk PATH`, or the `BULK_ROOT` variable, names it. With one, the runner writes every new output to `<bulk root>/<asset>/<stage>/<round>/<file>` and its job folders to `<bulk root>/_pipeline/jobs/`. The store keeps the manifests, reviews, approvals and queue: a manifest entry is the pointer to its file. A reader looks in the store first, then in the bulk root. When a person approves a stage, its image outputs are copied into the store, so approved images stay synced; meshes and every other output stay on the bulk disk. Without a bulk root everything stays in the store, as before. The runner never moves or deletes a file that is already in the store.
+
 ## Stopping a batch
 
 A worker killed by hand, or a runner killed with its workers, leaves its stages `running` and its queue entry `running`. `stop` records what happened:

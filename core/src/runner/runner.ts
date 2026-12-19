@@ -34,7 +34,7 @@ import {
   type StagePlan,
   type Todo,
 } from "./plan.ts";
-import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
+import { assertRunnerStore, readQueue, Refusal, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
   DEFAULT_POLL_MS,
@@ -51,6 +51,7 @@ import {
   transferInputs,
   transferOutputs,
 } from "./transport.ts";
+import { fileIn, jobsFolder, newFileIn } from "../bulk.ts";
 
 export type RunOptions = {
   store: string;
@@ -83,7 +84,7 @@ const DEFAULT_VARIANT = "default";
 const OUTPUT_DIR = "out";
 const INPUT_DIR = "inputs";
 
-const jobsDir = (store: string) => join(store, PIPELINE, "jobs");
+const jobsDir = jobsFolder;
 
 export function saveManifest(store: string, manifest: Manifest) {
   const path = join(store, manifest.id, "manifest.json");
@@ -165,7 +166,7 @@ function prepareFolder(store: string, job: PlannedJob, document: Job, dir: strin
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, OUTPUT_DIR), { recursive: true });
   for (const input of job.inputs) {
-    const from = join(store, job.asset, input.file);
+    const from = fileIn(store, `${job.asset}/${input.file}`);
     const bytes = existsSync(from) ? readFileSync(from) : undefined;
     const actual = bytes ? createHash("sha256").update(bytes).digest("hex") : "missing";
     if (!bytes || actual !== input.sha256)
@@ -194,7 +195,7 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
   const adopted: Record<string, string> = {};
   for (const [file, sha256] of Object.entries(result.outputs)) {
     const path = `${job.stage}/${job.round}/${file}`;
-    copyFileAtomic(join(dir, job.output_dir, file), join(store, job.asset, path));
+    copyFileAtomic(join(dir, job.output_dir, file), newFileIn(store, `${job.asset}/${path}`));
     adopted[path] = sha256;
   }
   return adopted;

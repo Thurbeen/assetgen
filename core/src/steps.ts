@@ -19,6 +19,7 @@ import {
 import { PIPELINE, readQueue } from "./runner/queue.ts";
 import type { Batch, BatchState, Gate } from "./runner/schema.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
+import { fileIn } from "./bulk.ts";
 
 export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
 export type Media = "image" | "model" | "other";
@@ -121,7 +122,7 @@ export function readProgress(store: string, jobKey: string): StepProgress | unde
   const folder = `${PIPELINE}/jobs/${jobKey}`;
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(join(store, folder, "progress.json"), "utf8"));
+    raw = JSON.parse(readFileSync(fileIn(store, `${folder}/progress.json`), "utf8"));
   } catch {
     return undefined;
   }

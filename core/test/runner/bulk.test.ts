@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { placeOf, useBulkRoot } from "../../src/bulk.ts";
+import { recordReview } from "../../src/runner/reviews.ts";
+import type { VerifyReport } from "../../src/verify.ts";
+import { addBatch, batch, cli, cliJson, makeWorld, readManifestJson, stage, tempDir } from "./support.ts";
+
+test("new outputs go to the bulk root, the store keeps the manifest, and an approved image comes back to the store", () => {
+  const bulk = join(tempDir("bulk"), "assets", "fixture");
+  const world = makeWorld();
+  world.env = { ...world.env, BULK_ROOT: bulk };
+  const stages = [
+    stage("shape", { params: { files: ["model.glb", "front.png"] }, gate: "owner" }),
+    stage("lod", { needs: ["shape"] }),
+  ];
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], stages)).code, 0);
+
+  const run = cli(world, "run");
+  assert.equal(run.code, 0, run.stderr);
+  const shape = readManifestJson(world, "anvil").rounds.r1?.stages.shape;
+  assert.deepEqual(Object.keys(shape?.outputs ?? {}).sort(), ["shape/r1/front.png", "shape/r1/model.glb"]);
+  assert.ok(existsSync(join(bulk, "anvil", "shape", "r1", "model.glb")));
+  assert.ok(existsSync(join(bulk, "anvil", "shape", "r1", "front.png")));
+  assert.equal(existsSync(join(world.store, "anvil", "shape")), false);
+  assert.equal(existsSync(join(world.store, "_pipeline", "jobs")), false);
+
+  const verified = cliJson<VerifyReport>(world, "verify");
+  assert.equal(verified.code, 0, JSON.stringify(verified.report));
+
+  useBulkRoot(world.store, bulk);
+  assert.equal(placeOf(world.store, "anvil/shape/r1/front.png"), "bulk");
+  recordReview(world.store, {
+    asset: "anvil",
+    round: "r1",
+    stage: "shape",
+    decision: "approved",
+    comment: "",
+    by: "owner",
+  });
+  assert.equal(placeOf(world.store, "anvil/shape/r1/front.png"), "synced");
+  assert.equal(placeOf(world.store, "anvil/shape/r1/model.glb"), "bulk");
+  assert.equal(
+    readFileSync(join(world.store, "anvil", "shape", "r1", "front.png"), "utf8"),
+    readFileSync(join(bulk, "anvil", "shape", "r1", "front.png"), "utf8"),
+  );
+
+  const after = cli(world, "run");
+  assert.equal(after.code, 0, after.stderr);
+  assert.ok(readManifestJson(world, "anvil").rounds.r1?.stages.lod?.outputs);
+  assert.ok(existsSync(join(bulk, "anvil", "lod", "r1", "lod.txt")));
+});
+
+test("without a bulk root every output stays in the store", () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
+  assert.equal(cli(world, "run").code, 0);
+  assert.ok(existsSync(join(world.store, "anvil", "shape", "r1", "shape.txt")));
+  assert.equal(placeOf(world.store, "anvil/shape/r1/shape.txt"), "synced");
+});

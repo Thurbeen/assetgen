@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseBatch, type Review } from "./documents.ts";
 import type { BatchBTemplate } from "./gate-2.ts";
 import { own } from "./runner/files.ts";
@@ -9,6 +8,7 @@ import { readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
 import type { QueueEntry, Worker } from "./runner/schema.ts";
 import { SHAPE_STAGE, TEXTURE_STAGE, TRY_INPUT, WINNER_STAGE } from "./seeds.ts";
+import { fileIn } from "./bulk.ts";
 
 export { SHAPE_STAGE, TEXTURE_STAGE, WINNER_STAGE };
 
@@ -82,7 +82,7 @@ export function approveWinner(
     throw new Refusal(`${asset} has no produced winner in round ${round}: there are no scored tries to choose from`);
   const scoresFile = Object.keys(record.outputs).find((path) => path.endsWith("/scores.json"));
   if (!scoresFile) throw new Refusal(`the winner of ${asset} in round ${round} wrote no scores.json`);
-  const scores = JSON.parse(readFileSync(join(store, asset, scoresFile), "utf8")) as TryScores;
+  const scores = JSON.parse(readFileSync(fileIn(store, `${asset}/${scoresFile}`), "utf8")) as TryScores;
   const winner = pick ?? scores.automatic;
   const chosen = scores.tries.find((entry) => entry.try === winner);
   if (!chosen)

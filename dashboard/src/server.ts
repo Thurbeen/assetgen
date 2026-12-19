@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { rootHolding } from "../../core/src/bulk.ts";
 import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { caller, fleetAction, fleetControlSummary, isTaskName, templates } from "./orchestrate.ts";
@@ -105,7 +106,7 @@ function summary(dashboard: Dashboard, config: Config) {
 }
 
 function storeImage(config: Config, relativePath: string): string | undefined {
-  const root = realpathSync(config.store);
+  const root = realpathSync(rootHolding(config.store, relativePath));
   const path = resolve(root, relativePath);
   const inStore =
     extname(path) === ".png" &&
