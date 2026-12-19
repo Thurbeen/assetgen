@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ProviderError } from "../../src/rental/provider.ts";
 import { runpod } from "../../src/rental/runpod.ts";
+import { SECRET_TOOL_VARIABLE } from "../../src/rental/keychain.ts";
 import { providerBaseUrl, providerFor, RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL } from "../../src/rental/settings.ts";
 import { RTX_4090, startProvider } from "./support.ts";
 
@@ -101,7 +102,10 @@ test("no provider is made while rentals are disabled, have no ceiling or have no
   assert.throws(() => providerFor(undefined, env), /rentals\.enabled/);
   assert.throws(() => providerFor({ enabled: false, ceiling: 5 }, env), /rentals\.enabled/);
   assert.throws(() => providerFor({ enabled: true }, env), /rentals\.ceiling/);
-  assert.throws(() => providerFor({ enabled: true, ceiling: 5 }, {}), /RUNPOD_API_KEY/);
+  assert.throws(
+    () => providerFor({ enabled: true, ceiling: 5 }, { [SECRET_TOOL_VARIABLE]: "/nonexistent/secret-tool" }),
+    /RUNPOD_API_KEY/,
+  );
   assert.equal(providerFor({ enabled: true, ceiling: 5, baseUrl: "http://127.0.0.1:1/v2" }, env).name, "runpod");
 });
 

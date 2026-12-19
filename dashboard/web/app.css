@@ -2996,3 +2996,50 @@ details.rules ul {
 .home-text {
   flex: 1 1 320px;
 }
+.settings {
+  display: grid;
+  gap: 24px;
+  max-width: 960px;
+}
+.settings-section h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.settings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.settings-table th,
+.settings-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line, #333);
+}
+.settings-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+}
+.settings-facts dt {
+  opacity: 0.7;
+}
+.settings-facts dd {
+  margin: 0;
+}
+.settings-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.settings-key label {
+  display: grid;
+  gap: 4px;
+}
+.settings-key input {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px;
+  min-width: 0;
+}

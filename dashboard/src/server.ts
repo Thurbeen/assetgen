@@ -13,6 +13,7 @@ import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
+import { settingsAction, settingsState } from "./settings.ts";
 import { thumbnail } from "./thumbnail.ts";
 import {
   designPick,
@@ -40,6 +41,7 @@ const PAGES = [
   "/fleet",
   "/runs",
   "/workflow",
+  "/settings",
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript",
@@ -269,6 +271,17 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   return send(res, 405, "text/plain", "method not allowed");
 }
 
+async function settingsRoute(config: Config, action: string, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
+  if (req.headers["x-assetgen-fleet"] !== "1")
+    return sendJson(res, 403, { error: "a Settings request must come from the dashboard page" });
+  const control = config.fleet?.control;
+  const who = control && caller(req, control);
+  if (!control || !who)
+    return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
+  await postJson(req, res, (body) => settingsAction(config, control, who, action, body, process.env));
+}
+
 const SHUTDOWN_GRACE_MS = 10_000;
 
 function stopGracefully(server: Server) {
@@ -332,6 +345,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       }
       if (path.startsWith("/api/fleet/"))
         return await fleetRoute(config, path.slice("/api/fleet/".length), url, req, res);
+      if (path.startsWith("/api/settings/"))
+        return await settingsRoute(config, path.slice("/api/settings/".length), req, res);
       if (!config.fleet && (path === "/fleet" || path === "/api/fleet"))
         return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
@@ -345,6 +360,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
       if (PAGES.includes(path))
         return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
+      if (path === "/api/settings") return sendJson(res, 200, settingsState(dashboard, config, process.env));
       if (path === "/api/summary") return sendJson(res, 200, summary(dashboard, config));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));

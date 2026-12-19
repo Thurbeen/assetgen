@@ -164,6 +164,25 @@ The terminal view runs `fleet attach --json <task>`, starts the stream it names,
 
 The trust boundary is the machine's user account. Any process that runs as that user can already run `fleet` and read the secret file, so the dashboard adds nothing to what it can do. Another user on the same machine could connect over loopback and send a `Tailscale-User-Login` header, though. On a machine shared with other users, leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback: another proxy there would pass on a `Tailscale-User-Login` header its client wrote.
 
+## Settings
+
+`/p/<id>/settings` has two sections.
+
+**Storage roots** lists every project in the config with its store path, whether the path exists, the free space of its disk and the number of asset folders, then the path of the dashboard config file. The paths are edited in that file; the page only reads them.
+
+**GPU rental** shows the provider (RunPod), whether a key is stored in the OS keychain (the key is never shown), whether rentals are enabled and the ceiling, both from the store's `_pipeline/settings.json`. Its actions:
+
+| Action | What it does |
+| --- | --- |
+| Save key | `secret-tool store --label "assetgen rental key" service assetgen kind rental provider runpod`, with the key on stdin. It is never in an argument, a file, a log or the audit file. |
+| Remove key | `secret-tool clear service assetgen kind rental provider runpod`. |
+| Test | Lists the account's pods with the stored key (`GET /pods`, read-only) on `rentals.baseUrl` or the RunPod API. It creates nothing. |
+| Turn rentals on or off | Writes `rentals.enabled` in `_pipeline/settings.json` and keeps the other keys. Rentals are off until switched on, and turning them on asks for confirmation that shows the ceiling. Turning them off asks for none. |
+
+`secret-tool` is libsecret's command line tool; `ASSETGEN_SECRET_TOOL` names another program in its place. The same keychain entry is the key `assetgen run` uses when `RUNPOD_API_KEY` is unset (see [rental](rental.md#settings)).
+
+The actions are `POST /api/settings/<action>` and need the same identity, header, JSON and origin as the [Fleet actions](#fleet-actions-and-terminals), and are written to the same `audit` file and counted in `actions_per_minute`. They need `fleet.access` (and so `fleet.command`) but not `fleet.orchestration`. With no allowed login or secret configured they answer 401 and the page shows them disabled.
+
 ## Run it as a service
 
 A systemd user unit, `~/.config/systemd/user/assetgen-dashboard.service`:

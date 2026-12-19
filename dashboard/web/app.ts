@@ -1,3 +1,4 @@
+import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
 import { type FleetControl, handleFleetAction, initFleetControl, startControl, taskControls } from "./fleet-control.ts";
 import { ICONS, type IconKey } from "./icons.ts";
 
@@ -338,6 +339,7 @@ const state = {
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
   home: undefined as HomeReport | undefined,
+  settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowReport | undefined,
   runFilter: "all" as RunFilter,
@@ -429,7 +431,8 @@ type Route =
   | "approved"
   | "all"
   | "gallery"
-  | "fleet";
+  | "fleet"
+  | "settings";
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -440,6 +443,7 @@ function route(): Route {
   if (path === "/review/all") return "all";
   if (path === "/gallery") return "gallery";
   if (path === "/fleet") return "fleet";
+  if (path === "/settings") return "settings";
   if (path === "/monitor") return "monitor";
   if (path === "/runs") return "runs";
   if (path === "/workflow") return "workflow";
@@ -459,6 +463,7 @@ const SECTION_PATH: Record<Route, string> = {
   all: "/review/all",
   gallery: "/gallery",
   fleet: "/fleet",
+  settings: "/settings",
 };
 const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<
   Route,
@@ -510,6 +515,7 @@ async function load(force = false) {
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet))
     state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
+  if (r === "settings" && (force || !state.settings)) state.settings = await getJson<SettingsState>("/api/settings");
   render();
 }
 
@@ -612,6 +618,7 @@ function navItems(): NavItem[] {
   ];
   if (state.summary?.fleet)
     items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", group: "Agents" });
+  items.push({ route: "settings", icon: "settings", label: "Settings", short: "Settings", group: "Settings" });
   return items;
 }
 
@@ -681,6 +688,7 @@ function tabs(): string {
   const here = navRoute();
   const shown: Route[] = ["home", "monitor", "qa", "workflow", "runs", "review", "gallery"];
   if (state.summary?.fleet) shown.push("fleet");
+  shown.push("settings");
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
     .filter((i) => shown.includes(i.route))
@@ -792,6 +800,7 @@ function render() {
     all: allView,
     gallery: galleryView,
     fleet: fleetView,
+    settings: settingsView,
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
@@ -1400,6 +1409,11 @@ function decidedView(kind: "commented" | "approved"): string {
     .join("")}</div>`;
 }
 
+function settingsView(): string {
+  if (!state.settings) return `${head("settings", "Settings")}${waitingFor("settings", "Loading settings…")}`;
+  return `${head("settings", "Settings")}<div class="settings">${settingsBody(state.settings)}</div>`;
+}
+
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
   const control = state.summary?.fleetControl;
@@ -1645,7 +1659,7 @@ document.addEventListener("click", (event) => {
   const lb = target.closest<HTMLElement>("[data-lightbox]");
   if (lb) return openLightbox(lb.dataset.lightbox ?? "", Number(lb.dataset.index ?? 0));
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
-  if (handleFleetAction(action, target)) return;
+  if (handleFleetAction(action, target) || handleSettingsAction(action, target, state.settings)) return;
   const box = state.lightbox;
   switch (action) {
     case "collapse":
@@ -1927,6 +1941,7 @@ function connect() {
 }
 
 initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
+initSettings({ base: BASE, toast, refresh: () => void load(true) });
 setInterval(refreshAgo, 1000);
 
 applyRail();

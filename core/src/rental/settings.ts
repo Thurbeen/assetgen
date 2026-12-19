@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../contract.ts";
+import { writeJsonAtomic } from "../runner/files.ts";
 import { readJson } from "../store.ts";
+import { lookupRentalKey } from "./keychain.ts";
 import type { Provider } from "./provider.ts";
 import { runpod } from "./runpod.ts";
 import { type RentalSettings, Settings } from "./schema.ts";
@@ -20,6 +22,11 @@ export function readSettings(store: string): Settings {
   return existsSync(path) ? parse(Settings, readJson(path), path) : { version: 2 };
 }
 
+export function setRentalsEnabled(store: string, enabled: boolean) {
+  const settings = readSettings(store);
+  writeJsonAtomic(join(store, SETTINGS_FILE), { ...settings, rentals: { ...settings.rentals, enabled } });
+}
+
 export function missingSetting(rentals: RentalSettings | undefined): string | undefined {
   if (rentals?.enabled !== true)
     return `rentals.enabled is not true in ${SETTINGS_FILE}: nothing is rented until the owner enables it`;
@@ -31,14 +38,17 @@ export function missingSetting(rentals: RentalSettings | undefined): string | un
 export const providerBaseUrl = (rentals: RentalSettings | undefined): string | undefined =>
   rentals?.enabled === true ? (rentals.baseUrl ?? RUNPOD_BASE_URL) : undefined;
 
+export const rentalApiKey = (env: NodeJS.ProcessEnv): string | undefined =>
+  env[RUNPOD_API_KEY_VARIABLE] || lookupRentalKey(env);
+
 export function providerFor(rentals: RentalSettings | undefined, env: NodeJS.ProcessEnv): Provider {
   const missing = missingSetting(rentals);
   const baseUrl = providerBaseUrl(rentals);
   if (missing || baseUrl === undefined) throw new RentalRefusal(missing ?? "");
-  const apiKey = env[RUNPOD_API_KEY_VARIABLE];
+  const apiKey = rentalApiKey(env);
   if (!apiKey)
     throw new RentalRefusal(
-      `${RUNPOD_API_KEY_VARIABLE} is not set in the environment: the provider cannot be asked for anything`,
+      `${RUNPOD_API_KEY_VARIABLE} is not set in the environment and no key is in the keychain: the provider cannot be asked for anything`,
     );
   return runpod({ baseUrl, apiKey });
 }
