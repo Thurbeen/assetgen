@@ -2069,7 +2069,7 @@ function homeView(): string {
           : `<p class="muted home-empty">${esc(block.empty)}</p>`
       }</section>`,
   ).join("");
-  return `${head("home", "Home")}<div class="home">${blocks}${projects}</div><p class="muted"><a data-nav href="${ROUTE_PATH.overview}">Counters: Overview</a></p>`;
+  return `${head("home", "Home")}<div class="home">${blocks}${projects}</div><a class="link-row" data-nav href="${ROUTE_PATH.overview}">Counters: Overview ${icon("next", "sm")}</a>`;
 }
 
 function overviewView(): string {
