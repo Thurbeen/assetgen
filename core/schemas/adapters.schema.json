@@ -247,7 +247,7 @@
                 "minItems": 1
               }
             },
-            "description": "the round's batch without round and assets; its stage that writes a .safetensors trains"
+            "description": "the round's batch without round and assets; round N runs as batch adapters-<loop>-N; its stage that writes a .safetensors trains"
           },
           "approvals_counted": {
             "type": "integer",

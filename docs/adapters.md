@@ -3,7 +3,7 @@
 Unit W9 of the four-lane workflow. An adapter loop trains an adapter, such as the [turn adapter](turn-adapter.md), in rounds. It keeps an adapter only when the round's evaluation wins, and it gives the kept adapter to image jobs, pinned by its sha256. The code is in `core/src/adapters.ts`.
 
 ```text
-50 new approvals ──► round N queued (batch <template>-N, asset <loop>-N)
+50 new approvals ──► round N queued (batch adapters-<loop>-N, asset <loop>-N)
                          │ trains and evaluates: same seeds, with and without the adapter, on the held-out set
                          ▼
                      verdict keep + evaluation against the baseline ──► kept: <loop>-N's .safetensors, by sha256
@@ -31,7 +31,7 @@ node core/src/cli.ts adapters --store ~/stores/meadow
 
 ## Rounds
 
-An approval counts once per asset, stage and round: approving the same record again adds nothing. Each approval goes through `recordReview` (the dashboard, `gate-2 approve` and `winner approve`). After an approval is written, every loop with at least `every` new approvals queues its next round. If a batch of that name is already in the queue, the round counts as queued and the approval still succeeds. An approval that later turns void, or is followed by a redo, still counts. So with `every` at 50, the 50th new approval queues round 1 and the 49th does not. Round N is a batch named `<template name>-N` for one asset, `<loop>-N` of kind `adapter`. Each round has its own asset, so its job keys differ from those of earlier rounds even when its params do not. The round runs like any batch, so its training shows on the Runs page with its progress, loss, samples, evaluation and verdict (see [steps](steps.md#plug-in-a-new-step)).
+An approval counts once per asset, stage and round: approving the same record again adds nothing. Each approval goes through `recordReview` (the dashboard, `gate-2 approve` and `winner approve`). After an approval is written, every loop with at least `every` new approvals queues its next round. If a batch of that name is already in the queue, the round counts as queued and the approval still succeeds. An approval that later turns void, or is followed by a redo, still counts, and so does an approval of a round's own training stage. So with `every` at 50, the 50th new approval queues round 1 and the 49th does not. Round N is a batch named `adapters-<loop>-N`, whatever the template's own name, for one asset, `<loop>-N` of kind `adapter`. Each round has its own asset, so its job keys differ from those of earlier rounds even when its params do not. The round runs like any batch, so its training shows on the Runs page with its progress, loss, samples, evaluation and verdict (see [steps](steps.md#plug-in-a-new-step)).
 
 Until it is settled, a round's state comes from the manifest of its asset:
 

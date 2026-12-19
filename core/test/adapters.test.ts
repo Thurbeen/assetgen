@@ -41,10 +41,16 @@ function roundTemplate(world: World, verdict: "keep" | "drop", gate: "checks" | 
   };
 }
 
-function initLoop(world: World, every: number, verdict: "keep" | "drop", gate: "checks" | "owner" = "checks") {
+function initLoop(
+  world: World,
+  every: number,
+  verdict: "keep" | "drop",
+  gate: "checks" | "owner" = "checks",
+  loop = "turn",
+) {
   const file = join(tempDir("template"), "turn.json");
   writeFileSync(file, JSON.stringify(roundTemplate(world, verdict, gate)));
-  const done = cli(world, "adapters", "init", "turn", file, "--every", String(every));
+  const done = cli(world, "adapters", "init", loop, file, "--every", String(every));
   assert.equal(done.code, 0, done.stderr);
 }
 
@@ -70,7 +76,7 @@ const approve = (world: World, asset: string) =>
 const roundBatches = (world: World) =>
   readQueue(world.store)
     .map((entry) => entry.batch.name)
-    .filter((name) => name.startsWith("adapters-turn"));
+    .filter((name) => name.startsWith("adapters-"));
 
 type ViewRecord = { job_key: string; inputs: Record<string, string> };
 
@@ -99,6 +105,23 @@ const settled = (world: World) =>
   ).loops.turn.rounds.map((round) => [round.state, round.sha256]);
 
 describe("adapter loop", () => {
+  test("two loops made from the same template each queue and train their own rounds", () => {
+    const world = makeWorld();
+    initLoop(world, 1, "keep");
+    initLoop(world, 1, "keep", "checks", "style");
+    const ids = drawnConcepts(world, 1);
+    approve(world, ids[0] as string);
+    assert.deepEqual(roundBatches(world).sort(), ["adapters-style-1", "adapters-turn-1"]);
+    assert.equal(cli(world, "run").code, 0);
+    assert.deepEqual(
+      adapterReport(world.store).map((loop) => [loop.loop, loop.kept?.round]),
+      [
+        ["turn", 1],
+        ["style", 1],
+      ],
+    );
+  });
+
   test("a round whose training waits at its gate is not settled and keeps no adapter until the gate passes", () => {
     const world = makeWorld();
     initLoop(world, 1, "keep", "owner");

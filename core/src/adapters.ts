@@ -35,7 +35,7 @@ function roundBatch(name: string, loop: AdapterLoop, round: number): Batch {
   return parseBatch(
     {
       ...loop.template,
-      name: `${loop.template.name}-${round}`,
+      name: `adapters-${name}-${round}`,
       round: "r1",
       assets: [{ id: `${name}-${round}`, kind: ADAPTER_KIND, params: {} }],
     },

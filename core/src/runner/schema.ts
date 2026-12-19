@@ -232,7 +232,8 @@ const AdapterLoop = Type.Object(
   {
     every: Type.Integer({ minimum: 1, description: "new approvals that queue the next round" }),
     template: Type.Omit(Batch, ["round", "assets"], {
-      description: "the round's batch without round and assets; its stage that writes a .safetensors trains",
+      description:
+        "the round's batch without round and assets; round N runs as batch adapters-<loop>-N; its stage that writes a .safetensors trains",
     }),
     approvals_counted: Type.Integer({ minimum: 0 }),
     rounds: Type.Array(AdapterRound),
