@@ -10,7 +10,7 @@ app (Tauri, Rust) ──spawns──► node dashboard/src/server.ts --host 127.
 
 - The app picks a free loopback port, starts the dashboard server on it, waits until it listens, prints `serving http://127.0.0.1:<port>/` and opens the window on it.
 - The server reads its config as it always does: `--config`, `$ASSETGEN_DASHBOARD_CONFIG`, then `$XDG_CONFIG_HOME/assetgen/dashboard.json`.
-- The launch token is random for each start. The server accepts it as the `X-Assetgen-Secret` of the `app` identity, so the Fleet actions the config switches on work in the window without asking for the dashboard secret. Any process that does not know the token gets the same answers as before.
+- The launch token is random for each start. The server accepts it as the `X-Assetgen-Secret` of the `app` identity, so the Fleet actions the config switches on work in the window without asking for the dashboard secret. The same identity may type into a Task's terminal when the config switches the terminal view on, with no `terminal_input` needed; in a browser the terminal stays read-only unless the config sets it. Any process that does not know the token gets the same answers as before.
 - When the window closes, the app closes the server's stdin and waits for its graceful stop, up to 5 seconds, before killing it. A crash or kill of the app closes the pipe too, so the server never outlives it.
 - The window navigates only within the server's origin, and the token is written only for that origin.
 - The window title is `productName` in `app/src-tauri/tauri.conf.json`, followed by "(working name)". That one setting is the app's name.
