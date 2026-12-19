@@ -8,8 +8,8 @@ import { rootHolding } from "../../core/src/bulk.ts";
 import { APP_TOKEN_ENV, type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
-import { caller, fleetAction, fleetControlSummary, isTaskName, templates } from "./orchestrate.ts";
-import { stopTerminals, terminal } from "./terminal.ts";
+import { caller, fleetAction, fleetControlSummary, isTaskName, mayType, templates } from "./orchestrate.ts";
+import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
@@ -53,6 +53,7 @@ const STATIC: Record<string, string> = {
 };
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
+const MAX_TERMINAL_INPUT_BYTES = 1 << 20;
 
 function send(
   res: ServerResponse,
@@ -214,12 +215,12 @@ function events(snapshot: () => string, req: IncomingMessage, res: ServerRespons
   req.on("close", () => clearInterval(timer));
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new Refused(413, "request too large");
+    if (size > limit) throw new Refused(413, "request too large");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -234,12 +235,17 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
   }
 }
 
-async function postJson(req: IncomingMessage, res: ServerResponse, record: (body: unknown) => Promise<unknown>) {
+async function postJson(
+  req: IncomingMessage,
+  res: ServerResponse,
+  record: (body: unknown) => Promise<unknown>,
+  limit = MAX_BODY_BYTES,
+) {
   if (!sameOrigin(req.headers.origin, req.headers.host))
     return sendJson(res, 403, { error: "cross-origin request refused" });
   if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { error: "send JSON" });
   try {
-    const entry = await record(JSON.parse(await readBody(req)));
+    const entry = await record(JSON.parse(await readBody(req, limit)));
     sendJson(res, 200, entry);
   } catch (error) {
     if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
@@ -250,7 +256,7 @@ async function postJson(req: IncomingMessage, res: ServerResponse, record: (body
 
 async function fleetRoute(config: Config, action: string, url: URL, req: IncomingMessage, res: ServerResponse) {
   const control = config.fleet?.control;
-  const switchedOn = action === "terminal" ? control?.terminal : control?.orchestration;
+  const switchedOn = action.startsWith("terminal") ? control?.terminal : control?.orchestration;
   if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
   if (req.headers["x-assetgen-fleet"] !== "1")
     return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
@@ -266,8 +272,15 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
     if (!(await fleetTasks(config)).tasks.some((t) => t.name === task))
       return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
     if (!opensStream(res)) return;
-    return await terminal(config, task, url, req, res);
+    return await terminal(config, task, who, mayType(who, control), url, req, res);
   }
+  if (req.method === "POST" && action === "terminal/input")
+    return await postJson(
+      req,
+      res,
+      (body) => terminalInput(body, who, mayType(who, control)),
+      MAX_TERMINAL_INPUT_BYTES,
+    );
   if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
   return send(res, 405, "text/plain", "method not allowed");
 }

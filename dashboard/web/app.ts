@@ -1,5 +1,13 @@
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
-import { type FleetControl, handleFleetAction, initFleetControl, startControl, taskControls } from "./fleet-control.ts";
+import {
+  announceTasks,
+  terminalOpen,
+  type FleetControl,
+  handleFleetAction,
+  initFleetControl,
+  startControl,
+  taskControls,
+} from "./fleet-control.ts";
 import { ICONS, type IconKey } from "./icons.ts";
 
 type Counts = {
@@ -185,6 +193,7 @@ type FleetTask = {
   runs: string[];
   questions: { id: string; text: string }[];
   findings: { id: string; title: string; severity: string }[];
+  agentState: string;
   paused: boolean;
   needsAttention: boolean;
   result?: { outcome: string; generation: number; summary: string };
@@ -505,6 +514,13 @@ async function loadTimeline(force: boolean) {
   render();
 }
 
+const FLEET_REFRESH_MS = 3000;
+
+async function refreshFleet() {
+  state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
+  announceTasks(state.fleet);
+}
+
 async function load(force = false) {
   const r = route();
   void loadTimeline(force);
@@ -522,8 +538,7 @@ async function load(force = false) {
   if (r === "home" && (force || !state.home)) state.home = await getJson<HomeReport>("/api/home");
   if (r === "workflow" && (force || !state.workflow)) state.workflow = await getJson<WorkflowReport>("/api/workflow");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
-  if (r === "fleet" && (force || !state.fleet))
-    state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
+  if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
   if (r === "settings" && (force || !state.settings)) state.settings = await getJson<SettingsState>("/api/settings");
   render();
 }
@@ -1437,6 +1452,9 @@ function fleetView(): string {
             `<div><span class="badge wait">${icon("question", "sm")} ${esc(q.id)}</span>${q.text ? ` <span class="muted question-text" tabindex="0" title="${esc(q.text)}">${esc(q.text)}</span>` : ""}</div>`,
         ),
         t.paused ? `<span class="badge wait">${icon("paused", "sm")} Paused</span>` : "",
+        t.agentState === "attention"
+          ? `<span class="badge attn">${icon("attention", "sm")} Waits on you: a permission prompt</span>`
+          : "",
         t.needsAttention ? `<span class="badge attn">${icon("attention", "sm")} NeedsAttention</span>` : "",
       ].join("");
       const links = [
@@ -1954,6 +1972,9 @@ function connect() {
 initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 setInterval(refreshAgo, 1000);
+setInterval(() => {
+  if (terminalOpen() && !document.hidden) refreshFleet().then(render, () => undefined);
+}, FLEET_REFRESH_MS);
 
 applyRail();
 if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.home);

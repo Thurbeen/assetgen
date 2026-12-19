@@ -10,7 +10,7 @@
 - **QA findings**, `/monitor/qa`: one card per finding, with filters, a before-and-after slider for redraws and the prompt each redraw used;
 - **Gallery**, `/gallery`: every drawn asset by kind, each as its current front, with the same search and filters as `/review/all`. An asset opens with all its current views at large size, a fullscreen viewer, and its rounds as a timeline, newest first; an image a later round only copied is shown once, in the round that drew it. The gallery only shows: a link leads to the asset in Review. Tiles load lazily from `/thumb/<path>?w=160` (also 320 and 640), PNGs the server shrinks itself and keeps in memory, so a phone never downloads the full images of a grid. An image it cannot shrink (not 8-bit RGB or RGBA, or interlaced) is sent as it is.
 - **Review**, `/review`: a person approves an asset's current views or comments on them. A comment names views with tags in its text: `@front`, `@back`, `@left`, `@right` or `@top`, among the views the asset has. Each tag applies to the text after it, up to the next tag. Consecutive tags share one text, and text before the first tag is about the whole asset. Typing `@` offers the asset's views, an unknown tag is flagged before sending, and clicking a thumbnail while a comment is being written inserts its tag. It is keyboard-driven: `A` approves, `C` comments, `J`/`K` move between assets, `1`–`5` switch views, `F` opens the lightbox and `U` undoes within 10 s. `/review/waiting` and `/review/approved` list the decided assets. `/review/all` lists every drawn asset, whatever its state, with a search by name and filters by review status (to review, partly approved, waiting on a redraw, approved, not through QA), by QA status (open findings, findings closed, no findings) and by kind. Any asset opens from there with its current views, its history and its open QA findings, and takes Approve and Comment like the queue does; `J`/`K` and the previous and next buttons walk the filtered list;
-- **Fleet**, `/fleet`: the agents working on the project. Each Fleet Task shows its role, phase and current step, its open Questions with their text, its Findings, its latest result and its open changes, with links to the assets and runs it works on. The page is served only when the config names a Fleet command. By default it only reads: it runs `fleet list task --json` and `fleet list changerequest --json`. Two switches add more, each off unless set: actions on Tasks and a read-only view of a Task's terminal (see [Fleet actions and terminals](#fleet-actions-and-terminals)). The dashboard never writes Fleet's store: every action is a `fleet` command.
+- **Fleet**, `/fleet`: the agents working on the project. Each Fleet Task shows its role, phase and current step, its open Questions with their text, its Findings, its latest result and its open changes, with links to the assets and runs it works on. The page is served only when the config names a Fleet command. By default it only reads: it runs `fleet list task --json` and `fleet list changerequest --json`. Two switches add more, each off unless set: actions on Tasks and an interactive view of a Task's terminal (see [Fleet actions and terminals](#fleet-actions-and-terminals)). The dashboard never writes Fleet's store: every action is a `fleet` command.
 
 The page updates live over server-sent events. Its layout follows the screen:
 
@@ -22,7 +22,7 @@ The page updates live over server-sent events. Its layout follows the screen:
 
 On a touch screen every control is at least 44 px, a sideways swipe on the review image changes the view, and the comment box moves to the top of the screen so it stays above the keyboard.
 
-It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) (MIT) into the page for the terminal view.
+It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) and its fit and WebGL addons (MIT) into the page for the terminal view.
 
 ```sh
 (cd core && npm ci)
@@ -124,7 +124,7 @@ The sidebar, or the app bar on a phone, carries a switcher when there are two pr
 
 ## Fleet actions and terminals
 
-Two switches under `fleet`, both off by default, add controls to the Fleet page:
+Two switches under `fleet`, both off by default, add controls to the Fleet page (`terminal_input` is a third, for typing):
 
 ```json
 "fleet": {
@@ -140,7 +140,8 @@ Two switches under `fleet`, both off by default, add controls to the Fleet page:
 | Key | What it does |
 | --- | --- |
 | `orchestration` | Adds the actions in the table below. |
-| `terminal_view` | Adds a read-only view of a Task's terminal. |
+| `terminal_view` | Adds a view of a Task's terminal. It is read-only except for the desktop app, and for everyone allowed when `terminal_input` is `true`. |
+| `terminal_input` | Lets every allowed caller type into a Task's terminal, not only the app. Off unless `true`. |
 | `templates` | Names the Task templates a step starts from. Each is a JSON file: `budget` (text shown before a start), `variables` (names filled in on the page) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). |
 | `access.tailnet_logins` | Logins that may act when `tailscale serve` is in front of the dashboard. The `Tailscale-User-Login` header is trusted only on a connection from loopback, which is where `tailscale serve` connects from. |
 | `access.secret_file` | A file holding a secret. A caller who sends it as `X-Assetgen-Secret` may act. The page asks for it once and keeps it in the tab's session storage. The file is read on every request, so it can be changed without a restart. |
@@ -162,7 +163,20 @@ Without an allowed login, the secret or the launch token, every action and the t
 
 A message, an answer, a wake and a start each ask for confirmation first, since each can spend tokens. A start shows each Task's harness, model, host, idle pause and the template's budget, and creates the Tasks undispatched. `--create-only` makes Fleet refuse a Task name that already exists, so a start never changes a Task it did not create. When one name is refused, the Tasks the start already created are deleted. A start belongs to its project and is dispatched or cancelled once. An undispatched start left for more than 15 minutes stays in Fleet, undispatched, until it is deleted with `fleet delete task`. A second confirmation dispatches them; cancelling deletes them before anything ran. A dispatch or cancel that fails can be tried again for 15 minutes. Fleet has no token or spend ceiling on a Task, so the budget is a note, not a limit.
 
-The terminal view runs `fleet attach --json <task>`, starts the stream it names, and relays the session's snapshot and output to the page, where [xterm.js](https://xtermjs.org) (MIT) draws it. The page sends no input. The dashboard writes only two frames to the stream: one `resize` when the view opens and one `detach` when it closes. Typing into a session is not offered. The first `resize` sizes the session's screen for every viewer, as attaching from a terminal does. At most four terminal views are open at once, and a slow viewer slows the relay rather than filling memory.
+The terminal view runs `fleet attach --json <task>`, starts the stream it names, and relays the session's snapshot and output to the page, where [xterm.js](https://xtermjs.org) (MIT) draws it with its WebGL renderer (falling back to the DOM renderer when the context is lost or unavailable) and fits it to the dialog. The first event of a view is `ready`, with `{"id", "typing"}`: a random 128-bit id for that view and whether the caller may type. The first frame written to the stream is a `resize`, which sizes the session's screen for every viewer, as attaching from a terminal does. At most four terminal views are open at once, and a slow viewer slows the relay rather than filling memory.
+
+**Typing.** The desktop app (the `app` caller) may type. Any other caller may only when `fleet.terminal_input` is `true`, a new key that is off by default. Typing has one route: `POST /api/fleet/terminal/input` with the body `{"id", "input"?, "paste"?, "resize"?: {"rows", "cols"}}`, which needs the `X-Assetgen-Fleet` header and an allowed identity like every Fleet request. It writes `input` as an input frame (`0x81`), `paste` as a paste frame (`0x82`) and `resize` as a resize frame (`0x83`) to that view's stream, and nothing else is ever written to a session. A caller who may not type gets 403 for `input` and `paste` but may still resize; an unknown or closed id is 404; rows and cols outside 10 to 500 are 400; a body over 1 MiB is 413. `GET /api/summary` carries `fleetControl.typing`: `"app"` (only the app), `"config"` (every allowed caller) or `false`; the Fleet button says "Terminal" when typing is available to the page and "Terminal (read-only)" otherwise.
+
+| Key | What it does |
+| --- | --- |
+| Click, or opening the view in the app | Focuses the terminal. A ring marks it and the status line reads "Typing into <task> · Shift+Esc to leave"; unfocused it reads "Not focused · click to type". |
+| Shift+Esc | Leaves the terminal and moves focus to Close. Plain Esc goes to the agent. |
+| Ctrl+Shift+C | Copies the selection. |
+| Ctrl+Shift+V, or a native paste | Pastes through the terminal, which brackets it when the program asks for that. |
+
+Keystrokes are sent once per animation frame, in order. The view resizes the session when the window or dialog changes size, after a short pause.
+
+**Waiting on you.** A Task whose `agentState` is `attention` shows "<task> waits on you: a permission prompt. Answer in the terminal." above the terminal and a badge on its card. The Fleet page re-reads the Tasks every 3 seconds, so the banner appears and clears without reloading. Fleet's Task JSON names no rule for it, so the text is always "a permission prompt".
 
 The trust boundary is the machine's user account. Any process that runs as that user can already run `fleet` and read the secret file, so the dashboard adds nothing to what it can do. `GET /api/settings` shows the store paths and the config file path to whoever can reach the port, as the other read routes show store contents; it is loopback by default. Another user on the same machine could connect over loopback and send a `Tailscale-User-Login` header, though. On a machine shared with other users, leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback: another proxy there would pass on a `Tailscale-User-Login` header its client wrote.
 

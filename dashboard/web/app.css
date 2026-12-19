@@ -2966,9 +2966,47 @@ details.rules ul {
   padding: 4px 6px;
   border-bottom: 1px solid var(--line, #333);
 }
+.terminal-dialog {
+  max-width: 96vw;
+  width: 96vw;
+  height: 92vh;
+}
+.terminal-dialog form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+.terminal-dialog h3 {
+  margin: 0;
+}
+.terminal-banner {
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--warn, #d9a441);
+  font-weight: 600;
+}
+.terminal-banner[hidden] {
+  display: none;
+}
 .fleet-terminal {
-  overflow: auto;
-  max-height: 70vh;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px;
+  border-radius: 6px;
+  outline: 2px solid transparent;
+  background: #000;
+}
+.fleet-terminal:focus-within {
+  outline-color: var(--accent, #4ea1ff);
+}
+.terminal-dialog .fleet-dialog-actions {
+  align-items: center;
+  margin-top: 0;
+}
+.terminal-status {
+  margin-right: auto;
 }
 .home {
   display: grid;

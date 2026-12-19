@@ -1,4 +1,9 @@
-export type FleetControl = { orchestration: boolean; terminal: boolean; identity: string };
+export type FleetControl = {
+  orchestration: boolean;
+  terminal: boolean;
+  typing: "app" | "config" | false;
+  identity: string;
+};
 type Limits = {
   name: string;
   harness: string;
@@ -10,16 +15,34 @@ type Limits = {
 type Template = { name: string; budget: string; variables: string[]; tasks: Limits[] };
 type Started = { id: string; budget: string; tasks: Limits[] };
 type XTerm = {
+  cols: number;
+  rows: number;
+  options: Record<string, unknown>;
   open(el: HTMLElement): void;
   write(data: string | Uint8Array): void;
   reset(): void;
   resize(cols: number, rows: number): void;
+  focus(): void;
+  blur(): void;
   dispose(): void;
+  loadAddon(addon: unknown): void;
+  onData(listener: (data: string) => void): void;
+  attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void;
+  hasSelection(): boolean;
+  getSelection(): string;
+  buffer: {
+    active: { length: number; getLine(index: number): { translateToString(trim: boolean): string } | undefined };
+  };
 };
+type Fitter = { proposeDimensions(): { cols: number; rows: number } | undefined; fit(): void };
+type TerminalDialog = HTMLDialogElement & { terminal?: XTerm };
+type WatchedTask = { name: string; agentState: string };
 
 const SECRET_KEY = "assetgen-fleet-secret";
 const TERMINAL_COLS = 120;
 const TERMINAL_ROWS = 36;
+const RESIZE_DEBOUNCE_MS = 150;
+const SCROLLBACK_LINES = 10_000;
 const NO_CEILING = "Fleet enforces no token or spend ceiling on a Task: the budget above is a note, not a limit.";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -55,9 +78,9 @@ function headers(json: boolean): Record<string, string> {
   };
 }
 
-function dialog(html: string): HTMLDialogElement {
-  const el = document.createElement("dialog");
-  el.className = "fleet-dialog";
+function dialog(html: string, className = ""): TerminalDialog {
+  const el: TerminalDialog = document.createElement("dialog");
+  el.className = `fleet-dialog ${className}`.trim();
   el.innerHTML = `<form method="dialog">${html}</form>`;
   el.addEventListener("close", () => el.remove());
   document.body.append(el);
@@ -126,6 +149,20 @@ const limitsTable = (tasks: Limits[]) =>
     )
     .join("")}</tbody></table>`;
 
+export const attentionText = (task: string) => `${task} waits on you: a permission prompt. Answer in the terminal.`;
+
+const watchers = new Set<(tasks: WatchedTask[]) => void>();
+let watched: WatchedTask[] = [];
+
+export const terminalOpen = () => watchers.size > 0;
+
+export function announceTasks(tasks: WatchedTask[]) {
+  watched = tasks;
+  for (const watcher of watchers) watcher(tasks);
+}
+
+const canType = (control: FleetControl) => control.typing === "config" || (control.typing === "app" && secret() !== "");
+
 export function taskControls(control: FleetControl | undefined, task: { name: string; questions: { id: string }[] }) {
   if (!control) return "";
   const name = esc(task.name);
@@ -142,7 +179,9 @@ export function taskControls(control: FleetControl | undefined, task: { name: st
         ]
       : []),
     ...(control.terminal
-      ? [`<button class="btn ghost" data-action="fleet-terminal" data-task="${name}">Terminal (read-only)</button>`]
+      ? [
+          `<button class="btn ghost" data-action="fleet-terminal" data-task="${name}">Terminal${canType(control) ? "" : " (read-only)"}</button>`,
+        ]
       : []),
   ];
   return buttons.length ? `<div class="fleet-controls">${buttons.join("")}</div>` : "";
@@ -222,27 +261,145 @@ function bytes(base64: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+const waitsOnYou = (tasks: WatchedTask[], task: string) =>
+  tasks.some((t) => t.name === task && t.agentState === "attention");
+
 async function terminal(task: string) {
   const el = dialog(
-    `<h3>${esc(task)} <span class="faint">read-only</span></h3><div class="fleet-terminal"></div><div class="fleet-dialog-actions"><button class="btn" value="close">Close</button></div>`,
+    `<h3>${esc(task)} <span class="faint terminal-mode">read-only</span></h3><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><div class="fleet-dialog-actions"><span class="terminal-status faint"></span><button class="btn" value="close">Close</button></div>`,
+    "terminal-dialog",
   );
+  const holder = el.querySelector<HTMLElement>(".fleet-terminal") as HTMLElement;
+  const banner = el.querySelector<HTMLElement>(".terminal-banner") as HTMLElement;
+  const status = el.querySelector<HTMLElement>(".terminal-status") as HTMLElement;
+  const mode = el.querySelector<HTMLElement>(".terminal-mode") as HTMLElement;
+  const closeButton = el.querySelector<HTMLButtonElement>("button[value=close]") as HTMLButtonElement;
   const abort = new AbortController();
-  el.addEventListener("close", () => abort.abort());
-  const { Terminal } = (await import(`${location.origin}/xterm.mjs`)) as {
-    Terminal: new (options: object) => XTerm;
+  const watcher = (tasks: WatchedTask[]) => {
+    banner.hidden = !waitsOnYou(tasks, task);
+    banner.textContent = banner.hidden ? "" : attentionText(task);
   };
+  watchers.add(watcher);
+  watcher(watched);
+  el.addEventListener("close", () => {
+    abort.abort();
+    watchers.delete(watcher);
+  });
+  const [{ Terminal }, { FitAddon }, { WebglAddon }] = (await Promise.all([
+    import(`${location.origin}/xterm.mjs`),
+    import(`${location.origin}/xterm-addon-fit.mjs`),
+    import(`${location.origin}/xterm-addon-webgl.mjs`),
+  ])) as [
+    { Terminal: new (options: object) => XTerm },
+    { FitAddon: new () => Fitter },
+    { WebglAddon: new () => { onContextLoss(listener: () => void): void; dispose(): void } },
+  ];
   if (!el.open) return;
   const term = new Terminal({
     disableStdin: true,
     cursorBlink: false,
     cols: TERMINAL_COLS,
     rows: TERMINAL_ROWS,
-    scrollback: 5000,
+    scrollback: SCROLLBACK_LINES,
   });
-  term.open(el.querySelector(".fleet-terminal") as HTMLElement);
-  el.addEventListener("close", () => term.dispose());
+  el.terminal = term;
+  const fitter = new FitAddon();
+  term.loadAddon(fitter);
+  term.open(holder);
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => webgl.dispose());
+    term.loadAddon(webgl);
+  } catch {}
+  fitter.fit();
+  let typing = false;
+  let session = "";
+  const focused = () => holder.contains(document.activeElement);
+  const showStatus = () => {
+    status.textContent = !typing
+      ? ""
+      : focused()
+        ? `Typing into ${task} · Shift+Esc to leave`
+        : "Not focused · click to type";
+  };
+  holder.addEventListener("focusin", showStatus);
+  holder.addEventListener("focusout", () => setTimeout(showStatus, 0));
+  el.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && !event.shiftKey && typing && focused()) event.preventDefault();
+    },
+    true,
+  );
+  el.addEventListener("cancel", (event) => {
+    if (typing && focused()) event.preventDefault();
+  });
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.type !== "keydown") return true;
+    if (event.key === "Escape" && event.shiftKey) {
+      event.preventDefault();
+      term.blur();
+      closeButton.focus();
+      return false;
+    }
+    if (event.ctrlKey && event.shiftKey && event.code === "KeyC") {
+      if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
+      return false;
+    }
+    return !(event.ctrlKey && event.shiftKey && event.code === "KeyV");
+  });
+  const post = (body: object) =>
+    fetch(`${base}/api/fleet/terminal/input`, {
+      method: "POST",
+      headers: headers(true),
+      body: JSON.stringify({ id: session, ...body }),
+    }).then(
+      (res) => res.ok,
+      () => false,
+    );
+  let sending: Promise<boolean> = Promise.resolve(true);
+  let failed = false;
+  const enqueue = (body: object) => {
+    sending = sending.then(async (ok) => {
+      if (!ok || failed) return false;
+      if (await post(body)) return true;
+      failed = true;
+      notify("The terminal refused your typing; the rest was dropped", "error");
+      return false;
+    });
+  };
+  let queued = "";
+  term.onData((data) => {
+    if (!typing) return;
+    if (!queued) {
+      requestAnimationFrame(() => {
+        const input = queued;
+        queued = "";
+        enqueue({ input });
+      });
+    }
+    queued += data;
+  });
+  let posted = `${term.cols}x${term.rows}`;
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  const observer = new ResizeObserver(() => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => {
+      const size = fitter.proposeDimensions();
+      if (!size || !session || `${size.cols}x${size.rows}` === posted) return;
+      fitter.fit();
+      posted = `${size.cols}x${size.rows}`;
+      enqueue({ resize: { rows: size.rows, cols: size.cols } });
+    }, RESIZE_DEBOUNCE_MS);
+  });
+  observer.observe(holder);
+  el.addEventListener("close", () => {
+    clearTimeout(debounce);
+    observer.disconnect();
+    term.dispose();
+  });
   const open = () =>
-    fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}&cols=${TERMINAL_COLS}&rows=${TERMINAL_ROWS}`, {
+    fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}&cols=${term.cols}&rows=${term.rows}`, {
       headers: headers(false),
       signal: abort.signal,
     });
@@ -264,7 +421,16 @@ async function terminal(task: string) {
       pending = pending.slice(end + 2);
       const event = /^event: (\w+)$/m.exec(block)?.[1];
       const data = /^data: (.*)$/m.exec(block)?.[1] ?? "";
-      if (event === "snapshot") writeSnapshot(term, data);
+      if (event === "ready") {
+        const ready = JSON.parse(data) as { id: string; typing: boolean };
+        session = ready.id;
+        typing = ready.typing;
+        term.options.disableStdin = !typing;
+        term.options.cursorBlink = typing;
+        mode.hidden = typing;
+        if (typing) term.focus();
+        showStatus();
+      } else if (event === "snapshot") writeSnapshot(term, data);
       else if (event === "output") term.write(bytes(data));
       else if (event === "resized") {
         const size = JSON.parse(data) as { cols: number; rows: number };
