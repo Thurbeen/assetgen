@@ -101,3 +101,18 @@ test("a runner started from the CLI finds its bulk root in the project config, a
   assert.match(unset.stderr, /no bulk root/);
   assert.ok(unset.stderr.includes(alone.store));
 });
+
+test("bulk paths in the project config expand ~/, and a broken config is a clear refusal", () => {
+  const world = makeWorld();
+  const config = join(tempDir("config"), "projects.json");
+  writeFileSync(config, JSON.stringify({ bulk_root: "~/bulk", projects: [{ id: "demo", store: world.store }] }));
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
+  world.env = { ...world.env, ASSETGEN_DASHBOARD_CONFIG: config };
+  assert.equal(cli(world, "run").code, 0);
+  assert.ok(existsSync(join(world.env.HOME as string, "bulk", "demo", "anvil", "shape", "r1", "shape.txt")));
+
+  writeFileSync(config, "{ not json");
+  const broken = cli(world, "status");
+  assert.equal(broken.code, 2, broken.stderr);
+  assert.match(broken.stderr, /cannot be read/);
+});

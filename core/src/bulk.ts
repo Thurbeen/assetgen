@@ -50,8 +50,9 @@ export function keepApprovedImages(store: string, asset: string, paths: string[]
 type ProjectEntry = { id?: unknown; store?: unknown; bulk?: unknown };
 type ProjectsConfig = ProjectEntry & { bulk_root?: unknown; projects?: unknown };
 
-const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" && value ? expandHome(value) : undefined;
 
 export const projectsConfigFile = (env: NodeJS.ProcessEnv): string =>
   env.ASSETGEN_DASHBOARD_CONFIG ||
@@ -59,15 +60,20 @@ export const projectsConfigFile = (env: NodeJS.ProcessEnv): string =>
 
 export function bulkRootInConfig(store: string, configFile: string): string | undefined {
   if (!existsSync(configFile)) return undefined;
-  const config = JSON.parse(readFileSync(configFile, "utf8")) as ProjectsConfig;
+  let config: ProjectsConfig;
+  try {
+    config = JSON.parse(readFileSync(configFile, "utf8")) as ProjectsConfig;
+  } catch (error) {
+    throw new Error(`the projects config ${configFile} cannot be read: ${(error as Error).message}`);
+  }
   const machineRoot = text(config.bulk_root);
   const sameStore = (entry: ProjectEntry) => {
     const entryStore = text(entry.store);
-    return entryStore !== undefined && resolve(expandHome(entryStore)) === resolve(store);
+    return entryStore !== undefined && resolve(entryStore) === resolve(store);
   };
   if (!Array.isArray(config.projects)) return sameStore(config) ? (text(config.bulk) ?? machineRoot) : undefined;
   const project = (config.projects as ProjectEntry[]).find(sameStore);
   if (!project) return undefined;
-  const id = text(project.id);
+  const id = typeof project.id === "string" ? project.id : undefined;
   return text(project.bulk) ?? (machineRoot && id ? join(machineRoot, id) : undefined);
 }

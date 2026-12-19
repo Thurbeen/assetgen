@@ -144,11 +144,16 @@ const [command, ...rest] = positionals;
 const store = values.store ?? (process.env.ASSETGEN_STORE || undefined);
 if (!store) refuse("no store: pass --store PATH or set ASSETGEN_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
-const bulk =
-  values.bulk ??
-  (process.env[BULK_ROOT_VARIABLE] || undefined) ??
-  bulkRootInConfig(store, projectsConfigFile(process.env));
+const bulk = values.bulk ?? (process.env[BULK_ROOT_VARIABLE] || undefined) ?? bulkRootFromConfig(store);
 useBulkRoot(store, bulk);
+
+function bulkRootFromConfig(store: string): string | undefined {
+  try {
+    return bulkRootInConfig(store, projectsConfigFile(process.env));
+  } catch (error) {
+    refuse((error as Error).message);
+  }
+}
 if (!bulk && command === "run")
   console.error(
     `WARNING: no bulk root for ${store}: no --bulk, no ${BULK_ROOT_VARIABLE} and no bulk setting for this store in ${projectsConfigFile(process.env)}. Every output goes into the store ${store}.`,
