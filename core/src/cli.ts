@@ -37,8 +37,8 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      stopped with the reason, and run starts none of its jobs; kills
                      nothing and keeps every job folder; refused while a runner works
   resume --batch NAME
-                     clear the stop: the next run starts the stopped jobs again in the
-                     job folders they left
+                     clear the stop: the next run starts the stopped jobs again, each
+                     in a fresh job folder
   rentals            what rented instances have cost against rentals.ceiling, and the
                      instances that have no deletion on record
   rentals watchdog   delete every rented instance of this store that outlived the batch

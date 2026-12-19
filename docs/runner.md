@@ -145,7 +145,7 @@ node src/cli.ts resume --batch turns-1 --store ~/assets
 ```
 
 - **`stop`** turns every `running` stage of the batch into `stopped`, with `stop: { reason, at }` on its record, turns the queue entry `stopped` with the same `stop`, and publishes `assetgen.stage.stopped` for each stage. It kills nothing and keeps every file of the job folders: outputs, logs, samples, a worker's own state. It is refused while a runner holds the store's lock, and when the batch has no `running` stage.
-- **`run`** starts no job of a stopped batch. It lists each of its open stages under `waiting`, with `stopped: <reason>`, and keeps their job folders.
+- **`run`** starts no job of a stopped batch, and no job whose record is stopped, whichever batch asks for it. It lists each of its open stages under `waiting`, with `stopped: <reason>`, and keeps their job folders.
 - **`resume`** turns the stopped stages back to `queued`, drops the `stop`, and sets the queue entry `waiting`. The next `run` starts the job again in a fresh job folder. A worker that keeps its own state outside the job folder, as the turn worker does, continues from there.
 - **`status`** and the dashboard show `stopped` with the reason, apart from `running` and `failed`.
 

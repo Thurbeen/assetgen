@@ -131,3 +131,22 @@ test("stop says so when the batch has no running stage", async () => {
   assert.match(stop.stderr, /batch turns-1 has no running stage/);
   assert.equal(queueEntry(world, "turns-1").state, "done");
 });
+
+test("another batch asking for the same stopped job does not start it either", async () => {
+  const world = makeWorld();
+  const release = queueTraining(world);
+  await leaveARunningJob(world);
+  writeFileSync(release, "");
+  assert.equal(cli(world, "stop", "--batch", "turns-1", "--reason", REASON).code, 0);
+  addBatch(world, batch(world, "turns-2", ["lantern"], [stage("train", { params: { hold_until_file: release } })]));
+
+  const held = cliJson<RunReport>(world, "run");
+
+  assert.equal(held.code, 0, held.stderr);
+  assert.deepEqual(started(world), ["lantern/train"]);
+  assert.equal(trainRecord(world)?.state, "stopped");
+  assert.deepEqual(
+    held.report.waiting.filter((waiting) => waiting.batch === "turns-2"),
+    [{ batch: "turns-2", asset: "lantern", stage: "train", reason: `stopped: ${REASON}` }],
+  );
+});

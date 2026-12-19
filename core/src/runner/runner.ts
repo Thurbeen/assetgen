@@ -616,6 +616,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     for (;;) {
       readTheReviews();
       plans = runnable.flatMap(plansOf);
+      for (const plan of plans)
+        if (plan.kind === "runnable" && plan.previous?.state === "stopped")
+          held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
       const heldKeys = new Set(held.keys());
       await rentals.settle(plans, heldKeys);
       const deferred = deferredStages(plans);
