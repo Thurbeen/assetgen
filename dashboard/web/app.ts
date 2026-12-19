@@ -146,6 +146,22 @@ type Decision = {
   notified?: Record<string, boolean>;
   reopens?: string[];
 };
+type Provenance = {
+  stage: string;
+  round: string;
+  prompt: string | null;
+  model: string | null;
+  revision: string | null;
+  seed: number | null;
+  steps: number | null;
+  guidance: number | null;
+  width: number | null;
+  height: number | null;
+  references: string[];
+  adapters: { name: string; sha256: string }[];
+  rules: string[];
+};
+
 type ReviewItem = {
   asset: string;
   role?: "rig-pose";
@@ -381,6 +397,8 @@ const state = {
   findingsShown: FINDINGS_PAGE,
   pending: undefined as Pending | undefined,
   lightbox: undefined as { images: { src: string; label: string }[]; index: number; zoomed: boolean } | undefined,
+  provenance: new Map<string, Provenance | "none" | "loading">(),
+  provenanceOpen: false,
 };
 
 const app = document.getElementById("app") as HTMLElement;
@@ -762,6 +780,61 @@ function focusSelector(el: Element): string | undefined {
   return keys.length
     ? el.tagName.toLowerCase() + keys.map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("")
     : undefined;
+}
+
+const STORE_IMAGE = /\/(?:img|file)\/([^?]+)/;
+
+const storePathOf = (src: string): string | undefined => {
+  const found = STORE_IMAGE.exec(new URL(src, location.href).pathname.slice(BASE.length));
+  return found ? found[1].split("/").map(decodeURIComponent).join("/") : undefined;
+};
+
+async function loadProvenance(path: string) {
+  state.provenance.set(path, "loading");
+  const found = await getJson<Provenance>(`/api/provenance?path=${encodeURIComponent(path)}`).catch(
+    () => "none" as const,
+  );
+  state.provenance.set(path, found);
+  render();
+  renderLightbox();
+}
+
+function provenancePanel(path: string | undefined): string {
+  if (!path) return "";
+  const known = state.provenance.get(path);
+  if (known === undefined) void loadProvenance(path);
+  if (known === undefined || known === "loading") return "";
+  if (known === "none")
+    return `<details class="provenance" ${state.provenanceOpen ? "open" : ""}><summary>Provenance</summary><p class="note">No generation record for this image.</p></details>`;
+  const p = known;
+  const details: [string, string | null][] = [
+    ["Model", p.model && (p.revision ? `${p.model} @ ${p.revision}` : p.model)],
+    ["Seed", p.seed === null ? null : String(p.seed)],
+    ["Steps", p.steps === null ? null : String(p.steps)],
+    ["Guidance", p.guidance === null ? null : String(p.guidance)],
+    ["Size", p.width && p.height ? `${p.width} × ${p.height}` : null],
+    ["References", p.references.join(", ") || null],
+    ["Adapters", p.adapters.map((a) => `${a.name} ${a.sha256.slice(0, 12)}`).join(", ") || null],
+    ["Rules", p.rules.join(" · ") || null],
+    ["Stage", `${p.stage} · round ${p.round}`],
+  ];
+  const prompt = p.prompt
+    ? `<div class="prompt-head"><span class="label">Prompt</span><button class="btn ghost" data-action="copy-prompt">${icon("copy", "sm")} Copy</button></div><pre class="prompt" data-keep-scroll="prompt">${esc(p.prompt)}</pre>`
+    : `<p class="note">No prompt recorded for this image.</p>`;
+  return `<details class="provenance" data-path="${esc(path)}" ${state.provenanceOpen ? "open" : ""}><summary>Provenance</summary>${prompt}<dl>${details
+    .filter(([, value]) => value)
+    .map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`)
+    .join("")}</dl></details>`;
+}
+
+async function copyPrompt(target: HTMLElement) {
+  const path = target.closest<HTMLElement>(".provenance")?.dataset.path;
+  const known = path ? state.provenance.get(path) : undefined;
+  if (!known || typeof known === "string" || !known.prompt) return;
+  await navigator.clipboard.writeText(known.prompt).then(
+    () => toast("Prompt copied"),
+    () => toast("The browser refused the clipboard: select the prompt and copy it"),
+  );
 }
 
 function patch(region: HTMLElement, html: string) {
@@ -1298,6 +1371,7 @@ function reviewView(): string {
       ${rigPose ? "" : qaSummary(item, asset)}
       ${besidePanel(item)}
       ${rigPose ? rigPoseRulesPanel(item.rules) : rulesPanel(item.rules)}
+      ${provenancePanel(shown.path)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
         <button class="btn approve block" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
@@ -1650,7 +1724,7 @@ function renderLightbox() {
     lightbox,
     `<header><span class="ellipsis">${esc(current.label)}</span><span class="chips"><span class="mono">${box.index + 1} / ${box.images.length}</span><button class="btn ghost icon" data-action="close-lightbox" aria-label="Close the viewer">${icon("close")}</button></span></header>
     <div class="frame ${box.zoomed ? "zoomed" : ""}" data-action="zoom" data-swipe="lightbox"><img src="${current.src}" alt="${esc(current.label)}"></div>
-    <footer>${box.images.length > 1 ? `<button class="btn ghost icon" data-action="lb-prev" aria-label="Previous image">${icon("prev")}</button>${box.images.map((im, i) => `<button class="chip" aria-pressed="${i === box.index}" data-lb="${i}">${esc(im.label.split(" · ").at(-1) ?? i + 1)}</button>`).join("")}<button class="btn ghost icon" data-action="lb-next" aria-label="Next image">${icon("next")}</button>` : ""}</footer>`,
+    <footer>${provenancePanel(storePathOf(current.src))}${box.images.length > 1 ? `<button class="btn ghost icon" data-action="lb-prev" aria-label="Previous image">${icon("prev")}</button>${box.images.map((im, i) => `<button class="chip" aria-pressed="${i === box.index}" data-lb="${i}">${esc(im.label.split(" · ").at(-1) ?? i + 1)}</button>`).join("")}<button class="btn ghost icon" data-action="lb-next" aria-label="Next image">${icon("next")}</button>` : ""}</footer>`,
   );
   if (!lightbox.contains(document.activeElement))
     lightbox.querySelector<HTMLElement>("[data-action=close-lightbox]")?.focus();
@@ -1678,6 +1752,15 @@ function trapFocus(event: KeyboardEvent) {
     first.focus();
   }
 }
+
+document.addEventListener(
+  "toggle",
+  (event) => {
+    if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("provenance"))
+      state.provenanceOpen = event.target.open;
+  },
+  true,
+);
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
@@ -1736,6 +1819,8 @@ document.addEventListener("click", (event) => {
       return render();
     case "close-lightbox":
       return closeLightbox();
+    case "copy-prompt":
+      return void copyPrompt(target);
     case "zoom":
       if (box) box.zoomed = !box.zoomed;
       return renderLightbox();

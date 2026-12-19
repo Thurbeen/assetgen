@@ -65,7 +65,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
     return {
         "model": settings["model"],
         "sides": wanted,
-        "prompts": list(prompts.values()),
+        "prompts": {f"concept_{side}.png": prompt for side, prompt in prompts.items()},
         **metrics,
         "peak_vram_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),
     }

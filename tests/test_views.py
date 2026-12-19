@@ -141,3 +141,15 @@ def test_a_redrawn_right_view_keeps_its_shape_image(tmp_path: Path, monkeypatch)
     assert metrics["right_redraws"] == 1
     assert isinstance(references[2], list)
     assert references[2][1].getpixel((0, 0)) == (9, 9, 9)
+
+
+def test_each_view_records_the_prompt_that_drew_it(tmp_path: Path, fake_flux):
+    folder = asset_with_front(tmp_path, "generic", ["back", "top"])
+    state = asset.load(folder)
+
+    metrics = views.run(folder, state, state["params"]["views"])
+
+    assert metrics["prompts"] == {
+        "concept_back.png": fake_flux[0][0],
+        "concept_top.png": fake_flux[0][1],
+    }

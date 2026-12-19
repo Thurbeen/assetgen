@@ -33,6 +33,7 @@ export const ICONS = {
   undo: "undo-2",
   fullscreen: "maximize-2",
   close: "x",
+  copy: "copy",
   approve: "check",
   comment: "message-square-text",
   next: "chevron-right",

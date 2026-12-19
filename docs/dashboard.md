@@ -23,6 +23,10 @@ The page updates live over server-sent events. Its layout follows the screen:
 | 761 to 1100 px wide, or at most 500 px tall (a phone held sideways) | The rail. |
 | At most 760 px wide and taller than 500 px | A bottom tab bar; the Review tab carries a switch between To review, Waiting, Approved and All. |
 
+Every image preview shows the whole image, scaled to fit its box on a neutral grey, never cropped; the fullscreen viewer is there to zoom in.
+
+The image detail in Review and the fullscreen viewer have a collapsible **Provenance** panel for the image shown: the exact prompt that drew it, with a Copy button, then the model and its revision, seed, steps, guidance, size, reference images, adapters with the start of their hash, and the profile or style the prompt was built with. `GET /p/<project>/api/provenance?path=<asset>/<file>` reads them from the stage that produced the file in the asset's `manifest.json`: the draw of a klein job (`params.draws`), the metrics of a Python stage (`prompt`, or `prompts` by output file), or the `prompt` of a version 1 stage. An image whose stage recorded no prompt, such as a cutout or a rig-pose image brought in from outside, says so.
+
 On a touch screen every control is at least 44 px, a sideways swipe on the review image changes the view, and the comment box moves to the top of the screen so it stays above the keyboard.
 
 It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) and its fit and WebGL addons (MIT) into the page for the terminal view.

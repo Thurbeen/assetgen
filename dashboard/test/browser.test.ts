@@ -6,8 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { deflateSync } from "node:zlib";
-import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const READY: Record<string, string> = {
@@ -48,38 +47,7 @@ const MIN_TOUCH_TARGET = 44;
 const MIN_TEXT_CONTRAST = 4.5;
 const PHONE_KEYBOARD_SHARE = 0.45;
 
-function png(): Buffer {
-  const size = 64;
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header.set([8, 0, 0, 0, 0], 8);
-  const rows = Buffer.alloc(size * (size + 1), 0x90);
-  for (let y = 0; y < size; y++) rows[y * (size + 1)] = 0;
-  return Buffer.concat([
-    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(rows)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
-function crc32(data: Buffer): number {
-  let crc = ~0;
-  for (const byte of data) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-  }
-  return ~crc >>> 0;
-}
+const IMAGE_SHAPES = [markedPng(1200, 1200), markedPng(1600, 800), markedPng(800, 1600)];
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -88,7 +56,6 @@ const writeJson = (path: string, data: unknown) => {
 
 function buildFixture(root: string): string {
   const store = join(root, "store");
-  const image = png();
   const kinds: Record<string, string> = { cracked_vase: "weapon" };
   const notThroughQa = "rusted_gate";
   const assets = [
@@ -101,7 +68,8 @@ function buildFixture(root: string): string {
     notThroughQa,
   ];
   const reviewed: { asset: string; view: string; round: string }[] = [];
-  for (const asset of assets) {
+  for (const [n, asset] of assets.entries()) {
+    const image = IMAGE_SHAPES[n % IMAGE_SHAPES.length];
     const files: Record<string, string> = { "concept/m1/concept.png": `sha-${asset}-front` };
     for (const view of SIDE_VIEWS) files[`views/m1/concept_${view}.png`] = `sha-${asset}-${view}`;
     for (const file of Object.keys(files)) {
@@ -828,6 +796,33 @@ describe("assetsmith dashboard in a browser", {
         viewport.name,
       );
     }
+  });
+
+  test("every preview shows the whole image, tall, wide or square, at desktop and phone sizes", async () => {
+    const pages = [
+      "/review",
+      "/review/waiting",
+      "/review/approved",
+      "/review/all",
+      "/gallery",
+      ONE_ASSET,
+      GALLERY_ASSET,
+    ];
+    const cropped: string[] = [];
+    for (const viewport of [desktop, phones[0], landscapes[0]]) {
+      for (const page of pages) {
+        await at(viewport, page);
+        const fits = await browser.evaluate<string[]>(
+          "[...new Set([...document.querySelectorAll('img')].map((i) => getComputedStyle(i).objectFit))]",
+        );
+        assert.deepEqual(fits, ["contain"], `${viewport.name} ${page}`);
+        const shown = await cornersShown(browser, "main img");
+        assert.ok(shown.length > 0, `${viewport.name} ${page} shows no image`);
+        for (const { image, missing } of shown)
+          if (missing.length) cropped.push(`${viewport.name} ${page} ${image}: ${missing.join(", ")}`);
+      }
+    }
+    assert.deepEqual(cropped, []);
   });
 
   test("a comment on an approved asset reopens the view it tags and leaves the others approved", async () => {

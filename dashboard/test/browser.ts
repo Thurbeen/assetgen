@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
+import { deflateSync } from "node:zlib";
+import { decodePng } from "../src/thumbnail.ts";
 import { tempDir } from "../../core/test/runner/support.ts";
 
 export type Viewport = { name: string; width: number; height: number; touch: boolean };
@@ -197,4 +199,119 @@ export class Browser {
     await new Promise((resolve) => this.chromium.once("exit", resolve));
     rmSync(this.profile, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+export const CORNERS = {
+  topLeft: [255, 0, 0],
+  topRight: [0, 200, 0],
+  bottomLeft: [0, 0, 255],
+  bottomRight: [255, 0, 255],
+} as const;
+
+export type Corner = keyof typeof CORNERS;
+
+const MARKER_SHARE = 6;
+const CANVAS_GREY = 0xe8;
+
+export function markedPng(width: number, height: number): Buffer {
+  const marker = Math.max(4, Math.round(Math.min(width, height) / MARKER_SHARE));
+  const stride = width * 3 + 1;
+  const rows = Buffer.alloc(height * stride, CANVAS_GREY);
+  const cornerAt = (x: number, y: number): Corner | undefined => {
+    const left = x < marker;
+    const right = x >= width - marker;
+    const top = y < marker;
+    const bottom = y >= height - marker;
+    if (top && left) return "topLeft";
+    if (top && right) return "topRight";
+    if (bottom && left) return "bottomLeft";
+    if (bottom && right) return "bottomRight";
+    return undefined;
+  };
+  for (let y = 0; y < height; y++) {
+    rows[y * stride] = 0;
+    for (let x = 0; x < width; x++) {
+      const corner = cornerAt(x, y);
+      if (corner) rows.set(CORNERS[corner], y * stride + 1 + x * 3);
+    }
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, checksum]);
+  };
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const COLOUR_TOLERANCE = 60;
+const LEAST_MARKER_PIXELS = 4;
+
+export async function cornersShown(
+  browser: Browser,
+  selector: string,
+): Promise<{ image: string; missing: Corner[] }[]> {
+  const count = await browser.evaluate<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+  const found: { image: string; missing: Corner[] }[] = [];
+  for (let n = 0; n < count; n++) {
+    const box = await browser.evaluate<{ x: number; y: number; width: number; height: number; image: string } | null>(
+      `(async () => {
+        const image = document.querySelectorAll(${JSON.stringify(selector)})[${n}];
+        image.loading = "eager";
+        const ancestors = [];
+        for (let p = image.parentElement; p; p = p.parentElement) ancestors.push(p);
+        const hiding = ancestors.filter((p) => /hidden|clip/.test(getComputedStyle(p).overflow));
+        const kept = hiding.map((p) => [p.scrollLeft, p.scrollTop]);
+        image.scrollIntoView({ block: "center", inline: "center" });
+        hiding.forEach((p, i) => { p.scrollLeft = kept[i][0]; p.scrollTop = kept[i][1]; });
+        await image.decode().catch(() => {});
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+        for (const box of [image, ...ancestors.filter((p) => getComputedStyle(p).overflow !== "visible")]) {
+          const r = box.getBoundingClientRect();
+          left = Math.max(left, r.left); top = Math.max(top, r.top);
+          right = Math.min(right, r.right); bottom = Math.min(bottom, r.bottom);
+        }
+        if (right - left < 2 || bottom - top < 2) return null;
+        return { x: left + scrollX, y: top + scrollY, width: right - left, height: bottom - top, image: image.alt || image.src };
+      })()`,
+    );
+    if (!box) continue;
+    const { image, ...clip } = box;
+    const shot = (await browser.send("Page.captureScreenshot", { format: "png", clip: { ...clip, scale: 1 } })) as {
+      data: string;
+    };
+    const bitmap = decodePng(Buffer.from(shot.data, "base64"));
+    if (!bitmap) throw new Error(`could not decode the screenshot of ${image}`);
+    const seen = new Map<Corner, number>();
+    for (let at = 0; at < bitmap.pixels.length; at += bitmap.channels) {
+      for (const [corner, colour] of Object.entries(CORNERS) as [Corner, readonly number[]][]) {
+        if (colour.every((value, c) => Math.abs(bitmap.pixels[at + c] - value) < COLOUR_TOLERANCE))
+          seen.set(corner, (seen.get(corner) ?? 0) + 1);
+      }
+    }
+    const missing = (Object.keys(CORNERS) as Corner[]).filter((c) => (seen.get(c) ?? 0) < LEAST_MARKER_PIXELS);
+    found.push({ image, missing });
+  }
+  return found;
+}
+
+function crc32(data: Buffer): number {
+  let crc = ~0;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
 }

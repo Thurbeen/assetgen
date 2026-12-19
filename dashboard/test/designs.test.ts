@@ -8,7 +8,7 @@ import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
-import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS } from "./browser.ts";
 
 const BATCH_A = {
   name: "a1",
@@ -208,6 +208,8 @@ describe("gate 1 on the dashboard", () => {
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
+      for (const [n, design] of DESIGNS.entries())
+        writeFileSync(join(world.store, "lamp", "preview", "r1", design), markedPng(600 + 300 * n, 900 - 150 * n));
       if (phone) await browser.viewport(phone);
       await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-node="gate-1"]')`);
       await browser.evaluate(
@@ -223,6 +225,12 @@ describe("gate 1 on the dashboard", () => {
       assert.deepEqual(seen.designs, ["1", "2", "3"]);
       assert.equal(seen.approveAll, 0, "gate 1 picks one design, it does not approve them all");
       assert.equal(seen.wide, false);
+      const shown = await cornersShown(browser, `.graph-panel [data-asset="lamp"] .design img`);
+      assert.deepEqual(
+        shown.map(({ missing }) => missing),
+        [[], [], []],
+        "every design shows its whole image",
+      );
       await browser.evaluate(`document.querySelector('${picks}[data-design="3"]').click()`);
       for (let i = 0; picksOf("lamp").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(picksOf("lamp"), ["preview/r1/design-3.png"]);

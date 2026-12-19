@@ -1,3 +1,4 @@
+import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -404,6 +405,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
           : sendJson(res, 200, steps(config));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
+      if (path === "/api/provenance") {
+        const found = provenanceOf(config.store, url.searchParams.get("path") ?? "");
+        return found ? sendJson(res, 200, found) : send(res, 404, "text/plain", "not found");
+      }
       if (path.startsWith("/file/")) {
         const file = storeFile(config, decodeURIComponent(path.slice(6)));
         return file
