@@ -276,13 +276,15 @@ function planAsset(
     };
     const comments: string[] = [];
     let redo: Todo["redo"];
-    let found = recordByKey(manifest, jobKey(identity)) ?? ranWithAnotherAdapter(manifest, identity, params.adapter);
+    const lookup = () =>
+      recordByKey(manifest, jobKey(identity)) ?? ranWithAnotherAdapter(manifest, identity, params.adapter);
+    let found = lookup();
     while (found?.record.state === "redo") {
       const comment = decisions.get(found.record)?.comment ?? "";
       comments.push(comment);
       redo = { of: found.round, comment };
       identity.params = { ...params, redo_comments: [...comments] };
-      found = recordByKey(manifest, jobKey(identity));
+      found = lookup();
     }
     const key = jobKey(identity);
     const done = found !== undefined && isProduced(found.record);

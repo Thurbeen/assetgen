@@ -97,6 +97,39 @@ const settled = (world: World) =>
   ).loops.turn.rounds.map((round) => [round.state, round.sha256]);
 
 describe("adapter loop", () => {
+  test("a stage redone and approved stays done when its approval keeps a new adapter", () => {
+    const world = makeWorld();
+    initLoop(world, 1, "keep");
+    const views = addBatch(
+      world,
+      batch(world, "views-hero", ["hero"], [stage("views", { gate: "owner", params: { adapter: "turn" } })]),
+    );
+    assert.equal(views.code, 0, views.stderr);
+    assert.equal(cli(world, "run").code, 0);
+    recordReview(world.store, {
+      asset: "hero",
+      round: "r1",
+      stage: "views",
+      decision: "redo",
+      comment: "again",
+      by: "owner",
+    });
+    assert.equal(cli(world, "run").code, 0);
+    const before = viewRecords(world, "hero");
+    assert.equal(before.length, 2);
+    recordReview(world.store, {
+      asset: "hero",
+      round: "r1-2",
+      stage: "views",
+      decision: "approved",
+      comment: "",
+      by: "owner",
+    });
+    assert.equal(cli(world, "run").code, 0);
+    assert.equal(adapterReport(world.store)[0]?.kept?.round, 1);
+    assert.equal(viewRecords(world, "hero").length, 2, "the approved redo is not drawn again");
+  });
+
   test("a round whose batch is already in the queue does not fail the approval that queues it", () => {
     const world = makeWorld();
     const ids = drawnConcepts(world, 1);
