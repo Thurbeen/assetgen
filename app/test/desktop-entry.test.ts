@@ -19,11 +19,14 @@ test("the desktop entry is named after the window's app id and shows the exporte
   });
   const binary = /^name = "([^"]+)"/m.exec(readFileSync(join(TAURI, "Cargo.toml"), "utf8"))?.[1];
   const { productName } = JSON.parse(readFileSync(join(TAURI, "tauri.conf.json"), "utf8")) as { productName: string };
-  const entry = readFileSync(join(data, "applications", `${binary}.desktop`), "utf8");
-  assert.match(entry, new RegExp(`^Name=${productName}$`, "m"));
-  assert.match(entry, new RegExp(`^Icon=${binary}$`, "m"));
-  assert.match(entry, new RegExp(`^Exec=${join(TAURI, "target", "release", `${binary}`)}$`, "m"));
-  assert.match(entry, new RegExp(`^StartupWMClass=${binary}$`, "m"));
+  const entry = readFileSync(join(data, "applications", `${binary}.desktop`), "utf8").split("\n");
+  for (const line of [
+    `Name=${productName}`,
+    `Icon=${binary}`,
+    `Exec="${join(TAURI, "target", "release", `${binary}`)}"`,
+    `StartupWMClass=${binary}`,
+  ])
+    assert.ok(entry.includes(line), line);
   for (const size of ICON_SIZES.app) {
     const installed = join(data, "icons", "hicolor", `${size}x${size}`, "apps", `${binary}.png`);
     assert.deepEqual(readFileSync(installed), readFileSync(join(TAURI, "icons", fileOf(size))), installed);

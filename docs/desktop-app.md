@@ -29,7 +29,7 @@ brand/icon-small.svg ──► 16, 32 px                                        
 brand/icon.svg       ──► 48, 64, 128, 256, 512 px                              180, 192, 512 px, and the SVG itself
 ```
 
-`npm run icons` in `app/` (run by `npm run build` and `npm run bundle`) and `npm run build` in `dashboard/` export the PNGs with the Tauri CLI, through `brand/icons.ts`, which lists the sizes. The PNGs are not committed. Each export writes `icons.json`, the hash of the SVG every PNG came from, and the tests in `app/test/icons.test.ts` and `dashboard/test/icons.test.ts` fail when a PNG is missing, the wrong size, or older than its SVG. The window takes the first icon `bundle.icon` lists in `tauri.conf.json`, the 512 px one. A plain `cargo build` needs `npm run icons` first.
+`npm run icons` in `app/` (run by `npm run build` and `npm run bundle`) and `npm run build` in `dashboard/` export the PNGs with the Tauri CLI, through `brand/icons.ts`, which lists the sizes. The PNGs are not committed. Each export writes `exported-icons.json`, the hash of the SVG every PNG came from, and the tests in `app/test/icons.test.ts` and `dashboard/test/icons.test.ts` fail when a PNG is missing, the wrong size, or older than its SVG. The window takes the first icon `bundle.icon` lists in `tauri.conf.json`, the 512 px one. A plain `cargo build` needs `npm run icons` first.
 
 ## Build and run
 

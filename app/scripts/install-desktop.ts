@@ -9,6 +9,8 @@ const binary = /^name = "([^"]+)"/m.exec(readFileSync(join(TAURI, "Cargo.toml"),
 if (!binary) throw new Error("no package name in src-tauri/Cargo.toml");
 const { productName } = JSON.parse(readFileSync(join(TAURI, "tauri.conf.json"), "utf8")) as { productName: string };
 const data = process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
+const executable = join(TAURI, "target", "release", binary);
+if (/["`$\\%]/.test(executable)) throw new Error(`a desktop entry cannot run ${executable}: move the checkout`);
 
 for (const size of ICON_SIZES.app) {
   const folder = join(data, "icons", "hicolor", `${size}x${size}`, "apps");
@@ -22,7 +24,7 @@ writeFileSync(
     "[Desktop Entry]",
     "Type=Application",
     `Name=${productName}`,
-    `Exec=${join(TAURI, "target", "release", binary)}`,
+    `Exec="${executable}"`,
     `Icon=${binary}`,
     `StartupWMClass=${binary}`,
     "Terminal=false",

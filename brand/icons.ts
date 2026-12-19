@@ -8,7 +8,7 @@ const BRAND = dirname(fileURLToPath(import.meta.url));
 export const MASTER = join(BRAND, "icon.svg");
 export const SMALL = join(BRAND, "icon-small.svg");
 export const SMALLEST_MASTER_SIZE = 48;
-export const STAMP = "icons.json";
+export const STAMP = "exported-icons.json";
 
 export const ICON_SIZES = {
   app: [16, 32, 48, 64, 128, 256, 512],
