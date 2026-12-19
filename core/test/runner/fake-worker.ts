@@ -21,7 +21,6 @@ type FakeJob = {
     rewrite_round?: string;
     progress?: Record<string, unknown>;
     metrics?: Record<string, unknown>;
-    checkpoint?: string;
   };
   output_dir: string;
 };
@@ -35,10 +34,6 @@ const note = (event: string) =>
     log,
     `${JSON.stringify({ event, job_key: job.job_key, asset: job.asset, stage: job.stage, at: Date.now(), pid: process.pid })}\n`,
   );
-
-const checkpointPath = join(dir, "checkpoint.txt");
-const resumedFrom = existsSync(checkpointPath) ? readFileSync(checkpointPath, "utf8") : undefined;
-if (job.params.checkpoint && resumedFrom === undefined) writeFileSync(checkpointPath, job.params.checkpoint);
 
 note("start");
 console.error(`fake worker: ${job.stage} of ${job.asset}`);
@@ -82,11 +77,7 @@ const result = {
   job_key: job.job_key,
   status: job.params.fail ? "failed" : "ok",
   outputs,
-  metrics: {
-    slept_ms: job.params.sleep_ms ?? 0,
-    ...job.params.metrics,
-    ...(resumedFrom === undefined ? {} : { resumed_from: resumedFrom }),
-  },
+  metrics: { slept_ms: job.params.sleep_ms ?? 0, ...job.params.metrics },
   model_revision: null,
   tool_versions: { fake: "1.0.0" },
   ...(job.params.fail ? { error: job.params.fail } : {}),

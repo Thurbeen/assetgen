@@ -41,7 +41,6 @@ import {
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
-  RESULT_FILE,
   type JobRun,
   jobsSentTogether,
   leftWorkerEnds,
@@ -163,8 +162,7 @@ function commitOfTheSameJobLeftIn(dir: string, planned: Job): string | undefined
 }
 
 function prepareFolder(store: string, job: PlannedJob, document: Job, dir: string) {
-  if (commitOfTheSameJobLeftIn(dir, document) === undefined) rmSync(dir, { recursive: true, force: true });
-  else rmSync(join(dir, RESULT_FILE), { force: true });
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, OUTPUT_DIR), { recursive: true });
   for (const input of job.inputs) {
     const from = join(store, job.asset, input.file);
