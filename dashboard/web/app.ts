@@ -1,3 +1,4 @@
+import { type FleetControl, handleFleetAction, initFleetControl, startControl, taskControls } from "./fleet-control.ts";
 import { ICONS, type IconKey } from "./icons.ts";
 
 type Counts = {
@@ -18,6 +19,7 @@ type Summary = {
   projects: Project[];
   kinds: Record<string, string>;
   fleet: boolean;
+  fleetControl?: FleetControl;
   palette: boolean;
   device: boolean;
   counts: Counts;
@@ -1368,7 +1370,8 @@ function decidedView(kind: "commented" | "approved"): string {
 
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
-  return `${head("fleet", "Fleet", `<span class="mono">${state.fleet.length} tasks</span>`)}
+  const control = state.summary?.fleetControl;
+  return `${head("fleet", "Fleet", `${startControl(control)}<span class="mono">${state.fleet.length} tasks</span>`)}
   <div class="fleet">${state.fleet
     .map((t) => {
       const waits = [
@@ -1390,7 +1393,7 @@ function fleetView(): string {
         )
         .join("");
       return `<div class="task"><div><b>${esc(t.name)}</b><div class="mono">${esc([t.role, t.phase].filter(Boolean).join(" · "))}</div></div>
-        <div class="muted"><div>${esc(t.request)}</div>${t.step ? `<div class="mono ellipsis" title="${esc(t.step)}">${esc(t.step)}</div>` : ""}${links ? `<div>${links}</div>` : ""}${findings}</div>
+        <div class="muted"><div>${esc(t.request)}</div>${t.step ? `<div class="mono ellipsis" title="${esc(t.step)}">${esc(t.step)}</div>` : ""}${links ? `<div>${links}</div>` : ""}${findings}${taskControls(control, t)}</div>
         <div>${waits || `<span class="faint">not waiting</span>`}</div>
         <div style="text-align:right">${t.result ? `<span class="outcome-${esc(t.result.outcome)}" title="${esc(t.result.summary)}">${esc(t.result.outcome)} · g${t.result.generation}</span>` : `<span class="faint">no result</span>`}
         ${t.changes.map((u) => `<div><a href="${esc(webLink(u))}" target="_blank" rel="noreferrer">${icon("change", "sm")} ${esc(u.split("/").slice(-3).join("/").replace("/pull/", "#"))}</a></div>`).join("")}</div></div>`;
@@ -1610,6 +1613,7 @@ document.addEventListener("click", (event) => {
   const lb = target.closest<HTMLElement>("[data-lightbox]");
   if (lb) return openLightbox(lb.dataset.lightbox ?? "", Number(lb.dataset.index ?? 0));
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
+  if (handleFleetAction(action, target)) return;
   const box = state.lightbox;
   switch (action) {
     case "collapse":
@@ -1890,6 +1894,7 @@ function connect() {
   };
 }
 
+initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
 setInterval(refreshAgo, 1000);
 
 applyRail();

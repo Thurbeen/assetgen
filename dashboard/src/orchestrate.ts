@@ -1,0 +1,204 @@
+import { execFile } from "node:child_process";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { appendFileSync, readFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import type { Config, FleetControl } from "./config.ts";
+import { Refused } from "./review.ts";
+
+const FLEET_TIMEOUT_MS = 15_000;
+const ACTIONS_PER_MINUTE = 20;
+const START_TTL_MS = 15 * 60_000;
+const MAX_TEXT = 8000;
+const TASK_NAME = /^[a-z0-9][a-z0-9.-]*$/;
+const DECLARED_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+type Fleet = NonNullable<Config["fleet"]>;
+type Manifest = { kind?: string; metadata?: { name?: string }; spec?: Record<string, unknown> };
+type Template = { budget?: string; variables?: string[]; tasks?: Manifest[] };
+type Start = { names: string[]; manifests: Manifest[]; at: number };
+
+const starts = new Map<string, Start>();
+const recent: number[] = [];
+
+export const identityOf = (control: FleetControl) =>
+  control.logins.length && control.secretFile
+    ? "tailnet-or-secret"
+    : control.logins.length
+      ? "tailnet"
+      : control.secretFile
+        ? "secret"
+        : "none";
+
+export function fleetControlSummary(config: Config) {
+  const control = config.fleet?.control;
+  return {
+    orchestration: control?.orchestration ?? false,
+    terminal: control?.terminal ?? false,
+    identity: control ? identityOf(control) : "none",
+  };
+}
+
+function readSecret(file: string): string | undefined {
+  try {
+    return readFileSync(file, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameText(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function caller(req: IncomingMessage, control: FleetControl): string | undefined {
+  const login = req.headers["tailscale-user-login"];
+  if (typeof login === "string" && control.logins.includes(login) && LOOPBACK.has(req.socket.remoteAddress ?? ""))
+    return login;
+  const given = req.headers["x-assetgen-secret"];
+  const secret = control.secretFile ? readSecret(control.secretFile) : undefined;
+  if (secret && typeof given === "string" && sameText(given, secret)) return "secret";
+  return undefined;
+}
+
+export const ignoreClosedPipe = () => {};
+
+export function runFleet(fleet: Fleet, args: string[], stdin?: string): Promise<{ code: number; stdout: string }> {
+  return new Promise((resolve) => {
+    const child = execFile(
+      fleet.command[0],
+      [...fleet.command.slice(1), ...args],
+      { timeout: FLEET_TIMEOUT_MS, maxBuffer: 16 << 20 },
+      (error, stdout) => resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout }),
+    );
+    child.stdin?.on("error", ignoreClosedPipe);
+    child.stdin?.end(stdin ?? "");
+  });
+}
+
+const text = (value: unknown, field: string): string => {
+  if (typeof value !== "string" || !value.trim() || value.length > MAX_TEXT || value.includes("\0"))
+    throw new Refused(400, `${field} must be text of 1 to ${MAX_TEXT} characters`);
+  return value;
+};
+
+const matching = (value: unknown, pattern: RegExp, field: string): string => {
+  if (typeof value !== "string" || !pattern.test(value)) throw new Refused(400, `${field} is not a valid name`);
+  return value;
+};
+
+function throttle() {
+  const now = Date.now();
+  while (recent.length && now - recent[0] > 60_000) recent.shift();
+  if (recent.length >= ACTIONS_PER_MINUTE) throw new Refused(429, "too many actions in the last minute");
+  recent.push(now);
+}
+
+function audit(control: FleetControl, who: string, action: string, argv: string[], code: number) {
+  if (!control.audit) return;
+  appendFileSync(control.audit, `${JSON.stringify({ at: new Date().toISOString(), who, action, argv, code })}\n`);
+}
+
+async function act(fleet: Fleet, who: string, action: string, args: string[], logged: string[], stdin?: string) {
+  throttle();
+  const { code, stdout } = await runFleet(fleet, args, stdin);
+  audit(fleet.control, who, action, logged, code);
+  if (code !== 0) throw new Refused(502, `fleet ${args[0]} failed with exit code ${code}`);
+  return stdout;
+}
+
+function loadTemplate(control: FleetControl, name: unknown): Template {
+  const file = typeof name === "string" ? control.templates[name] : undefined;
+  if (!file) throw new Refused(404, "no such template");
+  return JSON.parse(readFileSync(file, "utf8")) as Template;
+}
+
+const limitsOf = (manifest: Manifest) => {
+  const spec = manifest.spec ?? {};
+  const field = (key: string) => (typeof spec[key] === "string" ? (spec[key] as string) : "");
+  const configRef = spec.configRef as { name?: string } | string | undefined;
+  return {
+    name: manifest.metadata?.name ?? "",
+    harness: field("harness"),
+    model: field("model"),
+    host: field("host"),
+    pauseAfterMs: typeof spec.pauseAfterMs === "number" ? spec.pauseAfterMs : null,
+    configRef: typeof configRef === "string" ? configRef : (configRef?.name ?? ""),
+  };
+};
+
+export function templates(config: Config) {
+  const control = (config.fleet as Fleet).control;
+  return {
+    templates: Object.keys(control.templates).map((name) => {
+      const template = loadTemplate(control, name);
+      return {
+        name,
+        budget: template.budget ?? "",
+        variables: template.variables ?? [],
+        tasks: (template.tasks ?? []).map(limitsOf),
+      };
+    }),
+  };
+}
+
+function fill(value: unknown, variables: Record<string, string>): unknown {
+  if (typeof value === "string") return value.replace(/\{\{(\w+)\}\}/g, (whole, key) => variables[key] ?? whole);
+  if (Array.isArray(value)) return value.map((item) => fill(item, variables));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item, variables)]));
+  return value;
+}
+
+const applyArgs = (manifests: Manifest[], dispatch: boolean) =>
+  JSON.stringify({ items: manifests.map((m) => ({ ...m, spec: { ...m.spec, dispatch } })) });
+
+export async function fleetAction(config: Config, who: string, action: string, body: unknown) {
+  const fleet = config.fleet as Fleet;
+  const input = (body ?? {}) as Record<string, unknown>;
+  if (action === "send") {
+    const task = matching(input.task, TASK_NAME, "task");
+    const message = text(input.text, "text");
+    const answers = input.answers === undefined ? [] : ["--answers", matching(input.answers, DECLARED_ID, "answers")];
+    await act(fleet, who, "send", ["send", task, ...answers, "--", message], ["send", task, ...answers]);
+    return { ok: true };
+  }
+  if (action === "pause" || action === "wake") {
+    const task = matching(input.task, TASK_NAME, "task");
+    const args = action === "pause" ? ["pause", task] : ["attach", "--wake", "--json", task];
+    await act(fleet, who, action, args, args);
+    return { ok: true };
+  }
+  if (action === "start") {
+    const template = loadTemplate(fleet.control, input.template);
+    const given = (input.variables ?? {}) as Record<string, unknown>;
+    const variables = Object.fromEntries(
+      (template.variables ?? []).map((key) => [key, text(given[key], key).trim()]),
+    ) as Record<string, string>;
+    const manifests = (template.tasks ?? []).map((task) => fill(task, variables) as Manifest);
+    if (!manifests.length || manifests.some((m) => m.kind !== "Task"))
+      throw new Refused(400, "a template holds Tasks only");
+    const names = manifests.map((m) => matching(m.metadata?.name, TASK_NAME, "Task name"));
+    await act(fleet, who, "start", ["apply", "-"], ["apply", ...names], applyArgs(manifests, false));
+    const id = randomUUID();
+    starts.set(id, { names, manifests, at: Date.now() });
+    return { id, budget: template.budget ?? "", tasks: manifests.map(limitsOf) };
+  }
+  if (action === "dispatch" || action === "cancel") {
+    const id = typeof input.id === "string" ? input.id : "";
+    const start = starts.get(id);
+    if (!start || Date.now() - start.at > START_TTL_MS) throw new Refused(404, "no such start waiting");
+    starts.delete(id);
+    if (action === "dispatch")
+      await act(fleet, who, "dispatch", ["apply", "-"], ["apply", ...start.names], applyArgs(start.manifests, true));
+    else
+      for (const name of start.names)
+        await act(fleet, who, "cancel", ["delete", "task", name], ["delete", "task", name]);
+    return { ok: true, tasks: start.names };
+  }
+  throw new Refused(404, "no such action");
+}
+
+export const isTaskName = (value: string | null): value is string => value !== null && TASK_NAME.test(value);

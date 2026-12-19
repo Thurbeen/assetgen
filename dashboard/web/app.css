@@ -2877,3 +2877,56 @@ details.rules ul {
 .outside {
   margin-top: var(--gap);
 }
+
+.fleet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.fleet-dialog {
+  max-width: min(960px, calc(100vw - 24px));
+  width: 100%;
+  border: 1px solid var(--line, #333);
+  border-radius: 10px;
+  background: var(--panel, #15151a);
+  color: inherit;
+  padding: 18px;
+}
+.fleet-dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.fleet-dialog label {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+.fleet-dialog textarea,
+.fleet-dialog input,
+.fleet-dialog select {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px;
+  min-width: 0;
+}
+.fleet-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.fleet-limits {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.fleet-limits th,
+.fleet-limits td {
+  text-align: left;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line, #333);
+}
+.fleet-terminal {
+  overflow: auto;
+  max-height: 70vh;
+}

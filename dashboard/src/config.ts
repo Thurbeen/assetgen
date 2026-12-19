@@ -25,7 +25,7 @@ export type Config = {
   };
   qa: { findings?: string; reviewed?: string };
   review: { decisions?: string; notify: Notify[]; views: Record<string, string[]> };
-  fleet?: { command: string[]; requestLabel?: string; labels: FleetLabels };
+  fleet?: { command: string[]; requestLabel?: string; labels: FleetLabels; control: FleetControl };
   palette?: Palette;
   device?: { proc: string; sys: string; nvidiaSmi: string[]; sampleSeconds: number };
   steps: StepLabels;
@@ -59,7 +59,16 @@ type Raw = {
     views?: Record<string, string[]>;
     notify?: { name: string; command: string[]; intro?: string }[];
   };
-  fleet?: { command?: string[]; request_label?: string; labels?: Record<string, string> };
+  fleet?: {
+    command?: string[];
+    request_label?: string;
+    labels?: Record<string, string>;
+    orchestration?: boolean;
+    terminal_view?: boolean;
+    templates?: Record<string, string>;
+    access?: { secret_file?: string; tailnet_logins?: string[] };
+    audit?: string;
+  };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
   steps?: { labels?: Record<string, string>; gates?: Record<string, string>; order?: string[] };
   palette?: {
@@ -73,7 +82,31 @@ type Raw = {
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
+export type FleetControl = {
+  orchestration: boolean;
+  terminal: boolean;
+  templates: Record<string, string>;
+  secretFile?: string;
+  logins: string[];
+  audit?: string;
+};
+
 export type FleetLabels = { project?: string; role?: string; step?: string; asset?: string; run?: string };
+
+function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
+  const path = (value: unknown) => (typeof value === "string" && value ? expandHome(value) : undefined);
+  const logins = fleet.access?.tailnet_logins;
+  return {
+    orchestration: fleet.orchestration === true,
+    terminal: fleet.terminal_view === true,
+    templates: Object.fromEntries(
+      Object.entries(textMap(fleet.templates)).map(([name, file]) => [name, expandHome(file)]),
+    ),
+    secretFile: path(fleet.access?.secret_file),
+    logins: Array.isArray(logins) ? logins.filter((login) => typeof login === "string" && login) : [],
+    audit: path(fleet.audit),
+  };
+}
 
 export type Dashboard = { title: string; projects: Config[] };
 
@@ -184,7 +217,12 @@ function loadProject(raw: Raw): Config {
       notify: (raw.review?.notify ?? []).map((n) => ({ name: n.name, command: n.command, intro: n.intro ?? "" })),
     },
     fleet: raw.fleet?.command?.length
-      ? { command: raw.fleet.command, requestLabel: raw.fleet.request_label, labels: textMap(raw.fleet.labels) }
+      ? {
+          command: raw.fleet.command,
+          requestLabel: raw.fleet.request_label,
+          labels: textMap(raw.fleet.labels),
+          control: fleetControl(raw.fleet),
+        }
       : undefined,
     steps: {
       labels: textMap(steps?.labels),
