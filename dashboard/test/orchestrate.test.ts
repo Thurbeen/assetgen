@@ -105,6 +105,7 @@ describe("who may act", () => {
   const control = {
     orchestration: true,
     terminal: true,
+    terminalInput: false,
     templates: {},
     logins: [LOGIN],
     secretFile: undefined,
@@ -447,7 +448,13 @@ describe("Fleet orchestration, switched on", () => {
   });
 
   test("the page serves the terminal emulator it loads", async () => {
-    for (const file of ["/xterm.mjs", "/xterm.css", "/xterm-addon-fit.mjs", "/xterm-addon-webgl.mjs", "/fleet-control.js"])
+    for (const file of [
+      "/xterm.mjs",
+      "/xterm.css",
+      "/xterm-addon-fit.mjs",
+      "/xterm-addon-webgl.mjs",
+      "/fleet-control.js",
+    ])
       assert.equal((await fetch(base + file)).status, 200, file);
   });
 
@@ -577,6 +584,14 @@ describe("typing into a terminal", () => {
       await new Promise((r) => setTimeout(r, 50));
     return readFileSync(stdin);
   };
+
+  test("the summary says who may type: the app only, everyone allowed, or nobody", async () => {
+    const typing = async (base: string) =>
+      ((await (await fetch(`${base}/api/summary`)).json()) as { fleetControl: { typing: unknown } }).fleetControl
+        .typing;
+    assert.equal(await typing((await setup({})).base), "app");
+    assert.equal(await typing((await setup({ terminal_input: true })).base), "config");
+  });
 
   test("the viewer gets an unguessable id first, and the app may type", async () => {
     const { root, base } = await setup({});

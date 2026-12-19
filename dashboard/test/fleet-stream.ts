@@ -39,3 +39,13 @@ process.stdin.on("end", () => process.exit(0));
   );
   return script;
 }
+
+export function parseFrames(bytes: Buffer): { type: number; payload: string }[] {
+  const found: { type: number; payload: string }[] = [];
+  for (let at = 0; at + 5 <= bytes.length; ) {
+    const length = bytes.readUInt32BE(at + 1);
+    found.push({ type: bytes[at], payload: bytes.subarray(at + 5, at + 5 + length).toString("utf8") });
+    at += 5 + length;
+  }
+  return found;
+}
