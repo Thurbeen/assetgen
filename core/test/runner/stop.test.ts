@@ -166,3 +166,21 @@ test("a batch whose only stage was stopped through another batch can be stopped 
   assert.equal(queueEntry(world, "turns-2").stop?.reason, "replaced by turns-1");
   assert.equal(trainRecord(world)?.stop?.reason, REASON);
 });
+
+test("resuming one of two stopped batches that share a job runs it, and the other stays stopped in the queue", async () => {
+  const world = makeWorld();
+  const release = queueTraining(world);
+  await leaveARunningJob(world);
+  writeFileSync(release, "");
+  addBatch(world, batch(world, "turns-2", ["lantern"], [stage("train", { params: { hold_until_file: release } })]));
+  assert.equal(cli(world, "stop", "--batch", "turns-1", "--reason", REASON).code, 0);
+  assert.equal(cli(world, "stop", "--batch", "turns-2", "--reason", "replaced by turns-1").code, 0);
+
+  assert.equal(cli(world, "resume", "--batch", "turns-2").code, 0);
+  const resumed = cliJson<RunReport>(world, "run");
+
+  assert.equal(resumed.code, 0, resumed.stderr);
+  assert.deepEqual(started(world), ["lantern/train", "lantern/train"]);
+  assert.equal(trainRecord(world)?.state, "checked");
+  assert.equal(queueEntry(world, "turns-1").state, "stopped");
+});
