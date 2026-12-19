@@ -9,6 +9,7 @@ import type { StatusReport } from "../../src/runner/status.ts";
 import { heroManifest, makeStore } from "../fixture-store.ts";
 import {
   addBatch,
+  askForARedo,
   batch,
   cli,
   cliJson,
@@ -16,6 +17,7 @@ import {
   fakeWorker,
   makeWorld,
   readManifestJson,
+  redoAnsweredByAnotherBatch,
   review,
   stage,
   started,
@@ -255,6 +257,44 @@ test("a redo request runs before an asset under way and a new asset, into a new 
   assert.match(readFileSync(join(world.store, "anvil", "concept", "r1-2", "concept.txt"), "utf8"), /redo \[too dark\]/);
   assert.match(readFileSync(join(world.store, "anvil", "views", "r1-2", "views.txt"), "utf8"), /redo \[too dark\]/);
   assert.equal(cliJson<RunReport>(world, "run").report.ran, 0);
+});
+
+test("a redo answered by a later round of another batch plans no job for that asset and stage", () => {
+  const world = makeWorld();
+  redoAnsweredByAnotherBatch(world);
+  assert.equal(stateOf(world, "anvil", "concept", "r1-2"), "checked");
+  const before = started(world).length;
+
+  const run = cliJson<RunReport>(world, "run");
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(started(world).slice(before), []);
+  const status = cliJson<StatusReport>(world, "status");
+  const answered = status.report.batches
+    .find((entry) => entry.name === "a-first")
+    ?.assets[0]?.stages.find((entry) => entry.stage === "concept");
+  assert.equal(answered?.state, "redo");
+  assert.equal(answered?.note, "redo of r1 answered by r1-2");
+  const steps = stepsReport(world.store)
+    .assets.find((asset) => asset.id === "anvil")
+    ?.runs.find((entry) => entry.batch === "a-first")?.steps;
+  assert.match(steps?.find((entry) => entry.id === "concept")?.detail ?? "", /answered by r1-2/);
+  assert.match(steps?.find((entry) => entry.id === "concept.gate")?.detail ?? "", /answered by r1-2/);
+  const reviews = JSON.parse(readFileSync(join(world.store, "_pipeline", "reviews.json"), "utf8"));
+  assert.deepEqual(
+    reviews.entries.map((entry: { decision: string; round: string }) => [entry.decision, entry.round]),
+    [["redo", "r1"]],
+  );
+});
+
+test("a redo with no later round still plans its job", () => {
+  const world = makeWorld();
+  askForARedo(world);
+  const before = started(world).length;
+
+  const run = cliJson<RunReport>(world, "run");
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(started(world).slice(before), ["anvil/concept"]);
+  assert.equal(readManifestJson(world, "anvil").rounds["r1-2"]?.redo_of, "r1");
 });
 
 test("a stage of an asset under way runs before the first stage of a new asset listed earlier", () => {

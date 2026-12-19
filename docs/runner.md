@@ -135,6 +135,8 @@ A decision counts only while the sha256 in the entry, the sha256 in the manifest
 
 A redo request runs the stage again with the comments in `params.redo_comments`, which changes the job key.
 
+A later round answers a redo too: once another round of the same asset and stage, created after the redo request, is `checked` or beyond, the runner plans nothing more for the redo. That round may come from another batch, with other params. `status` notes `redo of <round> answered by <later round>`, and on the Runs page the stage and its gate say `answered by <later round>`. The answer is read from the manifest each time; `reviews.json` keeps the redo request as it was written.
+
 ## Bulk storage
 
 A store may have a bulk root: a folder on a large local disk that is not synced. `--bulk PATH` or the `BULK_ROOT` variable names it; without either, the runner takes the store's bulk folder from the dashboard config (its `bulk`, or `<bulk_root>/<project id>`). With none of them, `run` warns and writes into the store. With one, the runner writes every new output to `<bulk root>/<asset>/<stage>/<round>/<file>` and its job folders to `<bulk root>/_pipeline/jobs/`. The store keeps the manifests, reviews, approvals and queue: a manifest entry is the pointer to its file. A reader looks in the store first, then in the bulk root. When a person approves a stage, its image outputs are copied into the store, so approved images stay synced; meshes and every other output stay on the bulk disk. Without a bulk root everything stays in the store, as before. The runner never moves or deletes a file that is already in the store; it still waits for a worker left running in the store's old job folders before it starts a job.

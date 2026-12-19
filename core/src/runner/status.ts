@@ -45,7 +45,13 @@ function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | unde
   const noted = note ? { note } : {};
   if (plan.kind === "waiting") return { stage: plan.stage, state: "queued", waiting: plan.reason };
   if (plan.kind === "done")
-    return { stage: plan.stage, state: plan.record.state, round: plan.round, job_key: plan.record.job_key, ...noted };
+    return {
+      stage: plan.stage,
+      state: plan.record.state,
+      round: plan.round,
+      job_key: plan.record.job_key,
+      ...(plan.answeredBy ? { note: `redo of ${plan.round} answered by ${plan.answeredBy}` } : noted),
+    };
   if (plan.kind === "failed") return { stage: plan.stage, state: "failed", error: plan.error };
   const previous = plan.previous;
   if (previous?.state === "failed")
