@@ -131,13 +131,18 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
           record,
           reviews.filter((entry) => entry.asset === asset && entry.round === round && entry.stage === stage),
         );
-        const answeredBy = decision.requestedAt && laterRoundOf(manifest, round, stage, decision.requestedAt);
-        reviewed.decisions.set(record, answeredBy ? { ...decision, answeredBy } : decision);
+        reviewed.decisions.set(record, decision);
         if (decision.state === record.state) continue;
         record.state = decision.state;
         reviewed.changed.add(asset);
       }
     }
+    for (const { stages } of Object.values(manifest.rounds))
+      for (const [stage, record] of Object.entries(stages)) {
+        const decision = reviewed.decisions.get(record);
+        const answeredBy = decision?.requestedAt && laterRoundOf(manifest, stage, decision.requestedAt);
+        if (decision && answeredBy) reviewed.decisions.set(record, { ...decision, answeredBy });
+      }
   }
   return reviewed;
 }
@@ -145,11 +150,11 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
 const answers = (record: StageRecord | undefined) =>
   record !== undefined && (RANK[record.state] >= RANK.checked || record.state === "redo");
 
-function laterRoundOf(manifest: Manifest, redone: string, stage: string, requestedAt: string): string | undefined {
+function laterRoundOf(manifest: Manifest, stage: string, requestedAt: string): string | undefined {
   const after = Date.parse(requestedAt);
   const later = Object.entries(manifest.rounds)
     .map(([round, { created_at, stages }]) => ({ round, created: Date.parse(created_at), record: own(stages, stage) }))
-    .filter(({ round, created, record }) => round !== redone && created > after && answers(record));
+    .filter(({ created, record }) => created > after && answers(record));
   return later.sort((a, b) => a.created - b.created)[0]?.round;
 }
 

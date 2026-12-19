@@ -312,6 +312,21 @@ test("a redo answered by a later round stays answered when that round is redone 
   assert.equal(readManifestJson(world, "anvil").rounds["r1-3"]?.redo_of, "r1-2");
 });
 
+test("a redo stays answered by a later round that a failed check left produced and that is then redone", () => {
+  const world = makeWorld();
+  redoAnsweredByAnotherBatch(world);
+  const path = join(world.store, "anvil", "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  manifest.rounds["r1-2"].stages.concept.state = "produced";
+  writeFileSync(path, JSON.stringify(manifest));
+  const outputs = readManifestJson(world, "anvil").rounds["r1-2"]?.stages.concept?.outputs ?? {};
+  review(world, [{ asset: "anvil", round: "r1-2", stage: "concept", decision: "redo", outputs, comment: "warmer" }]);
+
+  const status = cliJson<StatusReport>(world, "status");
+  const answered = status.report.batches.find((entry) => entry.name === "a-first")?.assets[0]?.stages[0];
+  assert.equal(answered?.note, "redo of r1 answered by r1-2");
+});
+
 test("a redo with no later round still plans its job", () => {
   const world = makeWorld();
   askForARedo(world);
