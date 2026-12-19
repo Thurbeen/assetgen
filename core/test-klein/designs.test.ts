@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type BatchATemplate, pickDesign } from "../src/gate-1.ts";
+import { type BatchATemplate, type Picked, pickDesign } from "../src/gate-1.ts";
 import { readQueue } from "../src/runner/queue.ts";
 import { recordReview } from "../src/runner/reviews.ts";
 import { applyReviews, loadManifests, planBatch, readReviews } from "../src/runner/plan.ts";
@@ -11,7 +11,8 @@ import { previewBatch } from "../src/workers/klein/designs.ts";
 import type { KleinAsset } from "../src/workers/klein/index.ts";
 import { workflowReport } from "../src/workflow.ts";
 import { readManifestJson, type World } from "../test/runner/support.ts";
-import { PROFILE, queue, run, world as newWorld } from "./support.ts";
+import { SETTINGS_FILE } from "../src/rental/settings.ts";
+import { PROFILE, queue, run, world as emptyWorld } from "./support.ts";
 
 const hero: KleinAsset = {
   id: "hero",
@@ -33,6 +34,21 @@ const BATCH_A: BatchATemplate = {
     seconds_per_job: 30,
   },
 };
+
+async function newWorld() {
+  const made = await emptyWorld();
+  mkdirSync(join(made.world.store, "_pipeline"), { recursive: true });
+  writeFileSync(
+    join(made.world.store, SETTINGS_FILE),
+    JSON.stringify({ version: 2, rentals: { enabled: true, ceiling: 5 } }),
+  );
+  return made;
+}
+
+function queuedBy(picked: Picked) {
+  assert.ok(picked.queued, "the pick queued batch A");
+  return picked.queued;
+}
 
 const sha256OfFile = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -82,7 +98,7 @@ test("picking design 2 at gate 1 approves the preview and queues batch A with de
   const world = await previewed();
   const design = "preview/r1/design-2.png";
 
-  const { queued: entry } = pick(world, 2);
+  const entry = queuedBy(pick(world, 2));
 
   const [asset] = entry.batch.assets;
   assert.deepEqual(asset?.inputs, {
@@ -152,7 +168,7 @@ test("picking another design replaces the queued batch A, so one design per roun
   const world = await previewed();
   pick(world, 1);
 
-  const { queued: entry } = pick(world, 3);
+  const entry = queuedBy(pick(world, 3));
 
   assert.deepEqual(queued(world), ["previews", "a1-hero"]);
   assert.deepEqual(Object.keys(entry.batch.assets[0]?.inputs?.concept ?? {}), ["preview/design-3.png"]);
@@ -211,7 +227,7 @@ test("a pick builds batch A from the brief of the round it picks in, not from a 
     );
   assert.deepEqual((await run(world)).failed, []);
 
-  const { queued: entry } = pick(world, 1);
+  const entry = queuedBy(pick(world, 1));
 
   const concept = entry.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
   assert.match(concept.draws[0]?.prompt ?? "", /short cape/);
@@ -231,14 +247,16 @@ test("after none of the designs is kept, the redrawn designs can be picked in th
   const redrawn = Object.keys(readManifestJson(world, "hero").rounds["r1-2"]?.stages.preview?.outputs ?? {});
   assert.ok(redrawn.includes("preview/r1-2/design-2.png"), JSON.stringify(redrawn));
 
-  const { queued: entry } = pickDesign(world.store, {
-    asset: "hero",
-    round: "r1-2",
-    design: 2,
-    by: "owner",
-    profile: PROFILE,
-    batchA: BATCH_A,
-  });
+  const entry = queuedBy(
+    pickDesign(world.store, {
+      asset: "hero",
+      round: "r1-2",
+      design: 2,
+      by: "owner",
+      profile: PROFILE,
+      batchA: BATCH_A,
+    }),
+  );
 
   assert.deepEqual(
     Object.values(entry.batch.assets[0]?.inputs?.concept ?? {}).map((pin) => pin.file),
@@ -266,14 +284,16 @@ test("a pick takes the brief of the batch that names its round before a batch wh
     );
   assert.deepEqual((await run(world)).failed, []);
 
-  const { queued: entry } = pickDesign(world.store, {
-    asset: "hero",
-    round: "r1-2",
-    design: 1,
-    by: "owner",
-    profile: PROFILE,
-    batchA: BATCH_A,
-  });
+  const entry = queuedBy(
+    pickDesign(world.store, {
+      asset: "hero",
+      round: "r1-2",
+      design: 1,
+      by: "owner",
+      profile: PROFILE,
+      batchA: BATCH_A,
+    }),
+  );
 
   const concept = entry.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
   assert.match(concept.draws[0]?.prompt ?? "", /short cape/);
@@ -284,7 +304,7 @@ test("previews draw on distilled klein 4B and batch A on base 4B, and a project 
   const record = previewOf(world);
   assert.equal(record.params.model, "klein-4b");
   assert.equal(record.provenance.model_revision, "stand-in@1/klein-4b");
-  const concept = pick(world, 2).queued.batch.assets[0]?.params.concept as { model?: string };
+  const concept = queuedBy(pick(world, 2)).batch.assets[0]?.params.concept as { model?: string };
   assert.equal(concept.model, "klein-base-4b");
 
   const swapped = {
@@ -293,6 +313,6 @@ test("previews draw on distilled klein 4B and batch A on base 4B, and a project 
   };
   const preview = previewBatch({ name: "p", project: "Fixture", round: "r1", profile: swapped, assets: [hero] });
   assert.equal((preview.assets[0]?.params.preview as { model?: string } | undefined)?.model, "klein-base-4b");
-  const repicked = pick(world, 1, swapped).queued.batch.assets[0]?.params.concept as { model?: string };
+  const repicked = queuedBy(pick(world, 1, swapped)).batch.assets[0]?.params.concept as { model?: string };
   assert.equal(repicked.model, "klein-4b");
 });

@@ -1,6 +1,7 @@
 import { type AdapterLoopReport, adapterReport } from "./adapters.ts";
 import type { ProjectConfig } from "./project/schema.ts";
 import type { RentalInstance } from "./rentals-report.ts";
+import { PREVIEW_STAGE, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { seedsOf } from "./seeds.ts";
 import { type AssetSteps, type Run, type Step, type StepsReport, stepsReport } from "./steps.ts";
 
@@ -33,7 +34,7 @@ export const workflowSpec = (configured: ProjectConfig["workflow"] = {}): Workfl
   gates: configured.gates ?? DEFAULT_WORKFLOW.gates,
 });
 
-export type PositionStatus = "waits-on-user" | "failed" | "stopped" | "running" | "queued" | "done";
+export type PositionStatus = "waits-on-user" | "waits-on-rental" | "failed" | "stopped" | "running" | "queued" | "done";
 
 export type AssetPosition = {
   asset: string;
@@ -133,9 +134,26 @@ const laneRental = ({ name, id, batch, gpu_type, state, cost, forgotten }: Renta
   forgotten,
 });
 
+const BATCH_A_FIRST_STAGE = "concept";
+
+const pickedPreviewsOnly = (run: Run) =>
+  run.steps.some((step) => step.kind === "gate" && step.stage === PREVIEW_STAGE) &&
+  run.steps.every((step) => step.stage === PREVIEW_STAGE);
+
+function waitingForARental(position: AssetPosition, run: Run, spec: WorkflowSpec): AssetPosition {
+  if (position.status !== "done" || !pickedPreviewsOnly(run)) return position;
+  const lane = spec.lanes.find((candidate) => candidate.stages.includes(BATCH_A_FIRST_STAGE))?.id ?? null;
+  return { ...position, lane, stage: null, status: "waits-on-rental", detail: WAITS_FOR_A_RENTAL };
+}
+
 function assetPosition(asset: AssetSteps, spec: WorkflowSpec): AssetPosition | undefined {
   const positions = asset.runs.map((run) => positionOf(asset, run, spec));
-  return positions.find((position) => position.status === "waits-on-user") ?? positions.at(-1);
+  const last = asset.runs.at(-1);
+  const latest = positions.at(-1);
+  return (
+    positions.find((position) => position.status === "waits-on-user") ??
+    (latest && last ? waitingForARental(latest, last, spec) : latest)
+  );
 }
 
 export const workflowReport = (store: string, configured: ProjectConfig["workflow"] = {}, now = Date.now()) =>
