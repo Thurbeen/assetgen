@@ -27,7 +27,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | `rentals.minComputeShare` | none | A batch whose compute share of its billed seconds is under this (0 to 1) opens a finding. |
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
 | `rentals.startTimeoutSeconds` | `600` | How long a new instance may take before its worker answers; past it, it is deleted. |
-| `rentals.maxInstanceSeconds` | none | The watchdog deletes an instance older than this, even while its runner still runs. Set it: it is the only limit on a job that hangs. |
+| `rentals.maxInstanceSeconds` | none | The watchdog deletes an instance older than this, even while its runner still runs. Set it: below the budget ceiling, it is the only limit on a job that hangs. |
 | `rentals.pollMs` | `1000` | How often a starting instance is asked for its state. |
 | `rentals.baseUrl` | `https://api.runpod.io/v2` | The provider's API. The API key is sent to whatever URL is set here. |
 | `rentals.prices` | none | USD per hour for one GPU, by RunPod GPU type id. Read only by the dry run. |
@@ -98,7 +98,7 @@ A worker reports `gpu_samples` in its result: one per second with its utilisatio
 
 ## Events
 
-Each change of an instance record is published in the runner's [event stream](runner.md#events) as `assetsmith.rental.requested`, `.starting`, `.running`, `.deleted` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
+Each change of an instance record is published in the runner's [event stream](runner.md#events) as `assetsmith.rental.requested` (written under the former name for one release, see [Events](runner.md#events)), `.starting`, `.running`, `.deleted` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
 
 ## RunPod
 

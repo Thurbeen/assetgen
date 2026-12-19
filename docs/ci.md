@@ -64,6 +64,10 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 
 `orjson`, which `gradio` pulls in, has advisories with no fixed version. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`, so the recipe fails again as soon as a fixed version is published. Once `uv.lock` holds it, empty that list.
 
+## The former name
+
+`lint` fails on the project's former name in any tracked file outside `former_name_files` in the justfile, except where it matches `former_name_tokens`. Those files keep the previous release's names working: commands, variables, config folders, labels, event types, headers and the keychain service. Delete them, and empty both lists, in the release after the rename.
+
 ## Repository settings
 
 No file in the repository sets these; an owner does, under Settings:

@@ -168,7 +168,7 @@ _pipeline/jobs/<job key>/
 
 ## Events
 
-`run` publishes through `fleet event publish --board assetsmith`, and skips with one line on stderr when `fleet` is not on the `PATH`. A failed publish never fails a job. Every event is also appended to `_pipeline/events.jsonl`. When a job folder is removed, its `worker.log` is kept as `_pipeline/logs/<job key>.log`.
+`run` publishes through `fleet event publish` to the board `BOARD` names in `core/src/runner/events.ts`, and skips with one line on stderr when `fleet` is not on the `PATH`. A failed publish never fails a job. Every event is also appended to `_pipeline/events.jsonl`. When a job folder is removed, its `worker.log` is kept as `_pipeline/logs/<job key>.log`.
 
 | Type | When |
 | --- | --- |
@@ -178,5 +178,7 @@ _pipeline/jobs/<job key>/
 | `assetsmith.stage.failed`, `.stopped` | a job failed, or `stop` recorded a stop |
 | `assetsmith.batch.finished`, `.refused` | a batch ran a job or changed state, or broke a rule |
 | `assetsmith.rental.*` | see [Rented GPUs](rental.md#events) |
+
+For one release after the rename, events are written under the former name, as `assetgen.stage.*`, `assetgen.batch.*` and `assetgen.rental.*`, to the board and to `events.jsonl`, so a dashboard of the previous release still reads them. Readers accept both names. The table gives the new names; subscribe to the old ones until writes switch.
 
 The subject is `<asset>/<stage>` or the batch name; the correlation is the batch name. The data is in `core/schemas/event.schema.json`.
