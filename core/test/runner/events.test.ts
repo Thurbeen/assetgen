@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { fleetPublisher } from "../../src/runner/events.ts";
+import { BOARD, fleetPublisher } from "../../src/runner/events.ts";
 import { addToQueue } from "../../src/runner/queue.ts";
 import { runQueue } from "../../src/runner/runner.ts";
 import { batch, capture, cli, addBatch, idleGpu, makeWorld, stage, type World } from "./support.ts";
@@ -70,7 +70,7 @@ test("a finished batch publishes nothing when it is run again", async () => {
   assert.deepEqual(again.events, []);
 });
 
-test("the Fleet publisher runs fleet event publish on the Board assetsmith", async () => {
+test("the Fleet publisher runs fleet event publish on the board", async () => {
   const world = makeWorld();
   const publish = fleetPublisher({ PATH: world.env.PATH ?? "" });
   assert.ok(publish);
@@ -86,7 +86,7 @@ test("the Fleet publisher runs fleet event publish on the Board assetsmith", asy
     "event",
     "publish",
     "--board",
-    "assetsmith",
+    BOARD,
     "--type",
     "assetsmith.stage.produced",
     "--subject",
