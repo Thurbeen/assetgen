@@ -20,6 +20,7 @@ export const ICONS = {
   history: "history",
   back: "arrow-left",
   fleet: "radar",
+  settings: "settings",
   collapse: "panel-left-close",
   expand: "panel-left-open",
   gpu: "microchip",

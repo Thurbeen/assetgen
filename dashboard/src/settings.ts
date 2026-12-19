@@ -1,0 +1,146 @@
+import { existsSync, statfsSync } from "node:fs";
+import { listAssets } from "../../core/src/store.ts";
+import {
+  clearRentalKeyAsync,
+  type KeychainLookup,
+  lookupRentalKeyAsync,
+  storeRentalKeyAsync,
+} from "../../core/src/rental/keychain.ts";
+import { runpod } from "../../core/src/rental/runpod.ts";
+import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src/rental/settings.ts";
+import type { Config, Dashboard, FleetControl } from "./config.ts";
+import { audit, identityOf, throttle } from "./orchestrate.ts";
+import { Refused } from "./review.ts";
+
+const MAX_KEY_LENGTH = 512;
+const STATUS_TIMEOUT_MS = 2000;
+
+let known: "stored" | "absent" | undefined;
+
+const nameOf = (status: KeychainLookup["status"]) => (status === "found" ? "stored" : status);
+
+async function keychainStatus(env: NodeJS.ProcessEnv) {
+  const refreshed = lookupRentalKeyAsync(env, STATUS_TIMEOUT_MS).then(({ status }) => {
+    const name = nameOf(status);
+    if (name === "stored" || name === "absent") known = name;
+    return name;
+  });
+  return known ?? (await refreshed);
+}
+
+function root(project: Config) {
+  const exists = existsSync(project.store);
+  const stats = exists ? statfsSync(project.store) : undefined;
+  return {
+    id: project.id,
+    title: project.name,
+    store: project.store,
+    exists,
+    ...(stats ? { freeBytes: stats.bavail * stats.bsize } : {}),
+    assets: exists ? listAssets(project.store).length : 0,
+  };
+}
+
+export async function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {
+  const settings = existsSync(config.store) ? readSettings(config.store) : { version: 2 as const };
+  const control = config.fleet?.control;
+  const keychain = await keychainStatus(env);
+  return {
+    configFile: dashboard.configFile ?? null,
+    roots: dashboard.projects.map(root),
+    rental: {
+      provider: "RunPod",
+      keychain,
+      enabled: settings.rentals?.enabled === true,
+      ceiling: settings.rentals?.ceiling ?? null,
+      canAct: control !== undefined && identityOf(control) !== "none",
+    },
+  };
+}
+
+function newKey(body: unknown): string {
+  const key = (body as { key?: unknown } | null)?.key;
+  if (typeof key !== "string" || !key.trim() || key.length > MAX_KEY_LENGTH || /[\0\r\n]/.test(key))
+    throw new Refused(400, `key must be one line of text up to ${MAX_KEY_LENGTH} characters`);
+  return key.trim();
+}
+
+function storeExists(config: Config) {
+  if (!existsSync(config.store)) throw new Refused(409, `the store ${config.store} does not exist`);
+}
+
+async function listPods(config: Config, env: NodeJS.ProcessEnv) {
+  const found = await lookupRentalKeyAsync(env);
+  if (found.status !== "found") throw new Refused(409, "no key is stored in the keychain: save one first");
+  const apiKey = found.key;
+  const baseUrl =
+    (existsSync(config.store) ? readSettings(config.store).rentals?.baseUrl : undefined) ?? RUNPOD_BASE_URL;
+  try {
+    const pods = await runpod({ baseUrl, apiKey }).listInstances();
+    return { ok: true, message: `RunPod accepted the key and lists ${pods.length} pods` };
+  } catch (error) {
+    throw new Refused(502, `RunPod refused the test: ${(error as Error).message}`);
+  }
+}
+
+export async function settingsAction(
+  config: Config,
+  control: FleetControl,
+  who: string,
+  action: string,
+  body: unknown,
+  env: NodeJS.ProcessEnv,
+) {
+  throttle(control.actionsPerMinute);
+  const done = async (name: string, run: () => unknown) => {
+    try {
+      const result = await run();
+      audit(control, who, name, [], 0);
+      return result;
+    } catch (error) {
+      audit(control, who, name, [], 1);
+      throw error;
+    }
+  };
+  if (action === "rental-key")
+    return done("rental-key", async () => {
+      const key = newKey(body);
+      try {
+        await storeRentalKeyAsync(key, env);
+        known = "stored";
+      } catch {
+        throw new Refused(502, "secret-tool could not store the key");
+      }
+      return { ok: true };
+    });
+  if (action === "rental-key/remove")
+    return done("rental-key-remove", async () => {
+      try {
+        await clearRentalKeyAsync(env);
+        known = "absent";
+      } catch {
+        throw new Refused(502, "secret-tool could not clear the key");
+      }
+      return { ok: true };
+    });
+  if (action === "rentals") {
+    const enabled = (body as { enabled?: unknown } | null)?.enabled;
+    if (typeof enabled !== "boolean") throw new Refused(400, "enabled must be true or false");
+    return done("rentals", () => {
+      storeExists(config);
+      setRentalsEnabled(config.store, enabled);
+      return { ok: true, enabled };
+    });
+  }
+  if (action === "rental-test") {
+    try {
+      const result = await listPods(config, env);
+      audit(control, who, "rental-test", [], 0);
+      return result;
+    } catch (error) {
+      audit(control, who, "rental-test", [], 1);
+      throw error;
+    }
+  }
+  throw new Refused(404, "no such action");
+}

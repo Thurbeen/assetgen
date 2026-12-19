@@ -164,7 +164,28 @@ A message, an answer, a wake and a start each ask for confirmation first, since 
 
 The terminal view runs `fleet attach --json <task>`, starts the stream it names, and relays the session's snapshot and output to the page, where [xterm.js](https://xtermjs.org) (MIT) draws it. The page sends no input. The dashboard writes only two frames to the stream: one `resize` when the view opens and one `detach` when it closes. Typing into a session is not offered. The first `resize` sizes the session's screen for every viewer, as attaching from a terminal does. At most four terminal views are open at once, and a slow viewer slows the relay rather than filling memory.
 
-The trust boundary is the machine's user account. Any process that runs as that user can already run `fleet` and read the secret file, so the dashboard adds nothing to what it can do. Another user on the same machine could connect over loopback and send a `Tailscale-User-Login` header, though. On a machine shared with other users, leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback: another proxy there would pass on a `Tailscale-User-Login` header its client wrote.
+The trust boundary is the machine's user account. Any process that runs as that user can already run `fleet` and read the secret file, so the dashboard adds nothing to what it can do. `GET /api/settings` shows the store paths and the config file path to whoever can reach the port, as the other read routes show store contents; it is loopback by default. Another user on the same machine could connect over loopback and send a `Tailscale-User-Login` header, though. On a machine shared with other users, leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback: another proxy there would pass on a `Tailscale-User-Login` header its client wrote.
+
+## Settings
+
+Settings, `/settings`, opens from the gear next to "Collapse sidebar" in the sidebar footer (the rail's footer on narrow screens, the app bar on phones), not from the navigation, which keeps its size. The gear is marked current on this page.
+
+`/p/<id>/settings` has two sections.
+
+**Storage roots** lists every project in the config with its store path, whether the path exists, the free space of its disk and the number of asset folders, then the path of the dashboard config file. The paths are edited in that file; the page only reads them.
+
+**GPU rental** shows the provider (RunPod), whether a key is stored in the OS keychain through libsecret (Linux; the key is never shown). Without `secret-tool` the page says the keychain is unavailable, and when it does not answer within 2 seconds, unknown. One keychain entry serves every project, so Save key and Remove key apply to all of them, whether rentals are enabled and the ceiling, both from the store's `_pipeline/settings.json`. Its actions:
+
+| Action | What it does |
+| --- | --- |
+| Save key | `secret-tool store --label "assetgen rental key" service assetgen kind rental provider runpod`, with the key on stdin. It is never in an argument, a file, a log or the audit file. |
+| Remove key | `secret-tool clear service assetgen kind rental provider runpod`. |
+| Test | Lists the account's pods with the key stored in the keychain, never `RUNPOD_API_KEY` (`GET /pods`, read-only) on `rentals.baseUrl` or the RunPod API. It creates nothing. |
+| Turn rentals on or off | Writes `rentals.enabled` in `_pipeline/settings.json` and keeps the other keys. Rentals are off until switched on, and turning them on asks for confirmation that shows the ceiling. Turning them off asks for none. |
+
+`secret-tool` is the command line tool of libsecret, the keychain interface on Linux. The dashboard runs it asynchronously, so a locked keyring stalls no other route; `ASSETGEN_SECRET_TOOL` names another program in its place. The same keychain entry is the key `assetgen run` uses when `RUNPOD_API_KEY` is unset (see [rental](rental.md#settings)).
+
+The actions are `POST /api/settings/<action>` and need the same identity, header, JSON and origin as the [Fleet actions](#fleet-actions-and-terminals), and are written to the same `audit` file and counted in `actions_per_minute`. They need `fleet.access` (and so `fleet.command`) but not `fleet.orchestration`. With no allowed login or secret configured they answer 401 and the page shows them disabled.
 
 ## Run it as a service
 

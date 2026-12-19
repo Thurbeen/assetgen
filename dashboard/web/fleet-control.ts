@@ -65,7 +65,7 @@ function dialog(html: string): HTMLDialogElement {
   return el;
 }
 
-function choose(html: string, confirm: string): Promise<HTMLFormElement | undefined> {
+export function choose(html: string, confirm: string): Promise<HTMLFormElement | undefined> {
   return new Promise((resolve) => {
     const el = dialog(
       `${html}<div class="fleet-dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn approve" value="ok">${esc(confirm)}</button></div>`,
@@ -91,9 +91,9 @@ async function askSecret(): Promise<boolean> {
   return true;
 }
 
-async function call(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
+export async function controlled(url: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
   const send = () =>
-    fetch(`${base}/api/fleet/${path}`, {
+    fetch(url, {
       method: init.method ?? "POST",
       headers: headers(init.body !== undefined),
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -102,6 +102,9 @@ async function call(path: string, init: { method?: string; body?: unknown } = {}
   if (res.status !== 401) return res;
   return (await askSecret()) ? send() : res;
 }
+
+const call = (path: string, init: { method?: string; body?: unknown } = {}) =>
+  controlled(`${base}/api/fleet/${path}`, init);
 
 async function post(path: string, body: unknown, done: string): Promise<unknown> {
   const res = await call(path, { body });

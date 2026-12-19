@@ -1,3 +1,4 @@
+import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
 import { type FleetControl, handleFleetAction, initFleetControl, startControl, taskControls } from "./fleet-control.ts";
 import { ICONS, type IconKey } from "./icons.ts";
 
@@ -347,6 +348,7 @@ const state = {
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
   home: undefined as HomeReport | undefined,
+  settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowReport | undefined,
   runFilter: "all" as RunFilter,
@@ -438,7 +440,8 @@ type Route =
   | "approved"
   | "all"
   | "gallery"
-  | "fleet";
+  | "fleet"
+  | "settings";
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -449,6 +452,7 @@ function route(): Route {
   if (path === "/review/all") return "all";
   if (path === "/gallery") return "gallery";
   if (path === "/fleet") return "fleet";
+  if (path === "/settings") return "settings";
   if (path === "/monitor") return "monitor";
   if (path === "/runs") return "runs";
   if (path === "/workflow") return "workflow";
@@ -468,6 +472,7 @@ const SECTION_PATH: Record<Route, string> = {
   all: "/review/all",
   gallery: "/gallery",
   fleet: "/fleet",
+  settings: "/settings",
 };
 const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<
   Route,
@@ -519,6 +524,7 @@ async function load(force = false) {
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet))
     state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
+  if (r === "settings" && (force || !state.settings)) state.settings = await getJson<SettingsState>("/api/settings");
   render();
 }
 
@@ -538,7 +544,11 @@ function onRoute() {
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
-const routeLabel = (r: Route) => (r === "overview" ? "Overview" : (navItems().find((i) => i.route === r)?.label ?? ""));
+const routeLabel = (r: Route) =>
+  r === "overview" ? "Overview" : r === "settings" ? "Settings" : (navItems().find((i) => i.route === r)?.label ?? "");
+
+const settingsLink = (className: string) =>
+  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-tip="Settings"${current(route() === "settings")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
 const navRoute = (): Route => (route() === "overview" ? "home" : route());
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
@@ -676,14 +686,14 @@ function sidebar(): string {
     <div class="side-foot">
       <div class="status ${link.live ? "is-live" : "is-down"}" data-tip="${esc([link.text, link.gpu].filter(Boolean).join(" · "))}"><span class="pulse ${link.live ? "on" : ""}"></span>
         <div class="status-text"><div><b>${link.text}</b> <span class="faint">· <span data-ago></span></span></div>${link.gpu ? `<div class="status-gpu">${icon("gpu", "sm")}<span class="ellipsis">${esc(link.gpu)}</span></div>` : ""}</div></div>
-      ${toggle}
+      <div class="foot-actions">${toggle}${settingsLink("settings-link")}</div>
     </div>`;
 }
 
 function appBar(): string {
   const link = connection();
   return `<span class="sigil"></span>${projectSwitcher(false)}
-    <span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
+    ${settingsLink("settings-link")}<span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
 }
 
 function tabs(): string {
@@ -801,6 +811,7 @@ function render() {
     all: allView,
     gallery: galleryView,
     fleet: fleetView,
+    settings: settingsView,
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
@@ -1409,6 +1420,11 @@ function decidedView(kind: "commented" | "approved"): string {
     .join("")}</div>`;
 }
 
+function settingsView(): string {
+  if (!state.settings) return `${head("settings", "Settings")}${waitingFor("settings", "Loading settings…")}`;
+  return `${head("settings", "Settings")}<div class="settings">${settingsBody(state.settings)}</div>`;
+}
+
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
   const control = state.summary?.fleetControl;
@@ -1654,7 +1670,7 @@ document.addEventListener("click", (event) => {
   const lb = target.closest<HTMLElement>("[data-lightbox]");
   if (lb) return openLightbox(lb.dataset.lightbox ?? "", Number(lb.dataset.index ?? 0));
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
-  if (handleFleetAction(action, target)) return;
+  if (handleFleetAction(action, target) || handleSettingsAction(action, target, state.settings)) return;
   const box = state.lightbox;
   switch (action) {
     case "collapse":
@@ -1936,6 +1952,7 @@ function connect() {
 }
 
 initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
+initSettings({ base: BASE, toast, refresh: () => void load(true) });
 setInterval(refreshAgo, 1000);
 
 applyRail();
