@@ -529,7 +529,8 @@ function onRoute() {
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
-const routeLabel = (r: Route) => navItems().find((i) => i.route === r)?.label ?? "";
+const routeLabel = (r: Route) => (r === "overview" ? "Overview" : (navItems().find((i) => i.route === r)?.label ?? ""));
+const navRoute = (): Route => (route() === "overview" ? "home" : route());
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -550,7 +551,6 @@ function navItems(): NavItem[] {
   const c = state.summary?.counts;
   const items: NavItem[] = [
     { route: "home", icon: "home", label: "Home", short: "Home", group: "Overview" },
-    { route: "overview", icon: "overview", label: "Overview", short: "Overview", group: "Overview" },
     {
       route: "monitor",
       icon: "monitor",
@@ -644,7 +644,7 @@ function projectSwitcher(tip: boolean): string {
 }
 
 function sidebar(): string {
-  const here = route();
+  const here = navRoute();
   const items = navItems();
   const groups = [...new Set(items.map((i) => i.group))];
   const lists = groups
@@ -678,8 +678,8 @@ function appBar(): string {
 }
 
 function tabs(): string {
-  const here = route();
-  const shown: Route[] = ["home", "overview", "monitor", "qa", "workflow", "runs", "review", "gallery"];
+  const here = navRoute();
+  const shown: Route[] = ["home", "monitor", "qa", "workflow", "runs", "review", "gallery"];
   if (state.summary?.fleet) shown.push("fleet");
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
@@ -2069,7 +2069,7 @@ function homeView(): string {
           : `<p class="muted home-empty">${esc(block.empty)}</p>`
       }</section>`,
   ).join("");
-  return `${head("home", "Home")}<div class="home">${blocks}${projects}</div>`;
+  return `${head("home", "Home")}<div class="home">${blocks}${projects}</div><p class="muted"><a data-nav href="${ROUTE_PATH.overview}">Counters: Overview</a></p>`;
 }
 
 function overviewView(): string {
