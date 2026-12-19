@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { caller, fleetAction, fleetControlSummary, isTaskName, templates } from "./orchestrate.ts";
-import { terminal } from "./terminal.ts";
+import { stopTerminals, terminal } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
@@ -154,7 +154,21 @@ function sharedSnapshot(dashboard: Dashboard, config: Config, device: () => unkn
   };
 }
 
+const openStreams = new Set<ServerResponse>();
+let stopping = false;
+
+function opensStream(res: ServerResponse) {
+  if (stopping) {
+    send(res, 503, "text/plain", "the dashboard is restarting");
+    return false;
+  }
+  openStreams.add(res);
+  res.on("close", () => openStreams.delete(res));
+  return true;
+}
+
 function events(snapshot: () => string, req: IncomingMessage, res: ServerResponse) {
+  if (!opensStream(res)) return;
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   let last = "";
   const push = () => {
@@ -229,10 +243,25 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
     if (!isTaskName(task)) return sendJson(res, 400, { error: "task is not a valid name" });
     if (!(await fleetTasks(config)).tasks.some((t) => t.name === task))
       return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
+    if (!opensStream(res)) return;
     return await terminal(config, task, url, req, res);
   }
   if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
   return send(res, 405, "text/plain", "method not allowed");
+}
+
+const SHUTDOWN_GRACE_MS = 10_000;
+
+function stopGracefully(server: Server) {
+  stopping = true;
+  server.close(() => process.exit(0));
+  stopTerminals();
+  server.closeIdleConnections();
+  for (const res of openStreams) res.end();
+  setTimeout(() => {
+    server.closeAllConnections();
+    process.exit(0);
+  }, SHUTDOWN_GRACE_MS).unref();
 }
 
 const LOOPBACK_NAMES = ["localhost", "127.0.0.1", "[::1]"];
@@ -351,10 +380,9 @@ if (import.meta.main) {
     },
   });
   const dashboard = loadDashboard(configPath(values.config), values.store);
-  createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port))).listen(
-    { port: Number(values.port), host: values.host, reusePort: values["reuse-port"] },
-    () => {
-      console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
-    },
-  );
+  const server = createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port)));
+  server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
+    console.log(`assetgen dashboard on http://${values.host}:${values.port}/`);
+  });
+  process.once("SIGTERM", () => stopGracefully(server));
 }
