@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { copyFileAtomic } from "./runner/files.ts";
 
@@ -44,4 +45,29 @@ export function keepApprovedImages(store: string, asset: string, paths: string[]
     if (IMAGES.has(extname(path).toLowerCase()) && placeOf(store, relativePath) === "bulk")
       copyFileAtomic(fileIn(store, relativePath), join(store, relativePath));
   }
+}
+
+type ProjectEntry = { id?: unknown; store?: unknown; bulk?: unknown };
+type ProjectsConfig = ProjectEntry & { bulk_root?: unknown; projects?: unknown };
+
+const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
+const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+
+export const projectsConfigFile = (env: NodeJS.ProcessEnv): string =>
+  env.ASSETGEN_DASHBOARD_CONFIG ||
+  join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetgen", "dashboard.json");
+
+export function bulkRootInConfig(store: string, configFile: string): string | undefined {
+  if (!existsSync(configFile)) return undefined;
+  const config = JSON.parse(readFileSync(configFile, "utf8")) as ProjectsConfig;
+  const machineRoot = text(config.bulk_root);
+  const sameStore = (entry: ProjectEntry) => {
+    const entryStore = text(entry.store);
+    return entryStore !== undefined && resolve(expandHome(entryStore)) === resolve(store);
+  };
+  if (!Array.isArray(config.projects)) return sameStore(config) ? (text(config.bulk) ?? machineRoot) : undefined;
+  const project = (config.projects as ProjectEntry[]).find(sameStore);
+  if (!project) return undefined;
+  const id = text(project.id);
+  return text(project.bulk) ?? (machineRoot && id ? join(machineRoot, id) : undefined);
 }

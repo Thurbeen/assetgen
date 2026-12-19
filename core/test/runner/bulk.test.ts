@@ -79,3 +79,25 @@ test("a path the store already holds is rewritten there, and job folders are rea
   assert.equal(placeOf(store, "_pipeline/jobs/k/progress.json"), "bulk");
   assert.equal(jobsFolder(store), join(bulk, "_pipeline", "jobs"));
 });
+
+test("a runner started from the CLI finds its bulk root in the project config, and warns when there is none", () => {
+  const world = makeWorld();
+  const bulkRoot = join(tempDir("machine-bulk"), "assets");
+  const config = join(tempDir("config"), "projects.json");
+  writeFileSync(config, JSON.stringify({ bulk_root: bulkRoot, projects: [{ id: "demo", store: world.store }] }));
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
+
+  world.env = { ...world.env, ASSETGEN_DASHBOARD_CONFIG: config };
+  const run = cli(world, "run");
+  assert.equal(run.code, 0, run.stderr);
+  assert.ok(existsSync(join(bulkRoot, "demo", "anvil", "shape", "r1", "shape.txt")));
+  assert.equal(existsSync(join(world.store, "anvil", "shape")), false);
+  assert.doesNotMatch(run.stderr, /no bulk root/);
+
+  const alone = makeWorld();
+  assert.equal(addBatch(alone, batch(alone, "b1", ["anvil"], [stage("shape")])).code, 0);
+  const unset = cli(alone, "run");
+  assert.equal(unset.code, 0, unset.stderr);
+  assert.match(unset.stderr, /no bulk root/);
+  assert.ok(unset.stderr.includes(alone.store));
+});
