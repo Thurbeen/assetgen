@@ -19,6 +19,7 @@ The design is dated 15 December 2026 (revision 8). Unit 1 is built (see below); 
 | [Local pipeline](local-pipeline.md) | Not part of the design: the `assetsmith` command that runs every stage on one local GPU, its profiles, timings and model licences. |
 | [Dashboard](dashboard.md) | Not part of the design: the web page that follows runs and takes reviews, its config, and running it as a service. |
 | [Desktop app](desktop-app.md) | Not part of the design: the Tauri window around the dashboard, how it starts the server, and how to build and run it. |
+| [Rename](rename.md) | Not part of the design: assetgen became assetsmith; what changed, the one-release compatibility window, the migration, and the checklist for the repository rename and the service switch. |
 | [CI and the gate](ci.md) | Not part of the design: the checks on a pull request, the one gate behind them, how to add a check, and the repository settings they expect. |
 
 Built so far:

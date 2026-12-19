@@ -1,0 +1,54 @@
+# Rename: assetgen to assetsmith
+
+The project was called assetgen. It is now assetsmith. This page lists what changed, what keeps working for one release, how the config moves, and the steps that stay once this change has merged. The former name still appears in the repository in the files that keep the old names working, and in the GitHub URLs until the repository is renamed. `just lint` fails on it anywhere else.
+
+## What changed
+
+| Was | Is |
+| --- | --- |
+| Python package `src/assetgen`, command `assetgen` | `src/assetsmith`, command `assetsmith` |
+| `ASSETGEN_*` variables | `ASSETSMITH_*` |
+| `~/.config/assetgen`, `~/.local/state/assetgen`, `~/.local/share/assetgen` | the same paths under `assetsmith` |
+| `~/.cache/assetgen` (model cache) | `~/.cache/assetsmith` |
+| Fleet labels `assetgen.dev/*` | `assetsmith.dev/*` |
+| Event types `assetgen.stage.*`, `assetgen.batch.*`, `assetgen.rental.*`, and the Fleet board `assetgen` | `assetsmith.*`, board `assetsmith` |
+| Headers `X-Assetgen-Fleet`, `X-Assetgen-Secret` | `X-Assetsmith-Fleet`, `X-Assetsmith-Secret` |
+| Session storage key `assetgen-fleet-secret` | `assetsmith-fleet-secret` |
+| libsecret service `assetgen` | `assetsmith` |
+| Desktop app with a working product name and the title "(working name)", identifier `dev.thurbeen.assetgen`, crate `assetgen-app` | product `assetsmith`, identifier `dev.thurbeen.assetsmith`, crate `assetsmith-app` |
+| Skill `assetgen` | skill `assetsmith` (`.agents/skills/assetsmith`, linked from `.claude/skills/assetsmith`) |
+| Schema ids `https://assetgen.invalid/...`, lock name `assetgen-gpu`, container image `localhost/assetgen-quadwild` | `assetsmith.invalid`, `assetsmith-gpu`, `localhost/assetsmith-quadwild` |
+
+The desktop window title is the product name alone.
+
+Unchanged: the field `assetgen_commit` in store documents. It is part of the store format, and a rename needs a store schema version of its own. The Node command (`core/package.json` `bin`) is now `assetsmith` with no old alias.
+
+## Compatibility for one release
+
+Remove each of these in the release after this one.
+
+- **Command.** The Python package installs `assetgen` too. It prints `assetsmith: assetgen is deprecated, use assetsmith` on stderr and runs the same command.
+- **Variables.** The new name is read first, then the old one. The old one prints `ASSETGEN_X is deprecated, use ASSETSMITH_X` once per variable per process. The helpers are `envVar` in `core/src/compat.ts` (the core and the dashboard), `env_var` in `src/assetsmith/compat.py` and in `workers/klein/assetsmith_klein/compat.py` (a worker is its own package), `env_var` in `app/src-tauri/src/compat.rs`, and a shell default in `workers/quadwild/retopo.sh`.
+- **Config and state folders.** At the start of the Python command, the core command and the dashboard server, for each of `$XDG_CONFIG_HOME` (`~/.config`) and `$XDG_STATE_HOME` (`~/.local/state`): when `assetgen` exists and `assetsmith` does not, the old folder is copied to the new name (modes kept, symlinks kept as symlinks and never followed), `.migrated-from-assetgen` with the time is written inside, and a line on stderr says so. The old folder is never changed or deleted. When both exist, the new one is used and nothing is copied. The copy goes to a hidden folder first and is renamed, so a failed copy leaves no half folder.
+- **Data and cache folders.** `~/.local/share/assetgen` is not copied: nothing in the code reads it. `~/.cache/assetgen` holds model weights and is not copied either: when `assetsmith` does not exist and `assetgen` does, the old folder is used, with a warning. Move it to the new name to stop the warning.
+- **Fleet labels.** New Tasks get `assetsmith.dev/*`. A Task labelled `assetgen.dev/*` is still listed for its project.
+- **Events.** New events use the new names. The event journal of a store is read with old names mapped to new ones, and the event schema accepts both.
+- **Headers and storage.** The server accepts the old headers. The page sends the new ones, and reads the old session storage key when the new one is empty. The desktop app sets the new key.
+- **Keychain.** The rental key is looked up under service `assetsmith` first, then `assetgen`. It is stored under `assetsmith`. Clearing it clears both.
+- **Private-content configuration.** `scripts/private_content.py` reads `~/.config/assetgen/private-content.toml` until `~/.config/assetsmith/private-content.toml` exists.
+
+## Checklist after the merge
+
+1. Rename the GitHub repository from `Thurbeen/assetgen` to `Thurbeen/assetsmith`. GitHub redirects the old URL. Then change the URLs in `README.md` and the docs in one commit; the release asset behind the demo image keeps its link.
+2. Update the remotes of every checkout.
+3. Switch the dashboard service. The old unit is `assetgen-dashboard.service` under `~/.config/systemd/user/`; the new one is `assetsmith-dashboard.service` (see [Dashboard](dashboard.md#run-it-as-a-service)). Write the new unit, start it next to the old one (both pass `--reuse-port`), check `/api/projects`, stop and disable the old one, delete its file, run `systemctl --user daemon-reload`. Stop the old unit before the new one runs a GPU stage: the lock name changed, so the two do not exclude each other.
+4. Move the environment: change `ASSETGEN_*` in unit files, shell profiles and scripts to `ASSETSMITH_*`, then check stderr for no deprecation line.
+5. Check the migrated folders (`~/.config/assetsmith`, `~/.local/state/assetsmith`), then delete the old ones by hand once nothing reads them. Rename `~/.cache/assetgen` to `~/.cache/assetsmith`.
+6. Point Fleet subscribers at the board `assetsmith` and the event types `assetsmith.*`. Tasks already running keep their old labels and stay visible.
+7. Rebuild the QuadWild image: `just quadwild-image` tags `localhost/assetsmith-quadwild`.
+8. Reinstall the desktop app under its new identifier. The old install is a separate app.
+9. In the release after this one, delete the compatibility code listed above. `former_name_files` in the [justfile](../justfile) then shrinks to this page.
+
+## The check
+
+`just lint` runs `git grep -i assetgen` over the tracked files and fails on any match outside `former_name_files` in the justfile. Anywhere, `assetgen_commit` and `Thurbeen/assetgen` do not count. The list holds this page, the compatibility helpers, the files that must name an old spelling (`pyproject.toml`, the private-content script, the retopo script, the event schema), and the tests that exercise them.
