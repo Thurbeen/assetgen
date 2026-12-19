@@ -1,10 +1,11 @@
-import { designFile, PREVIEW_STAGE } from "./designs.ts";
+import { designFile, PREVIEW_STAGE, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { loadManifest } from "./runner/plan.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
+import { missingSetting, readSettings } from "./rental/settings.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
 import { type BatchA, batchA } from "./workers/klein/index.ts";
 import { type Brief, kleinAssetOf } from "./workers/klein/designs.ts";
@@ -18,8 +19,10 @@ export type DesignPick = {
   design: number;
   by: string;
   profile: ProjectConfig;
-  batchA: BatchATemplate;
+  batchA?: BatchATemplate;
 };
+
+export type Picked = { review: Review; queued: QueueEntry } | { review: Review; queued: null; waiting: string };
 
 const isRedoOf = (batchRound: string, round: string) => round.startsWith(`${batchRound}-`);
 
@@ -48,15 +51,46 @@ function built(build: () => Batch): Batch {
   }
 }
 
-export function pickDesign(
-  store: string,
-  { asset, round, design, by, profile, batchA: template }: DesignPick,
-): { review: Review; queued: QueueEntry } {
+const FINISHED = new Set(["done", "refused"]);
+
+function queuedBatchAOf(store: string, asset: string, round: string): string | undefined {
+  return readQueue(store).find(
+    (entry) =>
+      !FINISHED.has(entry.state) &&
+      entry.batch.assets.some(
+        (spec) =>
+          spec.id === asset &&
+          (spec.approved ?? []).some((approval) => approval.stage === PREVIEW_STAGE && approval.round === round),
+      ),
+  )?.batch.name;
+}
+
+export function pickDesign(store: string, { asset, round, design, by, profile, batchA: template }: DesignPick): Picked {
   const file = `${PREVIEW_STAGE}/${round}/${designFile(design)}`;
   const preview = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, PREVIEW_STAGE);
   const sha256 = own(preview?.outputs ?? {}, file);
   if (!sha256) throw new Refusal(`${asset} has no design ${design} in round ${round}: there is nothing to pick`);
   const { kind, brief } = previewedAs(store, asset, round);
+  const pick = {
+    asset,
+    round,
+    stage: PREVIEW_STAGE,
+    decision: "approved",
+    comment: `picked design ${design}`,
+    by,
+  } as const;
+  if (!template || missingSetting(readSettings(store).rentals)) {
+    const queuedBefore = queuedBatchAOf(store, asset, round);
+    if (queuedBefore)
+      throw new Refusal(
+        `batch ${queuedBefore} is queued with an earlier pick of ${asset} and cannot be replaced now: ${WAITS_FOR_A_RENTAL}`,
+      );
+    return {
+      review: recordReview(store, pick, new Date(), { choosesOne: true }),
+      queued: null,
+      waiting: WAITS_FOR_A_RENTAL,
+    };
+  }
   const name = `${template.name}-${asset}`;
   const drawn = built(() =>
     batchA({
@@ -76,12 +110,7 @@ export function pickDesign(
     throw new Refusal(`batch ${batch.name} is queued and a runner is working on the store: pick again once it stops`);
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
-  const review = recordReview(
-    store,
-    { asset, round, stage: PREVIEW_STAGE, decision: "approved", comment: `picked design ${design}`, by },
-    new Date(),
-    { choosesOne: true },
-  );
+  const review = recordReview(store, pick, new Date(), { choosesOne: true });
   if (!earlier) return { review, queued: addToQueue(store, batch, "batch A") };
   const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
   writeEntry(store, queued);

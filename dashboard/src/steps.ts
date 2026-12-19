@@ -244,17 +244,16 @@ export async function designPick(config: Config, body: unknown) {
   if (typeof design !== "number" || !Number.isInteger(design) || design < 1)
     throw new Refused(400, "design must be a whole number from 1");
   if (!config.project) throw new Refused(409, "this project has no project_config: batch A cannot be built");
-  if (!config.batchA) throw new Refused(409, "this project has no batch_a template: batch A cannot be queued");
   try {
-    const { queued } = pickDesign(config.store, {
+    const picked = pickDesign(config.store, {
       asset: text(request.asset, "asset"),
       round: text(request.round, "round"),
       design,
       by: "owner",
       profile: config.project,
-      batchA: batchATemplate(config.batchA),
+      ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
     });
-    return { batch: queued.batch.name };
+    return picked.queued ? { batch: picked.queued.batch.name } : { batch: null, waiting: picked.waiting };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;

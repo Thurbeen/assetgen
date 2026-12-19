@@ -128,7 +128,7 @@ test("stop says so when the batch has no running or stopped stage", async () => 
   const stop = cli(world, "stop", "--batch", "turns-1", "--reason", REASON);
 
   assert.equal(stop.code, 1);
-  assert.match(stop.stderr, /batch turns-1 has no running or stopped stage/);
+  assert.match(stop.stderr, /batch turns-1 has no running or stopped stage and is not running/);
   assert.equal(queueEntry(world, "turns-1").state, "done");
 });
 
@@ -183,4 +183,18 @@ test("resuming one of two stopped batches that share a job runs it, and the othe
   assert.deepEqual(started(world), ["lantern/train", "lantern/train"]);
   assert.equal(trainRecord(world)?.state, "checked");
   assert.equal(queueEntry(world, "turns-1").state, "stopped");
+});
+
+test("a batch a killed runner left marked running, with no stage running, can be stopped", async () => {
+  const world = makeWorld();
+  queueTraining(world);
+  const file = join(world.store, "_pipeline", "queue", "turns-1.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), state: "running" }));
+
+  const stop = cli(world, "stop", "--batch", "turns-1", "--reason", REASON);
+
+  assert.equal(stop.code, 0, stop.stderr);
+  assert.equal(queueEntry(world, "turns-1").state, "stopped");
+  assert.equal(queueEntry(world, "turns-1").stop?.reason, REASON);
+  assert.deepEqual(started(world), []);
 });

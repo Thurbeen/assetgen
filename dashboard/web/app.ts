@@ -272,7 +272,7 @@ type Waiting = {
   batch: string;
   lane: string | null;
   stage: string | null;
-  status: "waits-on-user" | "failed" | "stopped" | "running" | "queued" | "done";
+  status: "waits-on-user" | "waits-on-rental" | "failed" | "stopped" | "running" | "queued" | "done";
   gate?: string;
   candidates?: number;
   detail: string;
@@ -2672,6 +2672,7 @@ function runsView(): string {
 const PLACE_LABEL = { home: "home GPU", rented: "rented GPU", cpu: "CPU" } as const;
 const POSITION_LABEL: Record<Waiting["status"], string> = {
   "waits-on-user": "waits on you",
+  "waits-on-rental": "waits for a rental",
   failed: "failed",
   stopped: "stopped",
   running: "running",
@@ -2680,6 +2681,7 @@ const POSITION_LABEL: Record<Waiting["status"], string> = {
 };
 const POSITION_TONE: Record<Waiting["status"], string> = {
   "waits-on-user": "queued",
+  "waits-on-rental": "queued",
   failed: "failed",
   stopped: "stopped",
   running: "running",
@@ -2805,11 +2807,14 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
             },
       ),
     });
-    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
+    const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
+    if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
     delete state.stepNotes[key];
     delete state.stepSeeds[key];
     delete state.stepTries[key];
-    toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${picking ? `design ${design} picked` : decision}`);
+    toast(
+      `${holder.dataset.stage} of ${holder.dataset.asset}: ${picking ? `design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}` : decision}`,
+    );
     state.steps = await getJson<StepsReport>("/api/steps");
   } catch (error) {
     toast(`Not recorded: ${(error as Error).message}`, "error");

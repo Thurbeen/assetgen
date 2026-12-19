@@ -91,6 +91,7 @@ export type FleetControl = {
   terminal: boolean;
   templates: Record<string, string>;
   secretFile?: string;
+  appToken?: string;
   logins: string[];
   audit?: string;
   actionsPerMinute: number;
@@ -102,6 +103,8 @@ export const DEFAULT_FLEET_LABELS = { project: "assetgen.dev/project", role: "as
 
 const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
+export const APP_TOKEN_ENV = "ASSETGEN_APP_TOKEN";
+
 function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   const path = (value: unknown) => (typeof value === "string" && value ? expandHome(value) : undefined);
   const logins = fleet.access?.tailnet_logins;
@@ -112,6 +115,7 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
       Object.entries(textMap(fleet.templates)).map(([name, file]) => [name, expandHome(file)]),
     ),
     secretFile: path(fleet.access?.secret_file),
+    appToken: process.env[APP_TOKEN_ENV] || undefined,
     logins: Array.isArray(logins) ? logins.filter((login) => typeof login === "string" && login) : [],
     audit: path(fleet.audit),
     actionsPerMinute:

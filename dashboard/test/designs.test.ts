@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { readQueue } from "../../core/src/runner/queue.ts";
+import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
@@ -29,6 +29,8 @@ const writeJson = (path: string, data: unknown) => {
   writeFileSync(path, JSON.stringify(data));
 };
 
+const RENTALS_ON = { version: 2, rentals: { enabled: true, ceiling: 5 } };
+
 function freePort(): Promise<number> {
   return new Promise((resolve) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
@@ -45,6 +47,116 @@ const previewed = (world: World, asset: string) =>
     [{ id: asset, kind: "hero", brief: { prompt: `One ${asset}`, seed: 7 }, params: {} }],
     [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
   );
+
+async function serve(world: World, templates: { batch_a?: unknown } = {}) {
+  const folder = tempDir("dashboard-designs");
+  const project = join(folder, "project.json");
+  writeJson(project, PROFILE);
+  const batchA = templates.batch_a ? join(folder, "batch-a.json") : undefined;
+  if (batchA) writeJson(batchA, templates.batch_a);
+  const config = join(folder, "dashboard.json");
+  writeJson(config, {
+    projects: [{ id: "demo", store: world.store, project_config: project, ...(batchA ? { batch_a: batchA } : {}) }],
+  });
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
+    stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
+  });
+  for (let i = 0; ; i++) {
+    try {
+      await fetch(`${base}/api/projects`);
+      return { base, server };
+    } catch {
+      if (i === 100) throw new Error("the dashboard never answered");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
+
+type Position = { asset: string; lane: string | null; status: string; gate?: string };
+
+const workflowOf = async (base: string) =>
+  (await (await fetch(`${base}/p/demo/api/workflow`)).json()) as {
+    gates: { id: string; waiting: Position[] }[];
+    assets: Position[];
+  };
+
+const pickAt = (base: string, asset: string, design: number) =>
+  fetch(`${base}/p/demo/api/designs/pick`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ asset, round: "r1", design }),
+  });
+
+describe("gate 1 with no rental to run batch A", () => {
+  let world: World;
+  let base: string;
+  let server: ChildProcess;
+
+  before(async () => {
+    world = makeWorld();
+    assert.equal(addBatch(world, previewed(world, "kettle")).code, 0);
+    cli(world, "run");
+    ({ base, server } = await serve(world));
+  });
+
+  after(() => server?.kill());
+
+  test("a pick is recorded on its own, nothing is queued, and batch A shows as waiting for a rental", async () => {
+    const queuedBefore = readQueue(world.store).map((entry) => entry.batch.name);
+    const picked = await pickAt(base, "kettle", 2);
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.deepEqual(await picked.json(), { batch: null, waiting: "batch A waits for a rental" });
+    assert.deepEqual(
+      readQueue(world.store).map((entry) => entry.batch.name),
+      queuedBefore,
+    );
+    const report = await workflowOf(base);
+    assert.deepEqual(report.gates.find((gate) => gate.id === "gate-1")?.waiting, []);
+    const kettle = report.assets.find((position) => position.asset === "kettle");
+    assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "waits-on-rental"]);
+  });
+
+  test("with a template but rentals off, a pick still queues nothing", async () => {
+    server.kill();
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
+    const queuedBefore = readQueue(world.store).map((entry) => entry.batch.name);
+    const picked = await pickAt(base, "kettle", 3);
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.equal(((await picked.json()) as { batch: unknown }).batch, null);
+    assert.deepEqual(
+      readQueue(world.store).map((entry) => entry.batch.name),
+      queuedBefore,
+    );
+    const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
+    assert.equal(kettle?.status, "waits-on-rental");
+  });
+
+  test("once rentals are allowed, picking again queues batch A", async () => {
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    const picked = await pickAt(base, "kettle", 3);
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.deepEqual(await picked.json(), { batch: "a1-kettle" });
+    const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
+    assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "queued"]);
+  });
+
+  test("with rentals off again, a new pick is refused while an earlier batch A is still in the queue, even after a runner pass", async () => {
+    writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
+    const pinned = () =>
+      readQueue(world.store).flatMap((entry) =>
+        entry.batch.assets.flatMap((spec) => Object.values(spec.inputs?.concept ?? {}).map((pin) => pin.file)),
+      );
+    assert.deepEqual(pinned(), ["preview/r1/design-3.png"]);
+    for (const entry of readQueue(world.store))
+      if (entry.batch.name === "a1-kettle") writeEntry(world.store, { ...entry, state: "waiting" });
+    const picked = await pickAt(base, "kettle", 1);
+    assert.equal(picked.status, 409);
+    assert.match(((await picked.json()) as { error: string }).error, /a1-kettle is queued with an earlier pick/);
+    assert.deepEqual(pinned(), ["preview/r1/design-3.png"]);
+  });
+});
 
 describe("gate 1 on the dashboard", () => {
   let world: World;
@@ -67,26 +179,8 @@ describe("gate 1 on the dashboard", () => {
     world = makeWorld();
     for (const asset of ["kettle", "lamp"]) assert.equal(addBatch(world, previewed(world, asset)).code, 0);
     cli(world, "run");
-    const project = join(tempDir("dashboard-designs"), "project.json");
-    writeJson(project, PROFILE);
-    const batchA = join(tempDir("dashboard-designs"), "batch-a.json");
-    writeJson(batchA, BATCH_A);
-    const config = join(tempDir("dashboard-designs"), "dashboard.json");
-    writeJson(config, { projects: [{ id: "demo", store: world.store, project_config: project, batch_a: batchA }] });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
-      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-    });
-    for (let i = 0; ; i++) {
-      try {
-        await fetch(`${base}/api/projects`);
-        break;
-      } catch {
-        if (i === 100) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
   });
 
   after(() => server?.kill());

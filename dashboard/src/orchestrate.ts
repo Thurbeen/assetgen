@@ -27,13 +27,9 @@ const starts = new Map<string, Start>();
 const recent: number[] = [];
 
 export const identityOf = (control: FleetControl) =>
-  control.logins.length && control.secretFile
-    ? "tailnet-or-secret"
-    : control.logins.length
-      ? "tailnet"
-      : control.secretFile
-        ? "secret"
-        : "none";
+  [control.appToken && "app", control.logins.length && "tailnet", control.secretFile && "secret"]
+    .filter(Boolean)
+    .join("-or-") || "none";
 
 export function fleetControlSummary(config: Config) {
   const control = config.fleet?.control;
@@ -62,6 +58,7 @@ export function caller(req: IncomingMessage, control: FleetControl): string | un
   if (typeof login === "string" && control.logins.includes(login) && LOOPBACK.has(req.socket.remoteAddress ?? ""))
     return login;
   const given = req.headers["x-assetgen-secret"];
+  if (control.appToken && typeof given === "string" && sameText(given, control.appToken)) return "app";
   const secret = control.secretFile ? readSecret(control.secretFile) : undefined;
   if (secret && typeof given === "string" && sameText(given, secret)) return "secret";
   return undefined;

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
-import { caller } from "../src/orchestrate.ts";
+import { caller, identityOf } from "../src/orchestrate.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
@@ -142,6 +142,19 @@ describe("who may act", () => {
     assert.equal(caller(request("127.0.0.1", LOGIN), control), LOGIN);
     assert.equal(caller(request("100.64.0.7", LOGIN), control), undefined);
     assert.equal(caller(request("127.0.0.1", "stranger@example.test"), control), undefined);
+  });
+
+  test("the desktop app's launch token acts as the app, and only that token", () => {
+    const withToken = (secret: string) =>
+      ({
+        headers: { "x-assetgen-secret": secret },
+        socket: { remoteAddress: "127.0.0.1" },
+      }) as unknown as IncomingMessage;
+    const app = { ...control, appToken: "launch-token-for-tests" };
+    assert.equal(caller(withToken("launch-token-for-tests"), app), "app");
+    assert.equal(caller(withToken("another-token"), app), undefined);
+    assert.equal(caller(withToken("launch-token-for-tests"), control), undefined);
+    assert.equal(identityOf(app), "app-or-tailnet");
   });
 });
 
