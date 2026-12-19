@@ -96,8 +96,16 @@ test("the web app manifest takes its name from the dashboard title and serves th
   const manifest = (await response.json()) as {
     name: string;
     short_name: string;
+    theme_color: string;
+    background_color: string;
     icons: { src: string; sizes: string }[];
   };
+  const pageThemeColour = /name="theme-color" content="([^"]+)"/.exec(
+    readFileSync(join(DASHBOARD, "web", "index.html"), "utf8"),
+  )?.[1];
+  assert.ok(pageThemeColour);
+  assert.equal(manifest.theme_color, pageThemeColour);
+  assert.equal(manifest.background_color, pageThemeColour);
   assert.equal(manifest.name, "Fixture Forge");
   assert.equal(manifest.short_name, "Fixture Forge");
   assert.deepEqual(
