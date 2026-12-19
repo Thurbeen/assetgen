@@ -2798,11 +2798,14 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
             },
       ),
     });
-    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status}`);
+    const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
+    if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
     delete state.stepNotes[key];
     delete state.stepSeeds[key];
     delete state.stepTries[key];
-    toast(`${holder.dataset.stage} of ${holder.dataset.asset}: ${picking ? `design ${design} picked` : decision}`);
+    toast(
+      `${holder.dataset.stage} of ${holder.dataset.asset}: ${picking ? `design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}` : decision}`,
+    );
     state.steps = await getJson<StepsReport>("/api/steps");
   } catch (error) {
     toast(`Not recorded: ${(error as Error).message}`, "error");

@@ -51,6 +51,18 @@ function built(build: () => Batch): Batch {
   }
 }
 
+function queuedBatchAOf(store: string, asset: string, round: string): string | undefined {
+  return readQueue(store).find(
+    (entry) =>
+      entry.state === "queued" &&
+      entry.batch.assets.some(
+        (spec) =>
+          spec.id === asset &&
+          (spec.approved ?? []).some((approval) => approval.stage === PREVIEW_STAGE && approval.round === round),
+      ),
+  )?.batch.name;
+}
+
 export function pickDesign(store: string, { asset, round, design, by, profile, batchA: template }: DesignPick): Picked {
   const file = `${PREVIEW_STAGE}/${round}/${designFile(design)}`;
   const preview = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, PREVIEW_STAGE);
@@ -65,12 +77,18 @@ export function pickDesign(store: string, { asset, round, design, by, profile, b
     comment: `picked design ${design}`,
     by,
   } as const;
-  if (!template || missingSetting(readSettings(store).rentals))
+  if (!template || missingSetting(readSettings(store).rentals)) {
+    const queuedBefore = queuedBatchAOf(store, asset, round);
+    if (queuedBefore)
+      throw new Refusal(
+        `batch ${queuedBefore} is queued with an earlier pick of ${asset} and cannot be replaced now: ${WAITS_FOR_A_RENTAL}`,
+      );
     return {
       review: recordReview(store, pick, new Date(), { choosesOne: true }),
       queued: null,
       waiting: WAITS_FOR_A_RENTAL,
     };
+  }
   const name = `${template.name}-${asset}`;
   const drawn = built(() =>
     batchA({

@@ -141,6 +141,19 @@ describe("gate 1 with no rental to run batch A", () => {
     const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
     assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "queued"]);
   });
+
+  test("with rentals off again, a new pick is refused while an earlier batch A still waits in the queue", async () => {
+    writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
+    const pinned = () =>
+      readQueue(world.store).flatMap((entry) =>
+        entry.batch.assets.flatMap((spec) => Object.values(spec.inputs?.concept ?? {}).map((pin) => pin.file)),
+      );
+    assert.deepEqual(pinned(), ["preview/r1/design-3.png"]);
+    const picked = await pickAt(base, "kettle", 1);
+    assert.equal(picked.status, 409);
+    assert.match(((await picked.json()) as { error: string }).error, /a1-kettle is queued with an earlier pick/);
+    assert.deepEqual(pinned(), ["preview/r1/design-3.png"]);
+  });
 });
 
 describe("gate 1 on the dashboard", () => {
