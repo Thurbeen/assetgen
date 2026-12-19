@@ -21,15 +21,9 @@ app (Tauri, Rust) ──spawns──► node dashboard/src/server.ts --host 127.
 
 ## Icon
 
-`brand/icon.svg` is the icon's master. `brand/icon-small.svg` is a simpler drawing of it for sizes below 48 px, where the master's tree is too fine to read. Both are hand-written SVG, with no lettering, so the icon outlives a change of name.
+`brand/icon.svg` is the master and `brand/icon-small.svg` the drawing used below 48 px, where the master's tree is too fine to read. Neither carries lettering, so the icon outlives a change of name. The builds export the PNGs with the Tauri CLI through `brand/icons.ts`; none is committed, and the tests fail on a PNG that is missing, the wrong size or older than its SVG. `tauri::generate_context!` reads the icons at compile time, so a plain `cargo build` needs `npm run icons` in `app/` first.
 
-```text
-                         app/src-tauri/icons/ (window, menu entry, AppImage)   dashboard/dist/ (favicon, touch icon, web app manifest)
-brand/icon-small.svg ──► 16, 32 px                                             32 px
-brand/icon.svg       ──► 48, 64, 128, 256, 512 px                              180, 192, 512 px, and the SVG itself
-```
-
-`npm run icons` in `app/` (run by `npm run build` and `npm run bundle`) and `npm run build` in `dashboard/` export the PNGs with the Tauri CLI, through `brand/icons.ts`, which lists the sizes. The PNGs are not committed. Each export writes `exported-icons.json`, the hash of the SVG every PNG came from, and the tests in `app/test/icons.test.ts` and `dashboard/test/icons.test.ts` fail when a PNG is missing, the wrong size, or older than its SVG. The window takes the first icon `bundle.icon` lists in `tauri.conf.json`, the 512 px one. A plain `cargo build` needs `npm run icons` first.
+On Wayland the window and the taskbar take their icon from the desktop entry named after the window's app id, which is the binary name, not from the icon the app sets. `npm run install-desktop` in `app/` builds the release binary and installs that entry and the `hicolor` icons into `$XDG_DATA_HOME` (`~/.local/share` by default).
 
 ## Build and run
 
@@ -38,11 +32,9 @@ Needs Rust through rustup (`app/rust-toolchain.toml` pins the version), Node 26,
 ```sh
 (cd core && npm ci)
 (cd dashboard && npm ci && npm run build)
-(cd app && npm ci && npm run build)    # exports the icons, then builds
+(cd app && npm ci && npm run build)
 app/src-tauri/target/debug/assetsmith-app
 ```
-
-`npm run install-desktop` in `app/` builds the release binary and puts the app in the desktop's menu: a desktop entry in `$XDG_DATA_HOME/applications` (`~/.local/share` by default) and the exported PNGs in the `hicolor` icon theme there. Both are named after the binary, which is the window's app id on Wayland, so the window, the taskbar and the menu show the icon; the entry's name is `productName`. `app/test/desktop-entry.test.ts` installs into a temporary folder and checks it.
 
 `npm run bundle` in `app/` builds an AppImage with the Tauri CLI. The default of `ASSETSMITH_HOME` is the checkout path compiled into the binary, so a bundle built here runs on another machine only with `ASSETSMITH_HOME` set.
 
