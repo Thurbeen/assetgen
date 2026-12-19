@@ -1,13 +1,32 @@
 import { existsSync, statfsSync } from "node:fs";
 import { listAssets } from "../../core/src/store.ts";
-import { clearRentalKey, lookupRentalKey, storeRentalKey } from "../../core/src/rental/keychain.ts";
+import {
+  clearRentalKeyAsync,
+  type KeychainLookup,
+  lookupRentalKeyAsync,
+  storeRentalKeyAsync,
+} from "../../core/src/rental/keychain.ts";
 import { runpod } from "../../core/src/rental/runpod.ts";
-import { RUNPOD_BASE_URL, readSettings, rentalApiKey, setRentalsEnabled } from "../../core/src/rental/settings.ts";
+import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src/rental/settings.ts";
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
 
 const MAX_KEY_LENGTH = 512;
+const STATUS_TIMEOUT_MS = 2000;
+
+let known: "stored" | "absent" | undefined;
+
+const nameOf = (status: KeychainLookup["status"]) => (status === "found" ? "stored" : status);
+
+async function keychainStatus(env: NodeJS.ProcessEnv) {
+  const refreshed = lookupRentalKeyAsync(env, STATUS_TIMEOUT_MS).then(({ status }) => {
+    const name = nameOf(status);
+    if (name === "stored" || name === "absent") known = name;
+    return name;
+  });
+  return known ?? (await refreshed);
+}
 
 function root(project: Config) {
   const exists = existsSync(project.store);
@@ -22,15 +41,16 @@ function root(project: Config) {
   };
 }
 
-export function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {
+export async function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {
   const settings = existsSync(config.store) ? readSettings(config.store) : { version: 2 as const };
   const control = config.fleet?.control;
+  const keychain = await keychainStatus(env);
   return {
     configFile: dashboard.configFile ?? null,
     roots: dashboard.projects.map(root),
     rental: {
       provider: "RunPod",
-      keyStored: lookupRentalKey(env) !== undefined,
+      keychain,
       enabled: settings.rentals?.enabled === true,
       ceiling: settings.rentals?.ceiling ?? null,
       canAct: control !== undefined && identityOf(control) !== "none",
@@ -50,8 +70,9 @@ function storeExists(config: Config) {
 }
 
 async function listPods(config: Config, env: NodeJS.ProcessEnv) {
-  const apiKey = rentalApiKey(env);
-  if (!apiKey) throw new Refused(409, "no key is stored: save one first");
+  const found = await lookupRentalKeyAsync(env);
+  if (found.status !== "found") throw new Refused(409, "no key is stored in the keychain: save one first");
+  const apiKey = found.key;
   const baseUrl =
     (existsSync(config.store) ? readSettings(config.store).rentals?.baseUrl : undefined) ?? RUNPOD_BASE_URL;
   try {
@@ -71,9 +92,9 @@ export async function settingsAction(
   env: NodeJS.ProcessEnv,
 ) {
   throttle(control.actionsPerMinute);
-  const done = (name: string, run: () => unknown) => {
+  const done = async (name: string, run: () => unknown) => {
     try {
-      const result = run();
+      const result = await run();
       audit(control, who, name, [], 0);
       return result;
     } catch (error) {
@@ -82,19 +103,21 @@ export async function settingsAction(
     }
   };
   if (action === "rental-key")
-    return done("rental-key", () => {
+    return done("rental-key", async () => {
       const key = newKey(body);
       try {
-        storeRentalKey(key, env);
+        await storeRentalKeyAsync(key, env);
+        known = "stored";
       } catch {
         throw new Refused(502, "secret-tool could not store the key");
       }
       return { ok: true };
     });
   if (action === "rental-key/remove")
-    return done("rental-key-remove", () => {
+    return done("rental-key-remove", async () => {
       try {
-        clearRentalKey(env);
+        await clearRentalKeyAsync(env);
+        known = "absent";
       } catch {
         throw new Refused(502, "secret-tool could not clear the key");
       }

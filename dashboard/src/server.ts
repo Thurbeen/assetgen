@@ -360,7 +360,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
       if (PAGES.includes(path))
         return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
-      if (path === "/api/settings") return sendJson(res, 200, settingsState(dashboard, config, process.env));
+      if (path === "/api/settings") return sendJson(res, 200, await settingsState(dashboard, config, process.env));
       if (path === "/api/summary") return sendJson(res, 200, summary(dashboard, config));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));

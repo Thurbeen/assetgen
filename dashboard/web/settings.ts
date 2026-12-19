@@ -3,11 +3,23 @@ import { choose, controlled } from "./fleet-control.ts";
 export type SettingsState = {
   configFile: string | null;
   roots: { id: string; title: string; store: string; exists: boolean; freeBytes?: number; assets: number }[];
-  rental: { provider: string; keyStored: boolean; enabled: boolean; ceiling: number | null; canAct: boolean };
+  rental: {
+    provider: string;
+    keychain: "stored" | "absent" | "unavailable" | "unknown";
+    enabled: boolean;
+    ceiling: number | null;
+    canAct: boolean;
+  };
 };
 
 const KEY_INPUT = "rental-key-input";
 const GIGABYTE = 1024 ** 3;
+const KEYCHAIN_TEXT = {
+  stored: "stored in the OS keychain (libsecret)",
+  absent: "not stored",
+  unavailable: "the OS keychain is unavailable: secret-tool (libsecret, Linux) is not installed",
+  unknown: "unknown: the keychain did not answer",
+};
 const NEEDS_IDENTITY =
   "Actions need an allowed tailnet login or the dashboard secret: set fleet.access in the dashboard config.";
 
@@ -46,7 +58,7 @@ function rentalSection(state: SettingsState): string {
   return `<section class="settings-section"><h2>GPU rental</h2>
   <dl class="settings-facts">
     <dt>Provider</dt><dd>${esc(rental.provider)}</dd>
-    <dt>Key</dt><dd>${rental.keyStored ? "stored in the OS keychain" : "not stored"}</dd>
+    <dt>Key</dt><dd>${KEYCHAIN_TEXT[rental.keychain]}</dd>
     <dt>Rentals</dt><dd>${rental.enabled ? "on" : "off"}</dd>
     <dt>Ceiling</dt><dd>${rental.ceiling === null ? "not set" : `$${esc(rental.ceiling)}`}</dd>
   </dl>
@@ -54,9 +66,10 @@ function rentalSection(state: SettingsState): string {
   <div class="settings-key">
     <label>Key <input type="password" id="${KEY_INPUT}" autocomplete="off"${off}></label>
     <button type="button" class="btn" data-action="settings-save-key"${off}>Save key</button>
-    <button type="button" class="btn ghost" data-action="settings-remove-key"${rental.canAct && rental.keyStored ? "" : " disabled"}>Remove key</button>
+    <button type="button" class="btn ghost" data-action="settings-remove-key"${rental.canAct && rental.keychain === "stored" ? "" : " disabled"}>Remove key</button>
     <button type="button" class="btn ghost" data-action="settings-test-key"${off}>Test</button>
   </div>
+  <p class="muted">One key serves every project.</p>
   <p><button type="button" class="btn ${rental.enabled ? "ghost" : "approve"}" data-action="settings-rentals" data-enabled="${!rental.enabled}"${off}>${rental.enabled ? "Turn rentals off" : "Turn rentals on"}</button></p></section>`;
 }
 

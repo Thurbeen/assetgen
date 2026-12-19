@@ -45,16 +45,19 @@ function freePort(): Promise<number> {
 }
 
 async function startDashboard(config: string, env: Record<string, string>) {
+  const output: string[] = [];
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], {
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
     env: { PATH: process.env.PATH ?? "", ...env },
   });
+  server.stdout?.on("data", (chunk) => output.push(String(chunk)));
+  server.stderr?.on("data", (chunk) => output.push(String(chunk)));
   for (let i = 0; i < 100; i++) {
     try {
       await fetch(`${base}/api/summary`);
-      return { base, server };
+      return { base, server, output: () => output.join("") };
     } catch {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -93,6 +96,7 @@ describe("the Settings page's server", () => {
   let root: string;
   let base: string;
   let server: ChildProcess;
+  let output: () => string;
   let provider: Awaited<ReturnType<typeof fakeProvider>>;
   let config: string;
 
@@ -126,7 +130,10 @@ describe("the Settings page's server", () => {
         actions_per_minute: 1000,
       },
     });
-    ({ base, server } = await startDashboard(config, { ASSETGEN_SECRET_TOOL: fakeSecretTool(root) }));
+    ({ base, server, output } = await startDashboard(config, {
+      ASSETGEN_SECRET_TOOL: fakeSecretTool(root),
+      RUNPOD_API_KEY: "env-key-that-is-not-the-keychains",
+    }));
   });
 
   after(() => {
@@ -167,7 +174,7 @@ describe("the Settings page's server", () => {
     const { rental } = await read();
     assert.deepEqual(rental, {
       provider: "RunPod",
-      keyStored: false,
+      keychain: "absent",
       enabled: false,
       ceiling: 12,
       canAct: true,
@@ -185,7 +192,7 @@ describe("the Settings page's server", () => {
     });
     assert.equal(noHeader.status, 403);
     assert.doesNotMatch(argv(), /\[(store|clear)\]/);
-    assert.equal((await read()).rental.keyStored, false);
+    assert.equal((await read()).rental.keychain, "absent");
   });
 
   test("Test with no key stored says so and calls no provider", async () => {
@@ -200,8 +207,9 @@ describe("the Settings page's server", () => {
     assert.equal(readFileSync(join(root, "key"), "utf8"), KEY);
     const state = JSON.stringify(await read());
     assert.equal(state.includes(KEY), false);
-    assert.equal((await read()).rental.keyStored, true);
+    assert.equal((await read()).rental.keychain, "stored");
     assert.equal(readFileSync(join(root, "audit.jsonl"), "utf8").includes(KEY), false);
+    assert.equal(output().includes(KEY), false);
     assert.match(readFileSync(join(root, "audit.jsonl"), "utf8"), /"action":"rental-key"/);
   });
 
@@ -231,7 +239,7 @@ describe("the Settings page's server", () => {
 
   test("removing the key clears it from the keychain", async () => {
     assert.equal((await post("rental-key/remove", {})).status, 200);
-    assert.equal((await read()).rental.keyStored, false);
+    assert.equal((await read()).rental.keychain, "absent");
     assert.match(argv(), /\[clear\] \[service\] \[assetgen\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
   });
 
@@ -274,5 +282,48 @@ describe("the Settings page with no identity configured", () => {
     });
     assert.equal(res.status, 401);
     assert.equal(existsSync(join(root, "store", "_pipeline", "settings.json")), false);
+  });
+});
+
+describe("a slow or missing keychain", () => {
+  let root: string;
+  let server: ChildProcess;
+  let base: string;
+  let missingBase: string;
+  let missingServer: ChildProcess;
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "assetgen-settings-slow-"));
+    mkdirSync(join(root, "store"));
+    const config = join(root, "dashboard.json");
+    writeJson(config, { title: "Fixture", store: join(root, "store") });
+    const slow = join(root, "secret-tool");
+    writeFileSync(slow, "#!/bin/sh\nsleep 5\nexit 1\n");
+    chmodSync(slow, 0o755);
+    ({ base, server } = await startDashboard(config, { ASSETGEN_SECRET_TOOL: slow }));
+    ({ base: missingBase, server: missingServer } = await startDashboard(config, {
+      ASSETGEN_SECRET_TOOL: join(root, "no-such-tool"),
+    }));
+  });
+
+  after(() => {
+    server.kill();
+    missingServer.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("a keychain that does not answer delays no other route and is reported unknown", async () => {
+    const pending = fetch(`${base}/api/settings`);
+    await new Promise((r) => setTimeout(r, 100));
+    const started = Date.now();
+    assert.equal((await fetch(`${base}/api/projects`)).status, 200);
+    assert.ok(Date.now() - started < 1000);
+    const state = (await (await pending).json()) as State;
+    assert.equal(state.rental.keychain, "unknown");
+  });
+
+  test("a machine without secret-tool reports the keychain unavailable", async () => {
+    const state = (await (await fetch(`${missingBase}/api/settings`)).json()) as State;
+    assert.equal(state.rental.keychain, "unavailable");
   });
 });
