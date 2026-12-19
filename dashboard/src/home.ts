@@ -15,9 +15,11 @@ export type HomeInput = {
 
 type Located = { asset: string; run: Run; step: Step };
 
-const RECENT_LIMIT = 10;
+const RECENT_JOBS = 7;
+const RECENT_RESULTS = 3;
 const FINISHED = ["done", "failed"];
-const OWN_GATES = ["qa", "checks"];
+const REVIEWER: Record<string, string> = { qa: "the QA review", checks: "the checks" };
+const isRented = (step: Step) => step.placement === "rented" || step.rental !== undefined;
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -36,10 +38,7 @@ function grouped<T>(entries: T[], key: (entry: T) => string): T[][] {
 }
 
 const stagesOf = (entries: Located[]) =>
-  grouped(
-    entries.filter(({ step }) => step.kind === "stage"),
-    ({ run, step }) => `${run.batch}|${step.stage}|${step.state}`,
-  );
+  grouped(entries, ({ run, step }) => `${run.batch}|${step.stage}|${step.kind}|${step.state}`);
 
 const subject = (group: Located[]) =>
   `${upper((group[0] as Located).step.label)} for ${plural(new Set(group.map(({ asset }) => asset)).size, "asset")}`;
@@ -55,11 +54,12 @@ export function home(input: HomeInput) {
     asset.runs.filter((run) => run.state === "refused").map((run) => ({ asset: asset.id, run })),
   );
   const tasks = input.fleet.tasks;
+  const working = (task: (typeof tasks)[number]) => task.sessionState === "Running";
   const agent = (name: string) => `agent ${name}`;
 
   const runningJobs = stagesOf(sound.filter(({ step }) => step.state === "running")).map((group): HomeItem => {
     const { step } = group[0] as Located;
-    const place = step.placement === "rented" || step.rental ? "on a rented GPU" : "on the local machine";
+    const place = isRented(step) ? "on a rented GPU" : "on the local machine";
     return {
       text: `${subject(group)} ${place}`,
       who: "the runner",
@@ -69,7 +69,7 @@ export function home(input: HomeInput) {
   const running = [
     ...runningJobs,
     ...tasks
-      .filter((task) => task.agentState === "working")
+      .filter((task) => working(task) && task.agentState === "working")
       .map(
         (task): HomeItem => ({
           text: `Agent ${task.name} (${task.role}) is working`,
@@ -110,7 +110,7 @@ export function home(input: HomeInput) {
       ),
     ),
     ...tasks
-      .filter((task) => task.agentState === "attention")
+      .filter((task) => working(task) && task.agentState === "attention" && task.questions.length === 0)
       .map(
         (task): HomeItem => ({
           text: `Agent ${task.name} (${task.role}) waits for you in its terminal`,
@@ -130,7 +130,7 @@ export function home(input: HomeInput) {
   });
   const rentalsOff = input.rentalsEnabled
     ? []
-    : stagesOf(sound.filter(({ step }) => step.state === "queued" && step.placement === "rented")).map(
+    : stagesOf(sound.filter(({ step }) => step.kind === "stage" && step.state === "queued" && isRented(step))).map(
         (group): HomeItem => ({
           text: `${subject(group)}: rentals off (no rented GPU starts)`,
           who: "you",
@@ -142,7 +142,8 @@ export function home(input: HomeInput) {
       ({ run, step }) =>
         step.kind === "gate" &&
         step.state === "queued" &&
-        OWN_GATES.includes(step.gate ?? "") &&
+        step.gate !== undefined &&
+        step.gate in REVIEWER &&
         run.steps.some((other) => other.kind === "stage" && other.stage === step.stage && other.state === "done"),
     ),
     ({ run, step }) => `${run.batch}|${step.stage}|${step.gate}`,
@@ -152,7 +153,7 @@ export function home(input: HomeInput) {
     const subjectOf = group.map((entry) => ({ ...entry, step: stage }));
     return {
       text: `${subject(subjectOf)}: waiting on a gate (${step.label})`,
-      who: step.gate === "qa" ? "you" : "the runner",
+      who: REVIEWER[step.gate as string] as string,
       action: runsLink,
     };
   });
@@ -175,7 +176,9 @@ export function home(input: HomeInput) {
   });
   const blocked = [...stopped, ...rentalsOff, ...heldAtGate, ...failedSteps, ...refusedBatches];
 
-  const finishedJobs = stagesOf(sound.filter(({ step }) => FINISHED.includes(step.state) && step.ended_at))
+  const finishedJobs = stagesOf(
+    sound.filter(({ step }) => step.kind === "stage" && FINISHED.includes(step.state) && step.ended_at),
+  )
     .map((group) => ({
       since: latest(group.map(({ step }) => step.ended_at)) as string,
       item: {
@@ -195,7 +198,7 @@ export function home(input: HomeInput) {
       },
     ];
   });
-  const recent = [...finishedJobs, ...results].slice(0, RECENT_LIMIT);
+  const recent = [...finishedJobs.slice(0, RECENT_JOBS), ...results.slice(0, RECENT_RESULTS)];
 
   return { projects: input.projects, running, waiting, blocked, recent };
 }

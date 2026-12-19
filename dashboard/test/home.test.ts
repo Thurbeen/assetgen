@@ -99,8 +99,8 @@ describe("home", () => {
         fleet: {
           configured: true,
           tasks: [
-            task({ name: "wick", role: "builder", agentState: "working" }),
-            task({ name: "glass", role: "review", agentState: "attention" }),
+            task({ name: "wick", role: "builder", agentState: "working", sessionState: "Running" }),
+            task({ name: "glass", role: "review", agentState: "attention", sessionState: "Running" }),
             task({ name: "idle", agentState: "idle" }),
           ],
         },
@@ -114,6 +114,43 @@ describe("home", () => {
         action: { label: "Open Fleet", href: "/p/lantern/fleet" },
       },
     ]);
+  });
+
+  test("a Task whose session is not running is neither running nor waiting in its terminal", () => {
+    const { running, waiting } = home(
+      input({
+        fleet: {
+          configured: true,
+          tasks: [
+            task({ name: "wick", agentState: "working", sessionState: "Lost" }),
+            task({ name: "glass", agentState: "attention", sessionState: "Lost" }),
+          ],
+        },
+      }),
+    );
+    assert.deepEqual([running, waiting], [[], []]);
+  });
+
+  test("a Task with an open question waits once, not twice", () => {
+    const { waiting } = home(
+      input({
+        fleet: {
+          configured: true,
+          tasks: [
+            task({
+              name: "glass",
+              agentState: "attention",
+              sessionState: "Running",
+              questions: [{ id: "q1", text: "Keep the glow?" }],
+            }),
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(
+      waiting.map((item) => item.text),
+      ["Agent glass asks: Keep the glow?"],
+    );
   });
 
   test("open Fleet Questions wait for you, with their text and not their id", () => {
@@ -182,17 +219,39 @@ describe("home", () => {
     assert.deepEqual(home(input({ assets, rentalsEnabled: true })).blocked, []);
   });
 
-  test("a finished stage that waits on its QA or checks gate is blocked on a gate", () => {
+  test("a finished stage that waits on its QA or checks gate is blocked on a gate, never on you", () => {
     const stage = step({ stage: "views", label: "Views", state: "done" });
-    const gate = step({ stage: "views", kind: "gate", gate: "qa", label: "QA review", state: "queued" });
-    const { blocked } = home(input({ assets: [asset("barrel", run("b1", [stage, gate]))] }));
-    assert.deepEqual(blocked, [
-      {
-        text: "Views for 1 asset: waiting on a gate (QA review)",
-        who: "you",
-        action: { label: "Open the run", href: "/p/lantern/runs" },
-      },
-    ]);
+    const qa = step({ stage: "views", kind: "gate", gate: "qa", label: "QA review", state: "queued" });
+    const checks = step({ stage: "views", kind: "gate", gate: "checks", label: "checks", state: "queued" });
+    const blocked = (gate: Step) =>
+      home(input({ assets: [asset("barrel", run("b1", [stage, gate]))] })).blocked.map(({ text, who }) => [text, who]);
+    assert.deepEqual(blocked(qa), [["Views for 1 asset: waiting on a gate (QA review)", "the QA review"]]);
+    assert.deepEqual(blocked(checks), [["Views for 1 asset: waiting on a gate (checks)", "the checks"]]);
+  });
+
+  test("a failed gate step is blocked as failed", () => {
+    const gate = step({ kind: "gate", gate: "qa", label: "QA review", state: "failed", error: "bad sheet" });
+    const { blocked } = home(input({ assets: [asset("barrel", run("b1", [gate]))] }));
+    assert.deepEqual(
+      blocked.map((item) => item.text),
+      ["QA review for 1 asset: failed and will not retry (bad sheet)"],
+    );
+  });
+
+  test("a step with a rental counts as rented", () => {
+    const rental = {
+      name: "pod",
+      id: "p",
+      gpu_type: "A40",
+      gpu_count: 1,
+      state: "running",
+      cost: 0,
+      forgotten: false,
+      transfers: { files: 0, bytes: 0, retries: 0 },
+    } as Step["rental"];
+    const queued = step({ placement: "auto", rental });
+    const { blocked } = home(input({ assets: [asset("barrel", run("b1", [queued]))], rentalsEnabled: false }));
+    assert.equal(blocked.length, 1);
   });
 
   test("failed steps and refused batches are blocked as failed", () => {
@@ -211,35 +270,46 @@ describe("home", () => {
     );
   });
 
-  test("recent lists the latest finished and failed jobs and Fleet results, newest first, at most 10", () => {
+  test("recent lists the latest 7 finished and failed jobs, newest first", () => {
     const done = (at: string) => step({ state: "done", ended_at: at });
     const many = Array.from({ length: 12 }, (_, i) =>
       asset(`asset-${i}`, run(`b${i}`, [done(`2026-01-01T10:${String(i).padStart(2, "0")}:00Z`)])),
     );
     const { recent } = home(input({ assets: many }));
-    assert.equal(recent.length, 10);
+    assert.equal(recent.length, 7);
     assert.equal(recent[0]?.since, "2026-01-01T10:11:00Z");
-    assert.equal(recent[9]?.since, "2026-01-01T10:02:00Z");
+    assert.equal(recent[6]?.since, "2026-01-01T10:05:00Z");
     assert.equal(recent[0]?.text, "Concept images for 1 asset finished");
     assert.equal(recent[0]?.who, "the runner");
   });
 
-  test("a Fleet result is recent, and a failed job says it failed", () => {
+  test("Fleet results keep their own room in recent, after the latest 7 jobs", () => {
+    const done = (at: string) => step({ state: "done", ended_at: at });
+    const many = Array.from({ length: 10 }, (_, i) =>
+      asset(`asset-${i}`, run(`b${i}`, [done(`2026-01-01T10:${String(i).padStart(2, "0")}:00Z`)])),
+    );
     const { recent } = home(
       input({
-        assets: [asset("barrel", run("b1", [step({ state: "failed", ended_at: "2026-01-01T10:00:00Z" })]))],
+        assets: many,
         fleet: {
           configured: true,
           tasks: [task({ name: "wick", result: { outcome: "done", generation: 2, summary: "Glow kept." } })],
         },
       }),
     );
+    assert.equal(recent.length, 8);
+    assert.equal(recent[0]?.since, "2026-01-01T10:09:00Z");
+    assert.equal(recent[6]?.since, "2026-01-01T10:03:00Z");
+    assert.deepEqual([recent[7]?.text, recent[7]?.who], ["Agent wick finished: Glow kept.", "agent wick"]);
+  });
+
+  test("a failed job says it failed", () => {
+    const { recent } = home(
+      input({ assets: [asset("barrel", run("b1", [step({ state: "failed", ended_at: "2026-01-01T10:00:00Z" })]))] }),
+    );
     assert.deepEqual(
       recent.map(({ text, who }) => [text, who]),
-      [
-        ["Concept images for 1 asset failed", "the runner"],
-        ["Agent wick finished: Glow kept.", "agent wick"],
-      ],
+      [["Concept images for 1 asset failed", "the runner"]],
     );
   });
 
@@ -274,11 +344,15 @@ describe("GET /api/home", () => {
     writeJson(join(root, "tasks.json"), [
       {
         metadata: { name: "wick", labels: { "assetgen.dev/project": "lantern", "assetgen.dev/role": "builder" } },
-        status: { agentState: "working", declared: [{ kind: "Question", id: "q1", text: "Keep the glow?" }] },
+        status: {
+          agentState: "working",
+          sessionState: "Running",
+          declared: [{ kind: "Question", id: "q1", text: "Keep the glow?" }],
+        },
       },
       {
         metadata: { name: "neighbour", labels: { "assetgen.dev/project": "meadow" } },
-        status: { agentState: "working" },
+        status: { agentState: "working", sessionState: "Running" },
       },
     ]);
     writeFileSync(

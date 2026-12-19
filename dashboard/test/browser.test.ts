@@ -39,7 +39,17 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/home", "/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
+const PRIMARY_ROUTES = [
+  "/home",
+  "/overview",
+  "/monitor",
+  "/monitor/qa",
+  "/workflow",
+  "/runs",
+  "/fleet",
+  "/review",
+  "/gallery",
+];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
