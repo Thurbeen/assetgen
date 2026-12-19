@@ -143,7 +143,7 @@ Two switches under `fleet`, both off by default, add controls to the Fleet page:
 | `access.secret_file` | A file holding a secret. A caller who sends it as `X-Assetgen-Secret` may act. The page asks for it once and keeps it in the tab's session storage. The file is read on every request, so it can be changed without a restart. |
 | `audit` | A JSON Lines file. Each action appends when, who, the command with the message text left out, and the exit code. |
 
-Without an allowed login or the secret, every action and the terminal answer 401. Actions are POSTs that need JSON and the same origin as the page. Task names and Question ids are checked before Fleet is called. Arguments go to `fleet` as separate arguments, never through a shell. At most 20 actions run in a minute.
+Without an allowed login or the secret, every action and the terminal answer 401. Every Fleet request must also carry the header `X-Assetgen-Fleet: 1`, which the page sends. Another site cannot send it without a CORS preflight, which the dashboard never answers. Actions are POSTs that need JSON and the same origin as the page. Task names and Question ids are checked before Fleet is called. Arguments go to `fleet` as separate arguments, never through a shell. At most 20 actions run in a minute.
 
 | Action | Command |
 | --- | --- |
@@ -155,9 +155,11 @@ Without an allowed login or the secret, every action and the terminal answer 401
 | Dispatch | `fleet apply -` with the same Tasks set `dispatch: true` |
 | Cancel a start | `fleet delete task <name>` for each Task |
 
-A message, an answer, a wake and a start each ask for confirmation first, since each can spend tokens. A start shows each Task's harness, model, host, idle pause and the template's budget, and creates the Tasks undispatched. A second confirmation dispatches them; cancelling deletes them before anything ran. Fleet has no token or spend ceiling on a Task, so the budget is a note, not a limit.
+A message, an answer, a wake and a start each ask for confirmation first, since each can spend tokens. A start shows each Task's harness, model, host, idle pause and the template's budget, and creates the Tasks undispatched. A start refuses a Task name that already exists in Fleet, so it never changes a Task it did not create. A second confirmation dispatches them; cancelling deletes them before anything ran. A dispatch or cancel that fails can be tried again for 15 minutes. Fleet has no token or spend ceiling on a Task, so the budget is a note, not a limit.
 
-The terminal view runs `fleet attach --json <task>`, starts the stream it names, and relays the session's snapshot and output to the page, where [xterm.js](https://xtermjs.org) (MIT) draws it. The page sends no input. The dashboard writes only two frames to the stream: one `resize` when the view opens and one `detach` when it closes. Typing into a session is not offered.
+The terminal view runs `fleet attach --json <task>`, starts the stream it names, and relays the session's snapshot and output to the page, where [xterm.js](https://xtermjs.org) (MIT) draws it. The page sends no input. The dashboard writes only two frames to the stream: one `resize` when the view opens and one `detach` when it closes. Typing into a session is not offered. The first `resize` sizes the session's screen for every viewer, as attaching from a terminal does. At most four terminal views are open at once, and a slow viewer slows the relay rather than filling memory.
+
+The trust boundary is the machine's user account. Any process that runs as that user can already run `fleet` and read the secret file, so the dashboard adds nothing to what it can do. Another user on the same machine could connect over loopback and send a `Tailscale-User-Login` header, though. On a machine shared with other users, leave `tailnet_logins` empty and use the secret alone.
 
 ## Run it as a service
 

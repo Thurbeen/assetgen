@@ -5,7 +5,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
+import { caller } from "../src/orchestrate.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
@@ -63,7 +65,8 @@ printf '\\n' >> '${join(root, "calls")}'
 case "$1" in
   list) [ "$2" = task ] && cat '${join(root, "tasks.json")}' || cat '${join(root, "crs.json")}';;
   attach) cat '${join(root, "attach.json")}';;
-  apply) cat >> '${join(root, "applied")}'; printf '\\n' >> '${join(root, "applied")}';;
+  get) [ "$3" = review-taken ] || exit 1; echo '{}';;
+  apply) input=$(cat); printf '%s\\n' "$input" >> '${join(root, "applied")}'; case "$input" in *review-broken*'"dispatch":true'*) exit 1;; esac;;
 esac
 `,
   );
@@ -109,6 +112,18 @@ const calls = (root: string): string[][] =>
 
 const actions = (root: string) => calls(root).filter((argv) => argv[0] !== "list");
 
+describe("who may act", () => {
+  const control = { orchestration: true, terminal: true, templates: {}, logins: [LOGIN], secretFile: undefined };
+  const request = (remoteAddress: string, login: string) =>
+    ({ headers: { "tailscale-user-login": login }, socket: { remoteAddress } }) as unknown as IncomingMessage;
+
+  test("a tailnet login is trusted only on a loopback connection, where tailscale serve connects from", () => {
+    assert.equal(caller(request("127.0.0.1", LOGIN), control), LOGIN);
+    assert.equal(caller(request("100.64.0.7", LOGIN), control), undefined);
+    assert.equal(caller(request("127.0.0.1", "stranger@example.test"), control), undefined);
+  });
+});
+
 describe("Fleet orchestration, off by default", () => {
   let root: string;
   let base: string;
@@ -153,7 +168,7 @@ describe("Fleet orchestration, switched on", () => {
   const post = (path: string, body: unknown, headers: Record<string, string> = { "x-assetgen-secret": SECRET }) =>
     fetch(`${base}/api/fleet/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: { "content-type": "application/json", "x-assetgen-fleet": "1", ...headers },
       body: JSON.stringify(body),
     });
 
@@ -262,7 +277,9 @@ describe("Fleet orchestration, switched on", () => {
   });
 
   test("templates show each Task's harness, model and limits before anything starts", async () => {
-    const res = await fetch(`${base}/api/fleet/templates`, { headers: { "x-assetgen-secret": SECRET } });
+    const res = await fetch(`${base}/api/fleet/templates`, {
+      headers: { "x-assetgen-secret": SECRET, "x-assetgen-fleet": "1" },
+    });
     assert.equal(res.status, 200);
     const { templates } = (await res.json()) as { templates: unknown[] };
     assert.deepEqual(templates, [
@@ -317,6 +334,25 @@ describe("Fleet orchestration, switched on", () => {
     assert.deepEqual(actions(root).at(-1), ["delete", "task", "review-well"]);
   });
 
+  test("a start never reuses the name of a Task that already exists", async () => {
+    const before = actions(root).filter((argv) => argv[0] === "apply").length;
+    const res = await post("start", { template: "review step", variables: { asset: "taken" } });
+    assert.equal(res.status, 409);
+    assert.equal(actions(root).filter((argv) => argv[0] === "apply").length, before);
+  });
+
+  test("a dispatch that fails can be tried again or cancelled", async () => {
+    const { id } = (await (
+      await post("start", { template: "review step", variables: { asset: "broken" } })
+    ).json()) as {
+      id: string;
+    };
+    assert.equal((await post("dispatch", { id })).status, 502);
+    assert.equal((await post("dispatch", { id })).status, 502, "still waiting after a failure");
+    assert.equal((await post("cancel", { id })).status, 200);
+    assert.deepEqual(actions(root).at(-1), ["delete", "task", "review-broken"]);
+  });
+
   test("a variable that would break the Task name is refused", async () => {
     const res = await post("start", { template: "review step", variables: { asset: "Bad Name" } });
     assert.equal(res.status, 400);
@@ -336,7 +372,7 @@ describe("Fleet orchestration, switched on", () => {
   test("the terminal relays the session read-only: only a resize and a detach are ever written to the stream", async () => {
     const controller = new AbortController();
     const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review&cols=100&rows=30`, {
-      headers: { "x-assetgen-secret": SECRET },
+      headers: { "x-assetgen-secret": SECRET, "x-assetgen-fleet": "1" },
       signal: controller.signal,
     });
     assert.equal(res.status, 200);
@@ -365,7 +401,15 @@ describe("Fleet orchestration, switched on", () => {
       assert.equal((await fetch(base + file)).status, 200, file);
   });
 
+  test("a Fleet request without the page's own header is refused, so another site cannot make one", async () => {
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
+      headers: { "x-assetgen-secret": SECRET },
+    });
+    assert.equal(res.status, 403);
+  });
+
   test("the terminal needs the same identity as an action", async () => {
-    assert.equal((await fetch(`${base}/api/fleet/terminal?task=lantern-review`)).status, 401);
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, { headers: { "x-assetgen-fleet": "1" } });
+    assert.equal(res.status, 401);
   });
 });

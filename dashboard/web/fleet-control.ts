@@ -48,7 +48,11 @@ function secret(): string {
 
 function headers(json: boolean): Record<string, string> {
   const given = secret();
-  return { ...(json ? { "Content-Type": "application/json" } : {}), ...(given ? { "X-Assetgen-Secret": given } : {}) };
+  return {
+    "X-Assetgen-Fleet": "1",
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(given ? { "X-Assetgen-Secret": given } : {}),
+  };
 }
 
 function dialog(html: string): HTMLDialogElement {
@@ -170,7 +174,7 @@ async function start() {
       .map(
         (t, i) =>
           `<fieldset data-template="${i}"><legend>${esc(t.name)}</legend>${t.variables
-            .map((v) => `<label>${esc(v)} <input name="var-${i}-${esc(v)}"></label>`)
+            .map((v, j) => `<label>${esc(v)} <input name="var-${i}-${j}"></label>`)
             .join("")}${limitsTable(t.tasks)}<p>Budget: ${esc(t.budget || "none given")}</p></fieldset>`,
       )
       .join(
@@ -182,7 +186,7 @@ async function start() {
   const index = (form.elements.namedItem("template") as HTMLSelectElement).selectedIndex;
   const template = templates[index];
   const variables = Object.fromEntries(
-    template.variables.map((v) => [v, (form.elements.namedItem(`var-${index}-${v}`) as HTMLInputElement).value]),
+    template.variables.map((v, j) => [v, (form.elements.namedItem(`var-${index}-${j}`) as HTMLInputElement).value]),
   );
   const started = (await post("start", { template: template.name, variables }, "Created, not dispatched")) as
     | Started

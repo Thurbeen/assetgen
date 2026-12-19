@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import type { Config, FleetControl } from "./config.ts";
@@ -48,9 +48,8 @@ function readSecret(file: string): string | undefined {
 }
 
 function sameText(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(given), digest(expected));
 }
 
 export function caller(req: IncomingMessage, control: FleetControl): string | undefined {
@@ -98,11 +97,14 @@ function throttle() {
 
 function audit(control: FleetControl, who: string, action: string, argv: string[], code: number) {
   if (!control.audit) return;
-  appendFileSync(control.audit, `${JSON.stringify({ at: new Date().toISOString(), who, action, argv, code })}\n`);
+  try {
+    appendFileSync(control.audit, `${JSON.stringify({ at: new Date().toISOString(), who, action, argv, code })}\n`);
+  } catch (error) {
+    console.error(`the Fleet audit file could not be written: ${error}`);
+  }
 }
 
 async function act(fleet: Fleet, who: string, action: string, args: string[], logged: string[], stdin?: string) {
-  throttle();
   const { code, stdout } = await runFleet(fleet, args, stdin);
   audit(fleet.control, who, action, logged, code);
   if (code !== 0) throw new Refused(502, `fleet ${args[0]} failed with exit code ${code}`);
@@ -158,6 +160,7 @@ const applyArgs = (manifests: Manifest[], dispatch: boolean) =>
 export async function fleetAction(config: Config, who: string, action: string, body: unknown) {
   const fleet = config.fleet as Fleet;
   const input = (body ?? {}) as Record<string, unknown>;
+  throttle();
   if (action === "send") {
     const task = matching(input.task, TASK_NAME, "task");
     const message = text(input.text, "text");
@@ -181,6 +184,9 @@ export async function fleetAction(config: Config, who: string, action: string, b
     if (!manifests.length || manifests.some((m) => m.kind !== "Task"))
       throw new Refused(400, "a template holds Tasks only");
     const names = manifests.map((m) => matching(m.metadata?.name, TASK_NAME, "Task name"));
+    for (const name of names)
+      if ((await runFleet(fleet, ["get", "task", name])).code === 0)
+        throw new Refused(409, `a Task named ${name} already exists`);
     await act(fleet, who, "start", ["apply", "-"], ["apply", ...names], applyArgs(manifests, false));
     const id = randomUUID();
     starts.set(id, { names, manifests, at: Date.now() });
@@ -190,13 +196,16 @@ export async function fleetAction(config: Config, who: string, action: string, b
     const id = typeof input.id === "string" ? input.id : "";
     const start = starts.get(id);
     if (!start || Date.now() - start.at > START_TTL_MS) throw new Refused(404, "no such start waiting");
-    starts.delete(id);
+    const names = [...start.names];
     if (action === "dispatch")
-      await act(fleet, who, "dispatch", ["apply", "-"], ["apply", ...start.names], applyArgs(start.manifests, true));
+      await act(fleet, who, "dispatch", ["apply", "-"], ["apply", ...names], applyArgs(start.manifests, true));
     else
-      for (const name of start.names)
+      for (const name of names) {
         await act(fleet, who, "cancel", ["delete", "task", name], ["delete", "task", name]);
-    return { ok: true, tasks: start.names };
+        start.names = start.names.filter((left) => left !== name);
+      }
+    starts.delete(id);
+    return { ok: true, tasks: names };
   }
   throw new Refused(404, "no such action");
 }

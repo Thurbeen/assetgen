@@ -219,6 +219,8 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   const control = config.fleet?.control;
   const switchedOn = action === "terminal" ? control?.terminal : control?.orchestration;
   if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
+  if (req.headers["x-assetgen-fleet"] !== "1")
+    return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
   const who = caller(req, control);
   if (!who) return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
   if (req.method === "GET" && action === "templates") return sendJson(res, 200, templates(config));
