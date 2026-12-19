@@ -82,7 +82,7 @@ export function readReviews(store: string): Review[] {
   return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
 }
 
-export type Decision = { state: StageState; comment: string; note?: string };
+export type Decision = { state: StageState; comment: string; note?: string; requestedAt?: string; answeredBy?: string };
 
 const sha256OfFileSync = (path: string) =>
   existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined;
@@ -91,6 +91,7 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
   const decisions: (Review["decision"] | undefined)[] = [];
   const comments = new Set<string>();
   const notes: string[] = [];
+  let requestedAt: string | undefined;
   for (const [path, produced] of Object.entries(record.outputs)) {
     const latest = entries.findLast((entry) => path in entry.outputs);
     const voided = (why: string) =>
@@ -100,6 +101,8 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     else if (latest) {
       decisions.push(latest.decision);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
+      if (latest.decision === "redo" && (!requestedAt || Date.parse(latest.at) > Date.parse(requestedAt)))
+        requestedAt = latest.at;
       continue;
     }
     decisions.push(undefined);
@@ -107,7 +110,8 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
   const note = notes.length ? { note: notes.join("; ") } : {};
   const all = (...allowed: Review["decision"][]) =>
     decisions.length > 0 && decisions.every((decision) => decision !== undefined && allowed.includes(decision));
-  if (decisions.includes("redo")) return { state: "redo", comment: [...comments].join("; "), ...note };
+  if (decisions.includes("redo") && requestedAt)
+    return { state: "redo", comment: [...comments].join("; "), requestedAt, ...note };
   if (all("approved")) return { state: "approved", comment: "", ...note };
   if (all("approved", "qa-passed")) return { state: "qa-passed", comment: "", ...note };
   return { state: checksNotPassed(record).length > 0 ? "produced" : "checked", comment: "", ...note };
@@ -133,8 +137,25 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
         reviewed.changed.add(asset);
       }
     }
+    for (const { stages } of Object.values(manifest.rounds))
+      for (const [stage, record] of Object.entries(stages)) {
+        const decision = reviewed.decisions.get(record);
+        const answeredBy = decision?.requestedAt && laterRoundOf(manifest, stage, decision.requestedAt);
+        if (decision && answeredBy) reviewed.decisions.set(record, { ...decision, answeredBy });
+      }
   }
   return reviewed;
+}
+
+const answers = (record: StageRecord | undefined) =>
+  record !== undefined && (RANK[record.state] >= RANK.checked || record.state === "redo");
+
+function laterRoundOf(manifest: Manifest, stage: string, requestedAt: string): string | undefined {
+  const after = Date.parse(requestedAt);
+  const later = Object.entries(manifest.rounds)
+    .map(([round, { created_at, stages }]) => ({ round, created: Date.parse(created_at), record: own(stages, stage) }))
+    .filter(({ created, record }) => created > after && answers(record));
+  return later.sort((a, b) => a.created - b.created)[0]?.round;
 }
 
 export type JobInput = { name: string; file: string; sha256: string };
@@ -151,7 +172,7 @@ export type Todo = {
 };
 
 export type StagePlan = { batch: Batch; asset: string; stage: string } & (
-  | { kind: "done"; record: StageRecord; round: string }
+  | { kind: "done"; record: StageRecord; round: string; answeredBy?: string }
   | Todo
   | { kind: "failed"; error: string }
   | { kind: "waiting"; reason: string; blockedByFailure?: true }
@@ -281,7 +302,9 @@ function planAsset(
     const lookup = () =>
       recordByKey(manifest, jobKey(identity)) ?? ranWithAnotherAdapter(manifest, identity, params.adapter);
     let found = lookup();
+    let redone: typeof found;
     while (found?.record.state === "redo") {
+      redone = found;
       const comment = decisions.get(found.record)?.comment ?? "";
       comments.push(comment);
       redo = { of: found.round, comment };
@@ -292,7 +315,9 @@ function planAsset(
     const done = found !== undefined && isProduced(found.record);
     const stalePin = done ? undefined : stalePinOf(store, spec.id, pins);
     const unapproved = done ? undefined : unapprovedOf(manifest, spec.approved ?? []);
+    const answeredBy = found ? undefined : redone && decisions.get(redone.record)?.answeredBy;
     if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
+    else if (redone && answeredBy) plans.set(definition.stage, { ...at, kind: "done", ...redone, answeredBy });
     else if (unapproved) plans.set(definition.stage, { ...at, kind: "waiting", reason: unapproved });
     else if (stalePin)
       plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true });

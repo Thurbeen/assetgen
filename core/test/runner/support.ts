@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -289,6 +290,23 @@ export function review(
     ...entry,
   }));
   writeFileSync(path, JSON.stringify({ version: 2, entries: [...before, ...added] }));
+}
+
+export function askForARedo(world: World): void {
+  addBatch(world, batch(world, "a-first", ["anvil"], [stage("concept")]));
+  cli(world, "run");
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
+  review(world, [{ asset: "anvil", stage: "concept", decision: "redo", outputs, comment: "too dark" }]);
+}
+
+export function redoAnsweredByAnotherBatch(world: World): void {
+  askForARedo(world);
+  const first = join(world.store, "_pipeline", "queue", "a-first.json");
+  const aside = join(world.store, "a-first.json");
+  renameSync(first, aside);
+  addBatch(world, batch(world, "b-second", ["anvil"], [stage("concept", { params: { prompt: "brighter" } })]));
+  cli(world, "run");
+  renameSync(aside, first);
 }
 
 export const idleGpu: GpuProbe = async () => ({ total_vram_mib: 8192, users: [] });

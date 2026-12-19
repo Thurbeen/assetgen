@@ -121,6 +121,8 @@ A review entry decides the output files it names, each with the sha256 that was 
 
 A decision counts only while its sha256, the manifest's and the file's on disk agree. Once the bytes change, `status` shows `approval void: <file> changed`. A redo runs the stage again with the comments in `params.redo_comments`.
 
+A later round answers a redo too: once another round of the same asset and stage, created after the redo request, is `checked` or beyond, or was itself sent back for a redo, the runner plans nothing more for the redo. That round may come from another batch, with other params. `status` notes `redo of <round> answered by <later round>`, and on the Runs page the stage and its gate say `answered by <later round>`. The answer is read from the manifest each time; `reviews.json` keeps the redo request as it was written.
+
 ## Bulk storage
 
 A bulk root is a folder on a large local disk that is not synced. `--bulk PATH` or `BULK_ROOT` names it; otherwise the runner takes it from the dashboard config (`bulk`, or `<bulk_root>/<project id>`). Without one, `run` warns and writes into the store.

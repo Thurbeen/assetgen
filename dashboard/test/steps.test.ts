@@ -13,6 +13,7 @@ import {
   fakeWorker,
   leaveARunningJob,
   makeWorld,
+  redoAnsweredByAnotherBatch,
   stage,
   tempDir,
   until,
@@ -97,6 +98,7 @@ describe("every step of every run, through the dashboard", () => {
   let shapeTries: World;
   let training: World;
   let stopped: World;
+  let answered: World;
   let trainingRun: ReturnType<typeof cliStart>;
   let legacy: string;
   let live: ReturnType<typeof liveStore>;
@@ -230,6 +232,9 @@ describe("every step of every run, through the dashboard", () => {
     writeFileSync(stoppedRelease, "");
     assert.equal(cli(stopped, "stop", "--batch", "turns-1", "--reason", "the owner needs the card").code, 0);
 
+    answered = makeWorld();
+    redoAnsweredByAnotherBatch(answered);
+
     gate2 = makeWorld();
     const cutouts = batch(
       gate2,
@@ -265,6 +270,7 @@ describe("every step of every run, through the dashboard", () => {
         { id: "gate2", store: gate2.store, batch_b: batchB },
         { id: "tries", store: shapeTries.store },
         { id: "stopped", store: stopped.store },
+        { id: "answered", store: answered.store },
         { id: "live", store: live.store, qa: { findings: live.findings, reviewed: live.reviewed } },
         {
           id: "train",
@@ -381,6 +387,17 @@ describe("every step of every run, through the dashboard", () => {
     assert.match(voided.detail, /approval void: concept\/r1\/front\.png changed/);
     assert.equal(step(report, "anvil", "shape").state, "queued");
     assert.notEqual(step(report, "anvil", "shape").detail, "ready to run");
+  });
+
+  test("a redo answered by a later round of another batch shows that round on its run and its gate", async () => {
+    const report = await steps("answered");
+    const runs = report.assets.find((a) => a.id === "anvil")?.runs ?? [];
+    const first = runs.find((run) => run.batch === "a-first")?.steps ?? [];
+    assert.deepEqual(
+      first.map((s) => `${s.id} ${s.state} ${s.detail}`),
+      ["concept done redo answered by r1-2", "concept.gate done redo requested: too dark; answered by r1-2"],
+    );
+    assert.equal(runs.find((run) => run.batch === "b-second")?.steps[0]?.round, "r1-2");
   });
 
   test("a review is refused for a store the runner does not own", async () => {

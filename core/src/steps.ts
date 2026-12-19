@@ -214,7 +214,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
       ...base,
       ...empty,
       state: "done",
-      detail: record.state,
+      detail: plan.answeredBy ? `redo answered by ${plan.answeredBy}` : record.state,
       round,
       job_key: record.job_key,
       ...timesOf(context.events, record.job_key),
@@ -286,6 +286,13 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
     findings,
     decisions,
   };
+  if (record.state === "redo" && plan.answeredBy)
+    return {
+      ...shared,
+      ...decided,
+      state: "done",
+      detail: withNote(`redo requested: ${decisions.at(-1)?.comment ?? ""}; answered by ${plan.answeredBy}`),
+    };
   if (record.state === "redo")
     return {
       ...shared,
