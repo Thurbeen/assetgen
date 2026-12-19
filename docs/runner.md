@@ -137,7 +137,7 @@ A redo request runs the stage again with the comments in `params.redo_comments`,
 
 ## Bulk storage
 
-A store may have a bulk root: a folder on a large local disk that is not synced. `--bulk PATH`, or the `BULK_ROOT` variable, names it. With one, the runner writes every new output to `<bulk root>/<asset>/<stage>/<round>/<file>` and its job folders to `<bulk root>/_pipeline/jobs/`. The store keeps the manifests, reviews, approvals and queue: a manifest entry is the pointer to its file. A reader looks in the store first, then in the bulk root. When a person approves a stage, its image outputs are copied into the store, so approved images stay synced; meshes and every other output stay on the bulk disk. Without a bulk root everything stays in the store, as before. The runner never moves or deletes a file that is already in the store.
+A store may have a bulk root: a folder on a large local disk that is not synced. `--bulk PATH`, or the `BULK_ROOT` variable, names it. With one, the runner writes every new output to `<bulk root>/<asset>/<stage>/<round>/<file>` and its job folders to `<bulk root>/_pipeline/jobs/`. The store keeps the manifests, reviews, approvals and queue: a manifest entry is the pointer to its file. A reader looks in the store first, then in the bulk root. When a person approves a stage, its image outputs are copied into the store, so approved images stay synced; meshes and every other output stay on the bulk disk. Without a bulk root everything stays in the store, as before. The runner never moves or deletes a file that is already in the store; it still waits for a worker left running in the store's old job folders before it starts a job.
 
 ## Stopping a batch
 

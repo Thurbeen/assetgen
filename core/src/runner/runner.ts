@@ -204,7 +204,14 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
 const stoppedByACheck = (plan: StagePlan): plan is StagePlan & { kind: "done" } =>
   plan.kind === "done" && plan.record.state === "produced" && checksNotPassed(plan.record).length > 0;
 
+async function waitForWorkersLeftInTheStore(store: string) {
+  const left = join(store, PIPELINE, "jobs");
+  if (left === jobsDir(store) || !existsSync(left)) return;
+  for (const key of readdirSync(left)) await leftWorkerEnds(join(left, key));
+}
+
 async function removeJobFoldersNotIn(store: string, plans: StagePlan[]) {
+  await waitForWorkersLeftInTheStore(store);
   if (!existsSync(jobsDir(store))) return;
   const toRun = new Set(plans.flatMap((plan) => (plan.kind === "runnable" ? [plan.key] : [])));
   for (const key of readdirSync(jobsDir(store))) {

@@ -158,7 +158,7 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
           ...raw,
           id: "default",
           name: raw.title,
-          bulk: bulkOf({ ...raw, id: "default" }),
+          bulk: raw.bulk || raw.bulk_root,
           store: storeFlag || process.env.ASSETGEN_STORE || raw.store,
         }),
       ];
