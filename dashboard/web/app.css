@@ -1876,6 +1876,60 @@ details.rules ul {
   padding: 8px 12px;
   flex-wrap: wrap;
 }
+.provenance {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-top: 10px;
+  background: var(--surface);
+  min-width: 0;
+}
+.provenance summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+.provenance .prompt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.provenance .prompt {
+  font: 12px / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
+  margin: 6px 0;
+  padding: 8px;
+  background: var(--surface-2);
+  border-radius: 6px;
+}
+.provenance dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.provenance dt {
+  color: var(--muted);
+}
+.provenance dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+}
+.lightbox footer .provenance {
+  flex: 1 0 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  text-align: left;
+}
 .toasts {
   position: fixed;
   right: calc(18px + var(--safe-right));
