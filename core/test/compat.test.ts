@@ -130,7 +130,7 @@ test("a folder that only the old name holds is used with a warning", () => {
   assert.equal(usableRoot(join(root, "none", "assetsmith"), warn), join(root, "none", "assetsmith"));
 });
 
-const DEAD_PID = 2 ** 22 + 12345;
+const DEAD_PID = 4194000;
 
 test("a staging folder of a process that is gone is removed and one of a live process is kept", () => {
   const { root, env } = home();
@@ -149,7 +149,7 @@ test("a staging name that is not a pid is skipped without a crash", () => {
   const { root, env } = home();
   const config = join(root, ".config");
   mkdirSync(config, { recursive: true });
-  const names = ["9".repeat(400), "1e3", "0x10", "-5", "0", "4194305", "\u00b2", "\u0663"];
+  const names = ["9".repeat(200), "1e3", "0x10", "-5", "0", "4194305", "\u00b2", "\u0663"];
   for (const suffix of names) mkdirSync(join(config, `.assetsmith.migrating-${suffix}`));
   assert.doesNotThrow(() => migrateLegacyRoots(env, collect().warn));
   for (const suffix of names) assert.ok(existsSync(join(config, `.assetsmith.migrating-${suffix}`)), suffix);

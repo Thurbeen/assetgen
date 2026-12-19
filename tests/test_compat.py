@@ -110,7 +110,7 @@ def test_the_old_command_warns_on_stderr_and_runs_the_same_cli(monkeypatch, caps
     assert "generic" in captured.out
 
 
-DEAD_PID = 2**22 + 12345
+DEAD_PID = 4194000
 
 
 def test_a_staging_folder_of_a_process_that_is_gone_is_removed_and_one_of_a_live_process_is_kept(home):
@@ -135,7 +135,7 @@ def test_a_staging_entry_that_vanishes_while_the_folder_is_listed_does_not_stop_
     assert (config / ".assetsmith.migrating-notapid").exists()
 
 
-@pytest.mark.parametrize("suffix", ["9" * 400, "\u00b2", "1e3", "0x10", "-5", "0", "4194305", "\u0663"])
+@pytest.mark.parametrize("suffix", ["9" * 200, "\u00b2", "1e3", "0x10", "-5", "0", "4194305", "\u0663"])
 def test_a_staging_name_that_is_not_a_pid_is_skipped_without_a_crash(home, suffix):
     config = home / ".config"
     config.mkdir()
