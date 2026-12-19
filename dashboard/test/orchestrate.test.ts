@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { caller, identityOf } from "../src/orchestrate.ts";
-import { fakeStream, frame } from "./fleet-stream.ts";
+import { fakeStream, frame, stalledStream } from "./fleet-stream.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
@@ -675,6 +675,28 @@ describe("typing into a terminal", () => {
     assert.equal((await send(base, SECRET, { id, resize: { rows: 20, cols: 90 } })).status, 403);
     assert.equal((await send(base, SECRET, { id, input: "x" })).status, 403);
     assert.equal((await send(base, APP_TOKEN, { id, input: "x" })).status, 200);
+    terminal.close();
+  });
+
+  test("a session that stops reading gets 429 until it drains", async () => {
+    const { root, base } = await setup({});
+    const go = join(root, "go");
+    writeJson(join(root, "attach.json"), { stream: { argv: [process.execPath, stalledStream(root), go] } });
+    const terminal = await open(base, APP_TOKEN);
+    const id = terminal.ready.id;
+    const chunk = "x".repeat(256 * 1024);
+    const statuses: number[] = [];
+    for (let i = 0; i < 40 && !statuses.includes(429); i++)
+      statuses.push((await send(base, APP_TOKEN, { id, input: chunk })).status);
+    assert.equal(statuses.at(-1), 429, JSON.stringify(statuses));
+    assert.ok(statuses.slice(0, -1).every((status) => status === 200));
+    writeFileSync(go, "");
+    let status = 429;
+    for (let i = 0; i < 100 && status === 429; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      status = (await send(base, APP_TOKEN, { id, input: "y" })).status;
+    }
+    assert.equal(status, 200);
     terminal.close();
   });
 

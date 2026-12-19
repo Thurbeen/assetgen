@@ -42,6 +42,17 @@ const SECRET_KEY = "assetgen-fleet-secret";
 const TERMINAL_COLS = 120;
 const TERMINAL_ROWS = 36;
 const RESIZE_DEBOUNCE_MS = 150;
+const RETRY_FIRST_MS = 200;
+const RETRY_LAST_MS = 3000;
+const POST_TIMEOUT_MS = 5000;
+const MAX_BUFFER_CHARS = 64 * 1024;
+const RETRYABLE = new Set([429, 503]);
+const STOP_REASONS: Record<number, string> = {
+  400: "the terminal refused the input",
+  401: "you are no longer identified",
+  403: "you may not type here",
+  404: "the session is gone",
+};
 const SCROLLBACK_LINES = 10_000;
 const NO_CEILING = "Fleet enforces no token or spend ceiling on a Task: the budget above is a note, not a limit.";
 
@@ -313,9 +324,11 @@ async function terminal(task: string) {
   } catch {}
   fitter.fit();
   let typing = false;
+  let stopped = false;
   let session = "";
   const focused = () => holder.contains(document.activeElement);
   const showStatus = () => {
+    if (stopped) return;
     status.textContent = !typing
       ? ""
       : focused()
@@ -353,32 +366,71 @@ async function terminal(task: string) {
       method: "POST",
       headers: headers(true),
       body: JSON.stringify({ id: session, ...body }),
+      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     }).then(
-      (res) => res.ok,
-      () => false,
+      (res) => res.status,
+      () => 0,
     );
-  let sending: Promise<boolean> = Promise.resolve(true);
-  let failed = false;
-  const enqueue = (body: object) => {
-    sending = sending.then(async (ok) => {
-      if (!ok || failed) return false;
-      if (await post(body)) return true;
-      failed = true;
-      notify("The terminal refused your typing; the rest was dropped", "error");
-      return false;
+  const stop = (reason: string) => {
+    stopped = true;
+    typing = false;
+    term.options.disableStdin = true;
+    term.options.cursorBlink = false;
+    status.textContent = `Typing stopped: ${reason} · reopen the terminal`;
+  };
+  const stopReason = (code: number) =>
+    code === 0
+      ? "the connection dropped"
+      : (STOP_REASONS[code] ?? (code >= 500 ? `the server failed (${code})` : `the terminal refused it (${code})`));
+  let buffer = "";
+  let resizeWanted: { rows: number; cols: number } | undefined;
+  let flushing = false;
+  let paused = false;
+  let warned = false;
+  const deliver = async (body: object) => {
+    for (let wait = RETRY_FIRST_MS; ; wait = Math.min(wait * 2, RETRY_LAST_MS)) {
+      const code = await post(body);
+      if (code >= 200 && code < 300) return true;
+      if (!RETRYABLE.has(code)) {
+        stop(stopReason(code));
+        return false;
+      }
+      if (!warned) notify("The terminal is not taking your typing; retrying", "error");
+      warned = true;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (!el.open) return false;
+    }
+  };
+  const flush = async () => {
+    if (flushing) return;
+    flushing = true;
+    while (el.open && !stopped && (buffer || resizeWanted)) {
+      const body = { ...(buffer ? { input: buffer } : {}), ...(resizeWanted ? { resize: resizeWanted } : {}) };
+      buffer = "";
+      resizeWanted = undefined;
+      paused = false;
+      if (!(await deliver(body))) break;
+    }
+    flushing = false;
+  };
+  let scheduled = false;
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      void flush();
     });
   };
-  let queued = "";
   term.onData((data) => {
     if (!typing) return;
-    if (!queued) {
-      requestAnimationFrame(() => {
-        const input = queued;
-        queued = "";
-        enqueue({ input });
-      });
+    if (buffer.length + data.length > MAX_BUFFER_CHARS) {
+      if (!paused) notify("Typing paused: the session is not keeping up", "error");
+      paused = true;
+      return;
     }
-    queued += data;
+    buffer += data;
+    schedule();
   });
   let posted = `${term.cols}x${term.rows}`;
   let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -389,7 +441,8 @@ async function terminal(task: string) {
       if (!size || !session || `${size.cols}x${size.rows}` === posted) return;
       fitter.fit();
       posted = `${size.cols}x${size.rows}`;
-      enqueue({ resize: { rows: size.rows, cols: size.cols } });
+      resizeWanted = { rows: size.rows, cols: size.cols };
+      schedule();
     }, RESIZE_DEBOUNCE_MS);
   });
   observer.observe(holder);

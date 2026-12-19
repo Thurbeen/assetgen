@@ -174,7 +174,7 @@ The terminal view runs `fleet attach --json <task>`, starts the stream it names,
 | Ctrl+Shift+C | Copies the selection. |
 | Ctrl+Shift+V, or a native paste | Pastes through the terminal, which brackets it when the program asks for that. |
 
-Keystrokes are sent once per animation frame, in order. The view resizes the session when the window or dialog changes size, after a short pause.
+Keystrokes are sent once per animation frame, in order. Typed text waits in one buffer of at most 64 KiB, sent by one request at a time; past the cap new input is dropped with one toast. A send that gets 429 or 503 is retried after 200 ms, doubling up to 3 s, with one toast, because the server wrote nothing. A network error, a 5 s timeout or any other failure stops typing, so a keystroke is never sent twice, and the status line reads "Typing stopped: <reason> · reopen the terminal". A session that stops reading its stream gets 429 while more than 1 MiB waits to be written. The view resizes the session when the window or dialog changes size, after a short pause.
 
 **Waiting on you.** A Task whose `agentState` is `attention` shows "<task> waits on you: a permission prompt. Answer in the terminal." above the terminal and a badge on its card. The Fleet page re-reads the Tasks every 3 seconds, so the banner appears and clears without reloading. Fleet's Task JSON names no rule for it, so the text is always "a permission prompt".
 

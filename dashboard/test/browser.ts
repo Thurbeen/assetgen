@@ -54,7 +54,7 @@ export class Browser {
     });
   }
 
-  static async launch(executable: string): Promise<Browser> {
+  static async launch(executable: string, options: { webgl?: boolean } = {}): Promise<Browser> {
     const profile = tempDir("dashboard-chromium");
     const chromium = spawn(
       executable,
@@ -63,7 +63,9 @@ export class Browser {
         "--remote-debugging-port=0",
         `--user-data-dir=${profile}`,
         "--no-first-run",
-        "--disable-gpu",
+        ...(options.webgl
+          ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+          : ["--disable-gpu"]),
         "--hide-scrollbars",
         "about:blank",
       ],
