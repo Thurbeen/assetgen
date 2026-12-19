@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { APP_TOKEN_ENV, type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
+import { home } from "./home.ts";
 import { caller, fleetAction, fleetControlSummary, isTaskName, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
@@ -27,6 +28,7 @@ import {
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
   "/",
+  "/home",
   "/overview",
   "/monitor",
   "/monitor/qa",
@@ -102,6 +104,20 @@ function summary(dashboard: Dashboard, config: Config) {
       ...runCountsOf(config),
     },
   };
+}
+
+async function homePage(dashboard: Dashboard, config: Config) {
+  const report = steps(config);
+  const flow = workflow(config);
+  return home({
+    projectId: config.id,
+    projects: dashboard.projects.map((project) => ({ id: project.id, title: project.name })),
+    assets: report.assets,
+    rentalsEnabled: report.rentals.enabled,
+    gates: flow.gates,
+    positions: flow.assets,
+    fleet: await fleetTasks(config),
+  });
 }
 
 function storeImage(config: Config, relativePath: string): string | undefined {
@@ -311,7 +327,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "GET" && path === "/api/projects") return sendJson(res, 200, projects(dashboard));
       if (req.method === "GET" && !scoped && PAGES.includes(path)) {
         return send(res, 302, "text/plain", "moved", {
-          Location: `/p/${first.id}${path === "/" ? "/overview" : path}${url.search}`,
+          Location: `/p/${first.id}${path === "/" ? "/home" : path}${url.search}`,
         });
       }
       if (path.startsWith("/api/fleet/"))
@@ -336,6 +352,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/device")
         return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
+      if (path === "/api/home") return sendJson(res, 200, await homePage(dashboard, config));
       if (path === "/api/fleet") return sendJson(res, 200, await fleetTasks(config));
       if (path === "/events") return events(snapshot, req, res);
       if (path === "/api/asset") {

@@ -11,6 +11,7 @@ import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const READY: Record<string, string> = {
+  "/home": "document.querySelector('.home-block')",
   "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
   "/monitor": "document.querySelector('.chart')",
   "/monitor/qa": "document.querySelector('.finding')",
@@ -38,7 +39,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/overview", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
+const PRIMARY_ROUTES = ["/home", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -372,10 +373,13 @@ describe("assetgen dashboard in a browser", {
           return { pages, railMarks, reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
         })()`);
         const compact = phones.includes(viewport) || landscapes.includes(viewport);
-        const expected = compact ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])] : ROUTES;
+        const expected = compact
+          ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])]
+          : ROUTES.filter((path) => path !== "/overview");
+        const marked = route === "/overview" ? "/home" : route;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
-        assert.ok(nav.current.includes(route), `${viewport.name} ${route}: current is ${nav.current}`);
-        assert.deepEqual(nav.pages, [route], `${viewport.name} ${route}: links marked as the current page`);
+        assert.ok(nav.current.includes(marked), `${viewport.name} ${route}: current is ${nav.current}`);
+        assert.deepEqual(nav.pages, [marked], `${viewport.name} ${route}: links marked as the current page`);
         assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar does not highlight exactly one section`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
       }
