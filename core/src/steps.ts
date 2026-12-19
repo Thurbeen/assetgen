@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Check, Review, StageRecord } from "./documents.ts";
+import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
 import { type RecordedEvent, readEvents, readLogTail } from "./runner/journal.ts";
@@ -10,7 +10,6 @@ import {
   entryProblems,
   fileWithinRound,
   GATE_NEEDS,
-  loadManifest,
   loadManifests,
   planBatch,
   RANK,
@@ -105,8 +104,8 @@ const fileAt = (asset: string, path: string, sha256: string, name = fileWithinRo
   media: mediaOf(path),
 });
 
-function previewRoundsOf(store: string, asset: string): PreviewRound[] {
-  return Object.entries(loadManifest(store, asset)?.rounds ?? {})
+function previewRoundsOf(asset: string, manifest: Manifest | undefined): PreviewRound[] {
+  return Object.entries(manifest?.rounds ?? {})
     .flatMap(([round, record]) => {
       const outputs = Object.entries(record.stages?.[PREVIEW_STAGE]?.outputs ?? {});
       const designs = outputs
@@ -372,7 +371,7 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
     }
   }
   for (const asset of assets.values()) {
-    const previews = previewRoundsOf(store, asset.id);
+    const previews = previewRoundsOf(asset.id, manifests.get(asset.id));
     if (previews.length) asset.previews = previews;
   }
   return { store, runner: true, live: false, assets: [...assets.values()], rentals };
