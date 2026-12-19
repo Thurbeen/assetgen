@@ -1,0 +1,285 @@
+export type FleetControl = { orchestration: boolean; terminal: boolean; identity: string };
+type Limits = {
+  name: string;
+  harness: string;
+  model: string;
+  host: string;
+  pauseAfterMs: number | null;
+  configRef: string;
+};
+type Template = { name: string; budget: string; variables: string[]; tasks: Limits[] };
+type Started = { id: string; budget: string; tasks: Limits[] };
+type XTerm = {
+  open(el: HTMLElement): void;
+  write(data: string | Uint8Array): void;
+  reset(): void;
+  resize(cols: number, rows: number): void;
+  dispose(): void;
+};
+
+const SECRET_KEY = "assetgen-fleet-secret";
+const TERMINAL_COLS = 120;
+const TERMINAL_ROWS = 36;
+const NO_CEILING = "Fleet enforces no token or spend ceiling on a Task: the budget above is a note, not a limit.";
+
+const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+let base = "";
+let notify: (message: string, tone?: string) => void = () => {};
+let refresh: () => void = () => {};
+
+export function initFleetControl(options: {
+  base: string;
+  toast: (message: string, tone?: string) => void;
+  refresh: () => void;
+}) {
+  base = options.base;
+  notify = options.toast;
+  refresh = options.refresh;
+}
+
+function secret(): string {
+  try {
+    return sessionStorage.getItem(SECRET_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function headers(json: boolean): Record<string, string> {
+  const given = secret();
+  return {
+    "X-Assetgen-Fleet": "1",
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(given ? { "X-Assetgen-Secret": given } : {}),
+  };
+}
+
+function dialog(html: string): HTMLDialogElement {
+  const el = document.createElement("dialog");
+  el.className = "fleet-dialog";
+  el.innerHTML = `<form method="dialog">${html}</form>`;
+  el.addEventListener("close", () => el.remove());
+  document.body.append(el);
+  el.showModal();
+  return el;
+}
+
+function choose(html: string, confirm: string): Promise<HTMLFormElement | undefined> {
+  return new Promise((resolve) => {
+    const el = dialog(
+      `${html}<div class="fleet-dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn approve" value="ok">${esc(confirm)}</button></div>`,
+    );
+    el.addEventListener("close", () =>
+      resolve(el.returnValue === "ok" ? (el.querySelector("form") ?? undefined) : undefined),
+    );
+  });
+}
+
+async function askSecret(): Promise<boolean> {
+  const form = await choose(
+    `<h3>Who is acting?</h3><p>Enter the dashboard secret. It is kept in this tab only.</p><label>Secret <input type="password" name="secret" autocomplete="off" required></label>`,
+    "Use it",
+  );
+  const value = (form?.elements.namedItem("secret") as HTMLInputElement | null)?.value ?? "";
+  if (!value) return false;
+  try {
+    sessionStorage.setItem(SECRET_KEY, value);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+async function call(path: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
+  const send = () =>
+    fetch(`${base}/api/fleet/${path}`, {
+      method: init.method ?? "POST",
+      headers: headers(init.body !== undefined),
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  const res = await send();
+  if (res.status !== 401) return res;
+  return (await askSecret()) ? send() : res;
+}
+
+async function post(path: string, body: unknown, done: string): Promise<unknown> {
+  const res = await call(path, { body });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    notify(data.error ?? `Fleet refused: ${res.status}`, "error");
+    return undefined;
+  }
+  notify(done);
+  refresh();
+  return data;
+}
+
+const limitsTable = (tasks: Limits[]) =>
+  `<table class="fleet-limits"><thead><tr><th>Task</th><th>Harness</th><th>Model</th><th>Host</th><th>Pauses after idle</th></tr></thead><tbody>${tasks
+    .map(
+      (t) =>
+        `<tr><td class="mono">${esc(t.name)}</td><td>${esc(t.harness || (t.configRef ? `from ${t.configRef}` : "default"))}</td><td>${esc(t.model || (t.configRef ? `from ${t.configRef}` : "default"))}</td><td>${esc(t.host || "local")}</td><td>${t.pauseAfterMs ? `${Math.round(t.pauseAfterMs / 60000)} min` : "never"}</td></tr>`,
+    )
+    .join("")}</tbody></table>`;
+
+export function taskControls(control: FleetControl | undefined, task: { name: string; questions: { id: string }[] }) {
+  if (!control) return "";
+  const name = esc(task.name);
+  const buttons = [
+    ...(control.orchestration
+      ? [
+          ...task.questions.map(
+            (q) =>
+              `<button class="btn ghost" data-action="fleet-answer" data-task="${name}" data-question="${esc(q.id)}">Answer ${esc(q.id)}</button>`,
+          ),
+          `<button class="btn ghost" data-action="fleet-send" data-task="${name}">Message</button>`,
+          `<button class="btn ghost" data-action="fleet-pause" data-task="${name}">Pause</button>`,
+          `<button class="btn ghost" data-action="fleet-wake" data-task="${name}">Wake</button>`,
+        ]
+      : []),
+    ...(control.terminal
+      ? [`<button class="btn ghost" data-action="fleet-terminal" data-task="${name}">Terminal (read-only)</button>`]
+      : []),
+  ];
+  return buttons.length ? `<div class="fleet-controls">${buttons.join("")}</div>` : "";
+}
+
+export const startControl = (control: FleetControl | undefined) =>
+  control?.orchestration ? `<button class="btn" data-action="fleet-start">Start a step's agents</button>` : "";
+
+async function message(task: string, question?: string) {
+  const form = await choose(
+    `<h3>${question ? `Answer ${esc(question)}` : "Message"} for ${esc(task)}</h3><p>It goes to the Task's inbox and wakes a paused session, which spends tokens.</p><label>Text <textarea name="text" rows="5" required></textarea></label>`,
+    question ? "Send the answer" : "Send",
+  );
+  const text = (form?.elements.namedItem("text") as HTMLTextAreaElement | null)?.value ?? "";
+  if (text.trim()) await post("send", { task, text, ...(question ? { answers: question } : {}) }, "Sent to Fleet");
+}
+
+async function wake(task: string) {
+  if (await choose(`<h3>Wake ${esc(task)}?</h3><p>The session runs again and spends tokens.</p>`, "Wake it"))
+    await post("wake", { task }, "Woken");
+}
+
+async function start() {
+  const res = await call("templates", { method: "GET" });
+  if (!res.ok) return notify(`No templates: ${res.status}`, "error");
+  const { templates } = (await res.json()) as { templates: Template[] };
+  if (!templates.length) return notify("The config names no template", "error");
+  const form = await choose(
+    `<h3>Start a step's agents</h3><label>Template <select name="template">${templates
+      .map((t) => `<option>${esc(t.name)}</option>`)
+      .join("")}</select></label>${templates
+      .map(
+        (t, i) =>
+          `<fieldset data-template="${i}"><legend>${esc(t.name)}</legend>${t.variables
+            .map((v, j) => `<label>${esc(v)} <input name="var-${i}-${j}"></label>`)
+            .join("")}${limitsTable(t.tasks)}<p>Budget: ${esc(t.budget || "none given")}</p></fieldset>`,
+      )
+      .join(
+        "",
+      )}<p>${esc(NO_CEILING)}</p><p>Step 1 creates the Tasks undispatched: nothing runs until you confirm again.</p>`,
+    "Create undispatched",
+  );
+  if (!form) return;
+  const index = (form.elements.namedItem("template") as HTMLSelectElement).selectedIndex;
+  const template = templates[index];
+  const variables = Object.fromEntries(
+    template.variables.map((v, j) => [v, (form.elements.namedItem(`var-${index}-${j}`) as HTMLInputElement).value]),
+  );
+  const started = (await post("start", { template: template.name, variables }, "Created, not dispatched")) as
+    | Started
+    | undefined;
+  if (!started) return;
+  const go = await choose(
+    `<h3>Dispatch these Tasks?</h3>${limitsTable(started.tasks)}<p>Budget: ${esc(started.budget || "none given")}</p><p>${esc(NO_CEILING)}</p><p>Cancel deletes them; nothing ran.</p>`,
+    "Dispatch",
+  );
+  if (go) await post("dispatch", { id: started.id }, "Dispatched");
+  else await post("cancel", { id: started.id }, "Cancelled and deleted");
+}
+
+function writeSnapshot(term: XTerm, data: string) {
+  const snap = JSON.parse(data) as {
+    cols: number;
+    rows: number;
+    cursor: [number, number];
+    normal: string[];
+    alternate: string[] | null;
+  };
+  term.reset();
+  term.resize(snap.cols, snap.rows);
+  term.write((snap.alternate ?? snap.normal).join("\r\n"));
+  term.write(`\x1b[${snap.cursor[1] + 1};${snap.cursor[0] + 1}H`);
+}
+
+function bytes(base64: string): Uint8Array {
+  const raw = atob(base64);
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function terminal(task: string) {
+  const el = dialog(
+    `<h3>${esc(task)} <span class="faint">read-only</span></h3><div class="fleet-terminal"></div><div class="fleet-dialog-actions"><button class="btn" value="close">Close</button></div>`,
+  );
+  const abort = new AbortController();
+  el.addEventListener("close", () => abort.abort());
+  const { Terminal } = (await import(`${location.origin}/xterm.mjs`)) as {
+    Terminal: new (options: object) => XTerm;
+  };
+  if (!el.open) return;
+  const term = new Terminal({
+    disableStdin: true,
+    cursorBlink: false,
+    cols: TERMINAL_COLS,
+    rows: TERMINAL_ROWS,
+    scrollback: 5000,
+  });
+  term.open(el.querySelector(".fleet-terminal") as HTMLElement);
+  el.addEventListener("close", () => term.dispose());
+  const open = () =>
+    fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}&cols=${TERMINAL_COLS}&rows=${TERMINAL_ROWS}`, {
+      headers: headers(false),
+      signal: abort.signal,
+    });
+  let res = await open().catch(() => undefined);
+  if (res?.status === 401 && (await askSecret())) res = await open().catch(() => undefined);
+  if (!res?.ok || !res.body) {
+    term.write(`Could not open the session: ${res ? res.status : "no answer"}\r\n`);
+    return;
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  for (;;) {
+    const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+    if (done) break;
+    pending += value;
+    let end = pending.indexOf("\n\n");
+    while (end >= 0) {
+      const block = pending.slice(0, end);
+      pending = pending.slice(end + 2);
+      const event = /^event: (\w+)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1] ?? "";
+      if (event === "snapshot") writeSnapshot(term, data);
+      else if (event === "output") term.write(bytes(data));
+      else if (event === "resized") {
+        const size = JSON.parse(data) as { cols: number; rows: number };
+        term.resize(size.cols, size.rows);
+      } else if (event === "exit") term.write("\r\n[the session ended]\r\n");
+      end = pending.indexOf("\n\n");
+    }
+  }
+}
+
+export function handleFleetAction(action: string | undefined, target: HTMLElement): boolean {
+  const task = target.closest<HTMLElement>("[data-task]")?.dataset.task ?? "";
+  if (action === "fleet-answer") void message(task, target.closest<HTMLElement>("[data-question]")?.dataset.question);
+  else if (action === "fleet-send") void message(task);
+  else if (action === "fleet-pause") void post("pause", { task }, "Paused");
+  else if (action === "fleet-wake") void wake(task);
+  else if (action === "fleet-start") void start();
+  else if (action === "fleet-terminal") void terminal(task);
+  else return false;
+  return true;
+}

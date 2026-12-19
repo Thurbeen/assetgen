@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
+import { caller, fleetAction, fleetControlSummary, isTaskName, templates } from "./orchestrate.ts";
+import { terminal } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
@@ -39,6 +41,7 @@ const PAGES = [
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript",
+  ".mjs": "text/javascript",
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".txt": "text/plain",
@@ -85,6 +88,7 @@ function summary(dashboard: Dashboard, config: Config) {
     project: projectOf(config),
     kinds: config.kinds,
     fleet: Boolean(config.fleet),
+    fleetControl: fleetControlSummary(config),
     palette: Boolean(config.palette),
     device: Boolean(config.device),
     counts: {
@@ -211,6 +215,24 @@ async function postJson(req: IncomingMessage, res: ServerResponse, record: (body
   }
 }
 
+async function fleetRoute(config: Config, action: string, url: URL, req: IncomingMessage, res: ServerResponse) {
+  const control = config.fleet?.control;
+  const switchedOn = action === "terminal" ? control?.terminal : control?.orchestration;
+  if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
+  if (req.headers["x-assetgen-fleet"] !== "1")
+    return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
+  const who = caller(req, control);
+  if (!who) return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
+  if (req.method === "GET" && action === "templates") return sendJson(res, 200, templates(config));
+  if (req.method === "GET" && action === "terminal") {
+    const task = url.searchParams.get("task");
+    if (!isTaskName(task)) return sendJson(res, 400, { error: "task is not a valid name" });
+    return await terminal(config, task, url, req, res);
+  }
+  if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
+  return send(res, 405, "text/plain", "method not allowed");
+}
+
 const LOOPBACK_NAMES = ["localhost", "127.0.0.1", "[::1]"];
 
 export function hostNames(host: string, extra: string[]): Set<string> {
@@ -258,6 +280,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
           Location: `/p/${first.id}${path === "/" ? "/overview" : path}${url.search}`,
         });
       }
+      if (path.startsWith("/api/fleet/"))
+        return await fleetRoute(config, path.slice("/api/fleet/".length), url, req, res);
       if (!config.fleet && (path === "/fleet" || path === "/api/fleet"))
         return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")

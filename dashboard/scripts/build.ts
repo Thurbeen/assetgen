@@ -19,3 +19,7 @@ const symbols = [...new Set(Object.values(ICONS))].map((name) => {
 writeFileSync(join(dist, "icons.svg"), `<svg xmlns="http://www.w3.org/2000/svg">${symbols.join("")}</svg>\n`);
 copyFileSync(join(lucide, "LICENSE"), join(dist, "icons.LICENSE.txt"));
 for (const file of ["index.html", "app.css"]) copyFileSync(join(root, "web", file), join(dist, file));
+const xterm = join(root, "node_modules", "@xterm", "xterm");
+copyFileSync(join(xterm, "lib", "xterm.mjs"), join(dist, "xterm.mjs"));
+copyFileSync(join(xterm, "css", "xterm.css"), join(dist, "xterm.css"));
+copyFileSync(join(xterm, "LICENSE"), join(dist, "xterm.LICENSE.txt"));
