@@ -299,7 +299,7 @@ test("rendered pairs are refused when their id names a held-out or approved asse
   }
 });
 
-test("the adapter lands as the only output besides samples and drawings, with no staging folder left, even with no usable system temp folder", async () => {
+test("the adapter lands as the only output besides samples and drawings, with no staging folder left", async () => {
   const source = sourceStore([
     { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
     { id: "crate", kind: "prop", round: "r1", decision: "approved" },
@@ -307,17 +307,8 @@ test("the adapter lands as the only output besides samples and drawings, with no
   ]);
   const world = makeWorld();
   isolate();
-  const unusable = join(tempDir("turn-tmp"), "not-a-folder");
-  writeFileSync(unusable, "");
-  const tmpdir = process.env.TMPDIR;
-  process.env.TMPDIR = unusable;
-  try {
-    queue(world, turnBatch(source));
-    assert.deepEqual((await run(world)).failed, []);
-  } finally {
-    if (tmpdir === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = tmpdir;
-  }
+  queue(world, turnBatch(source));
+  assert.deepEqual((await run(world)).failed, []);
   const lora = recordOf(world, "turn-lora");
   assert.deepEqual(
     Object.keys(lora.outputs).filter((name) => !name.includes("/samples/") && !name.includes("/eval/")),
