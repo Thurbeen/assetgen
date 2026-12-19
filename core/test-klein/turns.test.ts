@@ -298,3 +298,20 @@ test("rendered pairs are refused when their id names a held-out or approved asse
     assert.match(report.failed[0]?.error ?? "", refusal);
   }
 });
+
+test("the adapter lands as the only output besides samples and drawings, with no staging folder left", async () => {
+  const source = sourceStore([
+    { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
+    { id: "crate", kind: "prop", round: "r1", decision: "approved" },
+    { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
+  ]);
+  const world = makeWorld();
+  isolate();
+  queue(world, turnBatch(source));
+  assert.deepEqual((await run(world)).failed, []);
+  const lora = recordOf(world, "turn-lora");
+  assert.deepEqual(
+    Object.keys(lora.outputs).filter((name) => !name.includes("/samples/") && !name.includes("/eval/")),
+    ["turn-lora/r1/adapter.safetensors"],
+  );
+});

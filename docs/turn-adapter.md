@@ -76,4 +76,4 @@ The verdict is `drop` when the model without the adapter drew no near copy, sinc
 
 ## Tests
 
-`core/test-klein/turns.test.ts` runs both stages through the runner with the stand-in model: the pairs, the held-out and pose-break marks, the captions, the adapter hash, the evaluation and verdict. A second test makes training wait for a fake GPU user before it loads, then pause at step 10, then resume. A third refuses an asset to evaluate that has trained pairs.
+`core/test-klein/turns.test.ts` runs both stages through the runner with the stand-in model: the pairs, the held-out and pose-break marks, the captions, the adapter hash, the evaluation and verdict. A second test makes training wait for a fake GPU user before it loads, then pause at step 10, then resume. A third refuses an asset to evaluate that has trained pairs, and another refuses rendered pairs whose id names a store asset, repeats or is not a plain name. The last checks that the adapter is the only output besides samples and drawings: the stage writes it into a staging folder inside the job's output folder and renames it into place, so no staging folder is left.

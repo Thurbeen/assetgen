@@ -30,8 +30,10 @@ class StandInTrainer:
         path.parent.mkdir(parents=True, exist_ok=True)
         Image.open(pair.target).save(path)
 
-    def save_adapter(self, path: Path) -> None:
+    def save_adapter(self, folder: Path) -> Path:
+        path = folder / "adapter.json"
         path.write_bytes(json.dumps({"stand-in": [pair.target.name for pair in self._pairs]}).encode())
+        return path
 
     def save_state(self, folder: Path, step: int) -> None:
         folder.mkdir(parents=True, exist_ok=True)
