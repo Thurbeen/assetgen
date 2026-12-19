@@ -1,6 +1,6 @@
 # Blender worker
 
-Unit 6 of the [plan](plan.md#the-17-units), built in `workers/blender/` (Python, run inside Blender) and `core/src/workers/blender/` (TypeScript): the worker the [runner](runner.md) starts for every job that needs Blender. This unit brings four operations: `model`, `render`, `unwrap` and `intersections`. Baking and rigging come with later units.
+Built in `workers/blender/` (Python, run inside Blender) and `core/src/workers/blender/` (TypeScript): the worker the [runner](runner.md) starts for every job that needs Blender. This unit brings four operations: `model`, `render`, `unwrap` and `intersections`. Baking and rigging come with later units.
 
 ```text
 runner ──► _pipeline/jobs/<key>/job.json ──► env <software driver> blender --background --factory-startup --gpu-backend opengl … --offline-mode

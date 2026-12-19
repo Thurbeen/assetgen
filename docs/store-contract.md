@@ -1,6 +1,6 @@
 # Store contract
 
-Unit 1 of the [plan](plan.md#the-17-units), built in `core/`: the store contract of assetsmith, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and the `verify` command.
+Built in `core/`: the store contract of assetsmith, in TypeScript: one schema per document, the types derived from the schemas, readers that validate every document they load, and the `verify` command.
 
 It needs Node 26 or later, which runs the TypeScript directly. [TypeBox](https://github.com/sinclairzx81/typebox) is the one runtime dependency: it builds the JSON Schemas, derives the types and validates.
 
@@ -54,7 +54,7 @@ Every schema is defined once in `core/src/schema/` and written to `core/schemas/
 | `store` | `_pipeline/store.json`, the mark of a store the runner may write | the `init` command |
 | `common` | the types the other files share, under `$defs` | |
 
-The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder and reviewed in a dashboard that is not on `main` yet (see the [plan](plan.md#starting-point)). This layout is not the `asset.json` work folder that `uv run assetsmith` writes. The version 1 schemas describe the files those programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
+The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder and reviewed in its own dashboard. This layout is not the `asset.json` work folder that `uv run assetsmith` writes. The version 1 schemas describe the files those programs write today, so they require the fields those programs always write and allow fields they may add. The version 2 schemas are closed: an unknown field is an error.
 
 A version 2 manifest declares `"version": 2`. Each stage of a round records:
 

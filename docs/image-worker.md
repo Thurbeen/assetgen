@@ -1,6 +1,6 @@
 # Image worker
 
-Unit 4 of the [plan](plan.md#the-17-units). The FLUX.2 klein code of the concept and views stages now runs in `workers/klein/`, a worker behind the [runner](runner.md)'s job contract. Everything that is not inference is TypeScript in `core/`: prompts, view sets, quality tiers, the facing check with its redraw loop, and the mask, badge and palette steps. What belongs to one project (its style, side prompts, view sets, palette and mask settings) is read from files outside the repository.
+The FLUX.2 klein code of the concept and views stages now runs in `workers/klein/`, a worker behind the [runner](runner.md)'s job contract. Everything that is not inference is TypeScript in `core/`: prompts, view sets, quality tiers, the facing check with its redraw loop, and the mask, badge and palette steps. What belongs to one project (its style, side prompts, view sets, palette and mask settings) is read from files outside the repository.
 
 The Python stages in `src/assetsmith` are unchanged. Nothing here writes to a store in use, and the cut-over is a later step.
 
@@ -178,7 +178,7 @@ Pictures are read and written with fast-png. Resizing uses a resampler that give
 | --- | --- | --- |
 | Where the redraw loop runs | In a stage of its own, `views`, after `views-draw`. | The decision to redraw depends on the drawn pictures, so it cannot be a param of the drawing job. As a stage it has a job key, inputs by sha256 and a round like any other. |
 | Where a project's settings live | In its project config, outside the repository; only examples live in it. | The repository is public and serves any project; tests and docs use made-up examples. |
-| What a failed check does | A finding, and the stage stays `produced`. | The [stage contract](architecture.md#the-stage-contract): a failed check opens a finding and stops the asset at this stage. Marking it `failed` would draw it again on every run. |
+| What a failed check does | A finding, and the stage stays `produced`. | A failed check opens a finding and stops the asset at this stage. Marking it `failed` would draw it again on every run. |
 | How the worker's own GPU memory is told from another user's | The worker answers its process ids on `GET /gpu`. | After a batch its process still holds a CUDA context, which the probe would otherwise count as another user and hold the next batch. |
 | What the final tier is | Variant `full`, twice the steps, 1.5 times the size. | The design asks for full precision, more steps and a higher resolution and names no number. Nothing measured them: no card here fits the variant. |
 | `min_vram_mib` of `default` | 7500. | The smallest card it ran on has 8192 MiB, and its measured peak leaves room under 7500. |

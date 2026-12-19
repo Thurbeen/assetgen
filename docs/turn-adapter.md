@@ -1,6 +1,6 @@
 # Turn adapter
 
-Part of unit 17 of the [plan](plan.md#the-17-units). The edit mode of FLUX.2 klein often returns the front again when it is asked to turn the subject to its back, left or right. A turn adapter is a LoRA, trained on approved front and view pairs, that teaches the turn. Two stages of the klein worker build it, behind the [runner](runner.md)'s subprocess transport, so a training run is a batch like any other and its steps show on the dashboard (see [steps](steps.md) when unit 3 lands).
+The edit mode of FLUX.2 klein often returns the front again when it is asked to turn the subject to its back, left or right. A turn adapter is a LoRA, trained on approved front and view pairs, that teaches the turn. Two stages of the klein worker build it, behind the [runner](runner.md)'s subprocess transport, so a training run is a batch like any other and its steps show on the dashboard (see [steps](steps.md) when unit 3 lands).
 
 ```text
 approved fronts and views ──► turn-dataset ──► pairs.json, evaluate.json, pairs/, eval/

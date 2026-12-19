@@ -1,6 +1,6 @@
 # Steps
 
-Part of unit 3 of the [plan](plan.md#the-17-units), the dashboard on the core. `core/src/steps.ts` turns a runner store into the steps of every run. The dashboard's Runs page, `/p/<project>/runs`, shows them. Nothing in the dashboard names a stage. Concept images, review-agent checks, owner approval, image-to-3D, mesh checks, cleanup, cutout, textures, LODs and training are all stages of a batch, so a stage gives steps as soon as a batch names it.
+`core/src/steps.ts` turns a runner store into the steps of every run. The dashboard's Runs page, `/p/<project>/runs`, shows them. Nothing in the dashboard names a stage. Concept images, review-agent checks, owner approval, image-to-3D, mesh checks, cleanup, cutout, textures, LODs and training are all stages of a batch, so a stage gives steps as soon as a batch names it.
 
 ```text
 queue entry (batch, its stages)   manifest records    reviews.json, findings.json   events.jsonl, logs/, jobs/<key>/progress.json

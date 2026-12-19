@@ -1,6 +1,6 @@
 # Runner
 
-Unit 2 of the [plan](plan.md#the-17-units), built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `init`, `run`, `status`, `queue`, `stop` and `resume` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
+Built in `core/src/runner/`: the queue, the stage contract, the two worker transports, the GPU lock, the events and the commands `init`, `run`, `status`, `queue`, `stop` and `resume` of `core/src/cli.ts`. It builds on the [store contract](store-contract.md).
 
 The runner does not write to the production store yet. It writes only to a store that holds `_pipeline/store.json`, which the `init` command creates and only in an empty folder; the file also holds the store's own random id. It also refuses a batch that names an asset whose manifest is version 1. Every test runs on a store in a temporary folder.
 
@@ -223,7 +223,7 @@ Decisions this unit took, each open to a reviewer:
 | Approvals per view | A review entry decides the files it names; the latest entry per file wins. | It is the shape of a version 1 `approvals.json`, whose entries list their views. |
 | Which store the runner writes | One that holds `_pipeline/store.json`; the `init` command writes it only in an empty folder. | The production store must stay untouched until a later unit moves it. A marker the runner needs is safer than a list of signs of the Python pipeline. |
 | Where workers are defined | Inside the batch. | A queue entry then says everything about how it ran. A registry can follow when batches repeat themselves. |
-| Whose gate blocks a stage | The gate of the stage that produced the input. | It matches the Gate column of the [pipeline](pipeline.md#the-14-stages). |
+| Whose gate blocks a stage | The gate of the stage that produced the input. | It matches who reviews each stage. |
 | "Stages that unblock a human gate" in the order | Jobs of an asset that already has a produced stage. | Every stage of the pipeline leads to an owner gate, so the path does not tell jobs apart; whether the asset is under way does. |
 | The locks | Linux abstract sockets. | Freed by the kernel on any death of the holder; no stale lock file to judge. The runner targets the Linux machine that holds the card. |
 | A busy GPU | The job waits and the run exits 0; it does not fail. | Nothing went wrong, and the next run starts it. |

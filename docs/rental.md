@@ -1,6 +1,6 @@
 # Rented GPUs
 
-Unit 9 of the [plan](plan.md#the-17-units), built in `core/src/rental/`: the provider port and its RunPod adapter, the provisioner in the [runner](runner.md), the budget guard, the watchdog, the dry run and the utilisation record. It implements the rules of the [cloud](cloud.md) page.
+Built in `core/src/rental/`: the provider port and its RunPod adapter, the provisioner in the [runner](runner.md), the budget guard, the watchdog, the dry run and the utilisation record.
 
 Nothing was rented to build it. No account exists, no API key was asked for or read, and no request went to RunPod. The adapter is written against RunPod's published contract and tested against a fake provider that implements the same contract. Until the owner sets `rentals.enabled` and `rentals.ceiling`, the code builds no provider and has no URL to send a request to.
 
@@ -35,7 +35,7 @@ The owner's settings for a store are in `_pipeline/settings.json` (`core/schemas
 | `rentals.maxInstanceSeconds` | none | The watchdog deletes an instance older than this even while its runner still runs. |
 | `rentals.pollMs` | `1000` | How often a starting instance is asked for its state. |
 | `rentals.baseUrl` | `https://api.runpod.io/v2` when rentals are enabled; nothing while they are disabled | The provider's API. The tests point it at the fake provider. |
-| `rentals.prices` | none | The price table of a dry run: USD per hour for one GPU, by RunPod GPU type id. The example holds the prices the [cloud](cloud.md#provider-prices) page read on 15 December 2026. |
+| `rentals.prices` | none | The price table of a dry run: USD per hour for one GPU, by RunPod GPU type id. |
 
 The API key is read from the `RUNPOD_API_KEY` environment variable, and only once rentals are enabled with a ceiling. When the variable is unset, the key comes from the OS keychain through libsecret (Linux) with `secret-tool lookup service assetsmith kind rental provider runpod`. A failed lookup or a missing `secret-tool` means no key. `ASSETSMITH_SECRET_TOOL` names another program in its place; the tests use it. One keychain entry serves every project. The [dashboard's Settings page](dashboard.md#settings) stores and removes that keychain entry, passing the key on stdin.
 

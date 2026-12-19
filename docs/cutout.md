@@ -1,6 +1,6 @@
 # Cutout
 
-Unit 5 of the [plan](plan.md#the-17-units), built in `core/src/stages/cutout/`: BiRefNet's ONNX export run through ONNX Runtime in the runner's own process. It takes images and writes, for each, the alpha matte and the cut-out image, with the stage's two automatic checks. It builds on the [runner](runner.md).
+Built in `core/src/stages/cutout/`: BiRefNet's ONNX export run through ONNX Runtime in the runner's own process. It takes images and writes, for each, the alpha matte and the cut-out image, with the stage's two automatic checks. It builds on the [runner](runner.md).
 
 The Python stage `src/assetsmith/stages/cutout.py` is untouched and still works; unit 16 removes it.
 

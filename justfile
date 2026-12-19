@@ -1,6 +1,6 @@
 typescript_packages := "core dashboard"
 largest_tracked_file_kib := "1024"
-former_name_files := "docs/rename.md justfile core/schemas/event.schema.json core/src/compat.ts src/assetsmith/compat.py workers/klein/assetsmith_klein/compat.py app/src-tauri/src/compat.rs core/test/compat.test.ts core/test/runner/journal.test.ts core/test/runner/old-names.test.ts core/test/rental/keychain.test.ts core/test/quadwild-env.test.ts core/test-klein/turns.test.ts dashboard/test/home.test.ts dashboard/test/migration.test.ts dashboard/test/orchestrate.test.ts dashboard/test/terminal-browser.test.ts tests/test_compat.py tests/test_private_content.py"
+former_name_files := "justfile core/schemas/event.schema.json core/src/compat.ts src/assetsmith/compat.py workers/klein/assetsmith_klein/compat.py app/src-tauri/src/compat.rs core/test/compat.test.ts core/test/runner/journal.test.ts core/test/runner/old-names.test.ts core/test/rental/keychain.test.ts core/test/quadwild-env.test.ts core/test-klein/turns.test.ts dashboard/test/home.test.ts dashboard/test/migration.test.ts dashboard/test/orchestrate.test.ts dashboard/test/terminal-browser.test.ts tests/test_compat.py tests/test_private_content.py"
 former_name_tokens := 'ASSETGEN_[A-Z_]+|assetgen-gpu|assetgen-runner-|assetgen\.dev/|assetgen\.(stage|batch|rental)\.|BOARD = "assetgen"|X-Assetgen-|assetgen-fleet-secret|assetgen_commit|assetgen = "assetsmith\.cli:legacy_main"|"assetgen" / "private-content\.toml"'
 orjson_advisories_with_no_fixed_version := "PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406"
 
@@ -27,7 +27,7 @@ app:
     cd app && npm ci && npm run typecheck && npm test
     cd app/src-tauri && cargo test --locked
 
-# Lint the TypeScript packages, and fail on the project's former name outside the files that keep the previous release's names working. See docs/rename.md.
+# Lint the TypeScript packages, and fail on the project's former name outside the files that keep the previous release's names working.
 lint:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -36,7 +36,7 @@ lint:
     excluded=()
     for file in {{ former_name_files }}; do excluded+=(":!$file"); done
     (git grep -iIn assetgen -- . "${excluded[@]}" || true) | TOKENS='{{ former_name_tokens }}' perl -ne 's/$ENV{TOKENS}//gi; if (/assetgen/i) { print; $found = 1 } END { exit $found }' || {
-        echo "the former name appears outside the files that keep it: see docs/rename.md" >&2
+        echo "the former name appears outside the files that keep it: add it to former_name_tokens or former_name_files in the justfile only if it keeps an old name working" >&2
         exit 1
     }
 

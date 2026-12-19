@@ -1,6 +1,6 @@
 # Agent guide
 
-assetsmith turns a prompt or a concept image into a game-ready 3D model. [README.md](README.md) describes the pipeline and [docs/](docs/README.md) the production design.
+assetsmith turns a prompt or a concept image into a game-ready 3D model. [README.md](README.md) describes the pipeline and [docs/](docs/README.md) everything else.
 
 ## Rules
 

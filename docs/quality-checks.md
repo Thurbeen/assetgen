@@ -1,6 +1,6 @@
 # Quality checks
 
-Unit 7 of the [plan](plan.md#the-17-units), built in `core/src/mesh/`: the objective measures of [Measuring quality](tools-and-licences.md#measuring-quality) for meshes, UVs, textures, renders and LODs, as a TypeScript library and as the `check` command.
+Built in `core/src/mesh/`: objective measures for meshes, UVs, textures, renders and LODs, as a TypeScript library and as the `check` command.
 
 Every check returns the same shape: a typed `metrics` object, and one `verdict` per threshold passed in. A check holds no threshold of its own. With no threshold it only measures.
 
