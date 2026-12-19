@@ -1,7 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { tempDir } from "../../core/test/runner/support.ts";
 
 export type Viewport = { name: string; width: number; height: number; touch: boolean };
 
@@ -56,7 +55,7 @@ export class Browser {
   }
 
   static async launch(executable: string): Promise<Browser> {
-    const profile = mkdtempSync(join(tmpdir(), "assetgen-dashboard-chromium-"));
+    const profile = tempDir("dashboard-chromium");
     const chromium = spawn(
       executable,
       [

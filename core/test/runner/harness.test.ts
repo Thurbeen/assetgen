@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { until } from "./support.ts";
+
+const STRAY_WORKER = join(import.meta.dirname, "stray-worker.ts");
+
+const alive = (pid: number) => {
+  const stat = `/proc/${pid}/stat`;
+  return existsSync(stat) && !/^\d+ \(.*\) Z/.test(readFileSync(stat, "utf8"));
+};
+
+async function workerLeftBy(ending: "failure" | "SIGTERM" | "SIGINT" | "SIGHUP"): Promise<number> {
+  const script = spawn(process.execPath, [STRAY_WORKER, ending], { stdio: ["ignore", "pipe", "ignore"] });
+  let printed = "";
+  script.stdout.on("data", (chunk) => (printed += chunk));
+  const exited = new Promise((resolve) => script.on("exit", resolve));
+  await until(() => printed.includes("\n"), "the worker's pid");
+  const pid = Number(printed.trim());
+  assert.ok(alive(pid), `the worker ${pid} runs`);
+  if (ending !== "failure") script.kill(ending);
+  await exited;
+  return pid;
+}
+
+for (const ending of ["failure", "SIGTERM", "SIGINT", "SIGHUP"] as const)
+  test(`a worker started by a test is stopped when the test process ends by ${ending}`, async () => {
+    const pid = await workerLeftBy(ending);
+    await until(() => !alive(pid), `the worker ${pid} to stop`).catch(() => {
+      process.kill(pid, "SIGKILL");
+      assert.fail(`the worker ${pid} outlived the test process that started it`);
+    });
+  });
