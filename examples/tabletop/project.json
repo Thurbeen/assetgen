@@ -24,6 +24,10 @@
   "assets": {
     "paper-lamp": { "views": ["left"], "reason": "a flat paper lamp: one side view is enough" },
     "cover-card": { "background": "composed", "reason": "the box cover card is a whole illustration" },
-    "toad-guard": { "body": "creature", "reason": "a four-legged toad: the creature rest pose, not the meeple T pose" }
+    "toad-guard": { "body": "creature", "reason": "a four-legged toad: the creature rest pose, not the meeple T pose" },
+    "beetle-rider": {
+      "body": "rider",
+      "reason": "a meeple riding a beetle: two skeletons, the meeple in the T pose and the beetle at rest"
+    }
   }
 }

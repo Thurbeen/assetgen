@@ -146,6 +146,7 @@ type ViewRules = {
   consistency: string[];
   framing: string;
   shadow?: string;
+  shadow_on_approved?: string;
   rig_pose?: { views: { view: string; camera: string; facing: string }[]; pose?: string; against: string[] };
   reason?: string;
 };
@@ -1114,6 +1115,9 @@ function rigPoseRulesPanel(rules: ViewRules | undefined): string {
     ...(rig.pose ? [`<li><b>pose</b>: ${esc(rig.pose)}</li>`] : []),
     ...rig.against.map((rule) => `<li><b>against the concept</b>: ${esc(rule)}</li>`),
     ...(rules.shadow ? [`<li><b>shadow</b>: ${esc(rules.shadow)}</li>`] : []),
+    ...(rules.shadow_on_approved
+      ? [`<li><b>shadow on an approved image</b>: ${esc(rules.shadow_on_approved)}</li>`]
+      : []),
   ];
   return `<details class="rules" open><summary class="label">Rig-pose rules</summary><ul>${lines.join("")}</ul></details>`;
 }
@@ -1161,6 +1165,9 @@ function rulesPanel(rules: ViewRules | undefined): string {
     ...rules.consistency.map((rule) => `<li><b>between views</b>: ${esc(rule)}</li>`),
     `<li><b>framing</b>: ${esc(rules.framing)}</li>`,
     ...(rules.shadow ? [`<li><b>shadow</b>: ${esc(rules.shadow)}</li>`] : []),
+    ...(rules.shadow_on_approved
+      ? [`<li><b>shadow on an approved image</b>: ${esc(rules.shadow_on_approved)}</li>`]
+      : []),
     ...(rules.reason ? [`<li><b>why these views</b>: ${esc(rules.reason)}</li>`] : []),
   ];
   return `<details class="rules"><summary class="label">View rules</summary><ul>${lines.join("")}</ul></details>`;

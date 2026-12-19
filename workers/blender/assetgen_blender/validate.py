@@ -27,10 +27,22 @@ def problems(value: object, expected: object, at: str = "") -> list[str]:
             return [f"{here} is not an object"]
         of = get_args(expected)[1]
         return [problem for key, item in value.items() for problem in problems(item, of, f"{at}/{key}")]
+    if origin is list:
+        if not isinstance(value, list):
+            return [f"{here} is not an array"]
+        return [
+            problem
+            for index, item in enumerate(value)
+            for problem in problems(item, get_args(expected)[0], f"{at}/{index}")
+        ]
     if is_typeddict(expected):
         return fields_problems(value, expected, at)
     if expected is str:
         return [] if isinstance(value, str) else [f"{here} is not a string"]
+    if expected is bool:
+        return [] if isinstance(value, bool) else [f"{here} is not a boolean"]
+    if expected is float:
+        return [] if isinstance(value, (int, float)) and not isinstance(value, bool) else [f"{here} is not a number"]
     raise TypeError(f"the contract uses a type this check does not know: {expected!r}")
 
 

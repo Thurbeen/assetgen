@@ -50,7 +50,9 @@ export function stopBatch(store: string, name: string, reason: string, publish: 
   return asTheOnlyWriter(store, `stop pid ${process.pid}`, async () => {
     const entry = entryOf(store, name);
     const { jobs, save } = jobsIn(store, entry, "running");
-    if (jobs.length === 0) throw new Refusal(`batch ${name} has no running stage: nothing to stop`);
+    const alreadyStopped = jobsIn(store, entry, "stopped").jobs;
+    if (jobs.length === 0 && alreadyStopped.length === 0)
+      throw new Refusal(`batch ${name} has no running or stopped stage: nothing to stop`);
     const stop: Stop = { reason, at: new Date().toISOString() };
     for (const job of jobs) {
       job.previous.state = "stopped";

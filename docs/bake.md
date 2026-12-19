@@ -20,7 +20,7 @@ The low mesh is the `retopo` output after the `uvs` stage: QuadWild writes no UV
 | `metallic.png` | its Metallic, through an emission shader | Non-Color |
 | `normal.png` | Cycles `NORMAL`, tangent space | Non-Color |
 
-`baked.glb` is the low mesh with one material that uses the four maps. The high parts are left out of it.
+`baked.glb` is the low mesh with one material that uses the four maps. The high parts are left out of it. The low parts are joined for the bake and split again after it, so each keeps its name: the rig stage finds a rider's `rider*` and `mount*` parts by name.
 
 ## Params
 

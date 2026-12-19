@@ -9,6 +9,14 @@ const DETACH_GRACE_MS = 2000;
 const MAX_OPEN_TERMINALS = 4;
 
 let open = 0;
+const children = new Set<ReturnType<typeof spawn>>();
+
+export function stopTerminals() {
+  for (const child of children) {
+    child.stdin?.end(frame(Up.detach, ""));
+    child.kill();
+  }
+}
 
 const Down = { snapshot: 0x02, output: 0x03, resized: 0x04, resync: 0x06, state: 0x07, exit: 0x08 } as const;
 const Up = { resize: 0x83, detach: 0x84 } as const;
@@ -59,7 +67,7 @@ export async function terminal(config: Config, task: string, url: URL, req: Inco
   const attach = await runFleet(fleet, ["attach", "--json", task]);
   const argv =
     attach.code === 0 ? (JSON.parse(attach.stdout) as { stream?: { argv?: string[] } }).stream?.argv : undefined;
-  if (viewerLeft) return release();
+  if (viewerLeft || res.writableEnded) return release();
   if (!argv?.length) {
     release();
     res.writeHead(409, { "Content-Type": "text/plain" });
@@ -67,6 +75,8 @@ export async function terminal(config: Config, task: string, url: URL, req: Inco
   }
   const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "ignore"] });
   stream = child;
+  children.add(child);
+  child.on("exit", () => children.delete(child));
   child.stdin.on("error", ignoreClosedPipe);
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   const rows = screenSize(url.searchParams.get("rows"), 40);

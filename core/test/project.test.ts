@@ -250,3 +250,27 @@ test("project check resolves each listed asset, so a composed override on an ani
   assert.equal(check.status, 1);
   assert.match(check.stderr, /tom: a composed background has no subject to build in 3D/);
 });
+
+const EXAMPLE = readProject(join(import.meta.dirname, "..", "..", "examples", "tabletop", "project.json"));
+
+test("a rider on the example project is drawn as two parts: the rider in the project pose, the mount at rest", () => {
+  const rider = { id: "beetle-rider", kind: "meeple", prompt: "A meeple riding a beetle" };
+  const pose = poseRule(EXAMPLE, rider) ?? "";
+  assert.match(pose, /rider .*T pose/);
+  assert.match(pose, /mount .*rest pose/);
+  assert.match(pose, /two separate parts/);
+  assert.doesNotMatch(pose, /A pose/);
+  assert.equal(viewChecklist(EXAMPLE, rider).pose, pose);
+  assert.ok(conceptPrompt(EXAMPLE, rider).includes(pose));
+  assert.deepEqual(rigPoseViews(EXAMPLE, rider), viewsOf(EXAMPLE, rider));
+  assert.match(poseRule({ ...EXAMPLE, pose: { humanoid: "A" } }, rider) ?? "", /rider .*A pose/);
+});
+
+test("a cast shadow on an approved image is a note for the reviewer, never a reason to redraw it", () => {
+  const asset = { id: "scout", kind: "meeple" };
+  const checklist = viewChecklist(EXAMPLE, asset);
+  assert.match(checklist.shadow ?? "", /No cast shadow/);
+  assert.match(checklist.shadow_on_approved ?? "", /approved image is a note, never a redraw/);
+  assert.match(checklist.shadow_on_approved ?? "", /redrawn for another reason/);
+  assert.equal(viewChecklist({ ...EXAMPLE, shadow: "ground" }, asset).shadow_on_approved, undefined);
+});
