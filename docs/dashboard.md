@@ -166,6 +166,8 @@ The trust boundary is the machine's user account. Any process that runs as that 
 
 ## Settings
 
+Settings, `/settings`, opens from the gear next to "Collapse sidebar" in the sidebar footer (the rail's footer on narrow screens, the app bar on phones), not from the navigation, which keeps its size. The gear is marked current on this page.
+
 `/p/<id>/settings` has two sections.
 
 **Storage roots** lists every project in the config with its store path, whether the path exists, the free space of its disk and the number of asset folders, then the path of the dashboard config file. The paths are edited in that file; the page only reads them.
