@@ -36,6 +36,7 @@ export function fleetControlSummary(config: Config) {
   return {
     orchestration: control?.orchestration ?? false,
     terminal: control?.terminal ?? false,
+    typing: control?.terminal ? (control.terminalInput ? "config" : control.appToken ? "app" : false) : false,
     identity: control ? identityOf(control) : "none",
   };
 }
@@ -52,6 +53,8 @@ function sameText(given: string, expected: string): boolean {
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(given), digest(expected));
 }
+
+export const mayType = (who: string, control: FleetControl) => who === "app" || control.terminalInput;
 
 export function caller(req: IncomingMessage, control: FleetControl): string | undefined {
   const login = req.headers["tailscale-user-login"];

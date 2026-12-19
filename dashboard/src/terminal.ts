@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.ts";
 import { ignoreClosedPipe, runFleet } from "./orchestrate.ts";
+import { Refused } from "./review.ts";
 
 const FRAME_HEADER_BYTES = 5;
 const MAX_FRAME_BYTES = 64 << 20;
@@ -10,6 +12,7 @@ const MAX_OPEN_TERMINALS = 4;
 
 let open = 0;
 const children = new Set<ReturnType<typeof spawn>>();
+const streams = new Map<string, ReturnType<typeof spawn>>();
 
 export function stopTerminals() {
   for (const child of children) {
@@ -19,9 +22,9 @@ export function stopTerminals() {
 }
 
 const Down = { snapshot: 0x02, output: 0x03, resized: 0x04, resync: 0x06, state: 0x07, exit: 0x08 } as const;
-const Up = { resize: 0x83, detach: 0x84 } as const;
+const Up = { input: 0x81, paste: 0x82, resize: 0x83, detach: 0x84 } as const;
 
-function frame(type: number, payload: string): Buffer {
+function frame(type: number, payload: string | Buffer): Buffer {
   const body = Buffer.from(payload);
   const head = Buffer.alloc(FRAME_HEADER_BYTES);
   head.writeUInt8(type, 0);
@@ -43,7 +46,39 @@ function relay(res: ServerResponse, type: number, payload: Buffer): boolean {
   return true;
 }
 
-export async function terminal(config: Config, task: string, url: URL, req: IncomingMessage, res: ServerResponse) {
+const validSize = (value: unknown) => Number.isInteger(value) && (value as number) >= 10 && (value as number) <= 500;
+
+export async function terminalInput(body: unknown, typing: boolean) {
+  const { id, input, paste, resize } = (body ?? {}) as {
+    id?: unknown;
+    input?: unknown;
+    paste?: unknown;
+    resize?: { rows?: unknown; cols?: unknown };
+  };
+  const child = typeof id === "string" ? streams.get(id) : undefined;
+  if (!child) throw new Refused(404, "no such terminal");
+  const frames: Buffer[] = [];
+  if (typeof input === "string" && input) frames.push(frame(Up.input, input));
+  if (typeof paste === "string" && paste) frames.push(frame(Up.paste, paste));
+  if (resize !== undefined) {
+    if (!validSize(resize?.rows) || !validSize(resize?.cols)) throw new Refused(400, "rows and cols are 10 to 500");
+    frames.push(frame(Up.resize, JSON.stringify({ rows: resize.rows, cols: resize.cols })));
+  }
+  if (!frames.length) throw new Refused(400, "send input, paste or resize");
+  if (!typing && (input !== undefined || paste !== undefined))
+    throw new Refused(403, "this terminal is read-only for you");
+  child.stdin?.write(Buffer.concat(frames));
+  return { ok: true };
+}
+
+export async function terminal(
+  config: Config,
+  task: string,
+  typing: boolean,
+  url: URL,
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
   if (open >= MAX_OPEN_TERMINALS) {
     res.writeHead(429, { "Content-Type": "text/plain" });
     return res.end("too many terminals open");
@@ -75,10 +110,16 @@ export async function terminal(config: Config, task: string, url: URL, req: Inco
   }
   const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "ignore"] });
   stream = child;
+  const id = randomBytes(16).toString("hex");
   children.add(child);
-  child.on("exit", () => children.delete(child));
+  streams.set(id, child);
+  child.on("exit", () => {
+    children.delete(child);
+    streams.delete(id);
+  });
   child.stdin.on("error", ignoreClosedPipe);
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+  res.write(`event: ready\ndata: ${JSON.stringify({ id, typing })}\n\n`);
   const rows = screenSize(url.searchParams.get("rows"), 40);
   const cols = screenSize(url.searchParams.get("cols"), 120);
   child.stdin.write(frame(Up.resize, JSON.stringify({ rows, cols })));

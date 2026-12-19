@@ -8,42 +8,13 @@ import { after, before, describe, test } from "node:test";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { caller, identityOf } from "../src/orchestrate.ts";
+import { fakeStream, frame } from "./fleet-stream.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
 const LOGIN = "someone@example.test";
 
 const writeJson = (path: string, data: unknown) => writeFileSync(path, JSON.stringify(data));
-
-function frame(type: number, payload: string | Buffer): Buffer {
-  const body = Buffer.from(payload);
-  const head = Buffer.alloc(5);
-  head.writeUInt8(type, 0);
-  head.writeUInt32BE(body.length, 1);
-  return Buffer.concat([head, body]);
-}
-
-function fakeStream(root: string): string {
-  const script = join(root, "stream.mjs");
-  writeFileSync(
-    script,
-    `import { appendFileSync } from "node:fs";
-const record = process.argv[2];
-const frame = (type, payload) => { const body = Buffer.from(payload); const head = Buffer.alloc(5); head.writeUInt8(type, 0); head.writeUInt32BE(body.length, 1); return Buffer.concat([head, body]); };
-let sent = false;
-process.stdin.on("data", (chunk) => {
-  appendFileSync(record, chunk);
-  if (sent) return;
-  sent = true;
-  process.stdout.write(frame(1, JSON.stringify({ version: 1, capabilities: ["snapshot"] })));
-  process.stdout.write(frame(2, JSON.stringify({ cols: 80, rows: 2, cursor: [0, 1], normal: ["agent ready"], alternate: null })));
-  process.stdout.write(frame(3, "thinking about lanterns\\r\\n"));
-});
-process.stdin.on("end", () => process.exit(0));
-`,
-  );
-  return script;
-}
 
 function fakeFleet(root: string): string {
   writeJson(join(root, "tasks.json"), [
@@ -97,13 +68,17 @@ function freePort(): Promise<number> {
   });
 }
 
-async function startDashboard(config: string, store: string): Promise<{ base: string; server: ChildProcess }> {
+async function startDashboard(
+  config: string,
+  store: string,
+  env: Record<string, string> = {},
+): Promise<{ base: string; server: ChildProcess }> {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(
     process.execPath,
     [SERVER, "--config", config, "--store", store, "--host", "127.0.0.1", "--port", String(port)],
-    { stdio: "ignore" },
+    { stdio: "ignore", env: { ...process.env, ...env } },
   );
   for (let i = 0; i < 100; i++) {
     try {
@@ -179,7 +154,7 @@ describe("Fleet orchestration, off by default", () => {
 
   test("with orchestration and the terminal view unset, every action and the terminal answer 404 and Fleet is never called", async () => {
     const summary = (await (await fetch(`${base}/api/summary`)).json()) as { fleetControl: unknown };
-    assert.deepEqual(summary.fleetControl, { orchestration: false, terminal: false, identity: "none" });
+    assert.deepEqual(summary.fleetControl, { orchestration: false, terminal: false, typing: false, identity: "none" });
     for (const path of ["send", "pause", "wake", "start", "dispatch", "cancel"]) {
       const res = await fetch(`${base}/api/fleet/${path}`, {
         method: "POST",
@@ -253,7 +228,12 @@ describe("Fleet orchestration, switched on", () => {
 
   test("the summary says what is switched on and how a caller proves who they are", async () => {
     const summary = (await (await fetch(`${base}/api/summary`)).json()) as { fleetControl: unknown };
-    assert.deepEqual(summary.fleetControl, { orchestration: true, terminal: true, identity: "tailnet-or-secret" });
+    assert.deepEqual(summary.fleetControl, {
+      orchestration: true,
+      terminal: true,
+      typing: false,
+      identity: "tailnet-or-secret",
+    });
   });
 
   test("an action without the secret or an allowed tailnet login is refused and runs nothing", async () => {
@@ -522,5 +502,166 @@ describe("Fleet actions are throttled", () => {
     assert.equal((await pause()).status, 200);
     assert.equal((await pause()).status, 429);
     assert.equal(actions(root).length, 1);
+  });
+});
+
+const APP_TOKEN = "launch-token-for-tests";
+
+describe("typing into a terminal", () => {
+  const sessions: { root: string; base: string; server: ChildProcess }[] = [];
+
+  const setup = async (fleet: Record<string, unknown>) => {
+    const root = mkdtempSync(join(tmpdir(), "assetgen-typing-"));
+    const store = join(root, "store");
+    mkdirSync(store);
+    writeFileSync(join(root, "secret"), `${SECRET}\n`);
+    const config = join(root, "dashboard.json");
+    writeJson(config, {
+      title: "Fixture",
+      fleet: {
+        command: [fakeFleet(root)],
+        terminal_view: true,
+        access: { secret_file: join(root, "secret") },
+        ...fleet,
+      },
+    });
+    const started = await startDashboard(config, store, { ASSETGEN_APP_TOKEN: APP_TOKEN });
+    const session = { root, ...started };
+    sessions.push(session);
+    return session;
+  };
+
+  after(() => {
+    for (const { server, root } of sessions) {
+      server.kill();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  const headers = (secret: string) => ({
+    "content-type": "application/json",
+    "x-assetgen-fleet": "1",
+    "x-assetgen-secret": secret,
+  });
+
+  const open = async (base: string, secret: string) => {
+    const controller = new AbortController();
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review&cols=100&rows=30`, {
+      headers: headers(secret),
+      signal: controller.signal,
+    });
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    let text = "";
+    const until = async (needle: string) => {
+      while (!text.includes(needle)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += Buffer.from(value).toString("utf8");
+      }
+      return text;
+    };
+    const first = await until("\n\n");
+    const ready = JSON.parse(/^event: ready\ndata: (.*)$/m.exec(first)?.[1] ?? "null") as {
+      id: string;
+      typing: boolean;
+    };
+    return { ready, first, until, close: () => controller.abort() };
+  };
+
+  const send = (base: string, secret: string, body: unknown) =>
+    fetch(`${base}/api/fleet/terminal/input`, { method: "POST", headers: headers(secret), body: JSON.stringify(body) });
+
+  const recorded = async (root: string, bytes: number) => {
+    const stdin = join(root, "stdin.bin");
+    for (let i = 0; i < 100 && !(existsSync(stdin) && readFileSync(stdin).length >= bytes); i++)
+      await new Promise((r) => setTimeout(r, 50));
+    return readFileSync(stdin);
+  };
+
+  test("the viewer gets an unguessable id first, and the app may type", async () => {
+    const { root, base } = await setup({});
+    const terminal = await open(base, APP_TOKEN);
+    assert.ok(terminal.first.startsWith("event: ready\n"));
+    assert.match(terminal.ready.id, /^[0-9a-f]{32}$/);
+    assert.equal(terminal.ready.typing, true);
+    const resize = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
+    const input = frame(0x81, "hello\r");
+    assert.equal((await send(base, APP_TOKEN, { id: terminal.ready.id, input: "hello\r" })).status, 200);
+    assert.deepEqual(await recorded(root, resize.length + input.length), Buffer.concat([resize, input]));
+    const echoed = await terminal.until("event: output\ndata: aGVsbG8N");
+    assert.ok(echoed.includes(Buffer.from("hello\r").toString("base64")));
+    terminal.close();
+  });
+
+  test("a paste goes as a paste frame and a resize as a resize frame", async () => {
+    const { root, base } = await setup({});
+    const terminal = await open(base, APP_TOKEN);
+    const id = terminal.ready.id;
+    assert.equal((await send(base, APP_TOKEN, { id, paste: "multi\nline" })).status, 200);
+    assert.equal((await send(base, APP_TOKEN, { id, resize: { rows: 20, cols: 90 } })).status, 200);
+    const expected = Buffer.concat([
+      frame(0x83, JSON.stringify({ rows: 30, cols: 100 })),
+      frame(0x82, "multi\nline"),
+      frame(0x83, JSON.stringify({ rows: 20, cols: 90 })),
+    ]);
+    assert.deepEqual(await recorded(root, expected.length), expected);
+    terminal.close();
+  });
+
+  test("a caller who is not the app is read-only unless terminal_input is set, yet may still resize", async () => {
+    const { root, base } = await setup({});
+    const terminal = await open(base, SECRET);
+    assert.equal(terminal.ready.typing, false);
+    const id = terminal.ready.id;
+    assert.equal((await send(base, SECRET, { id, input: "rm -rf" })).status, 403);
+    assert.equal((await send(base, SECRET, { id, paste: "rm -rf" })).status, 403);
+    assert.equal((await send(base, SECRET, { id, resize: { rows: 25, cols: 99 } })).status, 200);
+    const expected = Buffer.concat([
+      frame(0x83, JSON.stringify({ rows: 30, cols: 100 })),
+      frame(0x83, JSON.stringify({ rows: 25, cols: 99 })),
+    ]);
+    assert.deepEqual(await recorded(root, expected.length), expected);
+    terminal.close();
+  });
+
+  test("with terminal_input set, any allowed caller may type", async () => {
+    const { root, base } = await setup({ terminal_input: true });
+    const terminal = await open(base, SECRET);
+    assert.equal(terminal.ready.typing, true);
+    assert.equal((await send(base, SECRET, { id: terminal.ready.id, input: "ls\r" })).status, 200);
+    const sent = Buffer.concat([frame(0x83, JSON.stringify({ rows: 30, cols: 100 })), frame(0x81, "ls\r")]);
+    assert.deepEqual(await recorded(root, sent.length), sent);
+    terminal.close();
+  });
+
+  test("an unknown id is 404, bad sizes and bodies are refused, and the same identity checks apply", async () => {
+    const { base } = await setup({});
+    const terminal = await open(base, APP_TOKEN);
+    const id = terminal.ready.id;
+    assert.equal((await send(base, APP_TOKEN, { id: "0".repeat(32), input: "x" })).status, 404);
+    assert.equal((await send(base, APP_TOKEN, { id, resize: { rows: 9, cols: 80 } })).status, 400);
+    assert.equal((await send(base, APP_TOKEN, { id, resize: { rows: 24, cols: 501 } })).status, 400);
+    assert.equal((await send(base, APP_TOKEN, { id, input: "x".repeat((1 << 20) + 1) })).status, 413);
+    assert.equal((await send(base, APP_TOKEN, { id })).status, 400);
+    assert.equal((await send(base, "wrong", { id, input: "x" })).status, 401);
+    const noHeader = await fetch(`${base}/api/fleet/terminal/input`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetgen-secret": APP_TOKEN },
+      body: JSON.stringify({ id, input: "x" }),
+    });
+    assert.equal(noHeader.status, 403);
+    terminal.close();
+  });
+
+  test("once the viewer leaves, its id is gone", async () => {
+    const { base } = await setup({});
+    const terminal = await open(base, APP_TOKEN);
+    terminal.close();
+    let status = 200;
+    for (let i = 0; i < 50 && status !== 404; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      status = (await send(base, APP_TOKEN, { id: terminal.ready.id, input: "x" })).status;
+    }
+    assert.equal(status, 404);
   });
 });

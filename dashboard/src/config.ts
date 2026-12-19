@@ -68,6 +68,7 @@ type Raw = {
     labels?: Record<string, string>;
     orchestration?: boolean;
     terminal_view?: boolean;
+    terminal_input?: boolean;
     templates?: Record<string, string>;
     access?: { secret_file?: string; tailnet_logins?: string[] };
     audit?: string;
@@ -89,6 +90,7 @@ const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), pa
 export type FleetControl = {
   orchestration: boolean;
   terminal: boolean;
+  terminalInput: boolean;
   templates: Record<string, string>;
   secretFile?: string;
   appToken?: string;
@@ -111,6 +113,7 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   return {
     orchestration: fleet.orchestration === true,
     terminal: fleet.terminal_view === true,
+    terminalInput: fleet.terminal_input === true,
     templates: Object.fromEntries(
       Object.entries(textMap(fleet.templates)).map(([name, file]) => [name, expandHome(file)]),
     ),
