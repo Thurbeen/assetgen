@@ -4,6 +4,8 @@ from typing import Literal, Protocol, TypedDict
 
 from PIL import Image
 
+DEFAULT_MODEL = "klein-base-4b"
+
 
 @dataclass(frozen=True)
 class Variant:
@@ -11,6 +13,7 @@ class Variant:
     encoder_quant: Literal["int8", "none"]
     quant: Literal["nf4", "none"]
     dtype: Literal["float16", "bfloat16"]
+    model: str = DEFAULT_MODEL
 
 
 VARIANTS: dict[str, Variant] = {
@@ -41,6 +44,8 @@ class Loads(TypedDict):
 class Model(Protocol):
     @property
     def revision(self) -> str: ...
+
+    def revision_of(self, model: str) -> str: ...
 
     def tool_versions(self) -> dict[str, str]: ...
 

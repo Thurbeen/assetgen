@@ -47,6 +47,9 @@ class StandIn:
     def revision(self) -> str:
         return "stand-in@1"
 
+    def revision_of(self, model: str) -> str:
+        return f"{self.revision}/{model}"
+
     def tool_versions(self) -> dict[str, str]:
         return {"pillow": metadata.version("pillow")}
 

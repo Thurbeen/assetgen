@@ -2,7 +2,7 @@ import hashlib
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -13,7 +13,7 @@ from .contract.job_result import JobResult
 from .contract.klein_params import KleinJobParams
 from .contract_check import Contract
 from .gpu import Sampler
-from .model import VARIANTS, Canvas, Drawing, Model, Variant
+from .model import DEFAULT_MODEL, VARIANTS, Canvas, Drawing, Model, Variant
 
 TOOL_NAME = "klein"
 TOOL_VERSION = "1.0.0"
@@ -71,7 +71,7 @@ def plan(job: Job, folder: Path, contract: Contract) -> Planned:
         actual = sha256_of(path) if path.is_file() else "missing"
         if actual != given["sha256"]:
             raise JobRefused(f"the input {reference} is {actual}, the job says {given['sha256']}")
-    return Planned(job, folder, params, name, VARIANTS[name])
+    return Planned(job, folder, params, name, replace(VARIANTS[name], model=params.get("model", DEFAULT_MODEL)))
 
 
 def failed(job: Job, model: Model, error: str) -> JobResult:
@@ -129,7 +129,7 @@ def draw_job(model: Model, planned: Planned, sampler: Sampler, jobs_in_batch: in
             "seconds": round(time.monotonic() - started, 3),
             "peak_vram_mib": model.peak_vram_mib(),
         },
-        "model_revision": model.revision,
+        "model_revision": model.revision_of(planned.variant.model),
         "tool_versions": model.tool_versions(),
     }
 

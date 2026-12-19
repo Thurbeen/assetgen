@@ -1,7 +1,7 @@
 import { designFile, PREVIEW_STAGE } from "../../designs.ts";
 import { conceptPrompt } from "../../project/index.ts";
 import type { Batch } from "../../runner/schema.ts";
-import { canvasOf, type KleinAsset, kleinWorker, type ProjectConfig } from "./index.ts";
+import { canvasOf, type KleinAsset, kleinWorker, laneModel, type ProjectConfig } from "./index.ts";
 import type { KleinParams } from "./schema.ts";
 
 export const DEFAULT_DESIGNS = 3;
@@ -11,6 +11,7 @@ export const designsOf = (profile: ProjectConfig) => profile.designs ?? DEFAULT_
 
 export const previewParams = (asset: KleinAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "draft"),
+  model: laneModel(profile, "previews"),
   seed: asset.seed,
   draws: Array.from({ length: designsOf(profile) }, (_, index) => ({
     output: designFile(index + 1),

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { KleinModel } from "../workers/klein/schema.ts";
 import Type, { type Static } from "typebox";
 import { parse } from "../contract.ts";
 
@@ -139,6 +140,16 @@ export const ProjectConfig = Type.Object(
                 closed,
               ),
               { description: "replaces the default lanes; a lane no batch uses shows as planned" },
+            ),
+          ),
+          models: Type.Optional(
+            Type.Object(
+              { previews: Type.Optional(KleinModel), "batch-a": Type.Optional(KleinModel) },
+              {
+                ...closed,
+                description:
+                  "the image model each drawing lane uses; previews default to klein-4b, batch A to klein-base-4b",
+              },
             ),
           ),
           gates: Type.Optional(

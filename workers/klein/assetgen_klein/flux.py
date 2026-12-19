@@ -1,5 +1,6 @@
 import gc
 from collections.abc import Sequence
+from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -7,19 +8,31 @@ from typing import Any
 import torch
 from PIL import Image
 
-from .model import Canvas, Drawing, Loads, Variant
+from .model import DEFAULT_MODEL, Canvas, Drawing, Loads, Variant
 
 REPO = "black-forest-labs/FLUX.2-klein-base-4B"
 REVISION = "a3b4f4849157f664bdbc776fd7453c2783562f4d"
 DEVICE = "cuda"
-GUIDANCE_SCALE = 4.0
+
+
+@dataclass(frozen=True)
+class Pin:
+    repo: str
+    revision: str
+    guidance_scale: float
+
+
+MODELS: dict[str, Pin] = {
+    "klein-base-4b": Pin(REPO, REVISION, 4.0),
+    "klein-4b": Pin("black-forest-labs/FLUX.2-klein-4B", "e7b7dc27f91deacad38e78976d1f2b499d76a294", 1.0),
+}
 NEGATIVE_PROMPT = ""
 VAE_TILE = 512
 VAE_SCALE = 8
 EMBEDS_KEPT = 128
 TOOLS = ("torch", "diffusers", "transformers", "bitsandbytes", "accelerate", "pillow")
 
-EmbedKey = tuple[str, str]
+EmbedKey = tuple[str, str, str]
 
 
 def fit(image: Image.Image, width: int, height: int) -> Image.Image:
@@ -56,7 +69,11 @@ class Flux2Klein:
 
     @property
     def revision(self) -> str:
-        return f"{REPO}@{REVISION}"
+        return self.revision_of(DEFAULT_MODEL)
+
+    def revision_of(self, model: str) -> str:
+        pin = MODELS[model]
+        return f"{pin.repo}@{pin.revision}"
 
     def tool_versions(self) -> dict[str, str]:
         return {tool: metadata.version(tool) for tool in TOOLS}
@@ -65,18 +82,20 @@ class Flux2Klein:
         return {"encoder": self._loads["encoder"], "denoiser": self._loads["denoiser"]}
 
     def encode(self, variant: Variant, prompts: Sequence[str]) -> None:
-        wanted = [(variant.encoder_quant, prompt) for prompt in dict.fromkeys([*prompts, NEGATIVE_PROMPT])]
+        wanted = [
+            (variant.model, variant.encoder_quant, prompt) for prompt in dict.fromkeys([*prompts, NEGATIVE_PROMPT])
+        ]
         missing = [key for key in wanted if key not in self._embeds]
         if not missing:
             return
         self._release_denoiser()
         self._forget_embeds_beyond(EMBEDS_KEPT - len(missing), keep=set(wanted))
-        embeds = self._encode_alone([prompt for _, prompt in missing], variant.encoder_quant)
+        embeds = self._encode_alone([prompt for _, _, prompt in missing], variant)
         for key, embed in zip(missing, embeds, strict=True):
             self._embeds[key] = embed.cpu()
 
     def embedding(self, variant: Variant, prompt: str) -> Any:
-        return self._embeds[(variant.encoder_quant, prompt)]
+        return self._embeds[(variant.model, variant.encoder_quant, prompt)]
 
     def use_adapter(self, adapter: Path | None) -> None:
         if adapter == self._adapter or self._denoiser is None:
@@ -93,23 +112,24 @@ class Flux2Klein:
                 return
             del self._embeds[key]
 
-    def _encode_alone(self, prompts: list[str], quant: str) -> list[Any]:
+    def _encode_alone(self, prompts: list[str], variant: Variant) -> list[Any]:
         from diffusers import Flux2KleinPipeline
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self._loads["encoder"] += 1
-        tokenizer = AutoTokenizer.from_pretrained(REPO, subfolder="tokenizer", revision=REVISION)
+        pin = MODELS[variant.model]
+        tokenizer = AutoTokenizer.from_pretrained(pin.repo, subfolder="tokenizer", revision=pin.revision)
         encoder = AutoModelForCausalLM.from_pretrained(
-            REPO,
+            pin.repo,
             subfolder="text_encoder",
-            revision=REVISION,
+            revision=pin.revision,
             dtype=torch.bfloat16,
-            quantization_config=quantization(quant, "transformers"),
+            quantization_config=quantization(variant.encoder_quant, "transformers"),
             device_map="cuda",
         )
         pipe = Flux2KleinPipeline.from_pretrained(
-            REPO,
-            revision=REVISION,
+            pin.repo,
+            revision=pin.revision,
             text_encoder=encoder,
             tokenizer=tokenizer,
             transformer=None,
@@ -132,17 +152,18 @@ class Flux2Klein:
         self._release_denoiser()
         self._loads["denoiser"] += 1
         dtype = getattr(torch, variant.dtype)
+        pin = MODELS[variant.model]
         transformer = AutoModel.from_pretrained(
-            REPO,
+            pin.repo,
             subfolder="transformer",
-            revision=REVISION,
+            revision=pin.revision,
             torch_dtype=dtype,
             quantization_config=quantization(variant.quant, "diffusers", dtype),
             device_map="cuda",
         )
         pipe = Flux2KleinPipeline.from_pretrained(
-            REPO,
-            revision=REVISION,
+            pin.repo,
+            revision=pin.revision,
             transformer=transformer,
             text_encoder=None,
             tokenizer=None,
@@ -165,12 +186,12 @@ class Flux2Klein:
                 "width": canvas.width,
                 "height": canvas.height,
                 "num_inference_steps": canvas.steps,
-                "guidance_scale": GUIDANCE_SCALE,
+                "guidance_scale": MODELS[variant.model].guidance_scale,
             }
             if drawing.references:
                 settings["image"] = [fit(image, canvas.width, canvas.height) for image in drawing.references]
-            embed = self._embeds[(variant.encoder_quant, drawing.prompt)]
-            negative = self._embeds[(variant.encoder_quant, NEGATIVE_PROMPT)]
+            embed = self.embedding(variant, drawing.prompt)
+            negative = self.embedding(variant, NEGATIVE_PROMPT)
             generator = torch.Generator("cuda").manual_seed(drawing.seed)
             drawn = pipe(
                 **settings,

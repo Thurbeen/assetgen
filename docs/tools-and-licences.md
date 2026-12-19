@@ -17,7 +17,8 @@ One more trap: TRELLIS.2 and Pixal3D are MIT, but their default pipelines instal
 
 | Stage | Model | Licence | VRAM | Note |
 | --- | --- | --- | --- | --- |
-| Image | [FLUX.2 klein base 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-4B) | Apache-2.0 | the size of klein 4B, which runs nf4 on an 8 GB card; not run here | Every image stage: previews (nf4 at home), the HQ redraw (rented) and the turn adapter's base. FLUX.2 klein 9B is under the FLUX Non-Commercial License and is excluded. |
+| Image | [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), distilled | Apache-2.0 | runs nf4 on an 8 GB card at 4 steps, 6.4 GiB peak allocated | Home previews (nf4), at revision `e7b7dc27f91deacad38e78976d1f2b499d76a294`, guidance 1.0. |
+| Image | [FLUX.2 klein base 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-base-4B) | Apache-2.0 | the size of klein 4B; not run here | The HQ redraw of batch A (rented) and the turn adapter's base, at revision `a3b4f4849157f664bdbc776fd7453c2783562f4d`, guidance 4.0. An adapter trained on base 4B loads on either. FLUX.2 klein 9B is under the FLUX Non-Commercial License and is excluded. |
 | Shape | [Pixal3D](https://github.com/TencentARC/Pixal3D) (multi-view code, September 2026) | MIT code and weights | TRELLIS.2 class; not verified | First choice: takes the approved front, side and back views. Dense output, needs retopology. |
 | Shape | [TRELLIS.2-4B](https://github.com/microsoft/TRELLIS.2) | MIT | 24 GB or more | Single image. Published speed on an H100: 3 s at 512³, 17 s at 1024³, 60 s at 1536³. |
 | Shape | [Hi3DGen / Stable3DGen](https://github.com/Stable-X/Stable3DGen) | MIT, NVIDIA parts removed | not verified | Geometry only. The fallback with no licence caveat. |
