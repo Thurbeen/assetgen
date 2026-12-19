@@ -34,10 +34,10 @@ The low mesh is the `retopo` output after the `uvs` stage: QuadWild writes no UV
 | `palette` | none | hex colours the base colour map is compared with |
 | `texture_checks` | none | more [texture thresholds](quality-checks.md), on top of the ones the stage always sets |
 
-The stage always checks the base colour map's side against `size` (`minAtlasSize`, `maxAtlasSize`) and that `baked.glb` has one material (`maxMaterials`).
+The stage always checks the base colour map's side against `size` (`minAtlasSize`, `maxAtlasSize`), that `baked.glb` has one material (`maxMaterials`), and that the bake reached at least a quarter of the base colour map (`minBakedShare`): a bake whose rays miss the high mesh leaves the map transparent. Each high material must have a Principled BSDF on its output, which the glTF importer builds for every material but an unlit one.
 
 `bakeStage` in [core/src/workers/blender/index.ts](../core/src/workers/blender/index.ts) builds the stage, and `bakeWorker` the worker.
 
 ## Tests
 
-`core/test-blender/bake.test.ts` runs Blender. A UV sphere with a red north half and a blue south half bakes onto an icosphere unwrapped by the `uvs` stage. The test checks that the texture checks pass, that each colour covers at least 30 % of the base colour map, and that at least 90 % of the normal map faces out. The same icosphere without its `uvs` stage fails the job. `dashboard/test/bake.test.ts` shows the failed step on the dashboard and the bake in the CPU lane, with a stand-in for Blender.
+`core/test-blender/bake.test.ts` runs Blender. A UV sphere with a red north half and a blue south half bakes onto an icosphere unwrapped by the `uvs` stage. The test checks that the texture checks pass, that each colour covers at least 30 % of the base colour map, and that at least 90 % of the normal map faces out. The same icosphere without its `uvs` stage fails the job, and a high orb moved out of reach fails `minBakedShare`. `dashboard/test/bake.test.ts` shows the failed step on the dashboard and the bake in the CPU lane, with a stand-in for Blender.

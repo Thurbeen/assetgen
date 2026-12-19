@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type Check, type Job, type JobResult, parseJob } from "../../documents.ts";
 import { paletteOf } from "../../mesh/palette.ts";
 import { checkTextures, type TextureThresholds } from "../../mesh/texture.ts";
+import { verdict } from "../../mesh/verdict.ts";
 import { RESULT_FILE } from "../../runner/transport.ts";
 
 const USAGE = `usage: bake-stage.ts BLENDER-WORKER... JOB
@@ -15,6 +16,7 @@ Runs the Blender worker's bake operation on a job, then the texture checks on th
 
 const BAKED_FILE = "baked.glb";
 const ERROR_TAIL_CHARACTERS = 500;
+const LEAST_BAKED_SHARE = 0.25;
 
 type BakeChecks = { palette?: string[]; texture_checks?: TextureThresholds };
 
@@ -42,7 +44,9 @@ function runBlender(worker: string[], jobPath: string, job: Job): JobResult {
       job,
       `the Blender worker wrote no result (exit ${run.status}): ${`${run.stdout ?? ""}\n${run.stderr ?? ""}`.trim().slice(-ERROR_TAIL_CHARACTERS)}`,
     );
-  return JSON.parse(readFileSync(resultPath, "utf8")) as JobResult;
+  const result = JSON.parse(readFileSync(resultPath, "utf8")) as JobResult;
+  rmSync(resultPath);
+  return result;
 }
 
 async function textureChecks(job: Job, dir: string, result: JobResult): Promise<Check[]> {
@@ -54,7 +58,12 @@ async function textureChecks(job: Job, dir: string, result: JobResult): Promise<
     { minAtlasSize: size, maxAtlasSize: size, maxMaterials: 1, ...params.texture_checks },
     { palette: params.palette ? paletteOf(params.palette) : null },
   );
-  return checked.verdicts;
+  const [colour] = checked.metrics.maps;
+  const baked = colour ? colour.opaquePixels / (colour.width * colour.height) : null;
+  return [
+    ...checked.verdicts,
+    verdict("minBakedShare", "min", "share of the base colour map the bake reached", baked, LEAST_BAKED_SHARE),
+  ];
 }
 
 const args = process.argv.slice(2);

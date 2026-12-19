@@ -18,6 +18,8 @@ const NORTH_AND_SOUTH = ["#d01212", "#1030d0"];
 const LEAST_SHARE_OF_EACH_COLOUR = 0.3;
 const OUTWARD_BLUE = 200;
 const ROUGHNESS_BYTE = Math.round(0.8 * 255);
+const METALLIC_BYTE = Math.round(0.4 * 255);
+const LEAST_NORMAL_COLOURS = 20;
 const LEAST_SHARE_FACING_OUT = 0.9;
 
 type StageRecord = {
@@ -35,7 +37,12 @@ const source = {
   variants: { default: { min_vram_mib: 0 } },
 };
 
-function orbBatch(name: string, asset: string, low: "retopo/model.glb" | "uvs/unwrapped.glb"): Batch {
+function orbBatch(
+  name: string,
+  asset: string,
+  low: "retopo/model.glb" | "uvs/unwrapped.glb",
+  high = "textured_orb_model.py",
+): Batch {
   const model = (stageName: string, script: string) => ({
     ...blenderStage("model", { needs: ["code"], params: { script } }),
     stage: stageName,
@@ -51,7 +58,8 @@ function orbBatch(name: string, asset: string, low: "retopo/model.glb" | "uvs/un
         worker: "source",
         params: {
           files: {
-            "high.py": join(FIXTURES, "textured_orb_model.py"),
+            "high.py": join(FIXTURES, high),
+            "textured.py": join(FIXTURES, "textured_orb_model.py"),
             "low.py": join(FIXTURES, "plain_orb_model.py"),
           },
         },
@@ -87,6 +95,7 @@ before(
     world = makeWorld();
     assert.equal(addBatch(world, orbBatch("unwrapped", "orb", "uvs/unwrapped.glb")).code, 0);
     assert.equal(addBatch(world, orbBatch("bare", "bare-orb", "retopo/model.glb")).code, 0);
+    assert.equal(addBatch(world, orbBatch("stray", "stray-orb", "uvs/unwrapped.glb", "stray_orb_model.py")).code, 0);
     const done = spawnSync(process.execPath, [CLI, "run", "--json", "--store", world.store], {
       env: world.env,
       encoding: "utf8",
@@ -128,6 +137,10 @@ test("a textured high orb bakes onto the unwrapped low orb: the maps land on its
   const roughValues = new Set<number>();
   for (let red = 0; red < roughness.rgba.length; red += 4) roughValues.add(roughness.rgba[red] ?? 0);
   assert.deepEqual([...roughValues], [ROUGHNESS_BYTE], "the high material's roughness of 0.8 fills the roughness map");
+  const metallic = readPng(join(world.store, "orb", "bake", "r1", "metallic.png"));
+  const metalValues = new Set<number>();
+  for (let red = 0; red < metallic.rgba.length; red += 4) metalValues.add(metallic.rgba[red] ?? 0);
+  assert.deepEqual([...metalValues], [METALLIC_BYTE], "the high material's metallic of 0.4 fills the metallic map");
   const normal = readPng(join(world.store, "orb", "bake", "r1", "normal.png"));
   let facingOut = 0;
   for (let blue = 2; blue < normal.rgba.length; blue += 4) if ((normal.rgba[blue] ?? 0) >= OUTWARD_BLUE) facingOut += 1;
@@ -135,10 +148,25 @@ test("a textured high orb bakes onto the unwrapped low orb: the maps land on its
     facingOut / (normal.width * normal.height) >= LEAST_SHARE_FACING_OUT,
     `${facingOut} of ${normal.width * normal.height} normal pixels face out from the low surface`,
   );
+  const normalColours = new Set<string>();
+  for (let at = 0; at < normal.rgba.length; at += 4) normalColours.add(normal.rgba.slice(at, at + 3).join());
+  assert.ok(
+    normalColours.size >= LEAST_NORMAL_COLOURS,
+    `the normal map holds ${normalColours.size} colours, not a flat fill`,
+  );
 });
 
 test("a low orb with no UV set fails the bake job and names the missing UVs", () => {
   const bake = stageOf(world, "bare-orb", "bake");
   assert.equal(bake.state, "failed");
   assert.match(bake.error ?? "", /no UV set/);
+});
+
+test("a bake whose rays never reach the high mesh fails its coverage check", () => {
+  const bake = stageOf(world, "stray-orb", "bake");
+  assert.equal(bake.state, "produced");
+  assert.ok(
+    bake.checks?.some((check) => check.name === "minBakedShare" && !check.passed),
+    JSON.stringify(bake.checks),
+  );
 });

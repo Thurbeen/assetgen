@@ -73,10 +73,14 @@ def new_image(channel: Channel, size: int) -> bpy.types.Image:
     return image
 
 
-def principled(material: bpy.types.Material) -> bpy.types.Node | None:
-    if material.node_tree is None:
-        return None
-    return next((node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+def principled(material: bpy.types.Material) -> bpy.types.Node:
+    surface = output_node(material).inputs["Surface"]
+    shader = surface.links[0].from_node if surface.links else None
+    if shader is None or shader.type != "BSDF_PRINCIPLED":
+        raise OperationFailure(
+            f"the high material {material.name} has no Principled BSDF on its output: the bake reads base colour, roughness and metallic from one"
+        )
+    return shader
 
 
 def output_node(material: bpy.types.Material) -> bpy.types.Node:
@@ -99,6 +103,7 @@ def high_materials(parts: list[bpy.types.Object]) -> list[bpy.types.Material]:
         materials += [slot.material for slot in part.material_slots if slot.material and slot.material not in materials]
     for material in materials:
         material.use_nodes = True
+        principled(material)
     return materials
 
 
@@ -111,14 +116,13 @@ def emitting(materials: list[bpy.types.Material], channel: Channel) -> Generator
         surface = output_node(material).inputs["Surface"]
         previous = surface.links[0].from_socket if surface.links else None
         emission = tree.nodes.new("ShaderNodeEmission")
-        source = principled(material)
-        value = source.inputs[channel.socket] if source else None
+        value = principled(material).inputs[channel.socket]
         colour = emission.inputs["Color"]
         assert isinstance(colour, bpy.types.NodeSocketColor)
-        linked = value.links[0].from_socket if value is not None and value.links else None
+        linked = value.links[0].from_socket if value.links else None
         if linked is not None:
             tree.links.new(linked, colour)
-        elif value is not None:
+        else:
             default = value.default_value  # type: ignore[attr-defined]
             colour.default_value = tuple(default) if value.type == "RGBA" else (default, default, default, 1.0)  # type: ignore[assignment]
         tree.links.new(emission.outputs["Emission"], surface)
@@ -134,36 +138,37 @@ def emitting(materials: list[bpy.types.Material], channel: Channel) -> Generator
             tree.nodes.remove(emission)
 
 
-def image_output(tree: bpy.types.NodeTree, image: bpy.types.Image) -> bpy.types.NodeSocket:
+def image_node(tree: bpy.types.NodeTree, image: bpy.types.Image) -> bpy.types.Node:
     node = tree.nodes.new("ShaderNodeTexImage")
-    node.name = image.name
     assert isinstance(node, bpy.types.ShaderNodeTexImage)
     node.image = image
-    return tree.nodes[image.name].outputs["Color"]
+    return node
 
 
-def target_material(low: bpy.types.Object, images: dict[str, bpy.types.Image]) -> bpy.types.Material:
+def target_material(
+    low: bpy.types.Object, images: dict[str, bpy.types.Image]
+) -> tuple[bpy.types.Material, dict[str, bpy.types.Node]]:
     material = bpy.data.materials.new("baked")
     material.use_nodes = True
     tree = material.node_tree
     assert tree is not None
     shader = principled(material)
-    assert shader is not None
+    nodes = {name: image_node(tree, image) for name, image in images.items()}
     for channel in EMITTED_CHANNELS:
-        tree.links.new(image_output(tree, images[channel.name]), shader.inputs[channel.socket])
+        tree.links.new(nodes[channel.name].outputs["Color"], shader.inputs[channel.socket])
     normal_map = tree.nodes.new("ShaderNodeNormalMap")
-    tree.links.new(image_output(tree, images[NORMAL.name]), normal_map.inputs["Color"])
+    tree.links.new(nodes[NORMAL.name].outputs["Color"], normal_map.inputs["Color"])
     tree.links.new(normal_map.outputs["Normal"], shader.inputs["Normal"])
     mesh = scene.mesh_of(low)
     mesh.materials.clear()
     mesh.materials.append(material)
-    return material
+    return material, nodes
 
 
-def bake_into(material: bpy.types.Material, channel: Channel, bake_type: str, cage: float, margin: int) -> None:
+def bake_into(material: bpy.types.Material, node: bpy.types.Node, bake_type: str, cage: float, margin: int) -> None:
     tree = material.node_tree
     assert tree is not None
-    tree.nodes.active = tree.nodes[channel.name]
+    tree.nodes.active = node
     bpy.ops.object.bake(
         type=bake_type,  # type: ignore[arg-type]
         use_selected_to_active=True,
@@ -197,15 +202,15 @@ def run(job: JobFolder) -> Metrics:
     render.cycles.device = "CPU"  # type: ignore[attr-defined]
     render.cycles.samples = 1  # type: ignore[attr-defined]
     images = {channel.name: new_image(channel, size) for channel in (*EMITTED_CHANNELS, NORMAL)}
-    target = target_material(low, images)
+    target, nodes = target_material(low, images)
     materials = high_materials(high)
     select_for_bake(high, low)
     for channel in EMITTED_CHANNELS:
         with emitting(materials, channel):
-            bake_into(target, channel, "EMIT", cage, margin)
-    bake_into(target, NORMAL, "NORMAL", cage, margin)
-    for image in images.values():
-        image.filepath_raw = str(job.out / f"{image.name}.png")
+            bake_into(target, nodes[channel.name], "EMIT", cage, margin)
+    bake_into(target, nodes[NORMAL.name], "NORMAL", cage, margin)
+    for name, image in images.items():
+        image.filepath_raw = str(job.out / f"{name}.png")
         image.file_format = "PNG"
         image.save()
         image.pack()

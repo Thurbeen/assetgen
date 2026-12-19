@@ -7,7 +7,7 @@ TEXTURE_SIDE = 16
 bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=1.0)
 orb = bpy.context.active_object
 assert orb is not None
-image = bpy.data.images.new("north-and-south", TEXTURE_SIDE, TEXTURE_SIDE, alpha=True)
+image = bpy.data.images.new("normal", TEXTURE_SIDE, TEXTURE_SIDE, alpha=True)
 pixels: list[float] = []
 for row in range(TEXTURE_SIDE):
     pixels += (NORTH if row >= TEXTURE_SIDE // 2 else SOUTH) * TEXTURE_SIDE
@@ -23,7 +23,7 @@ texture.image = image
 texture.interpolation = "Closest"
 shader = tree.nodes["Principled BSDF"]
 tree.links.new(tree.nodes[texture.name].outputs["Color"], shader.inputs["Base Color"])
-for socket, value in (("Roughness", 0.8), ("Metallic", 0.0)):
+for socket, value in (("Roughness", 0.8), ("Metallic", 0.4)):
     shader.inputs[socket].default_value = value  # type: ignore[attr-defined]
 assert isinstance(orb.data, bpy.types.Mesh)
 orb.data.materials.append(material)
