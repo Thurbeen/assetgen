@@ -132,7 +132,7 @@ esac
     );
     for (const key of ["h", "e", "l", "l", "o"]) await browser.key(key);
     await browser.key("Enter");
-    await browser.until(`${BUFFER}.includes("hello")`, "hello echoed back", 25_000);
+    await browser.until(`${BUFFER}.includes("hello")`, "hello echoed back");
     assert.equal(typed(), "hello\r");
     assert.equal(recorded()[0].type, 0x83);
   });

@@ -21,6 +21,12 @@ let pending = Buffer.alloc(0);
 process.stdin.on("data", (chunk) => {
   appendFileSync(record, chunk);
   pending = Buffer.concat([pending, chunk]);
+  if (!sent) {
+    sent = true;
+    process.stdout.write(frame(1, JSON.stringify({ version: 1, capabilities: ["snapshot"] })));
+    process.stdout.write(frame(2, JSON.stringify({ cols: 80, rows: 2, cursor: [0, 1], normal: ["agent ready"], alternate: null })));
+    process.stdout.write(frame(3, "thinking about lanterns\\r\\n"));
+  }
   while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
     const length = pending.readUInt32BE(1);
     const type = pending[0];
@@ -28,11 +34,6 @@ process.stdin.on("data", (chunk) => {
     pending = pending.subarray(5 + length);
     if (type === 0x81) process.stdout.write(frame(3, payload));
   }
-  if (sent) return;
-  sent = true;
-  process.stdout.write(frame(1, JSON.stringify({ version: 1, capabilities: ["snapshot"] })));
-  process.stdout.write(frame(2, JSON.stringify({ cols: 80, rows: 2, cursor: [0, 1], normal: ["agent ready"], alternate: null })));
-  process.stdout.write(frame(3, "thinking about lanterns\\r\\n"));
 });
 process.stdin.on("end", () => process.exit(0));
 `,
