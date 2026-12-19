@@ -80,7 +80,7 @@ const projectOf = (config: Config) => ({
   ...(config.profile ? { profile: config.profile } : {}),
 });
 
-function webManifest(dashboard: Dashboard) {
+export function webManifest(dashboard: Dashboard) {
   const themeColour = readFileSync(join(DIST, "index.html"), "utf8").match(/name="theme-color" content="([^"]+)"/)?.[1];
   return {
     name: dashboard.title,
