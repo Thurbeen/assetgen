@@ -42,7 +42,10 @@ function gameBatch(game: Record<string, unknown>): Batch {
 }
 
 test("the Python game stage runs unchanged as a subprocess worker and its outputs land in a new round with sha256 and provenance", () => {
-  assert.ok(existsSync(PYTHON), `${PYTHON} is missing: run uv sync --locked in the repository, or set ASSETSMITH_PYTHON`);
+  assert.ok(
+    existsSync(PYTHON),
+    `${PYTHON} is missing: run uv sync --locked in the repository, or set ASSETSMITH_PYTHON`,
+  );
   const world = makeWorld();
   const params = {
     profile: "generic",

@@ -44,11 +44,8 @@ const NOT_FOUND_EXIT = 1;
 
 function runAsync(env: NodeJS.ProcessEnv, args: string[], input: string | undefined, timeoutMs: number) {
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(
-      secretTool(env),
-      args,
-      { timeout: timeoutMs, encoding: "utf8" },
-      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    const child = execFile(secretTool(env), args, { timeout: timeoutMs, encoding: "utf8" }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
     );
     child.stdin?.on("error", () => {});
     child.stdin?.end(input ?? "");
@@ -75,5 +72,6 @@ export const storeRentalKeyAsync = async (key: string, env: NodeJS.ProcessEnv) =
   void (await runAsync(env, ["store", "--label", LABEL, ...ATTRIBUTES], key, TIMEOUT_MS));
 
 export async function clearRentalKeyAsync(env: NodeJS.ProcessEnv) {
-  for (const attributes of [ATTRIBUTES, LEGACY_ATTRIBUTES]) await runAsync(env, ["clear", ...attributes], undefined, TIMEOUT_MS);
+  for (const attributes of [ATTRIBUTES, LEGACY_ATTRIBUTES])
+    await runAsync(env, ["clear", ...attributes], undefined, TIMEOUT_MS);
 }

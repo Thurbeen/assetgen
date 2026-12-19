@@ -5,6 +5,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod compat;
+
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 const SERVER_START_TIMEOUT: Duration = Duration::from_secs(20);
@@ -15,9 +17,13 @@ const FLEET_SECRET_STORAGE_KEY: &str = "assetsmith-fleet-secret";
 struct DashboardServer(Mutex<Option<Child>>);
 
 fn repository_root() -> PathBuf {
-    std::env::var_os("ASSETSMITH_HOME")
+    compat::env_var("HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("..")
+        })
 }
 
 fn free_loopback_port() -> std::io::Result<u16> {
@@ -31,9 +37,14 @@ fn launch_token() -> std::io::Result<String> {
 }
 
 fn start_dashboard_server(port: u16, token: &str) -> std::io::Result<Child> {
-    let node = std::env::var_os("ASSETSMITH_NODE").unwrap_or_else(|| "node".into());
+    let node = compat::env_var("NODE").unwrap_or_else(|| "node".into());
     Command::new(node)
-        .arg(repository_root().join("dashboard").join("src").join("server.ts"))
+        .arg(
+            repository_root()
+                .join("dashboard")
+                .join("src")
+                .join("server.ts"),
+        )
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .env(LAUNCH_TOKEN_ENV, token)
         .stdin(Stdio::piped())

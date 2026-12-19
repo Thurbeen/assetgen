@@ -7,10 +7,16 @@ type Warn = (message: string) => void;
 const warnOnStderr: Warn = (message) => console.error(`assetsmith: ${message}`);
 
 export const legacyName = (name: string) =>
-  name.replace(/assetsmith/g, "assetgen").replace(/ASSETSMITH/g, "ASSETGEN").replace(/Assetsmith/g, "Assetgen");
+  name
+    .replace(/assetsmith/g, "assetgen")
+    .replace(/ASSETSMITH/g, "ASSETGEN")
+    .replace(/Assetsmith/g, "Assetgen");
 
 export const currentName = (name: string) =>
-  name.replace(/assetgen/g, "assetsmith").replace(/ASSETGEN/g, "ASSETSMITH").replace(/Assetgen/g, "Assetsmith");
+  name
+    .replace(/assetgen/g, "assetsmith")
+    .replace(/ASSETGEN/g, "ASSETSMITH")
+    .replace(/Assetgen/g, "Assetsmith");
 
 const warnedVariables = new Set<string>();
 
@@ -51,10 +57,7 @@ const present = (path: string) => {
 
 export function migrateLegacyRoots(env: NodeJS.ProcessEnv = process.env, warn: Warn = warnOnStderr) {
   const home = env.HOME || homedir();
-  const parents = [
-    env.XDG_CONFIG_HOME || join(home, ".config"),
-    env.XDG_STATE_HOME || join(home, ".local", "state"),
-  ];
+  const parents = [env.XDG_CONFIG_HOME || join(home, ".config"), env.XDG_STATE_HOME || join(home, ".local", "state")];
   for (const parent of parents) {
     const old = join(parent, legacyName("assetsmith"));
     const created = join(parent, "assetsmith");

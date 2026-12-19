@@ -476,7 +476,9 @@ describe("Fleet orchestration, switched on", () => {
   });
 
   test("the terminal needs the same identity as an action", async () => {
-    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, { headers: { "x-assetsmith-fleet": "1" } });
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
+      headers: { "x-assetsmith-fleet": "1" },
+    });
     assert.equal(res.status, 401);
   });
 });

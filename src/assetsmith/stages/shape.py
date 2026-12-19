@@ -1,5 +1,4 @@
 import importlib
-import os
 import sys
 import types
 from pathlib import Path
@@ -7,11 +6,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .. import compat
 from . import main
 
 TRIPOSG_WEIGHTS = ("VAST-AI/TripoSG", "2c1c516d22d58db486a058d98d31bb6177344e06")
 TRIPOSG_CODE = ("https://github.com/VAST-AI-Research/TripoSG.git", "fc5c40990181e2a756c4e0b1c2f4d6b5202faf8c")
-HOME = Path(os.environ.get("ASSETSMITH_HOME", Path.home() / ".cache" / "assetsmith"))
+HOME = Path(compat.env_var("HOME") or compat.usable_root(Path.home() / ".cache" / "assetsmith"))
 
 
 def run(folder: Path, state: dict, params: dict) -> dict:

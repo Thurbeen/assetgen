@@ -3,6 +3,7 @@ import tomllib
 from importlib import resources
 from pathlib import Path
 
+from . import compat
 from .errors import AssetError
 
 
@@ -34,8 +35,9 @@ def parse_override(text: str, params: dict) -> tuple[str, str, object]:
 
 
 def private_folder() -> Path:
-    if os.environ.get("ASSETSMITH_PROFILES"):
-        return Path(os.environ["ASSETSMITH_PROFILES"])
+    named = compat.env_var("PROFILES")
+    if named:
+        return Path(named)
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetsmith" / "profiles"
 
 

@@ -23,6 +23,7 @@ app:
     cd core && npm ci
     cd dashboard && npm ci && npm run build
     cd app && npm ci && npm run typecheck && npm test
+    cd app/src-tauri && cargo test --locked
 
 # Lint the TypeScript packages.
 lint:

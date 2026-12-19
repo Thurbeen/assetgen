@@ -26,11 +26,17 @@ import json
 import sys
 from pathlib import Path
 
-from . import asset, profiles, runner
+from . import asset, compat, profiles, runner
 from .errors import AssetError
 
 
+def legacy_main() -> None:
+    compat.warn("assetgen is deprecated, use assetsmith")
+    main()
+
+
 def main(argv=None) -> None:
+    compat.migrate_legacy_roots()
     try:
         command(argv)
     except AssetError as error:

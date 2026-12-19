@@ -49,7 +49,8 @@ export const BIREFNET_HALF_PRECISION = birefnet(
 );
 
 export function modelCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  const cache = envVar(env, "CACHE") || usableRoot(join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "assetsmith"));
+  const cache =
+    envVar(env, "CACHE") || usableRoot(join(env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "assetsmith"));
   return join(cache, "models");
 }
 

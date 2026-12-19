@@ -2,19 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://assetsmith.invalid/schemas/klein-params.schema.json",
   "type": "object",
-  "required": [
-    "seed",
-    "width",
-    "height",
-    "steps",
-    "draws"
-  ],
+  "required": ["seed", "width", "height", "steps", "draws"],
   "properties": {
     "model": {
-      "enum": [
-        "klein-4b",
-        "klein-base-4b"
-      ],
+      "enum": ["klein-4b", "klein-base-4b"],
       "description": "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision; klein-base-4b when absent"
     },
     "variant": {
@@ -22,10 +13,7 @@
       "description": "a variant the worker declares; default when absent"
     },
     "tier": {
-      "enum": [
-        "draft",
-        "final"
-      ],
+      "enum": ["draft", "final"],
       "description": "the quality tier the core built the job for; the worker does not read it"
     },
     "seed": {
@@ -51,11 +39,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "output",
-          "prompt",
-          "references"
-        ],
+        "required": ["output", "prompt", "references"],
         "properties": {
           "output": {
             "type": "string",

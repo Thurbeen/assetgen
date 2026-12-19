@@ -106,7 +106,6 @@ export const DEFAULT_FLEET_LABELS = { project: "assetsmith.dev/project", role: "
 
 const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
-
 function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   const path = (value: unknown) => (typeof value === "string" && value ? expandHome(value) : undefined);
   const logins = fleet.access?.tailnet_logins;

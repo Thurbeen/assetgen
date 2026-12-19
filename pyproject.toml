@@ -31,6 +31,7 @@ dependencies = [
 
 [project.scripts]
 assetsmith = "assetsmith.cli:main"
+assetgen = "assetsmith.cli:legacy_main"
 
 [build-system]
 requires = ["uv_build"]

@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync, chmodSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
+  writeFileSync,
+  chmodSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -45,7 +56,10 @@ test("an old name has its current spelling", () => {
 
 const home = () => {
   const root = mkdtempSync(join(tmpdir(), "assetsmith-compat-"));
-  return { root, env: { HOME: root, XDG_CONFIG_HOME: join(root, ".config"), XDG_STATE_HOME: join(root, ".local", "state") } };
+  return {
+    root,
+    env: { HOME: root, XDG_CONFIG_HOME: join(root, ".config"), XDG_STATE_HOME: join(root, ".local", "state") },
+  };
 };
 
 const oldConfig = (root: string) => {

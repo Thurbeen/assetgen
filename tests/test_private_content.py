@@ -495,3 +495,24 @@ def test_a_push_in_a_clone_without_the_default_branch_checks_only_the_pushed_com
     done = check(repo, hashes, "--event", str(event))
 
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def default_config(home: Path) -> Path:
+    environment = {"PATH": "/usr/bin:/bin", "HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
+    code = f"import runpy; print(runpy.run_path({str(SCRIPT)!r})['default_config']())"
+    return Path(
+        subprocess.run(
+            [sys.executable, "-c", code], env=environment, check=True, capture_output=True, text=True
+        ).stdout.strip()
+    )
+
+
+def test_the_configuration_is_read_from_the_old_folder_until_the_new_one_has_it(tmp_path: Path):
+    old = tmp_path / ".config" / "assetgen" / "private-content.toml"
+    old.parent.mkdir(parents=True)
+    old.write_text("terms = []\n")
+    assert default_config(tmp_path) == old
+    new = tmp_path / ".config" / "assetsmith" / "private-content.toml"
+    new.parent.mkdir(parents=True)
+    new.write_text("terms = []\n")
+    assert default_config(tmp_path) == new

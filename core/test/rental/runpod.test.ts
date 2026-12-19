@@ -6,7 +6,13 @@ import { SECRET_TOOL_VARIABLE } from "../../src/rental/keychain.ts";
 import { providerBaseUrl, providerFor, RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL } from "../../src/rental/settings.ts";
 import { RTX_4090, startProvider } from "./support.ts";
 
-const request = { name: "assetsmith-test", image: "ghcr.io/example/shape:1", gpuType: RTX_4090, gpuCount: 1, port: 8188 };
+const request = {
+  name: "assetsmith-test",
+  image: "ghcr.io/example/shape:1",
+  gpuType: RTX_4090,
+  gpuCount: 1,
+  port: 8188,
+};
 
 async function untilRunning(provider: ReturnType<typeof runpod>, id: string) {
   for (;;) {

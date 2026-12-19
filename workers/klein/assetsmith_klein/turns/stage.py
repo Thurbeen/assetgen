@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..compat import env_var
 from .dataset import TurnProfile, build
 from .evaluate import evaluate, verdict
 from .jobs import JobFolder, sha256_of
@@ -74,7 +75,7 @@ def train(folder: JobFolder) -> None:
     shown = (held_out or trained)[0]
     trainer, drawer = models(params.get("model", "klein-base-4b"), settings.draw_steps)
 
-    state = Path(os.environ.get("ASSETSMITH_TURNS_STATE", Path.home() / ".cache" / "assetsmith" / "turns"))
+    state = Path(env_var("TURNS_STATE") or Path.home() / ".cache" / "assetsmith" / "turns")
     state = state / folder.job["job_key"]
     samples = folder.out / "samples"
     if (state / "samples").exists():
