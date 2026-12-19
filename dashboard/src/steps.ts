@@ -87,6 +87,9 @@ function stepsOf(config: Config, report: StepsReport) {
     keepsASeed: config.batchB !== undefined,
     assets: report.assets.map((asset) => ({
       ...asset,
+      ...(asset.previews
+        ? { previews: asset.previews.map((round) => ({ ...round, designs: round.designs.map(url) })) }
+        : {}),
       runs: asset.runs.map((run) => ({
         ...run,
         steps: ordered(config, run.steps).map((step) => ({

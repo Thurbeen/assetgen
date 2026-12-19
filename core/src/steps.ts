@@ -10,6 +10,7 @@ import {
   entryProblems,
   fileWithinRound,
   GATE_NEEDS,
+  loadManifest,
   loadManifests,
   planBatch,
   RANK,
@@ -20,6 +21,7 @@ import { PIPELINE, readQueue } from "./runner/queue.ts";
 import type { Batch, BatchState, Gate } from "./runner/schema.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
+import { DESIGN_OUTPUT, PREVIEW_STAGE } from "./designs.ts";
 
 export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
 export type Media = "image" | "model" | "other";
@@ -68,7 +70,8 @@ export type Step = {
 };
 
 export type Run = { batch: string; state: BatchState; round: string; refusal?: string; steps: Step[] };
-export type AssetSteps = { id: string; kind: string; runs: Run[] };
+export type PreviewRound = { round: string; designs: StepFile[] };
+export type AssetSteps = { id: string; kind: string; runs: Run[]; previews?: PreviewRound[] };
 
 export type StepsReport =
   | { store: string; runner: true; live: false; assets: AssetSteps[]; rentals: RentalsReport }
@@ -101,6 +104,18 @@ const fileAt = (asset: string, path: string, sha256: string, name = fileWithinRo
   sha256,
   media: mediaOf(path),
 });
+
+function previewRoundsOf(store: string, asset: string): PreviewRound[] {
+  return Object.entries(loadManifest(store, asset)?.rounds ?? {})
+    .flatMap(([round, record]) => {
+      const outputs = Object.entries(record.stages?.[PREVIEW_STAGE]?.outputs ?? {});
+      const designs = outputs
+        .filter(([path]) => DESIGN_OUTPUT.test(path))
+        .map(([path, sha256]) => fileAt(asset, path, sha256));
+      return designs.length ? [{ round, designs }] : [];
+    })
+    .reverse();
+}
 
 type Context = {
   events: RecordedEvent[];
@@ -355,6 +370,10 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
       });
       assets.set(spec.id, asset);
     }
+  }
+  for (const asset of assets.values()) {
+    const previews = previewRoundsOf(store, asset.id);
+    if (previews.length) asset.previews = previews;
   }
   return { store, runner: true, live: false, assets: [...assets.values()], rentals };
 }
