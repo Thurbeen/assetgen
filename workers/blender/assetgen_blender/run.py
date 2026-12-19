@@ -5,7 +5,7 @@ from pathlib import Path
 
 import bpy
 
-from . import intersections, model, render, unwrap
+from . import bake, intersections, model, render, unwrap
 from .contract.job_result import JobResult
 from .jobs import JobFolder, Metrics, OperationFailure, hashed_outputs, read_job, write_result
 
@@ -14,6 +14,7 @@ OPERATIONS: dict[str, Callable[[JobFolder], Metrics]] = {
     "render": render.run,
     "unwrap": unwrap.run,
     "intersections": intersections.run,
+    "bake": bake.run,
 }
 
 

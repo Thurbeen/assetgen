@@ -27,6 +27,7 @@ export const STAGE_OF_OPERATION = {
   render: "review",
   unwrap: "uvs",
   intersections: "intersections",
+  bake: "bake",
 } as const;
 export type BlenderOperation = keyof typeof STAGE_OF_OPERATION;
 
@@ -44,26 +45,25 @@ export function findBlender(env: NodeJS.ProcessEnv = process.env): string {
   return found;
 }
 
+const blenderArgv = (blender: string) => [
+  ...DRAW_ON_THE_CPU,
+  blender,
+  "--background",
+  "--factory-startup",
+  "--gpu-backend",
+  "opengl",
+  "--debug-gpu-backend-no-fallback",
+  "--offline-mode",
+  "--python-exit-code",
+  "1",
+  "--python",
+  BLENDER_WORKER_SCRIPT,
+  "--",
+];
+
 export function blenderWorker(blender: string = findBlender()): Worker {
   return {
-    transport: {
-      kind: "subprocess",
-      argv: [
-        ...DRAW_ON_THE_CPU,
-        blender,
-        "--background",
-        "--factory-startup",
-        "--gpu-backend",
-        "opengl",
-        "--debug-gpu-backend-no-fallback",
-        "--offline-mode",
-        "--python-exit-code",
-        "1",
-        "--python",
-        BLENDER_WORKER_SCRIPT,
-        "--",
-      ],
-    },
+    transport: { kind: "subprocess", argv: blenderArgv(blender) },
     tool: { name: BLENDER_TOOL, version: BLENDER_VERSION },
     image: null,
     variants: { default: { min_vram_mib: 0 } },
@@ -84,4 +84,31 @@ export function blenderStage(
     gate,
     placement: "local",
   };
+}
+
+export const BAKE_WORKER = "bake";
+export const BAKE_STAGE_SCRIPT = join(import.meta.dirname, "bake-stage.ts");
+
+export function bakeWorker(blender: string = findBlender()): Worker {
+  return {
+    ...blenderWorker(blender),
+    transport: { kind: "subprocess", argv: [process.execPath, BAKE_STAGE_SCRIPT, ...blenderArgv(blender)] },
+  };
+}
+
+export type BakeParams = {
+  high: string;
+  low: string;
+  size?: number;
+  margin_pixels?: number;
+  cage_extrusion?: number;
+  palette?: string[];
+  texture_checks?: Record<string, number>;
+};
+
+export function bakeStage(
+  params: BakeParams,
+  { worker = BAKE_WORKER, needs = [params.high, params.low].map((input) => input.split("/")[0] ?? input) } = {},
+): Batch["stages"][number] {
+  return blenderStage("bake", { worker, needs, params });
 }
