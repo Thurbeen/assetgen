@@ -27,13 +27,9 @@ const starts = new Map<string, Start>();
 const recent: number[] = [];
 
 export const identityOf = (control: FleetControl) =>
-  control.logins.length && control.secretFile
-    ? "tailnet-or-secret"
-    : control.logins.length
-      ? "tailnet"
-      : control.secretFile
-        ? "secret"
-        : "none";
+  [control.appToken && "app", control.logins.length && "tailnet", control.secretFile && "secret"]
+    .filter(Boolean)
+    .join("-or-") || "none";
 
 export function fleetControlSummary(config: Config) {
   const control = config.fleet?.control;

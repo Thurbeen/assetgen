@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 const SERVER_START_TIMEOUT: Duration = Duration::from_secs(20);
+const SERVER_STOP_GRACE: Duration = Duration::from_secs(5);
 const LAUNCH_TOKEN_ENV: &str = "ASSETGEN_APP_TOKEN";
 const FLEET_SECRET_STORAGE_KEY: &str = "assetgen-fleet-secret";
 const WORKING_NAME_NOTE: &str = "working name";
@@ -55,10 +56,19 @@ fn wait_until_listening(port: u16, server: &mut Child) -> Result<(), String> {
 }
 
 fn stop(server: &DashboardServer) {
-    if let Some(mut child) = server.0.lock().ok().and_then(|mut slot| slot.take()) {
-        let _ = child.kill();
-        let _ = child.wait();
+    let Some(mut child) = server.0.lock().ok().and_then(|mut slot| slot.take()) else {
+        return;
+    };
+    drop(child.stdin.take());
+    let deadline = Instant::now() + SERVER_STOP_GRACE;
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn main() {
@@ -78,11 +88,15 @@ fn main() {
         .manage(DashboardServer(Mutex::new(Some(server))))
         .setup(move |app| {
             let title = format!("{} ({WORKING_NAME_NOTE})", app.package_info().name);
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
+            let server_url: tauri::Url = url.parse()?;
+            let server_origin = server_url.origin();
+            let origin = server_origin.ascii_serialization();
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(server_url))
                 .title(title)
                 .inner_size(1280.0, 860.0)
+                .on_navigation(move |target| target.origin() == server_origin)
                 .initialization_script(format!(
-                    "try {{ sessionStorage.setItem({FLEET_SECRET_STORAGE_KEY:?}, {token:?}); }} catch {{}}"
+                    "if (location.origin === {origin:?}) {{ try {{ sessionStorage.setItem({FLEET_SECRET_STORAGE_KEY:?}, {token:?}); }} catch {{}} }}"
                 ))
                 .build()?;
             Ok(())

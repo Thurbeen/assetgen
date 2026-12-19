@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
-import { caller } from "../src/orchestrate.ts";
+import { caller, identityOf } from "../src/orchestrate.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
@@ -154,6 +154,7 @@ describe("who may act", () => {
     assert.equal(caller(withToken("launch-token-for-tests"), app), "app");
     assert.equal(caller(withToken("another-token"), app), undefined);
     assert.equal(caller(withToken("launch-token-for-tests"), control), undefined);
+    assert.equal(identityOf(app), "app-or-tailnet");
   });
 });
 

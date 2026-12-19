@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Install the system libraries Tauri documents for Debian and Ubuntu, and Xvfb
+      - name: Install WebKitGTK and the build libraries Tauri needs, and Xvfb
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev xvfb
       - run: just app
 

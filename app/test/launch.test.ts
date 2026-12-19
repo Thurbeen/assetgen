@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -63,7 +63,7 @@ before(async () => {
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY) {
     launch("Xvfb", [`:${DISPLAY_NUMBER}`, "-screen", "0", "1280x900x24"], env);
     env.DISPLAY = `:${DISPLAY_NUMBER}`;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.ok(await until(async () => existsSync(`/tmp/.X11-unix/X${DISPLAY_NUMBER}`), 10_000), "Xvfb did not start");
   }
 });
 
