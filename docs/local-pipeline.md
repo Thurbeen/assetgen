@@ -17,13 +17,15 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 `views.<side>_shape` names an image in the asset folder, such as a plain outline of a hex tile seen from above. That side is then drawn from the front and the shape image together, so a rigid object keeps an exact outline in a view the model would not otherwise rotate to.
 
-`assetsmith guide <folder>` makes those images from the asset's own proxy mesh, `raw.glb` from the shape stage. It renders the mesh in flat grey for each view the asset gets, with orthographic cameras that follow the view rules (the top view straight down, the profiles at 90 degrees), and sets `views.<side>_shape`. Run the views stage again to redraw those views from the guides. `--proxy slab` renders a flat square slab instead, for a tile that has no mesh yet. Rendering needs no GPU.
+`assetsmith guide <folder>` renders those images in flat grey from the asset's proxy mesh (`raw.glb` from the shape stage), or from a flat slab with `--proxy slab` for a tile with no mesh yet, and sets `views.<side>_shape`. Run the views stage again to redraw from them. It needs no GPU.
 
-The concept and views stages take several asset folders in one process: `python -m assetsmith.stages.concept <folder>...`, then the same with `views`. The batch encodes every prompt with one text-encoder load and keeps the denoiser and VAE on the GPU for every asset and redraw. A failing asset is recorded as failed and the others go on. Once `assetsmith setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check on every model load.
+The concept and views stages take several asset folders in one process (`python -m assetsmith.stages.concept <folder>...`, then `views`), loading each model once for the batch. A failing asset is recorded as failed and the others go on. Once `assetsmith setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check.
+
+The work folder with `asset.json` is not a production store: the store has one `manifest.json` per asset, as the [store contract](store-contract.md) says.
 
 ## Install
 
-Linux with an NVIDIA GPU (measured on an RTX 2080, 8 GB), [uv](https://docs.astral.sh/uv/) and git.
+Linux with an NVIDIA GPU of 8 GB or more, [uv](https://docs.astral.sh/uv/) and git.
 
 ```sh
 uv sync
@@ -54,41 +56,31 @@ A profile that belongs to one project stays out of this repository. Put its TOML
 
 An asset created with `--project <config> --kind <kind>` takes its concept, redraw and view prompts, and its views, from that [project config](project-config.md): the core prints them with `node core/src/cli.ts project prompts`, so the view and pose rules are written once. Its profile still gives every other param. Without `--project`, the profile's prompts apply as before. Building those prompts needs Node and `npm ci` in `core/`.
 
-| Key | generic | chibi | detailed |
-| --- | --- | --- | --- |
-| `concept.style` | low-poly game model, full body, A-pose, plain background | the same, chibi proportions, bold colours | stylized concept art, no low-poly ask |
-| `game.height` (m) | 1.8 | 1.2 | 1.8 |
-| `game.triangles` | 2000 | 2000 | 10000 |
-| `game.texture_size` | 1024 | 512 | 1024 |
-| `game.normal_map` (baked from the raw TripoSG mesh) | true | true | false |
-| `game.outline` (inverted-hull shell, metres; 0 = off) | 0.006 | 0.006 | 0 |
-| `game.colours` (flat palette instead of the texture; 0 = off) | 0 | 0 | 0 |
-| `game.rig` | humanoid | humanoid | humanoid |
+`assetsmith profiles` prints every profile and its params; the bundled ones are in `src/assetsmith/profiles/`. The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
 
-The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
+## VRAM
 
-## Measured on an RTX 2080 (8 GB)
-
-| Stage | Model | Time | Peak VRAM |
-| --- | --- | --- | --- |
-| concept, from a prompt | FLUX.2 klein 4B, nf4, fp16 compute | 23–26 s alone, 4.3 s per asset in a batch | 3.1 GiB |
-| concept, redrawing an image | FLUX.2 klein 4B, edit | 12.5 s per asset in a batch | 3.9 GiB |
-| views (back, left, right) | FLUX.2 klein 4B, edit | 45–63 s alone, 27–44 s per asset in a batch | 3.1 GiB |
-| cutout | BiRefNet | 6 s | |
-| shape | TripoSG 1.5B, fp16 | 71–76 s | 5.6 GiB |
-| game | Blender 5.3 (bpy), CPU | 24–33 s | |
+Each stage peaks under 6 GiB on an 8 GB card (TripoSG shape is the largest, at 5.6 GiB), so only one GPU stage runs at a time. Blender runs on the CPU.
 
 ## Models and licences
 
-| Model | Licence | Revision |
-| --- | --- | --- |
-| [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Apache 2.0 | e7b7dc27 |
-| [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (optional: `concept.model`) | Apache 2.0 | f332072a |
-| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | MIT | e2bf8e44 |
-| [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | MIT | weights 2c1c516d, code fc5c4099 |
+| Model | Licence |
+| --- | --- |
+| [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Apache 2.0 |
+| [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (optional: `concept.model`) | Apache 2.0 |
+| [BiRefNet](https://huggingface.co/ZhengPeng7/BiRefNet) | MIT |
+| [TripoSG](https://github.com/VAST-AI-Research/TripoSG) | MIT |
 
-TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed. TripoSG evaluates its field only in a band around the surface; the stand-in fills the other cells from the nearest evaluated value and takes the outside sign from the band's outer rim. A constant far-field fill (as the first stand-in did) draws the octree's blocks as stair-steps.
+The revisions are pinned in the stage that loads each model. TripoSG's `diso` CUDA extension is replaced by scikit-image marching cubes, so no CUDA compiler is needed.
 
-## Tests
+### Licences
 
-`just python` runs the Python checks alone: they run the game stage and the UI on a generated fixture, on the CPU. The GPU stages are proven only by running the pipeline. The work folder with `asset.json` described here is not a production store: the store has one `manifest.json` per asset, as the [store contract](store-contract.md) says.
+A model or tool joins the pipeline only if its code and weights allow commercial use in the EU, with no revenue cap and no gate. That rules out:
+
+- the open Hunyuan3D models, UltraShape, BPT and HY-Motion: Tencent's community licence does not apply in the EU, UK or South Korea;
+- FLUX.2 klein 9B, MeshAnything V2, PartPacker, SeqTex and RigAnything: non-commercial;
+- Stability's models: free only under $1M yearly revenue, and gated;
+- motion models trained on HumanML3D or AMASS (MDM, MoMask, T2M-GPT, MotionGPT): non-commercial training data;
+- NVIDIA's nvdiffrast and nvdiffrec, which TRELLIS.2 and Pixal3D install by default: non-commercial. Textures are baked in Blender instead.
+
+A GPL tool, such as QuadWild-BiMDF, runs only as a separate process that writes a file assetsmith reads; none of its code is linked or imported.
