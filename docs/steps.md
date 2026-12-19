@@ -28,7 +28,7 @@ Every step has:
 
 | Field | What it holds |
 | --- | --- |
-| `state` | `queued`, `running`, `done` or `failed`. A gate is `failed` when a check did not pass or a redo was asked for. |
+| `state` | `queued`, `running`, `stopped`, `done` or `failed`. `stopped` is a job a person stopped; its `detail` is `stopped: <reason>`. A gate is `failed` when a check did not pass or a redo was asked for. |
 | `detail` | Why it is in that state: the stage state, the reason it waits (`concept is checked, its gate needs approved`, or for a gate `waits for the owner's approval`), `ready to run`, or `approval void: <file> changed`. |
 | `round`, `job_key`, `worker` | Where the outputs are and which job made them. |
 | `started_at`, `ended_at` | From the runner's events: the last `running` event of the job, and the event that ended it. A gate that is done or failed has as `ended_at` its last decision, or its `checked` event; a gate that waits has none. |

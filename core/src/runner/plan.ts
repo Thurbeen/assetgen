@@ -16,6 +16,7 @@ export const RANK: Record<StageState, number> = {
   queued: 0,
   running: 0,
   failed: 0,
+  stopped: 0,
   redo: 0,
   produced: 1,
   checked: 2,

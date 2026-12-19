@@ -7,12 +7,18 @@ export const StageState = Type.Enum([
   "queued",
   "running",
   "failed",
+  "stopped",
   "produced",
   "checked",
   "qa-passed",
   "approved",
   "redo",
 ]);
+
+export const Stop = Type.Object(
+  { reason: Type.String(), at: Timestamp },
+  { ...closed, description: "why and when a person stopped the job; the runner starts it again only after a resume" },
+);
 
 export const Tool = Type.Object(
   { name: Type.String(), version: Type.String() },
@@ -85,6 +91,7 @@ const Stage = Type.Object(
     ),
     provenance: Provenance,
     error: Type.Optional(Type.String({ description: "why the job failed; present when the state is failed" })),
+    stop: Type.Optional(Stop),
   },
   closed,
 );

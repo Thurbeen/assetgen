@@ -1,6 +1,6 @@
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews, type StagePlan } from "./plan.ts";
 import { readQueue } from "./queue.ts";
-import type { BatchState } from "./schema.ts";
+import type { BatchState, QueueEntry } from "./schema.ts";
 
 export type StageStatus = {
   stage: string;
@@ -14,7 +14,13 @@ export type StageStatus = {
 
 export type StatusReport = {
   store: string;
-  batches: { name: string; state: BatchState; refusal?: string; assets: { id: string; stages: StageStatus[] }[] }[];
+  batches: {
+    name: string;
+    state: BatchState;
+    refusal?: string;
+    stop?: QueueEntry["stop"];
+    assets: { id: string; stages: StageStatus[] }[];
+  }[];
 };
 
 export type QueueReport = {
@@ -50,6 +56,14 @@ function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | unde
       job_key: previous.job_key,
       error: previous.error ?? "",
     };
+  if (previous?.state === "stopped")
+    return {
+      stage: plan.stage,
+      state: "stopped",
+      round: plan.round,
+      job_key: previous.job_key,
+      note: previous.stop?.reason ?? "",
+    };
   if (previous?.state === "running")
     return { stage: plan.stage, state: "running", round: plan.round, job_key: previous.job_key };
   return {
@@ -77,6 +91,7 @@ export function statusReport(store: string): StatusReport {
         name: entry.batch.name,
         state: refusal ? "refused" : entry.state,
         ...(refusal ? { refusal } : {}),
+        ...(entry.stop ? { stop: entry.stop } : {}),
         assets: entry.batch.assets.map(({ id }) => ({
           id,
           stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf)),
@@ -89,7 +104,7 @@ export function statusReport(store: string): StatusReport {
 export function statusLines(report: StatusReport): string[] {
   if (report.batches.length === 0) return [`no batch in the queue of ${report.store}`];
   return report.batches.flatMap((batch) => [
-    `batch ${batch.name}: ${batch.state}${batch.refusal ? ` (${batch.refusal})` : ""}`,
+    `batch ${batch.name}: ${batch.state}${batch.refusal ? ` (${batch.refusal})` : ""}${batch.stop ? ` (${batch.stop.reason}, at ${batch.stop.at})` : ""}`,
     ...batch.assets.flatMap((asset) =>
       asset.stages.map((s) =>
         `  ${asset.id}  ${s.stage}  ${s.state}  ${s.round ?? "-"}  ${s.error ?? s.waiting ?? s.note ?? ""}`.trimEnd(),

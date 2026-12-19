@@ -11,6 +11,7 @@ import {
   cli,
   cliStart,
   fakeWorker,
+  leaveARunningJob,
   makeWorld,
   stage,
   tempDir,
@@ -30,7 +31,7 @@ type Step = {
   stage: string;
   kind: "stage" | "gate";
   label: string;
-  state: "queued" | "running" | "done" | "failed";
+  state: "queued" | "running" | "stopped" | "done" | "failed";
   detail: string;
   round?: string;
   started_at?: string;
@@ -95,6 +96,7 @@ describe("every step of every run, through the dashboard", () => {
   let gate2: World;
   let shapeTries: World;
   let training: World;
+  let stopped: World;
   let trainingRun: ReturnType<typeof cliStart>;
   let legacy: string;
   let live: ReturnType<typeof liveStore>;
@@ -215,6 +217,19 @@ describe("every step of every run, through the dashboard", () => {
     trainingRun = cliStart(training, "run");
     await until(() => existsSync(join(training.store, "_pipeline", "jobs")), "the training job to start");
 
+    stopped = makeWorld();
+    const stoppedRelease = join(stopped.store, "..", "release-stopped");
+    assert.equal(
+      addBatch(
+        stopped,
+        batch(stopped, "turns-1", ["lantern"], [stage("train", { params: { hold_until_file: stoppedRelease } })]),
+      ).code,
+      0,
+    );
+    await leaveARunningJob(stopped);
+    writeFileSync(stoppedRelease, "");
+    assert.equal(cli(stopped, "stop", "--batch", "turns-1", "--reason", "the owner needs the card").code, 0);
+
     gate2 = makeWorld();
     const cutouts = batch(
       gate2,
@@ -249,6 +264,7 @@ describe("every step of every run, through the dashboard", () => {
         { id: "old", store: legacy },
         { id: "gate2", store: gate2.store, batch_b: batchB },
         { id: "tries", store: shapeTries.store },
+        { id: "stopped", store: stopped.store },
         { id: "live", store: live.store, qa: { findings: live.findings, reviewed: live.reviewed } },
         {
           id: "train",
@@ -452,6 +468,16 @@ describe("every step of every run, through the dashboard", () => {
     assert.deepEqual(await counts("demo"), { failed: 1, running: 0 });
     assert.deepEqual(await counts("train"), { failed: 0, running: 1 });
     assert.deepEqual(await counts("old"), { failed: 0, running: 0 });
+  });
+
+  test("a stopped job is shown as stopped with its reason, neither running nor failed", async () => {
+    const report = await steps("stopped");
+    const train = step(report, "lantern", "train");
+    assert.equal(train.state, "stopped");
+    assert.equal(train.detail, "stopped: the owner needs the card");
+    assert.equal(report.assets[0]?.runs[0]?.state, "stopped");
+    const counts = (await (await fetch(`${base}/p/stopped/api/summary`)).json()) as { counts: { runs: RunCounts } };
+    assert.deepEqual(counts.counts.runs, { failed: 0, running: 0 });
   });
 
   test("in a browser, Runs sits in the sidebar and the phone tabs, flagged when a run failed or is running", {

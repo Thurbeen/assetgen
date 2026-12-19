@@ -9,7 +9,7 @@
       "const": 2
     },
     "state": {
-      "enum": ["queued", "running", "waiting", "done", "failed", "refused"]
+      "enum": ["queued", "running", "waiting", "stopped", "done", "failed", "refused"]
     },
     "added_at": {
       "$ref": "common.schema.json#/$defs/timestamp"
@@ -356,6 +356,20 @@
     },
     "refusal": {
       "type": "string"
+    },
+    "stop": {
+      "type": "object",
+      "required": ["reason", "at"],
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        }
+      },
+      "additionalProperties": false,
+      "description": "why and when a person stopped the job; the runner starts it again only after a resume"
     }
   },
   "additionalProperties": false,

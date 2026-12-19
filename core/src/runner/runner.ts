@@ -85,7 +85,7 @@ const INPUT_DIR = "inputs";
 
 const jobsDir = (store: string) => join(store, PIPELINE, "jobs");
 
-function saveManifest(store: string, manifest: Manifest) {
+export function saveManifest(store: string, manifest: Manifest) {
   const path = join(store, manifest.id, "manifest.json");
   writeJsonAtomic(path, parseManifestV2(manifest, path));
 }
@@ -298,7 +298,12 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   };
 
   const runnable: QueueEntry[] = [];
+  const stopped: QueueEntry[] = [];
   for (const entry of entries) {
+    if (entry.state === "stopped") {
+      stopped.push(entry);
+      continue;
+    }
     const problems = entryProblems(store, entry.batch);
     if (problems.length === 0) {
       runnable.push(entry);
@@ -611,6 +616,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     for (;;) {
       readTheReviews();
       plans = runnable.flatMap(plansOf);
+      for (const plan of plans)
+        if (plan.kind === "runnable" && plan.previous?.state === "stopped")
+          held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
       const heldKeys = new Set(held.keys());
       await rentals.settle(plans, heldKeys);
       const deferred = deferredStages(plans);
@@ -687,6 +695,15 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     if (changed || counts.touched)
       await publish(batchEvent(entry, "finished", { state, ran: counts.ran, failed: counts.failed, waiting }));
   }
+  for (const entry of stopped.filter((entry) => everyValidEntry.includes(entry)))
+    for (const plan of plansOf(entry))
+      if (plan.kind !== "done")
+        report.waiting.push({
+          batch: entry.batch.name,
+          asset: plan.asset,
+          stage: plan.stage,
+          reason: `stopped: ${entry.stop?.reason ?? "by a person"}`,
+        });
   for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
   report.rentals = rentals.outcomes(runnable.flatMap(plansOf), rentedGroups);
   report.ok =

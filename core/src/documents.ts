@@ -20,6 +20,7 @@ export type Findings = Static<typeof StoreV2.Findings>;
 export type Job = Static<typeof StoreV2.Job>;
 export type JobResult = Static<typeof StoreV2.JobResult>;
 export type Check = Static<typeof StoreV2.Check>;
+export type Stop = Static<typeof StoreV2.Stop>;
 export type GpuSample = Static<typeof StoreV2.GpuSample>;
 export type Finding = Findings["findings"][number];
 export type StageRecord = Manifest["rounds"][string]["stages"][string];

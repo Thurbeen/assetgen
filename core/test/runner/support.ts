@@ -140,6 +140,26 @@ export function cliStartWith(world: World, env: NodeJS.ProcessEnv, ...args: stri
   return { child, exited };
 }
 
+const isAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export async function leaveARunningJob(world: World) {
+  const before = started(world).length;
+  const runner = cliStart(world, "run");
+  await until(() => started(world).length === before + 1, "the job to start");
+  runner.child.kill("SIGKILL");
+  await runner.exited;
+  const worker = workerNotes(world).at(-1)?.pid ?? 0;
+  process.kill(worker, "SIGKILL");
+  await until(() => !isAlive(worker), "the worker to die");
+}
+
 export function addBatch(world: World, spec: Batch): CliResult {
   const file = join(tempDir("batch"), `${spec.name}.json`);
   writeFileSync(file, JSON.stringify(spec));
@@ -197,6 +217,8 @@ export function readManifestJson(
           state: string;
           job_key: string;
           error?: string;
+          stop?: { reason: string; at: string };
+          metrics?: Record<string, unknown>;
           outputs: Record<string, string>;
           provenance: Record<string, unknown>;
           params: Record<string, unknown>;
