@@ -286,6 +286,32 @@ test("a redo answered by a later round of another batch plans no job for that as
   );
 });
 
+test("a redo review written with a time offset is still answered by a round created after it", () => {
+  const world = makeWorld();
+  redoAnsweredByAnotherBatch(world);
+  const path = join(world.store, "_pipeline", "reviews.json");
+  const reviews = JSON.parse(readFileSync(path, "utf8"));
+  const at = new Date(Date.parse(reviews.entries[0].at) + 14 * 3600_000).toISOString().replace("Z", "+14:00");
+  reviews.entries[0].at = at;
+  writeFileSync(path, JSON.stringify(reviews));
+  const before = started(world).length;
+
+  assert.equal(cliJson<RunReport>(world, "run").code, 0);
+  assert.deepEqual(started(world).slice(before), []);
+});
+
+test("a redo answered by a later round stays answered when that round is redone in turn", () => {
+  const world = makeWorld();
+  redoAnsweredByAnotherBatch(world);
+  const outputs = readManifestJson(world, "anvil").rounds["r1-2"]?.stages.concept?.outputs ?? {};
+  review(world, [{ asset: "anvil", round: "r1-2", stage: "concept", decision: "redo", outputs, comment: "warmer" }]);
+  const before = started(world).length;
+
+  assert.equal(cliJson<RunReport>(world, "run").code, 0);
+  assert.deepEqual(started(world).slice(before), ["anvil/concept"]);
+  assert.equal(readManifestJson(world, "anvil").rounds["r1-3"]?.redo_of, "r1-2");
+});
+
 test("a redo with no later round still plans its job", () => {
   const world = makeWorld();
   askForARedo(world);

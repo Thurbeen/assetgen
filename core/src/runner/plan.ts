@@ -101,7 +101,8 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     else if (latest) {
       decisions.push(latest.decision);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
-      if (latest.decision === "redo" && (!requestedAt || latest.at > requestedAt)) requestedAt = latest.at;
+      if (latest.decision === "redo" && (!requestedAt || Date.parse(latest.at) > Date.parse(requestedAt)))
+        requestedAt = latest.at;
       continue;
     }
     decisions.push(undefined);
@@ -141,12 +142,15 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
   return reviewed;
 }
 
+const answers = (record: StageRecord | undefined) =>
+  record !== undefined && (RANK[record.state] >= RANK.checked || record.state === "redo");
+
 function laterRoundOf(manifest: Manifest, redone: string, stage: string, requestedAt: string): string | undefined {
-  const later = Object.entries(manifest.rounds).filter(([round, { created_at, stages }]) => {
-    const record = own(stages, stage);
-    return round !== redone && created_at > requestedAt && record !== undefined && RANK[record.state] >= RANK.checked;
-  });
-  return later.sort(([, a], [, b]) => a.created_at.localeCompare(b.created_at))[0]?.[0];
+  const after = Date.parse(requestedAt);
+  const later = Object.entries(manifest.rounds)
+    .map(([round, { created_at, stages }]) => ({ round, created: Date.parse(created_at), record: own(stages, stage) }))
+    .filter(({ round, created, record }) => round !== redone && created > after && answers(record));
+  return later.sort((a, b) => a.created - b.created)[0]?.round;
 }
 
 export type JobInput = { name: string; file: string; sha256: string };

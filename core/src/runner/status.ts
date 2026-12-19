@@ -50,7 +50,9 @@ function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | unde
       state: plan.record.state,
       round: plan.round,
       job_key: plan.record.job_key,
-      ...(plan.answeredBy ? { note: `redo of ${plan.round} answered by ${plan.answeredBy}` } : noted),
+      ...(plan.answeredBy
+        ? { note: [`redo of ${plan.round} answered by ${plan.answeredBy}`, note].filter(Boolean).join("; ") }
+        : noted),
     };
   if (plan.kind === "failed") return { stage: plan.stage, state: "failed", error: plan.error };
   const previous = plan.previous;
