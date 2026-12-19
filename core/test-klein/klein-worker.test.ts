@@ -93,7 +93,7 @@ test("a batch of concept and views jobs gives rounds with sha256, provenance and
     sha256OfFile(join(world.store, "sword", "concept", "r1", "concept.png")),
   );
   assert.deepEqual(concept.provenance, {
-    model_revision: "stand-in@1",
+    model_revision: "stand-in@1/klein-base-4b",
     tool_versions: concept.provenance.tool_versions,
     seed: 11,
     assetgen_commit: "testcommit",
@@ -403,4 +403,27 @@ test("a draw that names its own seed is drawn with it, so one job can draw one p
   assert.deepEqual(report.failed, []);
   const { outputs } = recordOf(world, "hero", "concept");
   assert.notEqual(outputs["concept/r1/seed-1.png"], outputs["concept/r1/seed-2.png"]);
+});
+
+test("a redraw of a view draws with the model of its views job", async () => {
+  const { world, worker } = await newWorld();
+  const turnsOnTheSecondSeed = {
+    ...PROFILE,
+    view_wording: { right: "Show its right side. [stand-in faces left until seed 9]" },
+  };
+  const spec = kleinBatch({
+    name: "b1",
+    project: "Fixture",
+    round: "r1",
+    url: worker.url,
+    assets: [asset("hero", { seed: 7 })],
+    profile: turnsOnTheSecondSeed,
+    ...noOwnerGate,
+  });
+  for (const params of Object.values(spec.assets[0]?.params ?? {})) (params as { model?: string }).model = "klein-4b";
+  queue(world, spec);
+  assert.deepEqual((await run(world)).failed, []);
+  const views = recordOf(world, "hero", "views");
+  assert.equal(views.metrics.right_redraws, 1);
+  assert.equal(views.provenance.model_revision, "stand-in@1/klein-4b");
 });

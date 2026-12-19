@@ -4,7 +4,7 @@ import type { RentalInstance } from "./rentals-report.ts";
 import { seedsOf } from "./seeds.ts";
 import { type AssetSteps, type Run, type Step, type StepsReport, stepsReport } from "./steps.ts";
 
-export type WorkflowSpec = Required<NonNullable<ProjectConfig["workflow"]>>;
+export type WorkflowSpec = Required<Pick<NonNullable<ProjectConfig["workflow"]>, "lanes" | "gates">>;
 export type LaneSpec = WorkflowSpec["lanes"][number];
 export type UserGateSpec = WorkflowSpec["gates"][number];
 

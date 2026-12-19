@@ -29,6 +29,7 @@ function redrawerOf(run: JobRun, params: ViewsParams): Redrawer {
   return async (draw, seed) => {
     const redraw: KleinParams = {
       ...(params.variant === undefined ? {} : { variant: params.variant }),
+      ...(params.model === undefined ? {} : { model: params.model }),
       seed,
       width: params.width,
       height: params.height,

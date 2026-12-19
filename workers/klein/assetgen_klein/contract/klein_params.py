@@ -13,6 +13,7 @@ class Draw(TypedDict):
 
 
 class KleinJobParams(TypedDict):
+    model: NotRequired[Literal["klein-4b", "klein-base-4b"]]
     variant: NotRequired[str]
     tier: NotRequired[Literal["draft", "final"]]
     seed: int

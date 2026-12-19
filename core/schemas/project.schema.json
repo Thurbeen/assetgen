@@ -256,6 +256,21 @@
           },
           "description": "replaces the default lanes; a lane no batch uses shows as planned"
         },
+        "models": {
+          "type": "object",
+          "properties": {
+            "previews": {
+              "enum": ["klein-4b", "klein-base-4b"],
+              "description": "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision"
+            },
+            "batch-a": {
+              "enum": ["klein-4b", "klein-base-4b"],
+              "description": "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision"
+            }
+          },
+          "additionalProperties": false,
+          "description": "the image model each drawing lane uses; previews default to klein-4b, batch A to klein-base-4b"
+        },
         "gates": {
           "type": "array",
           "items": {

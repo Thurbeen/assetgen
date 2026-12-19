@@ -10,7 +10,7 @@ import {
   sidesOf,
   viewPrompt,
 } from "../../project/index.ts";
-import type { Draw, KleinParams, ViewsParams } from "./schema.ts";
+import type { Draw, KleinModel, KleinParams, ViewsParams } from "./schema.ts";
 
 export const KLEIN_TOOL = { name: "klein", version: "1.0.0" };
 export const KLEIN_VARIANTS = { default: { min_vram_mib: 7500 }, full: { min_vram_mib: 13312 } };
@@ -209,6 +209,11 @@ export function kleinBatch({
 
 export const HQ_SEEDS = 2;
 
+const DEFAULT_LANE_MODELS = { previews: "klein-4b", "batch-a": "klein-base-4b" } as const;
+
+export const laneModel = (profile: ProjectConfig, lane: keyof typeof DEFAULT_LANE_MODELS): KleinModel =>
+  profile.workflow?.models?.[lane] ?? DEFAULT_LANE_MODELS[lane];
+
 export type PinnedFile = { file: string; sha256: string };
 
 export type BatchAAsset = KleinAsset & { reference: PinnedFile };
@@ -243,6 +248,7 @@ function inputNameOf(file: string): string {
 
 export const hqConceptParams = (asset: BatchAAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "final"),
+  model: laneModel(profile, "batch-a"),
   seed: asset.seed,
   draws: seedNumbers.map((seed) => ({
     output: seedFile(seed),
@@ -254,6 +260,7 @@ export const hqConceptParams = (asset: BatchAAsset, profile: ProjectConfig): Kle
 
 export const hqViewsParams = (asset: BatchAAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "final"),
+  model: laneModel(profile, "batch-a"),
   seed: asset.seed + HQ_SEEDS,
   draws: seedNumbers.flatMap((seed) =>
     sidesOf(profile, asset).map((side) => ({
