@@ -54,7 +54,7 @@ export class Browser {
     });
   }
 
-  static async launch(executable: string): Promise<Browser> {
+  static async launch(executable: string, extraArgs: string[] = []): Promise<Browser> {
     const profile = tempDir("dashboard-chromium");
     const chromium = spawn(
       executable,
@@ -63,7 +63,7 @@ export class Browser {
         "--remote-debugging-port=0",
         `--user-data-dir=${profile}`,
         "--no-first-run",
-        "--disable-gpu",
+        ...(extraArgs.length ? extraArgs : ["--disable-gpu"]),
         "--hide-scrollbars",
         "about:blank",
       ],

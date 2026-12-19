@@ -12,6 +12,7 @@ import { fakeStream, parseFrames } from "./fleet-stream.ts";
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const TOKEN = "launch-token-for-terminal-tests";
 const SHIFT = 8;
+const CTRL = 2;
 const TERMINAL = `document.querySelector(".fleet-dialog").terminal`;
 const BUFFER = `(() => { const b = ${TERMINAL}.buffer.active; return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join("\\n"); })()`;
 
@@ -93,7 +94,11 @@ esac
         await new Promise((r) => setTimeout(r, 100));
       }
     }
-    browser = await Browser.launch(chromium as string);
+    browser = await Browser.launch(chromium as string, [
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--ignore-gpu-blocklist",
+    ]);
     await browser.viewport({ name: "wide", width: 1400, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `sessionStorage.setItem("assetgen-fleet-secret", ${JSON.stringify(TOKEN)})`,
@@ -147,7 +152,57 @@ esac
     assert.ok(sizes().at(-1) && (sizes().at(-1) as { cols: number }).cols < first.cols, JSON.stringify(sizes()));
   });
 
+  test("Ctrl+Shift+C copies the selection", async () => {
+    await browser.evaluate(
+      `window.__copied = undefined; navigator.clipboard.writeText = (text) => { window.__copied = text; return Promise.resolve(); }; ${TERMINAL}.focus(); ${TERMINAL}.selectAll();`,
+    );
+    await browser.key("C", CTRL | SHIFT);
+    await browser.until(`window.__copied !== undefined`, "the selection to be copied");
+    const [copied, selection] = await browser.evaluate<string[]>(`[window.__copied, ${TERMINAL}.getSelection()]`);
+    assert.ok(copied.includes("hello"), JSON.stringify(copied));
+    assert.equal(copied, selection);
+    await browser.evaluate(`${TERMINAL}.clearSelection()`);
+  });
+
+  test("losing the WebGL context leaves a working terminal", async () => {
+    const rendering = `document.querySelector(".fleet-terminal .xterm-rows")`;
+    const lost = await browser.evaluate<boolean>(
+      `(() => { for (const canvas of document.querySelectorAll(".fleet-terminal canvas")) { const ext = canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context"); if (ext) { ext.loseContext(); return true; } } return false; })()`,
+    );
+    assert.equal(lost, true, "the WebGL renderer was active");
+    await browser.until(rendering, "the DOM renderer to take over");
+    await browser.evaluate(`${TERMINAL}.focus()`);
+    await browser.key("z");
+    await browser.until(`${BUFFER}.includes("z")`, "typed text echoed after the context loss");
+    assert.ok(typed().endsWith("z"));
+    await browser.until(`${rendering}.textContent.includes("thinking about lanterns")`, "the DOM renderer to draw");
+  });
+
+  test("a refused send is retried in order, with one toast", async () => {
+    await browser.evaluate(`(() => {
+      window.__toasts = 0;
+      new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.classList?.contains("toast")) window.__toasts++; }).observe(document.body, { childList: true, subtree: true });
+      const real = window.fetch;
+      let refused = 0;
+      window.fetch = (url, init) => String(url).endsWith("/terminal/input") && refused++ < 2 ? Promise.resolve(new Response("{}", { status: 429 })) : real(url, init);
+      window.__real = real;
+    })()`);
+    await browser.evaluate(`${TERMINAL}.focus()`);
+    const before = typed().length;
+    await browser.key("p");
+    await browser.key("q");
+    const start = Date.now();
+    while (Date.now() - start < 8000 && !typed().slice(before).includes("pq"))
+      await new Promise((r) => setTimeout(r, 50));
+    assert.equal(typed().slice(before), "pq");
+    assert.equal(await browser.evaluate(`window.__toasts`), 1);
+    await browser.evaluate(`window.fetch = window.__real`);
+  });
+
   test("two quick Escapes reach the agent and never close the dialog", async () => {
+    await browser.evaluate(
+      `window.__prevented = []; document.querySelector(".fleet-dialog").addEventListener("keydown", (e) => { if (e.key === "Escape") window.__prevented.push(e.defaultPrevented); }, true);`,
+    );
     const before = escapes();
     await browser.key("Escape");
     await browser.key("Escape");
@@ -155,6 +210,7 @@ esac
     const start = Date.now();
     while (Date.now() - start < 4000 && escapes() < before + 2) await new Promise((r) => setTimeout(r, 50));
     assert.equal(escapes(), before + 2);
+    assert.deepEqual(await browser.evaluate(`window.__prevented`), [true, true]);
     assert.equal(await browser.evaluate<boolean>(`document.querySelector(".fleet-dialog").open`), true);
   });
 
@@ -163,7 +219,7 @@ esac
     await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
     const start = Date.now();
     while (Date.now() - start < 4000 && escapes() < 3) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(typed().startsWith("hello\r\x1b"), JSON.stringify(typed()));
+    assert.ok(typed().endsWith("\x1b"), JSON.stringify(typed()));
     await browser.key("Escape", SHIFT);
     await browser.until(`!${focusIn(".fleet-terminal")}`, "the terminal to lose focus");
     await browser.until(`document.activeElement?.matches("button[value=close]")`, "the Close button to hold focus");
@@ -181,5 +237,22 @@ esac
       "the banner to clear",
       10_000,
     );
+  });
+
+  test("a vanished session stops typing and says why", async () => {
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = (url, init) => String(url).endsWith("/terminal/input") ? Promise.resolve(new Response("{}", { status: 404 })) : real(url, init);
+    })()`);
+    await browser.evaluate(`${TERMINAL}.focus()`);
+    const before = typed();
+    await browser.key("r");
+    await browser.until(
+      `document.querySelector(".terminal-status")?.textContent === "Typing stopped: the session is gone · reopen the terminal"`,
+      "the stop reason",
+    );
+    await browser.key("s");
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(typed(), before);
   });
 });

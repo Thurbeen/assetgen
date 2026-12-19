@@ -50,3 +50,20 @@ export function parseFrames(bytes: Buffer): { type: number; payload: string }[] 
   }
   return found;
 }
+
+export function stalledStream(root: string): string {
+  const script = join(root, "stalled.mjs");
+  writeFileSync(
+    script,
+    `import { existsSync } from "node:fs";
+const go = process.argv[2];
+const timer = setInterval(() => {
+  if (!existsSync(go)) return;
+  clearInterval(timer);
+  process.stdin.on("data", () => {});
+}, 20);
+process.stdin.on("end", () => process.exit(0));
+`,
+  );
+  return script;
+}
