@@ -93,7 +93,9 @@ export type FleetControl = {
   actionsPerMinute: number;
 };
 
-export type FleetLabels = { project?: string; role?: string; step?: string; asset?: string; run?: string };
+export type FleetLabels = { project: string; role: string; step?: string; asset?: string; run?: string };
+
+export const DEFAULT_FLEET_LABELS = { project: "assetgen.dev/project", role: "assetgen.dev/role" };
 
 const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
@@ -228,7 +230,7 @@ function loadProject(raw: Raw): Config {
       ? {
           command: raw.fleet.command,
           requestLabel: raw.fleet.request_label,
-          labels: textMap(raw.fleet.labels),
+          labels: { ...DEFAULT_FLEET_LABELS, ...textMap(raw.fleet.labels) },
           control: fleetControl(raw.fleet),
         }
       : undefined,

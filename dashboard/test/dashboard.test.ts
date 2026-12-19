@@ -227,7 +227,10 @@ function buildQa(root: string): string {
 function buildFleet(root: string): string {
   writeJson(join(root, "tasks.json"), [
     {
-      metadata: { name: "concept-images", labels: { "example/request": "concept images" } },
+      metadata: {
+        name: "concept-images",
+        labels: { "example/request": "concept images", "example/project": "default" },
+      },
       status: {
         phase: "Briefed",
         declared: [
@@ -265,9 +268,11 @@ function buildFleet(root: string): string {
       status: { phase: "Running" },
     },
     {
-      metadata: { name: "shared-task", labels: { "example/project": "" } },
+      metadata: { name: "shared-task", labels: { "example/project": "default" } },
       status: { phase: "Running", declared: [{ kind: "Decision" }] },
     },
+    { metadata: { name: "machine-task" }, status: { phase: "Running" } },
+    { metadata: { name: "blank-project-task", labels: { "example/project": "" } }, status: { phase: "Running" } },
   ]);
   writeJson(join(root, "crs.json"), [
     { metadata: { name: "cr-open" }, status: { conditions: [{ type: "Settled", status: "False" }] } },
@@ -467,6 +472,7 @@ describe("assetgen dashboard", () => {
     assert.deepEqual(
       tasks.map((t) => t.name),
       ["concept-images", "gem-review", "shared-task"],
+      "a Task without this project's label is never shown",
     );
     assert.equal(tasks[2].step, "", "a declaration with no title, text or id names no step");
     const review = tasks[1];
