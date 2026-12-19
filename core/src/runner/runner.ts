@@ -34,7 +34,7 @@ import {
   type StagePlan,
   type Todo,
 } from "./plan.ts";
-import { assertRunnerStore, readQueue, Refusal, writeEntry } from "./queue.ts";
+import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
   DEFAULT_POLL_MS,
