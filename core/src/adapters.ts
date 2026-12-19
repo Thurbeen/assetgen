@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parseAdapterRegistry, parseBatch, type StageRecord } from "./documents.ts";
 import { own, writeJsonAtomic } from "./runner/files.ts";
 import { isProduced, loadManifest, readReviews } from "./runner/plan.ts";
-import { addToQueue, assertRunnerStore, batchProblems, PIPELINE, Refusal } from "./runner/queue.ts";
+import { addToQueue, assertRunnerStore, batchProblems, PIPELINE, Refusal, readQueue } from "./runner/queue.ts";
 import type { AdapterLoop, AdapterRegistry, Batch, QueueEntry } from "./runner/schema.ts";
 import { readJson } from "./store.ts";
 
@@ -64,22 +64,40 @@ export function queueDueRounds(store: string, at = new Date()): QueueEntry[] {
   const registry = readRegistry(store);
   if (!registry) return [];
   const approvals = approvalCount(store);
+  const inQueue = new Set(readQueue(store).map((entry) => entry.batch.name));
   const queued: QueueEntry[] = [];
+  let due = false;
   for (const [name, loop] of Object.entries(registry.loops)) {
     if (approvals - loop.approvals_counted < loop.every) continue;
+    due = true;
     const round = loop.rounds.length + 1;
     const batch = roundBatch(name, loop, round);
-    queued.push(addToQueue(store, batch, batch.name));
+    if (!inQueue.has(batch.name)) queued.push(addToQueue(store, batch, batch.name));
     loop.approvals_counted = approvals;
     loop.rounds.push({ round, batch: batch.name, asset: `${name}-${round}`, queued_at: at.toISOString(), approvals });
   }
-  if (queued.length) writeRegistry(store, registry);
+  if (due) writeRegistry(store, registry);
   return queued;
+}
+
+export function settleRounds(store: string): void {
+  const registry = readRegistry(store);
+  if (!registry) return;
+  let changed = false;
+  for (const loop of Object.values(registry.loops))
+    loop.rounds = loop.rounds.map((round) => {
+      if (round.state) return round;
+      const { state, sha256, verdict } = roundReport(store, round);
+      if (state === "training" || !sha256 || !verdict) return round;
+      changed = true;
+      return { ...round, state, sha256, verdict };
+    });
+  if (changed) writeRegistry(store, registry);
 }
 
 export type RoundState = "training" | "keep" | "drop";
 
-export type AdapterRoundReport = AdapterRound & {
+export type AdapterRoundReport = Omit<AdapterRound, "state"> & {
   state: RoundState;
   sha256?: string;
   verdict?: string;
@@ -125,27 +143,34 @@ function heldOutOf(metrics: Record<string, unknown>): string[] {
 
 function roundReport(store: string, round: AdapterRound): AdapterRoundReport {
   const trained = trainedOf(store, round.asset);
-  if (!trained) return { ...round, state: "training" };
+  if (!trained) return { state: "training", ...round };
   const metrics = trained.record.metrics;
   const verdict = typeof metrics.verdict === "string" ? metrics.verdict : "no verdict";
   const won = verdict.startsWith("keep") && comparesWithBaseline(metrics.evaluation);
   const seed =
     isObject(metrics.settings) && typeof metrics.settings.seed === "number" ? metrics.settings.seed : undefined;
   return {
-    ...round,
     state: won ? "keep" : "drop",
     sha256: trained.sha256,
     verdict,
+    ...round,
     ...(seed === undefined ? {} : { seed }),
     held_out: heldOutOf(metrics),
   };
 }
 
+function pathOf(store: string, asset: string, sha256: string): string | undefined {
+  for (const { stages } of Object.values(loadManifest(store, asset)?.rounds ?? {}))
+    for (const record of Object.values(stages))
+      for (const [path, written] of Object.entries(record.outputs)) if (written === sha256) return path;
+  return undefined;
+}
+
 function keptOf(store: string, loop: string, rounds: AdapterRoundReport[]): KeptAdapter | null {
   const won = rounds.findLast((round) => round.state === "keep");
-  const trained = won && trainedOf(store, won.asset);
-  if (!won || !trained) return null;
-  return { loop, round: won.round, file: `../${won.asset}/${trained.path}`, sha256: trained.sha256 };
+  const path = won?.sha256 && pathOf(store, won.asset, won.sha256);
+  if (!won?.sha256 || !path) return null;
+  return { loop, round: won.round, file: `../${won.asset}/${path}`, sha256: won.sha256 };
 }
 
 export function adapterReport(store: string): AdapterLoopReport[] {

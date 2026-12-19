@@ -72,14 +72,44 @@ const roundBatches = (world: World) =>
 
 type ViewRecord = { job_key: string; inputs: Record<string, string> };
 
-function viewRecords(world: World): ViewRecord[] {
-  const manifest = readManifestJson(world, "hero") as unknown as {
+function viewRecords(world: World, asset: string): ViewRecord[] {
+  const manifest = readManifestJson(world, asset) as unknown as {
     rounds: Record<string, { stages: Record<string, ViewRecord> }>;
   };
   return Object.values(manifest.rounds).flatMap((round) => (round.stages.views ? [round.stages.views] : []));
 }
 
+function drawViews(world: World, asset: string): ViewRecord[] {
+  const added = addBatch(
+    world,
+    batch(world, `views-${asset}`, [asset], [stage("views", { params: { adapter: "turn" } })]),
+  );
+  assert.equal(added.code, 0, added.stderr);
+  assert.equal(cli(world, "run").code, 0);
+  return viewRecords(world, asset);
+}
+
+const settled = (world: World) =>
+  (
+    JSON.parse(readFileSync(join(world.store, "_pipeline", "adapters.json"), "utf8")) as {
+      loops: { turn: { rounds: { state?: string; sha256?: string }[] } };
+    }
+  ).loops.turn.rounds.map((round) => [round.state, round.sha256]);
+
 describe("adapter loop", () => {
+  test("a round whose batch is already in the queue does not fail the approval that queues it", () => {
+    const world = makeWorld();
+    const ids = drawnConcepts(world, 1);
+    const taken = addBatch(world, batch(world, "adapters-turn-1", ["other"], [stage("train")]));
+    assert.equal(taken.code, 0, taken.stderr);
+    initLoop(world, 1, "keep");
+    approve(world, ids[0] as string);
+    assert.deepEqual(
+      adapterReport(world.store)[0]?.rounds.map((round) => round.batch),
+      ["adapters-turn-1"],
+    );
+  });
+
   test("the 50th new approval queues a training round, the 49th does not", () => {
     const world = makeWorld();
     initLoop(world, 50, "keep");
@@ -98,8 +128,6 @@ describe("adapter loop", () => {
     const world = makeWorld();
     initLoop(world, 1, "drop");
     const ids = drawnConcepts(world, 3);
-    const views = addBatch(world, batch(world, "views", ["hero"], [stage("views", { params: { adapter: "turn" } })]));
-    assert.equal(views.code, 0, views.stderr);
 
     approve(world, ids[0] as string);
     assert.equal(cli(world, "run").code, 0);
@@ -110,8 +138,9 @@ describe("adapter loop", () => {
     assert.equal(lost?.seed, 5);
     assert.deepEqual(lost?.held_out, ["pairs/crate-left.png"]);
     assert.equal(loop?.kept, null);
+    const before = drawViews(world, "hero");
     assert.deepEqual(
-      viewRecords(world).map((record) => Object.keys(record.inputs)),
+      before.map((record) => Object.keys(record.inputs)),
       [[]],
     );
 
@@ -122,9 +151,11 @@ describe("adapter loop", () => {
     const won = loop?.rounds[1];
     assert.equal(won?.state, "keep");
     assert.equal(loop?.kept?.sha256, won?.sha256);
-    const withAdapter = viewRecords(world).find((record) => record.inputs[ADAPTER_INPUT]);
-    assert.equal(withAdapter?.inputs[ADAPTER_INPUT], won?.sha256);
-    assert.notEqual(withAdapter?.job_key, viewRecords(world)[0]?.job_key);
+    assert.deepEqual(viewRecords(world, "hero"), before, "a kept adapter does not reopen a stage that already ran");
+    assert.deepEqual(
+      drawViews(world, "scout").map((record) => record.inputs[ADAPTER_INPUT]),
+      [won?.sha256],
+    );
 
     trainNextRoundsTo(world, "drop");
     approve(world, ids[2] as string);
@@ -132,10 +163,16 @@ describe("adapter loop", () => {
     [loop] = adapterReport(world.store);
     assert.equal(loop?.rounds[2]?.state, "drop");
     assert.equal(loop?.kept?.sha256, won?.sha256);
-    const loaded = viewRecords(world).flatMap((record) => Object.values(record.inputs));
-    assert.deepEqual(loaded, [won?.sha256]);
-    assert.ok(!loaded.includes(lost?.sha256 ?? ""));
-    assert.ok(!loaded.includes(loop?.rounds[2]?.sha256 ?? ""));
+    assert.deepEqual(settled(world), [
+      ["drop", lost?.sha256],
+      ["keep", won?.sha256],
+      ["drop", loop?.rounds[2]?.sha256],
+    ]);
+    drawViews(world, "ranger");
+    const loaded = ["hero", "scout", "ranger"].flatMap((asset) =>
+      viewRecords(world, asset).flatMap((record) => Object.values(record.inputs)),
+    );
+    assert.deepEqual(loaded, [won?.sha256, won?.sha256]);
 
     const lane = workflowReport(world.store).lanes.find((candidate) => candidate.id === "adapters");
     assert.deepEqual(

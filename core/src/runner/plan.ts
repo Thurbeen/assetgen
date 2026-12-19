@@ -161,6 +161,23 @@ function recordByKey(manifest: Manifest | undefined, key: string): { record: Sta
   return undefined;
 }
 
+function ranWithAnotherAdapter(
+  manifest: Manifest | undefined,
+  identity: JobIdentity,
+  loop: unknown,
+): { record: StageRecord; round: string } | undefined {
+  if (typeof loop !== "string") return undefined;
+  const name = adapterInputName(loop);
+  const { [name]: _current, ...others } = identity.inputs;
+  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {})) {
+    const record = own(stages, identity.stage);
+    const ran = record?.inputs[name];
+    if (record && record.job_key === jobKey({ ...identity, inputs: ran ? { ...others, [name]: ran } : others }))
+      return { record, round };
+  }
+  return undefined;
+}
+
 function freeRound(manifest: Manifest | undefined, stage: string, first: string): string {
   for (let attempt = 1; ; attempt += 1) {
     const round = attempt === 1 ? first : `${first}-${attempt}`;
@@ -259,7 +276,7 @@ function planAsset(
     };
     const comments: string[] = [];
     let redo: Todo["redo"];
-    let found = recordByKey(manifest, jobKey(identity));
+    let found = recordByKey(manifest, jobKey(identity)) ?? ranWithAnotherAdapter(manifest, identity, params.adapter);
     while (found?.record.state === "redo") {
       const comment = decisions.get(found.record)?.comment ?? "";
       comments.push(comment);

@@ -280,6 +280,16 @@
                   "type": "integer",
                   "minimum": 0,
                   "description": "approved stage records counted when the round was queued"
+                },
+                "state": {
+                  "enum": ["keep", "drop"],
+                  "description": "set once, when the round's training record is produced"
+                },
+                "sha256": {
+                  "$ref": "common.schema.json#/$defs/sha256"
+                },
+                "verdict": {
+                  "type": "string"
                 }
               },
               "additionalProperties": false
