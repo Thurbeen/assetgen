@@ -29,7 +29,9 @@ export function exportIcons(tauri: string, out: string, sizes: readonly number[]
   for (const source of [SMALL, MASTER]) {
     const fromSource = sizes.filter((size) => sourceOf(size) === source);
     if (fromSource.length === 0) continue;
-    execFileSync(tauri, ["icon", source, "--png", fromSource.join(","), "--output", out], { stdio: "ignore" });
+    execFileSync(tauri, ["icon", source, "--png", fromSource.join(","), "--output", out], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
   }
   const stamp = Object.fromEntries(sizes.map((size) => [fileOf(size), digest(sourceOf(size))]));
   writeFileSync(join(out, STAMP), `${JSON.stringify(stamp, null, 2)}\n`);

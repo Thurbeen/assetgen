@@ -54,7 +54,6 @@ const STATIC: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
   ".png": "image/png",
 };
-const THEME_COLOUR = "#0d0a0c";
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
 const MAX_TERMINAL_INPUT_BYTES = 1 << 20;
@@ -82,13 +81,14 @@ const projectOf = (config: Config) => ({
 });
 
 function webManifest(dashboard: Dashboard) {
+  const themeColour = readFileSync(join(DIST, "index.html"), "utf8").match(/name="theme-color" content="([^"]+)"/)?.[1];
   return {
     name: dashboard.title,
     short_name: dashboard.title,
     start_url: "/",
     display: "standalone",
-    background_color: THEME_COLOUR,
-    theme_color: THEME_COLOUR,
+    background_color: themeColour,
+    theme_color: themeColour,
     icons: [
       { src: "/192x192.png", sizes: "192x192", type: "image/png" },
       { src: "/512x512.png", sizes: "512x512", type: "image/png" },
