@@ -1769,19 +1769,6 @@ details.rules ul {
 .task-result {
   text-align: right;
 }
-@media (max-width: 760px) {
-  .task {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .task-result {
-    text-align: left;
-  }
-  .task .ellipsis {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
 .question-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -2489,7 +2476,15 @@ details.rules ul {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .task {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .task-result {
+    text-align: left;
+  }
+  .task .ellipsis {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .toasts {
     left: calc(12px + var(--safe-left));

@@ -821,7 +821,7 @@ describe("assetgen dashboard in a browser", {
     });
   });
   test("a Fleet card clamps long Question text to two lines and fits a phone", async () => {
-    for (const viewport of [desktop, ...phones]) {
+    for (const viewport of [desktop, ...phones, ...landscapes]) {
       await at(viewport, "/fleet");
       const card = await browser.evaluate<{
         width: number;
@@ -829,7 +829,7 @@ describe("assetgen dashboard in a browser", {
         height: number;
         overflow: string[];
         clipped: string[];
-        expandable: boolean;
+        focusedLines: number;
       }>(`(() => {
         const visible = ${VISIBLE};
         const task = document.querySelector(".task");
@@ -840,15 +840,16 @@ describe("assetgen dashboard in a browser", {
           height: Math.round(task.getBoundingClientRect().height),
           overflow: [task, ...task.querySelectorAll("*")].filter(visible).filter((e) => e.getBoundingClientRect().right > Math.min(innerWidth, task.getBoundingClientRect().right) + 1).map((e) => e.tagName + "." + e.className),
           clipped: viewport.touch ? [...task.querySelectorAll("*")].filter(visible).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className) : [],
-          expandable: texts.every((e) => e.closest("details") !== null || e.title.length > 0),
+          focusedLines: (() => { texts[0].focus(); const r = Math.round(texts[0].getBoundingClientRect().height / parseFloat(getComputedStyle(texts[0]).lineHeight)); texts[0].blur(); return r; })(),
         };
       })()`);
       assert.equal(card.width, viewport.width, `${viewport.name} the page keeps the device width`);
       assert.deepEqual(card.overflow, [], `${viewport.name} nothing runs past the card`);
       assert.deepEqual(card.clipped, [], `${viewport.name} no text is cut off sideways`);
-      assert.ok(card.height < viewport.height / 2, `${viewport.name} card height ${card.height}`);
+      if (!landscapes.includes(viewport))
+        assert.ok(card.height < viewport.height / 2, `${viewport.name} card height ${card.height}`);
       assert.deepEqual(card.lines, [2, 2], `${viewport.name} question lines`);
-      assert.ok(card.expandable, `${viewport.name} the full text stays reachable`);
+      assert.ok(card.focusedLines > 2, `${viewport.name} a focused Question shows its full text`);
     }
   });
 });
