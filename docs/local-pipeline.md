@@ -81,6 +81,7 @@ A model or tool joins the pipeline only if its code and weights allow commercial
 - FLUX.2 klein 9B, MeshAnything V2, PartPacker, SeqTex and RigAnything: non-commercial;
 - Stability's models: free only under $1M yearly revenue, and gated;
 - motion models trained on HumanML3D or AMASS (MDM, MoMask, T2M-GPT, MotionGPT): non-commercial training data;
+- GVHMR and MotionStreamer: their licence excludes entertainment animation;
 - NVIDIA's nvdiffrast and nvdiffrec, which TRELLIS.2 and Pixal3D install by default: non-commercial. Textures are baked in Blender instead.
 
 A GPL tool, such as QuadWild-BiMDF, runs only as a separate process that writes a file assetsmith reads; none of its code is linked or imported.
