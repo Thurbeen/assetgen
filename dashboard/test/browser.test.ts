@@ -26,6 +26,7 @@ const READY: Record<string, string> = {
   "/settings": "document.querySelector('.settings-table')",
 };
 const ROUTES = Object.keys(READY);
+const NAV_ROUTES = ROUTES.filter((path) => path !== "/settings");
 const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
@@ -40,17 +41,7 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = [
-  "/home",
-  "/monitor",
-  "/monitor/qa",
-  "/workflow",
-  "/runs",
-  "/fleet",
-  "/review",
-  "/gallery",
-  "/settings",
-];
+const PRIMARY_ROUTES = ["/home", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -365,7 +356,7 @@ describe("assetgen dashboard in a browser", {
 
   test("every section is one tap away, or two on a phone or a short screen through Review, and the current one is marked", async () => {
     for (const viewport of VIEWPORTS) {
-      for (const route of ROUTES) {
+      for (const route of NAV_ROUTES) {
         await at(viewport, route);
         const nav = await browser.evaluate<{
           pages: string[];
@@ -386,13 +377,37 @@ describe("assetgen dashboard in a browser", {
         const compact = phones.includes(viewport) || landscapes.includes(viewport);
         const expected = compact
           ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])]
-          : ROUTES.filter((path) => path !== "/overview");
+          : NAV_ROUTES.filter((path) => path !== "/overview");
         const marked = route === "/overview" ? "/home" : route;
         assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
         assert.ok(nav.current.includes(marked), `${viewport.name} ${route}: current is ${nav.current}`);
         assert.deepEqual(nav.pages, [marked], `${viewport.name} ${route}: links marked as the current page`);
         assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar does not highlight exactly one section`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
+      }
+    }
+  });
+
+  test("Settings is one full-size icon link in the sidebar footer or the app bar, marked on its own page", async () => {
+    for (const viewport of VIEWPORTS) {
+      for (const route of ["/overview", "/settings"]) {
+        await at(viewport, route);
+        const links = await browser.evaluate<{ size: number[]; reachable: boolean; current: boolean }[]>(`(() => {
+          const visible = ${VISIBLE};
+          return [...document.querySelectorAll("a.settings-link")].filter(visible).map((a) => {
+            const r = a.getBoundingClientRect();
+            const side = a.closest(".side");
+            const scrolls = side !== null && side.scrollHeight > side.clientHeight;
+            return { size: [r.width, r.height], reachable: r.left >= 0 && r.right <= innerWidth + 1 && (scrolls || (r.top >= 0 && r.bottom <= innerHeight + 1)), current: a.getAttribute("aria-current") === "page" };
+          });
+        })()`);
+        assert.equal(links.length, 1, `${viewport.name} ${route}: one Settings link shows`);
+        assert.ok(
+          links[0].size.every((side) => side >= MIN_TOUCH_TARGET),
+          `${viewport.name} ${route}: ${links[0].size}`,
+        );
+        assert.ok(links[0].reachable, `${viewport.name} ${route}: the Settings link cannot be reached`);
+        assert.equal(links[0].current, route === "/settings", `${viewport.name} ${route}: current mark`);
       }
     }
   });

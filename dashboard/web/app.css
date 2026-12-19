@@ -3043,3 +3043,46 @@ details.rules ul {
   padding: 8px;
   min-width: 0;
 }
+.foot-actions {
+  display: flex;
+  gap: 6px;
+}
+.foot-actions .side-toggle {
+  flex: 1;
+  min-width: 0;
+}
+.settings-link {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--muted);
+  text-decoration: none;
+  position: relative;
+}
+.settings-link .nav-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.settings-link .ic {
+  width: 20px;
+  height: 20px;
+}
+.settings-link:hover,
+.settings-link[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+}
+.rail .foot-actions {
+  flex-direction: column;
+}
+@media (max-height: 500px) {
+  .rail .side-foot {
+    display: flex;
+  }
+}

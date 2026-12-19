@@ -535,7 +535,11 @@ function onRoute() {
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
-const routeLabel = (r: Route) => (r === "overview" ? "Overview" : (navItems().find((i) => i.route === r)?.label ?? ""));
+const routeLabel = (r: Route) =>
+  r === "overview" ? "Overview" : r === "settings" ? "Settings" : (navItems().find((i) => i.route === r)?.label ?? "");
+
+const settingsLink = (className: string) =>
+  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-tip="Settings"${current(route() === "settings")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
 const navRoute = (): Route => (route() === "overview" ? "home" : route());
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
@@ -618,7 +622,6 @@ function navItems(): NavItem[] {
   ];
   if (state.summary?.fleet)
     items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", group: "Agents" });
-  items.push({ route: "settings", icon: "settings", label: "Settings", short: "Settings", group: "Settings" });
   return items;
 }
 
@@ -674,21 +677,20 @@ function sidebar(): string {
     <div class="side-foot">
       <div class="status ${link.live ? "is-live" : "is-down"}" data-tip="${esc([link.text, link.gpu].filter(Boolean).join(" · "))}"><span class="pulse ${link.live ? "on" : ""}"></span>
         <div class="status-text"><div><b>${link.text}</b> <span class="faint">· <span data-ago></span></span></div>${link.gpu ? `<div class="status-gpu">${icon("gpu", "sm")}<span class="ellipsis">${esc(link.gpu)}</span></div>` : ""}</div></div>
-      ${toggle}
+      <div class="foot-actions">${toggle}${settingsLink("settings-link")}</div>
     </div>`;
 }
 
 function appBar(): string {
   const link = connection();
   return `<span class="sigil"></span>${projectSwitcher(false)}
-    <span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
+    ${settingsLink("settings-link")}<span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
 }
 
 function tabs(): string {
   const here = navRoute();
   const shown: Route[] = ["home", "monitor", "qa", "workflow", "runs", "review", "gallery"];
   if (state.summary?.fleet) shown.push("fleet");
-  shown.push("settings");
   regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
   return navItems()
     .filter((i) => shown.includes(i.route))
