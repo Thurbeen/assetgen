@@ -20,7 +20,7 @@ just gate
 
 The [justfile](justfile) is the only place a check's command is written. CI runs one recipe of the gate per job, and `prek install` runs the private-content check on every commit and commit message and the whole gate on every push. [docs/ci.md](docs/ci.md) lists the recipes and the checks, and says how to add one.
 
-The gate needs `just`, `uv`, Node 26 or later and `python3`.
+The gate needs `just`, `uv`, Node 26 or later, `python3`, and for the desktop app Rust through rustup and WebKitGTK 4.1.
 
 ## Skills
 

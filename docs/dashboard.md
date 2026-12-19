@@ -143,7 +143,9 @@ Two switches under `fleet`, both off by default, add controls to the Fleet page:
 | `access.secret_file` | A file holding a secret. A caller who sends it as `X-Assetgen-Secret` may act. The page asks for it once and keeps it in the tab's session storage. The file is read on every request, so it can be changed without a restart. |
 | `audit` | A JSON Lines file. Each action appends when, who, the command with the message text left out, and the exit code. |
 
-Without an allowed login or the secret, every action and the terminal answer 401. Every Fleet request must also carry the header `X-Assetgen-Fleet: 1`, which the page sends. Another site cannot send it without a CORS preflight, which the dashboard never answers. Actions are POSTs that need JSON and the same origin as the page. Task names and Question ids are checked before Fleet is called. Arguments go to `fleet` as separate arguments, never through a shell. At most 20 actions run in a minute, or `actions_per_minute`.
+The [desktop app](desktop-app.md) passes a random launch token in `ASSETGEN_APP_TOKEN` and puts it in its window's session storage; the server takes it like the secret, as the caller `app`.
+
+Without an allowed login, the secret or the launch token, every action and the terminal answer 401. Every Fleet request must also carry the header `X-Assetgen-Fleet: 1`, which the page sends. Another site cannot send it without a CORS preflight, which the dashboard never answers. Actions are POSTs that need JSON and the same origin as the page. Task names and Question ids are checked before Fleet is called. Arguments go to `fleet` as separate arguments, never through a shell. At most 20 actions run in a minute, or `actions_per_minute`.
 
 | Action | Command |
 | --- | --- |

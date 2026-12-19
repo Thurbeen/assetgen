@@ -4,7 +4,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 
 ```text
                       justfile
-          gate = workflows, large-files, lint, audit,
+          gate = workflows, large-files, lint, audit, app,
                  python-audit, typescript, python,
                  python-types, blender, klein,
                  quadwild, private-content
@@ -22,7 +22,8 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 | Recipe | What it runs | Check on a pull request |
 | --- | --- | --- |
 | `typescript` | `npm ci`, `npm run typecheck` and `npm test` in each of `core` and `dashboard`. `tsc` runs in strict mode. | `core (TypeScript)`, `dashboard (TypeScript)` |
-| `lint` | Biome's linter and formatter check over `core/` and `dashboard/`, configured in [biome.json](../biome.json): 2 spaces, 120 columns. An error, a warning or a file the formatter would change fails it; `npx biome format --write` fixes the format. | `lint (TypeScript)` |
+| `app` | `npm ci` in `core`, `npm ci` and `npm run build` in `dashboard`, then `npm ci`, `npm run typecheck` and `npm test` in `app`: it builds the [desktop app](desktop-app.md) with Cargo and launches it against a temporary store. It needs Rust through rustup and WebKitGTK 4.1; CI installs the Debian packages Tauri documents and Xvfb. | `desktop app (Tauri)` |
+| `lint` | Biome's linter and formatter check over `app/`, `core/` and `dashboard/`, configured in [biome.json](../biome.json): 2 spaces, 120 columns. An error, a warning or a file the formatter would change fails it; `npx biome format --write` fixes the format. | `lint (TypeScript)` |
 | `audit` | `npm audit` on every tracked `package-lock.json`. Any advisory fails it. | `audit (npm)` |
 | `python-audit` | `uv audit --locked` on `uv.lock`. Any advisory fails it, except the four listed under [uv audit](#uv-audit), and those only until a fixed version is out. | `audit (Python)` |
 | `python-types` | [ty](https://docs.astral.sh/ty/) over `src/` and `workers/`, configured under `[tool.ty]` in [pyproject.toml](../pyproject.toml). Any diagnostic fails it. | `types (Python)` |
