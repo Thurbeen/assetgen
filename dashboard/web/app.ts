@@ -1384,7 +1384,7 @@ function fleetView(): string {
       const waits = [
         ...t.questions.map(
           (q) =>
-            `<div><span class="badge wait">${icon("question", "sm")} ${esc(q.id)}</span>${q.text ? ` <span class="muted">${esc(q.text)}</span>` : ""}</div>`,
+            `<div><span class="badge wait">${icon("question", "sm")} ${esc(q.id)}</span>${q.text ? ` <span class="muted question-text" tabindex="0" title="${esc(q.text)}">${esc(q.text)}</span>` : ""}</div>`,
         ),
         t.paused ? `<span class="badge wait">${icon("paused", "sm")} Paused</span>` : "",
         t.needsAttention ? `<span class="badge attn">${icon("attention", "sm")} NeedsAttention</span>` : "",
@@ -1402,7 +1402,7 @@ function fleetView(): string {
       return `<div class="task"><div><b>${esc(t.name)}</b><div class="mono">${esc([t.role, t.phase].filter(Boolean).join(" · "))}</div></div>
         <div class="muted"><div>${esc(t.request)}</div>${t.step ? `<div class="mono ellipsis" title="${esc(t.step)}">${esc(t.step)}</div>` : ""}${links ? `<div>${links}</div>` : ""}${findings}${taskControls(control, t)}</div>
         <div>${waits || `<span class="faint">not waiting</span>`}</div>
-        <div style="text-align:right">${t.result ? `<span class="outcome-${esc(t.result.outcome)}" title="${esc(t.result.summary)}">${esc(t.result.outcome)} · g${t.result.generation}</span>` : `<span class="faint">no result</span>`}
+        <div class="task-result">${t.result ? `<span class="outcome-${esc(t.result.outcome)}" title="${esc(t.result.summary)}">${esc(t.result.outcome)} · g${t.result.generation}</span>` : `<span class="faint">no result</span>`}
         ${t.changes.map((u) => `<div><a href="${esc(webLink(u))}" target="_blank" rel="noreferrer">${icon("change", "sm")} ${esc(u.split("/").slice(-3).join("/").replace("/pull/", "#"))}</a></div>`).join("")}</div></div>`;
     })
     .join("")}</div>`;
