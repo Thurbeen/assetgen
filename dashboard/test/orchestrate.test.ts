@@ -447,7 +447,7 @@ describe("Fleet orchestration, switched on", () => {
   });
 
   test("the page serves the terminal emulator it loads", async () => {
-    for (const file of ["/xterm.mjs", "/xterm.css", "/fleet-control.js"])
+    for (const file of ["/xterm.mjs", "/xterm.css", "/xterm-addon-fit.mjs", "/xterm-addon-webgl.mjs", "/fleet-control.js"])
       assert.equal((await fetch(base + file)).status, 200, file);
   });
 

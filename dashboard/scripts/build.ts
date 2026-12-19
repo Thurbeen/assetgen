@@ -23,3 +23,11 @@ const xterm = join(root, "node_modules", "@xterm", "xterm");
 copyFileSync(join(xterm, "lib", "xterm.mjs"), join(dist, "xterm.mjs"));
 copyFileSync(join(xterm, "css", "xterm.css"), join(dist, "xterm.css"));
 copyFileSync(join(xterm, "LICENSE"), join(dist, "xterm.LICENSE.txt"));
+for (const [name, file] of [
+  ["addon-fit", "xterm-addon-fit"],
+  ["addon-webgl", "xterm-addon-webgl"],
+]) {
+  const addon = join(root, "node_modules", "@xterm", name);
+  copyFileSync(join(addon, "lib", `${name}.mjs`), join(dist, `${file}.mjs`));
+  copyFileSync(join(addon, "LICENSE"), join(dist, `${file}.LICENSE.txt`));
+}
