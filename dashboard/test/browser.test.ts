@@ -839,7 +839,7 @@ describe("assetgen dashboard in a browser", {
           lines: texts.map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))),
           height: Math.round(task.getBoundingClientRect().height),
           overflow: [task, ...task.querySelectorAll("*")].filter(visible).filter((e) => e.getBoundingClientRect().right > Math.min(innerWidth, task.getBoundingClientRect().right) + 1).map((e) => e.tagName + "." + e.className),
-          clipped: viewport.touch ? [...task.querySelectorAll("*")].filter(visible).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className) : [],
+          clipped: ${viewport.touch} ? [...task.querySelectorAll("*")].filter(visible).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className) : [],
           focusedLines: (() => { texts[0].focus(); const r = Math.round(texts[0].getBoundingClientRect().height / parseFloat(getComputedStyle(texts[0]).lineHeight)); texts[0].blur(); return r; })(),
         };
       })()`);
