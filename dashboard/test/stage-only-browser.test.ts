@@ -148,6 +148,12 @@ describe("run only this stage, stop after shape and greyed stages in the browser
     await browser.until(`document.querySelector('${stopAfter}')`, "the stop-after-shape button");
     await browser.evaluate(`document.querySelector('${stopAfter}').click()`);
     await eventually(() => queueEntry(world, "props-2")?.batch.stop_after === "shape", "props-2 to stop after shape");
+    const cancel = `[data-run="kettle|props-2"] [data-action="run-release"]`;
+    await browser.until(`document.querySelector('${cancel}')`, "the button that cancels the hold");
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('[data-run="kettle|props-2"] .run-actions').textContent`),
+      /Stops after shape/,
+    );
 
     const release = `[data-run="lantern|props-1"] [data-action="run-release"]`;
     await browser.until(`document.querySelector('${release}')`, "the release button");

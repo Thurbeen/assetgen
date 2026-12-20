@@ -3,7 +3,7 @@ import type { Publisher } from "./events.ts";
 import { recordEvent } from "./journal.ts";
 import { runnerLockName, tryLock } from "./lock.ts";
 import { applyReviews, loadManifests, planBatch, readReviews, type StagePlan, type Todo } from "./plan.ts";
-import { assertRunnerStore, batchProblems, readQueue, Refusal, writeEntry } from "./queue.ts";
+import { assertRunnerStore, batchProblems, readQueue, Refusal, stagesHeldAfter, writeEntry } from "./queue.ts";
 import { saveManifest } from "./runner.ts";
 import type { QueueEntry, RunnerEvent } from "./schema.ts";
 
@@ -85,6 +85,11 @@ async function publishStop(store: string, batch: string, job: StoppedJob, reason
 export function resumeBatch(store: string, name: string): Promise<StoppedJob[]> {
   return asTheOnlyWriter(store, `resume pid ${process.pid}`, async () => {
     const entry = entryOf(store, name);
+    if (entry.state !== "stopped" && entry.batch.stop_after !== undefined) {
+      delete entry.batch.stop_after;
+      writeEntry(store, entry);
+      return [];
+    }
     if (entry.state !== "stopped") throw new Refusal(`batch ${name} is ${entry.state}, not stopped: nothing to resume`);
     const { jobs, save } = jobsIn(store, entry, "stopped");
     for (const job of jobs) {
@@ -106,8 +111,11 @@ export function holdAfter(store: string, name: string, stage: string): Promise<{
   return asTheOnlyWriter(store, `hold pid ${process.pid}`, async () => {
     const entry = entryOf(store, name);
     if (SETTLED.has(entry.state)) throw new Refusal(`batch ${name} is ${entry.state}: there is nothing left to hold`);
-    const problems = batchProblems({ ...entry.batch, stop_after: stage });
+    const held = { ...entry.batch, stop_after: stage };
+    const problems = batchProblems(held);
     if (problems.length) throw new Refusal(`batch ${name}: ${problems.join("; ")}`);
+    if (stagesHeldAfter(held).size === 0)
+      throw new Refusal(`batch ${name}: nothing comes after ${stage}, so there is nothing to hold`);
     entry.batch.stop_after = stage;
     writeEntry(store, entry);
     return { batch: name, stop_after: stage };

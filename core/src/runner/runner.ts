@@ -204,6 +204,12 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
 
 const heldByItsStop = (plan: StagePlan) => stagesHeldAfter(plan.batch).has(plan.stage);
 
+function keysOnlyHeldByAStop(plans: StagePlan[]): string[] {
+  const runnable = plans.filter((plan) => plan.kind === "runnable");
+  const free = new Set(runnable.filter((plan) => !heldByItsStop(plan)).map((plan) => plan.key));
+  return runnable.filter((plan) => heldByItsStop(plan) && !free.has(plan.key)).map((plan) => plan.key);
+}
+
 const stoppedByACheck = (plan: StagePlan): plan is StagePlan & { kind: "done" } =>
   plan.kind === "done" && plan.record.state === "produced" && checksNotPassed(plan.record).length > 0;
 
@@ -433,13 +439,14 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   };
 
   let plans: StagePlan[] = [];
+  const heldKeysOf = (among: StagePlan[]) => new Set([...held.keys(), ...keysOnlyHeldByAStop(among)]);
 
   const attemptRented = async (job: PlannedJob, group: RentedGroup): Promise<Outcome> => {
     const dir = join(jobsDir(store), job.key);
     const outcome = await (async (): Promise<Outcome> => {
       const worker = own(job.batch.workers, workerNameOf(job));
       if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
-      const placed = await rentals.place(group, plans, new Set(held.keys()), job.key);
+      const placed = await rentals.place(group, plans, heldKeysOf(plans), job.key);
       if ("held" in placed) return { state: "held", reason: placed.held };
       const document = jobDocument(job, commit);
       prepareFolder(store, job, document, dir);
@@ -630,7 +637,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       for (const plan of plans)
         if (plan.kind === "runnable" && plan.previous?.state === "stopped")
           held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
-      const heldKeys = new Set(held.keys());
+      const heldKeys = heldKeysOf(plans);
       await rentals.settle(plans, heldKeys);
       const deferred = deferredStages(plans);
       const startable = plans.filter((plan) => !deferred.has(stageOf(plan)) && !heldByItsStop(plan));

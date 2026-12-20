@@ -81,6 +81,7 @@ export type Run = {
   round: string;
   refusal?: string;
   stop?: string;
+  stopAfter?: string;
   cost: number;
   steps: Step[];
 };
@@ -422,6 +423,7 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
         round: batch.round,
         ...(refusal ? { refusal } : {}),
         ...(!refusal && entry.state === "stopped" && entry.stop ? { stop: entry.stop.reason } : {}),
+        ...(batch.stop_after === undefined ? {} : { stopAfter: batch.stop_after }),
         cost: rentals.instances
           .filter((instance) => instance.batch === batch.name)
           .reduce((sum, instance) => sum + instance.cost, 0),

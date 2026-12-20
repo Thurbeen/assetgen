@@ -291,6 +291,7 @@ type Run = {
   round: string;
   refusal?: string;
   stop?: string;
+  stopAfter?: string;
   cost: number;
   steps: Step[];
 };
@@ -3251,7 +3252,11 @@ function runActions(run: Run): string {
   const batch = esc(run.batch);
   if (run.state === "stopped")
     return `<div class="row run-actions"><button class="btn" data-action="run-release" data-batch="${batch}">${icon("runs", "sm")} Release</button></div>`;
-  const shapeAhead = run.steps.some((s) => s.kind === "stage" && s.stage === SHAPE_STAGE && s.state !== "done");
+  if (run.stopAfter)
+    return `<div class="row run-actions"><span class="mono note">Stops after ${esc(run.stopAfter)}</span><button class="btn ghost" data-action="run-release" data-batch="${batch}">Don't stop</button></div>`;
+  const stages = run.steps.filter((s) => s.kind === "stage");
+  const shape = stages.findIndex((s) => s.stage === SHAPE_STAGE);
+  const shapeAhead = shape >= 0 && shape < stages.length - 1 && stages[shape]?.state !== "done";
   return HOLDS.includes(run.state) && shapeAhead
     ? `<div class="row run-actions"><button class="btn ghost" data-action="run-stop-after" data-batch="${batch}">Stop after ${SHAPE_STAGE}</button></div>`
     : "";

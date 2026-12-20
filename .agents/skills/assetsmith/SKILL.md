@@ -21,7 +21,7 @@ The app commands act on the first project of the dashboard config; `--project ID
 1. `$ batch add <batch.json>` checks a batch file and queues it. `$ batch list` shows the queue.
 2. `$ batch run [<batch>]` runs every job that can start. A job whose key already has a record is skipped. Only one GPU stage runs at a time on an 8 GB card: never start two runs at once.
 3. `$ batch stop <batch> --reason "<why>"` stops a batch and keeps its job folders; `$ batch resume <batch>` lets the next run start it again.
-4. `$ batch stop-after <batch> [<stage>]` ends the batch's run once that stage (default `shape`) is done; the later stages stay held, shown blocked with "stopped after shape", until `$ batch resume <batch>` releases them.
+4. `$ batch stop-after <batch> [<stage>]` ends the batch's run once that stage (default `shape`) is done; the later stages stay held, shown blocked with "stopped after shape", until `$ batch resume <batch>` releases them. Before the stop is reached, `$ batch resume <batch>` cancels the hold.
 5. `$ batch only <asset> <stage>` queues one stage of one asset alone, from the newest batch that runs it. It is refused, naming the missing input, when an earlier stage is not produced, and nothing after it is queued. `$ estimate only <asset> <stage>` gives its estimate first.
 6. `$ run list` shows every run and the state of its steps; `$ run show <asset>` one asset's timeline.
 

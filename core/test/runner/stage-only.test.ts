@@ -113,3 +113,16 @@ test("run only this stage refuses a stage already queued alone", async () => {
   );
   assert.equal(readQueue(world.store).length, 2);
 });
+
+test("resume cancels a hold the batch has not reached yet, and a hold with nothing after it is refused", async () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "props-6", ["lantern"], POST_PROCESS)).code, 0);
+  await holdAfter(world.store, "props-6", "shape");
+  await resumeBatch(world.store, "props-6");
+  assert.equal(queueEntry(world, "props-6").batch.stop_after, undefined);
+  assert.equal(cli(world, "run").code, 0);
+  assert.equal(queueEntry(world, "props-6").state, "done");
+
+  assert.equal(addBatch(world, batch(world, "props-7", ["kettle"], POST_PROCESS.slice(0, 2))).code, 0);
+  await assert.rejects(holdAfter(world.store, "props-7", "shape"), /nothing comes after shape/);
+});
