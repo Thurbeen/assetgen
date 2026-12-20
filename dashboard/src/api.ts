@@ -1,0 +1,77 @@
+import { createHash } from "node:crypto";
+import type { Config, Dashboard } from "./config.ts";
+import { createProject } from "./onboarding.ts";
+import { fleetControlSummary } from "./orchestrate.ts";
+import { assetTimeline, findings, Refused, reviewState } from "./review.ts";
+import { settingsState } from "./settings.ts";
+import { designPick, forgottenRentals, runCounts, runEstimate, stageReview, steps, workflow } from "./steps.ts";
+
+export type Scope = { dashboard: Dashboard; config: Config; env: NodeJS.ProcessEnv; agentTask?: string };
+export type Setup = { configFile: string; env: NodeJS.ProcessEnv; running: boolean };
+export type Input = Record<string, unknown>;
+
+export const projectOf = (config: Config) => ({
+  id: config.id,
+  name: config.name,
+  ...(config.profile ? { profile: config.profile } : {}),
+});
+
+export function projects(dashboard: Dashboard) {
+  return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
+}
+
+function runCountsOf(config: Config) {
+  const { waitingOnUser, ...runs } = runCounts(config);
+  return { runs, waitingOnUser };
+}
+
+export function summary(dashboard: Dashboard, config: Config) {
+  const review = reviewState(config);
+  const qa = findings(config);
+  return {
+    ...projects(dashboard),
+    project: projectOf(config),
+    kinds: config.kinds,
+    fleet: Boolean(config.fleet),
+    fleetControl: fleetControlSummary(config),
+    palette: Boolean(config.palette),
+    device: Boolean(config.device),
+    counts: {
+      toReview: review.toReview.length,
+      rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
+      approved: review.approved.length,
+      commented: review.commented.length,
+      waitingQa: review.waitingQa.length,
+      openFindings: qa.items.filter((f) => f.open).length,
+      forgottenRentals: forgottenRentals(config),
+      ...runCountsOf(config),
+    },
+    workflowDigest: createHash("sha1")
+      .update(JSON.stringify(workflow(config)))
+      .digest("hex")
+      .slice(0, 16),
+  };
+}
+
+function timeline({ config }: Scope, input: Input) {
+  const found = assetTimeline(config, typeof input.id === "string" ? input.id : "");
+  if (!found) throw new Refused(404, "not found");
+  return found;
+}
+
+export const ROUTES = {
+  "GET /api/projects": ({ dashboard }: Scope) => projects(dashboard),
+  "GET /api/summary": ({ dashboard, config }: Scope) => summary(dashboard, config),
+  "GET /api/workflow": ({ config }: Scope) => workflow(config),
+  "GET /api/steps": ({ config }: Scope) => steps(config),
+  "GET /api/asset": timeline,
+  "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),
+  "GET /api/estimate": ({ config }: Scope, input: Input) =>
+    runEstimate(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
+  "POST /api/designs/pick": ({ config, agentTask }: Scope, body: unknown) => designPick(config, body, agentTask),
+  "POST /api/stage-reviews": ({ config, agentTask }: Scope, body: unknown) => stageReview(config, body, agentTask),
+  "POST /api/onboarding/project": ({ configFile, env, running }: Setup, body: unknown) =>
+    createProject(configFile, body, env, running),
+};
+
+export type Route = keyof typeof ROUTES;

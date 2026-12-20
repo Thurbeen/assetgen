@@ -1,21 +1,19 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { envVar, migrateLegacyRoots } from "./compat.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
-import { openRentals, type Rentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
+import { openRentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
-import { nvidiaSmiProbe } from "./runner/gpu.ts";
-import { GPU_LOCK_NAME, runnerLockName, tryLock } from "./runner/lock.ts";
+import { runnerLockName, tryLock } from "./runner/lock.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
 import { parseBatch } from "./documents.ts";
 import { refuseOverAgentCap } from "./estimate.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
-import { type RunReport, runQueue } from "./runner/runner.ts";
+import { runLines, runLocally } from "./runner/local.ts";
 import { resumeBatch, stopBatch } from "./runner/stop.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
@@ -98,33 +96,6 @@ function options() {
   } catch (error) {
     refuse((error as Error).message);
   }
-}
-
-function commit(): string {
-  const given = envVar(process.env, "COMMIT");
-  if (given) return given;
-  try {
-    return execFileSync("git", ["-C", import.meta.dirname, "rev-parse", "HEAD"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    return "unknown";
-  }
-}
-
-function runLines(report: RunReport): string[] {
-  return [
-    ...report.refused.map((r) => `refused  batch ${r.batch}: ${r.reason}`),
-    ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${f.batch}): ${f.error}`),
-    ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${w.batch}): ${w.reason}`),
-    ...report.rentals.map(
-      (r) =>
-        `rented   batch ${r.batch}, worker ${r.worker}: ${r.outcome}, ${r.jobs} jobs ran, ${r.remaining} remain${r.cost === undefined ? "" : `, $${r.cost.toFixed(4)} for ${(r.billed_seconds ?? 0).toFixed(1)} s`}${r.reason ? ` (${r.reason})` : ""}`,
-    ),
-    ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
-    `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
-  ];
 }
 
 if (process.argv[2] === "project") {
@@ -262,28 +233,9 @@ async function main(): Promise<number> {
   }
   if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
   if (command === "run" && rest.length === 0) {
-    const fleet = fleetPublisher();
-    if (!fleet) console.error("assetsmith: fleet is not installed: events are not published");
-    const warn = (message: string) => console.error(`assetsmith: ${message}`);
-    const stopOnASignal = (rentals: Rentals) => {
-      let stopping = false;
-      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-        process.on(signal, () => {
-          if (stopping) return;
-          stopping = true;
-          void rentals.closeAll("stopped").finally(() => process.exit(EXIT_FAILED));
-        });
-    };
-    const report = await runQueue({
-      store: store as string,
-      onRentals: stopOnASignal,
-      publish: fleet ?? silent,
-      gpu: nvidiaSmiProbe(),
-      gpuLock: envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME,
-      commit: commit(),
-      warn,
-      ...(values.batch === undefined ? {} : { only: values.batch }),
-    });
+    const report = await runLocally(store as string, values.batch, (message) =>
+      console.error(`assetsmith: ${message}`),
+    );
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
   }

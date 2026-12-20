@@ -109,6 +109,12 @@ async function listPods(config: Config, env: NodeJS.ProcessEnv) {
   }
 }
 
+export function switchRentals(config: Config, enabled: boolean) {
+  storeExists(config);
+  setRentalsEnabled(config.store, enabled);
+  return { ok: true, enabled };
+}
+
 export async function settingsAction(
   dashboard: Dashboard,
   config: Config,
@@ -153,11 +159,7 @@ export async function settingsAction(
   if (action === "rentals") {
     const enabled = (body as { enabled?: unknown } | null)?.enabled;
     if (typeof enabled !== "boolean") throw new Refused(400, "enabled must be true or false");
-    return done("rentals", () => {
-      storeExists(config);
-      setRentalsEnabled(config.store, enabled);
-      return { ok: true, enabled };
-    });
+    return done("rentals", () => switchRentals(config, enabled));
   }
   if (action === "roots") {
     if ((body as { check?: unknown } | null)?.check === true) return rootsCheck(dashboard, config, body).report;
