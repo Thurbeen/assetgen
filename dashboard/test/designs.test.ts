@@ -405,6 +405,14 @@ describe("picking again at gate 1", () => {
       await browser.close();
     }
   });
+  test("with rentals off, a pick from another round is refused while the batch A of an earlier pick waits in the queue", async () => {
+    assert.equal((await pickIn(base, "jug", "r1", 1)).status, 200);
+    writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
+    const picked = await pickIn(base, "jug", "r1-2", 3);
+    assert.equal(picked.status, 409);
+    assert.match(((await picked.json()) as { error: string }).error, /a1-jug is queued with an earlier pick/);
+    assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
+  });
 });
 
 describe("picking again after the pick fed a later stage", () => {
@@ -504,9 +512,11 @@ describe("picking again after the pick fed a later stage", () => {
     assert.deepEqual(conceptOf(), outputs, "the concept drawn from design 1 is kept");
   });
 
-  test("a new pick keeps the batch A that started a later stage, never takes another asset's batch, and replaces its own unstarted one", async () => {
+  test("a new pick stops the batch A that started a later stage and keeps it, never takes another asset's batch, and replaces its own unstarted one", async () => {
     server.kill();
     assert.equal(addBatch(world, batch(world, "a1-bowl-2", ["cup"], [stage("concept")])).code, 0);
+    for (const entry of readQueue(world.store))
+      if (entry.batch.name === "a1-bowl") writeEntry(world.store, { ...entry, state: "waiting" });
     writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
     ({ base, server } = await serve(world, { batch_a: BATCH_A }));
 
@@ -517,5 +527,9 @@ describe("picking again after the pick fed a later stage", () => {
     assert.equal(second.status, 200, await second.clone().text());
     assert.deepEqual(await second.json(), { batch: "a1-bowl-3" });
     assert.deepEqual(queued(), ["previews-bowl bowl", "a1-bowl bowl", "a1-bowl-2 cup", "a1-bowl-3 bowl"]);
+    const superseded = readQueue(world.store).find((entry) => entry.batch.name === "a1-bowl");
+    assert.equal(superseded?.state, "stopped");
+    assert.match(superseded?.stop?.reason ?? "", /replaced by the pick of design 3 of round r1/);
+    assert.ok(conceptOf(), "the concept drawn from design 1 is kept");
   });
 });
