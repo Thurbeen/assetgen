@@ -75,3 +75,17 @@ test("a rerun with the same params is refused: the job it names is already produ
     (error: unknown) => error instanceof Refusal && /change a param/.test(error.message),
   );
 });
+
+test("a rerun of a round whose inputs the newest batch no longer gives is refused, and names the round", () => {
+  const world = firstRun();
+  const stages = [stage("concept"), stage("shape", { needs: ["concept"] })];
+  const redrawn = { id: "lantern", kind: "prop", params: { concept: { seed: 9 } } };
+  assert.equal(addBatch(world, batch(world, "props-2", [redrawn], stages)).code, 0);
+  assert.equal(cli(world, "run").code, 0);
+
+  assert.throws(
+    () => queueRerun(world.store, { asset: "lantern", stage: "shape", round: "r1", params: { seed: 3 } }, undefined),
+    (error: unknown) => error instanceof Refusal && /inputs of round r1/.test(error.message),
+  );
+  queueRerun(world.store, { asset: "lantern", stage: "shape", params: { seed: 3 } }, undefined);
+});

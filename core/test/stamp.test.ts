@@ -50,6 +50,23 @@ test("a .glb carries its provenance in asset.extras, and its mesh is unchanged",
   assert.equal(readFileSync(path).readUInt32LE(8), readFileSync(path).length, "the header length matches the file");
 });
 
+test("a PNG with no end chunk and a .glb whose JSON chunk runs past the file are left as they are", async () => {
+  const folder = scratchFolder();
+  const png = writePng(folder, "cut", 4, 4, () => [0, 0, 0, 255]);
+  const glbPath = await writeGlb(folder, "cut", [cube()]);
+  const pngBytes = readFileSync(png);
+  writeFileSync(png, pngBytes.subarray(0, pngBytes.length - 12));
+  const glbBytes = Buffer.from(readFileSync(glbPath));
+  glbBytes.writeUInt32LE(glbBytes.length * 2, 12);
+  writeFileSync(glbPath, glbBytes);
+  for (const path of [png, glbPath]) {
+    const before = readFileSync(path);
+    assert.equal(stampFile(path, STAMP), false, path);
+    assert.deepEqual(readFileSync(path), before);
+    assert.equal(readStamp(path), undefined);
+  }
+});
+
 test("a file of another format, or one that is not what its name says, is left as it is", () => {
   const folder = scratchFolder();
   for (const [name, bytes] of [

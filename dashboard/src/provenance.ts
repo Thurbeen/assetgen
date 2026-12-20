@@ -120,7 +120,7 @@ export function provenanceOf(store: string, path: string): Provenance | undefine
   if (!asset || !SAFE_ASSET.test(asset) || !file || rest.includes("..")) return undefined;
   const stamp = readStamp(fileIn(store, path)) ?? null;
   const recorded = recordedIn(store, asset, file);
-  const stampMissing = stamp === null && carriesStamps(file);
+  const stampMissing = stamp === null && carriesStamps(file) && existsSync(fileIn(store, path));
   const rerun = existsSync(join(store, PIPELINE, "store.json"));
   if (recorded) return { asset, ...recorded, stamp, stampMissing, rerun };
   if (stamp) return { asset, stage: stamp.stage, round: stamp.round, ...UNRECORDED, stamp, stampMissing, rerun };

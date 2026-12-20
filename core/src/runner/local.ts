@@ -7,6 +7,7 @@ import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
 import { GPU_LOCK_NAME } from "./lock.ts";
 import { own } from "./files.ts";
+import { canonicalJson } from "./key.ts";
 import { applyReviews, isProduced, loadManifest, loadManifests, planBatch, readReviews } from "./plan.ts";
 import { addToQueue, Refusal, readQueue } from "./queue.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
@@ -154,7 +155,7 @@ export function queueStageOnly(store: string, request: StageOnly, agentTask: str
   return addToQueue(store, batch, `the ${request.stage} of ${request.asset} alone`);
 }
 
-export function rerunSource(store: string, { asset, stage, round }: RerunSource) {
+function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
   const rounds = Object.entries(loadManifest(store, asset)?.rounds ?? {})
     .filter(([name]) => round === undefined || name === round)
     .map(([name, entry]) => ({ name, created: Date.parse(entry.created_at), record: own(entry.stages, stage) }))
@@ -162,12 +163,18 @@ export function rerunSource(store: string, { asset, stage, round }: RerunSource)
     .sort((a, b) => b.created - a.created);
   const found = rounds[0];
   if (!found?.record) throw new Refusal(`${asset} has no produced ${stage}${round ? ` in round ${round}` : ""}`);
-  const { redo_comments: _comments, ...params } = found.record.params;
-  return { asset, stage, round: found.name, params };
+  return { round: found.name, record: found.record };
+}
+
+export function rerunSource(store: string, request: RerunSource) {
+  const { round, record } = rerunRecord(store, request);
+  const { redo_comments: _comments, ...params } = record.params;
+  return { asset: request.asset, stage: request.stage, round, params };
 }
 
 export function rerunBatch(store: string, request: Rerun): Batch {
-  const { params } = rerunSource(store, request);
+  const { round, record } = rerunRecord(store, request);
+  const { params } = rerunSource(store, { ...request, round });
   const queue = readQueue(store);
   const source = sourceBatch(queue, request);
   const prefix = `${source.name}.${request.asset}.${request.stage}${RERUN}`;
@@ -177,6 +184,10 @@ export function rerunBatch(store: string, request: Rerun): Batch {
   if (target?.kind === "done")
     throw new Refusal(
       `these params give the job ${request.stage} of ${request.asset} already produced in round ${target.round}: change a param to rerun it`,
+    );
+  if (target?.kind === "runnable" && canonicalJson(target.identity.inputs) !== canonicalJson(record.inputs))
+    throw new Refusal(
+      `${request.stage} of ${request.asset} would not run on the inputs of round ${round}: batch ${source.name} now gives it other inputs, so rerun it from the newest round`,
     );
   return batch;
 }

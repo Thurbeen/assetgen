@@ -3276,7 +3276,8 @@ function editedParams(form: HTMLFormElement, params: Record<string, unknown>): R
       if (!isScalar(value)) return [name, value];
       if (typeof value === "boolean") return [name, data.has(`param:${name}`)];
       const given = String(data.get(`param:${name}`) ?? "");
-      return [name, typeof value === "number" && given.trim() !== "" ? Number(given) : given];
+      if (typeof value === "number") return [name, given.trim() === "" ? value : Number(given)];
+      return [name, given];
     }),
   );
 }

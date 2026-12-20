@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { crc32 } from "node:zlib";
 import { NAME } from "./compat.ts";
 
@@ -14,6 +14,7 @@ export type Stamp = {
 };
 
 type Format = {
+  head: (path: string) => Buffer;
   read: (bytes: Buffer) => unknown;
   write: (bytes: Buffer, stamp: Stamp) => Buffer;
 };
@@ -63,6 +64,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
 }
 
 const png: Format = {
+  head: (path) => readFileSync(path),
   read(bytes) {
     const chunk = pngChunks(bytes).find((c) => c.type === PNG_TEXT && keywordOf(c.data) === NAME);
     return chunk ? JSON.parse(chunk.data.toString("latin1", NAME.length + 1)) : undefined;
@@ -87,7 +89,23 @@ function glbParts(bytes: Buffer): { json: Gltf; rest: Buffer } {
   return { json, rest: bytes.subarray(end) };
 }
 
+function glbHead(path: string): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const header = Buffer.alloc(GLB_HEADER_BYTES + GLB_CHUNK_HEADER_BYTES);
+    const got = readSync(fd, header, 0, header.length, 0);
+    if (got < header.length) throw new NotTheFormat();
+    const size = Math.min(header.length + header.readUInt32LE(GLB_HEADER_BYTES), fstatSync(fd).size);
+    const head = Buffer.alloc(size);
+    readSync(fd, head, 0, size, 0);
+    return head;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 const glb: Format = {
+  head: glbHead,
   read(bytes) {
     return glbParts(bytes).json.asset?.extras?.[NAME];
   },
@@ -141,6 +159,6 @@ const isStamp = (value: unknown): value is Stamp =>
 export function readStamp(path: string): Stamp | undefined {
   const format = formatOf(path);
   if (!format || !existsSync(path)) return undefined;
-  const found = attempt(() => format.read(readFileSync(path)));
+  const found = attempt(() => format.read(format.head(path)));
   return isStamp(found) ? found : undefined;
 }
