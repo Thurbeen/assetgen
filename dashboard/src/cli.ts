@@ -242,6 +242,7 @@ export const COMMANDS: Record<string, Command> = {
     },
     line: (result: { ok: boolean; problems?: string[] }) =>
       result.ok ? "done" : `refused: ${(result.problems ?? []).join("; ")}`,
+    failed: (result: { ok: boolean }) => !result.ok,
   },
 };
 

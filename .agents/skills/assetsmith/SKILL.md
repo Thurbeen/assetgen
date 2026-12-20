@@ -25,7 +25,7 @@ The app commands act on the first project of the dashboard config; `--project ID
 
 Rentals spend money. They run only when the store's settings allow them, and only a person turns them on, in the app. `$ settings get` shows whether they are on, and each project's storage roots. `$ settings set rentals off` switches them off.
 
-To move a project's store, bulk folder or the default bulk root: `$ settings set store <folder> --check` reports what the move finds, without changing anything. Run it again without `--check` to apply the move; `--confirm-empty` is needed when the new folder is empty and the old one is not. Moving the files is the person's job.
+To move a project's store, bulk folder or the default bulk root: `$ settings set store <folder> --check` reports what the move finds, without changing anything. Run it again without `--check` to apply the move; `--confirm-empty` is needed when the new folder is empty and the old one is not. A check that finds a problem exits 1. Moving the files is the person's job, and a dashboard that is already running shows the new root after its next start.
 
 ## Gates and reviews
 

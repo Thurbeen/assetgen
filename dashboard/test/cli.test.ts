@@ -321,6 +321,16 @@ describe("settings set changes a storage root with the settings route's own acti
     assert.equal(JSON.parse(readFileSync(at.config, "utf8")).projects[0].store, at.world.store);
   });
 
+  test("a check that finds a problem prints its report and exits 1", () => {
+    const file = join(elsewhere, "a-file");
+    writeFileSync(file, "not a folder");
+    const done = run(at, "settings", "set", "store", file, "--check");
+    assert.equal(done.code, 1, done.stderr);
+    const report = JSON.parse(done.stdout) as { ok: boolean; problems: string[] };
+    assert.equal(report.ok, false);
+    assert.match(report.problems.join("; "), /is not a folder/);
+  });
+
   test("a body that is not an object is a 400 refusal, not a crash", async () => {
     const dashboard = loadDashboard(at.config, undefined);
     const config = dashboard.projects[0] as Scope["config"];
