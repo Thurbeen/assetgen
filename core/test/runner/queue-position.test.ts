@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stepsReport } from "../../src/steps.ts";
+import { rentalWorld, rentedWorker, writeSettings } from "../rental/support.ts";
 import { addBatch, batch, cli, fakeWorker, makeWorld, readManifestJson, review, stage, started } from "./support.ts";
 
 const twoStages = [stage("concept"), stage("views", { needs: ["concept"] })];
@@ -90,5 +91,30 @@ test("jobs a worker takes together share their place, and the jobs after them co
     { at: "yak/concept", ahead: 0 },
     { at: "anvil/concept", ahead: 1 },
     { at: "bucket/concept", ahead: 1 },
+  ]);
+});
+
+test("a rented job goes alone, as the runner sends it, and local jobs of the same worker group after it", () => {
+  const world = rentalWorld();
+  writeSettings(world, { enabled: true, ceiling: 100, baseUrl: "http://127.0.0.1:9" });
+  const worker = rentedWorker();
+  const gpu = { ...worker, transport: { kind: "http" as const, url: "http://127.0.0.1:9", batch: 3 } };
+  addBatch(
+    world,
+    batch(
+      world,
+      "a-first",
+      ["anvil", "bucket"],
+      [stage("shape", { worker: "gpu", placement: "rented" }), stage("preview", { worker: "gpu" })],
+      {
+        workers: { gpu },
+      },
+    ),
+  );
+  assert.deepEqual(positions(world.store), [
+    { at: "anvil/shape", ahead: 0 },
+    { at: "anvil/preview", ahead: 1 },
+    { at: "bucket/preview", ahead: 1 },
+    { at: "bucket/shape", ahead: 3 },
   ]);
 });
