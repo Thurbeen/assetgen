@@ -592,6 +592,31 @@ describe("assetsmith dashboard in a browser", {
     assert.deepEqual(moved, []);
   });
 
+  test("a zoomed image stays where it is when its provenance arrives after the zoom", async () => {
+    await at(desktop, GALLERY_ASSET);
+    await browser.evaluate(`(() => {
+      const fetchNow = window.fetch;
+      const held = [];
+      window.releaseProvenance = () => held.splice(0).forEach((release) => release());
+      window.fetch = (url, init) =>
+        String(url).includes("/api/provenance")
+          ? new Promise((release) => held.push(release)).then(() => fetchNow(url, init))
+          : fetchNow(url, init);
+    })()`);
+    await press("main [data-lightbox]");
+    await press("#lightbox footer .chip:not([aria-pressed=true])");
+    await browser.until("document.querySelector('#lightbox img')?.complete", "the viewer");
+    await press("#lightbox .frame img");
+    await browser.until("document.querySelector('#lightbox .frame').scrollTop > 0", "the zoomed image to centre");
+    const scroll =
+      "(() => { const f = document.querySelector('#lightbox .frame'); return [f.scrollLeft, f.scrollTop]; })()";
+    const centred = await browser.evaluate<number[]>(scroll);
+    await browser.evaluate("window.releaseProvenance()");
+    await browser.until("document.querySelector('#lightbox .provenance')", "the provenance panel");
+    assert.deepEqual(await browser.evaluate<number[]>(scroll), centred);
+    await browser.key("Escape");
+  });
+
   test("the chart is readable: it names its scale and reads out the hour under a finger", async () => {
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, "/monitor");
