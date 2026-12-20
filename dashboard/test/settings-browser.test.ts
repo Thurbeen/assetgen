@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-the-settings-browser";
 const chromium = findChromium();
 const SIZES = VIEWPORTS.filter(({ name }) => name === "desktop" || name === "phone-390");
@@ -17,15 +15,6 @@ const writeJson = (path: string, data: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(data));
 };
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 const VISIBLE_DIALOG = `document.querySelector("dialog.fleet-dialog[open]")`;
 
@@ -51,21 +40,9 @@ describe("the storage roots dialog in a browser", {
       projects: [{ id: "lantern", name: "Lantern", store: join(root, "synced", "lantern-store") }],
       fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], {
-      stdio: "ignore",
+    ({ server, base } = await startDashboard(["--config", config], {
       env: { PATH: process.env.PATH ?? "", XDG_STATE_HOME: join(root, "state") },
-    });
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        break;
-      } catch {
-        if (i === 99) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    }));
     browser = await Browser.launch(chromium as string);
   });
 

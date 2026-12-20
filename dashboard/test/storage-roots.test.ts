@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -13,16 +13,14 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { bulkRootInConfig } from "../../core/src/bulk.ts";
 import { type Lock, runnerLockName, tryLock } from "../../core/src/runner/lock.ts";
 import { addToQueue, initStore, writeEntry } from "../../core/src/runner/queue.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-roots";
 
 const writeJson = (path: string, data: unknown) => {
@@ -30,31 +28,8 @@ const writeJson = (path: string, data: unknown) => {
   writeFileSync(path, JSON.stringify(data));
 };
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-async function startDashboard(config: string, env: Record<string, string>) {
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], {
-    stdio: "ignore",
-    env: { PATH: process.env.PATH ?? "", ...env },
-  });
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`${base}/api/summary`);
-      return { base, server };
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  throw new Error("the dashboard never answered");
+async function startServer(config: string, env: Record<string, string>) {
+  return startDashboard(["--config", config], { env: { PATH: process.env.PATH ?? "", ...env } });
 }
 
 function listing(root: string): Record<string, number> {
@@ -128,7 +103,7 @@ describe("editing the storage roots from Settings", () => {
         actions_per_minute: 1000,
       },
     });
-    ({ base, server } = await startDashboard(config, { XDG_STATE_HOME: state }));
+    ({ base, server } = await startServer(config, { XDG_STATE_HOME: state }));
   });
 
   after(() => {
@@ -370,7 +345,7 @@ describe("the id hint and a single-store config", () => {
       fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
       ...data,
     });
-    const started = await startDashboard(config, { XDG_STATE_HOME: join(root, "state"), ...env });
+    const started = await startServer(config, { XDG_STATE_HOME: join(root, "state"), ...env });
     servers = [...servers, started.server];
     return { ...started, config };
   };
@@ -416,7 +391,7 @@ describe("the id hint and a single-store config", () => {
     const link = join(root, "linked", "dashboard.json");
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(target, link);
-    const started = await startDashboard(link, { XDG_STATE_HOME: join(root, "state") });
+    const started = await startServer(link, { XDG_STATE_HOME: join(root, "state") });
     servers = [...servers, started.server];
     const res = await fetch(`${started.base}/p/default/api/settings/roots`, {
       method: "POST",
