@@ -75,3 +75,20 @@ test("a failed job, which the runner does not retry in the same run, is not coun
   addBatch(world, batch(world, "b-second", ["newcomer"], [stage("concept")]));
   assert.deepEqual(positions(world.store), [{ at: "newcomer/concept", ahead: 0 }]);
 });
+
+test("jobs a worker takes together share their place, and the jobs after them count the whole group", () => {
+  const world = makeWorld();
+  const together = { ...fakeWorker(world), transport: { kind: "http" as const, url: "http://127.0.0.1:9", batch: 3 } };
+  addBatch(world, batch(world, "a-first", ["yak"], [stage("concept")]));
+  addBatch(
+    world,
+    batch(world, "b-second", ["anvil", "bucket"], [stage("concept", { worker: "together" })], {
+      workers: { together },
+    }),
+  );
+  assert.deepEqual(positions(world.store), [
+    { at: "yak/concept", ahead: 0 },
+    { at: "anvil/concept", ahead: 1 },
+    { at: "bucket/concept", ahead: 1 },
+  ]);
+});

@@ -18,6 +18,7 @@ import {
   type StagePlan,
 } from "./runner/plan.ts";
 import { own } from "./runner/files.ts";
+import { jobsToSendWith } from "./runner/runner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
@@ -341,8 +342,11 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
     ),
   );
   const positions = new Map<string, number>();
-  for (const [ahead, job] of runOrder(plans, held).entries())
-    if (!positions.has(job.key)) positions.set(job.key, ahead);
+  let ahead = 0;
+  for (const sent of runOrder(plans, held, jobsToSendWith)) {
+    for (const job of sent) if (!positions.has(job.key)) positions.set(job.key, ahead);
+    ahead += sent.length;
+  }
   return positions;
 }
 

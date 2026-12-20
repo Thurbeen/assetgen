@@ -99,7 +99,7 @@ const variantNameOf = (job: PlannedJob): string => {
 const workerNameOf = (job: PlannedJob): string =>
   job.batch.stages.find((stage) => stage.stage === job.stage)?.worker ?? "";
 
-function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: ReadonlySet<string>): PlannedJob[] {
+export function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: ReadonlySet<string>): PlannedJob[] {
   const worker = own(job.batch.workers, workerNameOf(job));
   const most = worker ? jobsSentTogether(worker) : 1;
   const others = plans

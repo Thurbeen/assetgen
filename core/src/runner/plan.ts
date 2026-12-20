@@ -370,12 +370,15 @@ export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePl
   return best;
 }
 
-export function runOrder(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo)[] {
-  const order: (StagePlan & Todo)[] = [];
+export type SendWith = (job: StagePlan & Todo, plans: StagePlan[], held: ReadonlySet<string>) => (StagePlan & Todo)[];
+
+export function runOrder(plans: StagePlan[], held: ReadonlySet<string>, sendWith: SendWith): (StagePlan & Todo)[][] {
+  const order: (StagePlan & Todo)[][] = [];
   const taken = new Set(held);
   for (let job = nextJob(plans, taken); job; job = nextJob(plans, taken)) {
-    order.push(job);
-    taken.add(job.key);
+    const sent = sendWith(job, plans, taken);
+    order.push(sent);
+    for (const together of sent) taken.add(together.key);
   }
   return order;
 }
