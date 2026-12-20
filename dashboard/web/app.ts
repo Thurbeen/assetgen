@@ -757,7 +757,7 @@ function sidebar(): string {
   const toggle = narrowOrShort.matches
     ? ""
     : `<button class="side-toggle" data-action="collapse" aria-expanded="${!rail}" data-tip="${rail ? "Expand sidebar" : "Collapse sidebar"}">${icon(rail ? "expand" : "collapse")}<span class="nav-label">${rail ? "Expand sidebar" : "Collapse sidebar"}</span><kbd>[</kbd></button>`;
-  return `<div class="brand"><span class="sigil"></span><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></div>
+  return `<div class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></div>
     ${projectSwitcher(true)}
     <nav class="nav" id="side-nav" aria-label="Sections">${lists}</nav>
     <div class="side-foot">
@@ -770,7 +770,7 @@ function sidebar(): string {
 
 function appBar(): string {
   const link = connection();
-  return `<span class="sigil"></span>${projectSwitcher(false)}
+  return `<img class="sigil" src="/icon-small.svg" alt="">${projectSwitcher(false)}
     ${settingsLink("settings-link")}<span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
 }
 
