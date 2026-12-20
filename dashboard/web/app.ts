@@ -2382,7 +2382,7 @@ function projectState(p: StartProject): string {
   if (p.assets === 0)
     return `<p class="start-next">This project has no assets yet, so every stage is empty. Add the assets your game needs: list them in a batch file, then run ${command(`assetsmith batch add my-assets.json --project ${p.id}`)}.</p>`;
   if (p.neverRun === p.assets)
-    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command("assetsmith batch run")} or from the board.</p>`;
+    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`assetsmith batch run --project ${p.id}`)} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))
     .join("")}</div>`;

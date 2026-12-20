@@ -176,6 +176,18 @@ describe("the shell, its navigation and its states", {
         ),
         "the panel's content fills it, so only a click outside closes it",
       );
+      await browser.evaluate("document.querySelector('#machine').close()");
+      await browser.evaluate(
+        `[...document.querySelectorAll('[data-action="open-more"]')].find((b) => b.getClientRects().length).click()`,
+      );
+      assert.ok(
+        await browser.evaluate<boolean>(
+          `(() => { const dialog = document.querySelector("#more"); const d = dialog.getBoundingClientRect(); const b = document.querySelector(".more-menu").getBoundingClientRect(); return dialog.open && b.top <= d.top + dialog.clientTop && b.left <= d.left + dialog.clientLeft && b.right >= d.left + dialog.clientLeft + dialog.clientWidth && b.bottom >= d.top + dialog.clientTop + dialog.clientHeight; })()`,
+        ),
+        "the More sheet's content fills it too",
+      );
+      await browser.evaluate("document.querySelector('#more').close()");
+      await browser.evaluate("document.querySelector('[data-action=\"machine\"]').click()");
       for (const part of ["Agents", "Local GPU", "Rented GPU", "Training"])
         assert.ok(await browser.evaluate<boolean>(shows(".machine-panel", part)), `the panel shows ${part}`);
       await snapshot(viewport, "machine-panel");
@@ -187,7 +199,9 @@ describe("the shell, its navigation and its states", {
       assert.ok(await browser.evaluate<boolean>(shows('.start-project[data-project="empty"]', "no assets yet")));
       assert.ok(await browser.evaluate<boolean>(shows('.start-project[data-project="empty"]', "batch add")));
       assert.ok(await browser.evaluate<boolean>(shows('.start-project[data-project="fresh"]', "nothing has run")));
-      assert.ok(await browser.evaluate<boolean>(shows('.start-project[data-project="fresh"]', "batch run")));
+      assert.ok(
+        await browser.evaluate<boolean>(shows('.start-project[data-project="fresh"]', "batch run --project fresh")),
+      );
       assert.ok(await browser.evaluate<boolean>(`document.querySelector('a[href="/welcome"]') !== null`));
       const between = '.start-project[data-project="between"]';
       assert.ok(
