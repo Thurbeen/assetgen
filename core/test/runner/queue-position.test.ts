@@ -9,7 +9,9 @@ const positions = (store: string) =>
   stepsReport(store)
     .assets.flatMap((asset) =>
       asset.runs.flatMap((run) =>
-        run.steps.flatMap((step) => (step.ahead === undefined ? [] : [{ at: `${asset.id}/${step.stage}`, ahead: step.ahead }])),
+        run.steps.flatMap((step) =>
+          step.ahead === undefined ? [] : [{ at: `${asset.id}/${step.stage}`, ahead: step.ahead }],
+        ),
       ),
     )
     .sort((a, b) => a.ahead - b.ahead);

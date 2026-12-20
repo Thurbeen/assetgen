@@ -31,7 +31,10 @@ export function chipText(
   startsIn?: number,
 ): string {
   return withAhead(
-    withPercent(`${count === undefined ? "" : `${count} `}${CHIP_LABEL[state]}`, state === "running" ? percent : undefined),
+    withPercent(
+      `${count === undefined ? "" : `${count} `}${CHIP_LABEL[state]}`,
+      state === "running" ? percent : undefined,
+    ),
     state === "queued" ? ahead : undefined,
     startsIn,
   );

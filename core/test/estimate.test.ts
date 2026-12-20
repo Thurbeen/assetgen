@@ -178,11 +178,18 @@ test("a queued step starts after the running job and every job ahead, each from 
   const now = Date.parse("2026-01-01T00:01:00Z");
   const running = { stage: "concept", worker: "fake", state: "running", started_at: "2026-01-01T00:00:00Z" };
   const queued = (stage: string, ahead: number) => ({ stage, worker: "fake", state: "queued", ahead });
-  const starts = queueStarts(history, [running, queued("views", 0), queued("concept", 1), queued("bake", 2), queued("views", 3)], now);
-  assert.deepEqual([...starts], [
-    [0, 50],
-    [1, 110],
-    [2, 220],
-  ]);
+  const starts = queueStarts(
+    history,
+    [running, queued("views", 0), queued("concept", 1), queued("bake", 2), queued("views", 3)],
+    now,
+  );
+  assert.deepEqual(
+    [...starts],
+    [
+      [0, 50],
+      [1, 110],
+      [2, 220],
+    ],
+  );
   assert.deepEqual([...queueStarts(history, [{ ...running, stage: "bake" }, queued("views", 0)], now)], []);
 });

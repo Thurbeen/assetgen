@@ -32,7 +32,13 @@ describe("the queue position and the running count", () => {
 
   before(async () => {
     const world = makeWorld();
-    assert.equal(addBatch(world, batch(world, "b1", ["anvil", "bucket", "crate"], [stage("preview", { params: { sleep_ms: 60_000 } })])).code, 0);
+    assert.equal(
+      addBatch(
+        world,
+        batch(world, "b1", ["anvil", "bucket", "crate"], [stage("preview", { params: { sleep_ms: 60_000 } })]),
+      ).code,
+      0,
+    );
     await leaveARunningJob(world);
     const config = join(tempDir("dashboard-queue"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
@@ -69,10 +75,12 @@ describe("the queue position and the running count", () => {
   });
 
   test("a queued step with no history of the jobs ahead gives no start time", async () => {
-    const { assets } = await get<{ assets: { id: string; runs: { steps: { ahead?: number; startsIn?: number }[] }[] }[] }>(
-      "/p/demo/api/steps",
-    );
-    const queued = assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)).filter((step) => step.ahead !== undefined);
+    const { assets } = await get<{
+      assets: { id: string; runs: { steps: { ahead?: number; startsIn?: number }[] }[] }[];
+    }>("/p/demo/api/steps");
+    const queued = assets
+      .flatMap((asset) => asset.runs.flatMap((run) => run.steps))
+      .filter((step) => step.ahead !== undefined);
     assert.equal(queued.length, 2);
     assert.ok(queued.every((step) => step.startsIn === undefined));
   });

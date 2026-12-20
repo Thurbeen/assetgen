@@ -341,7 +341,8 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
     ),
   );
   const positions = new Map<string, number>();
-  for (const [ahead, job] of runOrder(plans, held).entries()) if (!positions.has(job.key)) positions.set(job.key, ahead);
+  for (const [ahead, job] of runOrder(plans, held).entries())
+    if (!positions.has(job.key)) positions.set(job.key, ahead);
   return positions;
 }
 
