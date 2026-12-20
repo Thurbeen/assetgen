@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stepsReport } from "../../src/steps.ts";
+import { addBatch, batch, cli, fakeWorker, makeWorld, readManifestJson, review, stage, started } from "./support.ts";
+
+const twoStages = [stage("concept"), stage("views", { needs: ["concept"] })];
+
+const positions = (store: string) =>
+  stepsReport(store)
+    .assets.flatMap((asset) =>
+      asset.runs.flatMap((run) =>
+        run.steps.flatMap((step) => (step.ahead === undefined ? [] : [{ at: `${asset.id}/${step.stage}`, ahead: step.ahead }])),
+      ),
+    )
+    .sort((a, b) => a.ahead - b.ahead);
+
+test("each queued step counts the jobs ahead of it in the order the runner then runs them", () => {
+  const world = makeWorld();
+  addBatch(world, batch(world, "a-first", ["anvil", "zebra"], [stage("concept")]));
+  cli(world, "run");
+  const outputs = readManifestJson(world, "zebra").rounds.r1?.stages.concept?.outputs ?? {};
+  review(world, [{ asset: "zebra", stage: "concept", decision: "redo", outputs, comment: "too dark" }]);
+  addBatch(world, batch(world, "b-second", ["newcomer", "anvil"], twoStages));
+  const before = started(world).length;
+
+  const queued = positions(world.store);
+  assert.deepEqual(queued, [
+    { at: "zebra/concept", ahead: 0 },
+    { at: "anvil/views", ahead: 1 },
+    { at: "newcomer/concept", ahead: 2 },
+  ]);
+
+  cli(world, "run");
+  assert.deepEqual(
+    started(world).slice(before, before + queued.length),
+    queued.map(({ at }) => at),
+  );
+});
+
+test("a step that is not ready to run has no place in the queue", () => {
+  const world = makeWorld();
+  addBatch(world, batch(world, "a-first", ["anvil"], twoStages));
+  const views = stepsReport(world.store).assets[0]?.runs[0]?.steps.find((step) => step.stage === "views");
+  assert.equal(views?.ahead, undefined);
+});
+
+test("a local stage carries how many jobs its worker runs at once", () => {
+  const world = makeWorld();
+  const together = { ...fakeWorker(world), transport: { kind: "http" as const, url: "http://127.0.0.1:9", batch: 3 } };
+  addBatch(
+    world,
+    batch(world, "a-first", ["anvil"], [stage("concept"), stage("views", { worker: "together", needs: ["concept"] })], {
+      workers: { fake: fakeWorker(world), together },
+    }),
+  );
+  const steps = stepsReport(world.store).assets[0]?.runs[0]?.steps ?? [];
+  assert.deepEqual(
+    steps.filter((step) => step.kind === "stage").map((step) => [step.stage, step.slots]),
+    [
+      ["concept", 1],
+      ["views", 3],
+    ],
+  );
+});

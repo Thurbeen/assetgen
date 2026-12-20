@@ -369,3 +369,13 @@ export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePl
     if (plan.kind === "runnable" && !held.has(plan.key) && (!best || plan.priority < best.priority)) best = plan;
   return best;
 }
+
+export function runOrder(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo)[] {
+  const order: (StagePlan & Todo)[] = [];
+  const taken = new Set(held);
+  for (let job = nextJob(plans, taken); job; job = nextJob(plans, taken)) {
+    order.push(job);
+    taken.add(job.key);
+  }
+  return order;
+}

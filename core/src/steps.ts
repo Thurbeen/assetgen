@@ -14,10 +14,13 @@ import {
   planBatch,
   RANK,
   readReviews,
+  runOrder,
   type StagePlan,
 } from "./runner/plan.ts";
+import { own } from "./runner/files.ts";
+import { jobsSentTogether } from "./runner/transport.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
-import type { Batch, BatchState, Gate } from "./runner/schema.ts";
+import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
@@ -67,6 +70,8 @@ export type Step = {
   placement?: Batch["stages"][number]["placement"];
   rental?: StepRental;
   progress?: StepProgress;
+  ahead?: number;
+  slots?: number;
 };
 
 export type Run = { batch: string; state: BatchState; round: string; refusal?: string; cost: number; steps: Step[] };
@@ -124,6 +129,7 @@ type Context = {
   notes: Map<StageRecord, string | undefined>;
   store: string;
   rentals: RentalInstance[];
+  ahead: Map<string, number>;
 };
 
 const JOB_KEY = /^[0-9a-f]{64}$/;
@@ -241,11 +247,13 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     const progress = jobKey ? readProgress(context.store, jobKey) : undefined;
     return { ...base, ...empty, ...known, state: "running", detail: "running", ...(progress ? { progress } : {}) };
   }
+  const ahead = context.ahead.get(plan.key);
   return {
     ...base,
     ...empty,
     round: plan.round,
     state: "queued",
+    ...(ahead === undefined ? {} : { ahead }),
     detail: plan.redo ? `redo of ${plan.redo.of}: ${plan.redo.comment}` : "ready to run",
   };
 }
@@ -312,11 +320,30 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
   return { ...shared, state: "queued", detail: withNote(GATE_WAITS[gate]) };
 }
 
+const slotsOf = (batch: Batch, definition: Batch["stages"][number]) => {
+  const worker = own(batch.workers, definition.worker);
+  return definition.placement === "rented" || !worker ? {} : { slots: jobsSentTogether(worker) };
+};
+
 const withPlacement = (step: Step, placement: Step["placement"], rental: StepRental | undefined): Step => ({
   ...step,
   ...(placement ? { placement } : {}),
   ...(rental ? { rental } : {}),
 });
+
+const NOT_STARTED_BY_THE_RUNNER = new Set<StageRecord["state"]>(["running", "stopped"]);
+
+function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, StagePlan[]>): Map<string, number> {
+  const plans = entries.filter((entry) => entry.state !== "stopped").flatMap((entry) => plansByEntry.get(entry) ?? []);
+  const held = new Set(
+    plans.flatMap((plan) =>
+      plan.kind === "runnable" && plan.previous && NOT_STARTED_BY_THE_RUNNER.has(plan.previous.state) ? [plan.key] : [],
+    ),
+  );
+  const positions = new Map<string, number>();
+  for (const [ahead, job] of runOrder(plans, held).entries()) if (!positions.has(job.key)) positions.set(job.key, ahead);
+  return positions;
+}
 
 export function stepsReport(store: string, now = Date.now(), live: LiveSources = {}): StepsReport {
   const rentals = rentalsReport(store, now);
@@ -339,6 +366,9 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
   );
   const reviews = readReviews(store);
   const { decisions } = applyReviews(store, manifests, reviews);
+  const plansByEntry = new Map(
+    entries.map((entry) => [entry, refusals.get(entry) ? [] : planBatch(store, entry.batch, manifests, decisions)]),
+  );
   const context: Context = {
     store,
     events: readEvents(store),
@@ -346,12 +376,13 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
     findings: readFindings(store).findings,
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),
     rentals: rentals.instances,
+    ahead: queuePositions(entries, plansByEntry),
   };
   const assets = new Map<string, AssetSteps>();
   for (const entry of entries) {
     const { batch } = entry;
     const refusal = refusals.get(entry);
-    const plans = refusal ? [] : planBatch(store, batch, manifests, decisions);
+    const plans = plansByEntry.get(entry) ?? [];
     for (const spec of batch.assets) {
       const mine = plans.filter((plan) => plan.asset === spec.id);
       const steps = batch.stages.flatMap((definition) => {
@@ -365,6 +396,7 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
                   rentalOf(context.rentals, batch.name, definition.stage),
                 ),
                 needs: definition.needs,
+                ...slotsOf(batch, definition),
               },
               gateStep(plan, definition.gate, context),
             ]
