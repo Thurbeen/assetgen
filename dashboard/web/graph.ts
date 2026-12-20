@@ -189,7 +189,7 @@ export function graphMarkup(data: GraphData, selected: string | undefined): stri
     const box = boxes.get(node.id);
     return box ? [nodeMarkup(node, box, node.id === selected)] : [];
   });
-  return `<div class="graph-canvas" tabindex="0" role="group" aria-label="Workflow graph. Plus and minus zoom, 0 fits, arrow keys pan, Tab moves between steps, Enter opens one.">
+  return `<div class="graph-canvas" id="graph-canvas" tabindex="0" role="group" aria-label="Workflow graph. Plus and minus zoom, 0 fits, arrow keys pan, Tab moves between steps, Enter opens one.">
     <svg width="100%" height="100%" viewBox="0 0 ${layout.width} ${layout.height}">
       <defs><marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="graph-arrow" d="M0 0 L10 5 L0 10z"/></marker></defs>
       ${edges.join("")}${nodes.join("")}

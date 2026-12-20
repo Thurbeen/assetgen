@@ -341,6 +341,25 @@ describe("the workflow view", () => {
     }
   });
 
+  test("keyboard focus on the graph survives a live update, so the next key still zooms", { skip }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await browser.viewport(VIEWPORTS[0]);
+      await openGraph(browser, `${base}/p/demo/workflow`);
+      await browser.evaluate(`document.querySelector('.graph-canvas').focus()`);
+      const spent = `document.querySelector('.spend-card .kpi').textContent`;
+      const before = await browser.evaluate<string>(spent);
+      rental(world, "d", { stages: ["views"], deleted_at: new Date(Date.now() - 1_000_000).toISOString() });
+      await browser.until(`${spent} !== ${JSON.stringify(before)}`, "the live update to repaint the page", 15000);
+      assert.equal(await browser.evaluate<boolean>(`document.activeElement.matches('.graph-canvas')`), true);
+      const fitted = await browser.evaluate<string>(viewBox);
+      await browser.key("+");
+      assert.notEqual(await browser.evaluate<string>(viewBox), fitted, "+ zooms in after the update");
+    } finally {
+      await browser.close();
+    }
+  });
+
   test("panning stops once the graph's edge reaches the edge of the view", { skip }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {

@@ -314,6 +314,8 @@ function crc32(data: Buffer): number {
     for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
   }
   return ~crc >>> 0;
+}
+
 const SHOW_STEPS = `document.querySelector('[data-action="workflow-steps"]')`;
 
 export async function openGraph(browser: Browser, url: string) {
