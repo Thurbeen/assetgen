@@ -104,6 +104,9 @@ fn main() {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(server_url))
                 .title(title)
                 .inner_size(1280.0, 860.0)
+                .on_document_title_changed(|window, title| {
+                    let _ = window.set_title(&title);
+                })
                 .on_navigation(move |target| target.origin() == server_origin)
                 .initialization_script(format!(
                     "if (location.origin === {origin:?}) {{ try {{ sessionStorage.setItem({FLEET_SECRET_STORAGE_KEY:?}, {token:?}); }} catch {{}} }}"
