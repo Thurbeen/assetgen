@@ -20,7 +20,7 @@ import { PIPELINE, readQueue } from "./runner/queue.ts";
 import type { Batch, BatchState, Gate } from "./runner/schema.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
-import { DESIGN_OUTPUT, PREVIEW_STAGE } from "./designs.ts";
+import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
 
 export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
 export type Media = "image" | "model" | "other";
@@ -71,7 +71,7 @@ export type Step = {
 
 export type Run = { batch: string; state: BatchState; round: string; refusal?: string; steps: Step[] };
 export type PreviewRound = { round: string; designs: StepFile[] };
-export type AssetSteps = { id: string; kind: string; runs: Run[]; previews?: PreviewRound[] };
+export type AssetSteps = { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] };
 
 export type StepsReport =
   | { store: string; runner: true; live: false; assets: AssetSteps[]; rentals: RentalsReport }
@@ -384,6 +384,8 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
   for (const asset of assets.values()) {
     const previews = previewRoundsOf(asset.id, manifests.get(asset.id));
     if (previews.length) asset.previews = previews;
+    const picks = picksOf(asset.id, reviews, manifests.get(asset.id));
+    if (picks.length) asset.picks = picks;
   }
   return { store, runner: true, live: false, assets: [...assets.values()], rentals };
 }

@@ -18,7 +18,8 @@ export function recordReview(
 ): Review {
   assertRunnerStore(store);
   const record = own(own(loadManifest(store, request.asset)?.rounds ?? {}, request.round)?.stages ?? {}, request.stage);
-  if (!record || !isProduced(record))
+  const picksFromARedoneRound = choosesOne && record?.state === "redo";
+  if (!record || !(isProduced(record) || picksFromARedoneRound))
     throw new Refusal(
       `${request.asset} has no produced ${request.stage} in round ${request.round}: there is nothing to review`,
     );

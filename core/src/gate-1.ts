@@ -1,8 +1,8 @@
-import { designFile, PREVIEW_STAGE, WAITS_FOR_A_RENTAL } from "./designs.ts";
+import { designFile, PREVIEW_STAGE, picksOf, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
-import { loadManifest } from "./runner/plan.ts";
+import { loadManifest, readReviews } from "./runner/plan.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
 import { missingSetting, readSettings } from "./rental/settings.ts";
@@ -20,9 +20,27 @@ export type DesignPick = {
   by: string;
   profile: ProjectConfig;
   batchA?: BatchATemplate;
+  replace?: boolean;
 };
 
 export type Picked = { review: Review; queued: QueueEntry } | { review: Review; queued: null; waiting: string };
+
+function refuseAnUnconfirmedReplace(store: string, { asset, round, design, replace }: DesignPick) {
+  const [current] = picksOf(asset, readReviews(store), loadManifest(store, asset));
+  if (!current?.started.length || replace || (current.round === round && current.design === design)) return;
+  throw new Refusal(
+    `design ${current.design} of round ${current.round} is the pick of ${asset} and already started ${current.started.join(", ")}: send replace to pick another; the earlier pick stays in the history and its outputs are kept`,
+  );
+}
+
+function batchANameFor(store: string, base: string, keepsTheEarlier: boolean) {
+  const names = new Set(readQueue(store).map((entry) => entry.batch.name));
+  const nameAt = (n: number) => (n === 1 ? base : `${base}-${n}`);
+  let newest = 1;
+  while (names.has(nameAt(newest + 1))) newest += 1;
+  if (!names.has(base) || !keepsTheEarlier) return nameAt(newest);
+  return nameAt(newest + 1);
+}
 
 const isRedoOf = (batchRound: string, round: string) => round.startsWith(`${batchRound}-`);
 
@@ -65,12 +83,14 @@ function queuedBatchAOf(store: string, asset: string, round: string): string | u
   )?.batch.name;
 }
 
-export function pickDesign(store: string, { asset, round, design, by, profile, batchA: template }: DesignPick): Picked {
+export function pickDesign(store: string, request: DesignPick): Picked {
+  const { asset, round, design, by, profile, batchA: template } = request;
   const file = `${PREVIEW_STAGE}/${round}/${designFile(design)}`;
   const preview = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, PREVIEW_STAGE);
   const sha256 = own(preview?.outputs ?? {}, file);
   if (!sha256) throw new Refusal(`${asset} has no design ${design} in round ${round}: there is nothing to pick`);
   const { kind, brief } = previewedAs(store, asset, round);
+  refuseAnUnconfirmedReplace(store, request);
   const pick = {
     asset,
     round,
@@ -91,7 +111,8 @@ export function pickDesign(store: string, { asset, round, design, by, profile, b
       waiting: WAITS_FOR_A_RENTAL,
     };
   }
-  const name = `${template.name}-${asset}`;
+  const [current] = picksOf(asset, readReviews(store), loadManifest(store, asset));
+  const name = batchANameFor(store, `${template.name}-${asset}`, Boolean(current?.started.length));
   const drawn = built(() =>
     batchA({
       ...template,

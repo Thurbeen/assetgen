@@ -308,6 +308,7 @@ export async function designPick(config: Config, body: unknown) {
       design,
       by: "owner",
       profile: config.project,
+      replace: request.replace === true,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
     });
     return picked.queued ? { batch: picked.queued.batch.name } : { batch: null, waiting: picked.waiting };

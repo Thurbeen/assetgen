@@ -56,9 +56,11 @@ The params schema is `core/schemas/klein-params.schema.json`.
 
 ### Designs and gate 1
 
-`previewBatch` (`core/src/workers/klein/designs.ts`) draws the project's `designs` per asset (3 by default) as `design-<n>.png` at the draft tier. Gate 1 is passed only by picking one design; a plain approval of a preview with more than one design is refused.
+`previewBatch` (`core/src/workers/klein/designs.ts`) draws the project's `designs` per asset (3 by default) as `design-<n>.png` at the draft tier. Its `designs` option asks one run for 1 to 4 designs in place of the project's number. Gate 1 is passed only by picking one design; a plain approval of a preview with more than one design is refused. A design can be picked from any round of the asset, a round sent back for a redo included.
 
 A pick records the approval and queues batch A from the picked design, pinned by its sha256. It queues nothing, and the asset shows `waits-on-rental`, while the dashboard has no batch A template or the store's settings lack `rentals.enabled: true` and a `rentals.ceiling`: pick again once both are there. Picking another design replaces a queued batch A of the same name, unless a runner is working on the store. Changing any design file voids the approval.
+
+Picking again keeps the earlier pick: every pick is a review entry, and `picksOf` (`core/src/designs.ts`) lists them newest first, each with the later stages whose records take the picked design as an input. Restoring an earlier pick is picking it again. While the current pick has started a later stage, another pick is refused unless it is sent with `replace`; the stages it started and their outputs stay, the runner draws the new pick in a free round, and its batch A keeps its name and the new pick's batch A takes the next free one (`<name>-<asset>-2`).
 
 ### Batch A
 
