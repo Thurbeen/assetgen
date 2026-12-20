@@ -142,6 +142,12 @@ node src/cli.ts resume --batch turns-1 --store ~/assets
 - `run` starts no job of a stopped batch or a stopped record, and lists them under `waiting`.
 - `resume` sets them back to `queued`; the next `run` starts them in a fresh job folder. A stage record is shared by every batch that asks for the same job, so resuming one batch frees the record for all of them.
 
+## Stopping after a stage, and running one stage alone
+
+A batch with `stop_after: "<stage>"` runs up to that stage. Once every asset has it done, the batch becomes `stopped` with the reason `stopped after <stage>`, and its later stages stay held: the Runs page and the graph show them blocked with that reason. `resume` releases them: it clears `stop_after`, and the next `run` runs them. The dashboard sets `stop_after` on a queued batch (`POST /api/batches/stop-after`, `assetsmith batch stop-after BATCH [STAGE]`, `shape` by default); it is refused while a runner holds the store.
+
+Running one stage alone queues a new batch, `<batch>.<asset>.<stage>`, from the newest batch that runs that stage for that asset: that one asset, that stage and the stages it needs, and nothing after it (`POST /api/stages/only`, `assetsmith stage only ASSET STAGE`). The stages it needs must already be done in the batch's round, so only that one job runs; otherwise it is refused with the reason the runner would wait, such as `retopo is not produced yet`. A stage already produced in the round is refused too: ask for a redo. The agent cap and the estimate apply as to any other run (`GET /api/estimate` with `alone=true`).
+
 ## Workers
 
 Every transport carries `job.json` and `result.json` (`core/schemas/job.schema.json`, `job-result.schema.json`). A worker sees its job folder and nothing else of the store:

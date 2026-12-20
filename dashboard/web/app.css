@@ -3095,12 +3095,22 @@ details.rules ul {
   fill: #ffc58a;
 }
 .graph-node.has-reason:hover .node-reason,
-.graph-node.has-reason:focus .node-reason {
+.graph-node.has-reason:focus .node-reason,
+.graph-node.greyed .node-reason {
   display: inline;
 }
 .graph-node.has-reason:hover .node-kind,
-.graph-node.has-reason:focus .node-kind {
+.graph-node.has-reason:focus .node-kind,
+.graph-node.greyed .node-kind {
   display: none;
+}
+.graph-node.greyed .node-box,
+.graph-node.greyed .node-label {
+  opacity: 0.55;
+}
+.stage-row.greyed .row-name,
+.lane-assets li.greyed .lane-asset {
+  opacity: 0.55;
 }
 .where rect {
   fill: none;

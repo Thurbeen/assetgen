@@ -284,7 +284,15 @@ type Step = {
     samples: StepFile[];
   };
 };
-type Run = { batch: string; state: string; round: string; refusal?: string; cost: number; steps: Step[] };
+type Run = {
+  batch: string;
+  state: string;
+  round: string;
+  refusal?: string;
+  stop?: string;
+  cost: number;
+  steps: Step[];
+};
 type Rental = {
   name: string;
   id: string | null;
@@ -1847,6 +1855,25 @@ document.addEventListener("click", (event) => {
       if (holder) void reviewStep(holder, action, target.closest<HTMLElement>("[data-action]") ?? undefined);
       return;
     }
+    case "stage-only": {
+      const button = target.closest<HTMLElement>("[data-action]");
+      if (button) void runStageOnly(button);
+      return;
+    }
+    case "run-stop-after": {
+      const batch = target.closest<HTMLElement>("[data-batch]")?.dataset.batch ?? "";
+      void sendRunAction(
+        "batches/stop-after",
+        { batch, stage: SHAPE_STAGE },
+        `batch ${batch} stops after ${SHAPE_STAGE}`,
+      );
+      return;
+    }
+    case "run-release": {
+      const batch = target.closest<HTMLElement>("[data-batch]")?.dataset.batch ?? "";
+      void sendRunAction("batches/resume", { batch }, `batch ${batch} released`);
+      return;
+    }
     case "more":
       state.findingsShown += FINDINGS_PAGE;
       return render();
@@ -2765,6 +2792,7 @@ function tryPicker(key: string, asset: string, run: Run, step: Step): string {
 }
 
 const PREVIEW_STAGE = "preview";
+const SHAPE_STAGE = "shape";
 const DESIGN_FILE = /^design-(\d+)\.png$/;
 
 type Design = { design: string; url: string };
@@ -2998,6 +3026,7 @@ function runsView(): string {
       const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
       return `<li class="run" data-run="${esc(key)}">
         <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead, startsIn: now?.startsIn })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
+        ${runActions(run)}
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })
@@ -3034,6 +3063,14 @@ function adapterLoopItem(loop: AdapterLoop): string {
 
 const KIND_TITLE = { stage: "Stage", "user gate": "Your gate", "rented batch": "Rented batch" } as const;
 
+const STAGE_SETTLED: ChipState[] = ["done", "running"];
+
+function stageOnlyButton(asset: GraphNodeData["assets"][number]): string {
+  if (STAGE_SETTLED.includes(asset.state)) return "";
+  const reason = asset.ready ? "" : ` disabled title="${esc(asset.detail)}"`;
+  return `<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset.asset)}" data-stage="${esc(asset.stage)}"${reason}>${icon("runs", "sm")} Run only this stage</button>`;
+}
+
 function gateActionsFor(asset: GraphNodeData["assets"][number]): string {
   const run = state.steps?.assets
     .find((candidate) => candidate.id === asset.asset)
@@ -3049,7 +3086,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
   const assets = node.assets
     .map(
       (a) =>
-        `<li data-asset="${esc(a.asset)}"><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent, ahead: a.ahead })}</a>${node.kind === "user gate" ? gateActionsFor(a) : ""}</li>`,
+        `<li data-asset="${esc(a.asset)}"${a.state === "blocked" ? ` class="greyed"` : ""}><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent, ahead: a.ahead })}</a>${node.kind === "user gate" ? gateActionsFor(a) : node.kind === "stage" ? stageOnlyButton(a) : ""}</li>`,
     )
     .join("");
   const pods = (node.lane?.rentals ?? [])
@@ -3127,7 +3164,7 @@ function stageRow(row: StageRow): string {
   if (capped && count("running") === 0) counts.unshift(`0 of ${slots} running`);
   const head = states[0];
   const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
-  return `<li class="stage-row" data-row="${esc(row.id)}">
+  return `<li class="stage-row${head === "blocked" ? " greyed" : ""}" data-row="${esc(row.id)}">
     <div class="row-name"><b class="row-label">${esc(row.label)}</b><span class="mono note ellipsis">${esc(row.stages.join(" · "))}</span></div>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
@@ -3157,23 +3194,60 @@ function workflowView(): string {
     <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
 }
 
-async function confirmRun(holder: HTMLElement, picking: boolean, round: string, design: number): Promise<boolean> {
-  const asset = holder.dataset.asset ?? "";
-  const stage = holder.dataset.stage ?? "";
-  const query = new URLSearchParams(picking ? { asset, round, design: String(design) } : { asset, stage });
-  const res = await fetch(`${BASE}/api/estimate?${query}`);
+async function confirmEstimate(query: Record<string, string>, what: string, ok: string): Promise<boolean> {
+  const res = await fetch(`${BASE}/api/estimate?${new URLSearchParams(query)}`);
   const found = (await res.json().catch(() => ({}))) as RunEstimate | null | { error?: string };
   if (!res.ok) {
     toast(`No estimate, nothing sent: ${(found as { error?: string } | null)?.error ?? res.status}`, "error");
     return false;
   }
-  const what = picking ? `Pick design ${design} of ${asset}?` : `Redo ${stage} of ${asset}?`;
-  return Boolean(
-    await choose(
-      `<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null)}`,
-      picking ? "Pick it" : "Ask for the redo",
-    ),
-  );
+  return Boolean(await choose(`<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null)}`, ok));
+}
+
+function confirmRun(holder: HTMLElement, picking: boolean, round: string, design: number): Promise<boolean> {
+  const asset = holder.dataset.asset ?? "";
+  const stage = holder.dataset.stage ?? "";
+  return picking
+    ? confirmEstimate({ asset, round, design: String(design) }, `Pick design ${design} of ${asset}?`, "Pick it")
+    : confirmEstimate({ asset, stage }, `Redo ${stage} of ${asset}?`, "Ask for the redo");
+}
+
+async function sendRunAction(path: string, body: object, done: string) {
+  try {
+    const res = await fetch(`${BASE}/api/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const answer = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
+    toast(done);
+    state.steps = await getJson<StepsReport>("/api/steps");
+    if (route() === "workflow") state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
+  } catch (error) {
+    toast(`Not sent: ${(error as Error).message}`, "error");
+  }
+  render();
+}
+
+async function runStageOnly(button: HTMLElement) {
+  const asset = button.dataset.asset ?? "";
+  const stage = button.dataset.stage ?? "";
+  if (!(await confirmEstimate({ asset, stage, alone: "true" }, `Run only ${stage} of ${asset}?`, "Run it alone")))
+    return;
+  await sendRunAction("stages/only", { asset, stage }, `${stage} of ${asset} queued alone`);
+}
+
+const HOLDS: string[] = ["queued", "waiting", "running"];
+
+function runActions(run: Run): string {
+  const batch = esc(run.batch);
+  if (run.state === "stopped")
+    return `<div class="row run-actions"><button class="btn" data-action="run-release" data-batch="${batch}">${icon("runs", "sm")} Release</button></div>`;
+  const shapeAhead = run.steps.some((s) => s.kind === "stage" && s.stage === SHAPE_STAGE && s.state !== "done");
+  return HOLDS.includes(run.state) && shapeAhead
+    ? `<div class="row run-actions"><button class="btn ghost" data-action="run-stop-after" data-batch="${batch}">Stop after ${SHAPE_STAGE}</button></div>`
+    : "";
 }
 
 async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLElement) {

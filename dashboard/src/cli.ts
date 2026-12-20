@@ -244,6 +244,14 @@ export const COMMANDS: Record<string, Command> = {
     ),
     line: estimated,
   },
+  "estimate only": {
+    usage: "estimate only ASSET STAGE",
+    help: "what running STAGE of ASSET alone would cost, from the store's history",
+    ...onRoute("GET /api/estimate", (operation, { args: [asset, stage], scope }) =>
+      operation(scope(), { asset, stage, alone: "true" } as Input),
+    ),
+    line: estimated,
+  },
   "run list": {
     usage: "run list",
     help: "every run of every asset and the state of its steps",
