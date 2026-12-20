@@ -95,7 +95,6 @@ describe("device metrics", () => {
     ]);
     ({ server, base } = configured);
     ({ server: plain, base: plainBase } = unconfigured);
-    await new Promise((r) => setTimeout(r, 300));
   });
 
   after(() => {
@@ -111,9 +110,11 @@ describe("device metrics", () => {
   });
 
   test("CPU, memory, swap, disk and uptime come from procfs, sysfs and the store's filesystem", async () => {
-    const d = await device();
-    assert.deepEqual(d.cpu.cores, [20, 40]);
-    assert.equal(d.cpu.overall, 30);
+    put(join(proc(), "stat"), stat([150, 0, 150, 900, 0, 0, 0, 0], [325, 0, 125, 750, 0, 0, 0, 0]));
+    const d = await deviceWhen((sample) => sample.cpu?.cores.join() === "50,25");
+    assert.equal(d.history.cpu[0], 30);
+    assert.deepEqual(d.cpu.cores, [50, 25]);
+    assert.equal(d.cpu.overall, 37.5);
     assert.equal(d.cpu.temperature, 63.5);
     assert.equal(d.memory.total, 32000000 * 1024);
     assert.equal(d.memory.used, 8000000 * 1024);
@@ -131,7 +132,7 @@ describe("device metrics", () => {
 
   test("once nvidia-smi works, GPU metrics and a live history follow", async () => {
     nvidia("ok");
-    put(join(proc(), "stat"), stat([150, 0, 150, 800, 0, 0, 0, 0], [400, 0, 100, 600, 0, 0, 0, 0]));
+    put(join(proc(), "stat"), stat([200, 0, 200, 900, 0, 0, 0, 0], [400, 0, 200, 750, 0, 0, 0, 0]));
     const d = await deviceWhen(
       (sample) =>
         sample.gpu.available && sample.history.gpu.at(-1) === 87 && sample.cpu.cores.every((core) => core === 100),

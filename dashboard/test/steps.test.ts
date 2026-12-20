@@ -24,7 +24,6 @@ import { queueShapeTries } from "../../core/test/rental/shape-tries-fixture.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
-
 type StepFile = { name: string; path: string; sha256: string; media: string; url: string };
 type Step = {
   id: string;

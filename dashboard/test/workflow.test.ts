@@ -17,7 +17,6 @@ import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
-
 type Waiting = { asset: string; stage: string; candidates: number; url: string };
 type Workflow = {
   lanes: {
