@@ -13,6 +13,7 @@ export type GraphAsset = {
   state: NodeState;
   detail: string;
   percent?: number;
+  ahead?: number;
 };
 export type GraphNode = {
   id: string;
@@ -28,6 +29,7 @@ export type GraphNode = {
   blocked: string[];
   assets: GraphAsset[];
   percent?: number;
+  slots?: number;
 };
 export type GraphEdge = { from: string; to: string };
 export type WorkflowGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
@@ -109,7 +111,17 @@ const percentField = (percent: number | undefined) => (percent === undefined ? {
 const mean = (values: number[]) =>
   values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : undefined;
 
-function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | "blocked" | "assets" | "percent"> {
+const aheadField = (state: NodeState, step: Step) =>
+  state === "queued" && step.ahead !== undefined ? { ahead: step.ahead } : {};
+
+function slotsField(found: ReturnType<typeof placed>): { slots?: number } {
+  const slots = found.flatMap(({ step }) => (step.slots === undefined ? [] : [step.slots]));
+  return slots.length ? { slots: Math.max(...slots) } : {};
+}
+
+function describe(
+  found: ReturnType<typeof placed>,
+): Pick<GraphNode, "counts" | "blocked" | "assets" | "percent" | "slots"> {
   const counts: NodeCounts = {
     queued: 0,
     running: 0,
@@ -131,11 +143,12 @@ function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | 
         state,
         detail,
         ...percentField(percentOf(step)),
+        ...aheadField(state, step),
       }),
     )
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
   const percent = mean(assets.flatMap((asset) => (asset.percent === undefined ? [] : [asset.percent])));
-  return { counts, blocked, assets, ...percentField(percent) };
+  return { counts, blocked, assets, ...percentField(percent), ...slotsField(found) };
 }
 
 function stagesUsed(report: StepsReport): string[] {

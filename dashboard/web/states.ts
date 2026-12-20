@@ -16,16 +16,21 @@ const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `
 export const withPercent = (text: string, percent: number | undefined) =>
   percent === undefined ? text : `${text} · ${percent} %`;
 
-export function chipText(state: ChipState, count?: number, percent?: number): string {
-  return withPercent(
-    `${count === undefined ? "" : `${count} `}${CHIP_LABEL[state]}`,
-    state === "running" ? percent : undefined,
+const withAhead = (text: string, ahead: number | undefined) => (ahead === undefined ? text : `${text} · ${ahead} ahead`);
+
+export function chipText(state: ChipState, count?: number, percent?: number, ahead?: number): string {
+  return withAhead(
+    withPercent(`${count === undefined ? "" : `${count} `}${CHIP_LABEL[state]}`, state === "running" ? percent : undefined),
+    state === "queued" ? ahead : undefined,
   );
 }
 
-export function stateChip(state: ChipState, more: { count?: number; percent?: number; reason?: string } = {}): string {
+export function stateChip(
+  state: ChipState,
+  more: { count?: number; percent?: number; reason?: string; ahead?: number } = {},
+): string {
   const title = more.reason ? ` title="${esc(more.reason)}"` : "";
-  return `<span class="badge state-chip s-${state}" data-state="${state}"${title}>${esc(chipText(state, more.count, more.percent))}</span>`;
+  return `<span class="badge state-chip s-${state}" data-state="${state}"${title}>${esc(chipText(state, more.count, more.percent, more.ahead))}</span>`;
 }
 
 export function runChip<S extends { chip: ChipState }>(run: {

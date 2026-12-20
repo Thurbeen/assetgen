@@ -12,6 +12,7 @@ export type GraphAsset = {
   detail: string;
   url: string;
   percent?: number;
+  ahead?: number;
 };
 export type GraphAgent = { name: string; role: string; agentState: string; phase: string };
 export type GraphNodeData = {
@@ -27,6 +28,7 @@ export type GraphNodeData = {
   blocked: string[];
   assets: GraphAsset[];
   percent?: number;
+  slots?: number;
   agents: GraphAgent[];
   estimate?: RunEstimate;
   links: { review: string; runs: string; gate?: string };
