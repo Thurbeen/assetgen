@@ -1,0 +1,203 @@
+import {
+  accessSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statfsSync,
+  statSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { writeJsonAtomic } from "../../core/src/runner/files.ts";
+import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
+import { type Config, type Dashboard, loadDashboard } from "./config.ts";
+import { Refused } from "./review.ts";
+
+export const PLACEHOLDER_ID = "default";
+export const ID_HINT = `set a real project id: bulk outputs land in <bulk root>/<project id>/, so every project with the id ${PLACEHOLDER_ID} shares one folder`;
+
+type RawProject = { id?: string; store?: string; bulk?: string };
+type RawConfig = RawProject & { bulk_root?: string; projects?: RawProject[] };
+
+type Change = { store: string } | { bulk: string } | { bulkRoot: string };
+type Layout = { id: string; store: string; bulk?: string; changed: boolean };
+
+const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+
+function nearestExisting(path: string): string {
+  let folder = path;
+  while (!existsSync(folder)) folder = dirname(folder);
+  return folder;
+}
+
+const real = (path: string) => {
+  const existing = nearestExisting(path);
+  return join(realpathSync(existing), relative(existing, path));
+};
+
+const within = (path: string, folder: string) => {
+  const [inner, outer] = [real(path), real(folder)];
+  return inner === outer || inner.startsWith(`${outer}${sep}`);
+};
+
+const entriesIn = (path: string | undefined) =>
+  path && existsSync(path) && statSync(path).isDirectory() ? readdirSync(path).length : 0;
+
+const freeBytesAt = (path: string) => {
+  const stats = statfsSync(nearestExisting(path));
+  return stats.bavail * stats.bsize;
+};
+
+function readRaw(file: string): RawConfig {
+  return JSON.parse(readFileSync(file, "utf8")) as RawConfig;
+}
+
+function newPath(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new Refused(400, "give the folder as an absolute path");
+  const path = expandHome(value.trim());
+  if (!isAbsolute(path) || /[\0\r\n]/.test(path)) throw new Refused(400, "give the folder as an absolute path");
+  return resolve(path);
+}
+
+function changeOf(body: unknown): Change {
+  const input = (body ?? {}) as Record<string, unknown>;
+  const named = ["store", "bulk", "bulkRoot"].filter((key) => key in input);
+  if (named.length !== 1) throw new Refused(400, "change one of store, bulk or bulkRoot at a time");
+  const key = named[0] as "store" | "bulk" | "bulkRoot";
+  return { [key]: newPath(input[key]) } as Change;
+}
+
+const entryOf = (raw: RawConfig, id: string): RawProject | undefined =>
+  raw.projects ? raw.projects.find((project) => project.id === id) : raw;
+
+function layoutAfter(dashboard: Dashboard, raw: RawConfig, config: Config, change: Change): Layout[] {
+  return dashboard.projects.map((project) => {
+    const entry = entryOf(raw, project.id);
+    const own = project.id === config.id;
+    if ("store" in change && own) return { id: project.id, store: change.store, bulk: project.bulk, changed: true };
+    if ("bulk" in change && own) return { id: project.id, store: project.store, bulk: change.bulk, changed: true };
+    if ("bulkRoot" in change && !entry?.bulk) {
+      const bulk = raw.projects ? join(change.bulkRoot, project.id) : change.bulkRoot;
+      return { id: project.id, store: project.store, bulk, changed: true };
+    }
+    return { id: project.id, store: project.store, bulk: project.bulk, changed: false };
+  });
+}
+
+function overlaps(layout: Layout[]): string[] {
+  const problems: string[] = [];
+  for (const a of layout.filter((project) => project.changed))
+    for (const b of layout) {
+      if (a.bulk && within(a.bulk, b.store))
+        problems.push(`the bulk folder ${a.bulk} of ${a.id} is inside the synced store of ${b.id}`);
+      if (b.id === a.id) continue;
+      if (b.bulk && within(b.bulk, a.store))
+        problems.push(`the bulk folder ${b.bulk} of ${b.id} would be inside the synced store of ${a.id}`);
+      if (within(a.store, b.store)) problems.push(`the store ${a.store} of ${a.id} is inside the store of ${b.id}`);
+      else if (within(b.store, a.store)) problems.push(`the store ${a.store} of ${a.id} holds the store of ${b.id}`);
+    }
+  return [...new Set(problems)];
+}
+
+function usable(path: string): string[] {
+  if (existsSync(path) && !statSync(path).isDirectory()) return [`${path} is not a folder`];
+  try {
+    accessSync(nearestExisting(path), constants.W_OK);
+    return [];
+  } catch {
+    return [`${path} cannot be written`];
+  }
+}
+
+function inProgress(store: string): boolean {
+  if (!existsSync(store)) return false;
+  return (
+    isHeld(runnerLockName(store)) || readQueue(store).some(({ state }) => state === "running" || state === "waiting")
+  );
+}
+
+function oldPath(raw: RawConfig, config: Config, change: Change): string | undefined {
+  if ("store" in change) return config.store;
+  if ("bulk" in change) return config.bulk;
+  return raw.bulk_root ? expandHome(raw.bulk_root) : undefined;
+}
+
+export function rootsCheck(dashboard: Dashboard, config: Config, body: unknown) {
+  if (!dashboard.configFile) throw new Refused(409, "there is no config file to write: start the dashboard with one");
+  const raw = readRaw(dashboard.configFile);
+  if (!entryOf(raw, config.id)) throw new Refused(409, `the config file does not list ${config.id}`);
+  const change = changeOf(body);
+  const target = Object.values(change)[0] as string;
+  if ("store" in change && !raw.projects && expandHome(raw.store ?? "") !== config.store)
+    throw new Refused(409, "this store comes from --store or ASSETSMITH_STORE, not from the config file");
+  const layout = layoutAfter(dashboard, raw, config, change);
+  const busy = layout.filter((project) => project.changed && inProgress(project.store));
+  const problems = [
+    ...usable(target),
+    ...overlaps(layout),
+    ...busy.map(({ id }) => `a run or a batch of ${id} is in progress: change the folder once it ends`),
+  ];
+  const old = oldPath(raw, config, change);
+  const found = { old: entriesIn(old), new: entriesIn(target) };
+  return {
+    raw,
+    change,
+    target,
+    report: {
+      ok: problems.length === 0,
+      problems,
+      freeBytes: freeBytesAt(target),
+      old: { path: old ?? null, entries: found.old },
+      new: { path: target, exists: existsSync(target), entries: found.new },
+      needsConfirm: found.new === 0 && found.old > 0,
+    },
+  };
+}
+
+function backup(configFile: string, env: NodeJS.ProcessEnv) {
+  const stateHome = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+  const folder = join(stateHome, basename(dirname(configFile)), "config-backups");
+  mkdirSync(folder, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  copyFileSync(configFile, join(folder, `${basename(configFile, ".json")}-${stamp}.json`));
+}
+
+function edited(raw: RawConfig, id: string, change: Change): RawConfig {
+  if ("bulkRoot" in change) return { ...raw, bulk_root: change.bulkRoot };
+  const field = "store" in change ? { store: change.store } : { bulk: change.bulk };
+  if (!raw.projects) return { ...raw, ...field };
+  return { ...raw, projects: raw.projects.map((project) => (project.id === id ? { ...project, ...field } : project)) };
+}
+
+function reload(dashboard: Dashboard, configFile: string, raw: RawConfig, config: Config) {
+  const storeFlag = raw.projects ? undefined : expandHome(raw.store ?? config.store);
+  const fresh = loadDashboard(configFile, storeFlag);
+  for (const project of dashboard.projects) {
+    const loaded = fresh.projects.find(({ id }) => id === project.id);
+    if (loaded) Object.assign(project, loaded);
+  }
+}
+
+export function changeRoot(dashboard: Dashboard, config: Config, body: unknown, env: NodeJS.ProcessEnv) {
+  const { raw, change, target, report } = rootsCheck(dashboard, config, body);
+  if (!report.ok) throw new Refused(409, report.problems.join("; "));
+  const confirmed = (body as { confirmEmpty?: unknown }).confirmEmpty === true;
+  if (report.needsConfirm && !confirmed)
+    throw new Refused(
+      409,
+      `${target} is empty while ${report.old.path} holds ${report.old.entries} entries: confirm that you will move the files yourself`,
+      { needsConfirm: true },
+    );
+  const configFile = dashboard.configFile as string;
+  mkdirSync(target, { recursive: true });
+  backup(configFile, env);
+  const next = edited(raw, config.id, change);
+  writeJsonAtomic(configFile, next);
+  reload(dashboard, configFile, next, config);
+  return report;
+}

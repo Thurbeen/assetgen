@@ -3300,6 +3300,26 @@ details.rules ul {
   padding: 4px 8px;
   border-bottom: 1px solid var(--line, #333);
 }
+.settings-table .mono,
+.roots-found .mono {
+  overflow-wrap: anywhere;
+}
+.roots-actions td {
+  border-bottom-width: 2px;
+}
+.roots-hint {
+  margin: 4px 0 0;
+  color: var(--warn, #e0a030);
+  font-family: inherit;
+}
+.roots-found {
+  padding-left: 18px;
+}
+.fleet-dialog .roots-confirm {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
 .settings-facts {
   display: grid;
   grid-template-columns: max-content 1fr;

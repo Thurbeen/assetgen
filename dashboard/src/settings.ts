@@ -1,4 +1,4 @@
-import { existsSync, statfsSync } from "node:fs";
+import { existsSync, readFileSync, statfsSync } from "node:fs";
 import { listAssets } from "../../core/src/store.ts";
 import {
   clearRentalKeyAsync,
@@ -11,6 +11,7 @@ import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
+import { changeRoot, ID_HINT, PLACEHOLDER_ID, rootsCheck } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
 const STATUS_TIMEOUT_MS = 2000;
@@ -28,17 +29,32 @@ async function keychainStatus(env: NodeJS.ProcessEnv) {
   return known ?? (await refreshed);
 }
 
+const freeBytesOf = (path: string) => {
+  const stats = statfsSync(path);
+  return stats.bavail * stats.bsize;
+};
+
 function root(project: Config) {
   const exists = existsSync(project.store);
-  const stats = exists ? statfsSync(project.store) : undefined;
+  const bulkExists = project.bulk !== undefined && existsSync(project.bulk);
   return {
     id: project.id,
     title: project.name,
     store: project.store,
     exists,
-    ...(stats ? { freeBytes: stats.bavail * stats.bsize } : {}),
+    ...(exists ? { freeBytes: freeBytesOf(project.store) } : {}),
     assets: exists ? listAssets(project.store).length : 0,
+    bulk: project.bulk ?? null,
+    bulkExists,
+    ...(bulkExists ? { bulkFreeBytes: freeBytesOf(project.bulk as string) } : {}),
+    ...(project.id === PLACEHOLDER_ID ? { idHint: ID_HINT } : {}),
   };
+}
+
+function bulkRootOf(dashboard: Dashboard): string | null {
+  if (!dashboard.configFile || !existsSync(dashboard.configFile)) return null;
+  const raw = JSON.parse(readFileSync(dashboard.configFile, "utf8")) as { bulk_root?: unknown };
+  return typeof raw.bulk_root === "string" && raw.bulk_root ? raw.bulk_root : null;
 }
 
 export async function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {
@@ -48,6 +64,8 @@ export async function settingsState(dashboard: Dashboard, config: Config, env: N
   return {
     configFile: dashboard.configFile ?? null,
     roots: dashboard.projects.map(root),
+    bulkRoot: bulkRootOf(dashboard),
+    canChangeRoots: control !== undefined && identityOf(control) !== "none" && dashboard.configFile !== undefined,
     rental: {
       provider: "RunPod",
       keychain,
@@ -84,6 +102,7 @@ async function listPods(config: Config, env: NodeJS.ProcessEnv) {
 }
 
 export async function settingsAction(
+  dashboard: Dashboard,
   config: Config,
   control: FleetControl,
   who: string,
@@ -131,6 +150,10 @@ export async function settingsAction(
       setRentalsEnabled(config.store, enabled);
       return { ok: true, enabled };
     });
+  }
+  if (action === "roots") {
+    if ((body as { check?: unknown } | null)?.check === true) return rootsCheck(dashboard, config, body).report;
+    return done("roots", () => changeRoot(dashboard, config, body, env));
   }
   if (action === "rental-test") {
     try {
