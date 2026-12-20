@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { capRefusal, estimate, readHistory } from "../src/estimate.ts";
+import { readQueue, writeEntry } from "../src/runner/queue.ts";
+import { stepsReport } from "../src/steps.ts";
+import { addBatch, batch, makeWorld, stage, type World } from "./runner/support.ts";
+
+const START = Date.parse("2026-01-05T10:00:00Z");
+
+function ranFor(world: World, batchName: string, jobKey: string, stageName: string, seconds: number, at: number) {
+  const event = (type: string, when: number) =>
+    `${JSON.stringify({
+      at: new Date(when).toISOString(),
+      type: `assetsmith.stage.${type}`,
+      subject: `anvil/${stageName}`,
+      key: `${jobKey}-${type}`,
+      correlation: batchName,
+      data: { batch: batchName, asset: "anvil", stage: stageName, job_key: jobKey, state: type },
+    })}\n`;
+  appendFileSync(
+    join(world.store, "_pipeline", "events.jsonl"),
+    event("running", at) + event("produced", at + seconds * 1000),
+  );
+}
+
+function rented(world: World, name: string, seconds: number, jobs: number) {
+  const dir = join(world.store, "_pipeline", "rentals", "instances");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `${name}.json`),
+    JSON.stringify({
+      version: 2,
+      name,
+      provider: "runpod",
+      id: `pod-${name}`,
+      batch: "b1",
+      round: "r1",
+      worker: "fake",
+      stages: ["shape"],
+      gpu_type: "NVIDIA A40",
+      gpu_count: 1,
+      price_per_hour: 3.6,
+      projected_seconds: 60,
+      created_at: new Date(START).toISOString(),
+      running_at: new Date(START).toISOString(),
+      deleted_at: new Date(START + seconds * 1000).toISOString(),
+      jobs,
+      sampled: { model_load: 0, compute: 0, waiting: 0 },
+    }),
+  );
+}
+
+test("an estimate is the median of the recent runs of the same stage and worker, and says when there is none", () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape"), stage("paint")])).code, 0);
+  ranFor(world, "b1", "j1", "shape", 60, START);
+  ranFor(world, "b1", "j2", "shape", 300, START + 600_000);
+  ranFor(world, "b1", "j3", "shape", 120, START + 1_200_000);
+  rented(world, "pod-a", 100, 1);
+  rented(world, "pod-b", 300, 1);
+  rented(world, "pod-c", 1000, 2);
+
+  const history = readHistory(world.store);
+  const local = estimate(history, [{ stage: "shape", worker: "fake", placement: "local" }], 2);
+  assert.deepEqual(local.stages[0], {
+    stage: "shape",
+    worker: "fake",
+    runsOn: "local",
+    history: 3,
+    seconds: 120,
+    cost: 0,
+  });
+  assert.equal(local.seconds, 240, "two assets run the stage twice");
+  assert.equal(local.cost, 0, "a local run costs nothing");
+
+  const onRental = estimate(history, [{ stage: "shape", worker: "fake", placement: "rented" }], 1);
+  assert.equal(onRental.stages[0]?.runsOn, "rented");
+  assert.equal(onRental.cost, 0.3, "the median rented cost per job: 0.1, 0.3 and 0.5 USD");
+
+  const fresh = estimate(history, [{ stage: "rig", worker: "fake", placement: "rented" }], 1);
+  assert.deepEqual(fresh.stages[0], {
+    stage: "rig",
+    worker: "fake",
+    runsOn: "rented",
+    history: 0,
+    seconds: null,
+    cost: null,
+  });
+  assert.equal(fresh.seconds, null, "no history yet: no number is made up");
+  assert.equal(fresh.cost, null);
+
+  const otherWorker = estimate(history, [{ stage: "shape", worker: "another", placement: "local" }], 1);
+  assert.equal(otherWorker.stages[0]?.seconds, null, "another worker's runs say nothing about this one");
+});
+
+test("the agent cap refuses a rented run over it or without a cost history, and never a local one", () => {
+  const known = estimate(
+    { durations: new Map([["shape|fake", [60]]]), costs: new Map([["shape|fake", [0.5]]]) },
+    [{ stage: "shape", worker: "fake", placement: "rented" }],
+    1,
+  );
+  assert.match(capRefusal(known, 0) ?? "", /estimate of \$0\.50 is over the agent cap of \$0\.00/);
+  assert.equal(capRefusal(known, 1), undefined);
+  const unknown = estimate(
+    { durations: new Map(), costs: new Map() },
+    [{ stage: "rig", worker: "w", placement: "rented" }],
+    1,
+  );
+  assert.match(capRefusal(unknown, 5) ?? "", /no cost history/);
+  const local = estimate(
+    { durations: new Map(), costs: new Map() },
+    [{ stage: "rig", worker: "w", placement: "local" }],
+    1,
+  );
+  assert.equal(capRefusal(local, 0), undefined);
+});
+
+test("a failed run says what it cost: 0 when nothing was rented, the rented time when something was", () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
+  assert.equal(addBatch(world, batch(world, "b2", ["anvil"], [stage("shape")], { round: "r2" })).code, 0);
+  for (const entry of readQueue(world.store)) writeEntry(world.store, { ...entry, state: "failed" });
+  rented(world, "pod-a", 100, 1);
+
+  const runs = stepsReport(world.store).assets.flatMap((asset) => asset.runs);
+  assert.deepEqual(
+    runs.map((run) => [run.batch, run.state, run.cost]),
+    [
+      ["b1", "failed", 0.1],
+      ["b2", "failed", 0],
+    ],
+  );
+});
+
+test("queue add from an agent's session refuses a rented batch over the cap and takes a local one", () => {
+  const world = makeWorld();
+  const agent = { ...world, env: { ...world.env, FLEET_TASK: "crate-builder" } };
+  const refused = addBatch(agent, batch(world, "b1", ["crate"], [stage("shape", { placement: "rented" })]));
+  assert.equal(refused.code === 0, false);
+  assert.match(
+    refused.stderr,
+    /crate-builder is an agent's Task: refused: .*agent cap of \$0\.00; nothing ran and it cost \$0\.00/,
+  );
+  assert.deepEqual(readQueue(world.store), []);
+  assert.equal(addBatch(agent, batch(world, "b2", ["crate"], [stage("shape")])).code, 0, "a local run is never capped");
+});

@@ -12,6 +12,8 @@ import { GPU_LOCK_NAME, runnerLockName, tryLock } from "./runner/lock.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
+import { parseBatch } from "./documents.ts";
+import { refuseOverAgentCap } from "./estimate.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { type RunReport, runQueue } from "./runner/runner.ts";
 import { resumeBatch, stopBatch } from "./runner/stop.ts";
@@ -207,7 +209,9 @@ async function main(): Promise<number> {
   }
   if (command === "queue" && rest.length === 2 && rest[0] === "add") {
     const file = rest[1] as string;
-    const entry = addToQueue(store as string, readBatchFile(file), file);
+    const batch = parseBatch(readBatchFile(file), file);
+    refuseOverAgentCap(store as string, batch.stages, batch.assets.length, process.env.FLEET_TASK || undefined);
+    const entry = addToQueue(store as string, batch, file);
     print({ added: entry.batch.name, state: entry.state }, () => [
       `added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`,
     ]);
