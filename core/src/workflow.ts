@@ -134,8 +134,10 @@ const laneRental = ({ name, id, batch, gpu_type, state, cost, forgotten }: Renta
   forgotten,
 });
 
-export const stageAfterPreviews = (spec: WorkflowSpec): string | undefined =>
-  spec.lanes.flatMap((lane) => lane.stages).find((stage) => stage !== PREVIEW_STAGE);
+export const stageAfterPreviews = (spec: WorkflowSpec): string | undefined => {
+  const stages = spec.lanes.flatMap((lane) => lane.stages);
+  return stages.slice(stages.indexOf(PREVIEW_STAGE) + 1).find((stage) => stage !== PREVIEW_STAGE);
+};
 
 const pickedPreviewsOnly = (run: Run) =>
   run.steps.some((step) => step.kind === "gate" && step.stage === PREVIEW_STAGE) &&

@@ -192,13 +192,13 @@ test("a picked design waits at the stage after the previews even when both share
   approve(world, "vase", "preview");
   const configured = {
     lanes: [
-      { id: "studio", label: "Studio", place: "home" as const, stages: ["preview", "sketch"] },
+      { id: "studio", label: "Studio", place: "home" as const, stages: ["brief", "preview", "sketch"] },
       { id: "drawing", label: "Drawing", place: "rented" as const, stages: ["turnaround"] },
     ],
   };
   const nodes = workflowGraph(stepsReport(world.store), workflowSpec(configured)).nodes;
   assert.deepEqual(
-    ["preview", "sketch"].map((id) => nodes.find((n) => n.id === id)?.counts.blocked),
-    [0, 1],
+    ["brief", "preview", "sketch"].map((id) => nodes.find((n) => n.id === id)?.counts.blocked),
+    [0, 0, 1],
   );
 });
