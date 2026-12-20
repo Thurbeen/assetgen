@@ -274,7 +274,7 @@ async function postJson(
     const entry = await record(JSON.parse(await readBody(req, limit)));
     sendJson(res, 200, entry);
   } catch (error) {
-    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message, ...error.details });
     if (error instanceof SyntaxError) return sendJson(res, 400, { error: "invalid JSON" });
     throw error;
   }
@@ -311,7 +311,13 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   return send(res, 405, "text/plain", "method not allowed");
 }
 
-async function settingsRoute(config: Config, action: string, req: IncomingMessage, res: ServerResponse) {
+async function settingsRoute(
+  dashboard: Dashboard,
+  config: Config,
+  action: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+) {
   if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
   if (headerOf(req, "x-assetsmith-fleet") !== "1")
     return sendJson(res, 403, { error: "a Settings request must come from the dashboard page" });
@@ -319,7 +325,7 @@ async function settingsRoute(config: Config, action: string, req: IncomingMessag
   const who = control && caller(req, control);
   if (!control || !who)
     return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
-  await postJson(req, res, (body) => settingsAction(config, control, who, action, body, process.env));
+  await postJson(req, res, (body) => settingsAction(dashboard, config, control, who, action, body, process.env));
 }
 
 const SHUTDOWN_GRACE_MS = 10_000;
@@ -461,7 +467,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path.startsWith("/api/fleet/"))
         return await fleetRoute(config, path.slice("/api/fleet/".length), url, req, res);
       if (path.startsWith("/api/settings/"))
-        return await settingsRoute(config, path.slice("/api/settings/".length), req, res);
+        return await settingsRoute(dashboard, config, path.slice("/api/settings/".length), req, res);
       if (!config.fleet && (path === "/fleet" || path === "/api/fleet"))
         return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")

@@ -152,7 +152,7 @@ export async function detect(title: string, configFile: string, env: NodeJS.Proc
   };
 }
 
-function realFolder(path: string): string {
+export function realFolder(path: string): string {
   let existing = resolve(path);
   while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
   return join(realpathSync(existing), relative(existing, resolve(path)));

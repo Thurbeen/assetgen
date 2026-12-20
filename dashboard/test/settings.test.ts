@@ -159,6 +159,8 @@ describe("the Settings page's server", () => {
         exists: true,
         freeBytes: "number",
         assets: 2,
+        bulk: null,
+        bulkExists: false,
       },
     );
     assert.deepEqual(roots[1], {
@@ -167,6 +169,8 @@ describe("the Settings page's server", () => {
       store: join(root, "no-such-store"),
       exists: false,
       assets: 0,
+      bulk: null,
+      bulkExists: false,
     });
   });
 

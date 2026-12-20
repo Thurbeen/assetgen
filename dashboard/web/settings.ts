@@ -2,7 +2,20 @@ import { choose, controlled } from "./fleet-control.ts";
 
 export type SettingsState = {
   configFile: string | null;
-  roots: { id: string; title: string; store: string; exists: boolean; freeBytes?: number; assets: number }[];
+  roots: {
+    id: string;
+    title: string;
+    store: string;
+    exists: boolean;
+    freeBytes?: number;
+    assets: number;
+    bulk: string | null;
+    bulkExists: boolean;
+    bulkFreeBytes?: number;
+    idHint?: string;
+  }[];
+  bulkRoot: string | null;
+  canChangeRoots: boolean;
   rental: {
     provider: string;
     keychain: "stored" | "absent" | "unavailable" | "unknown";
@@ -41,15 +54,39 @@ export function initSettings(options: {
 
 const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(bytes / GIGABYTE).toFixed(1)} GB`);
 
+const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
+  `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
+
+const folderRow = (label: string, path: string, facts: string, button: string) =>
+  `<div class="roots-folder"><dt>${label}</dt><dd><span class="mono roots-path">${esc(path)}</span><span class="muted">${facts}</span>${button}</dd></div>`;
+
+function projectCard(state: SettingsState, r: SettingsState["roots"][number]): string {
+  const store = folderRow(
+    "Synced store",
+    r.store,
+    r.exists ? `${free(r.freeBytes)} free · ${r.assets} asset folders` : "missing",
+    changeButton(state, "store", r.id, r.store),
+  );
+  const bulk = folderRow(
+    "Bulk folder",
+    r.bulk ?? "none: outputs go into the store",
+    r.bulk ? (r.bulkExists ? `${free(r.bulkFreeBytes)} free` : "missing") : "",
+    changeButton(state, "bulk", r.id, r.bulk),
+  );
+  const hint = r.idHint ? `<p class="roots-hint">${esc(r.idHint)}</p>` : "";
+  return `<article class="roots-project"><h3>${esc(r.title)} <span class="mono muted">${esc(r.id)}</span></h3>${hint}<dl>${store}${bulk}</dl></article>`;
+}
+
 function rootsSection(state: SettingsState): string {
+  const where = state.canChangeRoots
+    ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.`
+    : state.configFile
+      ? `${NEEDS_IDENTITY} The config file is <span class="mono">${esc(state.configFile)}</span>.`
+      : "No config file: the store comes from --store or ASSETSMITH_STORE.";
   return `<section class="settings-section"><h2>Storage roots</h2>
-  <table class="settings-table"><thead><tr><th>Project</th><th>Id</th><th>Store</th><th>Exists</th><th>Free</th><th>Assets</th></tr></thead><tbody>${state.roots
-    .map(
-      (r) =>
-        `<tr><td>${esc(r.title)}</td><td class="mono">${esc(r.id)}</td><td class="mono">${esc(r.store)}</td><td>${r.exists ? "yes" : "no"}</td><td>${free(r.freeBytes)}</td><td>${r.assets}</td></tr>`,
-    )
-    .join("")}</tbody></table>
-  <p class="muted">Edit the store paths in this file: <span class="mono">${esc(state.configFile ?? "no config file: the store comes from --store or ASSETSMITH_STORE")}</span></p>
+  ${state.roots.map((r) => projectCard(state, r)).join("")}
+  <dl class="roots-default">${folderRow("Default bulk root", state.bulkRoot ?? "not set", "", changeButton(state, "bulkRoot", state.roots[0]?.id ?? "", state.bulkRoot))}</dl>
+  <p class="muted">${where}</p>
   <p><a class="btn" href="/welcome" data-wizard>Open the setup wizard</a></p></section>`;
 }
 
@@ -84,6 +121,64 @@ async function act(path: string, body: unknown, done: string) {
   refresh();
 }
 
+type RootField = "store" | "bulk" | "bulkRoot";
+
+type RootCheck = {
+  ok: boolean;
+  problems: string[];
+  freeBytes: number;
+  old: { path: string | null; entries: number };
+  new: { path: string; exists: boolean; entries: number };
+  needsConfirm: boolean;
+};
+
+const FIELD_NAME: Record<RootField, string> = {
+  store: "synced store",
+  bulk: "bulk folder",
+  bulkRoot: "default bulk root",
+};
+
+const NOTHING_MOVES =
+  "Nothing is moved, copied or deleted. A synced store (for example a Nextcloud folder) loses its server copy of a file moved out of it, so move files yourself, with the sync client running.";
+
+const entries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
+
+function foundWhere(field: RootField, check: RootCheck): string {
+  const old = check.old.path
+    ? `<li>Old folder <span class="mono">${esc(check.old.path)}</span>: ${entries(check.old.entries)}, they stay there.</li>`
+    : "";
+  const created = check.new.exists ? entries(check.new.entries) : "does not exist yet, it will be created";
+  return `<ul class="roots-found">${old}<li>New folder <span class="mono">${esc(check.new.path)}</span>: ${created}.</li></ul>
+  <p>Free space: ${free(check.freeBytes)}</p>
+  ${check.needsConfirm ? `<label class="roots-confirm"><input type="checkbox" name="confirmEmpty"> I will move the files myself: the new ${FIELD_NAME[field]} is empty while the old one holds files.</label>` : ""}`;
+}
+
+async function changeRoot(field: RootField, project: string, current: string) {
+  const asked = await choose(
+    `<h3>Change the ${FIELD_NAME[field]}</h3><p>${NOTHING_MOVES}</p><label>Folder <input name="path" class="mono" autocomplete="off" required value="${esc(current)}"></label>`,
+    "Check",
+  );
+  const path = (asked?.elements.namedItem("path") as HTMLInputElement | null)?.value.trim();
+  if (!path) return;
+  const url = `/p/${encodeURIComponent(project)}/api/settings/roots`;
+  const res = await controlled(url, { body: { [field]: path, check: true } });
+  const check = (await res.json().catch(() => ({}))) as RootCheck & { error?: string };
+  if (!res.ok) return notify(check.error ?? `Refused: ${res.status}`, "error");
+  if (!check.ok) return notify(check.problems.join("; "), "error");
+  const saved = await choose(
+    `<h3>Save the ${FIELD_NAME[field]}?</h3><p>${NOTHING_MOVES}</p>${foundWhere(field, check)}`,
+    "Save",
+  );
+  if (!saved) return;
+  const confirmEmpty = (saved.elements.namedItem("confirmEmpty") as HTMLInputElement | null)?.checked === true;
+  if (check.needsConfirm && !confirmEmpty) return notify("Tick the confirmation to save an empty folder.", "error");
+  const done = await controlled(url, { body: { [field]: path, confirmEmpty } });
+  const answer = (await done.json().catch(() => ({}))) as { error?: string };
+  if (!done.ok) return notify(answer.error ?? `Refused: ${done.status}`, "error");
+  notify(`The ${FIELD_NAME[field]} is now ${path}`);
+  refresh();
+}
+
 async function saveKey() {
   const input = document.getElementById(KEY_INPUT) as HTMLInputElement | null;
   const key = input?.value ?? "";
@@ -108,7 +203,10 @@ export function handleSettingsAction(
   target: HTMLElement,
   state: SettingsState | undefined,
 ): boolean {
-  if (action === "settings-save-key") void saveKey();
+  const data = target.closest<HTMLElement>("[data-field]")?.dataset;
+  if (action === "settings-root" && data)
+    void changeRoot(data.field as RootField, data.project ?? "", data.current ?? "");
+  else if (action === "settings-save-key") void saveKey();
   else if (action === "settings-remove-key") void act("rental-key/remove", {}, "Key removed");
   else if (action === "settings-test-key") void act("rental-test", {}, "Key works");
   else if (action === "settings-rentals")
