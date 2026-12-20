@@ -1789,11 +1789,20 @@ function renderLightbox() {
   patch(
     lightbox,
     `<header><span class="ellipsis">${esc(current.label)}</span><span class="chips"><span class="mono">${box.index + 1} / ${box.images.length}</span><button class="btn ghost icon" data-action="close-lightbox" aria-label="Close the viewer">${icon("close")}</button></span></header>
-    <div class="frame ${box.zoomed ? "zoomed" : ""}" data-action="zoom" data-swipe="lightbox"><img src="${current.src}" alt="${esc(current.label)}"></div>
+    <div class="frame ${box.zoomed ? "zoomed" : ""}" data-action="zoom" data-swipe="lightbox" data-keep-scroll="lightbox"><img src="${current.src}" alt="${esc(current.label)}"></div>
     <footer>${provenancePanel(storePathOf(current.src))}${box.images.length > 1 ? `<button class="btn ghost icon" data-action="lb-prev" aria-label="Previous image">${icon("prev")}</button>${box.images.map((im, i) => `<button class="chip" aria-pressed="${i === box.index}" data-lb="${i}">${esc(im.label.split(" · ").at(-1) ?? i + 1)}</button>`).join("")}<button class="btn ghost icon" data-action="lb-next" aria-label="Next image">${icon("next")}</button>` : ""}</footer>`,
   );
   if (!lightbox.contains(document.activeElement))
     lightbox.querySelector<HTMLElement>("[data-action=close-lightbox]")?.focus();
+}
+
+function centreZoomedImage() {
+  const frame = lightbox.querySelector<HTMLElement>(".frame.zoomed");
+  if (!frame) return;
+  const centre = () =>
+    frame.scrollTo((frame.scrollWidth - frame.clientWidth) / 2, (frame.scrollHeight - frame.clientHeight) / 2);
+  centre();
+  frame.querySelector("img")?.decode().then(centre, centre);
 }
 
 function stepLightbox(delta: number) {
@@ -1917,7 +1926,8 @@ document.addEventListener("click", (event) => {
     }
     case "zoom":
       if (box) box.zoomed = !box.zoomed;
-      return renderLightbox();
+      renderLightbox();
+      return centreZoomedImage();
     case "lb-prev":
       return stepLightbox(-1);
     case "lb-next":
@@ -1925,7 +1935,9 @@ document.addEventListener("click", (event) => {
   }
   const lbIndex = target.closest<HTMLElement>("[data-lb]");
   if (lbIndex && box) {
-    box.index = Number(lbIndex.dataset.lb);
+    const index = Number(lbIndex.dataset.lb);
+    if (index !== box.index) box.zoomed = false;
+    box.index = index;
     return renderLightbox();
   }
   const tagOption = target.closest<HTMLElement>("[data-tag]");
