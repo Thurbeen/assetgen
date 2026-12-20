@@ -215,8 +215,8 @@ function refuseOverlap(project: NewProject, config: RawConfig | undefined, env: 
     const around = storeAround(path);
     if (around) throw new Refused(409, `${path} is inside the store ${around}: pick a folder outside it`);
   }
-  if (existsSync(project.store) && !statSync(project.store).isDirectory())
-    throw new Refused(409, `${project.store} is a file: pick a folder`);
+  for (const path of mine)
+    if (existsSync(path) && !statSync(path).isDirectory()) throw new Refused(409, `${path} is a file: pick a folder`);
   if (existsSync(project.store) && readdirSync(project.store).length > 0)
     throw new Refused(409, `${project.store} is not empty: pick an empty or new folder`);
   if (project.bulk && (within(project.bulk, project.store) || within(project.store, project.bulk)))

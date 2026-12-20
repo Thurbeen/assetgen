@@ -301,6 +301,15 @@ describe("creating the first project through the wizard", () => {
       bulk: "",
     });
     assert.equal(aFile.status, 409);
+    const bulkFile = await post(base, "/api/onboarding/project", {
+      id: "harbor",
+      name: "Harbor",
+      profile: "generic",
+      store: join(root, "synced", "harbor"),
+      bulk: join(root, "a-file"),
+    });
+    assert.equal(bulkFile.status, 409);
+    assert.equal(existsSync(join(root, "synced", "harbor")), false);
     const created = await post(base, "/api/onboarding/project", {
       id: "harbor",
       name: "Harbor",
