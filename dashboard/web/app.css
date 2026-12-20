@@ -3514,6 +3514,7 @@ details.rules ul {
 }
 .wizard-nav:empty {
   display: none;
+}
 .workflow-simple {
   list-style: none;
   margin: 0;
