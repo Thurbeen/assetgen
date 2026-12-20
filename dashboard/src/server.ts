@@ -5,14 +5,15 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { rootHolding } from "../../core/src/bulk.ts";
+import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
 import { envVar, migrateLegacyRoots } from "../../core/src/compat.ts";
-import { type Config, configPath, type Dashboard, loadDashboard } from "./config.ts";
+import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
 import { caller, fleetAction, headerOf, fleetControlSummary, isTaskName, mayType, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
+import { createProject, detect, saveProgress } from "./onboarding.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
@@ -358,6 +359,79 @@ function addressedHere(hostHeader: string | undefined, names: Set<string>, port:
   }
 }
 
+function sendStatic(res: ServerResponse, path: string): boolean {
+  const file = path.slice(1);
+  if (!/^[\w.-]+$/.test(file) || !STATIC[extname(file)] || !existsSync(join(DIST, file))) return false;
+  send(res, 200, STATIC[extname(file)] as string, readFileSync(join(DIST, file)));
+  return true;
+}
+
+const appOnly = (env: NodeJS.ProcessEnv): FleetControl => ({
+  orchestration: false,
+  terminal: false,
+  terminalInput: false,
+  templates: {},
+  appToken: envVar(env, "APP_TOKEN"),
+  logins: [],
+  actionsPerMinute: 0,
+});
+
+async function onboardingRoute(
+  dashboard: Dashboard | undefined,
+  configFile: string,
+  path: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+  created: () => void,
+) {
+  if (path === "/welcome") {
+    if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
+    return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "welcome.html")));
+  }
+  const control = dashboard?.projects[0]?.fleet?.control ?? appOnly(process.env);
+  if (!caller(req, control))
+    return sendJson(res, 401, { error: "the desktop app's launch token, an allowed tailnet login or the dashboard secret is needed" });
+  if (headerOf(req, "x-assetsmith-fleet") !== "1")
+    return sendJson(res, 403, { error: "an onboarding request must come from the dashboard page" });
+  const title = dashboard?.title ?? DEFAULT_TITLE;
+  if (req.method === "GET" && path === "/api/onboarding")
+    return sendJson(res, 200, await detect(title, configFile, process.env));
+  if (req.method === "POST" && path === "/api/onboarding/progress")
+    return await postJson(req, res, async (body) => saveProgress(configFile, body));
+  if (req.method === "POST" && path === "/api/onboarding/project")
+    return await postJson(req, res, async (body) => {
+      const project = createProject(configFile, body, process.env);
+      created();
+      return project;
+    });
+  return send(res, 404, "text/plain", "not found");
+}
+
+export function serve(load: () => Dashboard | undefined, configFile: string, names: Set<string>, port: number) {
+  let dashboard = load();
+  let projects = dashboard && handler(dashboard, names, port);
+  const reload = () => {
+    dashboard = load();
+    projects = dashboard && handler(dashboard, names, port);
+  };
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    if (!addressedHere(req.headers.host, names, port))
+      return send(res, 421, "text/plain", "unknown host name: add it with --allowed-host");
+    const { pathname } = new URL(req.url ?? "/", "http://localhost");
+    try {
+      if (pathname === "/welcome" || pathname === "/api/onboarding" || pathname.startsWith("/api/onboarding/"))
+        return await onboardingRoute(dashboard, configFile, pathname, req, res, reload);
+      if (projects) return await projects(req, res);
+      if (pathname === "/") return send(res, 302, "text/plain", "moved", { Location: "/welcome" });
+      if (req.method === "GET" && sendStatic(res, pathname)) return;
+      send(res, 404, "text/plain", "no project yet: create one at /welcome");
+    } catch (error) {
+      console.error(error);
+      if (!res.headersSent) send(res, 500, "text/plain", "internal error");
+    }
+  };
+}
+
 const PROJECT_PATH = /^\/p\/([^/]+)(\/.*)?$/;
 
 export function handler(dashboard: Dashboard, names: Set<string>, port: number) {
@@ -438,10 +512,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
       if (path.startsWith("/thumb/"))
         return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
-      const file = path.slice(1);
-      if (/^[\w.-]+$/.test(file) && STATIC[extname(file)] && existsSync(join(DIST, file))) {
-        return send(res, 200, STATIC[extname(file)], readFileSync(join(DIST, file)));
-      }
+      if (sendStatic(res, path)) return;
       send(res, 404, "text/plain", "not found");
     } catch (error) {
       console.error(error);
@@ -462,8 +533,13 @@ if (import.meta.main) {
     },
   });
   migrateLegacyRoots();
-  const dashboard = loadDashboard(configPath(values.config), values.store);
-  const server = createServer(handler(dashboard, hostNames(values.host, values["allowed-host"]), Number(values.port)));
+  const configFile = configPath(values.config) ?? projectsConfigFile(process.env);
+  const load = () =>
+    existsSync(configFile) || values.store || envVar(process.env, "STORE")
+      ? loadDashboard(configPath(values.config), values.store)
+      : undefined;
+  const names = hostNames(values.host, values["allowed-host"]);
+  const server = createServer(serve(load, configFile, names, Number(values.port)));
   server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
     console.log(`assetsmith dashboard on http://${values.host}:${values.port}/`);
   });

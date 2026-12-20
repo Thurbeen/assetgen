@@ -19,7 +19,7 @@ const symbols = [...new Set(Object.values(ICONS))].map((name) => {
 });
 writeFileSync(join(dist, "icons.svg"), `<svg xmlns="http://www.w3.org/2000/svg">${symbols.join("")}</svg>\n`);
 copyFileSync(join(lucide, "LICENSE"), join(dist, "icons.LICENSE.txt"));
-for (const file of ["index.html", "app.css"]) copyFileSync(join(root, "web", file), join(dist, file));
+for (const file of ["index.html", "welcome.html", "app.css"]) copyFileSync(join(root, "web", file), join(dist, file));
 copyFileSync(MASTER, join(dist, "icon.svg"));
 copyFileSync(SMALL, join(dist, "icon-small.svg"));
 exportIcons(join(root, "node_modules", ".bin", "tauri"), dist, ICON_SIZES.dashboard);
