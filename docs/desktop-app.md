@@ -8,7 +8,7 @@ app (Tauri, Rust) ──spawns──► node dashboard/src/server.ts --host 127.
       └── webview ──HTTP─────────┘  ASSETSMITH_APP_TOKEN: a launch token, put in the page's session storage
 ```
 
-- The app starts the dashboard server on a free loopback port and opens the window on it once it listens. The server finds its config as it always does (see [dashboard](dashboard.md)).
+- The app starts the dashboard server on a free loopback port and opens the window on it once it listens. The server finds its config as it always does (see [dashboard](dashboard.md)). On a first start, with no config, the window opens the [setup wizard](dashboard.md#setup-wizard).
 - The launch token is random for each start. The server accepts it as the `X-Assetsmith-Secret` of the `app` identity, so the Fleet actions the config switches on work without the dashboard secret, and the Task terminal takes input when the config switches the terminal view on. A process without the token gets the same answers as a browser.
 - The window navigates only within the server's origin, and the token is written only for that origin.
 - Closing the window closes the server's stdin and waits up to 5 seconds before killing it. A crash of the app closes the pipe too, so the server never outlives it.

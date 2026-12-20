@@ -49,7 +49,8 @@ function rootsSection(state: SettingsState): string {
         `<tr><td>${esc(r.title)}</td><td class="mono">${esc(r.id)}</td><td class="mono">${esc(r.store)}</td><td>${r.exists ? "yes" : "no"}</td><td>${free(r.freeBytes)}</td><td>${r.assets}</td></tr>`,
     )
     .join("")}</tbody></table>
-  <p class="muted">Edit the store paths in this file: <span class="mono">${esc(state.configFile ?? "no config file: the store comes from --store or ASSETSMITH_STORE")}</span></p></section>`;
+  <p class="muted">Edit the store paths in this file: <span class="mono">${esc(state.configFile ?? "no config file: the store comes from --store or ASSETSMITH_STORE")}</span></p>
+  <p><a class="btn" href="/welcome" data-wizard>Open the setup wizard</a></p></section>`;
 }
 
 function rentalSection(state: SettingsState): string {

@@ -10,7 +10,7 @@ import type { Batch, QueueEntry } from "./schema.ts";
 export class Refusal extends Error {}
 
 export const PIPELINE = "_pipeline";
-const MARKER = `${PIPELINE}/store.json`;
+export const MARKER = `${PIPELINE}/store.json`;
 const MANIFEST = "manifest.json";
 
 const queueDir = (store: string) => join(store, PIPELINE, "queue");

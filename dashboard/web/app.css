@@ -3351,3 +3351,148 @@ details.rules ul {
     display: flex;
   }
 }
+.wizard {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right)) calc(32px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
+  display: grid;
+  gap: 18px;
+}
+.wizard-head h1 {
+  font-family: var(--serif);
+  margin: 0 0 6px;
+}
+.wizard-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.wizard-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wizard-step[aria-current="step"] {
+  border-color: var(--ember);
+  background: var(--surface-2);
+}
+.wizard-step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--line-2);
+  font-size: 12px;
+}
+.wizard-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.wizard-panel h2 {
+  margin: 0;
+}
+.wizard-panel p {
+  margin: 0;
+}
+.wizard-command {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wizard-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.wizard-state {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.wizard-state.is-ok {
+  background: rgba(95, 191, 122, 0.16);
+  color: var(--moss);
+}
+.wizard-state.is-missing {
+  background: rgba(212, 58, 78, 0.18);
+  color: #ff8a98;
+}
+.wizard-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.wizard-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.wizard-card h3 {
+  margin: 0;
+}
+.wizard-form {
+  display: grid;
+  gap: 12px;
+}
+.wizard-field {
+  display: grid;
+  gap: 4px;
+}
+.wizard-field input,
+.wizard-field select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--field-line);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+}
+.wizard-problem {
+  color: #ff8a98;
+}
+.wizard-actions,
+.wizard-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wizard-nav {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.wizard-nav:empty {
+  display: none;
+}

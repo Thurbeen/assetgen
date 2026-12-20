@@ -131,7 +131,7 @@ export type Dashboard = { title: string; projects: Config[]; configFile?: string
 
 type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };
 
-const DEFAULT_TITLE = "assetsmith";
+export const DEFAULT_TITLE = "assetsmith";
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export function configPath(flag: string | undefined): string | undefined {
