@@ -15,12 +15,10 @@ import {
   RANK,
   readReviews,
   runOrder,
-  type SendWith,
   type StagePlan,
 } from "./runner/plan.ts";
 import { own } from "./runner/files.ts";
 import { jobsToSendWith } from "./runner/runner.ts";
-import { rentedGroupOf } from "./rental/provisioner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
@@ -336,9 +334,6 @@ const withPlacement = (step: Step, placement: Step["placement"], rental: StepRen
 
 const NOT_STARTED_BY_THE_RUNNER = new Set<StageRecord["state"]>(["running", "stopped", "failed"]);
 
-const sentLikeTheRunner: SendWith = (job, plans, held) =>
-  rentedGroupOf(job.batch, job.stage) ? [job] : jobsToSendWith(job, plans, held);
-
 function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, StagePlan[]>): Map<string, number> {
   const plans = entries.filter((entry) => entry.state !== "stopped").flatMap((entry) => plansByEntry.get(entry) ?? []);
   const held = new Set(
@@ -348,7 +343,7 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
   );
   const positions = new Map<string, number>();
   let ahead = 0;
-  for (const sent of runOrder(plans, held, sentLikeTheRunner)) {
+  for (const sent of runOrder(plans, held, jobsToSendWith)) {
     for (const job of sent) if (!positions.has(job.key)) positions.set(job.key, ahead);
     ahead += sent.length;
   }

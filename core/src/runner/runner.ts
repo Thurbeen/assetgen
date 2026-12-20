@@ -100,6 +100,7 @@ const workerNameOf = (job: PlannedJob): string =>
   job.batch.stages.find((stage) => stage.stage === job.stage)?.worker ?? "";
 
 export function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: ReadonlySet<string>): PlannedJob[] {
+  if (rentedGroupOf(job.batch, job.stage)) return [job];
   const worker = own(job.batch.workers, workerNameOf(job));
   const most = worker ? jobsSentTogether(worker) : 1;
   const others = plans
