@@ -37,6 +37,13 @@ def test_an_app_command_without_node_is_a_json_crash_on_stderr(monkeypatch, caps
     assert json.loads(capsys.readouterr().err) == {"error": "the app commands need Node on the path"}
 
 
+def test_an_app_command_killed_by_a_signal_is_a_crash(monkeypatch):
+    monkeypatch.setattr(cli.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, -9))
+    with pytest.raises(SystemExit) as exit:
+        cli.main(["gate", "list"])
+    assert exit.value.code == 3
+
+
 def test_asset_commands_live_under_asset(tmp_path):
     folder = tmp_path / "work"
     done = assetsmith("asset", "new", "kettle", "--prompt", "a copper kettle", "--work", str(folder))
@@ -63,6 +70,7 @@ def test_run_list_is_the_app_command_and_run_dir_is_the_old_asset_run():
     assert not cli.app_command(["asset", "run", "work/kettle"])
     assert cli.app_command(["run", "--json", "list"])
     assert cli.app_command(["run", "--help"])
+    assert cli.app_command(["--check", "settings", "set", "store", "/new"])
     assert not cli.app_command(["asset", "run", "--help"])
     assert cli.app_command(["--json", "gate", "list"])
     assert cli.app_command(["--config", "run", "gate", "list"])

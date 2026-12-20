@@ -12,7 +12,7 @@ import { loadDashboard } from "../src/config.ts";
 import { Refused } from "../src/review.ts";
 import { settingsAction } from "../src/settings.ts";
 
-const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
+const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
 const TOKEN = "launch-token-for-the-test";
@@ -236,6 +236,16 @@ describe("the command line does what the app does", () => {
   test("usage errors exit 2", () => {
     assert.equal(run(cli, "gate", "fly").code, 2);
     assert.equal(run(cli, "gate", "pick", "kettle", "r1", "x").code, 2);
+  });
+});
+
+describe("the command line cannot start", () => {
+  test("a Node that cannot load it exits 3 with a JSON error, never the refused code", () => {
+    const done = spawnSync(process.execPath, ["--no-experimental-strip-types", CLI, "gate", "list", "--json"], {
+      encoding: "utf8",
+    });
+    assert.equal(done.status, 3, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /the command line could not start/);
   });
 });
 

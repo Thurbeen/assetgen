@@ -52,10 +52,10 @@ def legacy_main() -> None:
 APP_NOUNS = ("project", "batch", "gate", "review", "settings")
 APP_RUN_VERBS = ("list", "show")
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
-APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "cli.ts"
+APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
 
 
-APP_SWITCHES = ("--json", "--help", "-h")
+APP_SWITCHES = ("--json", "--help", "-h", "--check", "--confirm-empty")
 APP_CRASHED = 3
 
 
@@ -84,7 +84,8 @@ def run_app_command(argv: list[str]) -> None:
         as_json = "--json" in argv or not sys.stdout.isatty()
         print(json.dumps({"error": error}) if as_json else f"{compat.NAME}: {error}", file=sys.stderr)
         sys.exit(APP_CRASHED)
-    sys.exit(subprocess.run([node, str(APP_CLI), *argv], check=False).returncode)
+    code = subprocess.run([node, str(APP_CLI), *argv], check=False).returncode
+    sys.exit(APP_CRASHED if code < 0 else code)
 
 
 def main(argv=None) -> None:

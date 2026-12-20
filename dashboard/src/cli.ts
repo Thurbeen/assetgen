@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
@@ -259,8 +258,8 @@ ${helpOf(Object.values(COMMANDS))}
   --project ID    the project to act on; default: the first one listed
   --json          print JSON; the default when stdout is not a terminal
 
-exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run with a
-      failed job or a refused batch (its report still prints), 2 wrong usage or a config
+exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
+      settings check whose report is not ok (the report still prints), 2 wrong usage or a config
       that cannot be read, 3 the command itself crashed. With --json an error is {"error": "..."} on stderr.`;
 
 function scopeOf(values: Values): () => Scope {
@@ -288,6 +287,7 @@ function fail(asJson: boolean, error: string, code: number): number {
 }
 
 export async function main(argv: string[]): Promise<number> {
+  migrateLegacyRoots();
   let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
@@ -327,9 +327,4 @@ export async function main(argv: string[]): Promise<number> {
       return fail(asJson, error.message, EXIT_REFUSED);
     return fail(asJson, `the command itself failed: ${(error as Error).stack ?? String(error)}`, EXIT_CRASHED);
   }
-}
-
-if (import.meta.main) {
-  migrateLegacyRoots();
-  process.exitCode = await main(process.argv.slice(2));
 }
