@@ -11,7 +11,16 @@ import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
-import { type BatchATemplate, pickDesign } from "../../core/src/gate-1.ts";
+import {
+  estimate,
+  type History,
+  type RunEstimate,
+  readHistory,
+  redoStages,
+  refuseOverAgentCap,
+  type StageToRun,
+} from "../../core/src/estimate.ts";
+import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
 import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
 import { type GraphNode, workflowGraph as graphOf, stepChip } from "../../core/src/workflow-graph.ts";
 import type { Config } from "./config.ts";
@@ -142,12 +151,31 @@ export function workflow(config: Config) {
 
 const OPEN_STATES = new Set(["queued", "running", "waiting-for-you", "failed", "blocked"]);
 
+const wouldRun = (node: GraphNode) =>
+  node.kind !== "user gate" && (node.planned || node.counts.queued + node.counts.blocked > 0);
+
+function stageToRun(report: StepsReport, node: GraphNode): StageToRun {
+  const step = report.assets
+    .flatMap((asset) => asset.runs.flatMap((run) => run.steps))
+    .findLast((candidate) => candidate.kind === "stage" && candidate.stage === node.stage);
+  return {
+    stage: node.stage ?? node.id,
+    ...(step?.worker ? { worker: step.worker } : {}),
+    placement: step?.placement ?? (node.runs === "rental" ? "rented" : "local"),
+  };
+}
+
+const nodeEstimate = (report: StepsReport, history: History, node: GraphNode) =>
+  wouldRun(node) ? { estimate: estimate(history, [stageToRun(report, node)], 1) } : {};
+
 export async function workflowGraph(config: Config) {
   const base = `/p/${config.id}`;
   const runUrl = (asset: string, batch: string) => `${base}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   const flow = workflow(config);
   const lanes = new Map(flow.lanes.map((lane) => [lane.id, lane]));
-  const graph = graphOf(reportOf(config), workflowSpec(config.project?.workflow));
+  const report = reportOf(config);
+  const graph = graphOf(report, workflowSpec(config.project?.workflow));
+  const history = readHistory(config.store);
   const { tasks } = await fleetTasks(config);
   const named = (node: GraphNode) => {
     const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));
@@ -167,6 +195,7 @@ export async function workflowGraph(config: Config) {
       return {
         ...node,
         label,
+        ...nodeEstimate(report, history, node),
         assets: node.assets.map((asset) => ({ ...asset, url: runUrl(asset.asset, asset.batch) })),
         agents: named({ ...node, label }).map(({ name, role, agentState, phase }) => ({
           name,
@@ -258,7 +287,7 @@ function wholeNumber(value: unknown, field: string): number | undefined {
   return value;
 }
 
-export async function stageReview(config: Config, body: unknown) {
+export async function stageReview(config: Config, body: unknown, agentTask?: string) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
   const decision = DECISIONS.find((known) => known === request.decision);
@@ -268,6 +297,7 @@ export async function stageReview(config: Config, body: unknown) {
   const round = text(request.round, "round");
   const stage = text(request.stage, "stage");
   try {
+    if (decision === "redo") refuseOverAgentCap(config.store, redoStages(config.store, asset, stage), 1, agentTask);
     if (stage === GATE_2_STAGE && decision === "approved" && config.batchB)
       return approveGate2(config.store, {
         asset,
@@ -295,7 +325,7 @@ function batchATemplate(path: string): BatchATemplate {
   }
 }
 
-export async function designPick(config: Config, body: unknown) {
+export async function designPick(config: Config, body: unknown, agentTask?: string) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
   const design = request.design;
@@ -311,8 +341,29 @@ export async function designPick(config: Config, body: unknown) {
       profile: config.project,
       replace: request.replace === true,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
+      ...(agentTask ? { agentTask } : {}),
     });
     return picked.queued ? { batch: picked.queued.batch.name } : { batch: null, waiting: picked.waiting };
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}
+
+export function runEstimate(config: Config, query: URLSearchParams): RunEstimate | null {
+  const asset = text(query.get("asset") ?? undefined, "asset");
+  const stage = query.get("stage");
+  try {
+    if (stage) return estimate(readHistory(config.store), redoStages(config.store, asset, stage), 1);
+    if (!config.project) throw new Refused(409, "this project has no project_config: batch A cannot be built");
+    return pickEstimate(config.store, {
+      asset,
+      round: text(query.get("round") ?? undefined, "round"),
+      design: Number(query.get("design")),
+      by: "owner",
+      profile: config.project,
+      ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
+    });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;

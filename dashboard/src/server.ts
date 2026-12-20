@@ -24,6 +24,7 @@ import {
   forgottenRentals,
   gzippedSteps,
   runCounts,
+  runEstimate,
   stageReview,
   steps,
   storeFile,
@@ -261,6 +262,22 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
   }
 }
 
+const AGENT_TASK_HEADER = "x-assetsmith-task";
+
+function agentTaskOf(req: IncomingMessage): string | undefined {
+  const named = headerOf(req, AGENT_TASK_HEADER);
+  return typeof named === "string" && named ? named : undefined;
+}
+
+async function answer(res: ServerResponse, read: () => unknown) {
+  try {
+    sendJson(res, 200, read());
+  } catch (error) {
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    throw error;
+  }
+}
+
 async function postJson(
   req: IncomingMessage,
   res: ServerResponse,
@@ -473,9 +490,9 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
-        return await postJson(req, res, (body) => stageReview(config, body));
+        return await postJson(req, res, (body) => stageReview(config, body, agentTaskOf(req)));
       if (req.method === "POST" && path === "/api/designs/pick")
-        return await postJson(req, res, (body) => designPick(config, body));
+        return await postJson(req, res, (body) => designPick(config, body, agentTaskOf(req)));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
@@ -505,6 +522,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
               Vary: "Accept-Encoding",
             })
           : sendJson(res, 200, steps(config));
+      if (path === "/api/estimate") return await answer(res, () => runEstimate(config, url.searchParams));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
       if (path === "/api/provenance") {

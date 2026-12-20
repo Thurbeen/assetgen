@@ -232,6 +232,7 @@ describe("gate 1 on the dashboard", () => {
         "every design shows its whole image",
       );
       await browser.evaluate(`document.querySelector('${picks}[data-design="3"]').click()`);
+      await browser.confirm("the pick");
       for (let i = 0; picksOf("lamp").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(picksOf("lamp"), ["preview/r1/design-3.png"]);
     } finally {
@@ -308,6 +309,7 @@ describe("gate 1 after the designs were drawn again", () => {
       assert.deepEqual(seen.picks, ["r1-2/1", "r1-2/2", "r1-2/3", "r1/1", "r1/2", "r1/3"]);
       assert.deepEqual(seen.labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
       await browser.evaluate(`document.querySelector('${buttons}[data-round="r1-2"][data-design="2"]').click()`);
+      await browser.confirm("the pick");
       for (let i = 0; pinnedOf("vase").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(pinnedOf("vase"), ["preview/r1-2/design-2.png"]);
     } finally {
@@ -382,11 +384,13 @@ describe("picking again at gate 1", () => {
       assert.deepEqual(labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
 
       await browser.evaluate(`document.querySelector('${design("r1", 1)}').click()`);
+      await browser.confirm("the pick");
       await until(() => pinnedOf("jug")[0] === "preview/r1/design-1.png");
       assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
 
       await browser.until(`!document.querySelector('${design("r1-2", 2)}')?.disabled`, "the picks are ready again");
       await browser.evaluate(`document.querySelector('${design("r1-2", 2)}').click()`);
+      await browser.confirm("the pick");
       await until(() => pinnedOf("jug")[0] === "preview/r1-2/design-2.png");
       assert.deepEqual(pinnedOf("jug"), ["preview/r1-2/design-2.png"]);
       assert.deepEqual(await picksOf(base, "jug"), ["r1-2/2 current", "r1/1"]);
@@ -398,6 +402,7 @@ describe("picking again at gate 1", () => {
       );
       assert.deepEqual(history, ["r1-2/2", "r1/1"]);
       await browser.evaluate(`document.querySelector('${restore}').click()`);
+      await browser.confirm("the restore");
       await until(() => pinnedOf("jug")[0] === "preview/r1/design-1.png");
       assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
       assert.deepEqual(await picksOf(base, "jug"), ["r1/1 current", "r1-2/2", "r1/1"]);
@@ -540,5 +545,99 @@ describe("picking again after the pick fed a later stage", () => {
     const picked = await pickIn(base, "bowl", "r1", 1, { replace: true });
     assert.equal(picked.status, 200, await picked.clone().text());
     assert.deepEqual(await picked.json(), { batch: null, waiting: "batch A waits for a rental" });
+  });
+});
+
+describe("an estimate before every run, and the agent cap", () => {
+  let world: World;
+  let base: string;
+  let server: ChildProcess;
+  const queuedFor = (asset: string) =>
+    readQueue(world.store)
+      .filter((entry) => entry.batch.name.startsWith("a1-"))
+      .flatMap((entry) => entry.batch.assets.map((spec) => spec.id))
+      .includes(asset);
+
+  before(async () => {
+    world = makeWorld();
+    for (const asset of ["kettle", "lamp", "stool"]) assert.equal(addBatch(world, previewed(world, asset)).code, 0);
+    cli(world, "run");
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
+  });
+
+  after(() => server?.kill());
+
+  test("an agent's pick that would rent is refused by the cap with the estimate and the cap named; a person's is not", async () => {
+    const agent = await fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-task": "kettle-builder" },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
+    });
+    assert.equal(agent.status, 409);
+    const { error } = (await agent.json()) as { error: string };
+    assert.match(error, /kettle-builder is an agent's Task/);
+    assert.match(error, /no cost history yet, so it cannot be held under the agent cap of \$0\.00/);
+    assert.match(error, /nothing ran and it cost \$0\.00/);
+    assert.equal(queuedFor("kettle"), false, "nothing was queued for the agent");
+
+    const person = await pickAt(base, "lamp", 1);
+    assert.equal(person.status, 200, await person.clone().text());
+    assert.equal(queuedFor("lamp"), true);
+  });
+
+  test("the estimate of a pick and of a redo comes from the store's history", async () => {
+    const pick = (await (await fetch(`${base}/p/demo/api/estimate?asset=stool&round=r1&design=2`)).json()) as {
+      runsOn: string;
+      seconds: number | null;
+      cost: number | null;
+    };
+    assert.deepEqual([pick.runsOn, pick.seconds, pick.cost], ["rented", null, null]);
+    const redo = (await (await fetch(`${base}/p/demo/api/estimate?asset=stool&stage=preview`)).json()) as {
+      runsOn: string;
+      seconds: number | null;
+      cost: number | null;
+      stages: { history: number }[];
+    };
+    assert.equal(redo.runsOn, "local");
+    assert.equal(redo.cost, 0);
+    assert.ok(typeof redo.seconds === "number" && redo.seconds >= 0, "the previews that ran give a duration");
+    assert.equal(redo.stages[0]?.history, 3);
+  });
+
+  test("a pick asks first with its estimate, and the graph shows one on each stage that would run", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await openGraph(browser, `${base}/p/demo/workflow`);
+      const estimates = await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('[data-node] [data-estimate]')].map((e) => e.textContent.trim())`,
+      );
+      assert.ok(estimates.length > 0, "a stage that would run shows an estimate");
+      assert.ok(estimates.every((text) => /GPU/.test(text)));
+      assert.ok(
+        estimates.some((text) => /rented GPU · no history yet/.test(text)),
+        estimates.join(" | "),
+      );
+      await browser.evaluate(
+        `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      const pick = `.graph-panel [data-asset="stool"] [data-action="step-pick"][data-design="2"]`;
+      await browser.until(`document.querySelector('${pick}')`, "stool's pick buttons");
+      await browser.evaluate(`document.querySelector('${pick}').click()`);
+      await browser.until(`document.querySelector('dialog[open] [data-estimate]')`, "the confirm dialog's estimate");
+      const asked = await browser.evaluate<string>(
+        `document.querySelector('dialog[open] [data-estimate]').textContent`,
+      );
+      assert.match(asked, /rented GPU/);
+      assert.match(asked, /no history yet/);
+      assert.equal(queuedFor("stool"), false, "nothing is queued before the confirm");
+      await browser.evaluate(`document.querySelector('dialog[open] button[value="ok"]').click()`);
+      for (let i = 0; !queuedFor("stool") && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(queuedFor("stool"), true);
+    } finally {
+      await browser.close();
+    }
   });
 });
