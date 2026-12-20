@@ -127,7 +127,7 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   };
 }
 
-export type Dashboard = { title: string; projects: Config[]; configFile?: string };
+export type Dashboard = { title: string; projects: Config[]; configFile?: string; storeFromOutside?: boolean };
 
 type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };
 
@@ -173,7 +173,8 @@ export function loadDashboard(path: string | undefined, storeFlag: string | unde
     if (ids.has(id)) throw new Error(`project id ${id} is listed twice`);
     ids.add(id);
   }
-  return { title, projects, ...(path ? { configFile: path } : {}) };
+  const storeFromOutside = !raw.projects && Boolean(storeFlag || envVar(process.env, "STORE"));
+  return { title, projects, ...(path ? { configFile: path } : {}), ...(storeFromOutside ? { storeFromOutside } : {}) };
 }
 
 const textMap = (value: unknown): Record<string, string> =>

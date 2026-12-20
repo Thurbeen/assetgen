@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statfsSync,
   statSync,
 } from "node:fs";
@@ -28,9 +29,6 @@ type Change = { store: string } | { bulk: string } | { bulkRoot: string };
 type Layout = { id: string; store: string; bulk?: string; changed: boolean };
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
-
-export const rootsFromFile = (raw: RawConfig, config: Config) =>
-  Array.isArray(raw.projects) || expandHome(raw.store ?? "") === config.store;
 
 function nearestExisting(path: string): string {
   let folder = path;
@@ -135,7 +133,7 @@ export function rootsCheck(dashboard: Dashboard, config: Config, body: unknown) 
   if (!entryOf(raw, config.id)) throw new Refused(409, `the config file does not list ${config.id}`);
   const change = changeOf(body);
   const target = Object.values(change)[0] as string;
-  if (!rootsFromFile(raw, config))
+  if (dashboard.storeFromOutside)
     throw new Refused(409, "this store comes from --store or ASSETSMITH_STORE, not from the config file");
   const layout = layoutAfter(dashboard, raw, config, change);
   const storeNow = (id: string) => dashboard.projects.find((project) => project.id === id)?.store ?? "";
@@ -202,7 +200,7 @@ export function changeRoot(dashboard: Dashboard, config: Config, body: unknown, 
   mkdirSync(target, { recursive: true });
   backup(configFile, env);
   const next = edited(raw, config.id, change);
-  writeJsonAtomic(configFile, next);
+  writeJsonAtomic(realpathSync(configFile), next);
   reload(dashboard, configFile, next);
   return report;
 }

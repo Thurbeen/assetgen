@@ -11,7 +11,7 @@ import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
-import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck, rootsFromFile } from "./roots.ts";
+import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
 const STATUS_TIMEOUT_MS = 2000;
@@ -69,7 +69,7 @@ export async function settingsState(dashboard: Dashboard, config: Config, env: N
       control !== undefined &&
       identityOf(control) !== "none" &&
       dashboard.configFile !== undefined &&
-      rootsFromFile(raw, config),
+      !dashboard.storeFromOutside,
     rental: {
       provider: "RunPod",
       keychain,

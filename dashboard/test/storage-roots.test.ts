@@ -3,12 +3,14 @@ import { type ChildProcess, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -360,6 +362,44 @@ describe("the id hint and a single-store config", () => {
   test("a single-store config, whose bulk root is not split by id, carries no hint", async () => {
     const { base } = await start("single", { store: join(root, "store"), bulk_root: join(root, "bulk") });
     assert.equal((await rootsAt(base))[0]?.idHint, undefined);
+  });
+
+  test("a store named both in the config and in the environment cannot be changed", async () => {
+    const { base, config } = await start(
+      "same",
+      { store: join(root, "store") },
+      { ASSETSMITH_STORE: join(root, "store") },
+    );
+    const res = await fetch(`${base}/p/default/api/settings/roots`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      body: JSON.stringify({ store: join(root, "store-2"), confirmEmpty: true }),
+    });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /--store or ASSETSMITH_STORE/);
+    assert.equal(JSON.parse(readFileSync(config, "utf8")).store, join(root, "store"));
+  });
+
+  test("a config file that is a symlink stays a symlink and its target gets the change", async () => {
+    const target = join(root, "dotfiles", "dashboard.json");
+    writeJson(target, {
+      title: "Fixture",
+      store: join(root, "store"),
+      fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
+    });
+    const link = join(root, "linked", "dashboard.json");
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(target, link);
+    const started = await startDashboard(link, { XDG_STATE_HOME: join(root, "state") });
+    servers = [...servers, started.server];
+    const res = await fetch(`${started.base}/p/default/api/settings/roots`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      body: JSON.stringify({ bulk: join(root, "linked-bulk") }),
+    });
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.equal(lstatSync(link).isSymbolicLink(), true);
+    assert.equal(JSON.parse(readFileSync(target, "utf8")).bulk, join(root, "linked-bulk"));
   });
 
   test("a single-store config whose store comes from the environment refuses every root change", async () => {
