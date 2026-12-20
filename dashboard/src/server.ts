@@ -450,6 +450,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
       if (req.method === "POST" && path === "/api/designs/pick")
         return await postJson(req, res, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
+      if (req.method === "POST" && path === "/api/stages/rerun")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stages/rerun"](scope, body));
       if (req.method === "POST" && path === "/api/stages/only")
         return await postJson(req, res, async (body) => ROUTES["POST /api/stages/only"](scope, body));
       if (req.method === "POST" && path === "/api/batches/stop-after")
@@ -485,6 +487,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
           : await answer(res, () => ROUTES["GET /api/steps"](scope));
       if (path === "/api/estimate")
         return await answer(res, () => ROUTES["GET /api/estimate"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/stages/rerun")
+        return await answer(res, () => ROUTES["GET /api/stages/rerun"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return await answer(res, () => ROUTES["GET /api/workflow"](scope));
       if (path === "/api/provenance") {

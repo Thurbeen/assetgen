@@ -148,6 +148,12 @@ A batch with `stop_after: "<stage>"` runs up to that stage. Once every asset has
 
 Running one stage alone queues a new batch, `<batch>.<asset>.<stage>`, from the newest batch that runs that stage for that asset: that one asset, that stage and the stages it needs, and nothing after it (`POST /api/stages/only`, `assetsmith batch only ASSET STAGE`). The stages it needs must already be done in the batch's round, so only that one job runs; otherwise it is refused with the reason the runner would wait, such as `retopo is not produced yet`. A stage already produced in the round is refused too: ask for a redo. The agent cap and the estimate apply as to any other run (`GET /api/estimate` with `alone=true`).
 
+Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them (`GET /api/stages/rerun` gives the params, `POST /api/stages/rerun` with `asset`, `stage`, `round` and the edited `params` queues it; `assetsmith batch rerun-params ASSET STAGE [ROUND]` and `assetsmith batch rerun ASSET STAGE [ROUND] --set KEY=VALUE`). A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The agent cap and the estimate apply as to a stage run alone.
+
+## Provenance in the files
+
+When the runner takes a stage's outputs from its job folder, it writes the job's provenance into each PNG and `.glb`: `run` (the batch), `round`, `stage`, `asset`, `job_key`, `params_sha256` (the sha256 of the job's params as canonical JSON), `tool` and the `tool_versions` the worker reported. A PNG holds it as JSON in a `tEXt` chunk with the keyword `assetsmith`, a `.glb` in `asset.extras.assetsmith`. The pixels and the mesh are not changed, and the manifest records the sha256 of the stamped file. An output that is one of the job's inputs, unchanged, keeps the stamp of the stage that made it. A file of another format, or one that does not parse as its extension says, is left as it is.
+
 ## Workers
 
 Every transport carries `job.json` and `result.json` (`core/schemas/job.schema.json`, `job-result.schema.json`). A worker sees its job folder and nothing else of the store:

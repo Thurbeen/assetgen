@@ -30,6 +30,7 @@ const OPTIONS = {
   comment: { type: "string" },
   seed: { type: "string" },
   try: { type: "string" },
+  set: { type: "string", multiple: true },
   check: { type: "boolean", default: false },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
@@ -70,6 +71,21 @@ const onRoute = <Name extends Route>(route: Name, run: (operation: (typeof ROUTE
   route,
   run: (call: Call) => run(ROUTES[route], call),
 });
+
+function edits(sets: string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    sets.map((set) => {
+      const at = set.indexOf("=");
+      if (at < 1) throw new Usage(`--set ${set}: write KEY=VALUE`);
+      const value = set.slice(at + 1);
+      try {
+        return [set.slice(0, at), JSON.parse(value)];
+      } catch {
+        return [set.slice(0, at), value];
+      }
+    }),
+  );
+}
 
 const pick = (replace: boolean, restore: boolean) =>
   onRoute("POST /api/designs/pick", (operation, { args: [asset, round, design], scope }) =>
@@ -182,6 +198,23 @@ export const COMMANDS: Record<string, Command> = {
     help: "queue STAGE for ASSET alone; it is refused, with the input it lacks, when an earlier stage is not produced, and nothing after it is queued",
     ...onRoute("POST /api/stages/only", (operation, { args: [asset, stage], scope }) =>
       operation(scope(), { asset, stage }),
+    ),
+    line: (result: { batch: string }) => `batch ${result.batch} queued`,
+  },
+  "batch rerun-params": {
+    usage: "batch rerun-params ASSET STAGE [ROUND]",
+    help: "the params a rerun of STAGE starts from: those of its record in ROUND, or in the newest round that produced it",
+    ...onRoute("GET /api/stages/rerun", (operation, { args: [asset, stage, round], scope }) =>
+      operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }) }),
+    ),
+    line: (result: { round: string; params: Record<string, unknown> }) =>
+      `round ${result.round}: ${JSON.stringify(result.params)}`,
+  },
+  "batch rerun": {
+    usage: "batch rerun ASSET STAGE [ROUND]",
+    help: "queue STAGE of ASSET again, as a new round, with the params of batch rerun-params and each --set KEY=VALUE (a JSON value, else text) laid over them; nothing earlier is overwritten, and the same params are refused",
+    ...onRoute("POST /api/stages/rerun", (operation, { args: [asset, stage, round], values, scope }) =>
+      operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }), params: edits(values.set ?? []) }),
     ),
     line: (result: { batch: string }) => `batch ${result.batch} queued`,
   },
