@@ -2827,7 +2827,7 @@ function stepActions(asset: string, run: Run, step: Step): string {
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
-  if (rounds.length) return designPicks(asset, rounds, step, key, busy, stepReady(run.steps, step));
+  if (rounds.length) return designPicks(asset, rounds, step, key, busy, awaitsReview(run.steps, step));
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
