@@ -479,7 +479,10 @@ describe("the agent cap holds on the command line as on the route", () => {
 
   test("a batch added with no Task named is held under the cap too", () => {
     const file = join(tempDir("cli-cap-batch"), "rented.json");
-    writeFileSync(file, JSON.stringify(batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })])));
+    writeFileSync(
+      file,
+      JSON.stringify(batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })])),
+    );
     const done = runAs({}, "batch", "add", file);
     assert.equal(done.code, 1, done.stderr);
     assert.match((JSON.parse(done.stderr) as { error: string }).error, /from the command line.*agent cap/);
@@ -489,7 +492,13 @@ describe("the agent cap holds on the command line as on the route", () => {
     const file = join(tempDir("cli-cap-batch"), "person.json");
     const rentable = {
       ...fakeWorker(at.world),
-      rental: { image: "example/fake:1", gpu_type: "NVIDIA GeForce RTX 4090", port: 8188, startup_seconds: 60, seconds_per_job: 30 },
+      rental: {
+        image: "example/fake:1",
+        gpu_type: "NVIDIA GeForce RTX 4090",
+        port: 8188,
+        startup_seconds: 60,
+        seconds_per_job: 30,
+      },
     };
     const rented = batch(at.world, "by-a-person", ["stool"], [stage("shape", { placement: "rented" })], {
       workers: { fake: rentable },
@@ -502,7 +511,16 @@ describe("the agent cap holds on the command line as on the route", () => {
     assert.equal(resumed.code, 1, resumed.stderr);
     assert.match(resumed.stderr, /Fleet Task kettle-builder: refused/);
 
-    const redo = runAs({ FLEET_TASK: "kettle-builder" }, "review", "redo", "stool", "r1", "shape", "--comment", "again");
+    const redo = runAs(
+      { FLEET_TASK: "kettle-builder" },
+      "review",
+      "redo",
+      "stool",
+      "r1",
+      "shape",
+      "--comment",
+      "again",
+    );
     const route = await fetch(`${base}/p/demo/api/stage-reviews`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-assetsmith-task": "kettle-builder" },
