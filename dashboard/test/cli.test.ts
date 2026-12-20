@@ -8,6 +8,7 @@ import { PROFILE } from "../../core/test-klein/support.ts";
 import {
   addBatch,
   batch,
+  fakeWorker,
   cli as coreCli,
   makeWorld,
   stage,
@@ -474,6 +475,42 @@ describe("the agent cap holds on the command line as on the route", () => {
     const done = runAs({ FLEET_TASK: "kettle-builder" }, "batch", "add", file);
     assert.equal(done.code, 1, done.stderr);
     assert.match((JSON.parse(done.stderr) as { error: string }).error, /Fleet Task kettle-builder: refused/);
+  });
+
+  test("a batch added with no Task named is held under the cap too", () => {
+    const file = join(tempDir("cli-cap-batch"), "rented.json");
+    writeFileSync(file, JSON.stringify(batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })])));
+    const done = runAs({}, "batch", "add", file);
+    assert.equal(done.code, 1, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /from the command line.*agent cap/);
+  });
+
+  test("a resume of a rented batch and a redo that would rent are refused, the redo as on the route", async () => {
+    const file = join(tempDir("cli-cap-batch"), "person.json");
+    const rentable = {
+      ...fakeWorker(at.world),
+      rental: { image: "example/fake:1", gpu_type: "NVIDIA GeForce RTX 4090", port: 8188, startup_seconds: 60, seconds_per_job: 30 },
+    };
+    const rented = batch(at.world, "by-a-person", ["stool"], [stage("shape", { placement: "rented" })], {
+      workers: { fake: rentable },
+    });
+    writeFileSync(file, JSON.stringify(rented));
+    const queued = coreCli(at.world, "queue", "add", file);
+    assert.equal(queued.code, 0, queued.stderr);
+
+    const resumed = runAs({ FLEET_TASK: "kettle-builder" }, "batch", "resume", "by-a-person");
+    assert.equal(resumed.code, 1, resumed.stderr);
+    assert.match(resumed.stderr, /Fleet Task kettle-builder: refused/);
+
+    const redo = runAs({ FLEET_TASK: "kettle-builder" }, "review", "redo", "stool", "r1", "shape", "--comment", "again");
+    const route = await fetch(`${base}/p/demo/api/stage-reviews`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-task": "kettle-builder" },
+      body: JSON.stringify({ asset: "stool", round: "r1", stage: "shape", decision: "redo", comment: "again" }),
+    });
+    assert.equal(route.status, 409);
+    assert.equal(redo.code, 1, redo.stderr);
+    assert.deepEqual(JSON.parse(redo.stderr), await route.json());
   });
 
   test("estimate pick and estimate redo answer as the estimate route does", async () => {
