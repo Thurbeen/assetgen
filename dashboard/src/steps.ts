@@ -5,10 +5,12 @@ import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
-import { GATE_2_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
+import { GATE_2_STAGE, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
+import { queueStageOnly, resumeCapped } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
@@ -373,7 +375,11 @@ export function runEstimate(config: Config, query: URLSearchParams): RunEstimate
   const asset = text(query.get("asset") ?? undefined, "asset");
   const stage = query.get("stage");
   try {
-    if (stage) return estimate(readHistory(config.store), redoStages(config.store, asset, stage), 1);
+    if (stage) {
+      const stages = redoStages(config.store, asset, stage);
+      const alone = query.get("alone") === "true" ? stages.filter((run) => run.stage === stage) : stages;
+      return estimate(readHistory(config.store), alone, 1);
+    }
     if (!config.project) throw new Refused(409, "this project has no project_config: batch A cannot be built");
     return pickEstimate(config.store, {
       asset,
@@ -387,4 +393,39 @@ export function runEstimate(config: Config, query: URLSearchParams): RunEstimate
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
   }
+}
+
+async function refusingAs409<T>(work: () => T | Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}
+
+function requestOf(body: unknown): Record<string, unknown> {
+  if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
+  return body as Record<string, unknown>;
+}
+
+export function stageOnly(config: Config, body: unknown, agentTask?: string) {
+  const request = requestOf(body);
+  const asset = text(request.asset, "asset");
+  const stage = text(request.stage, "stage");
+  return refusingAs409(() => ({
+    batch: queueStageOnly(config.store, { asset, stage }, agentTask).batch.name,
+  }));
+}
+
+export function stopAfter(config: Config, body: unknown) {
+  const request = requestOf(body);
+  const batch = text(request.batch, "batch");
+  const stage = request.stage === undefined ? SHAPE_STAGE : text(request.stage, "stage");
+  return refusingAs409(() => holdAfter(config.store, batch, stage));
+}
+
+export function resumeRun(config: Config, body: unknown, agentTask?: string) {
+  const batch = text(requestOf(body).batch, "batch");
+  return refusingAs409(async () => ({ resumed: batch, jobs: await resumeCapped(config.store, batch, agentTask) }));
 }

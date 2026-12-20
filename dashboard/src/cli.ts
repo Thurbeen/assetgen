@@ -5,8 +5,9 @@ import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { migrateLegacyRoots, NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
-import { queueBatch, resumeCapped, runLines, runLocally } from "../../core/src/runner/local.ts";
+import { queueBatch, runLines, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
@@ -164,12 +165,25 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch resume": {
     usage: "batch resume BATCH",
-    help: "clear a stop: the next batch run starts the stopped jobs again",
-    run: async (call) => {
-      const [batch] = call.args as [string];
-      return { resumed: batch, jobs: await resumeCapped(store(call), batch, call.scope().agentTask) };
-    },
+    help: "clear a stop, or release a batch held after a stage: the next batch run starts its held jobs",
+    ...onRoute("POST /api/batches/resume", (operation, { args: [batch], scope }) => operation(scope(), { batch })),
     line: (result: { resumed: string }) => `batch ${result.resumed}: resumed`,
+  },
+  "batch stop-after": {
+    usage: "batch stop-after BATCH [STAGE]",
+    help: `end the batch's run once STAGE (default ${SHAPE_STAGE}) is done; the later stages stay held until batch resume`,
+    ...onRoute("POST /api/batches/stop-after", (operation, { args: [batch, stage], scope }) =>
+      operation(scope(), { batch, ...(stage === undefined ? {} : { stage }) }),
+    ),
+    line: (result: { batch: string; stop_after: string }) => `batch ${result.batch}: stops after ${result.stop_after}`,
+  },
+  "stage only": {
+    usage: "stage only ASSET STAGE",
+    help: "queue STAGE for ASSET alone; it is refused, with the input it lacks, when an earlier stage is not produced, and nothing after it is queued",
+    ...onRoute("POST /api/stages/only", (operation, { args: [asset, stage], scope }) =>
+      operation(scope(), { asset, stage }),
+    ),
+    line: (result: { batch: string }) => `batch ${result.batch} queued`,
   },
   "gate list": {
     usage: "gate list",

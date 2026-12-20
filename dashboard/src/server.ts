@@ -449,6 +449,12 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
       if (req.method === "POST" && path === "/api/designs/pick")
         return await postJson(req, res, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
+      if (req.method === "POST" && path === "/api/stages/only")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stages/only"](scope, body));
+      if (req.method === "POST" && path === "/api/batches/stop-after")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/batches/stop-after"](scope, body));
+      if (req.method === "POST" && path === "/api/batches/resume")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/batches/resume"](scope, body));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");

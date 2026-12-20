@@ -4,7 +4,18 @@ import { createProject } from "./onboarding.ts";
 import { fleetControlSummary } from "./orchestrate.ts";
 import { assetTimeline, findings, Refused, reviewState } from "./review.ts";
 import { settingsState } from "./settings.ts";
-import { designPick, forgottenRentals, runCounts, runEstimate, stageReview, steps, workflow } from "./steps.ts";
+import {
+  designPick,
+  forgottenRentals,
+  resumeRun,
+  runCounts,
+  runEstimate,
+  stageOnly,
+  stageReview,
+  steps,
+  stopAfter,
+  workflow,
+} from "./steps.ts";
 
 export type Scope = { dashboard: Dashboard; config: Config; env: NodeJS.ProcessEnv; agentTask?: string };
 export type Setup = { configFile: string; env: NodeJS.ProcessEnv; running: boolean };
@@ -70,6 +81,9 @@ export const ROUTES = {
     runEstimate(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
   "POST /api/designs/pick": ({ config, agentTask }: Scope, body: unknown) => designPick(config, body, agentTask),
   "POST /api/stage-reviews": ({ config, agentTask }: Scope, body: unknown) => stageReview(config, body, agentTask),
+  "POST /api/stages/only": ({ config, agentTask }: Scope, body: unknown) => stageOnly(config, body, agentTask),
+  "POST /api/batches/stop-after": ({ config }: Scope, body: unknown) => stopAfter(config, body),
+  "POST /api/batches/resume": ({ config, agentTask }: Scope, body: unknown) => resumeRun(config, body, agentTask),
   "POST /api/onboarding/project": ({ configFile, env, running }: Setup, body: unknown) =>
     createProject(configFile, body, env, running),
 };
