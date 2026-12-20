@@ -13,7 +13,7 @@ import { resumeBatch, stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
-import { settingsAction, switchRentals } from "./settings.ts";
+import { settingsAction } from "./settings.ts";
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -30,6 +30,8 @@ const OPTIONS = {
   comment: { type: "string" },
   seed: { type: "string" },
   try: { type: "string" },
+  check: { type: "boolean", default: false },
+  "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } as const;
@@ -86,6 +88,8 @@ const review = (decision: string) =>
       ...(values.try === undefined ? {} : { try: Number(values.try) }),
     }),
   );
+
+const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
 
 const picked = (result: { batch: string | null; waiting?: string }) =>
   result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`;
@@ -179,7 +183,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "gate restore": {
     usage: "gate restore ASSET ROUND DESIGN",
-    help: "make an earlier pick the current one again",
+    help: "make an earlier pick the current one again; like repick, it replaces a pick that already started",
     ...pick(true, true),
     line: picked,
   },
@@ -222,20 +226,22 @@ export const COMMANDS: Record<string, Command> = {
   },
   "settings set": {
     usage: "settings set KEY VALUE",
-    help: "only `settings set rentals off`; rentals are switched on in the app",
+    help: "settings set rentals off, or move a root: settings set store|bulk|bulk-root PATH [--check] [--confirm-empty]; rentals are switched on in the app",
     run: (call) => {
-      const [key, value] = call.args;
+      const [key = "", value] = call.args;
       if (key === "rentals" && value === "on")
         throw new Refused(403, "only a person switches rentals on, in the app's Settings");
-      if (key !== "rentals" || value !== "off")
-        throw new Usage("the one setting the command line changes: settings set rentals off");
-      const { config, env } = call.scope();
-      const control = config.fleet?.control;
-      return control
-        ? settingsAction(config, control, `cli:${userInfo().username}`, "rentals", { enabled: false }, env)
-        : switchRentals(config, false);
+      const root = ROOT_KEYS[key];
+      if (!root && !(key === "rentals" && value === "off"))
+        throw new Usage("settings set takes rentals off, or store, bulk or bulk-root and a folder");
+      const { dashboard, config, env } = call.scope();
+      const [action, body] = root
+        ? ["roots", { [root]: value, check: call.values.check, confirmEmpty: call.values["confirm-empty"] }]
+        : ["rentals", { enabled: false }];
+      return settingsAction(dashboard, config, config.fleet?.control, `cli:${userInfo().username}`, action, body, env);
     },
-    line: () => "rentals off",
+    line: (result: { ok: boolean; problems?: string[] }) =>
+      result.ok ? "done" : `refused: ${(result.problems ?? []).join("; ")}`,
   },
 };
 

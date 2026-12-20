@@ -23,7 +23,9 @@ The app commands act on the first project of the dashboard config; `--project ID
 3. `$ batch stop <batch> --reason "<why>"` stops a batch and keeps its job folders; `$ batch resume <batch>` lets the next run start it again.
 4. `$ run list` shows every run and the state of its steps; `$ run show <asset>` one asset's timeline.
 
-Rentals spend money. They run only when the store's settings allow them, and only a person turns them on, in the app. `$ settings get` shows whether they are on; `$ settings set rentals off` is the only setting the command line changes.
+Rentals spend money. They run only when the store's settings allow them, and only a person turns them on, in the app. `$ settings get` shows whether they are on, and each project's storage roots. `$ settings set rentals off` switches them off.
+
+To move a project's store, bulk folder or the default bulk root: `$ settings set store <folder> --check` reports what the move finds, without changing anything. Run it again without `--check` to apply the move; `--confirm-empty` is needed when the new folder is empty and the old one is not. Moving the files is the person's job.
 
 ## Gates and reviews
 

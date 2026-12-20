@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -8,6 +8,9 @@ import { PROFILE } from "../../core/test-klein/support.ts";
 import { batch, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { COMMANDS } from "../src/cli.ts";
 import { ROUTES, type Scope } from "../src/api.ts";
+import { loadDashboard } from "../src/config.ts";
+import { Refused } from "../src/review.ts";
+import { settingsAction } from "../src/settings.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -256,7 +259,15 @@ describe("a command and its route share one function", () => {
       try {
         const result = await command.run({
           args: ["kettle", "r1", "2"],
-          values: { json: true, help: false, name: "Demo", profile: "generic", store: "/nowhere" },
+          values: {
+            json: true,
+            help: false,
+            check: false,
+            "confirm-empty": false,
+            name: "Demo",
+            profile: "generic",
+            store: "/nowhere",
+          },
           scope: () => ({}) as Scope,
         });
         assert.equal(calls.length, 1, `${name} did not call the ${route} operation`);
@@ -274,7 +285,7 @@ describe("a command and its route share one function", () => {
     try {
       await COMMANDS["review pass"]?.run({
         args: ["kettle", "r1", "qa"],
-        values: { json: true, help: false },
+        values: { json: true, help: false, check: false, "confirm-empty": false },
         scope: () => ({}) as Scope,
       });
     } finally {
@@ -285,5 +296,69 @@ describe("a command and its route share one function", () => {
 
   test("the server answers every one of those routes through the same table", () => {
     for (const route of Object.keys(ROUTES)) assert.ok(SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
+  });
+});
+
+describe("settings set changes a storage root with the settings route's own action", () => {
+  const at = side();
+  const audit = join(tempDir("cli-roots-audit"), "audit.jsonl");
+  const elsewhere = tempDir("cli-roots");
+
+  before(() => {
+    json(at, "project", "create", "demo", "--name", "Demo", "--profile", "generic", "--store", at.world.store);
+    writeFileSync(join(at.world.store, "kettle.txt"), "an asset folder stands in here");
+    const secret = join(elsewhere, "secret");
+    writeFileSync(secret, "a-secret-for-the-test");
+    const config = JSON.parse(readFileSync(at.config, "utf8"));
+    const fleet = { command: ["true"], access: { secret_file: secret }, audit, actions_per_minute: 1000 };
+    writeFileSync(at.config, JSON.stringify({ ...config, fleet }));
+  });
+
+  test("a check is audited as roots-check and changes nothing", () => {
+    const report = json(at, "settings", "set", "store", join(elsewhere, "new-store"), "--check") as { ok: boolean };
+    assert.equal(report.ok, true);
+    assert.match(readFileSync(audit, "utf8"), /"action":"roots-check"/);
+    assert.equal(JSON.parse(readFileSync(at.config, "utf8")).projects[0].store, at.world.store);
+  });
+
+  test("a body that is not an object is a 400 refusal, not a crash", async () => {
+    const dashboard = loadDashboard(at.config, undefined);
+    const config = dashboard.projects[0] as Scope["config"];
+    for (const body of [5, "store", null, ["store"]])
+      await assert.rejects(
+        () => settingsAction(dashboard, config, undefined, "test", "roots", body, process.env),
+        (error: unknown) => error instanceof Refused && error.status === 400,
+      );
+  });
+
+  test("an unreadable folder is refused by name", () => {
+    const locked = join(elsewhere, "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      const done = run(at, "settings", "set", "store", locked, "--check");
+      assert.equal(done.code, 1, done.stderr);
+      assert.match((JSON.parse(done.stderr) as { error: string }).error, new RegExp(`${locked} cannot be read`));
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  test("a dangling link at the target is refused by name", () => {
+    const link = join(elsewhere, "dangling");
+    symlinkSync(join(elsewhere, "gone"), link);
+    const done = run(at, "settings", "set", "store", link, "--confirm-empty");
+    assert.equal(done.code, 1, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, new RegExp(`${link} cannot be made`));
+  });
+
+  test("an empty new store needs --confirm-empty, then the config names it", () => {
+    const target = join(elsewhere, "new-store");
+    const refused = run(at, "settings", "set", "store", target);
+    assert.equal(refused.code, 1);
+    assert.match((JSON.parse(refused.stderr) as { error: string }).error, /confirm/);
+    json(at, "settings", "set", "store", target, "--confirm-empty");
+    assert.equal(JSON.parse(readFileSync(at.config, "utf8")).projects[0].store, target);
+    assert.match(readFileSync(audit, "utf8"), /"action":"roots"/);
   });
 });
