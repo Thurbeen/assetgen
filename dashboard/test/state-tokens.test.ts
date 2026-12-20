@@ -45,8 +45,12 @@ describe("the state tokens", () => {
   test("every rule that styles a state takes its colours from that state's tokens and no other", () => {
     const wrong: string[] = [];
     for (const rule of rules()) {
-      const state = stateOf(rule.selector);
-      if (!state) continue;
+      const states = [...new Set(rule.selector.split(",").map(stateOf))];
+      if (states.length !== 1 || !states[0]) {
+        if (states.some(Boolean)) wrong.push(`${rule.selector}: one rule for several states, or a state and others`);
+        continue;
+      }
+      const state = states[0];
       for (const { property, value } of declarations(rule.body)) {
         if (!COLOUR_PROPERTY.test(property)) continue;
         const others = STATES.filter((s) => s !== state && value.includes(`--state-${s}-`));

@@ -77,6 +77,10 @@ describe("the shell, its navigation and its states", {
   before(async () => {
     const world = busyProject();
     await leaveARunningJob(world);
+    writeFileSync(
+      join(world.store, "_pipeline", "settings.json"),
+      JSON.stringify({ version: 2, rentals: { enabled: true } }),
+    );
     busy = await startDashboard([
       "--config",
       configWith([{ id: "demo", name: "Demo", store: world.store, fleet: emptyFleet() }]),
@@ -85,11 +89,16 @@ describe("the shell, its navigation and its states", {
     const empty = makeWorld();
     const fresh = makeWorld();
     assert.equal(addBatch(fresh, batch(fresh, "first", ["bench", "lamp_post"], [stage("preview")])).code, 0);
+    const between = makeWorld();
+    assert.equal(addBatch(between, batch(between, "drafts", ["bench"], [stage("preview")])).code, 0);
+    assert.equal(cli(between, "run").code, 0);
+    assert.equal(addBatch(between, batch(between, "again", ["bench"], [stage("preview")])).code, 0);
     firstUse = await startDashboard([
       "--config",
       configWith([
         { id: "fresh", name: "Fresh", store: fresh.store },
         { id: "empty", name: "Empty", store: empty.store },
+        { id: "between", name: "Between", store: between.store },
       ]),
     ]);
     browser = await Browser.launch(chromium as string);
@@ -174,8 +183,39 @@ describe("the shell, its navigation and its states", {
       assert.ok(await browser.evaluate<boolean>(shows('.start-project[data-project="fresh"]', "nothing has run")));
       assert.ok(await browser.evaluate<boolean>(shows('.start-project[data-project="fresh"]', "batch run")));
       assert.ok(await browser.evaluate<boolean>(`document.querySelector('a[href="/welcome"]') !== null`));
+      const between = '.start-project[data-project="between"]';
+      assert.ok(
+        !(await browser.evaluate<boolean>(shows(between, "nothing has run"))),
+        "a queued asset that ran before",
+      );
+      assert.ok(await browser.evaluate<boolean>(`document.querySelector('${between} [data-state]') !== null`));
       assert.ok(await fitsTheWidth());
       await snapshot(viewport, "first-use");
+    });
+
+    test(`the machine pill and panel are right on every page at ${viewport.name} size`, async () => {
+      await browser.viewport(viewport);
+      await browser.open(`${busy.base}/p/demo/gallery`, "document.querySelector('.machine-pill')");
+      await browser.until(
+        shows(".machine-pill", "rentals on") + " || " + shows(".machine-pill", "1 running"),
+        "the pill",
+      );
+      if (viewport.width > 1100) assert.ok(await browser.evaluate<boolean>(shows(".machine-pill", "rentals on")));
+      await browser.evaluate("document.querySelector('[data-action=\"machine\"]').click()");
+      await browser.until(shows(".machine-panel", "On."), "the rented GPU shown as on");
+    });
+
+    test(`the waiting count opens the Waiting block in view at ${viewport.name} size`, async () => {
+      await browser.viewport(viewport);
+      await browser.open(`${busy.base}/p/demo/gallery`, "document.querySelector('[data-waiting-count]')");
+      await browser.evaluate(
+        `[...document.querySelectorAll('[data-waiting-count]')].find((el) => el.getClientRects().length).click()`,
+      );
+      await browser.until("document.querySelector('#waiting')", "the Waiting block");
+      await browser.until(
+        "(() => { const r = document.querySelector('#waiting').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2; })()",
+        "the Waiting block in view",
+      );
     });
 
     test(`every state chip uses its state's token at ${viewport.name} size`, async () => {

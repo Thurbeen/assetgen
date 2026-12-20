@@ -39,6 +39,7 @@ type Counts = {
 type Project = { id: string; name: string; profile?: string };
 type Summary = {
   title: string;
+  rentals: boolean;
   project: Project;
   projects: Project[];
   kinds: Record<string, string>;
@@ -225,7 +226,7 @@ type HomeReport = {
   blocked: HomeItem[];
   recent: HomeItem[];
 };
-type StartProject = Project & { assets: number; states: Record<ChipState, number>; rentals: boolean };
+type StartProject = Project & { assets: number; neverRun: number; states: Record<ChipState, number>; rentals: boolean };
 type StartReport = { title: string; projects: StartProject[] };
 type FleetTask = {
   name: string;
@@ -532,11 +533,26 @@ const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path
   string
 >;
 
+let hashToShow = "";
+
+function showHash() {
+  const target = hashToShow && document.getElementById(hashToShow);
+  if (!target) return;
+  hashToShow = "";
+  target.scrollIntoView({ block: "start" });
+}
+
+for (const sheet of [regions.more, regions.machine])
+  sheet.addEventListener("click", (event) => {
+    if (event.target === sheet) sheet.close();
+  });
+
 function navigate(path: string) {
   regions.more.close();
   regions.machine.close();
   history.pushState(null, "", path);
   scrollTo(0, 0);
+  hashToShow = location.hash.slice(1);
   onRoute();
   regions.main.focus({ preventScroll: true });
 }
@@ -703,28 +719,14 @@ const countBadge = (item: NavItem) =>
   item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
-function navLink(item: NavItem, label: string, here: Route): string {
-  const parent = item.route === "review" && isReviewSub(here);
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon)}<span class="nav-label">${esc(label)}</span>${countBadge(item)}</a>`;
-}
-
-function connection(): { live: boolean; text: string; gpu: string } {
-  const m = state.monitor;
-  return {
-    live: state.live,
-    text: state.live ? "Live" : "Reconnecting",
-    gpu: m ? `GPU ${m.gpu.busy ? "in use" : "idle"}${m.pipeline.current ? ` · ${m.pipeline.current}` : ""}` : "",
-  };
-}
-
-function projectSwitcher(tip: boolean): string {
+function projectSwitcher(): string {
   const summary = state.summary;
   if (!summary) return "";
   if (summary.projects.length < 2) return `<div class="project-name ellipsis">${esc(summary.project.name)}</div>`;
   const options = summary.projects
     .map((p) => `<option value="${esc(p.id)}"${p.id === summary.project.id ? " selected" : ""}>${esc(p.name)}</option>`)
     .join("");
-  return `<label class="project"${tip ? ` data-tip="Project: ${esc(summary.project.name)}"` : ""}><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
+  return `<label class="project"><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
 }
 
 function titleCounts(): string {
@@ -746,11 +748,9 @@ function waitingLink(className: string, label: string): string {
 function machineText(): string {
   const running = state.summary?.counts.states.running ?? 0;
   const gpu = state.monitor ? `GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : "";
-  const rentals = currentStart()?.rentals ? "rentals on" : "rentals off";
+  const rentals = state.summary?.rentals ? "rentals on" : "rentals off";
   return [`${running} running`, gpu, rentals].filter(Boolean).join(" · ");
 }
-
-const currentStart = () => state.start?.projects.find((p) => p.id === state.summary?.project.id);
 
 function primaryLink(item: NavItem, here: Route): string {
   const parent = item.route === "review" && isReviewSub(here);
@@ -765,7 +765,7 @@ function appBar(): string {
     (i) => i.place === "more" && (i.route === here || (i.route === "review" && isReviewSub(here))),
   );
   return `<a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></a>
-    ${projectSwitcher(false)}
+    ${projectSwitcher()}
     <nav class="primary-nav" aria-label="Sections">${items
       .filter((i) => i.place === "primary")
       .map((i) => primaryLink(i, here))
@@ -798,7 +798,7 @@ function machinePanel(): string {
   const m = state.monitor;
   const fleet = state.summary?.fleet;
   const agents = state.home?.running.filter((item) => item.who.startsWith("agent ")) ?? [];
-  const rentals = currentStart()?.rentals;
+  const rentals = state.summary?.rentals;
   const section = (title: string, body: string, href?: string, action?: string) =>
     `<section><h3>${esc(title)}</h3><p>${body}</p>${href && action ? `<a data-nav href="${href}">${esc(action)}</a>` : ""}</section>`;
   return `<div class="machine-body"><h2>Agents and compute</h2>
@@ -1012,6 +1012,7 @@ function render() {
     (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
   }
   if (r === "workflow") applyView();
+  showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
   document.title = `${titleCounts()}${[state.summary?.title ?? "assetsmith", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
@@ -1891,7 +1892,15 @@ document.addEventListener("click", (event) => {
     case "open-more":
       return regions.more.showModal();
     case "machine":
-      return regions.machine.showModal();
+      regions.machine.showModal();
+      getJson<HomeReport>("/api/home").then(
+        (report) => {
+          state.home = report;
+          render();
+        },
+        () => undefined,
+      );
+      return;
     case "prev-asset":
       return stepAsset(-1);
     case "next-asset":
@@ -2372,7 +2381,7 @@ function projectState(p: StartProject): string {
   const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
   if (p.assets === 0)
     return `<p class="start-next">This project has no assets yet, so every stage is empty. Add the assets your game needs: list them in a batch file, then run ${command(`assetsmith batch add my-assets.json --project ${p.id}`)}.</p>`;
-  if (p.states.queued === p.assets)
+  if (p.neverRun === p.assets)
     return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command("assetsmith batch run")} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))

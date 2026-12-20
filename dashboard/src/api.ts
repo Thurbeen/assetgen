@@ -45,6 +45,7 @@ export function summary(dashboard: Dashboard, config: Config) {
     fleetControl: fleetControlSummary(config),
     palette: Boolean(config.palette),
     device: Boolean(config.device),
+    rentals: projectStates(config).rentals,
     counts: {
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,

@@ -12,7 +12,7 @@ import { queueRerun, queueStageOnly, rerunSource, resumeCapped } from "../../cor
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
-import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
+import { type AssetSteps, type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
   estimate,
   type History,
@@ -241,12 +241,25 @@ export async function workflowGraph(config: Config) {
   };
 }
 
-export function projectStates(config: Config): { assets: number; states: NodeCounts; rentals: boolean } {
+const neverRan = (asset: AssetSteps) =>
+  asset.runs.every((run) => run.steps.every((step) => step.state === "queued" && !step.started_at));
+
+export function projectStates(config: Config): {
+  assets: number;
+  neverRun: number;
+  states: NodeCounts;
+  rentals: boolean;
+} {
   try {
     const { assets, rentals } = reportOf(config);
-    return { assets: assets.length, states: assetStates(assets), rentals: rentals.enabled };
+    return {
+      assets: assets.length,
+      neverRun: assets.filter(neverRan).length,
+      states: assetStates(assets),
+      rentals: rentals.enabled,
+    };
   } catch {
-    return { assets: 0, states: noStates(), rentals: false };
+    return { assets: 0, neverRun: 0, states: noStates(), rentals: false };
   }
 }
 
