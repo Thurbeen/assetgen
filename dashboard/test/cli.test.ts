@@ -598,7 +598,7 @@ describe("run only this stage and stop after shape do on the command line what t
     }
 
     assert.deepEqual(
-      json(cli, "stage", "only", "lantern", "retopo"),
+      json(cli, "batch", "only", "lantern", "retopo"),
       await post(`${base}/p/demo/api/stages/only`, { asset: "lantern", stage: "retopo" }),
     );
     for (const at of [cli, app]) {
@@ -606,7 +606,7 @@ describe("run only this stage and stop after shape do on the command line what t
       assert.deepEqual(startedOn(at).slice(4), ["lantern/retopo"]);
     }
 
-    const refused = run(cli, "stage", "only", "kettle", "rig");
+    const refused = run(cli, "batch", "only", "kettle", "rig");
     assert.equal(refused.code, 1);
     assert.match((JSON.parse(refused.stderr) as { error: string }).error, /retopo/);
 

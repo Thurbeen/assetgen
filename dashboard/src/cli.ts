@@ -177,8 +177,8 @@ export const COMMANDS: Record<string, Command> = {
     ),
     line: (result: { batch: string; stop_after: string }) => `batch ${result.batch}: stops after ${result.stop_after}`,
   },
-  "stage only": {
-    usage: "stage only ASSET STAGE",
+  "batch only": {
+    usage: "batch only ASSET STAGE",
     help: "queue STAGE for ASSET alone; it is refused, with the input it lacks, when an earlier stage is not produced, and nothing after it is queued",
     ...onRoute("POST /api/stages/only", (operation, { args: [asset, stage], scope }) =>
       operation(scope(), { asset, stage }),
