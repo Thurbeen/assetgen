@@ -251,6 +251,17 @@ describe("the workflow view", () => {
     return (await response.json()) as Graph;
   };
 
+  test("each step of the steps API carries its state chip, by the graph's rule", async () => {
+    const response = await fetch(`${base}/p/demo/api/steps`);
+    const report = (await response.json()) as {
+      assets: { id: string; runs: { batch: string; steps: { stage: string; kind: string; chip: string }[] }[] }[];
+    };
+    const steps = report.assets.find((a) => a.id === "kettle")?.runs.find((r) => r.batch === "b1")?.steps ?? [];
+    const chip = (stage: string, kind: string) => steps.find((s) => s.stage === stage && s.kind === kind)?.chip;
+    assert.equal(chip("preview", "gate"), "waiting-for-you");
+    assert.equal(chip("concept", "stage"), "blocked");
+  });
+
   test("the graph API has the nodes and edges of the project, with counts, agents and links", async () => {
     const { nodes, edges } = await graph();
     assert.deepEqual(
@@ -319,8 +330,13 @@ describe("the workflow view", () => {
       const row = await browser.evaluate<[string, string]>(chipOf('[data-row="previews"]'));
       assert.deepEqual(row, ["waiting-for-you", "waiting for you"]);
 
-      await browser.evaluate(`${showSteps}.click()`);
+      await browser.evaluate(`${showSteps}.focus(); ${showSteps}.click()`);
       await browser.until("document.querySelector('.graph-node')", "the graph");
+      assert.equal(
+        await browser.evaluate<string>("document.activeElement.id"),
+        "workflow-toggle",
+        "the toggle keeps focus",
+      );
       const node = await browser.evaluate<[string, string]>(chipOf('[data-node="gate-1"]'));
       assert.equal(node[0], row[0]);
       assert.match(node[1], /waiting for you/);

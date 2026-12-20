@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { stepsReport } from "../src/steps.ts";
 import { DEFAULT_WORKFLOW, workflowSpec } from "../src/workflow.ts";
-import { workflowGraph } from "../src/workflow-graph.ts";
+import { stepChip, workflowGraph } from "../src/workflow-graph.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
 const approve = (world: World, asset: string, name: string) => {
@@ -222,6 +222,19 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     const nodes = workflowGraph(stepsReport(rented.store), { ...DEFAULT_WORKFLOW, lanes }).nodes;
     assert.equal(nodes.find((n) => n.id === "views")?.counts.blocked, 1);
     assert.equal(nodes.find((n) => n.id === "concept")?.counts.blocked, 0);
+  });
+
+  test("a step's chip: a stage that waits on an earlier one is blocked, a stopped gate is blocked, a decided stage's owner gate waits for you", () => {
+    const run = stepsReport(world.store).assets.find((a) => a.id === "kettle")?.runs[0];
+    assert.ok(run);
+    const step = (stage: string, kind: "stage" | "gate") =>
+      run.steps.find((s) => s.stage === stage && s.kind === kind && (kind === "stage" || s.gate === "owner"));
+    const gate = step("preview", "gate");
+    const concept = step("concept", "stage");
+    assert.ok(gate && concept);
+    assert.equal(stepChip(run, gate), "waiting-for-you");
+    assert.equal(stepChip(run, concept), "blocked");
+    assert.equal(stepChip(run, { ...gate, state: "stopped" }), "blocked");
   });
 
   test("a running node gives the share of its work done when the worker reports progress", () => {

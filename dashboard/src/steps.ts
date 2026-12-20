@@ -13,7 +13,7 @@ import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import { type BatchATemplate, pickDesign } from "../../core/src/gate-1.ts";
 import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
-import { type GraphNode, workflowGraph as graphOf } from "../../core/src/workflow-graph.ts";
+import { type GraphNode, workflowGraph as graphOf, stepChip } from "../../core/src/workflow-graph.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { Refused } from "./review.ts";
@@ -96,6 +96,7 @@ function stepsOf(config: Config, report: StepsReport) {
         ...run,
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
+          chip: stepChip(run, step),
           label: labelled(config, step),
           ...scoresOf(config, step),
           inputs: step.inputs.map(url),

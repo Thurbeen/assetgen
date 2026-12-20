@@ -11,14 +11,6 @@ export const CHIP_LABEL: Record<ChipState, string> = {
   failed: "failed",
 };
 
-export type ChipStep = {
-  kind: "stage" | "gate";
-  stage: string;
-  gate?: string;
-  state: "queued" | "running" | "stopped" | "done" | "failed";
-  progress?: { step?: number; total?: number };
-};
-
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const withPercent = (text: string, percent: number | undefined) =>
@@ -36,14 +28,22 @@ export function stateChip(state: ChipState, more: { count?: number; percent?: nu
   return `<span class="badge state-chip s-${state}" data-state="${state}"${title}>${esc(chipText(state, more.count, more.percent))}</span>`;
 }
 
-export function stepChipState(step: ChipStep, steps: ChipStep[]): ChipState {
-  if (step.state === "stopped") return "blocked";
-  if (step.state !== "queued") return step.state;
-  const decided = steps.some((other) => other.kind === "stage" && other.stage === step.stage && other.state === "done");
-  return step.kind === "gate" && step.gate === "owner" && decided ? "waiting-for-you" : "queued";
+export function runChip<S extends { chip: ChipState }>(run: {
+  state: string;
+  steps: S[];
+}): {
+  chip: ChipState;
+  step?: S;
+} {
+  if (run.state === "refused") return { chip: "failed" };
+  for (const chip of CHIP_ORDER.filter((name) => name !== "done")) {
+    const step = run.steps.find((candidate) => candidate.chip === chip);
+    if (step) return { chip, step };
+  }
+  return { chip: "done" };
 }
 
-export function stepPercent(step: ChipStep): number | undefined {
+export function stepPercent(step: { state: string; progress?: { step?: number; total?: number } }): number | undefined {
   const { step: done, total } = step.progress ?? {};
   return step.state === "running" && done !== undefined && total
     ? Math.min(100, Math.round((done / total) * 100))

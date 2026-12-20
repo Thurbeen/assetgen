@@ -10,15 +10,7 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { ICONS, type IconKey } from "./icons.ts";
-import {
-  CHIP_LABEL,
-  CHIP_ORDER,
-  type ChipState,
-  stateChip,
-  stepChipState,
-  stepPercent,
-  withPercent,
-} from "./states.ts";
+import { CHIP_LABEL, CHIP_ORDER, runChip, type ChipState, stateChip, stepPercent, withPercent } from "./states.ts";
 
 type Counts = {
   toReview: number;
@@ -243,6 +235,7 @@ type Step = {
   label: string;
   gate?: "checks" | "qa" | "owner";
   state: StepState;
+  chip: ChipState;
   detail: string;
   round?: string;
   worker?: string;
@@ -2919,7 +2912,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
-    <div class="step-head">${stateChip(stepChipState(step, run.steps), { percent: stepPercent(step) })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step) })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
@@ -2962,11 +2955,9 @@ function runsView(): string {
             `<span class="dot s-${step.state} kind-${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${step.state}`)}"></span>`,
         )
         .join("");
-      const now =
-        run.steps.find((step) => step.state === "failed" || step.state === "running") ??
-        run.steps.find((step) => step.state === "queued");
+      const { chip, step: now } = runChip(run);
       return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(now ? stepChipState(now, run.steps) : "done", { percent: now && stepPercent(now) })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : "every step done")}</span></button>
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now) })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })
@@ -3097,9 +3088,7 @@ function workflowView(): string {
   const report = state.workflow;
   if (!report) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
   const steps = showsSteps();
-  const toggle = steps
-    ? `<button class="btn ghost" data-action="workflow-simple">Show stages</button>`
-    : `<button class="btn ghost" data-action="workflow-steps">Show steps</button>`;
+  const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}" aria-pressed="${steps}">Show steps</button>`;
   const tools = report.nodes.length ? `<div class="row">${toggle}${steps ? graphTools() : ""}</div>` : "";
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)

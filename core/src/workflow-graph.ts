@@ -59,8 +59,12 @@ function stageState(run: Run, step: Step): NodeState {
 function gateState(run: Run, step: Step): NodeState {
   if (step.state === "done") return "done";
   if (step.state === "failed") return "failed";
+  if (step.state === "stopped") return "blocked";
   return stageStep(run, step.stage)?.state === "done" ? "waiting-for-you" : "blocked";
 }
+
+export const stepChip = (run: Run, step: Step): NodeState =>
+  step.kind === "gate" ? gateState(run, step) : stageState(run, step);
 
 const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
 
@@ -77,7 +81,7 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
       asset,
       run,
       step,
-      state: step.kind === "gate" ? gateState(run, step) : stageState(run, step),
+      state: stepChip(run, step),
     }));
 }
 
