@@ -592,7 +592,7 @@ describe("assetsmith dashboard in a browser", {
     assert.deepEqual(moved, []);
   });
 
-  test("a zoomed image stays where it is when its provenance arrives after the zoom", async () => {
+  test("a zoomed image stays where it is, centred, when its provenance arrives after the zoom", async () => {
     await at(desktop, GALLERY_ASSET);
     await browser.evaluate(`(() => {
       const fetchNow = window.fetch;
@@ -608,12 +608,12 @@ describe("assetsmith dashboard in a browser", {
     await browser.until("document.querySelector('#lightbox img')?.complete", "the viewer");
     await press("#lightbox .frame img");
     await browser.until("document.querySelector('#lightbox .frame').scrollTop > 0", "the zoomed image to centre");
-    const scroll =
-      "(() => { const f = document.querySelector('#lightbox .frame'); return [f.scrollLeft, f.scrollTop]; })()";
-    const centred = await browser.evaluate<number[]>(scroll);
+    const view =
+      "(() => { const f = document.querySelector('#lightbox .frame'); return [f.scrollLeft, f.scrollTop, f.clientWidth, f.clientHeight]; })()";
+    const centred = await browser.evaluate<number[]>(view);
     await browser.evaluate("window.releaseProvenance()");
-    await browser.until("document.querySelector('#lightbox .provenance')", "the provenance panel");
-    assert.deepEqual(await browser.evaluate<number[]>(scroll), centred);
+    await browser.until("document.querySelector('#lightbox .provenance > :not(summary)')", "the provenance");
+    assert.deepEqual(await browser.evaluate<number[]>(view), centred);
     await browser.key("Escape");
   });
 
