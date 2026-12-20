@@ -291,6 +291,7 @@ main:focus-visible {
   width: 26px;
   height: 26px;
   flex: none;
+  object-fit: contain;
 }
 .nav ul {
   list-style: none;
