@@ -46,6 +46,7 @@ const MIN_TEXT_CONTRAST = 4.5;
 const PHONE_KEYBOARD_SHARE = 0.45;
 
 const IMAGE_SHAPES = [markedPng(1200, 1200), markedPng(1600, 800), markedPng(800, 1600)];
+const SMALLER_THAN_ANY_VIEWER = markedPng(240, 160);
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -67,7 +68,7 @@ function buildFixture(root: string): string {
   ];
   const reviewed: { asset: string; view: string; round: string }[] = [];
   for (const [n, asset] of assets.entries()) {
-    const image = IMAGE_SHAPES[n % IMAGE_SHAPES.length];
+    const image = asset === "cracked_vase" ? SMALLER_THAN_ANY_VIEWER : IMAGE_SHAPES[n % IMAGE_SHAPES.length];
     const files: Record<string, string> = { "concept/m1/concept.png": `sha-${asset}-front` };
     for (const view of SIDE_VIEWS) files[`views/m1/concept_${view}.png`] = `sha-${asset}-${view}`;
     for (const file of Object.keys(files)) {
@@ -542,20 +543,26 @@ describe("assetsmith dashboard in a browser", {
 
   test("the fullscreen viewer keeps its image centred when the image or its own chip is clicked", async () => {
     const offCentre = `(() => {
-      const frame = document.querySelector('#lightbox .frame').getBoundingClientRect();
+      const frame = document.querySelector('#lightbox .frame');
+      const outer = frame.getBoundingClientRect();
       const image = document.querySelector('#lightbox img').getBoundingClientRect();
       return Math.max(
-        Math.abs(image.left + image.width / 2 - (frame.left + frame.width / 2)),
-        Math.abs(image.top + image.height / 2 - (frame.top + frame.height / 2)),
+        Math.abs(image.left + image.width / 2 - (outer.left + frame.clientLeft + frame.clientWidth / 2)),
+        Math.abs(image.top + image.height / 2 - (outer.top + frame.clientTop + frame.clientHeight / 2)),
       );
     })()`;
     const moved: string[] = [];
-    for (const viewport of [desktop, phones[0]]) {
+    const opened = { larger: 0, smaller: 0 };
+    for (const viewport of [desktop, phones[0], landscapes[0]]) {
       for (const page of [...REVIEW_ROUTES, "/gallery", ONE_ASSET, GALLERY_ASSET]) {
         await at(viewport, page);
         if (!(await browser.evaluate("!!document.querySelector('main [data-lightbox]')"))) continue;
         await press("main [data-lightbox]");
         await browser.until("document.querySelector('#lightbox img')?.complete", "the viewer");
+        const smaller = await browser.evaluate<boolean>(
+          "document.querySelector('#lightbox img').naturalWidth < document.querySelector('#lightbox .frame').clientWidth",
+        );
+        opened[smaller ? "smaller" : "larger"]++;
         for (const [click, selector] of [
           ["opened", ""],
           ["image clicked", "#lightbox .frame img"],
@@ -566,12 +573,14 @@ describe("assetsmith dashboard in a browser", {
             if (!(await browser.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`))) continue;
             await press(selector);
           }
+          await browser.until(`${offCentre} <= 2`, "the image to settle", 1000).catch(() => {});
           const off = await browser.evaluate<number>(offCentre);
           if (off > 2) moved.push(`${viewport.name} ${page} ${click}: ${Math.round(off)}px off centre`);
         }
         await browser.key("Escape");
       }
     }
+    assert.ok(opened.smaller > 0 && opened.larger > 0, JSON.stringify(opened));
     assert.deepEqual(moved, []);
   });
 
