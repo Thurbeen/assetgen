@@ -124,19 +124,34 @@ export function estimate(history: History, stages: StageToRun[], assets: number)
   };
 }
 
-export type QueuedStep = { stage: string; worker?: string; state: string; ahead?: number; started_at?: string };
+export type QueuedStep = {
+  stage: string;
+  worker?: string;
+  state: string;
+  ahead?: number;
+  started_at?: string;
+  placement?: Placement;
+  slots?: number;
+};
 
-const medianOf = (history: History, { stage, worker }: QueuedStep) =>
-  worker === undefined ? null : median(recent(history.durations.get(historyKey(stage, worker))));
+const runsAlone = (step: QueuedStep) => step.placement !== "rented" && (step.slots ?? 1) === 1;
+
+function medianOf(history: History, step: QueuedStep): number | null {
+  if (!runsAlone(step) || step.worker === undefined) return null;
+  return median(recent(history.durations.get(historyKey(step.stage, step.worker))));
+}
 
 function busyFor(history: History, running: QueuedStep[], now: number): number | null {
+  if (!running.length) return null;
   let busy = 0;
   for (const step of running) {
     const took = medianOf(history, step);
     if (took === null || step.started_at === undefined) return null;
-    busy = Math.max(busy, took - (now - Date.parse(step.started_at)) / 1000);
+    const left = took - (now - Date.parse(step.started_at)) / 1000;
+    if (left < 0) return null;
+    busy = Math.max(busy, left);
   }
-  return Math.max(0, busy);
+  return busy;
 }
 
 export function queueStarts(history: History, steps: QueuedStep[], now: number): Map<number, number> {

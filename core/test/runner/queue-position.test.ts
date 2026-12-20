@@ -64,3 +64,14 @@ test("a local stage carries how many jobs its worker runs at once", () => {
     ],
   );
 });
+
+test("a failed job, which the runner does not retry in the same run, is not counted ahead", () => {
+  const world = makeWorld();
+  addBatch(
+    world,
+    batch(world, "a-first", [{ id: "jar", kind: "prop", params: { concept: { fail: "broken" } } }], [stage("concept")]),
+  );
+  cli(world, "run");
+  addBatch(world, batch(world, "b-second", ["newcomer"], [stage("concept")]));
+  assert.deepEqual(positions(world.store), [{ at: "newcomer/concept", ahead: 0 }]);
+});

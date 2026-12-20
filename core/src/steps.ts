@@ -331,7 +331,7 @@ const withPlacement = (step: Step, placement: Step["placement"], rental: StepRen
   ...(rental ? { rental } : {}),
 });
 
-const NOT_STARTED_BY_THE_RUNNER = new Set<StageRecord["state"]>(["running", "stopped"]);
+const NOT_STARTED_BY_THE_RUNNER = new Set<StageRecord["state"]>(["running", "stopped", "failed"]);
 
 function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, StagePlan[]>): Map<string, number> {
   const plans = entries.filter((entry) => entry.state !== "stopped").flatMap((entry) => plansByEntry.get(entry) ?? []);

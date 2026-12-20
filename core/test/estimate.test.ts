@@ -193,3 +193,21 @@ test("a queued step starts after the running job and every job ahead, each from 
   );
   assert.deepEqual([...queueStarts(history, [{ ...running, stage: "bake" }, queued("views", 0)], now)], []);
 });
+
+test("no start time is given when nothing runs, the running job is past its history, or rented or grouped work is in the way", () => {
+  const history = { durations: new Map([[historyKey("concept", "fake"), [100]]]), rentals: new Map() };
+  const now = Date.parse("2026-01-01T00:01:00Z");
+  const running = { stage: "concept", worker: "fake", state: "running", started_at: "2026-01-01T00:00:00Z" };
+  const queued = (ahead: number, more: object = {}) => ({
+    stage: "concept",
+    worker: "fake",
+    state: "queued",
+    ahead,
+    ...more,
+  });
+  assert.deepEqual([...queueStarts(history, [queued(0)], now)], []);
+  assert.deepEqual([...queueStarts(history, [{ ...running, started_at: "2025-12-31T23:00:00Z" }, queued(0)], now)], []);
+  assert.deepEqual([...queueStarts(history, [{ ...running, placement: "rented" }, queued(0)], now)], []);
+  assert.deepEqual([...queueStarts(history, [running, queued(0, { placement: "rented" }), queued(1)], now)], [[0, 40]]);
+  assert.deepEqual([...queueStarts(history, [running, queued(0, { slots: 3 }), queued(1)], now)], [[0, 40]]);
+});
