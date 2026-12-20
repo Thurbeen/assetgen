@@ -1,26 +1,15 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
-
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
+import { startDashboard } from "./dashboard-server.ts";
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(data));
 };
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
 
 type Item = {
   asset: string;
@@ -126,21 +115,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
         },
       ],
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", String(port)], {
-      stdio: "ignore",
-      env: { ...process.env, ASSETSMITH_DASHBOARD_CONFIG: config },
-    });
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/projects`);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    throw new Error("the dashboard did not start");
+    ({ server, base } = await startDashboard([], { env: { ...process.env, ASSETSMITH_DASHBOARD_CONFIG: config } }));
   });
 
   after(() => {

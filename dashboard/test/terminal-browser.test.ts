@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { Browser, findChromium } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 import { fakeStream, parseFrames } from "./fleet-stream.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const TOKEN = "launch-token-for-terminal-tests";
 const SHIFT = 8;
 const CTRL = 2;
@@ -19,14 +17,6 @@ const BUFFER = `(() => { const b = ${TERMINAL}.buffer.active; return Array.from(
 const chromium = findChromium();
 
 const writeJson = (path: string, data: unknown) => writeFileSync(path, JSON.stringify(data));
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
 
 describe("the interactive terminal in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -103,22 +93,9 @@ esac
     chmodSync(fleet, 0o755);
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", fleet: { command: [fleet], terminal_view: true } });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(
-      process.execPath,
-      [SERVER, "--config", config, "--store", store, "--host", "127.0.0.1", "--port", String(port)],
-      { stdio: "ignore", env: { ...process.env, ASSETSMITH_APP_TOKEN: TOKEN } },
-    );
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        break;
-      } catch {
-        if (i === 99) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config, "--store", store], {
+      env: { ...process.env, ASSETSMITH_APP_TOKEN: TOKEN },
+    }));
     browser = await Browser.launch(chromium as string, { webgl: true });
     await browser.viewport({ name: "wide", width: 1400, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {

@@ -1,24 +1,13 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const NVML_ERROR = "Failed to initialize NVML: Driver/library version mismatch\nNVML library version: 590.48";
 const GPU_CSV = "NVIDIA GeForce RTX 2080, 87, 6120, 8192, 71, 182.40, 215.00\n";
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 function put(path: string, text: string) {
   mkdirSync(dirname(path), { recursive: true });
@@ -100,22 +89,8 @@ describe("device metrics", () => {
     );
     const bare = join(root, "bare.json");
     writeFileSync(bare, JSON.stringify({ store, progress: { coverage: "_pipeline/coverage.json" } }));
-    const port = await freePort();
-    const plainPort = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    plainBase = `http://127.0.0.1:${plainPort}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], { stdio: "ignore" });
-    plain = spawn(process.execPath, [SERVER, "--config", bare, "--port", String(plainPort)], { stdio: "ignore" });
-    for (const url of [`${base}/api/summary`, `${plainBase}/api/summary`]) {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        try {
-          await fetch(url);
-          break;
-        } catch {
-          await new Promise((r) => setTimeout(r, 50));
-        }
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
+    ({ server: plain, base: plainBase } = await startDashboard(["--config", bare]));
     await new Promise((r) => setTimeout(r, 300));
   });
 

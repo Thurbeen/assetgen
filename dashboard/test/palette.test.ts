@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -14,25 +14,14 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { crc32 } from "node:zlib";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const PNG = Buffer.from("89504e470d0a1a0a", "hex");
 const ACCENTS = ["signal orange", "leaf green", "sky blue"];
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 function writeJson(path: string, data: unknown) {
   mkdirSync(dirname(path), { recursive: true });
@@ -137,17 +126,7 @@ describe("palette overview and proposals", () => {
         notify: [{ name: "images", command: [notify, "concept-images"], intro: "Palette proposal." }],
       },
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], { stdio: "ignore" });
-    for (let attempt = 0; attempt < 100; attempt++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 50));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
   });
 
   after(() => {

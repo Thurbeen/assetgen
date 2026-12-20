@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const READY: Record<string, string> = {
   "/home": "document.querySelector('.home-block')",
   "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
@@ -233,15 +231,6 @@ function buildFleet(root: string): string {
   return fleet;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 const chromium = findChromium();
 const touchViewports = VIEWPORTS.filter((v) => v.touch);
 const phones = VIEWPORTS.filter((v) => v.touch && v.width < v.height);
@@ -268,20 +257,7 @@ describe("assetsmith dashboard in a browser", {
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-browser-"));
     const config = buildFixture(root);
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], {
-      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-    });
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        break;
-      } catch {
-        if (i === 99) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
     browser = await Browser.launch(chromium as string);
     await browser.open(`${base}/overview`, READY["/overview"]);
   });

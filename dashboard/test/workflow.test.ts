@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import {
@@ -16,8 +15,8 @@ import {
 } from "../../core/test/runner/support.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 
 type Waiting = { asset: string; stage: string; candidates: number; url: string };
 type Workflow = {
@@ -40,15 +39,6 @@ const writeJson = (path: string, data: unknown) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, JSON.stringify(data));
 };
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 type GraphNode = {
   id: string;
@@ -197,20 +187,7 @@ describe("the workflow view", () => {
         },
       ],
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
-      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-    });
-    for (let i = 0; ; i++) {
-      try {
-        await fetch(`${base}/api/projects`);
-        break;
-      } catch {
-        if (i === 100) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
   });
 
   after(() => server?.kill());

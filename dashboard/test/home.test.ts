@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { Run, Step } from "../../core/src/steps.ts";
 import { home, type HomeInput } from "../src/home.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
 const step = (more: Partial<Step>): Step => ({
   id: "s",
@@ -325,15 +325,6 @@ describe("home", () => {
 
 const writeJson = (path: string, data: unknown) => writeFileSync(path, JSON.stringify(data));
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 describe("GET /api/home", () => {
   let root: string;
   let base: string;
@@ -372,27 +363,7 @@ describe("GET /api/home", () => {
         { id: "meadow", name: "Meadow", store: join(root, "store") },
       ],
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(
-      process.execPath,
-      [
-        join(import.meta.dirname, "..", "src", "server.ts"),
-        "--config",
-        join(root, "dashboard.json"),
-        "--port",
-        String(port),
-      ],
-      { stdio: "ignore" },
-    );
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", join(root, "dashboard.json")]));
   });
 
   after(() => {
