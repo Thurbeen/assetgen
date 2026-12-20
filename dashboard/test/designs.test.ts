@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -306,12 +306,239 @@ describe("gate 1 after the designs were drawn again", () => {
         labels: [...document.querySelectorAll('.run[data-run="vase|previews-vase"] [data-design-round]')].map((l) => l.textContent.trim()),
       }))()`);
       assert.deepEqual(seen.picks, ["r1-2/1", "r1-2/2", "r1-2/3", "r1/1", "r1/2", "r1/3"]);
-      assert.deepEqual(seen.labels, ["Round r1-2, the newest", "Round r1"]);
+      assert.deepEqual(seen.labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
       await browser.evaluate(`document.querySelector('${buttons}[data-round="r1-2"][data-design="2"]').click()`);
       for (let i = 0; pinnedOf("vase").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(pinnedOf("vase"), ["preview/r1-2/design-2.png"]);
     } finally {
       await browser.close();
     }
+  });
+});
+
+type PastPick = { round: string; design: number; current: boolean; started: string[] };
+
+const picksOf = async (base: string, asset: string) =>
+  ((await (await fetch(`${base}/p/demo/api/steps`)).json()) as { assets: { id: string; picks?: PastPick[] }[] }).assets
+    .find((entry) => entry.id === asset)
+    ?.picks?.map(({ round, design, current }) => `${round}/${design}${current ? " current" : ""}`);
+
+const pickIn = (base: string, asset: string, round: string, design: number, more: object = {}) =>
+  fetch(`${base}/p/demo/api/designs/pick`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ asset, round, design, ...more }),
+  });
+
+describe("picking again at gate 1", () => {
+  let world: World;
+  let base: string;
+  let server: ChildProcess;
+  const pinnedOf = (asset: string) =>
+    readQueue(world.store).flatMap((entry) =>
+      entry.batch.assets.flatMap((spec) =>
+        spec.id === asset ? Object.values(spec.inputs?.concept ?? {}).map((pin) => pin.file) : [],
+      ),
+    );
+  const until = async (done: () => boolean) => {
+    for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+  };
+
+  before(async () => {
+    world = makeWorld();
+    assert.equal(addBatch(world, previewed(world, "jug")).code, 0);
+    cli(world, "run");
+    recordReview(world.store, {
+      asset: "jug",
+      round: "r1",
+      stage: "preview",
+      decision: "redo",
+      comment: "taller",
+      by: "owner",
+    });
+    cli(world, "run");
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
+  });
+
+  after(() => server?.kill());
+
+  const phone = VIEWPORTS.find((v) => v.name === "phone-390");
+  test("a pick of design 1, then of design 2 from another round, keeps both in the pick history, and design 1 can be restored", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      if (phone) await browser.viewport(phone);
+      const run = `.run[data-run="jug|previews-jug"]`;
+      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
+      await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
+      const design = (round: string, n: number) =>
+        `${run} .designs [data-action="step-pick"][data-round="${round}"][data-design="${n}"]`;
+      await browser.until(`document.querySelector('${design("r1", 1)}')`, "design 1 of round r1");
+      const labels = await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('${run} [data-design-round]')].map((l) => l.textContent.trim())`,
+      );
+      assert.deepEqual(labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
+
+      await browser.evaluate(`document.querySelector('${design("r1", 1)}').click()`);
+      await until(() => pinnedOf("jug")[0] === "preview/r1/design-1.png");
+      assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
+
+      await browser.until(`!document.querySelector('${design("r1-2", 2)}')?.disabled`, "the picks are ready again");
+      await browser.evaluate(`document.querySelector('${design("r1-2", 2)}').click()`);
+      await until(() => pinnedOf("jug")[0] === "preview/r1-2/design-2.png");
+      assert.deepEqual(pinnedOf("jug"), ["preview/r1-2/design-2.png"]);
+      assert.deepEqual(await picksOf(base, "jug"), ["r1-2/2 current", "r1/1"]);
+
+      const restore = `${run} [data-pick-history] [data-action="step-pick"][data-round="r1"][data-design="1"]`;
+      await browser.until(`document.querySelector('${restore}')`, "a restore button for design 1 of round r1");
+      const history = await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('${run} [data-pick-history] li')].map((li) => li.dataset.pick)`,
+      );
+      assert.deepEqual(history, ["r1-2/2", "r1/1"]);
+      await browser.evaluate(`document.querySelector('${restore}').click()`);
+      await until(() => pinnedOf("jug")[0] === "preview/r1/design-1.png");
+      assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
+      assert.deepEqual(await picksOf(base, "jug"), ["r1/1 current", "r1-2/2", "r1/1"]);
+    } finally {
+      await browser.close();
+    }
+  });
+  test("with rentals off, a pick from another round is refused while the batch A of an earlier pick waits in the queue", async () => {
+    assert.equal((await pickIn(base, "jug", "r1", 1)).status, 200);
+    writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
+    const picked = await pickIn(base, "jug", "r1-2", 3);
+    assert.equal(picked.status, 409);
+    assert.match(((await picked.json()) as { error: string }).error, /a1-jug is queued with an earlier pick/);
+    assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
+  });
+});
+
+describe("picking again after the pick fed a later stage", () => {
+  let world: World;
+  let base: string;
+  let server: ChildProcess;
+  const manifestOf = () =>
+    JSON.parse(readFileSync(join(world.store, "bowl", "manifest.json"), "utf8")) as {
+      rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }>;
+    };
+  const conceptOf = () => manifestOf().rounds.r1?.stages.concept?.outputs;
+  const startedOf = async () =>
+    (
+      (await (await fetch(`${base}/p/demo/api/steps`)).json()) as { assets: { id: string; picks?: PastPick[] }[] }
+    ).assets
+      .find((asset) => asset.id === "bowl")
+      ?.picks?.map(({ round, design, started }) => `${round}/${design}: ${started.join(",")}`);
+  const queued = () => readQueue(world.store).map((entry) => `${entry.batch.name} ${entry.batch.assets[0]?.id}`);
+
+  before(async () => {
+    world = makeWorld();
+    const brief = { prompt: "One bowl", seed: 7 };
+    assert.equal(
+      addBatch(
+        world,
+        batch(
+          world,
+          "previews-bowl",
+          [{ id: "bowl", kind: "hero", brief, params: {} }],
+          [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+        ),
+      ).code,
+      0,
+    );
+    cli(world, "run");
+    ({ base, server } = await serve(world));
+    assert.equal((await pickIn(base, "bowl", "r1", 1)).status, 200);
+    const design1 = manifestOf().rounds.r1?.stages.preview?.outputs["preview/r1/design-1.png"] as string;
+    const pinnedToDesign1 = {
+      id: "bowl",
+      kind: "hero",
+      params: {},
+      inputs: { concept: { "preview/design-1.png": { file: "preview/r1/design-1.png", sha256: design1 } } },
+      approved: [{ stage: "preview", round: "r1" }],
+    };
+    assert.equal(
+      addBatch(
+        world,
+        batch(world, "a1-bowl", [pinnedToDesign1], [stage("concept", { params: { files: ["seed-1.png"] } })]),
+      ).code,
+      0,
+    );
+    cli(world, "run");
+  });
+
+  after(() => server?.kill());
+
+  const phone = VIEWPORTS.find((v) => v.name === "phone-390");
+  test("the run warns that the current pick already started a later stage, and offers no redo once picked", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      if (phone) await browser.viewport(phone);
+      const run = `.run[data-run="bowl|previews-bowl"]`;
+      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
+      await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
+      await browser.until(`document.querySelector('${run} [data-pick-warning]')`, "the warning on the current pick");
+      const seen = await browser.evaluate<{ warning: string; redo: number }>(`(() => ({
+        warning: document.querySelector('${run} [data-pick-warning]').textContent,
+        redo: document.querySelectorAll('${run} [data-action="step-redo"]').length,
+      }))()`);
+      assert.match(seen.warning, /Design 1 of round r1 already started concept/);
+      assert.match(seen.warning, /keeps its outputs/);
+      assert.equal(seen.redo, 0, "a picked preview is not sent back for a redo");
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("the pick says which later stage it started, and replacing it needs replace and keeps that stage's outputs", async () => {
+    const outputs = conceptOf();
+    assert.ok(outputs && Object.keys(outputs).length, "concept ran from design 1");
+    assert.deepEqual(await startedOf(), ["r1/1: concept"]);
+
+    const refused = await pickIn(base, "bowl", "r1", 2);
+    assert.equal(refused.status, 409);
+    assert.match(
+      ((await refused.json()) as { error: string }).error,
+      /design 1 of round r1 is the pick of bowl and already started concept/,
+    );
+    assert.deepEqual(await picksOf(base, "bowl"), ["r1/1 current"]);
+
+    const replaced = await pickIn(base, "bowl", "r1", 2, { replace: true });
+    assert.equal(replaced.status, 200, await replaced.clone().text());
+    assert.deepEqual(await startedOf(), ["r1/2: ", "r1/1: concept"]);
+    assert.deepEqual(conceptOf(), outputs, "the concept drawn from design 1 is kept");
+  });
+
+  test("a new pick stops the batch A that started a later stage and keeps it, never takes another asset's batch, and replaces its own unstarted one", async () => {
+    server.kill();
+    assert.equal(addBatch(world, batch(world, "a1-bowl-2", ["cup"], [stage("concept")])).code, 0);
+    for (const entry of readQueue(world.store))
+      if (entry.batch.name === "a1-bowl") writeEntry(world.store, { ...entry, state: "waiting" });
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
+
+    const third = await pickIn(base, "bowl", "r1", 3);
+    assert.equal(third.status, 200, await third.clone().text());
+    assert.deepEqual(await third.json(), { batch: "a1-bowl-3" });
+    const second = await pickIn(base, "bowl", "r1", 2);
+    assert.equal(second.status, 200, await second.clone().text());
+    assert.deepEqual(await second.json(), { batch: "a1-bowl-3" });
+    assert.deepEqual(queued(), ["previews-bowl bowl", "a1-bowl bowl", "a1-bowl-2 cup", "a1-bowl-3 bowl"]);
+    const superseded = readQueue(world.store).find((entry) => entry.batch.name === "a1-bowl");
+    assert.equal(superseded?.state, "stopped");
+    assert.match(superseded?.stop?.reason ?? "", /replaced by the pick of design 3 of round r1/);
+    assert.ok(conceptOf(), "the concept drawn from design 1 is kept");
+  });
+
+  test("with rentals off, a batch A stopped by a later pick does not block another pick", async () => {
+    for (const entry of readQueue(world.store))
+      if (entry.batch.name === "a1-bowl-3") writeEntry(world.store, { ...entry, state: "done" });
+    writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
+    const picked = await pickIn(base, "bowl", "r1", 1, { replace: true });
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.deepEqual(await picked.json(), { batch: null, waiting: "batch A waits for a rental" });
   });
 });

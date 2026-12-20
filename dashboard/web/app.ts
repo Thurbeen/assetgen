@@ -306,7 +306,7 @@ type StepsReport = {
   live: boolean;
   keepsASeed?: boolean;
   reason?: string;
-  assets: { id: string; kind: string; runs: Run[]; previews?: PreviewRound[] }[];
+  assets: { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] }[];
   rentals: Rentals;
 };
 type AdapterLoop = {
@@ -2740,6 +2740,7 @@ const DESIGN_FILE = /^design-(\d+)\.png$/;
 type Design = { design: string; url: string };
 type PreviewRound = { round: string; designs: StepFile[] };
 type DesignRound = { round: string; designs: Design[] };
+type PastPick = { round: string; design: number; current: boolean; started: string[] };
 
 const designsIn = (files: StepFile[]): Design[] =>
   files.flatMap((file) => {
@@ -2755,33 +2756,74 @@ function designRoundsOf(asset: string, run: Run, step: Step): DesignRound[] {
   return current.length ? [{ round: step.round ?? "", designs: current }] : [];
 }
 
-function designPicks(asset: string, rounds: DesignRound[], step: Step, key: string, busy: boolean): string {
+const designCount = (n: number) => `${n} ${n === 1 ? "design" : "designs"}`;
+
+function pickHistory(asset: string, picks: PastPick[], busy: boolean): string {
+  const [current] = picks;
+  if (!current) return "";
+  const named = (pick: PastPick) => `Design ${pick.design} of round ${pick.round}`;
+  const isCurrent = (pick: PastPick) => pick.round === current.round && pick.design === current.design;
+  const items = picks
+    .map(
+      (pick, index) =>
+        `<li data-pick="${esc(pick.round)}/${pick.design}">${esc(named(pick))}${index === 0 ? " · current" : ""}${isCurrent(pick) ? "" : ` <button class="btn" data-action="step-pick" data-round="${esc(pick.round)}" data-design="${pick.design}" ${busy ? "disabled" : ""}>Restore</button>`}</li>`,
+    )
+    .join("");
+  const warning = current.started.length
+    ? `<p class="alert" data-pick-warning>${icon("alert", "sm")} ${esc(named(current))} already started ${esc(current.started.join(", "))}. A new pick replaces it, stops its batch A if that would still draw, and keeps its outputs.</p>`
+    : "";
+  return `<div data-pick-history><p class="mono note">Picks of ${esc(asset)}, newest first</p><ul class="pick-history">${items}</ul>${warning}</div>`;
+}
+
+function designPicks(
+  asset: string,
+  rounds: DesignRound[],
+  step: Step,
+  key: string,
+  busy: boolean,
+  waits: boolean,
+): string {
+  const picks = state.steps?.assets.find((a) => a.id === asset)?.picks ?? [];
   const pick =
     (round: string) =>
     ({ design, url }: Design) =>
       `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}, round ${esc(round)}"><button class="btn approve" data-action="step-pick" data-round="${esc(round)}" data-design="${esc(design)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
-  const labelled = rounds.length > 1;
+  const several = rounds.length > 1;
   const groups = rounds
     .map(
       ({ round, designs }, index) =>
-        `${labelled ? `<p class="mono note" data-design-round="${esc(round)}">Round ${esc(round)}${index === 0 ? ", the newest" : ""}</p>` : ""}<div class="designs">${designs.map(pick(round)).join("")}</div>`,
+        `<p class="mono note" data-design-round="${esc(round)}">Round ${esc(round)}${several && index === 0 ? ", the newest" : ""} · ${designCount(designs.length)}</p><div class="designs">${designs.map(pick(round)).join("")}</div>`,
     )
     .join("");
+  const lead = picks.length
+    ? "Gate 1: pick again from any round, or restore an earlier pick."
+    : `Gate 1: pick one design${several ? " from any round" : ""}. Batch A redraws it in high quality.`;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
-    <p class="mono note">Gate 1: pick one design${labelled ? " from any round" : ""}. Batch A redraws it in high quality.</p>
+    <p class="mono note">${lead}</p>
+    ${pickHistory(asset, picks, busy)}
     ${groups}
-    <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
-    <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div></div>`;
+    ${waits ? redoDesigns(asset, key, busy) : ""}</div>`;
+}
+
+const redoDesigns = (asset: string, key: string, busy: boolean) =>
+  `<textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
+    <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div>`;
+
+function picksAgain(asset: string, run: Run, step: Step): boolean {
+  const steps = state.steps?.assets.find((a) => a.id === asset);
+  const isPreviewGate = (s: Step) => s.kind === "gate" && s.stage === PREVIEW_STAGE && s.gate === "owner";
+  const newestPreviewRun = steps?.runs.findLast((r) => r.steps.some(isPreviewGate));
+  return isPreviewGate(step) && Boolean(steps?.picks?.length) && newestPreviewRun === run;
 }
 
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && stepReady(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
-  if (!state.steps?.runner || !stepReady(run.steps, step)) return "";
+  if (!state.steps?.runner || !(stepReady(run.steps, step) || picksAgain(asset, run, step))) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
-  if (rounds.length) return designPicks(asset, rounds, step, key, busy);
+  if (rounds.length) return designPicks(asset, rounds, step, key, busy, stepReady(run.steps, step));
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
@@ -3067,7 +3109,7 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         picking
-          ? { ...where, design }
+          ? { ...where, design, replace: Boolean(holder.querySelector("[data-pick-warning]")) }
           : {
               ...where,
               stage: holder.dataset.stage,
