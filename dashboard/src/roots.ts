@@ -19,7 +19,7 @@ import { type Config, type Dashboard, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
 
 export const PLACEHOLDER_ID = "default";
-export const ID_HINT = `set a real project id: bulk outputs land in <bulk root>/<project id>/, so every project with the id ${PLACEHOLDER_ID} shares one folder`;
+export const ID_HINT = `Set a real project id: bulk outputs land in <bulk root>/<project id>/, so every project with the id ${PLACEHOLDER_ID} shares one folder`;
 
 type RawProject = { id?: string; store?: string; bulk?: string };
 type RawConfig = RawProject & { bulk_root?: string; projects?: RawProject[] };

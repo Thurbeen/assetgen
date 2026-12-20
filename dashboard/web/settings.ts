@@ -57,17 +57,36 @@ const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(b
 const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
   `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
 
+const folderRow = (label: string, path: string, facts: string, button: string) =>
+  `<div class="roots-folder"><dt>${label}</dt><dd><span class="mono roots-path">${esc(path)}</span><span class="muted">${facts}</span>${button}</dd></div>`;
+
+function projectCard(state: SettingsState, r: SettingsState["roots"][number]): string {
+  const store = folderRow(
+    "Synced store",
+    r.store,
+    r.exists ? `${free(r.freeBytes)} free · ${r.assets} asset folders` : "missing",
+    changeButton(state, "store", r.id, r.store),
+  );
+  const bulk = folderRow(
+    "Bulk folder",
+    r.bulk ?? "none: outputs go into the store",
+    r.bulk ? (r.bulkExists ? `${free(r.bulkFreeBytes)} free` : "missing") : "",
+    changeButton(state, "bulk", r.id, r.bulk),
+  );
+  const hint = r.idHint ? `<p class="roots-hint">${esc(r.idHint)}</p>` : "";
+  return `<article class="roots-project"><h3>${esc(r.title)} <span class="mono muted">${esc(r.id)}</span></h3>${hint}<dl>${store}${bulk}</dl></article>`;
+}
+
 function rootsSection(state: SettingsState): string {
+  const where = state.canChangeRoots
+    ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.`
+    : state.configFile
+      ? `${NEEDS_IDENTITY} The config file is <span class="mono">${esc(state.configFile)}</span>.`
+      : "No config file: the store comes from --store or ASSETSMITH_STORE.";
   return `<section class="settings-section"><h2>Storage roots</h2>
-  <table class="settings-table"><thead><tr><th>Project</th><th>Id</th><th>Synced store</th><th>Free</th><th>Assets</th><th>Bulk folder</th><th>Free</th></tr></thead><tbody>${state.roots
-    .map(
-      (r) =>
-        `<tr><td>${esc(r.title)}</td><td class="mono">${esc(r.id)}${r.idHint ? `<p class="roots-hint">${esc(r.idHint)}</p>` : ""}</td><td class="mono">${esc(r.store)}${r.exists ? "" : " (missing)"}</td><td>${free(r.freeBytes)}</td><td>${r.assets}</td><td class="mono">${esc(r.bulk ?? "none: outputs go into the store")}${r.bulk && !r.bulkExists ? " (missing)" : ""}</td><td>${free(r.bulkFreeBytes)}</td></tr>
-        <tr class="roots-actions"><td colspan="7">Store ${changeButton(state, "store", r.id, r.store)} Bulk folder ${changeButton(state, "bulk", r.id, r.bulk)}</td></tr>`,
-    )
-    .join("")}</tbody></table>
-  <p>Default bulk root: <span class="mono">${esc(state.bulkRoot ?? "not set")}</span> ${changeButton(state, "bulkRoot", state.roots[0]?.id ?? "", state.bulkRoot)}</p>
-  <p class="muted">${state.canChangeRoots ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.` : state.configFile ? NEEDS_IDENTITY : "No config file: the store comes from --store or ASSETSMITH_STORE."}</p>
+  ${state.roots.map((r) => projectCard(state, r)).join("")}
+  <dl class="roots-default">${folderRow("Default bulk root", state.bulkRoot ?? "not set", "", changeButton(state, "bulkRoot", state.roots[0]?.id ?? "", state.bulkRoot))}</dl>
+  <p class="muted">${where}</p>
   <p><a class="btn" href="/welcome" data-wizard>Open the setup wizard</a></p></section>`;
 }
 

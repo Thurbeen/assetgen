@@ -294,6 +294,6 @@ describe("a project whose id is default", () => {
 
   test("its root carries a hint to set a real id", async () => {
     const { roots } = (await (await fetch(`${base}/p/default/api/settings`)).json()) as { roots: Root[] };
-    assert.match(roots[0]?.idHint ?? "", /set a real project id/);
+    assert.match(roots[0]?.idHint ?? "", /set a real project id/i);
   });
 });

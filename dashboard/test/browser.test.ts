@@ -22,7 +22,7 @@ const READY: Record<string, string> = {
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.task')",
-  "/settings": "document.querySelector('.settings-table')",
+  "/settings": "document.querySelector('.roots-project')",
 };
 const ROUTES = Object.keys(READY);
 const NAV_ROUTES = ROUTES.filter((path) => path !== "/settings");

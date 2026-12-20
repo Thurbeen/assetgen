@@ -109,7 +109,7 @@ describe("the storage roots dialog in a browser", {
         dialog.querySelector('button[value="ok"]').click();
       })()`);
       await browser.until(
-        `[...document.querySelectorAll(".settings-table td")].some((td) => td.textContent === ${JSON.stringify(target)})`,
+        `[...document.querySelectorAll(".roots-path")].some((path) => path.textContent === ${JSON.stringify(target)})`,
         "the new bulk folder in the table",
       );
       assert.equal(JSON.parse(readFileSync(config, "utf8")).projects[0].bulk, target);
