@@ -3252,7 +3252,7 @@ function runActions(run: Run): string {
   const batch = esc(run.batch);
   if (run.state === "stopped")
     return `<div class="row run-actions"><button class="btn" data-action="run-release" data-batch="${batch}">${icon("runs", "sm")} Release</button></div>`;
-  if (run.stopAfter)
+  if (run.stopAfter && HOLDS.includes(run.state))
     return `<div class="row run-actions"><span class="mono note">Stops after ${esc(run.stopAfter)}</span><button class="btn ghost" data-action="run-release" data-batch="${batch}">Don't stop</button></div>`;
   const stages = run.steps.filter((s) => s.kind === "stage");
   const shape = stages.findIndex((s) => s.stage === SHAPE_STAGE);

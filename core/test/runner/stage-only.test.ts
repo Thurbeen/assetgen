@@ -126,3 +126,10 @@ test("resume cancels a hold the batch has not reached yet, and a hold with nothi
   assert.equal(addBatch(world, batch(world, "props-7", ["kettle"], POST_PROCESS.slice(0, 2))).code, 0);
   await assert.rejects(holdAfter(world.store, "props-7", "shape"), /nothing comes after shape/);
 });
+
+test("a hold on a batch that is already stopped is refused, so resume cannot drop it", async () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "props-8", ["lantern"], POST_PROCESS, { stop_after: "shape" })).code, 0);
+  assert.equal(cli(world, "run").code, 0);
+  await assert.rejects(holdAfter(world.store, "props-8", "retopo"), /is stopped: resume it first/);
+});

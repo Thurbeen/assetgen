@@ -111,6 +111,7 @@ export function holdAfter(store: string, name: string, stage: string): Promise<{
   return asTheOnlyWriter(store, `hold pid ${process.pid}`, async () => {
     const entry = entryOf(store, name);
     if (SETTLED.has(entry.state)) throw new Refusal(`batch ${name} is ${entry.state}: there is nothing left to hold`);
+    if (entry.state === "stopped") throw new Refusal(`batch ${name} is stopped: resume it first, then hold it`);
     const held = { ...entry.batch, stop_after: stage };
     const problems = batchProblems(held);
     if (problems.length) throw new Refusal(`batch ${name}: ${problems.join("; ")}`);
