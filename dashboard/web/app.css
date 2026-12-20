@@ -1870,7 +1870,8 @@ details.rules ul {
 .lightbox .frame {
   overflow: auto;
   display: grid;
-  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: safe center;
   touch-action: pan-x pan-y pinch-zoom;
 }
 .lightbox .frame img {
@@ -1882,7 +1883,7 @@ details.rules ul {
   cursor: zoom-in;
 }
 .lightbox .frame.zoomed {
-  place-items: start;
+  grid-template: auto / auto;
 }
 .lightbox .frame.zoomed img {
   max-width: none;

@@ -1796,6 +1796,15 @@ function renderLightbox() {
     lightbox.querySelector<HTMLElement>("[data-action=close-lightbox]")?.focus();
 }
 
+function centreZoomedImage() {
+  const frame = lightbox.querySelector<HTMLElement>(".frame.zoomed");
+  if (!frame) return;
+  const centre = () =>
+    frame.scrollTo((frame.scrollWidth - frame.clientWidth) / 2, (frame.scrollHeight - frame.clientHeight) / 2);
+  centre();
+  frame.querySelector("img")?.decode().then(centre, centre);
+}
+
 function stepLightbox(delta: number) {
   const box = state.lightbox;
   if (!box) return;
@@ -1917,7 +1926,8 @@ document.addEventListener("click", (event) => {
     }
     case "zoom":
       if (box) box.zoomed = !box.zoomed;
-      return renderLightbox();
+      renderLightbox();
+      return centreZoomedImage();
     case "lb-prev":
       return stepLightbox(-1);
     case "lb-next":
@@ -1925,7 +1935,9 @@ document.addEventListener("click", (event) => {
   }
   const lbIndex = target.closest<HTMLElement>("[data-lb]");
   if (lbIndex && box) {
-    box.index = Number(lbIndex.dataset.lb);
+    const index = Number(lbIndex.dataset.lb);
+    if (index !== box.index) box.zoomed = false;
+    box.index = index;
     return renderLightbox();
   }
   const tagOption = target.closest<HTMLElement>("[data-tag]");

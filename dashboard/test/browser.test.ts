@@ -540,6 +540,41 @@ describe("assetsmith dashboard in a browser", {
     assert.equal(await browser.evaluate("document.activeElement.classList.contains('zoom')"), true);
   });
 
+  test("the fullscreen viewer keeps its image centred when the image or its own chip is clicked", async () => {
+    const offCentre = `(() => {
+      const frame = document.querySelector('#lightbox .frame').getBoundingClientRect();
+      const image = document.querySelector('#lightbox img').getBoundingClientRect();
+      return Math.max(
+        Math.abs(image.left + image.width / 2 - (frame.left + frame.width / 2)),
+        Math.abs(image.top + image.height / 2 - (frame.top + frame.height / 2)),
+      );
+    })()`;
+    const moved: string[] = [];
+    for (const viewport of [desktop, phones[0]]) {
+      for (const page of [...REVIEW_ROUTES, "/gallery", ONE_ASSET, GALLERY_ASSET]) {
+        await at(viewport, page);
+        if (!(await browser.evaluate("!!document.querySelector('main [data-lightbox]')"))) continue;
+        await press("main [data-lightbox]");
+        await browser.until("document.querySelector('#lightbox img')?.complete", "the viewer");
+        for (const [click, selector] of [
+          ["opened", ""],
+          ["image clicked", "#lightbox .frame img"],
+          ["chip clicked", "#lightbox footer .chip[aria-pressed=true]"],
+          ["image clicked again", "#lightbox .frame img"],
+        ]) {
+          if (selector) {
+            if (!(await browser.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`))) continue;
+            await press(selector);
+          }
+          const off = await browser.evaluate<number>(offCentre);
+          if (off > 2) moved.push(`${viewport.name} ${page} ${click}: ${Math.round(off)}px off centre`);
+        }
+        await browser.key("Escape");
+      }
+    }
+    assert.deepEqual(moved, []);
+  });
+
   test("the chart is readable: it names its scale and reads out the hour under a finger", async () => {
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, "/monitor");
