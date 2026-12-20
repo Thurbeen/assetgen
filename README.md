@@ -49,7 +49,7 @@ uv run assetsmith asset new dwarf --prompt "a stocky dwarf blacksmith with a lea
 | Page | What it holds |
 | --- | --- |
 | [Local pipeline](docs/local-pipeline.md) | The `assetsmith` command, its stages, profiles and model licences. |
-| [Dashboard](docs/dashboard.md) | Its pages, its config, several projects, and running it as a service. |
+| [Dashboard](docs/dashboard.md) | Its config and the files it shares with other tools, its access rules, and running it as a service with no gap. |
 | [Project config](docs/project-config.md) | A project's kinds, views, pose and style. |
 | [Runner](docs/runner.md) and [store contract](docs/store-contract.md) | Batches, jobs and workers, and the files an asset store holds. |
 | [Every page](docs/README.md) | Workers, stages, rented GPUs, CI and the private-content check. |
