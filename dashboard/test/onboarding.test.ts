@@ -225,7 +225,7 @@ describe("creating the first project through the wizard", () => {
       bulk: "",
     });
     assert.equal(inside.status, 409);
-    assert.match(((await inside.json()) as { error: string }).error, /inside the store/);
+    assert.match(((await inside.json()) as { error: string }).error, /inside a folder of the project meadow/);
 
     const twice = await post(base, "/api/onboarding/project", {
       id: "meadow",
@@ -259,8 +259,20 @@ describe("creating the first project through the wizard", () => {
       bulk: "",
     });
     assert.equal(throughLink.status, 409);
-    assert.match(((await throughLink.json()) as { error: string }).error, /inside the store/);
+    assert.match(((await throughLink.json()) as { error: string }).error, /inside a folder of the project meadow/);
     assert.equal(existsSync(join(inStore, "_pipeline")), false);
+
+    for (const bulk of [join(root, "synced", "meadow", "bulk"), join(root, "bulk", "meadow")]) {
+      const sharedBulk = await post(base, "/api/onboarding/project", {
+        id: "harbor",
+        name: "Harbor",
+        profile: "generic",
+        store: join(root, "synced", "harbor"),
+        bulk,
+      });
+      assert.equal(sharedBulk.status, 409, bulk);
+    }
+    assert.equal(existsSync(join(root, "synced", "meadow", "bulk")), false);
 
     const config = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "dashboard.json"), "utf8"));
     assert.equal(config.projects.length, 1);

@@ -53,7 +53,7 @@ function executable(path: string): boolean {
 }
 
 export function findProgram(name: string, env: NodeJS.ProcessEnv): string | undefined {
-  const onPath = (env.PATH ?? "").split(delimiter).filter(Boolean);
+  const onPath = (env.PATH ?? "").split(delimiter).filter(isAbsolute);
   const usual = INSTALL_PLACES.map((place) => join(homeOf(env), place));
   return [...onPath, ...usual].map((folder) => join(folder, name)).find(executable);
 }
@@ -104,7 +104,7 @@ function profileNames(env: NodeJS.ProcessEnv): string[] {
   return [...new Set(names.map((file) => basename(file, ".toml")))].sort();
 }
 
-type RawProject = { id?: unknown; store?: unknown };
+type RawProject = { id?: unknown; store?: unknown; bulk?: unknown } | null;
 type RawConfig = { projects?: RawProject[]; bulk_root?: unknown; store?: unknown; [key: string]: unknown };
 
 function readConfig(file: string): RawConfig | undefined {
@@ -190,20 +190,31 @@ function newProject(body: unknown, env: NodeJS.ProcessEnv): NewProject {
   return { id, name: name.trim(), profile, store, ...(bulk ? { bulk } : {}) };
 }
 
+function listedFolders(config: RawConfig | undefined, env: NodeJS.ProcessEnv) {
+  const bulkRoot = typeof config?.bulk_root === "string" ? config.bulk_root : undefined;
+  return (config?.projects ?? []).flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const id = String(entry.id);
+    const bulk = typeof entry.bulk === "string" ? entry.bulk : bulkRoot && join(bulkRoot, id);
+    return [entry.store, bulk]
+      .filter((folder): folder is string => typeof folder === "string" && folder !== "")
+      .map((folder) => ({ id, folder: realFolder(expandHome(folder, env)) }));
+  });
+}
+
 function refuseOverlap(project: NewProject, config: RawConfig | undefined, env: NodeJS.ProcessEnv) {
-  const listed = config?.projects ?? [];
-  if (listed.some((entry) => entry.id === project.id))
+  if ((config?.projects ?? []).some((entry) => entry?.id === project.id))
     throw new Refused(409, `a project with the id ${project.id} is already listed`);
-  for (const entry of listed) {
-    if (typeof entry.store !== "string") continue;
-    const other = realFolder(expandHome(entry.store, env));
-    if (within(project.store, other))
-      throw new Refused(409, `${project.store} is inside the store of the project ${String(entry.id)}: ${other}`);
-    if (within(other, project.store))
-      throw new Refused(409, `${project.store} holds the store of the project ${String(entry.id)}: ${other}`);
+  const mine = [project.store, ...(project.bulk ? [project.bulk] : [])];
+  for (const { id, folder } of listedFolders(config, env))
+    for (const path of mine) {
+      if (within(path, folder)) throw new Refused(409, `${path} is inside a folder of the project ${id}: ${folder}`);
+      if (within(folder, path)) throw new Refused(409, `${path} holds a folder of the project ${id}: ${folder}`);
+    }
+  for (const path of mine) {
+    const around = storeAround(path);
+    if (around) throw new Refused(409, `${path} is inside the store ${around}: pick a folder outside it`);
   }
-  const around = storeAround(project.store);
-  if (around) throw new Refused(409, `${project.store} is inside the store ${around}: pick a folder outside it`);
   if (existsSync(project.store) && readdirSync(project.store).length > 0)
     throw new Refused(409, `${project.store} is not empty: pick an empty or new folder`);
   if (project.bulk && (within(project.bulk, project.store) || within(project.store, project.bulk)))
