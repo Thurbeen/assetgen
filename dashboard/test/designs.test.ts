@@ -486,7 +486,7 @@ describe("picking again after the pick fed a later stage", () => {
         redo: document.querySelectorAll('${run} [data-action="step-redo"]').length,
       }))()`);
       assert.match(seen.warning, /Design 1 of round r1 already started concept/);
-      assert.match(seen.warning, /kept/);
+      assert.match(seen.warning, /keeps its outputs/);
       assert.equal(seen.redo, 0, "a picked preview is not sent back for a redo");
     } finally {
       await browser.close();
@@ -531,5 +531,14 @@ describe("picking again after the pick fed a later stage", () => {
     assert.equal(superseded?.state, "stopped");
     assert.match(superseded?.stop?.reason ?? "", /replaced by the pick of design 3 of round r1/);
     assert.ok(conceptOf(), "the concept drawn from design 1 is kept");
+  });
+
+  test("with rentals off, a batch A stopped by a later pick does not block another pick", async () => {
+    for (const entry of readQueue(world.store))
+      if (entry.batch.name === "a1-bowl-3") writeEntry(world.store, { ...entry, state: "done" });
+    writeJson(join(world.store, "_pipeline", "settings.json"), { version: 2 });
+    const picked = await pickIn(base, "bowl", "r1", 1, { replace: true });
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.deepEqual(await picked.json(), { batch: null, waiting: "batch A waits for a rental" });
   });
 });

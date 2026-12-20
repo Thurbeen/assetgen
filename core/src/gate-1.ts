@@ -89,10 +89,9 @@ function built(build: () => Batch): Batch {
   }
 }
 
-const FINISHED = new Set(["done", "refused"]);
-
 function queuedBatchAOf(store: string, asset: string): string | undefined {
-  return readQueue(store).find((entry) => !FINISHED.has(entry.state) && batchAOf(entry, asset))?.batch.name;
+  const newest = readQueue(store).findLast((entry) => batchAOf(entry, asset));
+  return newest && STILL_DRAWS.has(newest.state) ? newest.batch.name : undefined;
 }
 
 export function pickDesign(store: string, request: DesignPick): Picked {

@@ -2770,7 +2770,7 @@ function pickHistory(asset: string, picks: PastPick[], busy: boolean): string {
     )
     .join("");
   const warning = current.started.length
-    ? `<p class="alert" data-pick-warning>${icon("alert", "sm")} ${esc(named(current))} already started ${esc(current.started.join(", "))}. A new pick replaces it and stops its batch A; its outputs are kept.</p>`
+    ? `<p class="alert" data-pick-warning>${icon("alert", "sm")} ${esc(named(current))} already started ${esc(current.started.join(", "))}. A new pick replaces it, stops its batch A if that would still draw, and keeps its outputs.</p>`
     : "";
   return `<div data-pick-history><p class="mono note">Picks of ${esc(asset)}, newest first</p><ul class="pick-history">${items}</ul>${warning}</div>`;
 }
