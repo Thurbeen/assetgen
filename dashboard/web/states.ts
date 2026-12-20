@@ -4,7 +4,7 @@ export type ChipState = "queued" | "running" | "waiting-for-you" | "blocked" | "
 
 export const CHIP_ORDER: ChipState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
 
-export const leadChip = (counts: Record<ChipState, number>): ChipState | undefined =>
+const leadChip = (counts: Record<ChipState, number>): ChipState | undefined =>
   CHIP_ORDER.find((name) => counts[name] > 0);
 
 export const cannotRun = (counts: Record<ChipState, number>) => leadChip(counts) === "blocked";

@@ -85,3 +85,31 @@ test("run only this stage refuses a stage whose input is missing, names it, and 
   );
   assert.equal(readQueue(world.store).length, before);
 });
+
+test("a stage run alone is not held by another batch that stops after shape and shares its job", () => {
+  const world = makeWorld();
+  const kettle = { id: "kettle", kind: "prop", params: { shape: { fail: "broken" } } };
+  assert.equal(
+    addBatch(world, batch(world, "props-4", ["lantern", kettle], POST_PROCESS, { stop_after: "shape" })).code,
+    0,
+  );
+  cli(world, "run");
+  assert.notEqual(queueEntry(world, "props-4").state, "stopped", "kettle's failed shape keeps the batch from its stop");
+
+  queueStageOnly(world.store, { asset: "lantern", stage: "retopo" }, undefined);
+  cli(world, "run");
+  assert.ok(started(world).includes("lantern/retopo"), started(world).join());
+  assert.ok(!started(world).includes("lantern/rig"));
+});
+
+test("run only this stage refuses a stage already queued alone", async () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "props-5", ["lantern"], POST_PROCESS, { stop_after: "shape" })).code, 0);
+  cli(world, "run");
+  queueStageOnly(world.store, { asset: "lantern", stage: "retopo" }, undefined);
+  assert.throws(
+    () => queueStageOnly(world.store, { asset: "lantern", stage: "retopo" }, undefined),
+    (error: unknown) => error instanceof Refusal && /already queued/.test(error.message),
+  );
+  assert.equal(readQueue(world.store).length, 2);
+});

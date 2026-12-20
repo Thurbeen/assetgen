@@ -202,6 +202,8 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
   return adopted;
 }
 
+const heldByItsStop = (plan: StagePlan) => stagesHeldAfter(plan.batch).has(plan.stage);
+
 const stoppedByACheck = (plan: StagePlan): plan is StagePlan & { kind: "done" } =>
   plan.kind === "done" && plan.record.state === "produced" && checksNotPassed(plan.record).length > 0;
 
@@ -628,12 +630,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       for (const plan of plans)
         if (plan.kind === "runnable" && plan.previous?.state === "stopped")
           held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
-        else if (plan.kind === "runnable" && stagesHeldAfter(plan.batch).has(plan.stage))
-          held.set(plan.key, stoppedAfter(plan.batch));
       const heldKeys = new Set(held.keys());
       await rentals.settle(plans, heldKeys);
       const deferred = deferredStages(plans);
-      const startable = plans.filter((plan) => !deferred.has(stageOf(plan)));
+      const startable = plans.filter((plan) => !deferred.has(stageOf(plan)) && !heldByItsStop(plan));
       const job = nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys);
       if (!job) {
         if (await rentals.idles()) continue;
@@ -682,7 +682,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           batch: name,
           asset: plan.asset,
           stage: plan.stage,
-          reason: held.get(plan.key) ?? stillDeferred.get(stageOf(plan)) ?? "not started",
+          reason: heldByItsStop(plan)
+            ? stoppedAfter(plan.batch)
+            : (held.get(plan.key) ?? stillDeferred.get(stageOf(plan)) ?? "not started"),
         });
       else if (stoppedByACheck(plan))
         report.waiting.push({
@@ -697,7 +699,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const heldAfter = stagesHeldAfter(entry.batch);
     const reachedTheStop =
       heldAfter.size > 0 &&
-      plans.every((plan) => plan.kind === "done" || heldAfter.has(plan.stage)) &&
+      plans.every((plan) => heldAfter.has(plan.stage) || (plan.kind === "done" && !stoppedByACheck(plan))) &&
       plans.some((plan) => plan.kind !== "done");
     const state: BatchState = plans.some((plan) => plan.kind === "failed")
       ? "failed"

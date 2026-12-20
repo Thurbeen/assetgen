@@ -92,8 +92,11 @@ function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
 }
 
 export function stageOnlyBatch(store: string, { asset, stage }: StageOnly): Batch {
-  const source = readQueue(store).findLast(
+  const alone = `.${asset}.${stage}`;
+  const queue = readQueue(store);
+  const source = queue.findLast(
     (entry) =>
+      !entry.batch.name.endsWith(alone) &&
       entry.batch.assets.some((spec) => spec.id === asset) &&
       entry.batch.stages.some((definition) => definition.stage === stage),
   )?.batch;
@@ -101,7 +104,7 @@ export function stageOnlyBatch(store: string, { asset, stage }: StageOnly): Batc
   const { stop_after: _held, ...rest } = source;
   const batch: Batch = {
     ...rest,
-    name: `${source.name}.${asset}.${stage}`,
+    name: `${source.name}${alone}`,
     stages: stagesUpTo(source, stage),
     assets: source.assets.filter((spec) => spec.id === asset),
   };
@@ -114,6 +117,12 @@ export function stageOnlyBatch(store: string, { asset, stage }: StageOnly): Batc
     throw new Refusal(
       `${stage} of ${asset} is already produced in round ${batch.round}: ask for a redo to run it again`,
     );
+  if (target?.kind === "runnable" && target.previous?.state === "stopped")
+    throw new Refusal(
+      `${stage} of ${asset} is stopped: ${target.previous.stop?.reason ?? "by a person"}; resume its batch to run it`,
+    );
+  if (queue.some((queued) => queued.batch.name === batch.name))
+    throw new Refusal(`${stage} of ${asset} is already queued alone in batch ${batch.name}`);
   return batch;
 }
 

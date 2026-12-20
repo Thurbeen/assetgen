@@ -16,6 +16,7 @@ import {
   awaitsReview,
   CHIP_LABEL,
   CHIP_ORDER,
+  cannotRun,
   runChip,
   type ChipState,
   stateChip,
@@ -3147,8 +3148,14 @@ function stageRows(report: WorkflowGraph): StageRow[] {
   return [...rows.values()];
 }
 
+const countsOf = (row: StageRow) =>
+  Object.fromEntries(
+    CHIP_ORDER.map((name) => [name, row.nodes.reduce((sum, node) => sum + node.counts[name], 0)]),
+  ) as Record<ChipState, number>;
+
 function stageRow(row: StageRow): string {
-  const count = (name: ChipState) => row.nodes.reduce((sum, node) => sum + node.counts[name], 0);
+  const totals = countsOf(row);
+  const count = (name: ChipState) => totals[name];
   const states = CHIP_ORDER.filter((name) => count(name) > 0);
   const running = row.nodes.flatMap((node) => (node.percent === undefined ? [] : [node.percent]));
   const percent = running.length ? Math.round(running.reduce((a, b) => a + b, 0) / running.length) : undefined;
@@ -3164,7 +3171,7 @@ function stageRow(row: StageRow): string {
   if (capped && count("running") === 0) counts.unshift(`0 of ${slots} running`);
   const head = states[0];
   const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
-  return `<li class="stage-row${head === "blocked" ? " greyed" : ""}" data-row="${esc(row.id)}">
+  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}" data-row="${esc(row.id)}">
     <div class="row-name"><b class="row-label">${esc(row.label)}</b><span class="mono note ellipsis">${esc(row.stages.join(" · "))}</span></div>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
@@ -3238,7 +3245,7 @@ async function runStageOnly(button: HTMLElement) {
   await sendRunAction("stages/only", { asset, stage }, `${stage} of ${asset} queued alone`);
 }
 
-const HOLDS: string[] = ["queued", "waiting", "running"];
+const HOLDS: string[] = ["queued", "waiting"];
 
 function runActions(run: Run): string {
   const batch = esc(run.batch);
