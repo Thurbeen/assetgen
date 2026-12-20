@@ -209,6 +209,27 @@ describe("the command line does what the app does", () => {
     assert.equal((JSON.parse(done.stdout) as { ok: boolean }).ok, false);
   });
 
+  test("settings set rentals off goes through the settings route's action, so the audit records it", () => {
+    const root = tempDir("cli-audit");
+    writeFileSync(join(root, "secret"), "a-secret-for-the-test");
+    const audited = { ...cli, config: join(root, "dashboard.json") };
+    const listed = JSON.parse(readFileSync(cli.config, "utf8"));
+    writeFileSync(
+      audited.config,
+      JSON.stringify({
+        ...listed,
+        fleet: {
+          command: ["true"],
+          access: { secret_file: join(root, "secret") },
+          audit: join(root, "audit.jsonl"),
+          actions_per_minute: 1000,
+        },
+      }),
+    );
+    assert.deepEqual(json(audited, "settings", "set", "rentals", "off"), { ok: true, enabled: false });
+    assert.match(readFileSync(join(root, "audit.jsonl"), "utf8"), /"action":"rentals"/);
+  });
+
   test("usage errors exit 2", () => {
     assert.equal(run(cli, "gate", "fly").code, 2);
     assert.equal(run(cli, "gate", "pick", "kettle", "r1", "x").code, 2);
@@ -244,6 +265,22 @@ describe("a command and its route share one function", () => {
         routes[route] = real;
       }
     }
+  });
+
+  test("review pass records the QA decision the app records at a QA gate", async () => {
+    const real = routes["POST /api/stage-reviews"];
+    const sent: unknown[] = [];
+    routes["POST /api/stage-reviews"] = (_scope: unknown, body: unknown) => sent.push(body);
+    try {
+      await COMMANDS["review pass"]?.run({
+        args: ["kettle", "r1", "qa"],
+        values: { json: true, help: false },
+        scope: () => ({}) as Scope,
+      });
+    } finally {
+      routes["POST /api/stage-reviews"] = real;
+    }
+    assert.deepEqual(sent, [{ asset: "kettle", round: "r1", stage: "qa", decision: "qa-passed", comment: "" }]);
   });
 
   test("the server answers every one of those routes through the same table", () => {

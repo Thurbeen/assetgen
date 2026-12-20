@@ -56,7 +56,7 @@ The same `assetsmith` command does what the dashboard and the desktop app do, on
 uv run assetsmith project list|show|create
 uv run assetsmith batch list|add|run|stop|resume
 uv run assetsmith gate list|pick|repick|restore
-uv run assetsmith review approve|redo
+uv run assetsmith review approve|redo|pass
 uv run assetsmith run list|show
 uv run assetsmith settings get|set
 ```

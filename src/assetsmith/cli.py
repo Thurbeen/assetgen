@@ -22,7 +22,7 @@ The app's own commands work on the asset store the dashboard and the desktop app
   assetsmith project list|show|create
   assetsmith batch list|add|run|stop|resume
   assetsmith gate list|pick|repick|restore
-  assetsmith review approve|redo
+  assetsmith review approve|redo|pass
   assetsmith run list|show
   assetsmith settings get|set
 
@@ -73,7 +73,8 @@ def positionals(argv: list[str]) -> list[str]:
 
 def app_command(argv: list[str]) -> bool:
     noun, verb = (positionals(argv) + ["", ""])[:2]
-    return noun in APP_NOUNS or (noun == "run" and verb in APP_RUN_VERBS)
+    asks_help = any(word in ("--help", "-h") for word in argv)
+    return noun in APP_NOUNS or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
 
 
 def run_app_command(argv: list[str]) -> None:

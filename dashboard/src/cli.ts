@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { migrateLegacyRoots, NAME } from "../../core/src/compat.ts";
@@ -12,7 +13,7 @@ import { resumeBatch, stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
-import { switchRentals } from "./settings.ts";
+import { settingsAction, switchRentals } from "./settings.ts";
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -194,6 +195,12 @@ export const COMMANDS: Record<string, Command> = {
     ...review("redo"),
     line: (result: { decision: string }) => result.decision,
   },
+  "review pass": {
+    usage: "review pass ASSET ROUND STAGE",
+    help: "pass a QA gate, as the app's QA button does [--comment TEXT]",
+    ...review("qa-passed"),
+    line: (result: { decision: string }) => result.decision,
+  },
   "run list": {
     usage: "run list",
     help: "every run of every asset and the state of its steps",
@@ -222,7 +229,11 @@ export const COMMANDS: Record<string, Command> = {
         throw new Refused(403, "only a person switches rentals on, in the app's Settings");
       if (key !== "rentals" || value !== "off")
         throw new Usage("the one setting the command line changes: settings set rentals off");
-      return switchRentals(call.scope().config, false);
+      const { config, env } = call.scope();
+      const control = config.fleet?.control;
+      return control
+        ? settingsAction(config, control, `cli:${userInfo().username}`, "rentals", { enabled: false }, env)
+        : switchRentals(config, false);
     },
     line: () => "rentals off",
   },

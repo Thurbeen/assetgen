@@ -30,7 +30,7 @@ Rentals spend money. They run only when the store's settings allow them, and onl
 1. `$ gate list` shows each gate and the assets waiting at it.
 2. Gate 1: `$ run list` lists each asset's preview rounds and their designs. Read the designs, then `$ gate pick <asset> <round> <design>`. When rentals are off, the pick is recorded and batch A waits for a rental.
 3. To change a pick that already started: `$ gate repick <asset> <round> <design>`. It stops that pick's batch A and keeps its outputs. `$ gate restore <asset> <round> <design>` makes an earlier pick current again.
-4. Another stage: `$ review approve <asset> <round> <stage> [--comment "<note>"]`, or `$ review redo <asset> <round> <stage> --comment "<what to change>"`. Gate 2 takes `--seed N`, the winner `--try N`.
+4. Another stage: `$ review approve <asset> <round> <stage> [--comment "<note>"]`, or `$ review redo <asset> <round> <stage> --comment "<what to change>"`. Gate 2 takes `--seed N`, the winner `--try N`. A QA gate: `$ review pass <asset> <round> <stage>`, as the app's QA button does.
 
 ## One asset in a work folder
 
