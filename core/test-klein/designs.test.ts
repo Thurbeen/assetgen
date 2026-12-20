@@ -98,7 +98,15 @@ test("a preview run asks for 1 to 4 designs in place of the project's number", a
   const { world, worker } = await newWorld();
   queue(
     world,
-    previewBatch({ name: "previews", project: "Fixture", round: "r1", url: worker.url, profile: PROFILE, designs: 2, assets: [hero] }),
+    previewBatch({
+      name: "previews",
+      project: "Fixture",
+      round: "r1",
+      url: worker.url,
+      profile: PROFILE,
+      designs: 2,
+      assets: [hero],
+    }),
   );
   assert.deepEqual((await run(world)).failed, []);
   assert.deepEqual(Object.keys(previewOf(world).outputs), ["preview/r1/design-1.png", "preview/r1/design-2.png"]);

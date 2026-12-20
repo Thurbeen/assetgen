@@ -34,4 +34,3 @@ export function picksOf(asset: string, reviews: Review[], manifest: Manifest | u
   });
   return picks.map((pick, index) => ({ ...pick, current: index === picks.length - 1 })).reverse();
 }
-

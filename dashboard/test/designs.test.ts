@@ -319,9 +319,7 @@ describe("gate 1 after the designs were drawn again", () => {
 type PastPick = { round: string; design: number; current: boolean; started: string[] };
 
 const picksOf = async (base: string, asset: string) =>
-  (
-    (await (await fetch(`${base}/p/demo/api/steps`)).json()) as { assets: { id: string; picks?: PastPick[] }[] }
-  ).assets
+  ((await (await fetch(`${base}/p/demo/api/steps`)).json()) as { assets: { id: string; picks?: PastPick[] }[] }).assets
     .find((entry) => entry.id === asset)
     ?.picks?.map(({ round, design, current }) => `${round}/${design}${current ? " current" : ""}`);
 
@@ -350,7 +348,14 @@ describe("picking again at gate 1", () => {
     world = makeWorld();
     assert.equal(addBatch(world, previewed(world, "jug")).code, 0);
     cli(world, "run");
-    recordReview(world.store, { asset: "jug", round: "r1", stage: "preview", decision: "redo", comment: "taller", by: "owner" });
+    recordReview(world.store, {
+      asset: "jug",
+      round: "r1",
+      stage: "preview",
+      decision: "redo",
+      comment: "taller",
+      by: "owner",
+    });
     cli(world, "run");
     writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
     ({ base, server } = await serve(world, { batch_a: BATCH_A }));
@@ -407,9 +412,11 @@ describe("picking again after the pick fed a later stage", () => {
   let base: string;
   let server: ChildProcess;
   const conceptOf = () =>
-    (JSON.parse(readFileSync(join(world.store, "bowl", "manifest.json"), "utf8")) as {
-      rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }>;
-    }).rounds.r1?.stages.concept?.outputs;
+    (
+      JSON.parse(readFileSync(join(world.store, "bowl", "manifest.json"), "utf8")) as {
+        rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }>;
+      }
+    ).rounds.r1?.stages.concept?.outputs;
 
   before(async () => {
     world = makeWorld();
@@ -477,7 +484,9 @@ describe("picking again after the pick fed a later stage", () => {
       await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
       await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
       await browser.until(`document.querySelector('${run} [data-pick-warning]')`, "the warning on the current pick");
-      const warning = await browser.evaluate<string>(`document.querySelector('${run} [data-pick-warning]').textContent`);
+      const warning = await browser.evaluate<string>(
+        `document.querySelector('${run} [data-pick-warning]').textContent`,
+      );
       assert.match(warning, /Design 1 of round r1 already started concept/);
       assert.match(warning, /kept/);
     } finally {
