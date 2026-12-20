@@ -56,6 +56,7 @@ APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "cli.ts"
 
 
 APP_SWITCHES = ("--json", "--help", "-h")
+APP_CRASHED = 3
 
 
 def positionals(argv: list[str]) -> list[str]:
@@ -78,7 +79,10 @@ def app_command(argv: list[str]) -> bool:
 def run_app_command(argv: list[str]) -> None:
     node = shutil.which("node")
     if not node:
-        sys.exit(f"{compat.NAME}: the app commands need Node on the path")
+        error = "the app commands need Node on the path"
+        as_json = "--json" in argv or not sys.stdout.isatty()
+        print(json.dumps({"error": error}) if as_json else f"{compat.NAME}: {error}", file=sys.stderr)
+        sys.exit(APP_CRASHED)
     sys.exit(subprocess.run([node, str(APP_CLI), *argv], check=False).returncode)
 
 

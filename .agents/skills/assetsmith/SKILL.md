@@ -7,7 +7,7 @@ description: Drive the assetsmith pipeline from the command line - create a proj
 
 Every command below is `uv run assetsmith`, run from the repository root; it is written `$` here. The app commands do what the dashboard and the desktop app do, through the same functions. Use only these commands: never call the app's HTTP routes or edit the store's files.
 
-Each command prints JSON on stdout when stdout is not a terminal, or with `--json`. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why), 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
+Each command prints JSON on stdout when stdout is not a terminal, or with `--json`. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why) or a `batch run` whose report says `"ok": false`, 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
 
 ## A project
 

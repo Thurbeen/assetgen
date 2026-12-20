@@ -197,6 +197,18 @@ describe("the command line does what the app does", () => {
     assert.equal((json(cli, "settings", "get") as { rental: { enabled: boolean } }).rental.enabled, false);
   });
 
+  test("a batch run with a failed job prints its report and exits 1", () => {
+    const file = join(tempDir("cli-batch"), "broken.json");
+    writeFileSync(
+      file,
+      JSON.stringify(batch(cli.world, "broken", ["lamp"], [stage("shape", { params: { fail: "no mesh" } })])),
+    );
+    assert.equal(run(cli, "batch", "add", file).code, 0);
+    const done = run(cli, "batch", "run", "broken");
+    assert.equal(done.code, 1, done.stderr);
+    assert.equal((JSON.parse(done.stdout) as { ok: boolean }).ok, false);
+  });
+
   test("usage errors exit 2", () => {
     assert.equal(run(cli, "gate", "fly").code, 2);
     assert.equal(run(cli, "gate", "pick", "kettle", "r1", "x").code, 2);

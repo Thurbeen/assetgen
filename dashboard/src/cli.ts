@@ -45,6 +45,7 @@ type Command = {
   route?: Route;
   run: (call: Call) => unknown;
   line: (result: never) => string;
+  failed?: (result: never) => boolean;
 };
 
 const arity = (usage: string) => {
@@ -132,6 +133,7 @@ export const COMMANDS: Record<string, Command> = {
     help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them",
     run: (call) => runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`)),
     line: (result: Awaited<ReturnType<typeof runLocally>>) => runLines(result).join("\n"),
+    failed: (result: Awaited<ReturnType<typeof runLocally>>) => !result.ok,
   },
   "batch stop": {
     usage: "batch stop BATCH",
@@ -239,7 +241,8 @@ ${helpOf(Object.values(COMMANDS))}
   --project ID    the project to act on; default: the first one listed
   --json          print JSON; the default when stdout is not a terminal
 
-exit: 0 done, 1 refused (the app would refuse it too; the error says why), 2 wrong usage or a config
+exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run with a
+      failed job or a refused batch (its report still prints), 2 wrong usage or a config
       that cannot be read, 3 the command itself crashed. With --json an error is {"error": "..."} on stderr.`;
 
 function scopeOf(values: Values): () => Scope {
@@ -298,7 +301,7 @@ export async function main(argv: string[]): Promise<number> {
   try {
     const result = await command.run({ args, values, scope: scopeOf(values) });
     console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));
-    return 0;
+    return command.failed?.(result as never) ? EXIT_REFUSED : 0;
   } catch (error) {
     if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused && error.status === 400) return fail(asJson, error.message, EXIT_USAGE);

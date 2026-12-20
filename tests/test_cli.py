@@ -29,6 +29,14 @@ def test_an_app_command_runs_through_the_same_entry_point(tmp_path):
     assert "the dashboard config cannot be read" in json.loads(done.stderr)["error"]
 
 
+def test_an_app_command_without_node_is_a_json_crash_on_stderr(monkeypatch, capsys):
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit) as exit:
+        cli.main(["gate", "list", "--json"])
+    assert exit.value.code == 3
+    assert json.loads(capsys.readouterr().err) == {"error": "the app commands need Node on the path"}
+
+
 def test_asset_commands_live_under_asset(tmp_path):
     folder = tmp_path / "work"
     done = assetsmith("asset", "new", "kettle", "--prompt", "a copper kettle", "--work", str(folder))

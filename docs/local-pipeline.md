@@ -61,7 +61,7 @@ uv run assetsmith run list|show
 uv run assetsmith settings get|set
 ```
 
-`--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would), 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.
+`--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
 Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` is the one setting the command line changes. The [skill](../.agents/skills/assetsmith/SKILL.md) teaches an agent to run the pipeline through these commands.
 
