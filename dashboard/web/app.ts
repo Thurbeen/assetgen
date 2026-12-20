@@ -3087,7 +3087,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
   const assets = node.assets
     .map(
       (a) =>
-        `<li data-asset="${esc(a.asset)}"${a.state === "blocked" ? ` class="greyed"` : ""}><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent, ahead: a.ahead })}</a>${node.kind === "user gate" ? gateActionsFor(a) : node.kind === "stage" ? stageOnlyButton(a) : ""}</li>`,
+        `<li data-asset="${esc(a.asset)}"${a.state === "blocked" && !a.ready ? ` class="greyed"` : ""}><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent, ahead: a.ahead })}</a>${node.kind === "user gate" ? gateActionsFor(a) : node.kind === "stage" ? stageOnlyButton(a) : ""}</li>`,
     )
     .join("");
   const pods = (node.lane?.rentals ?? [])
