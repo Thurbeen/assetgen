@@ -1,5 +1,5 @@
 import type { AssetSteps, Run, Step, StepsReport } from "./steps.ts";
-import { positionsOf, type WorkflowSpec } from "./workflow.ts";
+import { positionsOf, stageAfterPreviews, type WorkflowSpec } from "./workflow.ts";
 
 export type NodeKind = "stage" | "user gate" | "rented batch";
 export type NodeState = "queued" | "running" | "waiting-for-you" | "blocked" | "done" | "failed";
@@ -221,7 +221,7 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
     });
   }
   for (const position of positionsOf(report, spec).filter((candidate) => candidate.status === "waits-on-rental")) {
-    const first = spec.lanes.find((lane) => lane.id === position.lane)?.stages[0];
+    const first = stageAfterPreviews(spec);
     const node = nodes.find((candidate) => candidate.stage === first);
     if (!node || !first) continue;
     const reason = report.rentals.enabled ? position.detail : RENTALS_OFF;

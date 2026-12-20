@@ -178,3 +178,27 @@ test("a picked design waits for a rental at the project's first stage after the 
   const sketch = workflowGraph(report, workflowSpec(configured)).nodes.find((n) => n.id === "sketch");
   assert.deepEqual([sketch?.counts.blocked, sketch?.blocked], [1, ["rentals off"]]);
 });
+
+test("a picked design waits at the stage after the previews even when both share a lane", () => {
+  const world = makeWorld();
+  const previews = batch(
+    world,
+    "b1",
+    ["vase"],
+    [stage("preview", { gate: "owner", params: { files: ["design.png"] } })],
+  );
+  assert.equal(addBatch(world, previews).code, 0);
+  cli(world, "run");
+  approve(world, "vase", "preview");
+  const configured = {
+    lanes: [
+      { id: "studio", label: "Studio", place: "home" as const, stages: ["preview", "sketch"] },
+      { id: "drawing", label: "Drawing", place: "rented" as const, stages: ["turnaround"] },
+    ],
+  };
+  const nodes = workflowGraph(stepsReport(world.store), workflowSpec(configured)).nodes;
+  assert.deepEqual(
+    ["preview", "sketch"].map((id) => nodes.find((n) => n.id === id)?.counts.blocked),
+    [0, 1],
+  );
+});
