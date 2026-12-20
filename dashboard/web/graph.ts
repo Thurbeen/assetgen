@@ -1,4 +1,6 @@
-export type NodeState = "waiting" | "running" | "done" | "failed" | "blocked" | "waits-for-rental";
+import { CHIP_ORDER, type ChipState, chipText } from "./states.ts";
+
+export type NodeState = ChipState;
 export type GraphAsset = {
   asset: string;
   kind: string;
@@ -8,6 +10,7 @@ export type GraphAsset = {
   state: NodeState;
   detail: string;
   url: string;
+  percent?: number;
 };
 export type GraphAgent = { name: string; role: string; agentState: string; phase: string };
 export type GraphNodeData = {
@@ -22,6 +25,7 @@ export type GraphNodeData = {
   counts: Record<NodeState, number>;
   blocked: string[];
   assets: GraphAsset[];
+  percent?: number;
   agents: GraphAgent[];
   links: { review: string; runs: string; gate?: string };
 };
@@ -46,15 +50,6 @@ const READABLE_K = 0.9;
 const PAN_PX = 80;
 const ZOOM_STEP = 1.25;
 const DRAG_PX = 4;
-const COUNT_ORDER: NodeState[] = ["failed", "waiting", "waits-for-rental", "running", "blocked", "done"];
-const COUNT_WORD: Record<NodeState, string> = {
-  failed: "failed",
-  waiting: "waiting",
-  "waits-for-rental": "waits for a rental",
-  running: "running",
-  blocked: "blocked",
-  done: "done",
-};
 const KIND_LABEL = { stage: "stage", "user gate": "your gate", "rented batch": "rented batch" } as const;
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -64,8 +59,8 @@ const textWidth = (text: string) => Math.ceil(text.length * CHAR_W);
 function pillsOf(node: GraphNodeData): Pill[][] {
   const rows: Pill[][] = [[]];
   let used = 0;
-  for (const state of COUNT_ORDER.filter((name) => node.counts[name] > 0)) {
-    const text = `${node.counts[state]} ${COUNT_WORD[state]}`;
+  for (const state of CHIP_ORDER.filter((name) => node.counts[name] > 0)) {
+    const text = chipText(state, node.counts[state], node.percent);
     const w = textWidth(text) + 16;
     if (used + w > NODE_W - 28 && rows.at(-1)?.length) {
       rows.push([]);
@@ -81,8 +76,8 @@ const heightOf = (node: GraphNodeData) =>
   MIN_NODE_H - 10 + pillsOf(node).length * ROW_H + (node.agents.length ? ROW_H : 0) + 10;
 
 function describe(node: GraphNodeData): string {
-  const counts = COUNT_ORDER.filter((state) => node.counts[state] > 0).map(
-    (state) => `${node.counts[state]} ${COUNT_WORD[state]}`,
+  const counts = CHIP_ORDER.filter((state) => node.counts[state] > 0).map((state) =>
+    chipText(state, node.counts[state], node.percent),
   );
   const agents = node.agents.length ? `${node.agents.length} ${node.agents.length === 1 ? "agent" : "agents"}.` : "";
   const blocked = node.blocked.length ? `Blocked: ${node.blocked.join("; ")}.` : "";
@@ -141,7 +136,7 @@ function nodeMarkup(node: GraphNodeData, box: Box, selected: boolean): string {
         .map((pill) => {
           const at = x;
           x += pill.w + PILL_GAP;
-          return `<g class="pill s-${pill.state}" data-count="${pill.state}" transform="translate(${at} ${MIN_NODE_H - 12 + line * ROW_H})"><rect width="${pill.w}" height="${PILL_H}" rx="10"/><text x="${pill.w / 2}" y="14" text-anchor="middle">${esc(pill.text)}</text></g>`;
+          return `<g class="pill s-${pill.state}" data-count="${pill.state}" data-state="${pill.state}" transform="translate(${at} ${MIN_NODE_H - 12 + line * ROW_H})"><rect width="${pill.w}" height="${PILL_H}" rx="10"/><text x="${pill.w / 2}" y="14" text-anchor="middle">${esc(pill.text)}</text></g>`;
         })
         .join("");
     })
@@ -194,7 +189,7 @@ export function graphMarkup(data: GraphData, selected: string | undefined): stri
     const box = boxes.get(node.id);
     return box ? [nodeMarkup(node, box, node.id === selected)] : [];
   });
-  return `<div class="graph-canvas" tabindex="0" role="group" aria-label="Workflow graph. Plus and minus zoom, 0 fits, arrow keys pan, Tab moves between steps, Enter opens one.">
+  return `<div class="graph-canvas" id="graph-canvas" tabindex="0" role="group" aria-label="Workflow graph. Plus and minus zoom, 0 fits, arrow keys pan, Tab moves between steps, Enter opens one.">
     <svg width="100%" height="100%" viewBox="0 0 ${layout.width} ${layout.height}">
       <defs><marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="graph-arrow" d="M0 0 L10 5 L0 10z"/></marker></defs>
       ${edges.join("")}${nodes.join("")}
@@ -216,12 +211,22 @@ function fitted(el: HTMLElement): View {
   };
 }
 
+const within = (at: number, content: number, seen: number) =>
+  content > seen ? Math.min(Math.max(at, 0), content - seen) : Math.min(Math.max(at, content - seen), 0);
+
+const bounded = (at: View, seenW: number, seenH: number): View => ({
+  ...at,
+  x: within(at.x, layout.width, seenW),
+  y: within(at.y, layout.height, seenH),
+});
+
 export function applyView() {
   const el = canvas();
   const svg = el?.querySelector("svg");
   if (!el || !svg || !el.clientWidth || !el.clientHeight || !layout.boxes.size) return;
-  view ??= fitted(el);
   const { w, h } = sizeOf(el);
+  const start = view ?? fitted(el);
+  view = bounded(start, w / start.k, h / start.k);
   svg.setAttribute("viewBox", `${view.x} ${view.y} ${w / view.k} ${h / view.k}`);
 }
 

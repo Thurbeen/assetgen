@@ -2613,6 +2613,16 @@ details.rules ul {
   background: rgba(255, 107, 44, 0.16);
   border-color: rgba(255, 107, 44, 0.5);
 }
+.badge.s-waiting-for-you {
+  color: #f0c35a;
+  background: rgba(240, 195, 90, 0.16);
+  border-color: rgba(240, 195, 90, 0.5);
+}
+.badge.s-blocked {
+  color: #d8d3e3;
+  border-style: dashed;
+  border-color: #c8c2d6;
+}
 .badge.s-done {
   color: #9fe0b0;
   background: rgba(63, 143, 90, 0.2);
@@ -2729,9 +2739,14 @@ details.rules ul {
   background: var(--arcane);
   border-color: var(--arcane);
 }
-.dot.s-stopped {
-  background: var(--ember);
-  border-color: var(--ember);
+.dot.s-blocked {
+  background: none;
+  border-color: #c8c2d6;
+  border-style: dashed;
+}
+.dot.s-waiting-for-you {
+  background: #f0c35a;
+  border-color: #f0c35a;
 }
 .dot.s-done {
   background: var(--moss);
@@ -2971,6 +2986,12 @@ details.rules ul {
   margin-top: 10px;
   flex-wrap: wrap;
 }
+.workflow-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .graph-tools {
   display: flex;
   flex-wrap: wrap;
@@ -3021,14 +3042,6 @@ details.rules ul {
 }
 .graph-node.planned .node-box {
   stroke-dasharray: 7 5;
-}
-.pill.s-waits-for-rental rect {
-  fill: #3a2f12;
-  stroke: #f0c35a;
-  stroke-dasharray: 3 2;
-}
-.pill.s-waits-for-rental text {
-  fill: #f0c35a;
 }
 .graph-node.w-rental .node-box {
   stroke: var(--arcane);
@@ -3088,10 +3101,16 @@ details.rules ul {
   font-size: 11px;
   font-weight: 600;
 }
-.pill.s-waiting rect {
+.pill.s-queued rect {
+  fill: #24212b;
+}
+.pill.s-queued text {
+  fill: #b9b3c6;
+}
+.pill.s-waiting-for-you rect {
   fill: #3a2f12;
 }
-.pill.s-waiting text {
+.pill.s-waiting-for-you text {
   fill: #f0c35a;
 }
 .pill.s-running rect {
@@ -3495,4 +3514,38 @@ details.rules ul {
 }
 .wizard-nav:empty {
   display: none;
+}
+.workflow-simple {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+.stage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr);
+  gap: 6px 14px;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.stage-row:first-child {
+  border-top: 0;
+}
+.row-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.row-reason {
+  grid-column: 1 / -1;
+  color: var(--ember-2);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .stage-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .row-counts {
+    grid-column: 1 / -1;
+  }
 }

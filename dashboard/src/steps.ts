@@ -13,7 +13,7 @@ import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import { type BatchATemplate, pickDesign } from "../../core/src/gate-1.ts";
 import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
-import { type GraphNode, workflowGraph as graphOf } from "../../core/src/workflow-graph.ts";
+import { type GraphNode, workflowGraph as graphOf, stepChip } from "../../core/src/workflow-graph.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { Refused } from "./review.ts";
@@ -96,6 +96,7 @@ function stepsOf(config: Config, report: StepsReport) {
         ...run,
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
+          chip: stepChip(run, step),
           label: labelled(config, step),
           ...scoresOf(config, step),
           inputs: step.inputs.map(url),
@@ -139,7 +140,7 @@ export function workflow(config: Config) {
   };
 }
 
-const OPEN_STATES = new Set(["waiting", "running", "failed", "blocked"]);
+const OPEN_STATES = new Set(["queued", "running", "waiting-for-you", "failed", "blocked"]);
 
 export async function workflowGraph(config: Config) {
   const base = `/p/${config.id}`;
@@ -161,7 +162,7 @@ export async function workflowGraph(config: Config) {
       const label = node.stage ? (config.steps.labels[node.stage] ?? node.label) : node.label;
       const open = node.assets.filter((asset) => OPEN_STATES.has(asset.state));
       const shown = open.length ? open : node.assets;
-      const first = node.assets.find((asset) => asset.state === "waiting") ?? open[0];
+      const first = node.assets.find((asset) => asset.state === "waiting-for-you") ?? open[0];
       const lane = node.lane ? lanes.get(node.lane) : undefined;
       return {
         ...node,

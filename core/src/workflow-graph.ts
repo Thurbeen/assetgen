@@ -1,8 +1,8 @@
 import type { AssetSteps, Run, Step, StepsReport } from "./steps.ts";
-import { positionsOf, type WorkflowSpec } from "./workflow.ts";
+import { positionsOf, stageAfterPreviews, type WorkflowSpec } from "./workflow.ts";
 
 export type NodeKind = "stage" | "user gate" | "rented batch";
-export type NodeState = "waiting" | "running" | "done" | "failed" | "blocked" | "waits-for-rental";
+export type NodeState = "queued" | "running" | "waiting-for-you" | "blocked" | "done" | "failed";
 export type NodeCounts = Record<NodeState, number>;
 export type GraphAsset = {
   asset: string;
@@ -12,6 +12,7 @@ export type GraphAsset = {
   stage: string;
   state: NodeState;
   detail: string;
+  percent?: number;
 };
 export type GraphNode = {
   id: string;
@@ -26,11 +27,13 @@ export type GraphNode = {
   counts: NodeCounts;
   blocked: string[];
   assets: GraphAsset[];
+  percent?: number;
 };
 export type GraphEdge = { from: string; to: string };
 export type WorkflowGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
 
-const STATE_ORDER: NodeState[] = ["failed", "waiting", "waits-for-rental", "running", "blocked", "done"];
+const STATE_ORDER: NodeState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
+export const RENTALS_OFF = "rentals off";
 
 const stageStep = (run: Run, stage: string) => run.steps.find((step) => step.kind === "stage" && step.stage === stage);
 const gateSteps = (run: Run, stage: string) => run.steps.filter((step) => step.kind === "gate" && step.stage === stage);
@@ -50,13 +53,28 @@ function stageState(run: Run, step: Step): NodeState {
   if (step.state === "failed") return "failed";
   if (step.state === "running") return "running";
   if (step.state === "stopped") return "blocked";
-  return needsOf(run, step).every((need) => settled(run, need)) ? "waiting" : "blocked";
+  return needsOf(run, step).every((need) => settled(run, need)) ? "queued" : "blocked";
 }
 
 function gateState(run: Run, step: Step): NodeState {
   if (step.state === "done") return "done";
   if (step.state === "failed") return "failed";
-  return stageStep(run, step.stage)?.state === "done" ? "waiting" : "blocked";
+  if (step.state === "stopped") return "blocked";
+  if (stageStep(run, step.stage)?.state !== "done") return "blocked";
+  return step.gate === "owner" ? "waiting-for-you" : "queued";
+}
+
+const RUN_ENDED: Partial<Record<Run["state"], NodeState>> = { refused: "failed", stopped: "blocked" };
+
+export function stepChip(run: Run, step: Step): NodeState {
+  const ended = step.state === "done" ? undefined : RUN_ENDED[run.state];
+  return ended ?? (step.kind === "gate" ? gateState(run, step) : stageState(run, step));
+}
+
+function stepReason(run: Run, step: Step): string {
+  if (step.state === "done" || !RUN_ENDED[run.state]) return step.detail;
+  if (run.state === "refused") return run.refusal ?? "batch refused";
+  return run.steps.find((other) => other.state === "stopped")?.detail ?? "batch stopped";
 }
 
 const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
@@ -74,33 +92,50 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
       asset,
       run,
       step,
-      state: step.kind === "gate" ? gateState(run, step) : stageState(run, step),
+      state: stepChip(run, step),
+      detail: stepReason(run, step),
     }));
 }
 
-function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | "blocked" | "assets"> {
+function percentOf(step: Step): number | undefined {
+  const { step: done, total } = step.progress ?? {};
+  return step.state === "running" && done !== undefined && total
+    ? Math.min(100, Math.round((done / total) * 100))
+    : undefined;
+}
+
+const percentField = (percent: number | undefined) => (percent === undefined ? {} : { percent });
+
+const mean = (values: number[]) =>
+  values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : undefined;
+
+function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | "blocked" | "assets" | "percent"> {
   const counts: NodeCounts = {
-    waiting: 0,
+    queued: 0,
     running: 0,
+    "waiting-for-you": 0,
+    blocked: 0,
     done: 0,
     failed: 0,
-    blocked: 0,
-    "waits-for-rental": 0,
   };
   for (const { state } of found) counts[state]++;
-  const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ step }) => step.detail))];
+  const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ detail }) => detail))];
   const assets = found
-    .map(({ asset, run, step, state }) => ({
-      asset: asset.id,
-      kind: asset.kind,
-      batch: run.batch,
-      round: run.round,
-      stage: step.stage,
-      state,
-      detail: step.detail,
-    }))
+    .map(
+      ({ asset, run, step, state, detail }): GraphAsset => ({
+        asset: asset.id,
+        kind: asset.kind,
+        batch: run.batch,
+        round: run.round,
+        stage: step.stage,
+        state,
+        detail,
+        ...percentField(percentOf(step)),
+      }),
+    )
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
-  return { counts, blocked, assets };
+  const percent = mean(assets.flatMap((asset) => (asset.percent === undefined ? [] : [asset.percent])));
+  return { counts, blocked, assets, ...percentField(percent) };
 }
 
 function stagesUsed(report: StepsReport): string[] {
@@ -187,11 +222,12 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
     });
   }
   for (const position of positionsOf(report, spec).filter((candidate) => candidate.status === "waits-on-rental")) {
-    const first = spec.lanes.find((lane) => lane.id === position.lane)?.stages[0];
+    const first = stageAfterPreviews(spec);
     const node = nodes.find((candidate) => candidate.stage === first);
     if (!node || !first) continue;
-    node.counts["waits-for-rental"]++;
-    node.blocked = [...new Set([...node.blocked, position.detail])];
+    const reason = report.rentals.enabled ? position.detail : RENTALS_OFF;
+    node.counts.blocked++;
+    node.blocked = [...new Set([...node.blocked, reason])];
     node.assets = [
       ...node.assets,
       {
@@ -200,8 +236,8 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
         batch: position.batch,
         round: position.round,
         stage: first,
-        state: "waits-for-rental" as const,
-        detail: position.detail,
+        state: "blocked" as const,
+        detail: reason,
       },
     ].sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
   }
