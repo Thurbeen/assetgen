@@ -18,7 +18,7 @@ The server answers only requests addressed to `--host`, a loopback name or a nam
 
 ## Config
 
-The config is private: keep it outside the repository. The server reads `--config`, else `ASSETSMITH_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetsmith/dashboard.json` when it exists. A config with no `projects` list describes one project, id `default`, whose store is `--store`, else `ASSETSMITH_STORE`, else `store`. Paths are relative to the store unless absolute, and `~/` is the home folder. Every section is optional.
+The config is private: keep it outside the repository. The server reads `--config`, else `ASSETSMITH_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetsmith/dashboard.json` when it exists. A config with no `projects` list describes one project, id `default`, whose store is `--store`, else `ASSETSMITH_STORE`, else the config's `store` key; with none of them the server refuses to start that project. Paths are relative to the store unless absolute, and `~/` is the home folder. Every section is optional.
 
 ```json
 {
@@ -42,13 +42,15 @@ The files other tools write or read:
 | Key | The file |
 | --- | --- |
 | `project_config`, `batch_a`, `batch_b` | The [project config](project-config.md) and the batch templates a pick at [gate 1](image-worker.md#designs-and-gate-1) and an approval at [gate 2](steps.md#gate-2) queue. A relative path is read from the private profile folder (`$ASSETSMITH_PROFILES`, else `~/.config/assetsmith/profiles`). Without `batch_a`, a pick is recorded and batch A waits for a rental. |
-| `progress.coverage` | Written by a live store's generator: `rows` of `id`, `kind`, `status`, `round` and the `present` views. |
-| `progress.manifests`, `progress.done` | `<name>.json` with `round` and `assets`, and `<name>.done` once it ran. |
-| `qa.findings`, `qa.reviewed` | Written by the QA agent: findings (`asset`, `view`, `round`, `file`, `severity`, `status`, `what`, `fix`, `queued_as`), and a glob of files listing the images it looked at. |
+| `progress.coverage` | Written by a live store's generator: `rows` of `id`, `kind`, `status`, `round` (a round plus single-view rounds, such as `r1+r1-top`) and the `present` views. In a single-view round, `views/<round>/concept_<view>.png` wins over `concept.png`. |
+| `progress.manifests`, `progress.done` | `<name>.json` with `round` and `assets` (`id`, `views`, `description`, optionally `accent`), and `<name>.done` once it ran. |
+| `progress.running`, `driver`, `driver_env`, `queue_file` | A regular expression on process command lines whose group 1 names the manifest running now; the process that runs the queue and its environment variable that lists it; the queue file read when the driver is not running. |
+| `qa.findings`, `qa.reviewed` | Written by the QA agent: findings (`asset`, `view`, `round`, `file`, `severity`, `status`, `what`, `fix`, `queued_as`; a finding with no `view` covers every view of its round), and a glob of files listing the images it looked at as `asset`, `view`, `round`. An asset whose views QA has not all listed never reaches the review queue. |
 | `review.decisions` | Written by the dashboard, read by the generator: see [review decisions](#review-decisions). |
 | `review.notify`, `palette.notify` | Commands run on every comment or proposal, with `intro` and the message as the last argument. |
-| `palette.proposals` | `{"version": 1, "proposals": [...]}`. The dashboard never edits the palette: it appends a proposal, and the generator records its status (`proposed`, `sampled`, `accepted`, `rejected`). |
-| `fleet.labels.project` | By default `assetsmith.dev/project`. The dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404. |
+| `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. A manifest asset's `accent` records the accent it was drawn with, and wins. |
+| `palette.proposals` | `{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`. The dashboard never edits the palette: it appends a proposal, and the generator records its status (`proposed`, `sampled`, `accepted`, `rejected`). |
+| `fleet.labels.project` | By default `assetsmith.dev/project`. The dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the workflow step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
 
 ## Several projects
 
@@ -100,11 +102,9 @@ The trust boundary is the machine's user account: any process of that user can a
 
 ## Setup wizard
 
-`/welcome` takes someone with no terminal habit from a fresh install to a first project. With no config, no `--store` and no `ASSETSMITH_STORE`, the server starts anyway and serves only the wizard. It shows install and login commands to copy and never downloads or runs an installer or sees a credential. Its progress is kept in `onboarding.json` beside the config. Creating a project appends it to the config's `projects` list, written whole and renamed, and is refused when the folders overlap another project's, are not empty, or the config describes a single store.
+With no config, no `--store` and no `ASSETSMITH_STORE`, the server starts anyway and serves only the wizard at `/welcome`. It shows install and login commands to copy and never downloads or runs an installer or sees a credential. Its progress is kept in `onboarding.json` beside the config. Creating a project appends it to the config's `projects` list, written whole and renamed, and is refused when the folders overlap another project's, are not empty, or the config describes a single store.
 
 ## Settings
-
-`/p/<id>/settings` changes a project's store or bulk folder and the rental key.
 
 A folder change writes `store`, `bulk` or `bulk_root` in the config and never moves, copies or deletes a file: a synced store loses its server copy of any file moved out of it, so moving is left to the person. The previous config is first copied to `$XDG_STATE_HOME/<config folder name>/config-backups/`, never beside it. A change is refused while a run of the project holds the runner lock or one of its batches runs or waits.
 
@@ -112,7 +112,7 @@ The rental key lives in the OS keychain through libsecret, under `service assets
 
 ## Review decisions
 
-An asset is images told apart by the sha256 hashes in its `manifest.json`. It enters the review queue once QA has reviewed every current view with no open finding. It stays approved while every current image has a hash its approved round had, whatever the round is called now, so a round must never be redrawn in place. A comment on approved views reopens only the views it tags (`@front`, `@back`, …); a comment with no tag reopens all of them.
+An asset is images told apart by the sha256 hashes in its `manifest.json`. It enters the review queue once QA has reviewed every current view with no open finding. It stays approved while every current image has a hash its approved round had, whatever the round is called now, so a round must never be redrawn in place. A comment on approved views reopens only the views it tags (`@front`, `@back`, …); a comment with no tag, or with text before the first tag, reopens all of them. A view missing at approval time can still be drawn in a new round: the asset comes back to the queue with that view new, and the approval stays in its history.
 
 The decisions file is the record the generator reads. It is written to a temporary file and renamed, and a file that does not parse is never overwritten:
 

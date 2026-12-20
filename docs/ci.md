@@ -66,7 +66,7 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 
 ## The former name
 
-`lint` fails on the project's former name in any tracked file outside `former_name_files` in the justfile, except where it matches `former_name_tokens`. Those files keep the previous release's names working, or test that they still work: commands, variables, config folders, labels, event types, headers and the keychain service. In the release after the rename, delete the compatibility modules and the tests that only cover them, remove just the old-name cases from the other tests in the list, which stay, and shrink `former_name_files` to the justfile itself, whose lint command names the former name. [#86](https://github.com/Thurbeen/assetsmith/issues/86) tracks these steps.
+`lint` fails on the project's former name in any tracked file outside `former_name_files` in the justfile, except where it matches `former_name_tokens`. Those files keep the previous release's names working, or test that they still work: commands, variables, config folders, labels, event types, headers and the keychain service. In the release after the rename, delete the compatibility modules and the tests that only cover them, remove just the old-name cases from the other files in the list, which stay (the ordinary tests, and the event schema's old event types), and shrink `former_name_files` to the justfile itself, whose lint command names the former name. [#86](https://github.com/Thurbeen/assetsmith/issues/86) tracks these steps.
 
 ## Repository settings
 
