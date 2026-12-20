@@ -296,8 +296,9 @@ export async function main(argv: string[]): Promise<number> {
   const command = COMMANDS[`${noun} ${verb}`];
   if (values.help) {
     const shown = command ? [command] : Object.values(COMMANDS).filter((c) => c.usage.startsWith(`${noun} `));
-    if (!shown.length && noun) return fail(asJson, `unknown command: ${noun}`, EXIT_USAGE);
-    console.log(shown.length && noun ? helpOf(shown) : USAGE);
+    if ((noun && !shown.length) || (verb && !command))
+      return fail(asJson, `unknown command: ${positionals.join(" ")}`, EXIT_USAGE);
+    console.log(noun ? helpOf(shown) : USAGE);
     return 0;
   }
   if (!command) {

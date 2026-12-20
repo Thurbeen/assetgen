@@ -1,20 +1,45 @@
 ---
 name: assetsmith
-description: Generate a game-ready 3D asset (.glb) from a text prompt or a concept image with the local assetsmith pipeline, inspect each stage's output, and re-run a stage with new params. Use when asked to make, regenerate or tune a 3D model, prop or character with assetsmith.
+description: Drive the assetsmith pipeline from the command line - create a project, queue and run batches, pick designs at gate 1, approve or redo stages, read runs and settings - or generate a single 3D asset (.glb) from a prompt or a concept image and tune its stages. Use when asked to make, regenerate or tune a 3D model, prop or character, or to do from a terminal what the assetsmith app does.
 ---
 
 # assetsmith
 
-Run every command from the repository root with `uv run assetsmith ...`. Each prints JSON on stdout and progress on stderr.
+Every command below is `uv run assetsmith`, run from the repository root; it is written `$` here. The app commands do what the dashboard and the desktop app do, through the same functions. Use only these commands: never call the app's HTTP routes or edit the store's files.
 
-1. Create and run: `uv run assetsmith new <name> --prompt "<what it is>" [--image <concept.png>] [--profile <profile>] [--project <project.json> --kind <kind>] --run`. The asset folder is `work/<name>/`. With `--project`, the concept and view prompts and the views come from that project config's rules.
+Each command prints JSON on stdout when stdout is not a terminal, or with `--json`. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why), 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
+
+## A project
+
+The app commands act on the first project of the dashboard config; `--project ID` picks another, `--config FILE` another config.
+
+1. `$ project list`, then `$ project show` for its kinds and what waits for review.
+2. A new project: `$ project create <id> --name <name> --profile <profile> --store <empty folder>`.
+
+## Batches
+
+1. `$ batch add <batch.json>` checks a batch file and queues it. `$ batch list` shows the queue.
+2. `$ batch run [<batch>]` runs every job that can start. A job whose key already has a record is skipped. Only one GPU stage runs at a time on an 8 GB card: never start two runs at once.
+3. `$ batch stop <batch> --reason "<why>"` stops a batch and keeps its job folders; `$ batch resume <batch>` lets the next run start it again.
+4. `$ run list` shows every run and the state of its steps; `$ run show <asset>` one asset's timeline.
+
+Rentals spend money. They run only when the store's settings allow them, and only a person turns them on, in the app. `$ settings get` shows whether they are on; `$ settings set rentals off` is the only setting the command line changes.
+
+## Gates and reviews
+
+1. `$ gate list` shows each gate and the assets waiting at it.
+2. Gate 1: `$ run list` lists each asset's preview rounds and their designs. Read the designs, then `$ gate pick <asset> <round> <design>`. When rentals are off, the pick is recorded and batch A waits for a rental.
+3. To change a pick that already started: `$ gate repick <asset> <round> <design>`. It stops that pick's batch A and keeps its outputs. `$ gate restore <asset> <round> <design>` makes an earlier pick current again.
+4. Another stage: `$ review approve <asset> <round> <stage> [--comment "<note>"]`, or `$ review redo <asset> <round> <stage> --comment "<what to change>"`. Gate 2 takes `--seed N`, the winner `--try N`.
+
+## One asset in a work folder
+
+1. Create and run: `$ asset new <name> --prompt "<what it is>" [--image <concept.png>] [--profile <profile>] [--project <project.json> --kind <kind>] --run`. The asset folder is `work/<name>/`. With `--project`, the concept and view prompts and the views come from that project config's rules.
 2. Look before judging. Read `work/<name>/concept.png`, then `concept_back.png`, `concept_left.png` and `concept_right.png`, and the renders `preview_front.png`, `preview_three_quarter.png`, `preview_side.png` and `preview_back.png`. When a render looks wrong, find the first stage whose image is wrong.
 3. Fix that stage, then re-run from it:
    - concept: change the prompt wording or `concept.seed`.
    - views: `views.seed`; the view prompts are in `asset.json` under `params.views`.
    - shape: `shape.seed`, `shape.steps`, `shape.guidance`.
    - game: `game.triangles`, `game.voxel` (a fraction of the height; 0 skips the voxel remesh), `game.smooth`, `game.texture_size`, `game.normal_map`, `game.outline` (metres, 0 = off), `game.colours` (a flat palette of that many colours instead of the texture, 0 = off), `game.posterize`, `game.view_sharpness`. The `detailed` profile keeps a 10,000-triangle mesh with no normal map or outline.
-   Run `uv run assetsmith stage <stage> work/<name> --set <stage>.<key>=<value>`, then `uv run assetsmith run work/<name> --from <next stage>`.
-4. Read `uv run assetsmith show work/<name>` for each stage's status, metrics, time and VRAM. A failed stage names its log: `work/<name>/<stage>.log`.
-
-Only one GPU stage can run at a time on an 8 GB card: never start two runs at once.
+   Run `$ asset stage <stage> work/<name> --set <stage>.<key>=<value>`, then `$ asset run work/<name> --from <next stage>`.
+4. `$ asset show work/<name>` gives each stage's status, metrics, time and VRAM. A failed stage names its log: `work/<name>/<stage>.log`.

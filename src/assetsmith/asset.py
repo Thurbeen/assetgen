@@ -49,7 +49,7 @@ def create(
         raise AssetError("--project and --kind go together")
     folder = work / slug(name)
     if (folder / MANIFEST).exists():
-        raise AssetError(f"{folder} already exists; pick another name or use `assetsmith stage`")
+        raise AssetError(f"{folder} already exists; pick another name or use `assetsmith asset stage`")
     params = profiles.load(profile)
     for text in overrides:
         stage, key, value = profiles.parse_override(text, params)
@@ -73,7 +73,7 @@ def create(
 def load(folder: Path) -> dict:
     path = Path(folder) / MANIFEST
     if not path.exists():
-        raise AssetError(f"{folder} holds no {MANIFEST}; create one with `assetsmith new`")
+        raise AssetError(f"{folder} holds no {MANIFEST}; create one with `assetsmith asset new`")
     state = json.loads(path.read_text())
     defaults = profiles.load(state["profile"])
     for stage in STAGES:

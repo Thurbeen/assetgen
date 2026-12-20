@@ -41,7 +41,7 @@ To run the real models on an NVIDIA GPU (measured on an RTX 2080, 8 GB):
 ```sh
 uv sync
 uv run assetsmith setup        # model code and weights, about 30 GB
-uv run assetsmith new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv run assetsmith asset new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
 ```
 
 ## Docs
