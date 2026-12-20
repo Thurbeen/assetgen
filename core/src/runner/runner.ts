@@ -34,7 +34,7 @@ import {
   type StagePlan,
   type Todo,
 } from "./plan.ts";
-import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
+import { assertRunnerStore, PIPELINE, readQueue, Refusal, stagesHeldAfter, stoppedAfter, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
   DEFAULT_POLL_MS,
@@ -628,6 +628,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       for (const plan of plans)
         if (plan.kind === "runnable" && plan.previous?.state === "stopped")
           held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
+        else if (plan.kind === "runnable" && stagesHeldAfter(plan.batch).has(plan.stage))
+          held.set(plan.key, stoppedAfter(plan.batch));
       const heldKeys = new Set(held.keys());
       await rentals.settle(plans, heldKeys);
       const deferred = deferredStages(plans);
@@ -692,11 +694,19 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     }
     report.ran += counts.ran;
     report.skipped += plans.filter((plan) => plan.kind === "done" && !ranKeys.delete(plan.record.job_key)).length;
+    const heldAfter = stagesHeldAfter(entry.batch);
+    const reachedTheStop =
+      heldAfter.size > 0 &&
+      plans.every((plan) => plan.kind === "done" || heldAfter.has(plan.stage)) &&
+      plans.some((plan) => plan.kind !== "done");
     const state: BatchState = plans.some((plan) => plan.kind === "failed")
       ? "failed"
-      : plans.some((plan) => plan.kind !== "done" || stoppedByACheck(plan))
-        ? "waiting"
-        : "done";
+      : reachedTheStop
+        ? "stopped"
+        : plans.some((plan) => plan.kind !== "done" || stoppedByACheck(plan))
+          ? "waiting"
+          : "done";
+    if (reachedTheStop && !entry.stop) entry.stop = { reason: stoppedAfter(entry.batch), at: new Date().toISOString() };
     const changed = setState(entry, state);
     const waiting = plans.filter(
       (plan) => plan.kind === "waiting" || plan.kind === "runnable" || stoppedByACheck(plan),

@@ -76,10 +76,19 @@ export function batchProblems(batch: Batch): string[] {
       );
     earlier.add(stage);
   }
+  if (batch.stop_after !== undefined && !earlier.has(batch.stop_after))
+    problems.push(`stop_after names ${batch.stop_after}, which is not a stage of the batch`);
   const ids = batch.assets.map((asset) => asset.id);
   for (const id of new Set(ids.filter((id, index) => ids.indexOf(id) !== index)))
     problems.push(`asset ${id} is listed twice`);
   return problems;
+}
+
+export const stoppedAfter = (batch: Batch) => `stopped after ${batch.stop_after}`;
+
+export function stagesHeldAfter(batch: Batch): Set<string> {
+  const at = batch.stages.findIndex((definition) => definition.stage === batch.stop_after);
+  return new Set(at < 0 ? [] : batch.stages.slice(at + 1).map((definition) => definition.stage));
 }
 
 export function writeEntry(store: string, entry: QueueEntry) {

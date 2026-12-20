@@ -245,6 +245,11 @@
                   "additionalProperties": false
                 },
                 "minItems": 1
+              },
+              "stop_after": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
               }
             },
             "description": "the round's batch without round and assets; round N runs as batch adapters-<loop>-N; its stage that writes a .safetensors trains"

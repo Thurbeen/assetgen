@@ -6,7 +6,9 @@ import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
 import { GPU_LOCK_NAME } from "./lock.ts";
-import { addToQueue, readQueue } from "./queue.ts";
+import { applyReviews, loadManifests, planBatch, readReviews } from "./plan.ts";
+import { addToQueue, Refusal, readQueue } from "./queue.ts";
+import type { Batch, QueueEntry } from "./schema.ts";
 import { resumeBatch } from "./stop.ts";
 import { type RunReport, runQueue } from "./runner.ts";
 
@@ -78,4 +80,46 @@ export function resumeCapped(store: string, name: string, agentTask: string | un
   const stopped = readQueue(store).find((entry) => entry.batch.name === name)?.batch;
   if (stopped) refuseOverAgentCap(store, stopped.stages, stopped.assets.length, agentTask);
   return resumeBatch(store, name);
+}
+
+export type StageOnly = { asset: string; stage: string };
+
+function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
+  const needed = new Set([stage]);
+  for (const definition of [...batch.stages].reverse())
+    if (needed.has(definition.stage)) for (const need of definition.needs) needed.add(need);
+  return batch.stages.filter((definition) => needed.has(definition.stage));
+}
+
+export function stageOnlyBatch(store: string, { asset, stage }: StageOnly): Batch {
+  const source = readQueue(store).findLast(
+    (entry) =>
+      entry.batch.assets.some((spec) => spec.id === asset) &&
+      entry.batch.stages.some((definition) => definition.stage === stage),
+  )?.batch;
+  if (!source) throw new Refusal(`no batch in the queue runs ${stage} for ${asset}`);
+  const { stop_after: _held, ...rest } = source;
+  const batch: Batch = {
+    ...rest,
+    name: `${source.name}.${asset}.${stage}`,
+    stages: stagesUpTo(source, stage),
+    assets: source.assets.filter((spec) => spec.id === asset),
+  };
+  const entry: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
+  const manifests = loadManifests(store, [entry]);
+  const { decisions } = applyReviews(store, manifests, readReviews(store));
+  const target = planBatch(store, batch, manifests, decisions).find((plan) => plan.stage === stage);
+  if (target?.kind === "waiting") throw new Refusal(`${stage} of ${asset} cannot run alone: ${target.reason}`);
+  if (target?.kind === "done")
+    throw new Refusal(
+      `${stage} of ${asset} is already produced in round ${batch.round}: ask for a redo to run it again`,
+    );
+  return batch;
+}
+
+export function queueStageOnly(store: string, request: StageOnly, agentTask: string | undefined) {
+  const batch = stageOnlyBatch(store, request);
+  const target = batch.stages.filter((definition) => definition.stage === request.stage);
+  refuseOverAgentCap(store, target, 1, agentTask);
+  return addToQueue(store, batch, `the ${request.stage} of ${request.asset} alone`);
 }

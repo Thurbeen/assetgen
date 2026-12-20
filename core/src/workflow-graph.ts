@@ -76,7 +76,7 @@ export function stepChip(run: Run, step: Step): NodeState {
 function stepReason(run: Run, step: Step): string {
   if (step.state === "done" || !RUN_ENDED[run.state]) return step.detail;
   if (run.state === "refused") return run.refusal ?? "batch refused";
-  return run.steps.find((other) => other.state === "stopped")?.detail ?? "batch stopped";
+  return run.steps.find((other) => other.state === "stopped")?.detail ?? run.stop ?? "batch stopped";
 }
 
 const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
