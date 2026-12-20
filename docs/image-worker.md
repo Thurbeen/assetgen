@@ -60,7 +60,7 @@ The params schema is `core/schemas/klein-params.schema.json`.
 
 A pick records the approval and queues batch A from the picked design, pinned by its sha256. It queues nothing, and the asset shows `waits-on-rental`, while the dashboard has no batch A template or the store's settings lack `rentals.enabled: true` and a `rentals.ceiling`: pick again once both are there. Picking another design replaces a queued batch A of the same name, unless a runner is working on the store. Changing any design file voids the approval.
 
-Picking again keeps the earlier pick: every pick is a review entry, and `picksOf` (`core/src/designs.ts`) lists them newest first, each with the later stages whose records take the picked design as an input. Restoring an earlier pick is picking it again. While the current pick has started a later stage, another pick is refused unless it is sent with `replace`; the stages it started and their outputs stay, the runner draws the new pick in a free round, and its batch A keeps its name and the new pick's batch A takes the next free one (`<name>-<asset>-2`).
+Picking again keeps the earlier pick: every pick is a review entry, and `picksOf` (`core/src/designs.ts`) lists them newest first, each with the later stages whose records take the picked design as an input. Restoring an earlier pick is picking it again. While the current pick has started a later stage, another pick is refused unless it is sent with `replace`; the stages it started and their outputs stay, and the runner draws the new pick in a free round. A pick replaces the asset's newest batch A only while that batch A has started nothing; otherwise that batch A is kept and the new one takes the next name no queued batch has, `<name>-<asset>-2` and up.
 
 ### Batch A
 

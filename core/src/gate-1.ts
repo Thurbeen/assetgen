@@ -1,4 +1,4 @@
-import { designFile, PREVIEW_STAGE, picksOf, WAITS_FOR_A_RENTAL } from "./designs.ts";
+import { designFile, PREVIEW_STAGE, picksOf, stagesFedBy, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
@@ -33,13 +33,29 @@ function refuseAnUnconfirmedReplace(store: string, { asset, round, design, repla
   );
 }
 
-function batchANameFor(store: string, base: string, keepsTheEarlier: boolean) {
-  const names = new Set(readQueue(store).map((entry) => entry.batch.name));
-  const nameAt = (n: number) => (n === 1 ? base : `${base}-${n}`);
-  let newest = 1;
-  while (names.has(nameAt(newest + 1))) newest += 1;
-  if (!names.has(base) || !keepsTheEarlier) return nameAt(newest);
-  return nameAt(newest + 1);
+const batchAOf = (entry: QueueEntry, asset: string) =>
+  entry.batch.assets.find(
+    (spec) => spec.id === asset && (spec.approved ?? []).some((approval) => approval.stage === PREVIEW_STAGE),
+  );
+
+const pinsOf = (spec: Batch["assets"][number] | undefined) =>
+  Object.values(spec?.inputs ?? {}).flatMap((byName) => Object.values(byName).map((pin) => pin.sha256));
+
+type BatchAPlace = { name: string; replaces?: QueueEntry; same?: QueueEntry };
+
+function batchAPlaceFor(store: string, base: string, asset: string, picked: string): BatchAPlace {
+  const entries = readQueue(store);
+  const manifest = loadManifest(store, asset);
+  const newest = entries.findLast((entry) => batchAOf(entry, asset));
+  const pins = newest ? pinsOf(batchAOf(newest, asset)) : [];
+  const started = pins.some((sha256) => stagesFedBy(manifest, sha256).length > 0);
+  if (newest && !started) return { name: newest.batch.name, replaces: newest };
+  if (newest && pins.includes(picked)) return { name: newest.batch.name, same: newest };
+  const taken = new Set(entries.map((entry) => entry.batch.name));
+  for (let n = 1; ; n += 1) {
+    const name = n === 1 ? base : `${base}-${n}`;
+    if (!taken.has(name)) return { name };
+  }
 }
 
 const isRedoOf = (batchRound: string, round: string) => round.startsWith(`${batchRound}-`);
@@ -111,8 +127,9 @@ export function pickDesign(store: string, request: DesignPick): Picked {
       waiting: WAITS_FOR_A_RENTAL,
     };
   }
-  const [current] = picksOf(asset, readReviews(store), loadManifest(store, asset));
-  const name = batchANameFor(store, `${template.name}-${asset}`, Boolean(current?.started.length));
+  const place = batchAPlaceFor(store, `${template.name}-${asset}`, asset, sha256);
+  if (place.same) return { review: recordReview(store, pick, new Date(), { choosesOne: true }), queued: place.same };
+  const { name, replaces: earlier } = place;
   const drawn = built(() =>
     batchA({
       ...template,
@@ -126,7 +143,6 @@ export function pickDesign(store: string, request: DesignPick): Picked {
     { ...drawn, assets: drawn.assets.map((spec) => ({ ...spec, approved: [{ stage: PREVIEW_STAGE, round }] })) },
     "batch A",
   );
-  const earlier = readQueue(store).find((entry) => entry.batch.name === batch.name);
   if (earlier && isHeld(runnerLockName(store)))
     throw new Refusal(`batch ${batch.name} is queued and a runner is working on the store: pick again once it stops`);
   const problems = batchProblems(batch);

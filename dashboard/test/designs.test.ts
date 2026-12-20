@@ -411,40 +411,84 @@ describe("picking again after the pick fed a later stage", () => {
   let world: World;
   let base: string;
   let server: ChildProcess;
-  const conceptOf = () =>
+  const manifestOf = () =>
+    JSON.parse(readFileSync(join(world.store, "bowl", "manifest.json"), "utf8")) as {
+      rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }>;
+    };
+  const conceptOf = () => manifestOf().rounds.r1?.stages.concept?.outputs;
+  const startedOf = async () =>
     (
-      JSON.parse(readFileSync(join(world.store, "bowl", "manifest.json"), "utf8")) as {
-        rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }>;
-      }
-    ).rounds.r1?.stages.concept?.outputs;
+      (await (await fetch(`${base}/p/demo/api/steps`)).json()) as { assets: { id: string; picks?: PastPick[] }[] }
+    ).assets
+      .find((asset) => asset.id === "bowl")
+      ?.picks?.map(({ round, design, started }) => `${round}/${design}: ${started.join(",")}`);
+  const queued = () => readQueue(world.store).map((entry) => `${entry.batch.name} ${entry.batch.assets[0]?.id}`);
 
   before(async () => {
     world = makeWorld();
-    const spec = batch(
-      world,
-      "previews-bowl",
-      [{ id: "bowl", kind: "hero", brief: { prompt: "One bowl", seed: 7 }, params: {} }],
-      [
-        stage("preview", { gate: "owner", params: { files: DESIGNS } }),
-        stage("concept", { needs: ["preview"], params: { files: ["seed-1.png"] } }),
-      ],
+    const brief = { prompt: "One bowl", seed: 7 };
+    assert.equal(
+      addBatch(
+        world,
+        batch(
+          world,
+          "previews-bowl",
+          [{ id: "bowl", kind: "hero", brief, params: {} }],
+          [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+        ),
+      ).code,
+      0,
     );
-    assert.equal(addBatch(world, spec).code, 0);
     cli(world, "run");
     ({ base, server } = await serve(world));
     assert.equal((await pickIn(base, "bowl", "r1", 1)).status, 200);
+    const design1 = manifestOf().rounds.r1?.stages.preview?.outputs["preview/r1/design-1.png"] as string;
+    const pinnedToDesign1 = {
+      id: "bowl",
+      kind: "hero",
+      params: {},
+      inputs: { concept: { "preview/design-1.png": { file: "preview/r1/design-1.png", sha256: design1 } } },
+      approved: [{ stage: "preview", round: "r1" }],
+    };
+    assert.equal(
+      addBatch(
+        world,
+        batch(world, "a1-bowl", [pinnedToDesign1], [stage("concept", { params: { files: ["seed-1.png"] } })]),
+      ).code,
+      0,
+    );
     cli(world, "run");
   });
 
   after(() => server?.kill());
 
+  const phone = VIEWPORTS.find((v) => v.name === "phone-390");
+  test("the run warns that the current pick already started a later stage, and offers no redo once picked", {
+    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      if (phone) await browser.viewport(phone);
+      const run = `.run[data-run="bowl|previews-bowl"]`;
+      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
+      await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
+      await browser.until(`document.querySelector('${run} [data-pick-warning]')`, "the warning on the current pick");
+      const seen = await browser.evaluate<{ warning: string; redo: number }>(`(() => ({
+        warning: document.querySelector('${run} [data-pick-warning]').textContent,
+        redo: document.querySelectorAll('${run} [data-action="step-redo"]').length,
+      }))()`);
+      assert.match(seen.warning, /Design 1 of round r1 already started concept/);
+      assert.match(seen.warning, /kept/);
+      assert.equal(seen.redo, 0, "a picked preview is not sent back for a redo");
+    } finally {
+      await browser.close();
+    }
+  });
+
   test("the pick says which later stage it started, and replacing it needs replace and keeps that stage's outputs", async () => {
     const outputs = conceptOf();
-    assert.ok(outputs && Object.keys(outputs).length, "concept ran from the pick");
-    const report = (await (await fetch(`${base}/p/demo/api/steps`)).json()) as {
-      assets: { id: string; picks?: PastPick[] }[];
-    };
-    assert.deepEqual(report.assets.find((asset) => asset.id === "bowl")?.picks?.[0]?.started, ["concept"]);
+    assert.ok(outputs && Object.keys(outputs).length, "concept ran from design 1");
+    assert.deepEqual(await startedOf(), ["r1/1: concept"]);
 
     const refused = await pickIn(base, "bowl", "r1", 2);
     assert.equal(refused.status, 409);
@@ -456,41 +500,22 @@ describe("picking again after the pick fed a later stage", () => {
 
     const replaced = await pickIn(base, "bowl", "r1", 2, { replace: true });
     assert.equal(replaced.status, 200, await replaced.clone().text());
-    assert.deepEqual(await picksOf(base, "bowl"), ["r1/2 current", "r1/1"]);
+    assert.deepEqual(await startedOf(), ["r1/2: ", "r1/1: concept"]);
     assert.deepEqual(conceptOf(), outputs, "the concept drawn from design 1 is kept");
   });
 
-  test("a new pick keeps the batch A of a pick that started a later stage and queues its own beside it", async () => {
+  test("a new pick keeps the batch A that started a later stage, never takes another asset's batch, and replaces its own unstarted one", async () => {
     server.kill();
+    assert.equal(addBatch(world, batch(world, "a1-bowl-2", ["cup"], [stage("concept")])).code, 0);
     writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
     ({ base, server } = await serve(world, { batch_a: BATCH_A }));
-    const queued = () => readQueue(world.store).map((entry) => entry.batch.name);
-    assert.equal((await pickIn(base, "bowl", "r1", 3, { replace: true })).status, 200);
-    assert.deepEqual(queued(), ["previews-bowl", "a1-bowl"]);
-    const picked = await pickIn(base, "bowl", "r1", 1, { replace: true });
-    assert.equal(picked.status, 200, await picked.clone().text());
-    assert.deepEqual(await picked.json(), { batch: "a1-bowl-2" });
-    assert.deepEqual(queued(), ["previews-bowl", "a1-bowl", "a1-bowl-2"]);
-  });
 
-  const phone = VIEWPORTS.find((v) => v.name === "phone-390");
-  test("the run warns that the current pick already started a later stage before another is picked", {
-    skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
-  }, async () => {
-    const browser = await Browser.launch(findChromium() as string);
-    try {
-      if (phone) await browser.viewport(phone);
-      const run = `.run[data-run="bowl|previews-bowl"]`;
-      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
-      await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
-      await browser.until(`document.querySelector('${run} [data-pick-warning]')`, "the warning on the current pick");
-      const warning = await browser.evaluate<string>(
-        `document.querySelector('${run} [data-pick-warning]').textContent`,
-      );
-      assert.match(warning, /Design 1 of round r1 already started concept/);
-      assert.match(warning, /kept/);
-    } finally {
-      await browser.close();
-    }
+    const third = await pickIn(base, "bowl", "r1", 3);
+    assert.equal(third.status, 200, await third.clone().text());
+    assert.deepEqual(await third.json(), { batch: "a1-bowl-3" });
+    const second = await pickIn(base, "bowl", "r1", 2);
+    assert.equal(second.status, 200, await second.clone().text());
+    assert.deepEqual(await second.json(), { batch: "a1-bowl-3" });
+    assert.deepEqual(queued(), ["previews-bowl bowl", "a1-bowl bowl", "a1-bowl-2 cup", "a1-bowl-3 bowl"]);
   });
 });

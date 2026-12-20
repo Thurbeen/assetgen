@@ -15,7 +15,7 @@ export type PastPick = { round: string; design: number; at: string; current: boo
 
 const PICKED = /^picked design (\d+)$/;
 
-function stagesFedBy(manifest: Manifest | undefined, sha256: string): string[] {
+export function stagesFedBy(manifest: Manifest | undefined, sha256: string): string[] {
   const fed = Object.values(manifest?.rounds ?? {}).flatMap(({ stages }) =>
     Object.entries(stages).flatMap(([stage, record]) =>
       stage !== PREVIEW_STAGE && Object.values(record.inputs).includes(sha256) ? [stage] : [],

@@ -2775,7 +2775,14 @@ function pickHistory(asset: string, picks: PastPick[], busy: boolean): string {
   return `<div data-pick-history><p class="mono note">Picks of ${esc(asset)}, newest first</p><ul class="pick-history">${items}</ul>${warning}</div>`;
 }
 
-function designPicks(asset: string, rounds: DesignRound[], step: Step, key: string, busy: boolean): string {
+function designPicks(
+  asset: string,
+  rounds: DesignRound[],
+  step: Step,
+  key: string,
+  busy: boolean,
+  waits: boolean,
+): string {
   const picks = state.steps?.assets.find((a) => a.id === asset)?.picks ?? [];
   const pick =
     (round: string) =>
@@ -2795,9 +2802,12 @@ function designPicks(asset: string, rounds: DesignRound[], step: Step, key: stri
     <p class="mono note">${lead}</p>
     ${pickHistory(asset, picks, busy)}
     ${groups}
-    <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
-    <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div></div>`;
+    ${waits ? redoDesigns(asset, key, busy) : ""}</div>`;
 }
+
+const redoDesigns = (asset: string, key: string, busy: boolean) =>
+  `<textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
+    <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div>`;
 
 const picksAgain = (asset: string, step: Step) =>
   step.stage === PREVIEW_STAGE &&
@@ -2811,7 +2821,7 @@ function stepActions(asset: string, run: Run, step: Step): string {
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
-  if (rounds.length) return designPicks(asset, rounds, step, key, busy);
+  if (rounds.length) return designPicks(asset, rounds, step, key, busy, stepReady(run.steps, step));
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
