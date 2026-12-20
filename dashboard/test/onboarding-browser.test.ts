@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -110,8 +110,10 @@ describe("the onboarding wizard in a browser", {
 
         await click('[data-action="skip"]');
         await browser.until(`document.querySelector('[name="name"]')`, "the project form");
-        const saved = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "onboarding.json"), "utf8"));
-        assert.deepEqual(saved, { step: "project", skipped: ["harness"] });
+        const progressFile = join(home, ".config", "assetsmith", "onboarding.json");
+        const savedStep = () => (existsSync(progressFile) ? JSON.parse(readFileSync(progressFile, "utf8")) : undefined);
+        for (let i = 0; savedStep()?.step !== "project" && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+        assert.deepEqual(savedStep(), { step: "project", skipped: ["harness"] });
         await browser.open(`${base}/welcome`, `document.querySelector('[name="name"]')`);
         assert.ok(await browser.evaluate<boolean>(shown("skipped")), "a reload resumes at the saved step");
 
