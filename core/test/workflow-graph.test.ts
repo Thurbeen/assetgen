@@ -240,6 +240,16 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     assert.equal(stepChip({ ...run, state: "stopped" }, { ...concept, state: "done" }), "done");
   });
 
+  test("a stopped batch's steps are blocked by the stop, and say so", () => {
+    const report = stepsReport(world.store);
+    const run = report.assets.find((a) => a.id === "kettle")?.runs[0];
+    assert.ok(run);
+    Object.assign(run, { state: "stopped" });
+    const concept = workflowGraph(report, usedOnly).nodes.find((n) => n.id === "concept");
+    assert.ok(concept?.blocked.includes("batch stopped"), concept?.blocked.join("; "));
+    assert.equal(concept?.assets.find((a) => a.asset === "kettle")?.detail, "batch stopped");
+  });
+
   test("a running node gives the share of its work done when the worker reports progress", () => {
     const report = stepsReport(world.store);
     const step = report.assets.find((a) => a.id === "kettle")?.runs[0]?.steps.find((s) => s.stage === "preview");

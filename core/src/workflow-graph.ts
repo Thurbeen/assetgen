@@ -32,7 +32,7 @@ export type GraphNode = {
 export type GraphEdge = { from: string; to: string };
 export type WorkflowGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
 
-const STATE_ORDER: NodeState[] = ["failed", "waiting-for-you", "running", "blocked", "queued", "done"];
+const STATE_ORDER: NodeState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
 export const RENTALS_OFF = "rentals off";
 
 const stageStep = (run: Run, stage: string) => run.steps.find((step) => step.kind === "stage" && step.stage === stage);
@@ -70,6 +70,12 @@ export function stepChip(run: Run, step: Step): NodeState {
   return ended ?? (step.kind === "gate" ? gateState(run, step) : stageState(run, step));
 }
 
+function stepReason(run: Run, step: Step): string {
+  if (step.state === "done" || !RUN_ENDED[run.state]) return step.detail;
+  if (run.state === "refused") return run.refusal ?? "batch refused";
+  return run.steps.find((other) => other.state === "stopped")?.detail ?? "batch stopped";
+}
+
 const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
 
 function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: string) => Step | undefined) {
@@ -86,6 +92,7 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
       run,
       step,
       state: stepChip(run, step),
+      detail: stepReason(run, step),
     }));
 }
 
@@ -111,17 +118,17 @@ function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | 
     failed: 0,
   };
   for (const { state } of found) counts[state]++;
-  const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ step }) => step.detail))];
+  const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ detail }) => detail))];
   const assets = found
     .map(
-      ({ asset, run, step, state }): GraphAsset => ({
+      ({ asset, run, step, state, detail }): GraphAsset => ({
         asset: asset.id,
         kind: asset.kind,
         batch: run.batch,
         round: run.round,
         stage: step.stage,
         state,
-        detail: step.detail,
+        detail,
         ...percentField(percentOf(step)),
       }),
     )

@@ -1,6 +1,6 @@
 export type ChipState = "queued" | "running" | "waiting-for-you" | "blocked" | "done" | "failed";
 
-export const CHIP_ORDER: ChipState[] = ["failed", "waiting-for-you", "running", "blocked", "queued", "done"];
+export const CHIP_ORDER: ChipState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
 
 export const CHIP_LABEL: Record<ChipState, string> = {
   queued: "queued",
