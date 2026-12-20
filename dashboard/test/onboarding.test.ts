@@ -284,6 +284,33 @@ describe("creating the first project through the wizard", () => {
     writeFileSync(file, JSON.stringify({ ...config, bulk_root: join(root, "bulk") }));
     const { project } = await detect(base);
     assert.equal(project.bulkRoot, join(root, "bulk"));
+    const sameFolder = await post(base, "/api/onboarding/project", {
+      id: "harbor",
+      name: "Harbor",
+      profile: "generic",
+      store: join(root, "bulk", "harbor"),
+      bulk: "",
+    });
+    assert.equal(sameFolder.status, 409);
+    writeFileSync(join(root, "a-file"), "");
+    const aFile = await post(base, "/api/onboarding/project", {
+      id: "harbor",
+      name: "Harbor",
+      profile: "generic",
+      store: join(root, "a-file"),
+      bulk: "",
+    });
+    assert.equal(aFile.status, 409);
+    const created = await post(base, "/api/onboarding/project", {
+      id: "harbor",
+      name: "Harbor",
+      profile: "generic",
+      store: join(root, "synced", "harbor"),
+      bulk: "",
+    });
+    assert.equal(created.status, 200);
+    const written = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(written.projects[1].bulk, join(root, "bulk", "harbor"));
   });
 });
 

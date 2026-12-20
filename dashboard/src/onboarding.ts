@@ -215,6 +215,8 @@ function refuseOverlap(project: NewProject, config: RawConfig | undefined, env: 
     const around = storeAround(path);
     if (around) throw new Refused(409, `${path} is inside the store ${around}: pick a folder outside it`);
   }
+  if (existsSync(project.store) && !statSync(project.store).isDirectory())
+    throw new Refused(409, `${project.store} is a file: pick a folder`);
   if (existsSync(project.store) && readdirSync(project.store).length > 0)
     throw new Refused(409, `${project.store} is not empty: pick an empty or new folder`);
   if (project.bulk && (within(project.bulk, project.store) || within(project.store, project.bulk)))
@@ -222,8 +224,11 @@ function refuseOverlap(project: NewProject, config: RawConfig | undefined, env: 
 }
 
 export function createProject(configFile: string, body: unknown, env: NodeJS.ProcessEnv, running: boolean) {
-  const project = newProject(body, env);
   const config = readConfig(configFile);
+  const asked = newProject(body, env);
+  const bulkRoot = typeof config?.bulk_root === "string" ? config.bulk_root : undefined;
+  const project =
+    asked.bulk || !bulkRoot ? asked : { ...asked, bulk: realFolder(expandHome(join(bulkRoot, asked.id), env)) };
   if (running && !Array.isArray(config?.projects))
     throw new Refused(
       409,
