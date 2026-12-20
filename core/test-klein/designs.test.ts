@@ -94,6 +94,21 @@ test("the preview stage draws the project's designs per asset, three by default,
   assert.equal(Object.keys(previewOf(await previewed(2)).outputs).length, 2);
 });
 
+test("a preview run asks for 1 to 4 designs in place of the project's number", async () => {
+  const { world, worker } = await newWorld();
+  queue(
+    world,
+    previewBatch({ name: "previews", project: "Fixture", round: "r1", url: worker.url, profile: PROFILE, designs: 2, assets: [hero] }),
+  );
+  assert.deepEqual((await run(world)).failed, []);
+  assert.deepEqual(Object.keys(previewOf(world).outputs), ["preview/r1/design-1.png", "preview/r1/design-2.png"]);
+  for (const designs of [0, 5, 1.5])
+    assert.throws(
+      () => previewBatch({ name: "p", project: "Fixture", round: "r1", profile: PROFILE, designs, assets: [hero] }),
+      /a preview run draws 1 to 4 designs/,
+    );
+});
+
 test("picking design 2 at gate 1 approves the preview and queues batch A with design 2's hash as the edit reference", async () => {
   const world = await previewed();
   const design = "preview/r1/design-2.png";
