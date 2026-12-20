@@ -2952,7 +2952,7 @@ function runsView(): string {
       const strip = run.steps
         .map(
           (step) =>
-            `<span class="dot s-${step.state} kind-${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${step.state}`)}"></span>`,
+            `<span class="dot s-${step.chip} kind-${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${CHIP_LABEL[step.chip]}`)}"></span>`,
         )
         .join("");
       const { chip, step: now } = runChip(run);

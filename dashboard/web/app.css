@@ -2739,9 +2739,14 @@ details.rules ul {
   background: var(--arcane);
   border-color: var(--arcane);
 }
-.dot.s-stopped {
-  background: var(--ember);
-  border-color: var(--ember);
+.dot.s-blocked {
+  background: none;
+  border-color: #c8c2d6;
+  border-style: dashed;
+}
+.dot.s-waiting-for-you {
+  background: #f0c35a;
+  border-color: #f0c35a;
 }
 .dot.s-done {
   background: var(--moss);
