@@ -39,8 +39,13 @@ export async function writeTries(): Promise<Record<string, string>> {
   return Object.fromEntries(tries.map((path, index) => [`try-${index + 1}.glb`, path]));
 }
 
-export async function queueShapeTries(world: World, name = "b-scout"): Promise<void> {
+export async function queueShapeTries(
+  world: World,
+  name = "b-scout",
+  tries?: Record<string, string>,
+): Promise<Record<string, string>> {
   const cutouts = writeTallCutouts(world);
+  const copied = tries ?? (await writeTries());
   const template = batchBTemplate({
     name,
     project: "Tabletop",
@@ -56,10 +61,11 @@ export async function queueShapeTries(world: World, name = "b-scout"): Promise<v
       {
         id: "scout",
         kind: "meeple",
-        params: { shape: { copies: await writeTries() } },
+        params: { shape: { copies: copied } },
         inputs: { shape: cutouts, winner: cutouts, texture: cutouts },
       },
     ],
   });
   if (queued.code !== 0) throw new Error(queued.stderr);
+  return copied;
 }

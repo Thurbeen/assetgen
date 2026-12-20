@@ -144,8 +144,8 @@ test("once the texture ran, gate 2 cannot be approved again, so the asset never 
 
 test("a second batch B of the asset textures nothing, since no try is pinned for it", async () => {
   const world = makeWorld();
-  await queueShapeTries(world);
-  await queueShapeTries(world, "b-scout-again");
+  const tries = await queueShapeTries(world);
+  await queueShapeTries(world, "b-scout-again", tries);
   cliJson<RunReport>(world, "run");
   assert.equal(cli(world, "winner", "approve", "scout", "r1").code, 0);
 

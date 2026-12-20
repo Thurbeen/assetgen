@@ -13,6 +13,8 @@ import {
   rentedGroupsOf,
 } from "../rental/provisioner.ts";
 import { readJson } from "../store.ts";
+import { type Stamp, stampFile } from "../stamp.ts";
+import { canonicalJson } from "./key.ts";
 import { sha256OfFile } from "../verify.ts";
 import type { Publisher } from "./events.ts";
 import { copyFileAtomic, own, writeJsonAtomic } from "./files.ts";
@@ -181,7 +183,28 @@ function prepareFolder(store: string, job: PlannedJob, document: Job, dir: strin
   writeJsonAtomic(path, parseJob(document, path));
 }
 
-async function adoptOutputs(store: string, dir: string, job: Job, result: JobResult): Promise<Record<string, string>> {
+const paramsSha256 = (params: unknown) => createHash("sha256").update(canonicalJson(params)).digest("hex");
+
+function stampOf(run: string, job: Job, result: JobResult): Stamp {
+  return {
+    run,
+    round: job.round,
+    stage: job.stage,
+    asset: job.asset,
+    job_key: job.job_key,
+    params_sha256: paramsSha256(job.params),
+    tool: { name: job.tool.name, version: job.tool.version },
+    tool_versions: result.tool_versions,
+  };
+}
+
+async function adoptOutputs(
+  store: string,
+  dir: string,
+  run: string,
+  job: Job,
+  result: JobResult,
+): Promise<Record<string, string>> {
   if (Object.keys(result.outputs).length === 0) throw new JobFailure("the worker reported ok and named no output");
   for (const [file, named] of Object.entries(result.outputs)) {
     const written = join(dir, job.output_dir, file);
@@ -194,10 +217,14 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
       );
   }
   const adopted: Record<string, string> = {};
+  const stamp = stampOf(run, job, result);
+  const inputs = new Set(Object.values(job.inputs).map((input) => input.sha256));
   for (const [file, sha256] of Object.entries(result.outputs)) {
     const path = `${job.stage}/${job.round}/${file}`;
-    copyFileAtomic(join(dir, job.output_dir, file), newFileIn(store, `${job.asset}/${path}`));
-    adopted[path] = sha256;
+    const written = join(dir, job.output_dir, file);
+    const stamped = !inputs.has(sha256) && stampFile(written, stamp);
+    copyFileAtomic(written, newFileIn(store, `${job.asset}/${path}`));
+    adopted[path] = stamped ? await sha256OfFile(written) : sha256;
   }
   return adopted;
 }
@@ -402,7 +429,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     if (result.job_key !== job.key) throw new JobFailure(`the result is for job ${result.job_key}, not ${job.key}`);
     if (result.status === "failed")
       throw new JobFailure(result.error ?? "the worker reported a failure and gave no error");
-    const outputs = await adoptOutputs(store, dir, document, result);
+    const outputs = await adoptOutputs(store, dir, job.batch.name, document, result);
     const produced = {
       outputs,
       metrics: result.metrics,
