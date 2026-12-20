@@ -124,6 +124,52 @@ export function estimate(history: History, stages: StageToRun[], assets: number)
   };
 }
 
+export type QueuedStep = {
+  stage: string;
+  worker?: string;
+  state: string;
+  ahead?: number;
+  started_at?: string;
+  placement?: Placement;
+  slots?: number;
+};
+
+const runsAlone = (step: QueuedStep) => step.placement !== "rented" && (step.slots ?? 1) === 1;
+
+function medianOf(history: History, step: QueuedStep): number | null {
+  if (!runsAlone(step) || step.worker === undefined) return null;
+  return median(recent(history.durations.get(historyKey(step.stage, step.worker))));
+}
+
+function busyFor(history: History, running: QueuedStep[], now: number): number | null {
+  if (!running.length) return null;
+  let busy = 0;
+  for (const step of running) {
+    const took = medianOf(history, step);
+    if (took === null || step.started_at === undefined) return null;
+    const left = took - (now - Date.parse(step.started_at)) / 1000;
+    if (left < 0) return null;
+    busy = Math.max(busy, left);
+  }
+  return busy;
+}
+
+export function queueStarts(history: History, steps: QueuedStep[], now: number): Map<number, number> {
+  const starts = new Map<number, number>();
+  const byPlace = new Map(steps.flatMap((step) => (step.ahead === undefined ? [] : [[step.ahead, step] as const])));
+  let at = busyFor(
+    history,
+    steps.filter((step) => step.state === "running"),
+    now,
+  );
+  for (let ahead = 0; at !== null && byPlace.has(ahead); ahead++) {
+    starts.set(ahead, at);
+    const took = medianOf(history, byPlace.get(ahead) as QueuedStep);
+    at = took === null ? null : at + took;
+  }
+  return starts;
+}
+
 export const usd = (amount: number) => `$${amount.toFixed(2)}`;
 
 export function capRefusal(run: RunEstimate | null, cap: number): string | undefined {

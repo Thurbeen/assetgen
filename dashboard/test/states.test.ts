@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { awaitsReview, type ChipState, runChip } from "../web/states.ts";
+import { awaitsReview, type ChipState, chipText, runChip } from "../web/states.ts";
 
 const step = (stage: string, chip: ChipState) => ({ stage, chip });
 
@@ -35,4 +35,10 @@ test("a gate awaits review only while it waits for you, so a stopped batch's gat
   assert.equal(awaitsReview([stage, qa], qa), true, "a QA gate stays reviewable");
   const checks = { ...gate, gate: "checks" };
   assert.equal(awaitsReview([stage, checks], checks), false);
+});
+
+test("a queued chip says its place and, with history, when it starts", () => {
+  assert.equal(chipText("queued", undefined, undefined, 2), "queued · 2 ahead");
+  assert.equal(chipText("queued", undefined, undefined, 2, 300), "queued · 2 ahead · starts in about 5 min");
+  assert.equal(chipText("running", undefined, 40, 2, 300), "running · 40 %");
 });

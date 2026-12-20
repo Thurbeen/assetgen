@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { capRefusal, estimate, historyKey, readHistory } from "../src/estimate.ts";
+import { capRefusal, estimate, historyKey, queueStarts, readHistory } from "../src/estimate.ts";
 import { readQueue, writeEntry } from "../src/runner/queue.ts";
 import { stepsReport } from "../src/steps.ts";
 import { addBatch, batch, makeWorld, stage, type World } from "./runner/support.ts";
@@ -165,4 +165,49 @@ test("queue add from an agent's session refuses a rented batch over the cap and 
   );
   assert.deepEqual(readQueue(world.store), []);
   assert.equal(addBatch(agent, batch(world, "b2", ["crate"], [stage("shape")])).code, 0, "a local run is never capped");
+});
+
+test("a queued step starts after the running job and every job ahead, each from its history", () => {
+  const history = {
+    durations: new Map([
+      [historyKey("concept", "fake"), [100, 120, 110]],
+      [historyKey("views", "fake"), [60]],
+    ]),
+    rentals: new Map(),
+  };
+  const now = Date.parse("2026-01-01T00:01:00Z");
+  const running = { stage: "concept", worker: "fake", state: "running", started_at: "2026-01-01T00:00:00Z" };
+  const queued = (stage: string, ahead: number) => ({ stage, worker: "fake", state: "queued", ahead });
+  const starts = queueStarts(
+    history,
+    [running, queued("views", 0), queued("concept", 1), queued("bake", 2), queued("views", 3)],
+    now,
+  );
+  assert.deepEqual(
+    [...starts],
+    [
+      [0, 50],
+      [1, 110],
+      [2, 220],
+    ],
+  );
+  assert.deepEqual([...queueStarts(history, [{ ...running, stage: "bake" }, queued("views", 0)], now)], []);
+});
+
+test("no start time is given when nothing runs, the running job is past its history, or rented or grouped work is in the way", () => {
+  const history = { durations: new Map([[historyKey("concept", "fake"), [100]]]), rentals: new Map() };
+  const now = Date.parse("2026-01-01T00:01:00Z");
+  const running = { stage: "concept", worker: "fake", state: "running", started_at: "2026-01-01T00:00:00Z" };
+  const queued = (ahead: number, more: object = {}) => ({
+    stage: "concept",
+    worker: "fake",
+    state: "queued",
+    ahead,
+    ...more,
+  });
+  assert.deepEqual([...queueStarts(history, [queued(0)], now)], []);
+  assert.deepEqual([...queueStarts(history, [{ ...running, started_at: "2025-12-31T23:00:00Z" }, queued(0)], now)], []);
+  assert.deepEqual([...queueStarts(history, [{ ...running, placement: "rented" }, queued(0)], now)], []);
+  assert.deepEqual([...queueStarts(history, [running, queued(0, { placement: "rented" }), queued(1)], now)], [[0, 40]]);
+  assert.deepEqual([...queueStarts(history, [running, queued(0, { slots: 3 }), queued(1)], now)], [[0, 40]]);
 });

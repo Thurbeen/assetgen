@@ -14,6 +14,7 @@ import { type Step, type StepFile, type StepsReport, stepsReport } from "../../c
 import {
   estimate,
   type History,
+  queueStarts,
   type RunEstimate,
   readHistory,
   redoStages,
@@ -93,6 +94,15 @@ function scoresOf(config: Config, step: Step): { tries?: TryScores } {
 
 function stepsOf(config: Config, report: StepsReport) {
   const url = withUrl(config);
+  const starts = queueStarts(
+    readHistory(config.store),
+    report.assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)),
+    Date.now(),
+  );
+  const startsIn = (step: Step) => {
+    const seconds = step.ahead === undefined ? undefined : starts.get(step.ahead);
+    return seconds === undefined ? {} : { startsIn: seconds };
+  };
   return {
     ...report,
     keepsASeed: config.batchB !== undefined,
@@ -106,6 +116,7 @@ function stepsOf(config: Config, report: StepsReport) {
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
           chip: stepChip(run, step),
+          ...startsIn(step),
           label: labelled(config, step),
           ...scoresOf(config, step),
           inputs: step.inputs.map(url),

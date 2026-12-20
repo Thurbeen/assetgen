@@ -247,6 +247,8 @@ type Step = {
   gate?: "checks" | "qa" | "owner";
   state: StepState;
   chip: ChipState;
+  ahead?: number;
+  startsIn?: number;
   detail: string;
   round?: string;
   worker?: string;
@@ -695,6 +697,27 @@ function projectSwitcher(tip: boolean): string {
   return `<label class="project"${tip ? ` data-tip="Project: ${esc(summary.project.name)}"` : ""}><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
 }
 
+function liveCounts(): string {
+  const c = state.summary?.counts;
+  return c ? `${c.runs.running} running · ${c.waitingOnUser} waiting for you` : "";
+}
+
+function titleCounts(): string {
+  const c = state.summary?.counts;
+  const parts = [
+    c?.runs.running ? `${c.runs.running} running` : "",
+    c?.waitingOnUser ? `${c.waitingOnUser} waiting for you` : "",
+  ].filter(Boolean);
+  return parts.length ? `(${parts.join(" · ")}) ` : "";
+}
+
+function liveCounter(): string {
+  const text = liveCounts();
+  return text
+    ? `<a class="live-counter" href="${ROUTE_PATH.runs}" data-nav data-live-counter data-tip="${esc(text)}">${icon("live", "sm")}<span class="nav-label">${esc(text)}</span></a>`
+    : "";
+}
+
 function sidebar(): string {
   const here = navRoute();
   const items = navItems();
@@ -717,6 +740,7 @@ function sidebar(): string {
     ${projectSwitcher(true)}
     <nav class="nav" id="side-nav" aria-label="Sections">${lists}</nav>
     <div class="side-foot">
+      ${liveCounter()}
       <div class="status ${link.live ? "is-live" : "is-down"}" data-tip="${esc([link.text, link.gpu].filter(Boolean).join(" · "))}"><span class="pulse ${link.live ? "on" : ""}"></span>
         <div class="status-text"><div><b>${link.text}</b> <span class="faint">· <span data-ago></span></span></div>${link.gpu ? `<div class="status-gpu">${icon("gpu", "sm")}<span class="ellipsis">${esc(link.gpu)}</span></div>` : ""}</div></div>
       <div class="foot-actions">${toggle}${settingsLink("settings-link")}</div>
@@ -922,7 +946,7 @@ function render() {
   if (r === "workflow") applyView();
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${[state.summary?.title ?? "assetsmith", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
+  document.title = `${titleCounts()}${[state.summary?.title ?? "assetsmith", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -2927,7 +2951,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
-    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step) })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
@@ -2973,7 +2997,7 @@ function runsView(): string {
       const { chip, step: now } = runChip(run);
       const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
       return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now) })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead, startsIn: now?.startsIn })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })
@@ -3025,7 +3049,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
   const assets = node.assets
     .map(
       (a) =>
-        `<li data-asset="${esc(a.asset)}"><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent })}</a>${node.kind === "user gate" ? gateActionsFor(a) : ""}</li>`,
+        `<li data-asset="${esc(a.asset)}"><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent, ahead: a.ahead })}</a>${node.kind === "user gate" ? gateActionsFor(a) : ""}</li>`,
     )
     .join("");
   const pods = (node.lane?.rentals ?? [])
@@ -3092,9 +3116,15 @@ function stageRow(row: StageRow): string {
   const running = row.nodes.flatMap((node) => (node.percent === undefined ? [] : [node.percent]));
   const percent = running.length ? Math.round(running.reduce((a, b) => a + b, 0) / running.length) : undefined;
   const reasons = [...new Set(row.nodes.flatMap((node) => node.blocked))];
+  const slots = Math.max(0, ...row.nodes.map((node) => node.slots ?? 0));
+  const capped = slots > 0 && count("running") + count("queued") > 0;
   const counts = states.map((name) =>
-    withPercent(`${count(name)} ${CHIP_LABEL[name]}`, name === "running" ? percent : undefined),
+    withPercent(
+      capped && name === "running" ? `${count(name)} of ${slots} running` : `${count(name)} ${CHIP_LABEL[name]}`,
+      name === "running" ? percent : undefined,
+    ),
   );
+  if (capped && count("running") === 0) counts.unshift(`0 of ${slots} running`);
   const head = states[0];
   const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
   return `<li class="stage-row" data-row="${esc(row.id)}">

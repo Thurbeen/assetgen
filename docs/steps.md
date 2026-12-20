@@ -38,6 +38,8 @@ Every step has:
 | `error`, `log` | Why the job failed, and the last 16 KiB of its log. |
 | `placement`, `rental` | `local`, `rented` or `auto`, and the rented instance the batch made for this stage. |
 | `progress` | While the job runs, what its worker reports (below). |
+| `ahead` | On a stage ready to run: how many jobs the runner starts before it. It is the runner's own order (`runOrder`, built on `nextJob`: redo first, then assets under way, then new ones, with the jobs `jobsToSendWith` sends together sharing one place) over the jobs ready now, each at the priority it has now. The runner plans again after every job, so two things can still go first: a job that a finishing stage unlocks later, and the other ready jobs of a new asset once its first job is produced, which then count as under way. Jobs left running, stopped or failed are not counted: a working runner does not start them again, though the next run retries a failed one. Rented jobs count where the runner would put them with no rental session live; a live session, which starts its own jobs first, and a deferred rented stage are not reflected. |
+| `slots` | On a local stage: how many jobs its worker runs at once (`transport.batch`, else 1). |
 
 ## Plug in a new step
 

@@ -12,7 +12,7 @@ const NO_HISTORY = "no history yet";
 
 export const usd = (amount: number) => `$${amount.toFixed(2)}`;
 
-function duration(seconds: number): string {
+export function duration(seconds: number): string {
   const minutes = Math.round(seconds / SECONDS_PER_MINUTE);
   if (minutes < 1) return `about ${Math.max(1, Math.round(seconds))} s`;
   if (minutes < MINUTES_PER_HOUR) return `about ${minutes} min`;

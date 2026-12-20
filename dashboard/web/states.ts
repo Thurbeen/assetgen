@@ -1,3 +1,5 @@
+import { duration } from "./estimate.ts";
+
 export type ChipState = "queued" | "running" | "waiting-for-you" | "blocked" | "done" | "failed";
 
 export const CHIP_ORDER: ChipState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
@@ -16,16 +18,34 @@ const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `
 export const withPercent = (text: string, percent: number | undefined) =>
   percent === undefined ? text : `${text} · ${percent} %`;
 
-export function chipText(state: ChipState, count?: number, percent?: number): string {
-  return withPercent(
-    `${count === undefined ? "" : `${count} `}${CHIP_LABEL[state]}`,
-    state === "running" ? percent : undefined,
+const withAhead = (text: string, ahead: number | undefined, startsIn: number | undefined) =>
+  ahead === undefined
+    ? text
+    : `${text} · ${ahead} ahead${startsIn === undefined ? "" : ` · starts in ${duration(startsIn)}`}`;
+
+export function chipText(
+  state: ChipState,
+  count?: number,
+  percent?: number,
+  ahead?: number,
+  startsIn?: number,
+): string {
+  return withAhead(
+    withPercent(
+      `${count === undefined ? "" : `${count} `}${CHIP_LABEL[state]}`,
+      state === "running" ? percent : undefined,
+    ),
+    state === "queued" ? ahead : undefined,
+    startsIn,
   );
 }
 
-export function stateChip(state: ChipState, more: { count?: number; percent?: number; reason?: string } = {}): string {
+export function stateChip(
+  state: ChipState,
+  more: { count?: number; percent?: number; reason?: string; ahead?: number; startsIn?: number } = {},
+): string {
   const title = more.reason ? ` title="${esc(more.reason)}"` : "";
-  return `<span class="badge state-chip s-${state}" data-state="${state}"${title}>${esc(chipText(state, more.count, more.percent))}</span>`;
+  return `<span class="badge state-chip s-${state}" data-state="${state}"${title}>${esc(chipText(state, more.count, more.percent, more.ahead, more.startsIn))}</span>`;
 }
 
 export function runChip<S extends { chip: ChipState }>(run: {

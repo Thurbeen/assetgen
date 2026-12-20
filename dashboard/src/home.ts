@@ -43,6 +43,16 @@ const stagesOf = (entries: Located[]) =>
 const subject = (group: Located[]) =>
   `${upper((group[0] as Located).step.label)} for ${plural(new Set(group.map(({ asset }) => asset)).size, "asset")}`;
 
+function localSlots(steps: Step[]): HomeItem[] {
+  const local = steps.filter((step) => step.kind === "stage" && !isRented(step));
+  const running = local.filter((step) => step.state === "running");
+  const queued = local.filter((step) => step.ahead !== undefined);
+  const slots = Math.max(0, ...[...running, ...queued].map((step) => step.slots ?? 0));
+  if (slots === 0) return [];
+  const waiting = queued.length ? `, ${queued.length} queued` : "";
+  return [{ text: `${running.length} of ${slots} running on the local machine${waiting}`, who: "the runner" }];
+}
+
 export function home(input: HomeInput) {
   const base = `/p/${input.projectId}`;
   const runsLink = { label: "Open the run", href: `${base}/runs` };
@@ -67,6 +77,7 @@ export function home(input: HomeInput) {
     };
   });
   const running = [
+    ...localSlots(sound.map(({ step }) => step)),
     ...runningJobs,
     ...tasks
       .filter((task) => working(task) && task.agentState === "working")
