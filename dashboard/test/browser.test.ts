@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -433,6 +433,26 @@ describe("assetsmith dashboard in a browser", {
     for (const route of ROUTES) {
       await at(desktop, route);
       assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"), 1, route);
+    }
+  });
+
+  test("an open sheet takes the review keys from the page behind it, and its button marks the page it holds", async () => {
+    const approvals = join(root, "store", "_pipeline", "approvals.json");
+    for (const viewport of [desktop, ...touchViewports]) {
+      await at(viewport, "/review");
+      const before = readFileSync(approvals, "utf8");
+      const more = `[...document.querySelectorAll('[data-action="open-more"]')].find((b) => b.getClientRects().length)`;
+      await browser.evaluate(`${more}.click()`);
+      assert.ok(await browser.evaluate<boolean>("document.querySelector('#more').open"), viewport.name);
+      assert.equal(await browser.evaluate(`${more}.getAttribute("aria-current")`), "true", viewport.name);
+      for (const key of ["a", "j", "2"]) {
+        await browser.evaluate(
+          `document.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", bubbles: true }))`,
+        );
+      }
+      await browser.evaluate("new Promise((done) => setTimeout(done, 400))");
+      assert.equal(readFileSync(approvals, "utf8"), before, `${viewport.name}: nothing approved behind the sheet`);
+      await browser.evaluate("document.querySelector('#more').close()");
     }
   });
 

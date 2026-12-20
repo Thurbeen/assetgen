@@ -757,13 +757,14 @@ function primaryLink(item: NavItem, here: Route): string {
   return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
 }
 
+const inMore = (here: Route, items: NavItem[]) =>
+  items.some((i) => i.place === "more" && (i.route === here || (i.route === "review" && isReviewSub(here))));
+
 function appBar(): string {
   const here = route();
   const items = navItems();
   const live = state.live;
-  const inMore = items.some(
-    (i) => i.place === "more" && (i.route === here || (i.route === "review" && isReviewSub(here))),
-  );
+  const moreCurrent = inMore(here, items) ? ` aria-current="true"` : "";
   return `<a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></a>
     ${projectSwitcher()}
     <nav class="primary-nav" aria-label="Sections">${items
@@ -771,7 +772,7 @@ function appBar(): string {
       .map((i) => primaryLink(i, here))
       .join(
         "",
-      )}<button class="more-button" type="button" data-action="open-more" aria-haspopup="dialog"${inMore ? ` aria-current="true"` : ""}>${icon("all", "sm")}<span class="nav-label">More</span></button></nav>
+      )}<button class="more-button" type="button" data-action="open-more" aria-haspopup="dialog"${moreCurrent}>${icon("all", "sm")}<span class="nav-label">More</span></button></nav>
     <span class="bar-gap"></span>
     ${waitingLink("waiting-pill", "wait for you")}
     <button class="machine-pill ${live ? "is-live" : "is-down"}" type="button" data-action="machine" aria-haspopup="dialog"><span class="pulse ${live ? "on" : ""}"></span><span class="nav-label">${esc(live ? machineText() : "Reconnecting")}</span></button>
@@ -825,7 +826,7 @@ function tabs(): string {
     const i = items.find((item) => item.route === r) as NavItem;
     return `<a href="${ROUTE_PATH[r]}" data-nav${current(r === here)}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`;
   };
-  return `${tab("start")}${waitingLink("waiting-tab", "Waiting")}${tab("workflow")}<button type="button" data-action="open-more" aria-haspopup="dialog">${icon("all")}<span>More</span></button>`;
+  return `${tab("start")}${waitingLink("waiting-tab", "Waiting")}${tab("workflow")}<button type="button" data-action="open-more" aria-haspopup="dialog"${inMore(here, items) ? ` aria-current="true"` : ""}>${icon("all")}<span>More</span></button>`;
 }
 
 function reviewTabs(): string {
@@ -2040,7 +2041,7 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "Tab") trapFocus(event);
     return;
   }
-  if (!reviewing()) return;
+  if (!reviewing() || document.querySelector("dialog.sheet[open]")) return;
   if (typing) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
