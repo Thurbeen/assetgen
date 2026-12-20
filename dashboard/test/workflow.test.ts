@@ -328,6 +328,11 @@ describe("the workflow view", () => {
       assert.ok(simple.rows.includes("Home previews") && simple.rows.includes("Rented batch A"), simple.rows.join());
       assert.match(simple.reason, /waits for a rental/);
       const row = await browser.evaluate<[string, string]>(chipOf('[data-row="previews"]'));
+      assert.deepEqual(
+        await browser.evaluate(chipOf('[data-row="cutout"]')),
+        ["waiting-for-you", "waiting for you"],
+        "gate 2 sits with cutout, the stage that ran before it, not with the planned views",
+      );
       assert.deepEqual(row, ["waiting-for-you", "waiting for you"]);
 
       await browser.evaluate(`${showSteps}.focus(); ${showSteps}.click()`);

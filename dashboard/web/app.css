@@ -2986,6 +2986,12 @@ details.rules ul {
   margin-top: 10px;
   flex-wrap: wrap;
 }
+.workflow-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .graph-tools {
   display: flex;
   flex-wrap: wrap;

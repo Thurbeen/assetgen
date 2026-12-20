@@ -2648,23 +2648,31 @@ function rentalsCard(rentals: Rentals): string {
 }
 
 function stageTable(report: StepsReport): string {
-  const stages = new Map<string, Record<StepState | "review", number>>();
+  const stages = new Map<string, Record<ChipState | "review", number>>();
   for (const asset of report.assets)
     for (const run of asset.runs)
       for (const step of run.steps) {
-        const counts = stages.get(step.stage) ?? { queued: 0, running: 0, stopped: 0, done: 0, failed: 0, review: 0 };
-        if (step.kind === "stage") counts[step.state] += 1;
+        const counts = stages.get(step.stage) ?? {
+          queued: 0,
+          running: 0,
+          "waiting-for-you": 0,
+          blocked: 0,
+          done: 0,
+          failed: 0,
+          review: 0,
+        };
+        if (step.kind === "stage") counts[step.chip] += 1;
         else if (stepReady(run.steps, step)) counts.review += 1;
         else if (step.state === "failed") counts.failed += 1;
         stages.set(step.stage, counts);
       }
   if (!stages.size) return "";
   return `<section class="card stage-card" aria-label="Steps by stage"><div class="label">${icon("runs", "sm")} By stage</div>
-    <div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Stage</th><th scope="col">Queued</th><th scope="col">Running</th><th scope="col">Stopped</th><th scope="col">Done</th><th scope="col">Failed</th><th scope="col">To review</th></tr></thead>
+    <div class="table-scroll"><table class="stage-table"><thead><tr><th scope="col">Stage</th><th scope="col">Queued</th><th scope="col">Running</th><th scope="col">Blocked</th><th scope="col">Done</th><th scope="col">Failed</th><th scope="col">To review</th></tr></thead>
     <tbody>${[...stages]
       .map(
         ([stage, c]) =>
-          `<tr><th scope="row">${esc(stage)}</th><td>${c.queued}</td><td>${c.running}</td><td>${c.stopped}</td><td>${c.done}</td><td class="${c.failed ? "bad" : ""}">${c.failed}</td><td class="${c.review ? "hot" : ""}">${c.review}</td></tr>`,
+          `<tr><th scope="row">${esc(stage)}</th><td>${c.queued}</td><td>${c.running}</td><td>${c.blocked}</td><td>${c.done}</td><td class="${c.failed ? "bad" : ""}">${c.failed}</td><td class="${c.review ? "hot" : ""}">${c.review}</td></tr>`,
       )
       .join("")}</tbody></table></div></section>`;
 }
@@ -3052,11 +3060,15 @@ const WORKFLOW_VIEW_KEY = "workflow-view";
 const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
 
 function stageRows(report: WorkflowGraph): StageRow[] {
-  const laneOf = new Map(report.nodes.map((node) => [node.id, node.lane]));
+  const byId = new Map(report.nodes.map((node) => [node.id, node]));
   const rows = new Map<string, StageRow>();
   for (const node of report.nodes) {
-    const into = report.edges.find((edge) => edge.to === node.id && laneOf.get(edge.from));
-    const lane = node.lane ?? (node.kind === "user gate" && into ? laneOf.get(into.from) : null);
+    const feeding = report.edges
+      .filter((edge) => edge.to === node.id)
+      .flatMap((edge) => byId.get(edge.from) ?? [])
+      .filter((from) => from.lane)
+      .sort((a, b) => Number(a.planned) - Number(b.planned));
+    const lane = node.lane ?? (node.kind === "user gate" ? feeding[0]?.lane : null);
     const id = lane?.id ?? node.id;
     const row = rows.get(id) ?? { id, label: lane?.label ?? node.label, stages: [], nodes: [] };
     row.nodes.push(node);
@@ -3088,8 +3100,8 @@ function workflowView(): string {
   const report = state.workflow;
   if (!report) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
   const steps = showsSteps();
-  const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}" aria-pressed="${steps}">Show steps</button>`;
-  const tools = report.nodes.length ? `<div class="row">${toggle}${steps ? graphTools() : ""}</div>` : "";
+  const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
+  const tools = report.nodes.length ? `<div class="workflow-tools">${toggle}${steps ? graphTools() : ""}</div>` : "";
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""
