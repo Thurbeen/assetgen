@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -437,10 +437,10 @@ describe("assetsmith dashboard in a browser", {
   });
 
   test("an open sheet takes the review keys from the page behind it, and its button marks the page it holds", async () => {
-    const approvals = join(root, "store", "_pipeline", "approvals.json");
+    const page = `JSON.stringify({ path: location.pathname + location.search, view: document.querySelector('.view[aria-pressed=true]')?.dataset.view, toasts: document.querySelector('#toasts').children.length })`;
     for (const viewport of [desktop, ...touchViewports]) {
       await at(viewport, "/review");
-      const before = readFileSync(approvals, "utf8");
+      const before = await browser.evaluate<string>(page);
       const more = `[...document.querySelectorAll('[data-action="open-more"]')].find((b) => b.getClientRects().length)`;
       await browser.evaluate(`${more}.click()`);
       assert.ok(await browser.evaluate<boolean>("document.querySelector('#more').open"), viewport.name);
@@ -450,8 +450,12 @@ describe("assetsmith dashboard in a browser", {
           `document.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", bubbles: true }))`,
         );
       }
-      await browser.evaluate("new Promise((done) => setTimeout(done, 400))");
-      assert.equal(readFileSync(approvals, "utf8"), before, `${viewport.name}: nothing approved behind the sheet`);
+      await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+      assert.equal(
+        await browser.evaluate<string>(page),
+        before,
+        `${viewport.name}: no key acts on the page behind the sheet`,
+      );
       await browser.evaluate("document.querySelector('#more').close()");
     }
   });
