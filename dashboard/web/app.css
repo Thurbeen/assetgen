@@ -510,6 +510,11 @@ main:focus-visible {
   min-height: 44px;
   padding: 0;
 }
+.rail .live-counter {
+  justify-content: center;
+  min-width: 44px;
+  padding: 0;
+}
 .rail .nav a[aria-current]::before {
   left: -10px;
 }
