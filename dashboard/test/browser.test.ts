@@ -563,6 +563,14 @@ describe("assetsmith dashboard in a browser", {
           "document.querySelector('#lightbox img').naturalWidth < document.querySelector('#lightbox .frame').clientWidth",
         );
         opened[smaller ? "smaller" : "larger"]++;
+        const outside = await browser.evaluate<number>(`(() => {
+          const frame = document.querySelector('#lightbox .frame');
+          const outer = frame.getBoundingClientRect();
+          const image = document.querySelector('#lightbox img').getBoundingClientRect();
+          const left = outer.left + frame.clientLeft, top = outer.top + frame.clientTop;
+          return Math.max(left - image.left, top - image.top, image.right - left - frame.clientWidth, image.bottom - top - frame.clientHeight);
+        })()`);
+        if (outside > 1) moved.push(`${viewport.name} ${page} opened: ${Math.round(outside)}px outside the frame`);
         for (const [click, selector] of [
           ["opened", ""],
           ["image clicked", "#lightbox .frame img"],
