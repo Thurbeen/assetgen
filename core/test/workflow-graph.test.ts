@@ -235,6 +235,9 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     assert.equal(stepChip(run, gate), "waiting-for-you");
     assert.equal(stepChip(run, concept), "blocked");
     assert.equal(stepChip(run, { ...gate, state: "stopped" }), "blocked");
+    assert.equal(stepChip({ ...run, state: "refused" }, concept), "failed");
+    assert.equal(stepChip({ ...run, state: "stopped" }, gate), "blocked");
+    assert.equal(stepChip({ ...run, state: "stopped" }, { ...concept, state: "done" }), "done");
   });
 
   test("a running node gives the share of its work done when the worker reports progress", () => {

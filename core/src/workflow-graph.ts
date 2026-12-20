@@ -63,8 +63,12 @@ function gateState(run: Run, step: Step): NodeState {
   return stageStep(run, step.stage)?.state === "done" ? "waiting-for-you" : "blocked";
 }
 
-export const stepChip = (run: Run, step: Step): NodeState =>
-  step.kind === "gate" ? gateState(run, step) : stageState(run, step);
+const RUN_ENDED: Partial<Record<Run["state"], NodeState>> = { refused: "failed", stopped: "blocked" };
+
+export function stepChip(run: Run, step: Step): NodeState {
+  const ended = step.state === "done" ? undefined : RUN_ENDED[run.state];
+  return ended ?? (step.kind === "gate" ? gateState(run, step) : stageState(run, step));
+}
 
 const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
 
