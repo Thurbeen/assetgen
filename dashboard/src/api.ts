@@ -10,6 +10,7 @@ import {
   rerun,
   rerunParams,
   resumeRun,
+  projectStates,
   runCounts,
   runEstimate,
   stageOnly,
@@ -33,11 +34,6 @@ export function projects(dashboard: Dashboard) {
   return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
 }
 
-function runCountsOf(config: Config) {
-  const { waitingOnUser, ...runs } = runCounts(config);
-  return { runs, waitingOnUser };
-}
-
 export function summary(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
@@ -57,12 +53,20 @@ export function summary(dashboard: Dashboard, config: Config) {
       waitingQa: review.waitingQa.length,
       openFindings: qa.items.filter((f) => f.open).length,
       forgottenRentals: forgottenRentals(config),
-      ...runCountsOf(config),
+      runs: runCounts(config),
+      states: projectStates(config).states,
     },
     workflowDigest: createHash("sha1")
       .update(JSON.stringify(workflow(config)))
       .digest("hex")
       .slice(0, 16),
+  };
+}
+
+export function start(dashboard: Dashboard) {
+  return {
+    title: dashboard.title,
+    projects: dashboard.projects.map((config) => ({ ...projectOf(config), ...projectStates(config) })),
   };
 }
 
@@ -74,6 +78,7 @@ function timeline({ config }: Scope, input: Input) {
 
 export const ROUTES = {
   "GET /api/projects": ({ dashboard }: Scope) => projects(dashboard),
+  "GET /api/start": ({ dashboard }: Scope) => start(dashboard),
   "GET /api/summary": ({ dashboard, config }: Scope) => summary(dashboard, config),
   "GET /api/workflow": ({ config }: Scope) => workflow(config),
   "GET /api/steps": ({ config }: Scope) => steps(config),

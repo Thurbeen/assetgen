@@ -25,7 +25,14 @@ import {
 } from "../../core/src/estimate.ts";
 import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
 import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
-import { type GraphNode, workflowGraph as graphOf, stepChip } from "../../core/src/workflow-graph.ts";
+import {
+  assetStates,
+  type GraphNode,
+  workflowGraph as graphOf,
+  type NodeCounts,
+  noStates,
+  stepChip,
+} from "../../core/src/workflow-graph.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { Refused } from "./review.ts";
@@ -234,20 +241,24 @@ export async function workflowGraph(config: Config) {
   };
 }
 
-export function runCounts(config: Config): { failed: number; running: number; waitingOnUser: number } {
+export function projectStates(config: Config): { assets: number; states: NodeCounts; rentals: boolean } {
   try {
-    const report = reportOf(config);
-    const runs = report.assets.flatMap((asset) => asset.runs);
+    const { assets, rentals } = reportOf(config);
+    return { assets: assets.length, states: assetStates(assets), rentals: rentals.enabled };
+  } catch {
+    return { assets: 0, states: noStates(), rentals: false };
+  }
+}
+
+export function runCounts(config: Config): { failed: number; running: number } {
+  try {
+    const runs = reportOf(config).assets.flatMap((asset) => asset.runs);
     return {
       failed: runs.filter((run) => run.state === "refused" || run.steps.some((step) => step.state === "failed")).length,
       running: runs.filter((run) => run.steps.some((step) => step.state === "running")).length,
-      waitingOnUser: workflowOf(report, config.project?.workflow).gates.reduce(
-        (sum, gate) => sum + gate.waiting.length,
-        0,
-      ),
     };
   } catch {
-    return { failed: 0, running: 0, waitingOnUser: 0 };
+    return { failed: 0, running: 0 };
   }
 }
 

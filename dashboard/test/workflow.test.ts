@@ -217,8 +217,10 @@ describe("the workflow view", () => {
         ],
       ],
     );
-    const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as { counts: { waitingOnUser: number } };
-    assert.equal(summary.counts.waitingOnUser, 2, "the nav count is what the gate cards list");
+    const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as {
+      counts: { states: Record<string, number> };
+    };
+    assert.equal(summary.counts.states["waiting-for-you"], 2, "the nav count is what the gate cards list");
   });
 
   const graph = async (): Promise<Graph> => {

@@ -245,5 +245,5 @@ export function createProject(configFile: string, body: unknown, env: NodeJS.Pro
   if (project.bulk) mkdirSync(project.bulk, { recursive: true });
   mkdirSync(dirname(configFile), { recursive: true });
   writeJsonAtomic(configFile, { ...config, projects: [...(config?.projects ?? []), project] });
-  return { id: project.id, home: `/p/${project.id}/home` };
+  return { id: project.id, home: `/p/${project.id}/start` };
 }

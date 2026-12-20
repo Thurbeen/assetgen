@@ -170,13 +170,13 @@ describe("a dashboard of several projects", () => {
     const moved = await fetch(`${base}/monitor?x=1`, { redirect: "manual" });
     assert.equal(moved.status, 302);
     assert.equal(moved.headers.get("location"), "/p/meadow/monitor?x=1");
-    assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/home");
+    assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/start");
     assert.equal((await get<Summary>("/api/summary")).project.id, "meadow");
     assert.equal((await fetch(`${base}/p/nowhere/api/summary`)).status, 404);
   });
 
   const chromium = findChromium();
-  test("the project switcher sits in the sidebar or the app bar at every size and keeps the section", {
+  test("the project switcher sits in the app bar at every size and keeps the section", {
     skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(chromium as string);
