@@ -1,7 +1,16 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { envVar } from "../../core/src/compat.ts";
 import { writeJsonAtomic } from "../../core/src/runner/files.ts";
@@ -143,6 +152,12 @@ export async function detect(title: string, configFile: string, env: NodeJS.Proc
   };
 }
 
+function realFolder(path: string): string {
+  let existing = resolve(path);
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  return join(realpathSync(existing), relative(existing, resolve(path)));
+}
+
 const within = (inner: string, outer: string) => inner === outer || inner.startsWith(outer + sep);
 
 function storeAround(folder: string): string | undefined {
@@ -156,7 +171,7 @@ function folderOf(value: unknown, what: string, env: NodeJS.ProcessEnv): string 
   if (typeof value !== "string" || !value.trim()) throw new Refused(400, `${what} needs a folder`);
   const path = expandHome(value.trim(), env);
   if (!isAbsolute(path)) throw new Refused(400, `${what} must be an absolute path or start with ~/`);
-  return resolve(path);
+  return realFolder(path);
 }
 
 type NewProject = { id: string; name: string; profile: string; store: string; bulk?: string };
@@ -181,7 +196,7 @@ function refuseOverlap(project: NewProject, config: RawConfig | undefined, env: 
     throw new Refused(409, `a project with the id ${project.id} is already listed`);
   for (const entry of listed) {
     if (typeof entry.store !== "string") continue;
-    const other = resolve(expandHome(entry.store, env));
+    const other = realFolder(expandHome(entry.store, env));
     if (within(project.store, other))
       throw new Refused(409, `${project.store} is inside the store of the project ${String(entry.id)}: ${other}`);
     if (within(other, project.store))
@@ -195,9 +210,14 @@ function refuseOverlap(project: NewProject, config: RawConfig | undefined, env: 
     throw new Refused(409, "the bulk folder and the synced store must be separate folders");
 }
 
-export function createProject(configFile: string, body: unknown, env: NodeJS.ProcessEnv) {
+export function createProject(configFile: string, body: unknown, env: NodeJS.ProcessEnv, running: boolean) {
   const project = newProject(body, env);
   const config = readConfig(configFile);
+  if (running && !Array.isArray(config?.projects))
+    throw new Refused(
+      409,
+      "this dashboard runs one store from --store, ASSETSMITH_STORE or a single-store config: list its projects in a projects list by hand",
+    );
   if (config && !Array.isArray(config.projects))
     throw new Refused(
       409,

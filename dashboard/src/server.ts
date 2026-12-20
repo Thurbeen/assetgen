@@ -402,7 +402,7 @@ async function onboardingRoute(
     return await postJson(req, res, async (body) => saveProgress(configFile, body));
   if (req.method === "POST" && path === "/api/onboarding/project")
     return await postJson(req, res, async (body) => {
-      const project = createProject(configFile, body, process.env);
+      const project = createProject(configFile, body, process.env, dashboard !== undefined);
       created();
       return project;
     });

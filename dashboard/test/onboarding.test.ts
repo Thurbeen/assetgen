@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,12 +34,21 @@ function stub(folder: string, name: string, script: string) {
   chmodSync(join(folder, name), 0o755);
 }
 
-async function startServer(home: string, path: string, extraEnv: Record<string, string> = {}) {
+async function startServer(
+  home: string,
+  path: string,
+  extraEnv: Record<string, string> = {},
+  extraArgs: string[] = [],
+) {
   const port = await freePort();
-  const server: ChildProcess = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", String(port)], {
-    env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
-    stdio: ["pipe", "inherit", "inherit"],
-  });
+  const server: ChildProcess = spawn(
+    process.execPath,
+    [SERVER, "--host", "127.0.0.1", "--port", String(port), ...extraArgs],
+    {
+      env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
+      stdio: ["pipe", "inherit", "inherit"],
+    },
+  );
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
     try {
@@ -230,6 +248,20 @@ describe("creating the first project through the wizard", () => {
     });
     assert.equal(notEmpty.status, 409);
 
+    const inStore = join(root, "synced", "meadow", "exports");
+    mkdirSync(inStore);
+    symlinkSync(inStore, join(root, "linked"));
+    const throughLink = await post(base, "/api/onboarding/project", {
+      id: "harbor",
+      name: "Harbor",
+      profile: "generic",
+      store: join(root, "linked"),
+      bulk: "",
+    });
+    assert.equal(throughLink.status, 409);
+    assert.match(((await throughLink.json()) as { error: string }).error, /inside the store/);
+    assert.equal(existsSync(join(inStore, "_pipeline")), false);
+
     const config = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "dashboard.json"), "utf8"));
     assert.equal(config.projects.length, 1);
   });
@@ -240,5 +272,40 @@ describe("creating the first project through the wizard", () => {
     writeFileSync(file, JSON.stringify({ ...config, bulk_root: join(root, "bulk") }));
     const { project } = await detect(base);
     assert.equal(project.bulkRoot, join(root, "bulk"));
+  });
+});
+
+describe("a dashboard that runs one store from --store", () => {
+  let root: string;
+  let home: string;
+  let server: ChildProcess;
+  let base: string;
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "assetsmith-onboarding-single-"));
+    home = join(root, "home");
+    mkdirSync(home);
+    mkdirSync(join(root, "store"));
+    ({ server, base } = await startServer(home, join(root, "bin"), {}, ["--store", join(root, "store")]));
+  });
+
+  after(() => {
+    server.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("refuses to create a project and writes no config, so the server still starts next time", async () => {
+    const refused = await post(base, "/api/onboarding/project", {
+      id: "harbor",
+      name: "Harbor",
+      profile: "generic",
+      store: join(root, "harbor"),
+      bulk: "",
+    });
+    assert.equal(refused.status, 409);
+    assert.match(((await refused.json()) as { error: string }).error, /one store/);
+    assert.equal(existsSync(join(home, ".config", "assetsmith", "dashboard.json")), false);
+    assert.equal(existsSync(join(root, "harbor")), false);
+    assert.equal((await fetch(`${base}/api/summary`)).status, 200);
   });
 });
