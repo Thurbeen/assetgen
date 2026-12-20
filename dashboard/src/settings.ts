@@ -53,7 +53,11 @@ function root(project: Config, listsProjects: boolean) {
 
 function rawConfig(dashboard: Dashboard): RawConfig {
   if (!dashboard.configFile || !existsSync(dashboard.configFile)) return {};
-  return JSON.parse(readFileSync(dashboard.configFile, "utf8"));
+  try {
+    return JSON.parse(readFileSync(dashboard.configFile, "utf8"));
+  } catch {
+    return {};
+  }
 }
 
 export async function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {

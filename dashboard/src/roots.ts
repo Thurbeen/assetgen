@@ -85,21 +85,34 @@ function layoutAfter(dashboard: Dashboard, raw: RawConfig, config: Config, chang
   });
 }
 
-function overlaps(layout: Layout[]): string[] {
+type Folder = { id: string; kind: "store" | "bulk"; path: string; changed: boolean };
+
+const nameOf = (folder: Folder) =>
+  folder.kind === "store" ? `the synced store of ${folder.id}` : `the bulk folder of ${folder.id}`;
+
+function overlaps(layout: Layout[], changedKind: Folder["kind"]): string[] {
+  const folders: Folder[] = layout.flatMap((project) => [
+    { id: project.id, kind: "store", path: project.store, changed: project.changed && changedKind === "store" },
+    ...(project.bulk
+      ? [
+          {
+            id: project.id,
+            kind: "bulk" as const,
+            path: project.bulk,
+            changed: project.changed && changedKind === "bulk",
+          },
+        ]
+      : []),
+  ]);
   const problems: string[] = [];
-  for (const a of layout.filter((project) => project.changed))
-    for (const b of layout) {
-      if (a.bulk && within(a.bulk, b.store))
-        problems.push(`the bulk folder ${a.bulk} of ${a.id} is inside the synced store of ${b.id}`);
-      else if (a.bulk && within(b.store, a.bulk))
-        problems.push(`the bulk folder ${a.bulk} of ${a.id} holds the synced store of ${b.id}`);
-      if (b.id === a.id) continue;
-      if (b.bulk && within(b.bulk, a.store))
-        problems.push(`the bulk folder ${b.bulk} of ${b.id} would be inside the synced store of ${a.id}`);
-      if (within(a.store, b.store)) problems.push(`the store ${a.store} of ${a.id} is inside the store of ${b.id}`);
-      else if (within(b.store, a.store)) problems.push(`the store ${a.store} of ${a.id} holds the store of ${b.id}`);
+  for (const moved of folders.filter((folder) => folder.changed))
+    for (const other of folders) {
+      if (other === moved || (moved.kind === "bulk" && other.kind === "bulk")) continue;
+      if (moved.kind === "store" && other.kind === "store" && other.id === moved.id) continue;
+      if (within(moved.path, other.path)) problems.push(`${moved.path}, ${nameOf(moved)}, is inside ${nameOf(other)}`);
+      else if (within(other.path, moved.path)) problems.push(`${moved.path}, ${nameOf(moved)}, holds ${nameOf(other)}`);
     }
-  return [...new Set(problems)];
+  return problems;
 }
 
 function usable(path: string): string[] {
@@ -142,7 +155,7 @@ export function rootsCheck(dashboard: Dashboard, config: Config, body: unknown) 
   );
   const problems = [
     ...usable(target),
-    ...overlaps(layout),
+    ...overlaps(layout, "store" in change ? "store" : "bulk"),
     ...busy.map(({ id }) => `a run or a batch of ${id} is in progress: change the folder once it ends`),
   ];
   const old = oldPath(raw, config, change);

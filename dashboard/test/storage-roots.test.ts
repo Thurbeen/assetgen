@@ -170,7 +170,30 @@ describe("editing the storage roots from Settings", () => {
   test("a store inside another project's store is refused", async () => {
     const res = await post("lantern", { store: join(store("ember"), "nested"), confirmEmpty: true });
     assert.equal(res.status, 409);
-    assert.match(((await res.json()) as { error: string }).error, /inside the store of ember/);
+    assert.match(((await res.json()) as { error: string }).error, /inside the synced store of ember/);
+  });
+
+  test("a store inside another project's bulk folder is refused", async () => {
+    const res = await post("lantern", { store: join(root, "ember-bulk", "lantern-store"), confirmEmpty: true });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /inside the bulk folder of ember/);
+  });
+
+  test("a roots change without the identity or the page's header is refused", async () => {
+    const body = JSON.stringify({ bulk: join(root, "anywhere"), confirmEmpty: true });
+    const noSecret = await fetch(`${base}/p/lantern/api/settings/roots`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1" },
+      body,
+    });
+    assert.equal(noSecret.status, 401);
+    const noHeader = await fetch(`${base}/p/lantern/api/settings/roots`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-secret": SECRET },
+      body,
+    });
+    assert.equal(noHeader.status, 403);
+    assert.equal(existsSync(join(root, "anywhere")), false);
   });
 
   test("a folder under a file is refused, not failed", async () => {
@@ -306,7 +329,10 @@ describe("editing the storage roots from Settings", () => {
   test("a default bulk root that would put an inherited bulk folder inside a store is refused", async () => {
     const res = await post("lantern", { bulkRoot: join(store("ember"), "bulk"), confirmEmpty: true });
     assert.equal(res.status, 409);
-    assert.match(((await res.json()) as { error: string }).error, /of fern is inside the synced store of ember/);
+    assert.match(
+      ((await res.json()) as { error: string }).error,
+      /bulk folder of fern, is inside the synced store of ember/,
+    );
   });
 
   test("changing the default bulk root writes bulk_root and moves nothing", async () => {
