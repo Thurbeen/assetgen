@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { stepsReport } from "../src/steps.ts";
 import { DEFAULT_WORKFLOW, workflowSpec } from "../src/workflow.ts";
-import { stepChip, workflowGraph } from "../src/workflow-graph.ts";
+import { neverRan, stepChip, workflowGraph } from "../src/workflow-graph.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
 const approve = (world: World, asset: string, name: string) => {
@@ -240,6 +240,21 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     assert.equal(stepChip({ ...run, state: "refused" }, concept), "failed");
     assert.equal(stepChip({ ...run, state: "stopped" }, gate), "blocked");
     assert.equal(stepChip({ ...run, state: "stopped" }, { ...concept, state: "done" }), "done");
+  });
+
+  test("an asset never ran when no step of any run started and no run was refused or stopped", () => {
+    const run = stepsReport(world.store).assets.find((a) => a.id === "kettle")?.runs[0];
+    assert.ok(run);
+    const untouched = {
+      ...run,
+      state: "queued" as const,
+      steps: run.steps.map(({ started_at: _started, ...s }) => ({ ...s, state: "queued" as const })),
+    };
+    const asset = (...runs: (typeof run)[]) => ({ id: "kettle", kind: "prop", runs });
+    assert.equal(neverRan(asset(untouched)), true);
+    assert.equal(neverRan(asset({ ...untouched, state: "refused" })), false, "a refused batch is a failure to show");
+    assert.equal(neverRan(asset({ ...untouched, state: "stopped" })), false, "a stopped batch is a block to show");
+    assert.equal(neverRan(asset(run, untouched)), false, "an asset that ran before");
   });
 
   test("a stopped batch's steps are blocked by the stop, and say so", () => {

@@ -89,6 +89,11 @@ export function assetChip(asset: AssetSteps): NodeState | undefined {
   return STATE_ORDER.find((state) => chips.includes(state));
 }
 
+export const neverRan = (asset: AssetSteps) =>
+  asset.runs.every(
+    (run) => !RUN_ENDED[run.state] && run.steps.every((step) => step.state === "queued" && !step.started_at),
+  );
+
 export function assetStates(assets: AssetSteps[]): NodeCounts {
   const counts = noStates();
   for (const asset of assets) {

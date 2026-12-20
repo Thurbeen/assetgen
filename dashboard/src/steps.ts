@@ -12,7 +12,7 @@ import { queueRerun, queueStageOnly, rerunSource, resumeCapped } from "../../cor
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
-import { type AssetSteps, type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
+import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
   estimate,
   type History,
@@ -27,6 +27,7 @@ import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/ga
 import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
 import {
   assetStates,
+  neverRan,
   type GraphNode,
   workflowGraph as graphOf,
   type NodeCounts,
@@ -240,9 +241,6 @@ export async function workflowGraph(config: Config) {
     }),
   };
 }
-
-const neverRan = (asset: AssetSteps) =>
-  asset.runs.every((run) => run.steps.every((step) => step.state === "queued" && !step.started_at));
 
 export function projectStates(config: Config): {
   assets: number;

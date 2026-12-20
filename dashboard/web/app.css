@@ -3579,12 +3579,17 @@ dialog.sheet {
   height: 100dvh;
   max-height: 100dvh;
   margin: 0 0 0 auto;
-  padding: calc(16px + var(--safe-top)) calc(18px + var(--safe-right)) calc(16px + var(--safe-bottom)) 18px;
+  padding: 0;
   border: 0;
   border-left: 1px solid var(--line-2);
   background: var(--surface);
   color: var(--text);
   overflow-y: auto;
+}
+.sheet > .more-menu,
+.sheet > .machine-body {
+  min-height: 100%;
+  padding: calc(16px + var(--safe-top)) calc(18px + var(--safe-right)) calc(16px + var(--safe-bottom)) 18px;
 }
 dialog.sheet::backdrop {
   background: rgba(0, 0, 0, 0.55);
@@ -3776,4 +3781,9 @@ dialog.sheet::backdrop {
 }
 .decisions li p {
   margin: 4px 0 0;
+}
+.count.s-waiting-for-you {
+  color: var(--state-waiting-for-you-ink);
+  background: var(--state-waiting-for-you-fill);
+  border-color: var(--state-waiting-for-you-line);
 }

@@ -657,7 +657,7 @@ function navItems(): NavItem[] {
       short: "Board",
       place: "primary",
       count: c?.states["waiting-for-you"] || undefined,
-      tone: "hot",
+      tone: "s-waiting-for-you",
     },
     { route: "gallery", icon: "gallery", label: "Assets", short: "Assets", place: "primary" },
     {
@@ -742,7 +742,7 @@ const waitingCount = () => state.summary?.counts.states["waiting-for-you"] ?? 0;
 
 function waitingLink(className: string, label: string): string {
   const n = waitingCount();
-  return `<a class="${className}" href="${ROUTE_PATH.start}#waiting" data-nav data-waiting-count="${n}"><span class="mark" aria-hidden="true"></span><span class="count${n ? " hot" : " zero"}">${n}</span><span class="nav-label">${esc(label)}</span></a>`;
+  return `<a class="${className}" href="${ROUTE_PATH.start}#waiting" data-nav data-waiting-count="${n}"><span class="mark" aria-hidden="true"></span><span class="count${n ? " s-waiting-for-you" : " zero"}">${n}</span><span class="nav-label">${esc(label)}</span></a>`;
 }
 
 function machineText(): string {

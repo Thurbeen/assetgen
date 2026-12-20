@@ -37,6 +37,7 @@ export function projects(dashboard: Dashboard) {
 export function summary(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
+  const status = projectStates(config);
   return {
     ...projects(dashboard),
     project: projectOf(config),
@@ -45,7 +46,7 @@ export function summary(dashboard: Dashboard, config: Config) {
     fleetControl: fleetControlSummary(config),
     palette: Boolean(config.palette),
     device: Boolean(config.device),
-    rentals: projectStates(config).rentals,
+    rentals: status.rentals,
     counts: {
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
@@ -55,7 +56,7 @@ export function summary(dashboard: Dashboard, config: Config) {
       openFindings: qa.items.filter((f) => f.open).length,
       forgottenRentals: forgottenRentals(config),
       runs: runCounts(config),
-      states: projectStates(config).states,
+      states: status.states,
     },
     workflowDigest: createHash("sha1")
       .update(JSON.stringify(workflow(config)))

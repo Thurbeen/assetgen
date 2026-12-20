@@ -170,6 +170,12 @@ describe("the shell, its navigation and its states", {
         assert.ok(linked.includes(`/p/demo${page}`), `${page} is linked from the navigation`);
       await browser.evaluate("document.querySelector('[data-action=\"machine\"]').click()");
       await browser.until("document.querySelector('.machine-panel[open], dialog.machine-panel[open]')", "the panel");
+      assert.ok(
+        await browser.evaluate<boolean>(
+          `(() => { const dialog = document.querySelector("#machine"); const d = dialog.getBoundingClientRect(); const b = document.querySelector(".machine-body").getBoundingClientRect(); return b.top <= d.top + dialog.clientTop && b.left <= d.left + dialog.clientLeft && b.right >= d.left + dialog.clientLeft + dialog.clientWidth && b.bottom >= d.top + dialog.clientTop + dialog.clientHeight; })()`,
+        ),
+        "the panel's content fills it, so only a click outside closes it",
+      );
       for (const part of ["Agents", "Local GPU", "Rented GPU", "Training"])
         assert.ok(await browser.evaluate<boolean>(shows(".machine-panel", part)), `the panel shows ${part}`);
       await snapshot(viewport, "machine-panel");
@@ -234,6 +240,17 @@ describe("the shell, its navigation and its states", {
           return out;
         })()`);
         assert.deepEqual(wrong, [], `${page}: every chip takes its colour from its state's token`);
+        const counts = await browser.evaluate<string[]>(`(() => {
+          const probe = document.createElement("span");
+          document.body.append(probe);
+          probe.style.color = "var(--state-waiting-for-you-fill)";
+          const fill = getComputedStyle(probe).color;
+          probe.remove();
+          return [...document.querySelectorAll("[data-waiting-count] .count, .count.s-waiting-for-you")]
+            .filter((el) => getComputedStyle(el).backgroundColor !== fill)
+            .map((el) => el.outerHTML.slice(0, 80));
+        })()`);
+        assert.deepEqual(counts, [], `${page}: every waiting count takes the waiting token`);
         const unknown = await browser.evaluate<string[]>(
           `[...document.querySelectorAll(".state-chip[data-state]")].map((el) => el.dataset.state).filter((s) => !${JSON.stringify(STATES)}.includes(s))`,
         );
