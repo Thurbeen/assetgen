@@ -55,10 +55,24 @@ ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "cli.ts"
 
 
+APP_SWITCHES = ("--json", "--help", "-h")
+
+
+def positionals(argv: list[str]) -> list[str]:
+    words, skip_value = [], False
+    for word in argv:
+        if skip_value:
+            skip_value = False
+        elif word.startswith("-"):
+            skip_value = word not in APP_SWITCHES and "=" not in word
+        else:
+            words.append(word)
+    return words
+
+
 def app_command(argv: list[str]) -> bool:
-    if not argv:
-        return False
-    return argv[0] in APP_NOUNS or (argv[0] == "run" and len(argv) > 1 and argv[1] in APP_RUN_VERBS)
+    noun, verb = (positionals(argv) + ["", ""])[:2]
+    return noun in APP_NOUNS or (noun == "run" and verb in APP_RUN_VERBS)
 
 
 def run_app_command(argv: list[str]) -> None:

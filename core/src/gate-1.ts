@@ -23,9 +23,17 @@ export type DesignPick = {
   batchA?: BatchATemplate;
   replace?: boolean;
   agentTask?: string;
+  restore?: boolean;
 };
 
 export type Picked = { review: Review; queued: QueueEntry } | { review: Review; queued: null; waiting: string };
+
+function refuseAnUnknownRestore(store: string, { asset, round, design, restore }: DesignPick) {
+  if (!restore) return;
+  const earlier = picksOf(asset, readReviews(store), loadManifest(store, asset));
+  if (!earlier.some((pick) => pick.round === round && pick.design === design))
+    throw new Refusal(`design ${design} of round ${round} is not an earlier pick of ${asset}`);
+}
 
 function refuseAnUnconfirmedReplace(store: string, { asset, round, design, replace }: DesignPick) {
   const [current] = picksOf(asset, readReviews(store), loadManifest(store, asset));
@@ -133,6 +141,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
   const { asset, round, design, by, batchA: template } = request;
   const { file, sha256 } = pickedDesign(store, request);
   const { kind, brief } = previewedAs(store, asset, round);
+  refuseAnUnknownRestore(store, request);
   refuseAnUnconfirmedReplace(store, request);
   const pick = {
     asset,

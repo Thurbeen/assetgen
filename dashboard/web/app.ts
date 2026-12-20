@@ -3169,7 +3169,12 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         picking
-          ? { ...where, design, replace: Boolean(holder.querySelector("[data-pick-warning]")) }
+          ? {
+              ...where,
+              design,
+              replace: Boolean(holder.querySelector("[data-pick-warning]")),
+              restore: Boolean(clicked?.closest("[data-pick-history]")),
+            }
           : {
               ...where,
               stage: holder.dataset.stage,

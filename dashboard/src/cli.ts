@@ -4,10 +4,8 @@ import { parseArgs } from "node:util";
 import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { migrateLegacyRoots, NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
-import { picksOf } from "../../core/src/designs.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
 import { runLines, runLocally } from "../../core/src/runner/local.ts";
-import { loadManifest, readReviews } from "../../core/src/runner/plan.ts";
 import { addToQueue, Refusal } from "../../core/src/runner/queue.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { resumeBatch, stopBatch } from "../../core/src/runner/stop.ts";
@@ -45,7 +43,6 @@ type Command = {
   usage: string;
   help: string;
   route?: Route;
-  operation?: unknown;
   run: (call: Call) => unknown;
   line: (result: never) => string;
 };
@@ -67,23 +64,13 @@ const json = (path: string): unknown => {
 
 const onRoute = <Name extends Route>(route: Name, run: (operation: (typeof ROUTES)[Name], call: Call) => unknown) => ({
   route,
-  operation: ROUTES[route],
   run: (call: Call) => run(ROUTES[route], call),
 });
 
-const pick = (replace: boolean) =>
+const pick = (replace: boolean, restore: boolean) =>
   onRoute("POST /api/designs/pick", (operation, { args: [asset, round, design], scope }) =>
-    operation(scope(), { asset, round, design: Number(design), replace }),
+    operation(scope(), { asset, round, design: Number(design), replace, restore }),
   );
-
-function refuseAnUnknownPick(call: Call) {
-  const [asset = "", round, design] = call.args;
-  const at = store(call);
-  const known = picksOf(asset, readReviews(at), loadManifest(at, asset)).some(
-    (past) => past.round === round && String(past.design) === design,
-  );
-  if (!known) throw new Refused(409, `design ${design} of round ${round} is not an earlier pick of ${asset}`);
-}
 
 const review = (decision: string) =>
   onRoute("POST /api/stage-reviews", (operation, { args: [asset, round, stage], values, scope }) =>
@@ -116,7 +103,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "project create": {
     usage: "project create ID",
-    help: "add a project with --name NAME --profile PROFILE --store PATH [--bulk PATH], as the setup wizard does",
+    help: "add a project with --name NAME --profile PROFILE --store PATH [--bulk PATH], as the setup wizard does; an app already running shows it after its next start",
     ...onRoute("POST /api/onboarding/project", (operation, { args: [id], values }) =>
       operation(
         { configFile: configPath(values.config) ?? projectsConfigFile(process.env), env: process.env, running: false },
@@ -178,23 +165,19 @@ export const COMMANDS: Record<string, Command> = {
   "gate pick": {
     usage: "gate pick ASSET ROUND DESIGN",
     help: "pick a preview design at gate 1; batch A is queued when rentals are allowed",
-    ...pick(false),
+    ...pick(false, false),
     line: picked,
   },
   "gate repick": {
     usage: "gate repick ASSET ROUND DESIGN",
     help: "pick again when the current pick already started: replaces it and stops its batch A, keeping its outputs",
-    ...pick(true),
+    ...pick(true, false),
     line: picked,
   },
   "gate restore": {
     usage: "gate restore ASSET ROUND DESIGN",
     help: "make an earlier pick the current one again",
-    ...pick(true),
-    run: (call) => {
-      refuseAnUnknownPick(call);
-      return pick(true).run(call);
-    },
+    ...pick(true, true),
     line: picked,
   },
   "review approve": {
@@ -233,10 +216,10 @@ export const COMMANDS: Record<string, Command> = {
     help: "only `settings set rentals off`; rentals are switched on in the app",
     run: (call) => {
       const [key, value] = call.args;
+      if (key === "rentals" && value === "on")
+        throw new Refused(403, "only a person switches rentals on, in the app's Settings");
       if (key !== "rentals" || value !== "off")
-        throw new Usage(
-          "the command line only switches rentals off (settings set rentals off): switch them on in the app",
-        );
+        throw new Usage("the one setting the command line changes: settings set rentals off");
       return switchRentals(call.scope().config, false);
     },
     line: () => "rentals off",
@@ -318,6 +301,7 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   } catch (error) {
     if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);
+    if (error instanceof Refused && error.status === 400) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused || error instanceof Refusal || error instanceof ContractError)
       return fail(asJson, error.message, EXIT_REFUSED);
     return fail(asJson, `the command itself failed: ${(error as Error).stack ?? String(error)}`, EXIT_CRASHED);

@@ -7,7 +7,7 @@ import { after, before, describe, test } from "node:test";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { batch, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { COMMANDS } from "../src/cli.ts";
-import { ROUTES } from "../src/api.ts";
+import { ROUTES, type Scope } from "../src/api.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "cli.ts");
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -153,11 +153,11 @@ describe("the command line does what the app does", () => {
   });
 
   test("gate pick, repick and restore answer as the pick route does", async () => {
-    const pick = (design: number, replace: boolean) =>
-      post(`${base}/p/demo/api/designs/pick`, { asset: "kettle", round: "r1", design, replace });
+    const pick = (design: number, replace: boolean, restore = false) =>
+      post(`${base}/p/demo/api/designs/pick`, { asset: "kettle", round: "r1", design, replace, restore });
     assert.deepEqual(json(cli, "gate", "pick", "kettle", "r1", "2"), await pick(2, false));
     assert.deepEqual(json(cli, "gate", "repick", "kettle", "r1", "3"), await pick(3, true));
-    assert.deepEqual(json(cli, "gate", "restore", "kettle", "r1", "2"), await pick(2, true));
+    assert.deepEqual(json(cli, "gate", "restore", "kettle", "r1", "2"), await pick(2, true, true));
     assert.deepEqual(
       json(cli, "gate", "list"),
       ((await get(`${base}/p/demo/api/workflow`)) as { gates: unknown }).gates,
@@ -176,32 +176,65 @@ describe("the command line does what the app does", () => {
     assert.deepEqual(JSON.parse(done.stderr), await res.json());
   });
 
-  test("restore refuses a design that was never picked", () => {
+  test("restore refuses a design that was never picked, as the route does", async () => {
     const done = run(cli, "gate", "restore", "kettle", "r1", "1");
     assert.equal(done.code, 1);
-    assert.match((JSON.parse(done.stderr) as { error: string }).error, /design 1 of round r1 is not an earlier pick/);
+    const res = await fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 1, replace: true, restore: true }),
+    });
+    assert.equal(res.status, 409);
+    const refused = (await res.json()) as { error: string };
+    assert.match(refused.error, /design 1 of round r1 is not an earlier pick of kettle/);
+    assert.deepEqual(JSON.parse(done.stderr), refused);
   });
 
   test("settings set never turns rentals on", () => {
     const done = run(cli, "settings", "set", "rentals", "on");
-    assert.equal(done.code, 2);
+    assert.equal(done.code, 1);
     assert.deepEqual(json(cli, "settings", "set", "rentals", "off"), { ok: true, enabled: false });
     assert.equal((json(cli, "settings", "get") as { rental: { enabled: boolean } }).rental.enabled, false);
   });
 
   test("usage errors exit 2", () => {
     assert.equal(run(cli, "gate", "fly").code, 2);
+    assert.equal(run(cli, "gate", "pick", "kettle", "r1", "x").code, 2);
   });
 });
 
 describe("a command and its route share one function", () => {
-  test("every command that names a route calls that route's own operation", () => {
+  const routes = ROUTES as Record<string, unknown>;
+  const SERVER_SOURCE = readFileSync(SERVER, "utf8");
+
+  test("every command that names a route runs that route's operation and answers with what it returns", async () => {
     const routed = Object.entries(COMMANDS).filter(([, command]) => command.route);
-    assert.ok(routed.length >= 8);
+    assert.ok(routed.length >= 12);
     for (const [name, command] of routed) {
-      const route = ROUTES[command.route as keyof typeof ROUTES];
-      assert.ok(route, `${name} names ${command.route}, which is not a route`);
-      assert.equal(command.operation, route, `${name} does not call the ${command.route} operation`);
+      const route = command.route as string;
+      const real = routes[route];
+      assert.ok(real, `${name} names ${route}, which is not a route`);
+      const answer = { gates: ["answered"], route };
+      const calls: unknown[][] = [];
+      routes[route] = (...args: unknown[]) => {
+        calls.push(args);
+        return answer;
+      };
+      try {
+        const result = await command.run({
+          args: ["kettle", "r1", "2"],
+          values: { json: true, help: false, name: "Demo", profile: "generic", store: "/nowhere" },
+          scope: () => ({}) as Scope,
+        });
+        assert.equal(calls.length, 1, `${name} did not call the ${route} operation`);
+        assert.deepEqual(result, name === "gate list" ? answer.gates : answer);
+      } finally {
+        routes[route] = real;
+      }
     }
+  });
+
+  test("the server answers every one of those routes through the same table", () => {
+    for (const route of Object.keys(ROUTES)) assert.ok(SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
   });
 });

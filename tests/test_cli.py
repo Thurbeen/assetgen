@@ -53,6 +53,10 @@ def test_run_list_is_the_app_command_and_run_dir_is_the_old_asset_run():
     assert not cli.app_command(["run", "work/kettle"])
     assert cli.app_command(["gate", "pick", "kettle", "r1", "2"])
     assert not cli.app_command(["asset", "run", "work/kettle"])
+    assert cli.app_command(["run", "--json", "list"])
+    assert cli.app_command(["--json", "gate", "list"])
+    assert cli.app_command(["--config", "run", "gate", "list"])
+    assert cli.app_command(["--project=demo", "run", "show", "kettle"])
 
 
 def commands_in_skill() -> list[list[str]]:
