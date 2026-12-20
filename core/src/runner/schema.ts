@@ -152,6 +152,7 @@ export const Batch = Type.Object(
     workers: MapOf(Worker),
     stages: Type.Array(BatchStage, { minItems: 1 }),
     assets: Type.Array(BatchAsset, { minItems: 1 }),
+    stop_after: Type.Optional(Name),
   },
   { ...closed, title: "Batch", description: "the stages to run for a list of assets, with the workers that run them" },
 );

@@ -12,6 +12,7 @@ export type GraphAsset = {
   stage: string;
   state: NodeState;
   detail: string;
+  ready: boolean;
   percent?: number;
   ahead?: number;
 };
@@ -76,7 +77,7 @@ export function stepChip(run: Run, step: Step): NodeState {
 function stepReason(run: Run, step: Step): string {
   if (step.state === "done" || !RUN_ENDED[run.state]) return step.detail;
   if (run.state === "refused") return run.refusal ?? "batch refused";
-  return run.steps.find((other) => other.state === "stopped")?.detail ?? "batch stopped";
+  return run.steps.find((other) => other.state === "stopped")?.detail ?? run.stop ?? "batch stopped";
 }
 
 const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
@@ -96,6 +97,7 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
       step,
       state: stepChip(run, step),
       detail: stepReason(run, step),
+      ready: step.kind === "stage" && stageState(run, step) === "queued",
     }));
 }
 
@@ -134,7 +136,7 @@ function describe(
   const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ detail }) => detail))];
   const assets = found
     .map(
-      ({ asset, run, step, state, detail }): GraphAsset => ({
+      ({ asset, run, step, state, detail, ready }): GraphAsset => ({
         asset: asset.id,
         kind: asset.kind,
         batch: run.batch,
@@ -142,6 +144,7 @@ function describe(
         stage: step.stage,
         state,
         detail,
+        ready,
         ...percentField(percentOf(step)),
         ...aheadField(state, step),
       }),
@@ -251,6 +254,7 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
         stage: first,
         state: "blocked" as const,
         detail: reason,
+        ready: false,
       },
     ].sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
   }

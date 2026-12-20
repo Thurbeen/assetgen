@@ -21,6 +21,13 @@ import { loadDashboard } from "../src/config.ts";
 import { Refused } from "../src/review.ts";
 import { settingsAction } from "../src/settings.ts";
 
+const closeSocketsLeftIdleWhileSpawnSyncBlocked = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+const fetch = async (...request: Parameters<typeof globalThis.fetch>) => {
+  await closeSocketsLeftIdleWhileSpawnSyncBlocked();
+  return globalThis.fetch(...request);
+};
+
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
@@ -547,4 +554,69 @@ describe("the agent cap holds on the command line as on the route", () => {
     assert.equal(done.code, 0, done.stderr);
     return JSON.parse(done.stdout);
   };
+});
+
+describe("run only this stage and stop after shape do on the command line what the routes do", () => {
+  const cli = side();
+  const app = side();
+  let base: string;
+  let server: ChildProcess | undefined;
+  const POST_PROCESS = [
+    stage("concept"),
+    stage("shape", { needs: ["concept"] }),
+    stage("retopo", { needs: ["shape"] }),
+    stage("rig", { needs: ["retopo"] }),
+  ];
+  const startedOn = (at: Side) =>
+    readFileSync(at.world.workerLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { event: string; asset: string; stage: string })
+      .filter((note) => note.event === "start")
+      .map((note) => `${note.asset}/${note.stage}`);
+
+  before(async () => {
+    for (const at of [cli, app]) {
+      mkdirSync(join(at.world.store, "_pipeline"), { recursive: true });
+      writeFileSync(join(at.world.store, "_pipeline", "store.json"), JSON.stringify({ version: 2 }));
+      assert.equal(addBatch(at.world, batch(at.world, "props-1", ["lantern", "kettle"], POST_PROCESS)).code, 0);
+      writeFileSync(at.config, JSON.stringify({ projects: [{ id: "demo", store: at.world.store }] }));
+    }
+    ({ base, server } = await serve(app));
+  });
+
+  after(() => server?.kill());
+
+  test("stop after shape, run only retopo of one asset, then release the batch", async () => {
+    assert.deepEqual(
+      json(cli, "batch", "stop-after", "props-1", "shape"),
+      await post(`${base}/p/demo/api/batches/stop-after`, { batch: "props-1", stage: "shape" }),
+    );
+    for (const at of [cli, app]) {
+      json(at, "batch", "run");
+      assert.deepEqual(startedOn(at).sort(), ["kettle/concept", "kettle/shape", "lantern/concept", "lantern/shape"]);
+    }
+
+    assert.deepEqual(
+      json(cli, "batch", "only", "lantern", "retopo"),
+      await post(`${base}/p/demo/api/stages/only`, { asset: "lantern", stage: "retopo" }),
+    );
+    for (const at of [cli, app]) {
+      json(at, "batch", "run");
+      assert.deepEqual(startedOn(at).slice(4), ["lantern/retopo"]);
+    }
+
+    const refused = run(cli, "batch", "only", "kettle", "rig");
+    assert.equal(refused.code, 1);
+    assert.match((JSON.parse(refused.stderr) as { error: string }).error, /retopo/);
+
+    assert.deepEqual(
+      json(cli, "batch", "resume", "props-1"),
+      await post(`${base}/p/demo/api/batches/resume`, { batch: "props-1" }),
+    );
+    for (const at of [cli, app]) {
+      json(at, "batch", "run");
+      assert.deepEqual(startedOn(at).slice(5).sort(), ["kettle/retopo", "kettle/rig", "lantern/rig"]);
+    }
+  });
 });

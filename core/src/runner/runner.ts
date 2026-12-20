@@ -34,7 +34,7 @@ import {
   type StagePlan,
   type Todo,
 } from "./plan.ts";
-import { assertRunnerStore, PIPELINE, readQueue, Refusal, writeEntry } from "./queue.ts";
+import { assertRunnerStore, PIPELINE, readQueue, Refusal, stagesHeldAfter, stoppedAfter, writeEntry } from "./queue.ts";
 import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
 import {
   DEFAULT_POLL_MS,
@@ -202,6 +202,8 @@ async function adoptOutputs(store: string, dir: string, job: Job, result: JobRes
   return adopted;
 }
 
+const heldByItsStop = (plan: StagePlan) => stagesHeldAfter(plan.batch).has(plan.stage);
+
 const stoppedByACheck = (plan: StagePlan): plan is StagePlan & { kind: "done" } =>
   plan.kind === "done" && plan.record.state === "produced" && checksNotPassed(plan.record).length > 0;
 
@@ -337,6 +339,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     settleRounds(store);
     return planBatch(store, entry.batch, manifests, reviewed.decisions, failed);
   };
+  const activePlansOf = (entry: QueueEntry) => plansOf(entry).filter((plan) => !heldByItsStop(plan));
 
   const record = (job: PlannedJob, more: Partial<StageRecord> & { state: StageRecord["state"] }) => {
     const manifest = manifests.get(job.asset) ?? {
@@ -624,7 +627,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   try {
     for (;;) {
       readTheReviews();
-      plans = runnable.flatMap(plansOf);
+      plans = runnable.flatMap(activePlansOf);
       for (const plan of plans)
         if (plan.kind === "runnable" && plan.previous?.state === "stopped")
           held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
@@ -665,7 +668,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     await rentals.closeAll();
   }
 
-  const stillDeferred = deferredStages(runnable.flatMap(plansOf));
+  const stillDeferred = deferredStages(runnable.flatMap(activePlansOf));
   for (const entry of runnable) {
     const name = entry.batch.name;
     const plans = plansOf(entry);
@@ -680,7 +683,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           batch: name,
           asset: plan.asset,
           stage: plan.stage,
-          reason: held.get(plan.key) ?? stillDeferred.get(stageOf(plan)) ?? "not started",
+          reason: heldByItsStop(plan)
+            ? stoppedAfter(plan.batch)
+            : (held.get(plan.key) ?? stillDeferred.get(stageOf(plan)) ?? "not started"),
         });
       else if (stoppedByACheck(plan))
         report.waiting.push({
@@ -692,11 +697,19 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     }
     report.ran += counts.ran;
     report.skipped += plans.filter((plan) => plan.kind === "done" && !ranKeys.delete(plan.record.job_key)).length;
+    const heldAfter = stagesHeldAfter(entry.batch);
+    const reachedTheStop =
+      heldAfter.size > 0 &&
+      plans.every((plan) => heldAfter.has(plan.stage) || (plan.kind === "done" && !stoppedByACheck(plan))) &&
+      plans.some((plan) => plan.kind !== "done");
     const state: BatchState = plans.some((plan) => plan.kind === "failed")
       ? "failed"
-      : plans.some((plan) => plan.kind !== "done" || stoppedByACheck(plan))
-        ? "waiting"
-        : "done";
+      : reachedTheStop
+        ? "stopped"
+        : plans.some((plan) => plan.kind !== "done" || stoppedByACheck(plan))
+          ? "waiting"
+          : "done";
+    if (reachedTheStop && !entry.stop) entry.stop = { reason: stoppedAfter(entry.batch), at: new Date().toISOString() };
     const changed = setState(entry, state);
     const waiting = plans.filter(
       (plan) => plan.kind === "waiting" || plan.kind === "runnable" || stoppedByACheck(plan),
@@ -714,7 +727,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           reason: `stopped: ${entry.stop?.reason ?? "by a person"}`,
         });
   for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
-  report.rentals = rentals.outcomes(runnable.flatMap(plansOf), rentedGroups);
+  report.rentals = rentals.outcomes(runnable.flatMap(activePlansOf), rentedGroups);
   report.ok =
     report.failed.length === 0 &&
     report.refused.length === 0 &&

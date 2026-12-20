@@ -348,6 +348,11 @@
             "additionalProperties": false
           },
           "minItems": 1
+        },
+        "stop_after": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+          "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
         }
       },
       "additionalProperties": false,

@@ -1,5 +1,5 @@
 import { estimateText, type RunEstimate } from "./estimate.ts";
-import { CHIP_ORDER, type ChipState, chipText } from "./states.ts";
+import { CHIP_ORDER, type ChipState, cannotRun, chipText } from "./states.ts";
 
 export type NodeState = ChipState;
 export type GraphAsset = {
@@ -10,6 +10,7 @@ export type GraphAsset = {
   stage: string;
   state: NodeState;
   detail: string;
+  ready: boolean;
   url: string;
   percent?: number;
   ahead?: number;
@@ -168,7 +169,7 @@ function nodeMarkup(node: GraphNodeData, box: Box, selected: boolean): string {
   const reason = node.blocked.length
     ? `<text class="node-reason" x="14" y="44">${esc(clip(`Blocked: ${node.blocked[0]}${node.blocked.length > 1 ? ` (+${node.blocked.length - 1})` : ""}`, 33))}</text>`
     : "";
-  return `<g class="graph-node w-${where}${node.planned ? " planned" : ""}${selected ? " selected" : ""}${node.blocked.length ? " has-reason" : ""}" data-node="${esc(node.id)}" data-where="${where}" data-planned="${node.planned}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${esc(describe(node))}" transform="translate(${box.x} ${box.y})">
+  return `<g class="graph-node w-${where}${node.planned ? " planned" : ""}${selected ? " selected" : ""}${node.blocked.length ? " has-reason" : ""}${cannotRun(node.counts) ? " greyed" : ""}" data-node="${esc(node.id)}" data-where="${where}" data-planned="${node.planned}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${esc(describe(node))}" transform="translate(${box.x} ${box.y})">
     <title>${esc(node.blocked.length ? `${node.label}. Blocked: ${node.blocked.join("; ")}` : node.label)}</title>
     <rect class="node-box" width="${box.w}" height="${box.h}" rx="10"/>
     <text class="node-label" x="14" y="24">${esc(clip(node.label, 22))}</text>

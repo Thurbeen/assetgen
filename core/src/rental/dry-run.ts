@@ -1,4 +1,5 @@
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../runner/plan.ts";
+import { stagesHeldAfter } from "../runner/queue.ts";
 import { readQueue, Refusal } from "../runner/queue.ts";
 import { overCeiling, projectedSeconds, usd } from "./budget.ts";
 import { costOfSeconds, spent } from "./ledger.ts";
@@ -40,7 +41,8 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
   const planned: PlannedRental[] = [];
   const lines: string[] = [];
   for (const { batch } of entries) {
-    const plans = planBatch(store, batch, manifests, decisions);
+    const held = stagesHeldAfter(batch);
+    const plans = planBatch(store, batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
     for (const group of rentedGroupsOf(batch)) {
       const { spec } = group;
       const jobs = plansOfGroup(group, plans).filter(

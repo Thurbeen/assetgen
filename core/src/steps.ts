@@ -75,7 +75,16 @@ export type Step = {
   slots?: number;
 };
 
-export type Run = { batch: string; state: BatchState; round: string; refusal?: string; cost: number; steps: Step[] };
+export type Run = {
+  batch: string;
+  state: BatchState;
+  round: string;
+  refusal?: string;
+  stop?: string;
+  stopAfter?: string;
+  cost: number;
+  steps: Step[];
+};
 export type PreviewRound = { round: string; designs: StepFile[] };
 export type AssetSteps = { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] };
 
@@ -413,6 +422,8 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
         state: refusal ? "refused" : entry.state,
         round: batch.round,
         ...(refusal ? { refusal } : {}),
+        ...(!refusal && entry.state === "stopped" && entry.stop ? { stop: entry.stop.reason } : {}),
+        ...(batch.stop_after === undefined ? {} : { stopAfter: batch.stop_after }),
         cost: rentals.instances
           .filter((instance) => instance.batch === batch.name)
           .reduce((sum, instance) => sum + instance.cost, 0),
