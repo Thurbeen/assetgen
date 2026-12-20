@@ -29,18 +29,25 @@ export function startDashboard(args: string[] = [], options: DashboardOptions = 
       reject(new Error(`${reason}\n${output.join("")}`));
     };
     const timer = setTimeout(() => fail("the dashboard did not start"), START_TIMEOUT_MS);
-    server.once("exit", (code, signal) => fail(`the dashboard exited (${signal ?? code}) before listening`));
-    server.once("error", (error) => fail(`the dashboard could not start: ${error.message}`));
+    const exited = (code: number | null, signal: string | null) =>
+      fail(`the dashboard exited (${signal ?? code}) before listening`);
+    const failedToSpawn = (error: Error) => fail(`the dashboard could not start: ${error.message}`);
+    server.once("exit", exited);
+    server.once("error", failedToSpawn);
     server.stdout?.on("data", (chunk) => {
       output.push(String(chunk));
       echo(String(chunk));
+    });
+    const waitForListening = () => {
       const listening = LISTENING.exec(output.join(""));
       if (!listening) return;
+      server.stdout?.off("data", waitForListening);
       clearTimeout(timer);
-      server.removeAllListeners("exit");
-      server.removeAllListeners("error");
+      server.off("exit", exited);
+      server.off("error", failedToSpawn);
       const port = Number(listening[1]);
       resolve({ server, port, base: `http://127.0.0.1:${port}`, output });
-    });
+    };
+    server.stdout?.on("data", waitForListening);
   });
 }
