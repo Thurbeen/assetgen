@@ -11,7 +11,7 @@ import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
-import { changeRoot, ID_HINT, PLACEHOLDER_ID, rootsCheck } from "./roots.ts";
+import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck, rootsFromFile } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
 const STATUS_TIMEOUT_MS = 2000;
@@ -51,7 +51,7 @@ function root(project: Config, listsProjects: boolean) {
   };
 }
 
-function rawConfig(dashboard: Dashboard): { bulk_root?: unknown; projects?: unknown } {
+function rawConfig(dashboard: Dashboard): RawConfig {
   if (!dashboard.configFile || !existsSync(dashboard.configFile)) return {};
   return JSON.parse(readFileSync(dashboard.configFile, "utf8"));
 }
@@ -65,7 +65,11 @@ export async function settingsState(dashboard: Dashboard, config: Config, env: N
     configFile: dashboard.configFile ?? null,
     roots: dashboard.projects.map((project) => root(project, Array.isArray(raw.projects))),
     bulkRoot: typeof raw.bulk_root === "string" && raw.bulk_root ? raw.bulk_root : null,
-    canChangeRoots: control !== undefined && identityOf(control) !== "none" && dashboard.configFile !== undefined,
+    canChangeRoots:
+      control !== undefined &&
+      identityOf(control) !== "none" &&
+      dashboard.configFile !== undefined &&
+      rootsFromFile(raw, config),
     rental: {
       provider: "RunPod",
       keychain,

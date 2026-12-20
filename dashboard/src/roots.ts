@@ -6,28 +6,31 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   statfsSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { writeJsonAtomic } from "../../core/src/runner/files.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { type Config, type Dashboard, loadDashboard } from "./config.ts";
+import { realFolder } from "./onboarding.ts";
 import { Refused } from "./review.ts";
 
 export const PLACEHOLDER_ID = "default";
 export const ID_HINT = `Set a real project id: bulk outputs land in <bulk root>/<project id>/, so every project with the id ${PLACEHOLDER_ID} shares one folder`;
 
 type RawProject = { id?: string; store?: string; bulk?: string };
-type RawConfig = RawProject & { bulk_root?: string; projects?: RawProject[] };
+export type RawConfig = RawProject & { bulk_root?: string; projects?: RawProject[] };
 
 type Change = { store: string } | { bulk: string } | { bulkRoot: string };
 type Layout = { id: string; store: string; bulk?: string; changed: boolean };
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+
+export const rootsFromFile = (raw: RawConfig, config: Config) =>
+  Array.isArray(raw.projects) || expandHome(raw.store ?? "") === config.store;
 
 function nearestExisting(path: string): string {
   let folder = path;
@@ -35,13 +38,8 @@ function nearestExisting(path: string): string {
   return folder;
 }
 
-const real = (path: string) => {
-  const existing = nearestExisting(path);
-  return join(realpathSync(existing), relative(existing, path));
-};
-
 const within = (path: string, folder: string) => {
-  const [inner, outer] = [real(path), real(folder)];
+  const [inner, outer] = [realFolder(path), realFolder(folder)];
   return inner === outer || inner.startsWith(`${outer}${sep}`);
 };
 
@@ -107,9 +105,11 @@ function overlaps(layout: Layout[]): string[] {
 }
 
 function usable(path: string): string[] {
-  if (existsSync(path) && !statSync(path).isDirectory()) return [`${path} is not a folder`];
+  const existing = nearestExisting(path);
+  if (!statSync(existing).isDirectory())
+    return [existing === path ? `${path} is not a folder` : `${existing} is not a folder, so ${path} cannot be made`];
   try {
-    accessSync(nearestExisting(path), constants.W_OK);
+    accessSync(existing, constants.W_OK);
     return [];
   } catch {
     return [`${path} cannot be written`];
@@ -135,7 +135,7 @@ export function rootsCheck(dashboard: Dashboard, config: Config, body: unknown) 
   if (!entryOf(raw, config.id)) throw new Refused(409, `the config file does not list ${config.id}`);
   const change = changeOf(body);
   const target = Object.values(change)[0] as string;
-  if (!raw.projects && expandHome(raw.store ?? "") !== config.store)
+  if (!rootsFromFile(raw, config))
     throw new Refused(409, "this store comes from --store or ASSETSMITH_STORE, not from the config file");
   const layout = layoutAfter(dashboard, raw, config, change);
   const storeNow = (id: string) => dashboard.projects.find((project) => project.id === id)?.store ?? "";

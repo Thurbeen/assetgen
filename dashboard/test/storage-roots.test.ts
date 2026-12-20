@@ -108,6 +108,7 @@ describe("editing the storage roots from Settings", () => {
     mkdirSync(store("ember"), { recursive: true });
     initStore(store("ember"));
     writeJson(join(store("ember"), "copper-bell", "manifest.json"), {});
+    writeJson(join(store("fern"), "oak-door", "manifest.json"), {});
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
     config = join(root, "config", "assetsmith", "dashboard.json");
     writeJson(config, {
@@ -116,6 +117,7 @@ describe("editing the storage roots from Settings", () => {
       projects: [
         { id: "lantern", name: "Lantern", store: store("lantern") },
         { id: "ember", name: "Ember", store: store("ember"), bulk: join(root, "ember-bulk") },
+        { id: "fern", name: "Fern", store: store("fern") },
       ],
       fleet: {
         command: ["true"],
@@ -169,7 +171,14 @@ describe("editing the storage roots from Settings", () => {
     assert.match(((await res.json()) as { error: string }).error, /inside the store of ember/);
   });
 
-  test("a folder that cannot be written is refused", async () => {
+  test("a folder under a file is refused, not failed", async () => {
+    writeFileSync(join(root, "notes.txt"), "");
+    const res = await post("lantern", { bulk: join(root, "notes.txt", "lantern"), confirmEmpty: true });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /is not a folder/);
+  });
+
+  test("a folder that cannot be written is refused", { skip: process.getuid?.() === 0 }, async () => {
     const locked = join(root, "locked");
     mkdirSync(locked);
     chmodSync(locked, 0o500);
@@ -281,6 +290,23 @@ describe("editing the storage roots from Settings", () => {
     assert.equal((await roots())[0]?.store, target);
   });
 
+  test("a default bulk root change while a run of a project that inherits it is in progress is refused", async () => {
+    const lock = (await tryLock(runnerLockName(store("fern")), "test")) as Lock;
+    try {
+      const res = await post("lantern", { bulkRoot: join(root, "bulk-2"), confirmEmpty: true });
+      assert.equal(res.status, 409);
+      assert.match(((await res.json()) as { error: string }).error, /of fern is in progress/);
+    } finally {
+      await lock.release();
+    }
+  });
+
+  test("a default bulk root that would put an inherited bulk folder inside a store is refused", async () => {
+    const res = await post("lantern", { bulkRoot: join(store("ember"), "bulk"), confirmEmpty: true });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /of fern is inside the synced store of ember/);
+  });
+
   test("changing the default bulk root writes bulk_root and moves nothing", async () => {
     const before = listing(join(root, "bulk"));
     const res = await post("lantern", { bulkRoot: join(root, "bulk-2"), confirmEmpty: true });
@@ -288,6 +314,8 @@ describe("editing the storage roots from Settings", () => {
     assert.equal(written().bulk_root, join(root, "bulk-2"));
     assert.deepEqual(listing(join(root, "bulk")), before);
     assert.equal(existsSync(join(root, "bulk-2")), true);
+    assert.equal(bulkRootInConfig(store("fern"), config), join(root, "bulk-2", "fern"));
+    assert.equal(bulkRootInConfig(store("ember"), config), join(root, "ember-bulk"));
   });
 });
 
@@ -340,6 +368,8 @@ describe("the id hint and a single-store config", () => {
       { store: join(root, "store") },
       { ASSETSMITH_STORE: join(root, "other-store") },
     );
+    const state = (await (await fetch(`${base}/p/default/api/settings`)).json()) as { canChangeRoots: boolean };
+    assert.equal(state.canChangeRoots, false);
     const res = await fetch(`${base}/p/default/api/settings/roots`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
