@@ -68,7 +68,7 @@ describe("the queue position and the running count", () => {
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";
 
-  test("the lane row shows n of m running, a queued step its place, and the sidebar counter opens Runs", {
+  test("the lane row shows n of m running, a queued step its place, and the top bar counts it and opens History", {
     skip,
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
@@ -79,11 +79,11 @@ describe("the queue position and the running count", () => {
         await browser.evaluate<string>(`document.querySelector('[data-row="previews"] .row-counts').textContent`),
         /1 of 1 running/,
       );
-      const counter = await browser.evaluate<string>(`document.querySelector('[data-live-counter]').textContent`);
+      const counter = await browser.evaluate<string>(`document.querySelector('.machine-pill').textContent`);
       assert.match(counter, /1 running/);
       assert.match(await browser.evaluate<string>("document.title"), /^\(1 running\) /);
 
-      await browser.evaluate(`document.querySelector('[data-live-counter]').click()`);
+      await browser.evaluate(`document.querySelector('#bar a[href="/p/demo/runs"]').click()`);
       await browser.until("location.pathname === '/p/demo/runs' && document.querySelector('[data-run]')", "Runs");
       await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action="toggle-run"]').click()`);
       await browser.until(`document.querySelector('[data-run="crate|b1"] .step .state-chip')`, "the steps of crate");

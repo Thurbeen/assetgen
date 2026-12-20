@@ -103,7 +103,7 @@ describe("the onboarding wizard in a browser", {
         assert.deepEqual(await smallTargets(), []);
         await snapshot(viewport, "3-project");
         await click('.wizard-form [type="submit"]');
-        await browser.until(shown("Open Home"), "the done step");
+        await browser.until(shown("Open Start"), "the done step");
         assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
         await snapshot(viewport, "4-done");
 
@@ -117,7 +117,7 @@ describe("the onboarding wizard in a browser", {
           },
         ]);
         await click(".wizard-actions a.btn");
-        await browser.until(`location.pathname === "/p/lantern-grove/home"`, "Home of the new project");
+        await browser.until(`location.pathname === "/p/lantern-grove/start"`, "Start of the new project");
         await browser.open(`${base}/p/lantern-grove/settings`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
