@@ -523,6 +523,22 @@ describe("assetsmith dashboard in a browser", {
     }
   });
 
+  test("the sidebar and the phone app bar show the app icon", async () => {
+    for (const viewport of [desktop, phones[0]]) {
+      await at(viewport, "/home");
+      const marks = await browser.evaluate<{ tag: string; path: string; drawn: boolean }[]>(
+        `[...document.querySelectorAll('.sigil')].filter((m) => m.getClientRects().length).map((m) => ({
+          tag: m.tagName,
+          path: m.src ? new URL(m.src).pathname : '',
+          drawn: m.complete && m.naturalWidth > 0,
+        }))`,
+      );
+      assert.ok(marks.length > 0, `${viewport.name} shows no brand mark`);
+      for (const mark of marks)
+        assert.deepEqual(mark, { tag: "IMG", path: "/icon-small.svg", drawn: true }, viewport.name);
+    }
+  });
+
   test("the fullscreen viewer is a dialog that traps focus and gives it back", async () => {
     await at(desktop, "/review");
     await browser.evaluate("document.querySelector('.stage .zoom').focus()");
