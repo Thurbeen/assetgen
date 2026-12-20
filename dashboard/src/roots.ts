@@ -95,6 +95,8 @@ function overlaps(layout: Layout[]): string[] {
     for (const b of layout) {
       if (a.bulk && within(a.bulk, b.store))
         problems.push(`the bulk folder ${a.bulk} of ${a.id} is inside the synced store of ${b.id}`);
+      else if (a.bulk && within(b.store, a.bulk))
+        problems.push(`the bulk folder ${a.bulk} of ${a.id} holds the synced store of ${b.id}`);
       if (b.id === a.id) continue;
       if (b.bulk && within(b.bulk, a.store))
         problems.push(`the bulk folder ${b.bulk} of ${b.id} would be inside the synced store of ${a.id}`);
@@ -133,10 +135,13 @@ export function rootsCheck(dashboard: Dashboard, config: Config, body: unknown) 
   if (!entryOf(raw, config.id)) throw new Refused(409, `the config file does not list ${config.id}`);
   const change = changeOf(body);
   const target = Object.values(change)[0] as string;
-  if ("store" in change && !raw.projects && expandHome(raw.store ?? "") !== config.store)
+  if (!raw.projects && expandHome(raw.store ?? "") !== config.store)
     throw new Refused(409, "this store comes from --store or ASSETSMITH_STORE, not from the config file");
   const layout = layoutAfter(dashboard, raw, config, change);
-  const busy = layout.filter((project) => project.changed && inProgress(project.store));
+  const storeNow = (id: string) => dashboard.projects.find((project) => project.id === id)?.store ?? "";
+  const busy = layout.filter(
+    (project) => project.changed && (inProgress(project.store) || inProgress(storeNow(project.id))),
+  );
   const problems = [
     ...usable(target),
     ...overlaps(layout),
@@ -174,8 +179,8 @@ function edited(raw: RawConfig, id: string, change: Change): RawConfig {
   return { ...raw, projects: raw.projects.map((project) => (project.id === id ? { ...project, ...field } : project)) };
 }
 
-function reload(dashboard: Dashboard, configFile: string, raw: RawConfig, config: Config) {
-  const storeFlag = raw.projects ? undefined : expandHome(raw.store ?? config.store);
+function reload(dashboard: Dashboard, configFile: string, raw: RawConfig) {
+  const storeFlag = raw.projects ? undefined : expandHome(raw.store as string);
   const fresh = loadDashboard(configFile, storeFlag);
   for (const project of dashboard.projects) {
     const loaded = fresh.projects.find(({ id }) => id === project.id);
@@ -198,6 +203,6 @@ export function changeRoot(dashboard: Dashboard, config: Config, body: unknown, 
   backup(configFile, env);
   const next = edited(raw, config.id, change);
   writeJsonAtomic(configFile, next);
-  reload(dashboard, configFile, next, config);
+  reload(dashboard, configFile, next);
   return report;
 }

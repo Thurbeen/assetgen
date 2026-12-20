@@ -34,7 +34,7 @@ const freeBytesOf = (path: string) => {
   return stats.bavail * stats.bsize;
 };
 
-function root(project: Config) {
+function root(project: Config, listsProjects: boolean) {
   const exists = existsSync(project.store);
   const bulkExists = project.bulk !== undefined && existsSync(project.bulk);
   return {
@@ -47,24 +47,24 @@ function root(project: Config) {
     bulk: project.bulk ?? null,
     bulkExists,
     ...(bulkExists ? { bulkFreeBytes: freeBytesOf(project.bulk as string) } : {}),
-    ...(project.id === PLACEHOLDER_ID ? { idHint: ID_HINT } : {}),
+    ...(listsProjects && project.id === PLACEHOLDER_ID ? { idHint: ID_HINT } : {}),
   };
 }
 
-function bulkRootOf(dashboard: Dashboard): string | null {
-  if (!dashboard.configFile || !existsSync(dashboard.configFile)) return null;
-  const raw = JSON.parse(readFileSync(dashboard.configFile, "utf8")) as { bulk_root?: unknown };
-  return typeof raw.bulk_root === "string" && raw.bulk_root ? raw.bulk_root : null;
+function rawConfig(dashboard: Dashboard): { bulk_root?: unknown; projects?: unknown } {
+  if (!dashboard.configFile || !existsSync(dashboard.configFile)) return {};
+  return JSON.parse(readFileSync(dashboard.configFile, "utf8"));
 }
 
 export async function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {
   const settings = existsSync(config.store) ? readSettings(config.store) : { version: 2 as const };
   const control = config.fleet?.control;
   const keychain = await keychainStatus(env);
+  const raw = rawConfig(dashboard);
   return {
     configFile: dashboard.configFile ?? null,
-    roots: dashboard.projects.map(root),
-    bulkRoot: bulkRootOf(dashboard),
+    roots: dashboard.projects.map((project) => root(project, Array.isArray(raw.projects))),
+    bulkRoot: typeof raw.bulk_root === "string" && raw.bulk_root ? raw.bulk_root : null,
     canChangeRoots: control !== undefined && identityOf(control) !== "none" && dashboard.configFile !== undefined,
     rental: {
       provider: "RunPod",

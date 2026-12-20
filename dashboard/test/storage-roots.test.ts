@@ -193,6 +193,23 @@ describe("editing the storage roots from Settings", () => {
     }
   });
 
+  test("a store change while a run holds the current store's runner lock is refused", async () => {
+    const lock = (await tryLock(runnerLockName(store("lantern")), "test")) as Lock;
+    try {
+      const res = await post("lantern", { store: join(root, "synced-3", "lantern-store"), confirmEmpty: true });
+      assert.equal(res.status, 409);
+      assert.match(((await res.json()) as { error: string }).error, /in progress/);
+    } finally {
+      await lock.release();
+    }
+  });
+
+  test("a bulk folder that holds a synced store is refused", async () => {
+    const res = await post("lantern", { bulk: join(root, "synced"), confirmEmpty: true });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /holds the synced store/);
+  });
+
   test("a change while a batch of the project is running is refused", async () => {
     const entry = addToQueue(store("ember"), {
       version: 2,
@@ -274,26 +291,62 @@ describe("editing the storage roots from Settings", () => {
   });
 });
 
-describe("a project whose id is default", () => {
+describe("the id hint and a single-store config", () => {
   let root: string;
-  let base: string;
-  let server: ChildProcess;
+  let servers: ChildProcess[] = [];
 
-  before(async () => {
+  before(() => {
     root = mkdtempSync(join(tmpdir(), "assetsmith-roots-default-"));
     mkdirSync(join(root, "store"));
-    const config = join(root, "dashboard.json");
-    writeJson(config, { title: "Fixture", store: join(root, "store"), bulk_root: join(root, "bulk") });
-    ({ base, server } = await startDashboard(config, { XDG_STATE_HOME: join(root, "state") }));
+    mkdirSync(join(root, "other-store"));
+    writeFileSync(join(root, "secret"), `${SECRET}\n`);
   });
 
   after(() => {
-    server.kill();
+    for (const server of servers) server.kill();
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("its root carries a hint to set a real id", async () => {
-    const { roots } = (await (await fetch(`${base}/p/default/api/settings`)).json()) as { roots: Root[] };
-    assert.match(roots[0]?.idHint ?? "", /set a real project id/i);
+  const start = async (name: string, data: object, env: Record<string, string> = {}) => {
+    const config = join(root, name, "dashboard.json");
+    writeJson(config, {
+      title: "Fixture",
+      fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
+      ...data,
+    });
+    const started = await startDashboard(config, { XDG_STATE_HOME: join(root, "state"), ...env });
+    servers = [...servers, started.server];
+    return { ...started, config };
+  };
+  const rootsAt = async (base: string) =>
+    ((await (await fetch(`${base}/p/default/api/settings`)).json()) as { roots: Root[] }).roots;
+
+  test("a listed project with the id default carries a hint to set a real id", async () => {
+    const { base } = await start("listed", {
+      bulk_root: join(root, "bulk"),
+      projects: [{ id: "default", name: "Demo", store: join(root, "store") }],
+    });
+    assert.match((await rootsAt(base))[0]?.idHint ?? "", /set a real project id/i);
+  });
+
+  test("a single-store config, whose bulk root is not split by id, carries no hint", async () => {
+    const { base } = await start("single", { store: join(root, "store"), bulk_root: join(root, "bulk") });
+    assert.equal((await rootsAt(base))[0]?.idHint, undefined);
+  });
+
+  test("a single-store config whose store comes from the environment refuses every root change", async () => {
+    const { base, config } = await start(
+      "env",
+      { store: join(root, "store") },
+      { ASSETSMITH_STORE: join(root, "other-store") },
+    );
+    const res = await fetch(`${base}/p/default/api/settings/roots`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      body: JSON.stringify({ bulk: join(root, "bulk-x"), confirmEmpty: true }),
+    });
+    assert.equal(res.status, 409);
+    assert.match(((await res.json()) as { error: string }).error, /--store or ASSETSMITH_STORE/);
+    assert.equal(JSON.parse(readFileSync(config, "utf8")).bulk, undefined);
   });
 });
