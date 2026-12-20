@@ -13,7 +13,7 @@ import { approveWinner } from "./shape-tries.ts";
 import { parseBatch } from "./documents.ts";
 import { refuseOverAgentCap } from "./estimate.ts";
 import { addToQueue, assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
-import { runLines, runLocally } from "./runner/local.ts";
+import { queueBatch, resumeCapped, runLines, runLocally } from "./runner/local.ts";
 import { resumeBatch, stopBatch } from "./runner/stop.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
@@ -181,9 +181,7 @@ async function main(): Promise<number> {
   }
   if (command === "queue" && rest.length === 2 && rest[0] === "add") {
     const file = rest[1] as string;
-    const batch = parseBatch(readBatchFile(file), file);
-    refuseOverAgentCap(store as string, batch.stages, batch.assets.length, agentTask);
-    const entry = addToQueue(store as string, batch, file);
+    const entry = queueBatch(store as string, readBatchFile(file), file, agentTask);
     print({ added: entry.batch.name, state: entry.state }, () => [
       `added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`,
     ]);
@@ -211,9 +209,7 @@ async function main(): Promise<number> {
   }
   if (command === "resume" && rest.length === 0) {
     if (!values.batch) refuse("resume needs --batch NAME");
-    const stopped = readQueue(store as string).find((entry) => entry.batch.name === values.batch)?.batch;
-    if (stopped) refuseOverAgentCap(store as string, stopped.stages, stopped.assets.length, agentTask);
-    const resumed = await resumeBatch(store as string, values.batch);
+    const resumed = await resumeCapped(store as string, values.batch, agentTask);
     print({ resumed: values.batch, jobs: resumed }, () => [
       ...resumed.map((job) => `resumed  ${job.asset}  ${job.stage}  ${job.round}`),
       `batch ${values.batch}: the next run starts its stopped jobs again`,

@@ -1,9 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { envVar } from "../compat.ts";
+import { parseBatch } from "../documents.ts";
+import { refuseOverAgentCap } from "../estimate.ts";
 import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
 import { GPU_LOCK_NAME } from "./lock.ts";
+import { addToQueue, readQueue } from "./queue.ts";
+import { resumeBatch } from "./stop.ts";
 import { type RunReport, runQueue } from "./runner.ts";
 
 const EXIT_FAILED = 1;
@@ -62,4 +66,16 @@ export function runLines(report: RunReport): string[] {
     ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
     `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
   ];
+}
+
+export function queueBatch(store: string, raw: unknown, file: string, agentTask: string | undefined) {
+  const batch = parseBatch(raw, file);
+  refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  return addToQueue(store, batch, file);
+}
+
+export function resumeCapped(store: string, name: string, agentTask: string | undefined) {
+  const stopped = readQueue(store).find((entry) => entry.batch.name === name)?.batch;
+  if (stopped) refuseOverAgentCap(store, stopped.stages, stopped.assets.length, agentTask);
+  return resumeBatch(store, name);
 }

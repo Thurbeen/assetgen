@@ -29,6 +29,8 @@ To move a project's store, bulk folder or the default bulk root: `$ settings set
 
 ## Gates and reviews
 
+Before a pick or a redo, read what it would cost: `$ estimate pick <asset> <round> <design>` or `$ estimate redo <asset> <stage>`. A run that would rent more than `rentals.agentCap` is refused for an agent, and every call from this command line counts as an agent's. When that happens, report the refusal to the person; do not look for a way around it.
+
 1. `$ gate list` shows each gate and the assets waiting at it.
 2. Gate 1: `$ run list` lists each asset's preview rounds and their designs. Read the designs, then `$ gate pick <asset> <round> <design>`. When rentals are off, the pick is recorded and batch A waits for a rental.
 3. To change a pick that already started: `$ gate repick <asset> <round> <design>`. It stops that pick's batch A and keeps its outputs. `$ gate restore <asset> <round> <design>` makes an earlier pick current again.

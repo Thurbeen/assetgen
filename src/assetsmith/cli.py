@@ -23,6 +23,7 @@ The app's own commands work on the asset store the dashboard and the desktop app
   assetsmith batch list|add|run|stop|resume
   assetsmith gate list|pick|repick|restore
   assetsmith review approve|redo|pass
+  assetsmith estimate pick|redo
   assetsmith run list|show
   assetsmith settings get|set
 
@@ -49,7 +50,7 @@ def legacy_main() -> None:
     main()
 
 
-APP_NOUNS = ("project", "batch", "gate", "review", "settings")
+APP_NOUNS = ("project", "batch", "gate", "review", "estimate", "settings")
 APP_RUN_VERBS = ("list", "show")
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"

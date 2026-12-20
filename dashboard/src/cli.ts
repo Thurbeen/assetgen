@@ -5,10 +5,10 @@ import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { migrateLegacyRoots, NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
-import { runLines, runLocally } from "../../core/src/runner/local.ts";
-import { addToQueue, Refusal } from "../../core/src/runner/queue.ts";
+import { queueBatch, resumeCapped, runLines, runLocally } from "../../core/src/runner/local.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
-import { resumeBatch, stopBatch } from "../../core/src/runner/stop.ts";
+import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -88,7 +88,16 @@ const review = (decision: string) =>
     }),
   );
 
+const COMMAND_LINE = "a request from the command line, which counts as an agent's";
+
+const agentTaskOf = (env: NodeJS.ProcessEnv) => (env.FLEET_TASK ? `Fleet Task ${env.FLEET_TASK}` : COMMAND_LINE);
+
 const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
+
+const estimated = (result: { runsOn: string; seconds: number | null; cost: number | null } | null) =>
+  result
+    ? `${result.runsOn}, ${result.seconds === null ? "no history yet" : `about ${Math.round(result.seconds)} s`}${result.cost === null ? "" : `, $${result.cost.toFixed(2)}`}`
+    : "nothing would run";
 
 const picked = (result: { batch: string | null; waiting?: string }) =>
   result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`;
@@ -127,7 +136,8 @@ export const COMMANDS: Record<string, Command> = {
     usage: "batch add FILE",
     help: "check a batch file and put it in the queue",
     run: (call) => {
-      const entry = addToQueue(store(call), json(call.args[0] as string), call.args[0] as string);
+      const file = call.args[0] as string;
+      const entry = queueBatch(store(call), json(file), file, call.scope().agentTask);
       return { added: entry.batch.name, state: entry.state };
     },
     line: (result: { added: string; state: string }) => `batch ${result.added}: ${result.state}`,
@@ -157,7 +167,7 @@ export const COMMANDS: Record<string, Command> = {
     help: "clear a stop: the next batch run starts the stopped jobs again",
     run: async (call) => {
       const [batch] = call.args as [string];
-      return { resumed: batch, jobs: await resumeBatch(store(call), batch) };
+      return { resumed: batch, jobs: await resumeCapped(store(call), batch, call.scope().agentTask) };
     },
     line: (result: { resumed: string }) => `batch ${result.resumed}: resumed`,
   },
@@ -203,6 +213,22 @@ export const COMMANDS: Record<string, Command> = {
     help: "pass a QA gate, as the app's QA button does [--comment TEXT]",
     ...review("qa-passed"),
     line: (result: { decision: string }) => result.decision,
+  },
+  "estimate pick": {
+    usage: "estimate pick ASSET ROUND DESIGN",
+    help: "what a gate pick would run, where, about how long and what it costs, from the store's history",
+    ...onRoute("GET /api/estimate", (operation, { args: [asset, round, design], scope }) =>
+      operation(scope(), { asset, round, design } as Input),
+    ),
+    line: estimated,
+  },
+  "estimate redo": {
+    usage: "estimate redo ASSET STAGE",
+    help: "what a redo of STAGE would run again, from the store's history",
+    ...onRoute("GET /api/estimate", (operation, { args: [asset, stage], scope }) =>
+      operation(scope(), { asset, stage } as Input),
+    ),
+    line: estimated,
   },
   "run list": {
     usage: "run list",
@@ -276,7 +302,7 @@ function scopeOf(values: Values): () => Scope {
       ? dashboard.projects.find((project) => project.id === values.project)
       : dashboard.projects[0];
     if (!config) throw new Usage(`no project ${values.project} in the dashboard config`);
-    scope = { dashboard, config, env: process.env };
+    scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(process.env) };
     return scope;
   };
 }
