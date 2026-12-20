@@ -152,7 +152,7 @@ Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`,
 
 ## Provenance in the files
 
-When the runner takes a stage's outputs from its job folder, it writes the job's provenance into each PNG and `.glb`: `run` (the batch), `round`, `stage`, `asset`, `job_key`, `params_sha256` (the sha256 of the job's params as canonical JSON), `tool` and the `tool_versions` the worker reported. A PNG holds it as JSON in a `tEXt` chunk with the keyword `assetsmith`, a `.glb` in `asset.extras.assetsmith`. The pixels and the mesh are not changed, and the manifest records the sha256 of the stamped file. An output that is one of the job's inputs, unchanged, keeps the stamp of the stage that made it. A file of another format, or one that does not parse as its extension says, is left as it is.
+When the runner takes a stage's outputs from its job folder, it writes the job's provenance into each PNG and `.glb`: `run` (the batch), `round`, `stage`, `asset`, `job_key`, `params_sha256` (the sha256 of the job's params as canonical JSON), `tool` and the `tool_versions` the worker reported. A PNG holds it as JSON in a `tEXt` chunk with the keyword `assetsmith`, a `.glb` in `asset.extras.assetsmith`. The pixels and the mesh are not changed. The stamp goes into the store's copy, and the manifest records its sha256; the file in the job folder stays as `result.json` names it, so a result left by a run that stopped can still be adopted. An output that is one of the job's inputs, unchanged, keeps the stamp of the stage that made it. A file of another format, or one that does not parse as its extension says, is left as it is.
 
 ## Workers
 

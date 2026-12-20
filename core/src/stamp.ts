@@ -140,13 +140,15 @@ function attempt<T>(work: () => T): T | undefined {
   }
 }
 
-export function stampFile(path: string, stamp: Stamp): boolean {
+export function stampedBytes(path: string, stamp: Stamp): Buffer | undefined {
   const format = formatOf(path);
-  if (!format) return false;
-  const stamped = attempt(() => format.write(readFileSync(path), stamp));
-  if (!stamped) return false;
-  writeFileSync(path, stamped);
-  return true;
+  return format && attempt(() => format.write(readFileSync(path), stamp));
+}
+
+export function stampFile(path: string, stamp: Stamp): boolean {
+  const stamped = stampedBytes(path, stamp);
+  if (stamped) writeFileSync(path, stamped);
+  return stamped !== undefined;
 }
 
 const isStamp = (value: unknown): value is Stamp =>

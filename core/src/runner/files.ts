@@ -19,7 +19,7 @@ function replaceThroughTemporary(path: string, fill: (temporary: string) => void
   syncPath(dirname(path));
 }
 
-export function writeFileAtomic(path: string, content: string) {
+export function writeFileAtomic(path: string, content: string | Uint8Array) {
   replaceThroughTemporary(path, (temporary) => writeFileSync(temporary, content));
 }
 

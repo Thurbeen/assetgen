@@ -13,11 +13,11 @@ import {
   rentedGroupsOf,
 } from "../rental/provisioner.ts";
 import { readJson } from "../store.ts";
-import { type Stamp, stampFile } from "../stamp.ts";
+import { type Stamp, stampedBytes } from "../stamp.ts";
 import { canonicalJson } from "./key.ts";
 import { sha256OfFile } from "../verify.ts";
 import type { Publisher } from "./events.ts";
-import { copyFileAtomic, own, writeJsonAtomic } from "./files.ts";
+import { copyFileAtomic, own, writeFileAtomic, writeJsonAtomic } from "./files.ts";
 import { busyUsers, type GpuProbe } from "./gpu.ts";
 import { lock, type Lock, runnerLockName, tryLock } from "./lock.ts";
 import { openFinding } from "./findings.ts";
@@ -198,7 +198,7 @@ function stampOf(run: string, job: Job, result: JobResult): Stamp {
   };
 }
 
-async function adoptOutputs(
+export async function adoptOutputs(
   store: string,
   dir: string,
   run: string,
@@ -222,9 +222,11 @@ async function adoptOutputs(
   for (const [file, sha256] of Object.entries(result.outputs)) {
     const path = `${job.stage}/${job.round}/${file}`;
     const written = join(dir, job.output_dir, file);
-    const stamped = !inputs.has(sha256) && stampFile(written, stamp);
-    copyFileAtomic(written, newFileIn(store, `${job.asset}/${path}`));
-    adopted[path] = stamped ? await sha256OfFile(written) : sha256;
+    const destination = newFileIn(store, `${job.asset}/${path}`);
+    const stamped = inputs.has(sha256) ? undefined : stampedBytes(written, stamp);
+    if (stamped) writeFileAtomic(destination, stamped);
+    else copyFileAtomic(written, destination);
+    adopted[path] = stamped ? createHash("sha256").update(stamped).digest("hex") : sha256;
   }
   return adopted;
 }
