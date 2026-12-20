@@ -8,7 +8,7 @@ import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
-import { queueStageOnly, resumeCapped } from "../../core/src/runner/local.ts";
+import { queueRerun, queueStageOnly, rerunSource, resumeCapped } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
@@ -428,4 +428,27 @@ export function stopAfter(config: Config, body: unknown) {
 export function resumeRun(config: Config, body: unknown, agentTask?: string) {
   const batch = text(requestOf(body).batch, "batch");
   return refusingAs409(async () => ({ resumed: batch, jobs: await resumeCapped(config.store, batch, agentTask) }));
+}
+
+const optionalText = (value: unknown, name: string) =>
+  value === undefined || value === "" ? undefined : text(value, name);
+
+export function rerunParams(config: Config, query: URLSearchParams) {
+  const asset = text(query.get("asset") ?? undefined, "asset");
+  const stage = text(query.get("stage") ?? undefined, "stage");
+  const round = optionalText(query.get("round") ?? undefined, "round");
+  return refusingAs409(() => rerunSource(config.store, { asset, stage, ...(round ? { round } : {}) }));
+}
+
+export function rerun(config: Config, body: unknown, agentTask?: string) {
+  const request = requestOf(body);
+  const asset = text(request.asset, "asset");
+  const stage = text(request.stage, "stage");
+  const round = optionalText(request.round, "round");
+  if (typeof request.params !== "object" || request.params === null || Array.isArray(request.params))
+    throw new Refused(400, "params must be a JSON object");
+  const params = request.params as Record<string, unknown>;
+  return refusingAs409(() => ({
+    batch: queueRerun(config.store, { asset, stage, params, ...(round ? { round } : {}) }, agentTask).batch.name,
+  }));
 }

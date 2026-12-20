@@ -151,7 +151,15 @@ type Decision = {
   notified?: Record<string, boolean>;
   reopens?: string[];
 };
+type FileStamp = {
+  run: string;
+  job_key: string;
+  params_sha256: string;
+  tool: { name: string; version: string };
+  tool_versions: Record<string, string>;
+};
 type Provenance = {
+  asset: string;
   stage: string;
   round: string;
   prompt: string | null;
@@ -165,6 +173,9 @@ type Provenance = {
   references: string[];
   adapters: { name: string; sha256: string }[];
   rules: string[];
+  stamp: FileStamp | null;
+  stampMissing: boolean;
+  rerun: boolean;
 };
 
 type ReviewItem = {
@@ -856,14 +867,30 @@ function provenancePanel(path: string | undefined): string {
     ["Adapters", p.adapters.map((a) => `${a.name} ${a.sha256.slice(0, 12)}`).join(", ") || null],
     ["Rules", p.rules.join(" · ") || null],
     ["Stage", `${p.stage} · round ${p.round}`],
+    ["Run", p.stamp?.run ?? null],
+    ["Params hash", p.stamp ? p.stamp.params_sha256.slice(0, 12) : null],
+    [
+      "Tools",
+      p.stamp
+        ? [
+            `${p.stamp.tool.name} ${p.stamp.tool.version}`,
+            ...Object.entries(p.stamp.tool_versions).map((t) => t.join(" ")),
+          ]
+            .filter((tool, i, all) => all.indexOf(tool) === i)
+            .join(", ")
+        : null,
+    ],
   ];
+  const lost = p.stampMissing
+    ? `<p class="note stamp-missing" role="note">${icon("alert", "sm")} This file carries no provenance of its own: it was made before files carried it, or saved again by another program. The details below come from the store.</p>`
+    : "";
   const prompt = p.prompt
     ? `<div class="prompt-head"><span class="label">Prompt</span><button class="btn ghost" data-action="copy-prompt">${icon("copy", "sm")} Copy</button></div><pre class="prompt" data-keep-scroll="prompt">${esc(p.prompt)}</pre>`
     : `<p class="note">No prompt recorded for this image.</p>`;
-  return `<details class="provenance" data-path="${esc(path)}" ${state.provenanceOpen ? "open" : ""}><summary>Provenance</summary>${prompt}<dl>${details
+  return `<details class="provenance" data-path="${esc(path)}" ${state.provenanceOpen ? "open" : ""}><summary>Provenance</summary>${lost}${prompt}<dl>${details
     .filter(([, value]) => value)
     .map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`)
-    .join("")}</dl></details>`;
+    .join("")}</dl>${p.rerun ? rerunButton(p.asset, p.stage, p.round) : ""}</details>`;
 }
 
 async function copyPrompt(target: HTMLElement) {
@@ -1883,6 +1910,11 @@ document.addEventListener("click", (event) => {
       return closeLightbox();
     case "copy-prompt":
       return void copyPrompt(target);
+    case "rerun": {
+      const button = target.closest<HTMLElement>("[data-action]");
+      if (button) void rerunFromHere(button);
+      return;
+    }
     case "zoom":
       if (box) box.zoomed = !box.zoomed;
       return renderLightbox();
@@ -2986,7 +3018,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
     ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`)}
-    ${metrics}${checks}${findings}${decisions}${stepActions(asset, run, step)}
+    ${metrics}${checks}${findings}${decisions}${stepActions(asset, run, step)}${state.steps?.runner && step.kind === "stage" && step.round && step.outputs.length ? rerunButton(asset, step.stage, step.round) : ""}
     ${step.log ? `<details class="log"><summary>Log</summary><pre>${esc(step.log)}</pre></details>` : ""}
   </li>`;
 }
@@ -3202,14 +3234,82 @@ function workflowView(): string {
     <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
 }
 
-async function confirmEstimate(query: Record<string, string>, what: string, ok: string): Promise<boolean> {
+async function askWithEstimate(
+  query: Record<string, string>,
+  what: string,
+  ok: string,
+  more = "",
+): Promise<HTMLFormElement | undefined> {
   const res = await fetch(`${BASE}/api/estimate?${new URLSearchParams(query)}`);
   const found = (await res.json().catch(() => ({}))) as RunEstimate | null | { error?: string };
   if (!res.ok) {
     toast(`No estimate, nothing sent: ${(found as { error?: string } | null)?.error ?? res.status}`, "error");
-    return false;
+    return undefined;
   }
-  return Boolean(await choose(`<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null)}`, ok));
+  return choose(`<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null)}${more}`, ok);
+}
+
+async function confirmEstimate(query: Record<string, string>, what: string, ok: string): Promise<boolean> {
+  return Boolean(await askWithEstimate(query, what, ok));
+}
+
+function rerunButton(asset: string, stage: string, round: string): string {
+  return `<button class="btn ghost" data-action="rerun" data-asset="${esc(asset)}" data-stage="${esc(stage)}" data-round="${esc(round)}">${icon("runs", "sm")} Rerun from here</button>`;
+}
+
+type Scalar = string | number | boolean;
+const isScalar = (value: unknown): value is Scalar => ["string", "number", "boolean"].includes(typeof value);
+
+function paramField(name: string, value: Scalar): string {
+  const field = `name="param:${esc(name)}" aria-label="${esc(name)}"`;
+  const input =
+    typeof value === "boolean"
+      ? `<input type="checkbox" ${field}${value ? " checked" : ""}>`
+      : `<input type="${typeof value === "number" ? "number" : "text"}"${typeof value === "number" ? ' step="any"' : ""} ${field} value="${esc(String(value))}">`;
+  return `<label class="param"><span class="mono">${esc(name)}</span>${input}</label>`;
+}
+
+function editedParams(form: HTMLFormElement, params: Record<string, unknown>): Record<string, unknown> {
+  const data = new FormData(form);
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => {
+      if (!isScalar(value)) return [name, value];
+      if (typeof value === "boolean") return [name, data.has(`param:${name}`)];
+      const given = String(data.get(`param:${name}`) ?? "");
+      if (typeof value === "number") return [name, given.trim() === "" ? value : Number(given)];
+      return [name, given];
+    }),
+  );
+}
+
+async function rerunFromHere(button: HTMLElement) {
+  const asset = button.dataset.asset ?? "";
+  const stage = button.dataset.stage ?? "";
+  const query = new URLSearchParams({ asset, stage, round: button.dataset.round ?? "" });
+  const res = await fetch(`${BASE}/api/stages/rerun?${query}`);
+  const source = (await res.json().catch(() => ({}))) as {
+    round?: string;
+    params?: Record<string, unknown>;
+    error?: string;
+  };
+  if (!res.ok || !source.params || !source.round) {
+    toast(`Nothing sent: ${source.error ?? res.status}`, "error");
+    return;
+  }
+  const { params, round } = source;
+  const fields = Object.entries(params).flatMap(([name, value]) => (isScalar(value) ? [paramField(name, value)] : []));
+  const form = await askWithEstimate(
+    { asset, stage, alone: "true" },
+    `Rerun ${stage} of ${asset} from round ${round}?`,
+    "Queue the rerun",
+    `<p class="note">It runs as a new round; round ${esc(round)} stays as it is. Change at least one param, such as the seed: the same params give the job already produced.</p><div class="rerun-params">${fields.join("") || `<p class="note">This stage records no param to change.</p>`}</div>`,
+  );
+  if (!form) return;
+  await sendRunAction(
+    "stages/rerun",
+    { asset, stage, round, params: editedParams(form, params) },
+    `${stage} of ${asset} queued again as a new round`,
+  );
 }
 
 function confirmRun(holder: HTMLElement, picking: boolean, round: string, design: number): Promise<boolean> {

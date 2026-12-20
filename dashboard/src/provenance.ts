@@ -1,7 +1,12 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { PIPELINE } from "../../core/src/runner/queue.ts";
+import { fileIn } from "../../core/src/bulk.ts";
+import { carriesStamps, readStamp, type Stamp } from "../../core/src/stamp.ts";
 import { readJson } from "./monitor.ts";
 
 export type Provenance = {
+  asset: string;
   stage: string;
   round: string;
   prompt: string | null;
@@ -15,7 +20,12 @@ export type Provenance = {
   references: string[];
   adapters: { name: string; sha256: string }[];
   rules: string[];
+  stamp: Stamp | null;
+  stampMissing: boolean;
+  rerun: boolean;
 };
+
+type Recorded = Omit<Provenance, "asset" | "stamp" | "stampMissing" | "rerun">;
 
 type Fields = Record<string, unknown>;
 type Draw = { output?: unknown; prompt?: unknown; references?: unknown; seed?: unknown };
@@ -49,7 +59,7 @@ function promptOf(record: StageRecord, file: string, draw: Draw | undefined): st
   return text(draw?.prompt, byFile, bySide, single(metrics.prompt), single(record.prompt));
 }
 
-function provenanceIn(stage: string, round: string, record: StageRecord, file: string): Provenance {
+function provenanceIn(stage: string, round: string, record: StageRecord, file: string): Recorded {
   const params = fields(record.params);
   const metrics = fields(record.metrics);
   const recorded = fields(record.provenance);
@@ -81,14 +91,38 @@ function provenanceIn(stage: string, round: string, record: StageRecord, file: s
   };
 }
 
-export function provenanceOf(store: string, path: string): Provenance | undefined {
-  const [asset, ...rest] = path.split("/");
-  const file = rest.join("/");
-  if (!asset || !SAFE_ASSET.test(asset) || !file) return undefined;
+const UNRECORDED: Omit<Recorded, "stage" | "round"> = {
+  prompt: null,
+  model: null,
+  revision: null,
+  seed: null,
+  steps: null,
+  guidance: null,
+  width: null,
+  height: null,
+  references: [],
+  adapters: [],
+  rules: [],
+};
+
+function recordedIn(store: string, asset: string, file: string): Recorded | undefined {
   const manifest = readJson<Manifest>(join(store, asset, "manifest.json"), {});
   for (const [round, entry] of Object.entries(manifest.rounds ?? {}))
     for (const [stage, record] of Object.entries(entry.stages ?? {}))
       if (Object.hasOwn(fields(record.files ?? record.outputs), file))
-        return provenanceIn(stage, round, record, rest.at(-1) as string);
+        return provenanceIn(stage, round, record, file.split("/").at(-1) as string);
+  return undefined;
+}
+
+export function provenanceOf(store: string, path: string): Provenance | undefined {
+  const [asset, ...rest] = path.split("/");
+  const file = rest.join("/");
+  if (!asset || !SAFE_ASSET.test(asset) || !file || rest.includes("..")) return undefined;
+  const stamp = readStamp(fileIn(store, path)) ?? null;
+  const recorded = recordedIn(store, asset, file);
+  const stampMissing = stamp === null && carriesStamps(file) && existsSync(fileIn(store, path));
+  const rerun = existsSync(join(store, PIPELINE, "store.json"));
+  if (recorded) return { asset, ...recorded, stamp, stampMissing, rerun };
+  if (stamp) return { asset, stage: stamp.stage, round: stamp.round, ...UNRECORDED, stamp, stampMissing, rerun };
   return undefined;
 }

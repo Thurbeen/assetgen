@@ -596,3 +596,22 @@ describe("run only this stage and stop after shape do on the command line what t
     }
   });
 });
+
+describe("batch rerun queues a stage again with the edits it is given", () => {
+  test("each --set is a JSON value, else text, sent to the rerun route as the edited params", async () => {
+    const routes = ROUTES as Record<string, unknown>;
+    const real = routes["POST /api/stages/rerun"];
+    const sent: unknown[] = [];
+    routes["POST /api/stages/rerun"] = (_scope: unknown, body: unknown) => sent.push(body);
+    try {
+      await COMMANDS["batch rerun"]?.run({
+        args: ["kettle", "concept", "r1"],
+        values: { json: true, help: false, check: false, "confirm-empty": false, set: ["seed=8", "style=matte"] },
+        scope: () => ({}) as Scope,
+      });
+    } finally {
+      routes["POST /api/stages/rerun"] = real;
+    }
+    assert.deepEqual(sent, [{ asset: "kettle", stage: "concept", round: "r1", params: { seed: 8, style: "matte" } }]);
+  });
+});

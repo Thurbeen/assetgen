@@ -6,7 +6,9 @@ import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
 import { GPU_LOCK_NAME } from "./lock.ts";
-import { applyReviews, loadManifests, planBatch, readReviews } from "./plan.ts";
+import { own } from "./files.ts";
+import { canonicalJson } from "./key.ts";
+import { applyReviews, isProduced, loadManifest, loadManifests, planBatch, readReviews } from "./plan.ts";
 import { addToQueue, Refusal, readQueue } from "./queue.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
 import { resumeBatch } from "./stop.ts";
@@ -83,6 +85,10 @@ export function resumeCapped(store: string, name: string, agentTask: string | un
 }
 
 export type StageOnly = { asset: string; stage: string };
+export type RerunSource = StageOnly & { round?: string };
+export type Rerun = RerunSource & { params: Record<string, unknown> };
+
+const RERUN = ".rerun-";
 
 function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
   const needed = new Set([stage]);
@@ -91,38 +97,54 @@ function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
   return batch.stages.filter((definition) => needed.has(definition.stage));
 }
 
-export function stageOnlyBatch(store: string, { asset, stage }: StageOnly): Batch {
+function sourceBatch(queue: QueueEntry[], { asset, stage }: StageOnly): Batch {
   const alone = `.${asset}.${stage}`;
-  const queue = readQueue(store);
   const source = queue.findLast(
     (entry) =>
       !entry.batch.name.endsWith(alone) &&
+      !entry.batch.name.includes(`${alone}${RERUN}`) &&
       entry.batch.assets.some((spec) => spec.id === asset) &&
       entry.batch.stages.some((definition) => definition.stage === stage),
   )?.batch;
   if (!source) throw new Refusal(`no batch in the queue runs ${stage} for ${asset}`);
+  return source;
+}
+
+function aloneBatch(source: Batch, { asset, stage }: StageOnly, name: string, params?: Record<string, unknown>): Batch {
   const { stop_after: _held, ...rest } = source;
-  const batch: Batch = {
+  return {
     ...rest,
-    name: `${source.name}${alone}`,
+    name,
     stages: stagesUpTo(source, stage),
-    assets: source.assets.filter((spec) => spec.id === asset),
+    assets: source.assets
+      .filter((spec) => spec.id === asset)
+      .map((spec) => (params ? { ...spec, params: { ...spec.params, [stage]: params } } : spec)),
   };
+}
+
+function targetPlan(store: string, batch: Batch, { asset, stage }: StageOnly) {
   const entry: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
   const manifests = loadManifests(store, [entry]);
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const target = planBatch(store, batch, manifests, decisions).find((plan) => plan.stage === stage);
   if (target?.kind === "waiting") throw new Refusal(`${stage} of ${asset} cannot run alone: ${target.reason}`);
-  if (target?.kind === "done")
-    throw new Refusal(
-      `${stage} of ${asset} is already produced in round ${batch.round}: ask for a redo to run it again`,
-    );
   if (target?.kind === "runnable" && target.previous?.state === "stopped")
     throw new Refusal(
       `${stage} of ${asset} is stopped: ${target.previous.stop?.reason ?? "by a person"}; resume its batch to run it`,
     );
+  return target;
+}
+
+export function stageOnlyBatch(store: string, request: StageOnly): Batch {
+  const queue = readQueue(store);
+  const source = sourceBatch(queue, request);
+  const batch = aloneBatch(source, request, `${source.name}.${request.asset}.${request.stage}`);
+  if (targetPlan(store, batch, request)?.kind === "done")
+    throw new Refusal(
+      `${request.stage} of ${request.asset} is already produced in round ${batch.round}: ask for a redo to run it again`,
+    );
   if (queue.some((queued) => queued.batch.name === batch.name))
-    throw new Refusal(`${stage} of ${asset} is already queued alone in batch ${batch.name}`);
+    throw new Refusal(`${request.stage} of ${request.asset} is already queued alone in batch ${batch.name}`);
   return batch;
 }
 
@@ -131,4 +153,50 @@ export function queueStageOnly(store: string, request: StageOnly, agentTask: str
   const target = batch.stages.filter((definition) => definition.stage === request.stage);
   refuseOverAgentCap(store, target, 1, agentTask);
   return addToQueue(store, batch, `the ${request.stage} of ${request.asset} alone`);
+}
+
+const ASSET_NAME = /^[A-Za-z0-9][\w.-]*$/;
+
+function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
+  if (!ASSET_NAME.test(asset) || asset.includes("..")) throw new Refusal(`${asset} is not an asset name`);
+  const rounds = Object.entries(loadManifest(store, asset)?.rounds ?? {})
+    .filter(([name]) => round === undefined || name === round)
+    .map(([name, entry]) => ({ name, created: Date.parse(entry.created_at), record: own(entry.stages, stage) }))
+    .filter(({ record }) => isProduced(record))
+    .sort((a, b) => b.created - a.created);
+  const found = rounds[0];
+  if (!found?.record) throw new Refusal(`${asset} has no produced ${stage}${round ? ` in round ${round}` : ""}`);
+  const { redo_comments: _comments, ...params } = found.record.params;
+  return { round: found.name, record: found.record, params };
+}
+
+export function rerunSource(store: string, request: RerunSource) {
+  const { round, params } = rerunRecord(store, request);
+  return { asset: request.asset, stage: request.stage, round, params };
+}
+
+export function rerunBatch(store: string, request: Rerun): Batch {
+  const { round, record, params } = rerunRecord(store, request);
+  const queue = readQueue(store);
+  const source = sourceBatch(queue, request);
+  const prefix = `${source.name}.${request.asset}.${request.stage}${RERUN}`;
+  const earlier = queue.filter((queued) => queued.batch.name.startsWith(prefix)).length;
+  const batch = aloneBatch(source, request, `${prefix}${earlier + 1}`, { ...params, ...request.params });
+  const target = targetPlan(store, batch, request);
+  if (target?.kind === "done")
+    throw new Refusal(
+      `these params give the job ${request.stage} of ${request.asset} already produced in round ${target.round}: change a param to rerun it`,
+    );
+  if (target?.kind === "runnable" && canonicalJson(target.identity.inputs) !== canonicalJson(record.inputs))
+    throw new Refusal(
+      `${request.stage} of ${request.asset} would not run on the inputs of round ${round}: batch ${source.name} now gives it other inputs, so rerun it from the newest round`,
+    );
+  return batch;
+}
+
+export function queueRerun(store: string, request: Rerun, agentTask: string | undefined) {
+  const batch = rerunBatch(store, request);
+  const target = batch.stages.filter((definition) => definition.stage === request.stage);
+  refuseOverAgentCap(store, target, 1, agentTask);
+  return addToQueue(store, batch, `a rerun of the ${request.stage} of ${request.asset}`);
 }

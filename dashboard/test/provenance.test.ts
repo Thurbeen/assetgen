@@ -4,12 +4,24 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { stampFile } from "../../core/src/stamp.ts";
 import { Browser, findChromium, markedPng, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const CONCEPT_PROMPT = "A made-up teapot whose lid is a small cloud. Plain grey background, soft light.";
 const ADAPTER_SHA = "ab".repeat(32);
 const SHA = "cd".repeat(32);
+const UNRECORDED_FILE = "views/r7/concept_right.png";
+const FILE_STAMP = {
+  run: "props-7",
+  round: "r7",
+  stage: "views",
+  asset: "teapot",
+  job_key: "ef".repeat(32),
+  params_sha256: "12".repeat(32),
+  tool: { name: "views", version: "1.0.0" },
+  tool_versions: { views: "1.0.0" },
+};
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -37,10 +49,11 @@ function buildStore(root: string): string {
     "views/r1/concept_left.png",
     "cutout/r1/cutout.png",
   ];
-  for (const file of files) {
+  for (const file of [...files, UNRECORDED_FILE]) {
     mkdirSync(join(store, "teapot", dirname(file)), { recursive: true });
     writeFileSync(join(store, "teapot", file), markedPng(64, 80));
   }
+  stampFile(join(store, "teapot", UNRECORDED_FILE), FILE_STAMP);
   writeJson(join(store, "teapot", "manifest.json"), {
     version: 2,
     project: "Example",
@@ -116,6 +129,9 @@ type Provenance = {
   references: string[];
   adapters: { name: string; sha256: string }[];
   rules: string[];
+  stamp: typeof FILE_STAMP | null;
+  stampMissing: boolean;
+  rerun: boolean;
 };
 
 describe("the prompt and generation details of an image", () => {
@@ -151,6 +167,7 @@ describe("the prompt and generation details of an image", () => {
     const response = await provenance("teapot/concept/r1/concept.png");
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()) as Provenance, {
+      asset: "teapot",
       stage: "concept",
       round: "r1",
       prompt: CONCEPT_PROMPT,
@@ -164,7 +181,18 @@ describe("the prompt and generation details of an image", () => {
       references: [],
       adapters: [{ name: "clay", sha256: ADAPTER_SHA }],
       rules: [],
+      stamp: null,
+      stampMissing: true,
+      rerun: false,
     });
+  });
+
+  test("a file the manifest does not name gives the provenance it carries", async () => {
+    const found = (await (await provenance(`teapot/${UNRECORDED_FILE}`)).json()) as Provenance;
+    assert.deepEqual(
+      [found.stage, found.round, found.prompt, found.stamp, found.stampMissing],
+      ["views", "r7", null, FILE_STAMP, false],
+    );
   });
 
   test("a view gives the prompt recorded for its file, and one drawn before that the prompt of its side", async () => {
@@ -202,6 +230,7 @@ describe("the prompt and generation details of an image", () => {
         seed: string;
         copy: boolean;
         cards: number;
+        notice: string;
       }>(`(() => {
         const box = document.querySelector('.panel .provenance');
         return {
@@ -211,16 +240,22 @@ describe("the prompt and generation details of an image", () => {
           seed: [...box.querySelectorAll('dt')].find((dt) => dt.textContent === 'Seed')?.nextElementSibling.textContent,
           copy: Boolean(box.querySelector('[data-action=copy-prompt]')),
           cards: document.querySelectorAll('.views .provenance, .asset-card .provenance').length,
+          notice: box.querySelector('.stamp-missing')?.textContent.trim() ?? '',
         };
       })()`);
-      assert.deepEqual(panel, {
-        title: "Provenance",
-        prompt: CONCEPT_PROMPT,
-        open: false,
-        seed: "41",
-        copy: true,
-        cards: 0,
-      });
+      assert.match(panel.notice, /carries no provenance of its own/);
+      assert.deepEqual(
+        { ...panel, notice: undefined },
+        {
+          title: "Provenance",
+          prompt: CONCEPT_PROMPT,
+          open: false,
+          seed: "41",
+          copy: true,
+          cards: 0,
+          notice: undefined,
+        },
+      );
       await browser.evaluate("document.querySelector('.stage [data-lightbox]').click()");
       await browser.until("document.querySelector('#lightbox .provenance pre')", "the prompt in the full-screen view");
       assert.equal(
