@@ -1,3 +1,4 @@
+import { estimate, type RunEstimate, readHistory, refuseOverAgentCap } from "./estimate.ts";
 import { designFile, PREVIEW_STAGE, picksOf, stagesFedBy, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
@@ -21,6 +22,7 @@ export type DesignPick = {
   profile: ProjectConfig;
   batchA?: BatchATemplate;
   replace?: boolean;
+  agentTask?: string;
 };
 
 export type Picked = { review: Review; queued: QueueEntry } | { review: Review; queued: null; waiting: string };
@@ -94,12 +96,42 @@ function queuedBatchAOf(store: string, asset: string): string | undefined {
   return newest && STILL_DRAWS.has(newest.state) ? newest.batch.name : undefined;
 }
 
-export function pickDesign(store: string, request: DesignPick): Picked {
-  const { asset, round, design, by, profile, batchA: template } = request;
+function batchAFor(
+  template: BatchATemplate,
+  name: string,
+  { asset, round, profile }: DesignPick,
+  kind: string,
+  brief: Brief,
+  reference: { file: string; sha256: string },
+): Batch {
+  const drawn = built(() =>
+    batchA({ ...template, name, round, profile, assets: [{ ...kleinAssetOf(asset, kind, brief), reference }] }),
+  );
+  return parseBatch(
+    { ...drawn, assets: drawn.assets.map((spec) => ({ ...spec, approved: [{ stage: PREVIEW_STAGE, round }] })) },
+    "batch A",
+  );
+}
+
+function pickedDesign(store: string, { asset, round, design }: DesignPick) {
   const file = `${PREVIEW_STAGE}/${round}/${designFile(design)}`;
   const preview = own(own(loadManifest(store, asset)?.rounds ?? {}, round)?.stages ?? {}, PREVIEW_STAGE);
   const sha256 = own(preview?.outputs ?? {}, file);
   if (!sha256) throw new Refusal(`${asset} has no design ${design} in round ${round}: there is nothing to pick`);
+  return { file, sha256 };
+}
+
+export function pickEstimate(store: string, request: DesignPick): RunEstimate | null {
+  const { batchA: template } = request;
+  if (!template || missingSetting(readSettings(store).rentals)) return null;
+  const { kind, brief } = previewedAs(store, request.asset, request.round);
+  const batch = batchAFor(template, template.name, request, kind, brief, pickedDesign(store, request));
+  return estimate(readHistory(store), batch.stages, batch.assets.length);
+}
+
+export function pickDesign(store: string, request: DesignPick): Picked {
+  const { asset, round, design, by, batchA: template } = request;
+  const { file, sha256 } = pickedDesign(store, request);
   const { kind, brief } = previewedAs(store, asset, round);
   refuseAnUnconfirmedReplace(store, request);
   const pick = {
@@ -125,25 +157,14 @@ export function pickDesign(store: string, request: DesignPick): Picked {
   const place = batchAPlaceFor(store, `${template.name}-${asset}`, asset, sha256);
   if (place.same) return { review: recordReview(store, pick, new Date(), { choosesOne: true }), queued: place.same };
   const { name, replaces: earlier, supersedes } = place;
-  const drawn = built(() =>
-    batchA({
-      ...template,
-      name,
-      round,
-      profile,
-      assets: [{ ...kleinAssetOf(asset, kind, brief), reference: { file, sha256 } }],
-    }),
-  );
-  const batch = parseBatch(
-    { ...drawn, assets: drawn.assets.map((spec) => ({ ...spec, approved: [{ stage: PREVIEW_STAGE, round }] })) },
-    "batch A",
-  );
+  const batch = batchAFor(template, name, request, kind, brief, { file, sha256 });
   if ((earlier || supersedes) && isHeld(runnerLockName(store)))
     throw new Refusal(
       `batch ${(earlier ?? supersedes)?.batch.name} is queued and a runner is working on the store: pick again once it stops`,
     );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
+  refuseOverAgentCap(store, batch.stages, batch.assets.length, request.agentTask);
   const review = recordReview(store, pick, new Date(), { choosesOne: true });
   if (supersedes)
     writeEntry(store, {

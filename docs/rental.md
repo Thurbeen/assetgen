@@ -24,6 +24,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | --- | --- | --- |
 | `rentals.enabled` | `false` | Nothing is rented unless this is `true`. |
 | `rentals.ceiling` | none | The most the store may ever spend on rented instances, in USD, summed over every instance it has rented. No instance is created without it. |
+| `rentals.agentCap` | `0` | The most one run that an agent starts may be estimated to cost on rented GPUs, in USD. A run over it, or a rented run with no cost history yet, is refused with the estimate and the cap named, and costs nothing. At `0` an agent never starts a rental on its own. Local runs are never capped. See [estimates](#estimates-and-the-agent-cap). |
 | `rentals.minComputeShare` | none | A batch whose compute share of its billed seconds is under this (0 to 1) opens a finding. |
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
 | `rentals.startTimeoutSeconds` | `600` | How long a new instance may take before its worker answers; past it, it is deleted. |
@@ -35,6 +36,12 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 The API key comes from `RUNPOD_API_KEY`, read only once rentals are enabled with a ceiling. When it is unset, the key comes from the OS keychain through `secret-tool lookup service assetsmith kind rental provider runpod`; `ASSETSMITH_SECRET_TOOL` names another program. One keychain entry serves every project; the [dashboard's Settings page](dashboard.md#settings) stores it.
 
 With rentals disabled or no ceiling, `queue add` accepts a batch with a rented stage, so you can dry-run it, and `run` refuses it and names the missing setting.
+
+## Estimates and the agent cap
+
+Before a run starts, `estimate` in `core/src/estimate.ts` says where it runs (local or rented GPU), how long it takes and what it costs. It reads only the store's history: the duration of a stage is the median of the last 10 runs of the same stage and worker in `_pipeline/events.jsonl`, from `stage.running` to `stage.produced`; the rented cost is the median start-up cost (billed seconds before the worker answered) plus the assets times the median cost per job of the rest, over the last 10 deleted instances of that worker and stage. A stage whose worker is not known yet has no history. With no runs to read, the estimate says "no history yet" and gives no number. A local run costs 0. The dashboard and the CLI share this rule.
+
+A run counts as an agent's when it names a Fleet Task or does not come from the dashboard page. The dashboard treats a gate 1 pick, a gate 2 approval, a winner approval or a redo as an agent's when it carries the `x-assetsmith-task` header or has no `Origin` of the dashboard itself. The CLI treats `queue add`, `resume`, `gate-2 approve` and `winner approve` as an agent's when `FLEET_TASK` is set, which Fleet does in every agent session. Such a run goes through `refuseOverAgentCap` with `rentals.agentCap`. Adapter rounds that an approval count queues are not capped: no one starts them. A person's run is never capped by it. The runs page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
 
 ## A rented stage
 

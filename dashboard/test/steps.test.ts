@@ -360,7 +360,7 @@ describe("every step of every run, through the dashboard", () => {
   test("approving a stage queues the next one, and changing its file voids the approval", async () => {
     const response = await fetch(`${base}/p/demo/api/stage-reviews`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", origin: base },
       body: JSON.stringify({ asset: "anvil", round: "r1", stage: "concept", decision: "approved", comment: "" }),
     });
     assert.equal(response.status, 200, await response.clone().text());
@@ -403,7 +403,7 @@ describe("every step of every run, through the dashboard", () => {
   test("a review is refused for a store the runner does not own", async () => {
     const response = await fetch(`${base}/p/old/api/stage-reviews`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", origin: base },
       body: JSON.stringify({ asset: "anvil", round: "r1", stage: "concept", decision: "approved", comment: "" }),
     });
     assert.equal(response.status, 409);
@@ -590,7 +590,7 @@ describe("every step of every run, through the dashboard", () => {
   test("gate 2 is refused without a kept seed", async () => {
     const response = await fetch(`${base}/p/gate2/api/stage-reviews`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", origin: base },
       body: JSON.stringify({ asset: "scout", round: "r1", stage: "cutout", decision: "approved" }),
     });
 

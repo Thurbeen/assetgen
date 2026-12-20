@@ -24,6 +24,7 @@ import {
   forgottenRentals,
   gzippedSteps,
   runCounts,
+  runEstimate,
   stageReview,
   steps,
   storeFile,
@@ -261,6 +262,26 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
   }
 }
 
+const AGENT_TASK_HEADER = "x-assetsmith-task";
+
+const OUTSIDE_THE_PAGE = "a request from outside the dashboard page, which counts as an agent's";
+
+function agentTaskOf(req: IncomingMessage): string | undefined {
+  const named = headerOf(req, AGENT_TASK_HEADER);
+  if (typeof named === "string" && named) return `Fleet Task ${named}`;
+  const fromThePage = req.headers.origin !== undefined && sameOrigin(req.headers.origin, req.headers.host);
+  return fromThePage ? undefined : OUTSIDE_THE_PAGE;
+}
+
+function answer(res: ServerResponse, read: () => unknown) {
+  try {
+    sendJson(res, 200, read());
+  } catch (error) {
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    throw error;
+  }
+}
+
 async function postJson(
   req: IncomingMessage,
   res: ServerResponse,
@@ -473,9 +494,9 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
-        return await postJson(req, res, (body) => stageReview(config, body));
+        return await postJson(req, res, (body) => stageReview(config, body, agentTaskOf(req)));
       if (req.method === "POST" && path === "/api/designs/pick")
-        return await postJson(req, res, (body) => designPick(config, body));
+        return await postJson(req, res, (body) => designPick(config, body, agentTaskOf(req)));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
@@ -505,6 +526,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
               Vary: "Accept-Encoding",
             })
           : sendJson(res, 200, steps(config));
+      if (path === "/api/estimate") return answer(res, () => runEstimate(config, url.searchParams));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
       if (path === "/api/provenance") {

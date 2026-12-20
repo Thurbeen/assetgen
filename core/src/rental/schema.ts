@@ -56,6 +56,13 @@ const RentalSettings = Type.Object(
           "the most this store may spend on rented instances, in USD; no default, and no instance is created without it",
       }),
     ),
+    agentCap: Type.Optional(
+      Type.Number({
+        minimum: 0,
+        description:
+          "the most one run started by an agent may be estimated to cost on rented GPUs, in USD; 0 when absent, so an agent never starts a rental on its own; local runs are never capped",
+      }),
+    ),
     minComputeShare: Type.Optional(
       Type.Number({
         minimum: 0,

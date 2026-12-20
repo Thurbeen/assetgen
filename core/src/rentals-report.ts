@@ -22,6 +22,7 @@ export type RentalInstance = {
   state: RentalState;
   seconds: number;
   cost: number;
+  jobs: number;
   forgotten: boolean;
   transfers: { files: number; bytes: number; retries: number };
 };
@@ -89,6 +90,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     state,
     seconds,
     cost: (price * seconds) / SECONDS_PER_HOUR,
+    jobs: number(raw.jobs) ?? 0,
     forgotten: state !== "deleted" && !runningBatches.has(batch),
     transfers: transfersOf(raw.transfers),
   };

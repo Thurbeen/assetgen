@@ -1,0 +1,156 @@
+import { rentalsReport } from "./rentals-report.ts";
+import { readEvents } from "./runner/journal.ts";
+import { readQueue, Refusal } from "./runner/queue.ts";
+import { agentCapOf } from "./rental/settings.ts";
+import type { Placement } from "./runner/schema.ts";
+
+export type StageToRun = { stage: string; worker?: string; placement: Placement };
+export type RunsOn = "local" | "rented";
+export type StageEstimate = {
+  stage: string;
+  worker?: string;
+  runsOn: RunsOn;
+  history: number;
+  seconds: number | null;
+  cost: number | null;
+};
+export type RunEstimate = {
+  assets: number;
+  runsOn: RunsOn;
+  stages: StageEstimate[];
+  seconds: number | null;
+  cost: number | null;
+};
+export type RentalCosts = { startup: number[]; perJob: number[] };
+export type History = { durations: Map<string, number[]>; rentals: Map<string, RentalCosts> };
+
+export const RECENT_RUNS = 10;
+
+const SECONDS_PER_HOUR = 3600;
+
+export const historyKey = (first: string, second: string) => JSON.stringify([first, second]);
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? (sorted[middle] as number)
+    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
+}
+
+function durationsOf(store: string): Map<string, number[]> {
+  const workers = new Map(
+    readQueue(store).flatMap((entry) =>
+      entry.batch.stages.map(
+        (definition) => [historyKey(entry.batch.name, definition.stage), definition.worker] as const,
+      ),
+    ),
+  );
+  const started = new Map<string, number>();
+  const durations = new Map<string, number[]>();
+  for (const event of readEvents(store)) {
+    const { job_key: jobKey, batch, stage } = event.data as Record<string, unknown>;
+    if (typeof jobKey !== "string" || typeof batch !== "string" || typeof stage !== "string") continue;
+    if (event.type === "assetsmith.stage.running") started.set(jobKey, Date.parse(event.at));
+    if (event.type !== "assetsmith.stage.produced" || !started.has(jobKey)) continue;
+    const worker = workers.get(historyKey(batch, stage));
+    const key = worker === undefined ? undefined : historyKey(stage, worker);
+    if (key)
+      durations.set(key, [
+        ...(durations.get(key) ?? []),
+        (Date.parse(event.at) - (started.get(jobKey) as number)) / 1000,
+      ]);
+    started.delete(jobKey);
+  }
+  return durations;
+}
+
+function rentalsOf(store: string): Map<string, RentalCosts> {
+  const rentals = new Map<string, RentalCosts>();
+  for (const instance of rentalsReport(store).instances) {
+    if (instance.state !== "deleted" || instance.jobs === 0 || instance.running_at === null) continue;
+    const startedAt = Date.parse(instance.created_at);
+    const answeredAt = Date.parse(instance.running_at);
+    const perHour = instance.price_per_hour / SECONDS_PER_HOUR;
+    const startup = (perHour * Math.max(0, answeredAt - startedAt)) / 1000;
+    const perJob = (instance.cost - startup) / instance.jobs;
+    for (const stage of instance.stages) {
+      const key = historyKey(stage, instance.worker);
+      const found = rentals.get(key) ?? { startup: [], perJob: [] };
+      rentals.set(key, { startup: [...found.startup, startup], perJob: [...found.perJob, perJob] });
+    }
+  }
+  return rentals;
+}
+
+export function readHistory(store: string): History {
+  return { durations: durationsOf(store), rentals: rentalsOf(store) };
+}
+
+const recent = (values: number[] | undefined) => (values ?? []).slice(-RECENT_RUNS);
+
+function rentedCost(costs: RentalCosts | undefined, assets: number): number | null {
+  const startup = median(recent(costs?.startup));
+  const perJob = median(recent(costs?.perJob));
+  return startup === null || perJob === null ? null : startup + perJob * assets;
+}
+
+const sumOrNull = (values: (number | null)[]) =>
+  values.some((value) => value === null) ? null : values.reduce((sum: number, value) => sum + (value as number), 0);
+
+export function estimate(history: History, stages: StageToRun[], assets: number): RunEstimate | null {
+  if (!stages.length) return null;
+  const estimated = stages.map(({ stage, worker, placement }): StageEstimate => {
+    const runsOn: RunsOn = placement === "rented" ? "rented" : "local";
+    const key = worker === undefined ? undefined : historyKey(stage, worker);
+    const durations = recent(key ? history.durations.get(key) : undefined);
+    const perAsset = median(durations);
+    return {
+      stage,
+      ...(worker === undefined ? {} : { worker }),
+      runsOn,
+      history: durations.length,
+      seconds: perAsset === null ? null : perAsset * assets,
+      cost: runsOn === "local" ? 0 : rentedCost(key ? history.rentals.get(key) : undefined, assets),
+    };
+  });
+  return {
+    assets,
+    runsOn: estimated.some((stage) => stage.runsOn === "rented") ? "rented" : "local",
+    stages: estimated,
+    seconds: sumOrNull(estimated.map((stage) => stage.seconds)),
+    cost: sumOrNull(estimated.map((stage) => stage.cost)),
+  };
+}
+
+export const usd = (amount: number) => `$${amount.toFixed(2)}`;
+
+export function capRefusal(run: RunEstimate | null, cap: number): string | undefined {
+  if (run === null || run.runsOn === "local") return undefined;
+  if (run.cost === null)
+    return `refused: the run rents a GPU and has no cost history yet, so it cannot be held under the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
+  if (run.cost > cap)
+    return `refused: the run's estimate of ${usd(run.cost)} is over the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
+  return undefined;
+}
+
+export function refuseOverAgentCap(store: string, stages: StageToRun[], assets: number, agentTask: string | undefined) {
+  if (agentTask === undefined) return;
+  const refusal = capRefusal(estimate(readHistory(store), stages, assets), agentCapOf(store));
+  if (refusal) throw new Refusal(`${agentTask}: ${refusal}`);
+}
+
+export function redoStages(store: string, asset: string, stage: string): StageToRun[] {
+  const entry = readQueue(store).findLast(
+    (candidate) =>
+      candidate.batch.assets.some((spec) => spec.id === asset) &&
+      candidate.batch.stages.some((definition) => definition.stage === stage),
+  );
+  const rerun = new Set([stage]);
+  for (const definition of entry?.batch.stages ?? [])
+    if (definition.needs.some((need) => rerun.has(need))) rerun.add(definition.stage);
+  return (entry?.batch.stages ?? [])
+    .filter((definition) => rerun.has(definition.stage))
+    .map(({ stage: name, worker, placement }) => ({ stage: name, worker, placement }));
+}

@@ -20,6 +20,11 @@
           "exclusiveMinimum": 0,
           "description": "the most this store may spend on rented instances, in USD; no default, and no instance is created without it"
         },
+        "agentCap": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the most one run started by an agent may be estimated to cost on rented GPUs, in USD; 0 when absent, so an agent never starts a rental on its own; local runs are never capped"
+        },
         "minComputeShare": {
           "type": "number",
           "minimum": 0,

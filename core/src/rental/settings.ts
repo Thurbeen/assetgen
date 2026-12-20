@@ -57,3 +57,5 @@ export const idleWindowMs = (rentals: RentalSettings) => (rentals.idleWindowSeco
 export const startTimeoutMs = (rentals: RentalSettings) =>
   (rentals.startTimeoutSeconds ?? DEFAULT_START_TIMEOUT_SECONDS) * 1000;
 export const pollMs = (rentals: RentalSettings) => rentals.pollMs ?? DEFAULT_POLL_MS;
+
+export const agentCapOf = (store: string): number => readSettings(store).rentals?.agentCap ?? 0;

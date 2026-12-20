@@ -1,6 +1,7 @@
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
 import {
   announceTasks,
+  choose,
   terminalOpen,
   type FleetControl,
   handleFleetAction,
@@ -9,6 +10,7 @@ import {
   taskControls,
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
+import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import { ICONS, type IconKey } from "./icons.ts";
 import {
   awaitsReview,
@@ -280,7 +282,7 @@ type Step = {
     samples: StepFile[];
   };
 };
-type Run = { batch: string; state: string; round: string; refusal?: string; steps: Step[] };
+type Run = { batch: string; state: string; round: string; refusal?: string; cost: number; steps: Step[] };
 type Rental = {
   name: string;
   id: string | null;
@@ -2969,8 +2971,9 @@ function runsView(): string {
         )
         .join("");
       const { chip, step: now } = runChip(run);
+      const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
       return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now) })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now) })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })
@@ -3093,10 +3096,12 @@ function stageRow(row: StageRow): string {
     withPercent(`${count(name)} ${CHIP_LABEL[name]}`, name === "running" ? percent : undefined),
   );
   const head = states[0];
+  const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
   return `<li class="stage-row" data-row="${esc(row.id)}">
     <div class="row-name"><b class="row-label">${esc(row.label)}</b><span class="mono note ellipsis">${esc(row.stages.join(" · "))}</span></div>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
+    ${estimate ? `<span class="mono note row-estimate" data-estimate>${esc(estimateText(estimate))}</span>` : ""}
     ${reasons.length ? `<span class="row-reason">${icon("alert", "sm")} Blocked: ${esc(reasons.join("; "))}</span>` : ""}
   </li>`;
 }
@@ -3122,6 +3127,25 @@ function workflowView(): string {
     <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
 }
 
+async function confirmRun(holder: HTMLElement, picking: boolean, round: string, design: number): Promise<boolean> {
+  const asset = holder.dataset.asset ?? "";
+  const stage = holder.dataset.stage ?? "";
+  const query = new URLSearchParams(picking ? { asset, round, design: String(design) } : { asset, stage });
+  const res = await fetch(`${BASE}/api/estimate?${query}`);
+  const found = (await res.json().catch(() => ({}))) as RunEstimate | null | { error?: string };
+  if (!res.ok) {
+    toast(`No estimate, nothing sent: ${(found as { error?: string } | null)?.error ?? res.status}`, "error");
+    return false;
+  }
+  const what = picking ? `Pick design ${design} of ${asset}?` : `Redo ${stage} of ${asset}?`;
+  return Boolean(
+    await choose(
+      `<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null)}`,
+      picking ? "Pick it" : "Ask for the redo",
+    ),
+  );
+}
+
 async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLElement) {
   const key = holder.dataset.step ?? "";
   const comment = (state.stepNotes[key] ?? "").trim();
@@ -3134,10 +3158,12 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
   const pickedTry = holder.querySelector<HTMLInputElement>("[data-step-try]:checked")?.value;
   const picking = action === "step-pick";
   const design = Number(clicked?.dataset.design);
+  const round = (picking && clicked?.dataset.round) || holder.dataset.round;
+  if ((picking || decision === "redo") && !(await confirmRun(holder, picking, round ?? "", design))) return;
   state.stepSending = key;
   render();
   try {
-    const where = { asset: holder.dataset.asset, round: (picking && clicked?.dataset.round) || holder.dataset.round };
+    const where = { asset: holder.dataset.asset, round };
     const res = await fetch(`${BASE}/api/${picking ? "designs/pick" : "stage-reviews"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

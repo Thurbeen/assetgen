@@ -149,6 +149,11 @@ export class Browser {
     throw new Error(`timed out waiting for ${what}`);
   }
 
+  async confirm(what: string) {
+    await this.until(`document.querySelector('dialog[open] button[value="ok"]')`, `the confirm dialog of ${what}`);
+    await this.evaluate(`document.querySelector('dialog[open] button[value="ok"]').click()`);
+  }
+
   async open(url: string, ready: string) {
     await this.send("Page.navigate", { url });
     await this.until(`document.readyState === 'complete' && ${ready}`, `${url} to render`);

@@ -362,7 +362,7 @@ function runOf(
       : steps.every((step) => step.kind === "gate" || step.state === "done")
         ? "done"
         : "queued";
-  return { batch: batch?.name ?? round, state, round, steps };
+  return { batch: batch?.name ?? round, state, round, cost: 0, steps };
 }
 
 const latestOf = (run: Run) =>
