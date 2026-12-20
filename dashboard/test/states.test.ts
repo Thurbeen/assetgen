@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ChipState, runChip } from "../web/states.ts";
+import { awaitsReview, type ChipState, runChip } from "../web/states.ts";
 
 const step = (stage: string, chip: ChipState) => ({ stage, chip });
 
@@ -17,4 +17,20 @@ test("a run's chip is its most urgent step's, failed when the runner refused it,
     ["queued", "concept"],
     "a fresh batch is queued at its first stage",
   );
+});
+
+test("a gate awaits review only while it waits for you, so a stopped batch's gate does not", () => {
+  const stage = { kind: "stage" as const, stage: "preview", state: "done", chip: "done" as ChipState };
+  const gate = {
+    kind: "gate" as const,
+    stage: "preview",
+    gate: "owner",
+    state: "queued",
+    chip: "waiting-for-you" as ChipState,
+  };
+  assert.equal(awaitsReview([stage, gate], gate), true);
+  const stopped = { ...gate, chip: "blocked" as ChipState };
+  assert.equal(awaitsReview([stage, stopped], stopped), false);
+  const checks = { ...gate, gate: "checks" };
+  assert.equal(awaitsReview([stage, checks], checks), false);
 });

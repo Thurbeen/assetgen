@@ -10,7 +10,16 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { ICONS, type IconKey } from "./icons.ts";
-import { CHIP_LABEL, CHIP_ORDER, runChip, type ChipState, stateChip, stepPercent, withPercent } from "./states.ts";
+import {
+  awaitsReview,
+  CHIP_LABEL,
+  CHIP_ORDER,
+  runChip,
+  type ChipState,
+  stateChip,
+  stepPercent,
+  withPercent,
+} from "./states.ts";
 
 type Counts = {
   toReview: number;
@@ -2604,10 +2613,6 @@ const span = (seconds: number) =>
       ? `${Math.round(seconds / 60)} min`
       : `${(seconds / 3600).toFixed(1)} h`;
 
-const awaitsPerson = (step: Step) => step.kind === "gate" && step.state === "queued" && step.gate !== "checks";
-const stepReady = (steps: Step[], gate: Step) =>
-  awaitsPerson(gate) && steps.some((s) => s.kind === "stage" && s.stage === gate.stage && s.state === "done");
-
 const BYTE_UNITS = ["B", "kB", "MB", "GB"];
 
 function bytesText(bytes: number): string {
@@ -2662,8 +2667,8 @@ function stageTable(report: StepsReport): string {
           review: 0,
         };
         if (step.kind === "stage") counts[step.chip] += 1;
-        else if (stepReady(run.steps, step)) counts.review += 1;
-        else if (step.state === "failed") counts.failed += 1;
+        else if (awaitsReview(run.steps, step)) counts.review += 1;
+        else if (step.chip === "failed") counts.failed += 1;
         stages.set(step.stage, counts);
       }
   if (!stages.size) return "";
@@ -2816,9 +2821,9 @@ function picksAgain(asset: string, run: Run, step: Step): boolean {
 }
 
 function stepActions(asset: string, run: Run, step: Step): string {
-  if (state.steps?.live && step.gate === "owner" && stepReady(run.steps, step))
+  if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
-  if (!state.steps?.runner || !(stepReady(run.steps, step) || picksAgain(asset, run, step))) return "";
+  if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
@@ -2933,7 +2938,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
 function runMatches(run: Run): boolean {
   switch (state.runFilter) {
     case "review":
-      return run.steps.some((step) => stepReady(run.steps, step));
+      return run.steps.some((step) => awaitsReview(run.steps, step));
     case "failed":
       return run.state === "refused" || run.steps.some((step) => step.state === "failed");
     case "running":
