@@ -89,8 +89,12 @@ describe("device metrics", () => {
     );
     const bare = join(root, "bare.json");
     writeFileSync(bare, JSON.stringify({ store, progress: { coverage: "_pipeline/coverage.json" } }));
-    ({ server, base } = await startDashboard(["--config", config]));
-    ({ server: plain, base: plainBase } = await startDashboard(["--config", bare]));
+    const [configured, unconfigured] = await Promise.all([
+      startDashboard(["--config", config]),
+      startDashboard(["--config", bare]),
+    ]);
+    ({ server, base } = configured);
+    ({ server: plain, base: plainBase } = unconfigured);
     await new Promise((r) => setTimeout(r, 300));
   });
 
