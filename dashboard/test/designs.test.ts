@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
@@ -9,6 +8,7 @@ import { recordReview } from "../../core/src/runner/reviews.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, cornersShown, findChromium, markedPng, openGraph, VIEWPORTS } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
 const BATCH_A = {
   name: "a1",
@@ -22,7 +22,6 @@ const BATCH_A = {
   },
 };
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
 
 const writeJson = (path: string, data: unknown) => {
@@ -31,15 +30,6 @@ const writeJson = (path: string, data: unknown) => {
 };
 
 const RENTALS_ON = { version: 2, rentals: { enabled: true, ceiling: 5 } };
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 const previewed = (world: World, asset: string) =>
   batch(
@@ -59,20 +49,8 @@ async function serve(world: World, templates: { batch_a?: unknown } = {}) {
   writeJson(config, {
     projects: [{ id: "demo", store: world.store, project_config: project, ...(batchA ? { batch_a: batchA } : {}) }],
   });
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
-    stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-  });
-  for (let i = 0; ; i++) {
-    try {
-      await fetch(`${base}/api/projects`);
-      return { base, server };
-    } catch {
-      if (i === 100) throw new Error("the dashboard never answered");
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
+  const { base, server } = await startDashboard(["--config", config]);
+  return { base, server };
 }
 
 type Position = { asset: string; lane: string | null; status: string; gate?: string };

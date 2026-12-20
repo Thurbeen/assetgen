@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { IncomingMessage } from "node:http";
-import { fileURLToPath } from "node:url";
 import { caller, identityOf } from "../src/orchestrate.ts";
+import { startDashboard } from "./dashboard-server.ts";
 import { fakeStream, frame, stalledStream } from "./fleet-stream.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
 const LOGIN = "someone@example.test";
 
@@ -59,36 +57,12 @@ esac
   return fleet;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-async function startDashboard(
+async function startServer(
   config: string,
   store: string,
   env: Record<string, string> = {},
 ): Promise<{ base: string; server: ChildProcess }> {
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(
-    process.execPath,
-    [SERVER, "--config", config, "--store", store, "--host", "127.0.0.1", "--port", String(port)],
-    { stdio: "ignore", env: { ...process.env, ...env } },
-  );
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`${base}/api/summary`);
-      return { base, server };
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  throw new Error("the dashboard never answered");
+  return startDashboard(["--config", config, "--store", store], { env: { ...process.env, ...env } });
 }
 
 const calls = (root: string): string[][] =>
@@ -150,7 +124,7 @@ describe("Fleet orchestration, off by default", () => {
     mkdirSync(store);
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", fleet: { command: [fakeFleet(root)] } });
-    ({ base, server } = await startDashboard(config, store));
+    ({ base, server } = await startServer(config, store));
   });
 
   after(() => {
@@ -227,7 +201,7 @@ describe("Fleet orchestration, switched on", () => {
         actions_per_minute: 1000,
       },
     });
-    ({ base, server } = await startDashboard(config, store));
+    ({ base, server } = await startServer(config, store));
   });
 
   after(() => {
@@ -511,7 +485,7 @@ describe("Fleet actions are throttled", () => {
         actions_per_minute: 1,
       },
     });
-    ({ base, server } = await startDashboard(config, store));
+    ({ base, server } = await startServer(config, store));
   });
 
   after(() => {
@@ -552,7 +526,7 @@ describe("typing into a terminal", () => {
         ...fleet,
       },
     });
-    const started = await startDashboard(config, store, { ASSETSMITH_APP_TOKEN: APP_TOKEN });
+    const started = await startServer(config, store, { ASSETSMITH_APP_TOKEN: APP_TOKEN });
     const session = { root, ...started };
     sessions.push(session);
     return session;

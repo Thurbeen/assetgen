@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -15,14 +15,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { loadDashboard } from "../src/config.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const PNG = Buffer.from("\x89PNG fixture", "latin1");
 
 const writeJson = (path: string, data: unknown) => {
@@ -286,15 +284,6 @@ function buildFleet(root: string): string {
   return fleet;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 describe("assetsmith dashboard", () => {
   let root: string;
   let store: string;
@@ -365,22 +354,7 @@ describe("assetsmith dashboard", () => {
         },
       },
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(
-      process.execPath,
-      [SERVER, "--config", config, "--store", store, "--host", "127.0.0.1", "--port", String(port)],
-      { stdio: "ignore" },
-    );
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    throw new Error("the dashboard never answered");
+    ({ server, base } = await startDashboard(["--config", config, "--store", store]));
   });
 
   after(() => {
@@ -923,20 +897,7 @@ describe("a project config drives kinds, reviewed views, rules and step labels",
       qa: { findings: join(qa, "findings.json"), reviewed: join(qa, "sheets", "index-*.json") },
       review: { decisions: "_pipeline/approvals.json" },
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--store", store, "--port", String(port)], {
-      stdio: "ignore",
-    });
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/api/summary`);
-        return;
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    throw new Error("the dashboard never answered");
+    ({ server, base } = await startDashboard(["--config", config, "--store", store]));
   });
 
   after(() => {

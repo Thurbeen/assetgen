@@ -1,28 +1,18 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const POST_PROCESS = [
   stage("concept"),
   stage("shape", { needs: ["concept"] }),
   stage("retopo", { needs: ["shape"] }),
   stage("rig", { needs: ["retopo"] }),
 ];
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 const queueEntry = (world: World, name: string) => {
   try {
@@ -66,20 +56,7 @@ describe("run only this stage, stop after shape and greyed stages in the browser
     assert.equal(addBatch(world, batch(world, "props-2", ["kettle"], POST_PROCESS)).code, 0);
     const config = join(tempDir("dashboard-stage-only"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
-      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-    });
-    for (let i = 0; ; i++) {
-      try {
-        await fetch(`${base}/api/projects`);
-        break;
-      } catch {
-        if (i === 100) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
     browser = await Browser.launch(findChromium() as string);
     await browser.viewport(VIEWPORTS[0]);
   });

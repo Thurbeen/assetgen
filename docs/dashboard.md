@@ -42,6 +42,8 @@ npm test                      # builds, then runs the end-to-end tests on a fixt
 npm run typecheck
 ```
 
+`--port 0` binds a free port, and the line the server prints once it listens names that port. The tests start every server this way, through `test/dashboard-server.ts`, so two test files never share a port.
+
 The server answers only requests addressed to `--host`, a loopback name or a name given with `--allowed-host`, so a web page cannot reach it through DNS rebinding. Bound to `0.0.0.0`, it needs every name or address people use listed with `--allowed-host`.
 
 The config is private: keep it outside the repository. The server reads `--config`, else the file named by `ASSETSMITH_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetsmith/dashboard.json` (`~/.config/assetsmith/dashboard.json`) when it exists.

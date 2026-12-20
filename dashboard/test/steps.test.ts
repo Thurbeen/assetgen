@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { globSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { existsSync } from "node:fs";
@@ -23,8 +22,7 @@ import { liveStore } from "../../core/test/live-store.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { queueShapeTries } from "../../core/test/rental/shape-tries-fixture.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
-
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
+import { startDashboard } from "./dashboard-server.ts";
 
 type StepFile = { name: string; path: string; sha256: string; media: string; url: string };
 type Step = {
@@ -77,15 +75,6 @@ type Report = {
     }[];
   };
 };
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -279,20 +268,7 @@ describe("every step of every run, through the dashboard", () => {
         },
       ],
     });
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], {
-      stdio: process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-    });
-    for (let i = 0; ; i++) {
-      try {
-        await fetch(`${base}/api/projects`);
-        break;
-      } catch {
-        if (i === 100) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
   });
 
   after(() => {

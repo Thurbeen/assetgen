@@ -1,25 +1,14 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const TOKEN = "launch-token-for-wizard-tests";
 const chromium = findChromium();
 const SIZES = VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-390");
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
 
 function stub(folder: string, name: string, script: string) {
   writeFileSync(join(folder, name), `#!/bin/sh\n${script}\n`);
@@ -72,21 +61,11 @@ describe("the onboarding wizard in a browser", {
         'case "$1" in --version) echo "fleet 9.9.9";; doctor) echo "warn  version  fleet  restart the service"; exit 0;; esac',
       );
       stub(bin, "claude", 'case "$1" in --version) echo "1.0.0 (Claude Code)";; auth) exit 1;; esac');
-      const port = await freePort();
-      const server: ChildProcess = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", String(port)], {
+      const { server, base } = await startDashboard([], {
         env: { HOME: home, PATH: bin, ASSETSMITH_APP_TOKEN: TOKEN },
-        stdio: ["pipe", "ignore", "inherit"],
+        stdin: "pipe",
       });
-      const base = `http://127.0.0.1:${port}`;
       try {
-        for (let i = 0; i < 100; i++) {
-          try {
-            await fetch(`${base}/welcome`);
-            break;
-          } catch {
-            await new Promise((r) => setTimeout(r, 100));
-          }
-        }
         await browser.viewport(viewport);
         await browser.open(`${base}/`, shown("Open this page from the desktop app"));
         await browser.evaluate(`sessionStorage.setItem("assetsmith-fleet-secret", ${JSON.stringify(TOKEN)})`);

@@ -1,28 +1,27 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { type ChildProcess, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const NVML_ERROR = "Failed to initialize NVML: Driver/library version mismatch\nNVML library version: 590.48";
 const GPU_CSV = "NVIDIA GeForce RTX 2080, 87, 6120, 8192, 71, 182.40, 215.00\n";
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 function put(path: string, text: string) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
+  writeFileSync(`${path}.next`, text);
+  renameSync(`${path}.next`, path);
 }
 
 const stat = (cpu0: number[], cpu1: number[]) => {
@@ -100,23 +99,12 @@ describe("device metrics", () => {
     );
     const bare = join(root, "bare.json");
     writeFileSync(bare, JSON.stringify({ store, progress: { coverage: "_pipeline/coverage.json" } }));
-    const port = await freePort();
-    const plainPort = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    plainBase = `http://127.0.0.1:${plainPort}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], { stdio: "ignore" });
-    plain = spawn(process.execPath, [SERVER, "--config", bare, "--port", String(plainPort)], { stdio: "ignore" });
-    for (const url of [`${base}/api/summary`, `${plainBase}/api/summary`]) {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        try {
-          await fetch(url);
-          break;
-        } catch {
-          await new Promise((r) => setTimeout(r, 50));
-        }
-      }
-    }
-    await new Promise((r) => setTimeout(r, 300));
+    const [configured, unconfigured] = await Promise.all([
+      startDashboard(["--config", config]),
+      startDashboard(["--config", bare]),
+    ]);
+    ({ server, base } = configured);
+    ({ server: plain, base: plainBase } = unconfigured);
   });
 
   after(() => {
@@ -132,9 +120,11 @@ describe("device metrics", () => {
   });
 
   test("CPU, memory, swap, disk and uptime come from procfs, sysfs and the store's filesystem", async () => {
-    const d = await device();
-    assert.deepEqual(d.cpu.cores, [20, 40]);
-    assert.equal(d.cpu.overall, 30);
+    put(join(proc(), "stat"), stat([150, 0, 150, 900, 0, 0, 0, 0], [325, 0, 125, 750, 0, 0, 0, 0]));
+    const d = await deviceWhen((sample) => sample.cpu?.cores.join() === "50,25");
+    assert.equal(d.history.cpu[0], 30);
+    assert.deepEqual(d.cpu.cores, [50, 25]);
+    assert.equal(d.cpu.overall, 37.5);
     assert.equal(d.cpu.temperature, 63.5);
     assert.equal(d.memory.total, 32000000 * 1024);
     assert.equal(d.memory.used, 8000000 * 1024);
@@ -152,7 +142,7 @@ describe("device metrics", () => {
 
   test("once nvidia-smi works, GPU metrics and a live history follow", async () => {
     nvidia("ok");
-    put(join(proc(), "stat"), stat([150, 0, 150, 800, 0, 0, 0, 0], [400, 0, 100, 600, 0, 0, 0, 0]));
+    put(join(proc(), "stat"), stat([200, 0, 200, 900, 0, 0, 0, 0], [400, 0, 200, 750, 0, 0, 0, 0]));
     const d = await deviceWhen(
       (sample) =>
         sample.gpu.available && sample.history.gpu.at(-1) === 87 && sample.cpu.cores.every((core) => core === 100),

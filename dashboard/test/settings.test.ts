@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const SECRET = "s3cret-for-tests";
 const KEY = "rp-fake-key-for-tests";
 
@@ -35,34 +33,9 @@ esac
   return tool;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-async function startDashboard(config: string, env: Record<string, string>) {
-  const output: string[] = [];
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [SERVER, "--config", config, "--host", "127.0.0.1", "--port", String(port)], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { PATH: process.env.PATH ?? "", ...env },
-  });
-  server.stdout?.on("data", (chunk) => output.push(String(chunk)));
-  server.stderr?.on("data", (chunk) => output.push(String(chunk)));
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`${base}/api/summary`);
-      return { base, server, output: () => output.join("") };
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  throw new Error("the dashboard never answered");
+async function serve(config: string, env: Record<string, string>) {
+  const running = await startDashboard(["--config", config], { env: { PATH: process.env.PATH ?? "", ...env } });
+  return { base: running.base, server: running.server, output: () => running.output.join("") };
 }
 
 function fakeProvider(): Promise<{ url: string; asked: string[]; server: Server }> {
@@ -130,7 +103,7 @@ describe("the Settings page's server", () => {
         actions_per_minute: 1000,
       },
     });
-    ({ base, server, output } = await startDashboard(config, {
+    ({ base, server, output } = await serve(config, {
       ASSETSMITH_SECRET_TOOL: fakeSecretTool(root),
       RUNPOD_API_KEY: "env-key-that-is-not-the-keychains",
     }));
@@ -268,7 +241,7 @@ describe("the Settings page with no identity configured", () => {
     mkdirSync(join(root, "store"));
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", store: join(root, "store") });
-    ({ base, server } = await startDashboard(config, { ASSETSMITH_SECRET_TOOL: fakeSecretTool(root) }));
+    ({ base, server } = await serve(config, { ASSETSMITH_SECRET_TOOL: fakeSecretTool(root) }));
   });
 
   after(() => {
@@ -304,8 +277,8 @@ describe("a slow or missing keychain", () => {
     const slow = join(root, "secret-tool");
     writeFileSync(slow, "#!/bin/sh\nsleep 5\nexit 1\n");
     chmodSync(slow, 0o755);
-    ({ base, server } = await startDashboard(config, { ASSETSMITH_SECRET_TOOL: slow }));
-    ({ base: missingBase, server: missingServer } = await startDashboard(config, {
+    ({ base, server } = await serve(config, { ASSETSMITH_SECRET_TOOL: slow }));
+    ({ base: missingBase, server: missingServer } = await serve(config, {
       ASSETSMITH_SECRET_TOOL: join(root, "no-such-tool"),
     }));
   });

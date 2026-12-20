@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { fileOf, SMALL } from "../../brand/icons.ts";
 import { loadDashboard } from "../src/config.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const PNG = Buffer.from("\x89PNG fixture", "latin1");
 
 const writeJson = (path: string, data: unknown) => {
@@ -37,34 +35,11 @@ function buildStore(root: string, name: string, assets: string[]): string {
   return store;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 async function startServer(
   args: string[],
   env: Record<string, string> = {},
 ): Promise<{ base: string; server: ChildProcess }> {
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [SERVER, ...args, "--host", "127.0.0.1", "--port", String(port)], {
-    stdio: "ignore",
-    env: { ...process.env, ...env },
-  });
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`${base}/api/projects`);
-      return { base, server };
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  throw new Error("the dashboard did not start");
+  return startDashboard(args, { env: { ...process.env, ...env } });
 }
 
 type Summary = {

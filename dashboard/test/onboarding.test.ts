@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -10,23 +10,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const TOKEN = "launch-token-for-the-test";
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 function stub(folder: string, name: string, script: string) {
   mkdirSync(folder, { recursive: true });
@@ -40,26 +29,10 @@ async function startServer(
   extraEnv: Record<string, string> = {},
   extraArgs: string[] = [],
 ) {
-  const port = await freePort();
-  const server: ChildProcess = spawn(
-    process.execPath,
-    [SERVER, "--host", "127.0.0.1", "--port", String(port), ...extraArgs],
-    {
-      env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
-      stdio: ["pipe", "inherit", "inherit"],
-    },
-  );
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`${base}/welcome`);
-      return { server, base };
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  server.kill("SIGKILL");
-  throw new Error("the dashboard never answered");
+  return startDashboard(extraArgs, {
+    env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
+    stdin: "pipe",
+  });
 }
 
 const asApp = { "X-Assetsmith-Fleet": "1", "X-Assetsmith-Secret": TOKEN };

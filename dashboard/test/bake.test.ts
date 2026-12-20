@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import type { Batch } from "../../core/src/runner/schema.ts";
 import { BAKE_STAGE_SCRIPT, BAKE_WORKER, bakeStage } from "../../core/src/workers/blender/index.ts";
 import { addBatch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
-const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const CORE_TEST = join(import.meta.dirname, "..", "..", "core", "test");
 const SOURCE_WORKER = join(CORE_TEST, "..", "test-blender", "fixture-source-worker.ts");
 const FAKE_BLENDER = join(CORE_TEST, "stages", "fake-blender-bake.ts");
@@ -19,15 +18,6 @@ type Workflow = {
   lanes: { id: string; assets: string[] }[];
   assets: { asset: string; lane: string | null; stage: string | null }[];
 };
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 function bakeBatch(folder: string): Batch {
   const file = (name: string) => {
@@ -75,18 +65,7 @@ describe("the bake step on the dashboard", () => {
     const config = join(tempDir("dashboard-bake"), "dashboard.json");
     mkdirSync(join(config, ".."), { recursive: true });
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
-    const port = await freePort();
-    base = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, [SERVER, "--config", config, "--port", String(port)], { stdio: "ignore" });
-    for (let i = 0; ; i++) {
-      try {
-        await fetch(`${base}/api/projects`);
-        break;
-      } catch {
-        if (i === 100) throw new Error("the dashboard never answered");
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
+    ({ server, base } = await startDashboard(["--config", config]));
   });
 
   after(() => server?.kill());

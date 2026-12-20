@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { PROFILE } from "../../core/test-klein/support.ts";
@@ -20,6 +19,7 @@ import { ROUTES, type Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { Refused } from "../src/review.ts";
 import { settingsAction } from "../src/settings.ts";
+import { startDashboard } from "./dashboard-server.ts";
 
 const closeSocketsLeftIdleWhileSpawnSyncBlocked = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -55,35 +55,11 @@ function json(at: Side, ...args: string[]): unknown {
   return JSON.parse(done.stdout);
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
 async function serve(at: Side): Promise<{ base: string; server: ChildProcess }> {
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [SERVER, "--config", at.config, "--port", String(port)], {
+  return startDashboard(["--config", at.config], {
     env: { ...at.world.env, ASSETSMITH_APP_TOKEN: TOKEN },
-    stdio: [
-      "pipe",
-      process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-      process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
-    ],
+    stdin: "pipe",
   });
-  for (let i = 0; ; i++) {
-    try {
-      await fetch(`${base}/welcome`);
-      return { base, server };
-    } catch {
-      if (i === 100) throw new Error("the dashboard never answered");
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
 }
 
 const post = async (url: string, body: unknown) => {

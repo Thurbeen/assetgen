@@ -1,27 +1,16 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { connect, createServer, type Socket } from "node:net";
+import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
-
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
+import { startDashboard } from "./dashboard-server.ts";
 
 let root: string;
 let port: number;
 let server: ChildProcess;
 let exited: Promise<number | null>;
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 const opened = (socket: Socket) => new Promise<void>((resolve) => socket.once("connect", () => resolve()));
 const answer = (socket: Socket) =>
@@ -38,28 +27,8 @@ before(async () => {
   root = mkdtempSync(join(tmpdir(), "assetsmith-shutdown-"));
   mkdirSync(join(root, "store"));
   writeFileSync(join(root, "dashboard.json"), JSON.stringify({ title: "Fixture" }));
-  port = await freePort();
-  server = spawn(process.execPath, [
-    SERVER,
-    "--config",
-    join(root, "dashboard.json"),
-    "--store",
-    join(root, "store"),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    String(port),
-  ]);
+  ({ server, port } = await startDashboard(["--config", join(root, "dashboard.json"), "--store", join(root, "store")]));
   exited = new Promise((resolve) => server.on("exit", (code) => resolve(code)));
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`http://127.0.0.1:${port}/api/summary`);
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  throw new Error("the dashboard never answered");
 });
 
 after(() => {
