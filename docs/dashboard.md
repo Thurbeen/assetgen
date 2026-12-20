@@ -1,6 +1,6 @@
 # Dashboard
 
-`dashboard/` serves a web page for one or more projects, each an asset store. Every page and API route of a project lives under `/p/<project id>/`: `/p/harbor/review` is a page, `/p/harbor/api/review` its data, and `/img`, `/thumb`, `/events` and the POSTs follow the same pattern. `/api/projects` lists the projects. A single-store dashboard also answers the bare URLs: pages redirect to the first project, data is the first project's.
+`dashboard/` serves a web page for one or more projects, each an asset store. Every page and API route of a project lives under `/p/<project id>/`: `/p/harbor/review` is a page, `/p/harbor/api/review` its data, and `/img`, `/thumb`, `/events` and the POSTs follow the same pattern. `/api/projects` lists the projects. The bare URLs (`/review`, `/api/review`) answer for the first project: pages redirect to it, data is its own.
 
 The `assetsmith` command line calls the same operations as the API routes in-process (see [local pipeline](local-pipeline.md)), so `assetsmith --help` lists what the page can do.
 
@@ -50,7 +50,7 @@ The files other tools write or read:
 | `review.notify`, `palette.notify` | Commands run on every comment or proposal, with `intro` and the message as the last argument. |
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. A manifest asset's `accent` records the accent it was drawn with, and wins. |
 | `palette.proposals` | `{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`. The dashboard never edits the palette: it appends a proposal, and the generator records its status (`proposed`, `sampled`, `accepted`, `rejected`). |
-| `fleet.labels.project` | By default `assetsmith.dev/project`. The dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the workflow step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
+| `fleet.labels`, `fleet.request_label` | `project`, by default `assetsmith.dev/project`: the dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404; a Task started from a template gets the label. `role` (by default `assetsmith.dev/role`) and the top-level `fleet.request_label` name the labels shown as a Task's role and the request it works on. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the workflow step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
 
 ## Several projects
 
@@ -95,6 +95,8 @@ Who may act:
 Every Fleet and settings request also needs `X-Assetsmith-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
 
 A message, an answer, a wake and a start ask for a confirm first, since each can spend tokens; Fleet has no spend ceiling on a Task, so a template's `budget` is a note, not a limit. A start runs `fleet apply --create-only` with `dispatch: false`, so it never changes a Task it did not create, and deletes what it created when one name is refused. A second confirm dispatches.
+
+A template is a JSON file: `budget` (text shown before a start), `variables` (names the page asks for) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). A placeholder with no variable of that name is left as it is.
 
 The terminal view writes nothing to a session but the input, paste and resize frames of `POST /api/fleet/terminal/input`.
 
@@ -142,6 +144,11 @@ Restart=always
 
 [Install]
 WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now assetsmith-dashboard
 ```
 
 A restart leaves a short gap. To redeploy with none, use `--reuse-port`, which binds with `SO_REUSEPORT` (Linux, not macOS) so two instances share the port:
