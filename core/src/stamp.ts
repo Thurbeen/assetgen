@@ -151,12 +151,16 @@ export function stampFile(path: string, stamp: Stamp): boolean {
   return stamped !== undefined;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
 const isStamp = (value: unknown): value is Stamp =>
-  typeof value === "object" &&
-  value !== null &&
-  ["run", "round", "stage", "asset", "job_key", "params_sha256"].every(
-    (field) => typeof (value as Record<string, unknown>)[field] === "string",
-  );
+  isRecord(value) &&
+  ["run", "round", "stage", "asset", "job_key", "params_sha256"].every((field) => typeof value[field] === "string") &&
+  isRecord(value.tool) &&
+  typeof value.tool.name === "string" &&
+  typeof value.tool.version === "string" &&
+  isRecord(value.tool_versions) &&
+  Object.values(value.tool_versions).every((version) => typeof version === "string");
 
 export function readStamp(path: string): Stamp | undefined {
   const format = formatOf(path);

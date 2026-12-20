@@ -89,3 +89,13 @@ test("a rerun of a round whose inputs the newest batch no longer gives is refuse
   );
   queueRerun(world.store, { asset: "lantern", stage: "shape", params: { seed: 3 } }, undefined);
 });
+
+test("a rerun of an asset name that leaves the store is refused before any file is read", () => {
+  const world = firstRun();
+  for (const asset of ["../lantern", "lantern/../lantern", ".hidden"])
+    assert.throws(
+      () => rerunSource(world.store, { asset, stage: "concept" }),
+      (error: unknown) => error instanceof Refusal && /not an asset name/.test(error.message),
+      asset,
+    );
+});

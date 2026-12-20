@@ -81,3 +81,10 @@ test("a file of another format, or one that is not what its name says, is left a
     assert.equal(readStamp(path), undefined);
   }
 });
+
+test("a stamp without its tools is not read as one, so a hand-written chunk cannot break the panel", () => {
+  const path = writePng(scratchFolder(), "partial", 2, 2, () => [0, 0, 0, 255]);
+  const { tool: _tool, tool_versions: _versions, ...partial } = STAMP;
+  assert.equal(stampFile(path, partial as Stamp), true);
+  assert.equal(readStamp(path), undefined);
+});

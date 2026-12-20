@@ -155,7 +155,10 @@ export function queueStageOnly(store: string, request: StageOnly, agentTask: str
   return addToQueue(store, batch, `the ${request.stage} of ${request.asset} alone`);
 }
 
+const ASSET_NAME = /^[A-Za-z0-9][\w.-]*$/;
+
 function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
+  if (!ASSET_NAME.test(asset) || asset.includes("..")) throw new Refusal(`${asset} is not an asset name`);
   const rounds = Object.entries(loadManifest(store, asset)?.rounds ?? {})
     .filter(([name]) => round === undefined || name === round)
     .map(([name, entry]) => ({ name, created: Date.parse(entry.created_at), record: own(entry.stages, stage) }))
@@ -163,18 +166,17 @@ function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
     .sort((a, b) => b.created - a.created);
   const found = rounds[0];
   if (!found?.record) throw new Refusal(`${asset} has no produced ${stage}${round ? ` in round ${round}` : ""}`);
-  return { round: found.name, record: found.record };
+  const { redo_comments: _comments, ...params } = found.record.params;
+  return { round: found.name, record: found.record, params };
 }
 
 export function rerunSource(store: string, request: RerunSource) {
-  const { round, record } = rerunRecord(store, request);
-  const { redo_comments: _comments, ...params } = record.params;
+  const { round, params } = rerunRecord(store, request);
   return { asset: request.asset, stage: request.stage, round, params };
 }
 
 export function rerunBatch(store: string, request: Rerun): Batch {
-  const { round, record } = rerunRecord(store, request);
-  const { params } = rerunSource(store, { ...request, round });
+  const { round, record, params } = rerunRecord(store, request);
   const queue = readQueue(store);
   const source = sourceBatch(queue, request);
   const prefix = `${source.name}.${request.asset}.${request.stage}${RERUN}`;
