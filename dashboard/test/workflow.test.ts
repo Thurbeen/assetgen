@@ -15,7 +15,7 @@ import {
   type World,
 } from "../../core/test/runner/support.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
-import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
 
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 
@@ -60,7 +60,7 @@ type GraphNode = {
   blocked: string[];
   agents: { name: string; role: string }[];
   links: { review: string; runs: string; gate?: string };
-  assets: { asset: string; state: string; url: string }[];
+  assets: { asset: string; state: string; detail: string; url: string }[];
 };
 type Graph = { nodes: GraphNode[]; edges: { from: string; to: string }[] };
 
@@ -272,13 +272,13 @@ describe("the workflow view", () => {
     assert.deepEqual(
       nodes
         .find((node) => node.id === "concept")
-        ?.assets.filter((a) => a.state === "waits-for-rental")
+        ?.assets.filter((a) => a.state === "blocked" && a.detail.includes("rental"))
         .map((a) => a.asset),
       ["mug"],
     );
     const at = (id: string) => nodes.find((node) => node.id === id) as GraphNode;
-    assert.equal(at("gate-1").counts.waiting, 1);
-    assert.equal(at("gate-2").counts.waiting, 1);
+    assert.equal(at("gate-1").counts["waiting-for-you"], 1);
+    assert.equal(at("gate-2").counts["waiting-for-you"], 1);
     assert.equal(at("polish").counts.failed, 1);
     assert.deepEqual(
       at("concept").agents.map((agent) => [agent.name, agent.role]),
@@ -290,13 +290,102 @@ describe("the workflow view", () => {
     assert.equal(at("preview").links.runs, "/p/demo/runs");
     assert.deepEqual(
       at("gate-1")
-        .assets.filter((asset) => asset.state === "waiting")
+        .assets.filter((asset) => asset.state === "waiting-for-you")
         .map((asset) => [asset.asset, asset.url]),
       [["kettle", "/p/demo/runs?run=kettle%7Cb1"]],
     );
   });
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";
+  const showSteps = `document.querySelector('[data-action="workflow-steps"]')`;
+
+  test("the page opens on the stages, one row each with its state chip; show steps opens the graph with the same chip, and stays chosen", {
+    skip,
+  }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await browser.viewport(VIEWPORTS[0]);
+      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.workflow-simple [data-row]')");
+      const chipOf = (scope: string) =>
+        `(() => { const c = document.querySelector('${scope} .state-chip, ${scope} [data-state]'); return c && [c.dataset.state, c.textContent.trim()]; })()`;
+      const simple = await browser.evaluate<{ graph: boolean; rows: string[]; reason: string }>(`({
+        graph: Boolean(document.querySelector('.graph-node')),
+        rows: [...document.querySelectorAll('[data-row]')].map((r) => r.querySelector('.row-label').textContent.trim()),
+        reason: document.querySelector('[data-row="batch-a"] .row-reason')?.textContent.trim() ?? '',
+      })`);
+      assert.equal(simple.graph, false, "the graph waits behind show steps");
+      assert.ok(simple.rows.includes("Home previews") && simple.rows.includes("Rented batch A"), simple.rows.join());
+      assert.match(simple.reason, /waits for a rental/);
+      const row = await browser.evaluate<[string, string]>(chipOf('[data-row="previews"]'));
+      assert.deepEqual(row, ["waiting-for-you", "waiting for you"]);
+
+      await browser.evaluate(`${showSteps}.click()`);
+      await browser.until("document.querySelector('.graph-node')", "the graph");
+      const node = await browser.evaluate<[string, string]>(chipOf('[data-node="gate-1"]'));
+      assert.equal(node[0], row[0]);
+      assert.match(node[1], /waiting for you/);
+
+      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      assert.ok(
+        await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]')`),
+        "the graph is remembered",
+      );
+
+      await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run]')");
+      assert.deepEqual(await browser.evaluate(chipOf('[data-run="kettle|b1"]')), [
+        "waiting-for-you",
+        "waiting for you",
+      ]);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("panning stops once the graph's edge reaches the edge of the view", { skip }, async () => {
+    const browser = await Browser.launch(findChromium() as string);
+    try {
+      await browser.viewport(VIEWPORTS[0]);
+      await openGraph(browser, `${base}/p/demo/workflow`);
+      await browser.evaluate(`document.querySelector('[data-action="graph-zoom-in"]').click()`);
+      await browser.evaluate(`document.querySelector('.graph-canvas').focus()`);
+      const seen = `(() => {
+        const svg = document.querySelector('.graph-canvas svg');
+        const [x, y, w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
+        const box = svg.getBBox();
+        return { x, y, w, h, left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height };
+      })()`;
+      type Seen = {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+      };
+      for (let i = 0; i < 60; i++) await browser.key("ArrowRight");
+      for (let i = 0; i < 60; i++) await browser.key("ArrowDown");
+      const far = await browser.evaluate<Seen>(seen);
+      await browser.key("ArrowRight");
+      assert.deepEqual(await browser.evaluate<Seen>(seen), far, "a further pan does nothing");
+      assert.ok(
+        far.x < far.right && far.x + far.w >= far.right,
+        `the right edge stays in view: ${JSON.stringify(far)}`,
+      );
+      assert.ok(far.y < far.bottom, `the graph stays in view: ${JSON.stringify(far)}`);
+      for (let i = 0; i < 120; i++) await browser.key("ArrowLeft");
+      for (let i = 0; i < 120; i++) await browser.key("ArrowUp");
+      const near = await browser.evaluate<Seen>(seen);
+      assert.ok(
+        near.x <= near.left && near.x + near.w > near.left,
+        `the left edge stays in view: ${JSON.stringify(near)}`,
+      );
+      assert.ok(near.y <= near.top, `the top edge stays in view: ${JSON.stringify(near)}`);
+    } finally {
+      await browser.close();
+    }
+  });
   const ORDER = ["preview", "train", "polish", "gate-1", "concept", "cutout", "gate-2", "shape"];
   const viewBox = `document.querySelector('.graph-canvas svg').getAttribute('viewBox')`;
   const viewports = VIEWPORTS.filter((v) => v.name === "laptop" || v.name === "phone-360");
@@ -307,7 +396,7 @@ describe("the workflow view", () => {
       const browser = await Browser.launch(findChromium() as string);
       try {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+        await openGraph(browser, `${base}/p/demo/workflow`);
         const seen = await browser.evaluate<{
           wide: boolean;
           nodes: string[];
@@ -326,7 +415,7 @@ describe("the workflow view", () => {
             wide: document.documentElement.scrollWidth > innerWidth,
             nodes: nodes.map((n) => n.dataset.node),
             planned: [...document.querySelectorAll('.graph-node.planned')].map((n) => n.dataset.node),
-            rentalWait: document.querySelector('[data-node="concept"] [data-count="waits-for-rental"]')?.textContent.trim() ?? null,
+            rentalWait: document.querySelector('[data-node="concept"]')?.getAttribute('aria-label') ?? null,
             edges: [...document.querySelectorAll('.graph-edge')].map((e) => e.dataset.edge),
             counts: Object.fromEntries(nodes.map((n) => [n.dataset.node, [...n.querySelectorAll('[data-count]')].map((c) => c.textContent.trim())])),
             label: document.querySelector('[data-node="gate-1"]').getAttribute('aria-label'),
@@ -340,9 +429,9 @@ describe("the workflow view", () => {
         assert.deepEqual(seen.nodes, ORDER);
         assert.ok(seen.edges.includes("gate-1>concept") && seen.edges.includes("cutout>gate-2"), seen.edges.join());
         assert.ok(seen.planned.includes("views") && seen.planned.includes("bake"), "planned stages show");
-        assert.equal(seen.rentalWait, "1 waits for a rental");
-        assert.deepEqual(seen.counts["gate-1"], ["1 waiting", "2 done"]);
-        assert.deepEqual(seen.counts["gate-2"], ["1 waiting", "1 blocked"]);
+        assert.match(seen.rentalWait ?? "", /Blocked: .*waits for a rental/);
+        assert.deepEqual(seen.counts["gate-1"], ["1 waiting for you", "2 done"]);
+        assert.deepEqual(seen.counts["gate-2"], ["1 waiting for you", "1 blocked"]);
         assert.deepEqual(seen.counts.polish, ["1 failed"]);
         assert.match(seen.label, /Gate 1: pick a design.*your gate.*1 waiting/);
         assert.match(seen.chip ?? "", /drawer/);
@@ -407,7 +496,7 @@ describe("the workflow view", () => {
       const browser = await Browser.launch(findChromium() as string);
       try {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/bare/workflow`, "document.querySelector('.graph-node')");
+        await openGraph(browser, `${base}/p/bare/workflow`);
         const seen = await browser.evaluate<{ label: number; nodes: number; notice: string }>(`(() => {
           const labels = [...document.querySelectorAll('.graph-node .node-label')];
           return {
@@ -427,7 +516,7 @@ describe("the workflow view", () => {
   test("a project where something has run does not say that every stage is planned", { skip }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
-      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      await openGraph(browser, `${base}/p/demo/workflow`);
       const notice = await browser.evaluate<boolean>(
         `[...document.querySelectorAll('.note')].some((n) => n.textContent.trim().startsWith('Nothing has run'))`,
       );
@@ -441,7 +530,7 @@ describe("the workflow view", () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       await browser.viewport(VIEWPORTS[0]);
-      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      await openGraph(browser, `${base}/p/demo/workflow`);
       await browser.evaluate(
         `document.querySelector('[data-node="shape"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );
@@ -465,7 +554,7 @@ describe("the workflow view", () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       await browser.viewport(VIEWPORTS[0]);
-      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('.graph-node')");
+      await openGraph(browser, `${base}/p/demo/workflow`);
       await browser.evaluate(`document.querySelector('[data-action="graph-zoom-in"]').click()`);
       const origin = `${viewBox}.split(' ').slice(0, 2).join(' ')`;
       await browser.evaluate(`document.querySelector('[data-node="gate-1"]').focus()`);
@@ -475,7 +564,7 @@ describe("the workflow view", () => {
       assert.ok(await browser.evaluate(`document.querySelector('.graph-panel [data-action="step-redo"]')`));
       await browser.evaluate(`document.querySelector('.graph-panel [data-action="step-approve"]').click()`);
       await browser.until(
-        `!document.querySelector('[data-node="gate-1"] [data-count="waiting"]')`,
+        `!document.querySelector('[data-node="gate-1"] [data-count="waiting-for-you"]')`,
         "the gate to have nothing waiting",
       );
       assert.equal(await browser.evaluate<string>(origin), zoomed, "the view is kept");

@@ -20,7 +20,7 @@ const READY: Record<string, string> = {
   "/review/all": "document.querySelector('.asset-card')",
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
-  "/workflow": "document.querySelector('.workflow-graph')",
+  "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.task')",
   "/settings": "document.querySelector('.settings-table')",
 };

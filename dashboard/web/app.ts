@@ -8,16 +8,17 @@ import {
   startControl,
   taskControls,
 } from "./fleet-control.ts";
-import {
-  applyView,
-  type GraphData,
-  type GraphNodeData,
-  graphMarkup,
-  graphTools,
-  initGraph,
-  type NodeState,
-} from "./graph.ts";
+import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { ICONS, type IconKey } from "./icons.ts";
+import {
+  CHIP_LABEL,
+  CHIP_ORDER,
+  type ChipState,
+  stateChip,
+  stepChipState,
+  stepPercent,
+  withPercent,
+} from "./states.ts";
 
 type Counts = {
   toReview: number;
@@ -1797,6 +1798,10 @@ document.addEventListener("click", (event) => {
       state.runOpen = state.runOpen === key ? undefined : key;
       return render();
     }
+    case "workflow-steps":
+    case "workflow-simple":
+      localStorage.setItem(WORKFLOW_VIEW_KEY, action === "workflow-steps" ? "steps" : "simple");
+      return render();
     case "graph-close": {
       const was = state.graphNode;
       state.graphNode = undefined;
@@ -2590,13 +2595,6 @@ document.addEventListener("focusout", (event) => {
   if (event.target instanceof HTMLTextAreaElement && event.target.id === "comment-text") setTimeout(updateTagHints);
 });
 
-const STEP_STATE_LABEL: Record<StepState, string> = {
-  queued: "Queued",
-  running: "Running",
-  stopped: "Stopped",
-  done: "Done",
-  failed: "Failed",
-};
 const RUN_FILTERS: { key: RunFilter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "review", label: "To review" },
@@ -2921,7 +2919,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
-    <div class="step-head"><span class="badge s-${step.state}">${STEP_STATE_LABEL[step.state]}</span><b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <div class="step-head">${stateChip(stepChipState(step, run.steps), { percent: stepPercent(step) })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
@@ -2968,7 +2966,7 @@ function runsView(): string {
         run.steps.find((step) => step.state === "failed" || step.state === "running") ??
         run.steps.find((step) => step.state === "queued");
       return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="step-dots" aria-hidden="true">${strip}</span><span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}: ${now.state}` : "every step done")}</span></button>
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(now ? stepChipState(now, run.steps) : "done", { percent: now && stepPercent(now) })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : "every step done")}</span></button>
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })
@@ -3003,22 +3001,6 @@ function adapterLoopItem(loop: AdapterLoop): string {
   return head + rounds;
 }
 
-const NODE_STATE_LABEL: Record<NodeState, string> = {
-  waiting: "waits on you",
-  running: "running",
-  failed: "failed",
-  blocked: "blocked",
-  "waits-for-rental": "waits for a rental",
-  done: "done",
-};
-const NODE_STATE_TONE: Record<NodeState, string> = {
-  waiting: "queued",
-  running: "running",
-  failed: "failed",
-  blocked: "stopped",
-  "waits-for-rental": "queued",
-  done: "done",
-};
 const KIND_TITLE = { stage: "Stage", "user gate": "Your gate", "rented batch": "Rented batch" } as const;
 
 function gateActionsFor(asset: GraphNodeData["assets"][number]): string {
@@ -3026,20 +3008,17 @@ function gateActionsFor(asset: GraphNodeData["assets"][number]): string {
     .find((candidate) => candidate.id === asset.asset)
     ?.runs.find((r) => r.batch === asset.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.gate === "owner" && s.stage === asset.stage);
-  return run && step && asset.state === "waiting" ? stepActions(asset.asset, run, step) : "";
+  return run && step && asset.state === "waiting-for-you" ? stepActions(asset.asset, run, step) : "";
 }
 
 function nodePanel(node: WorkflowGraph["nodes"][number]): string {
-  const counts = (Object.keys(NODE_STATE_LABEL) as NodeState[])
-    .filter((name) => node.counts[name] > 0)
-    .map(
-      (name) => `<span class="badge s-${NODE_STATE_TONE[name]}">${node.counts[name]} ${NODE_STATE_LABEL[name]}</span>`,
-    )
+  const counts = CHIP_ORDER.filter((name) => node.counts[name] > 0)
+    .map((name) => stateChip(name, { count: node.counts[name], percent: node.percent }))
     .join(" ");
   const assets = node.assets
     .map(
       (a) =>
-        `<li data-asset="${esc(a.asset)}"><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span><span class="badge s-${NODE_STATE_TONE[a.state]}">${esc(NODE_STATE_LABEL[a.state])}</span></a>${node.kind === "user gate" ? gateActionsFor(a) : ""}</li>`,
+        `<li data-asset="${esc(a.asset)}"><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent })}</a>${node.kind === "user gate" ? gateActionsFor(a) : ""}</li>`,
     )
     .join("");
   const pods = (node.lane?.rentals ?? [])
@@ -3075,17 +3054,66 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
   </aside>`;
 }
 
+type WorkflowNode = WorkflowGraph["nodes"][number];
+type StageRow = { id: string; label: string; stages: string[]; nodes: WorkflowNode[] };
+
+const WORKFLOW_VIEW_KEY = "workflow-view";
+const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
+
+function stageRows(report: WorkflowGraph): StageRow[] {
+  const laneOf = new Map(report.nodes.map((node) => [node.id, node.lane]));
+  const rows = new Map<string, StageRow>();
+  for (const node of report.nodes) {
+    const into = report.edges.find((edge) => edge.to === node.id && laneOf.get(edge.from));
+    const lane = node.lane ?? (node.kind === "user gate" && into ? laneOf.get(into.from) : null);
+    const id = lane?.id ?? node.id;
+    const row = rows.get(id) ?? { id, label: lane?.label ?? node.label, stages: [], nodes: [] };
+    row.nodes.push(node);
+    if (node.kind !== "user gate") row.stages.push(node.label);
+    rows.set(id, row);
+  }
+  return [...rows.values()];
+}
+
+function stageRow(row: StageRow): string {
+  const count = (name: ChipState) => row.nodes.reduce((sum, node) => sum + node.counts[name], 0);
+  const states = CHIP_ORDER.filter((name) => count(name) > 0);
+  const running = row.nodes.flatMap((node) => (node.percent === undefined ? [] : [node.percent]));
+  const percent = running.length ? Math.round(running.reduce((a, b) => a + b, 0) / running.length) : undefined;
+  const reasons = [...new Set(row.nodes.flatMap((node) => node.blocked))];
+  const counts = states.map((name) =>
+    withPercent(`${count(name)} ${CHIP_LABEL[name]}`, name === "running" ? percent : undefined),
+  );
+  const head = states[0];
+  return `<li class="stage-row" data-row="${esc(row.id)}">
+    <div class="row-name"><b class="row-label">${esc(row.label)}</b><span class="mono note ellipsis">${esc(row.stages.join(" · "))}</span></div>
+    ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
+    <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
+    ${reasons.length ? `<span class="row-reason">${icon("alert", "sm")} Blocked: ${esc(reasons.join("; "))}</span>` : ""}
+  </li>`;
+}
+
 function workflowView(): string {
   const report = state.workflow;
   if (!report) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
+  const steps = showsSteps();
+  const toggle = steps
+    ? `<button class="btn ghost" data-action="workflow-simple">Show stages</button>`
+    : `<button class="btn ghost" data-action="workflow-steps">Show steps</button>`;
+  const tools = report.nodes.length ? `<div class="row">${toggle}${steps ? graphTools() : ""}</div>` : "";
+  const notice =
+    report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
+      ? ""
+      : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`;
+  const spend = report.rentals.spent > 0 || report.rentals.ceiling !== null ? spendCard(report) : "";
+  if (!report.nodes.length)
+    return `${head("lanes", "Workflow")}${waitingFor("queue", "No run is in the queue yet. The graph shows the steps the project's batches use.")}`;
+  if (!steps)
+    return `${head("lanes", "Workflow", tools)}${notice}${spend}
+    <ol class="workflow-simple card" aria-label="Stages">${stageRows(report).map(stageRow).join("")}</ol>`;
   const selected = report.nodes.find((node) => node.id === state.graphNode);
-  const graph = report.nodes.length
-    ? graphMarkup(report, selected?.id)
-    : waitingFor("queue", "No run is in the queue yet. The graph shows the steps the project's batches use.");
-  return `${head("lanes", "Workflow", report.nodes.length ? graphTools() : "")}
-    ${report.nodes.length === 0 || report.nodes.some((node) => !node.planned) ? "" : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`}
-    ${report.rentals.spent > 0 || report.rentals.ceiling !== null ? spendCard(report) : ""}
-    <div class="workflow-graph${selected ? " with-panel" : ""}">${graph}${selected ? nodePanel(selected) : ""}</div>`;
+  return `${head("lanes", "Workflow", tools)}${notice}${spend}
+    <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
 }
 
 async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLElement) {

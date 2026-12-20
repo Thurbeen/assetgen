@@ -8,7 +8,7 @@ import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
-import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS } from "./browser.ts";
+import { Browser, cornersShown, findChromium, markedPng, openGraph, VIEWPORTS } from "./browser.ts";
 
 const BATCH_A = {
   name: "a1",
@@ -211,7 +211,7 @@ describe("gate 1 on the dashboard", () => {
       for (const [n, design] of DESIGNS.entries())
         writeFileSync(join(world.store, "lamp", "preview", "r1", design), markedPng(600 + 300 * n, 900 - 150 * n));
       if (phone) await browser.viewport(phone);
-      await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-node="gate-1"]')`);
+      await openGraph(browser, `${base}/p/demo/workflow`);
       await browser.evaluate(
         `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );
@@ -292,7 +292,7 @@ describe("gate 1 after the designs were drawn again", () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       if (phone) await browser.viewport(phone);
-      await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-node="gate-1"]')`);
+      await openGraph(browser, `${base}/p/demo/workflow`);
       await browser.evaluate(
         `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );

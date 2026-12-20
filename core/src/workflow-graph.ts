@@ -83,8 +83,12 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
 
 function percentOf(step: Step): number | undefined {
   const { step: done, total } = step.progress ?? {};
-  return step.state === "running" && done !== undefined && total ? Math.min(100, Math.round((done / total) * 100)) : undefined;
+  return step.state === "running" && done !== undefined && total
+    ? Math.min(100, Math.round((done / total) * 100))
+    : undefined;
 }
+
+const percentField = (percent: number | undefined) => (percent === undefined ? {} : { percent });
 
 const mean = (values: number[]) =>
   values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : undefined;
@@ -101,19 +105,21 @@ function describe(found: ReturnType<typeof placed>): Pick<GraphNode, "counts" | 
   for (const { state } of found) counts[state]++;
   const blocked = [...new Set(found.filter(({ state }) => state === "blocked").map(({ step }) => step.detail))];
   const assets = found
-    .map(({ asset, run, step, state }) => ({
-      asset: asset.id,
-      kind: asset.kind,
-      batch: run.batch,
-      round: run.round,
-      stage: step.stage,
-      state,
-      detail: step.detail,
-      ...(percentOf(step) === undefined ? {} : { percent: percentOf(step) }),
-    }))
+    .map(
+      ({ asset, run, step, state }): GraphAsset => ({
+        asset: asset.id,
+        kind: asset.kind,
+        batch: run.batch,
+        round: run.round,
+        stage: step.stage,
+        state,
+        detail: step.detail,
+        ...percentField(percentOf(step)),
+      }),
+    )
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
   const percent = mean(assets.flatMap((asset) => (asset.percent === undefined ? [] : [asset.percent])));
-  return { counts, blocked, assets, ...(percent === undefined ? {} : { percent }) };
+  return { counts, blocked, assets, ...percentField(percent) };
 }
 
 function stagesUsed(report: StepsReport): string[] {

@@ -157,7 +157,12 @@ test("the ceiling warning starts past 80 % and never fires with no ceiling to sp
 
 test("a picked design waits for a rental at the project's first stage after the previews, whatever its name", () => {
   const world = makeWorld();
-  const previews = batch(world, "b1", ["vase"], [stage("preview", { gate: "owner", params: { files: ["design.png"] } })]);
+  const previews = batch(
+    world,
+    "b1",
+    ["vase"],
+    [stage("preview", { gate: "owner", params: { files: ["design.png"] } })],
+  );
   assert.equal(addBatch(world, previews).code, 0);
   cli(world, "run");
   approve(world, "vase", "preview");
