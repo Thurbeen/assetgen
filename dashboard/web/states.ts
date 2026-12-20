@@ -55,5 +55,5 @@ type ReviewStep = { kind: "stage" | "gate"; stage: string; gate?: string; state:
 export const awaitsReview = (steps: ReviewStep[], gate: ReviewStep) =>
   gate.kind === "gate" &&
   gate.gate !== "checks" &&
-  gate.chip === "waiting-for-you" &&
+  (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
   steps.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");

@@ -31,6 +31,8 @@ test("a gate awaits review only while it waits for you, so a stopped batch's gat
   assert.equal(awaitsReview([stage, gate], gate), true);
   const stopped = { ...gate, chip: "blocked" as ChipState };
   assert.equal(awaitsReview([stage, stopped], stopped), false);
+  const qa = { ...gate, gate: "qa", chip: "queued" as ChipState };
+  assert.equal(awaitsReview([stage, qa], qa), true, "a QA gate stays reviewable");
   const checks = { ...gate, gate: "checks" };
   assert.equal(awaitsReview([stage, checks], checks), false);
 });

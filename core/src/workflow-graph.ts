@@ -60,7 +60,8 @@ function gateState(run: Run, step: Step): NodeState {
   if (step.state === "done") return "done";
   if (step.state === "failed") return "failed";
   if (step.state === "stopped") return "blocked";
-  return stageStep(run, step.stage)?.state === "done" ? "waiting-for-you" : "blocked";
+  if (stageStep(run, step.stage)?.state !== "done") return "blocked";
+  return step.gate === "owner" ? "waiting-for-you" : "queued";
 }
 
 const RUN_ENDED: Partial<Record<Run["state"], NodeState>> = { refused: "failed", stopped: "blocked" };
