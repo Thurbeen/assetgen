@@ -29,7 +29,7 @@ The image detail in Review and the fullscreen viewer have a collapsible **Proven
 
 On a touch screen every control is at least 44 px, a sideways swipe on the review image changes the view, and the comment box moves to the top of the screen so it stays above the keyboard.
 
-It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) and its fit and WebGL addons (MIT) into the page for the terminal view.
+It needs Node 26 or later, which runs the TypeScript server directly. It reads runs through the core in `../core`, so the core's packages are installed too; TypeScript, the Node types and [Lucide](https://lucide.dev) icons (ISC) are used only to build. The build also copies [xterm.js](https://xtermjs.org) and its fit and WebGL addons (MIT) into the page for the terminal view. It exports the favicon and the web app icons from `brand/` with the Tauri CLI (see [desktop app](desktop-app.md#icon)); the web app manifest takes its name from `title`.
 
 ```sh
 (cd core && npm ci)
