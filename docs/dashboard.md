@@ -187,6 +187,21 @@ Keystrokes are sent once per animation frame, in order. Typed text waits in one 
 
 The trust boundary is the machine's user account. Any process that runs as that user can already run `fleet` and read the secret file, so the dashboard adds nothing to what it can do. `GET /api/settings` shows the store paths and the config file path to whoever can reach the port, as the other read routes show store contents; it is loopback by default. Another user on the same machine could connect over loopback and send a `Tailscale-User-Login` header, though. On a machine shared with other users, leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback: another proxy there would pass on a `Tailscale-User-Login` header its client wrote.
 
+## Setup wizard
+
+`/welcome` walks someone with no terminal habit from a fresh install to a working project. With no dashboard config, no `--store` and no `ASSETSMITH_STORE`, the server still starts, sends `/` there and answers nothing else but static files. Settings links to it later ("Open the setup wizard"). Every step shows what it found and one action, and can be skipped; the step and the skipped steps are kept in `onboarding.json` beside the dashboard config, so the wizard resumes where it stopped.
+
+| Step | What it checks | Its action |
+| --- | --- | --- |
+| Fleet | `fleet` on the `PATH`, then in `~/.local/bin`, `~/.local/lib/thurbox/current/bin`, `~/.cargo/bin` and `~/.npm-global/bin`; its `--version`; `fleet doctor`, with its `warn` and `fail` lines | Not found: the official fleet-only install command and the address of Fleet's install page, each with a Copy button, and Check again. The app never downloads or runs an installer. |
+| Agent harness | `claude` and `codex` in the same places, and whether each is signed in by the exit code of its own `claude auth status --json` or `codex login status` | Not signed in: the harness's own login command (`claude auth login`, `codex login`) with a Copy button. The status output is not kept or shown, and the app never sees a credential. |
+| First project | The profiles, bundled and private, and the config's `bulk_root` | Name, id, kind of game asset (a style profile), synced store folder and bulk folder, which defaults to `<bulk_root>/<id>` when `bulk_root` is set. |
+| Done | | Open Home for the new project. Rentals stay off. |
+
+Creating a project marks its store with `_pipeline/store.json`, as `node core/src/cli.ts init` does, creates the bulk folder, appends `{id, name, profile, store, bulk}` to the `projects` list of the config (`--config`, else `ASSETSMITH_DASHBOARD_CONFIG`, else `~/.config/assetsmith/dashboard.json`, written whole and renamed) and reloads the projects. It is refused, and nothing is written, when the id is listed already, the store folder is inside a store or another project's store, or holds one, or is not empty, or when the config describes one store without a `projects` list.
+
+`GET /api/onboarding` returns the detection, `POST /api/onboarding/progress` takes `{step, skipped}` and `POST /api/onboarding/project` takes `{id, name, profile, store, bulk}`. They need the `X-Assetsmith-Fleet` header and the app's launch token, or, once a project has `fleet.access`, an allowed login or the secret; a browser without them is asked for the secret.
+
 ## Settings
 
 Settings, `/settings`, opens from the gear next to "Collapse sidebar" in the sidebar footer (the rail's footer on narrow screens, the app bar on phones), not from the navigation, which keeps its size. The gear is marked current on this page.

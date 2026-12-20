@@ -27,14 +27,10 @@ function stub(folder: string, name: string, script: string) {
 
 async function startServer(home: string, path: string, extraEnv: Record<string, string> = {}) {
   const port = await freePort();
-  const server: ChildProcess = spawn(
-    process.execPath,
-    [SERVER, "--host", "127.0.0.1", "--port", String(port)],
-    {
-      env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
-      stdio: ["pipe", "inherit", "inherit"],
-    },
-  );
+  const server: ChildProcess = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", String(port)], {
+    env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
+    stdio: ["pipe", "inherit", "inherit"],
+  });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
     try {
@@ -122,7 +118,11 @@ describe("onboarding on a machine with nothing set up", () => {
       ["claude auth login", "codex login"],
     );
 
-    stub(join(home, ".local", "bin"), "fleet", 'case "$1" in --version) echo "fleet 9.9.9";; doctor) echo "ok    store";; esac');
+    stub(
+      join(home, ".local", "bin"),
+      "fleet",
+      'case "$1" in --version) echo "fleet 9.9.9";; doctor) echo "ok    store";; esac',
+    );
     stub(bin, "claude", 'case "$1" in --version) echo "1.0.0 (Claude Code)";; auth) exit 0;; esac');
     stub(bin, "codex", 'case "$1" in --version) echo "codex-cli 1.0.0";; login) echo "Not logged in"; exit 1;; esac');
 

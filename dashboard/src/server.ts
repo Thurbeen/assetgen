@@ -390,7 +390,9 @@ async function onboardingRoute(
   }
   const control = dashboard?.projects[0]?.fleet?.control ?? appOnly(process.env);
   if (!caller(req, control))
-    return sendJson(res, 401, { error: "the desktop app's launch token, an allowed tailnet login or the dashboard secret is needed" });
+    return sendJson(res, 401, {
+      error: "the desktop app's launch token, an allowed tailnet login or the dashboard secret is needed",
+    });
   if (headerOf(req, "x-assetsmith-fleet") !== "1")
     return sendJson(res, 403, { error: "an onboarding request must come from the dashboard page" });
   const title = dashboard?.title ?? DEFAULT_TITLE;

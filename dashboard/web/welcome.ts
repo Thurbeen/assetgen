@@ -1,10 +1,18 @@
 type Step = "fleet" | "harness" | "project" | "done";
 type Progress = { step: Step; skipped: Step[] };
-type Install = { command: string; docs: string; then: string };
+type Install = { command: string; docs: string; afterwards: string };
 type Fleet =
   | { found: false; install: Install }
   | { found: true; path: string; version: string; doctor: { ok: boolean; problems: string[] }; install: Install };
-type Harness = { id: string; name: string; login: string; found: boolean; path?: string; version?: string; signedIn?: boolean };
+type Harness = {
+  id: string;
+  name: string;
+  login: string;
+  found: boolean;
+  path?: string;
+  version?: string;
+  signedIn?: boolean;
+};
 type Detection = {
   title: string;
   configFile: string;
@@ -87,7 +95,9 @@ async function post(path: string, body: unknown) {
 }
 
 async function goTo(step: Step, skip = false) {
-  const skipped = skip ? [...new Set([...progress.skipped, progress.step])] : progress.skipped.filter((s) => s !== step);
+  const skipped = skip
+    ? [...new Set([...progress.skipped, progress.step])]
+    : progress.skipped.filter((s) => s !== step);
   progress = { step, skipped };
   problem = undefined;
   render();
@@ -99,7 +109,8 @@ async function goTo(step: Step, skip = false) {
   }
 }
 
-const nextOf = (step: Step): Step => STEPS[Math.min(STEPS.findIndex((s) => s.id === step) + 1, STEPS.length - 1)]?.id as Step;
+const nextOf = (step: Step): Step =>
+  STEPS[Math.min(STEPS.findIndex((s) => s.id === step) + 1, STEPS.length - 1)]?.id as Step;
 
 const copyButton = (text: string, label: string) =>
   `<button class="btn" type="button" data-copy="${esc(text)}" aria-label="Copy: ${esc(label)}">Copy</button>`;
@@ -107,14 +118,16 @@ const command = (text: string, label: string) =>
   `<div class="wizard-command"><code>${esc(text)}</code>${copyButton(text, label)}</div>`;
 const checkAgain = () =>
   `<button class="btn" type="button" data-action="check"${checking ? " disabled" : ""}>${checking ? "Checking…" : "Check again"}</button>`;
-const state = (ok: boolean, text: string) => `<span class="wizard-state ${ok ? "is-ok" : "is-missing"}">${esc(text)}</span>`;
+const state = (ok: boolean, text: string) =>
+  `<span class="wizard-state ${ok ? "is-ok" : "is-missing"}">${esc(text)}</span>`;
 
 function fleetStep(fleet: Fleet): string {
   if (!fleet.found)
     return `<p>${state(false, "Not found")} Fleet is not on the PATH or in the usual install places.</p>
-  <p>Install it in a terminal with the official installer, then run <code>${esc(fleet.install.then)}</code>. This app does not download or run it for you.</p>
+  <p>Install it in a terminal with the official installer, then run <code>${esc(fleet.install.afterwards)}</code>. This app does not download or run it for you.</p>
   ${command(fleet.install.command, "the Fleet install command")}
-  <p><a href="${esc(fleet.install.docs)}" target="_blank" rel="noopener">Fleet's install instructions</a></p>
+  <p>Fleet's install instructions, to open in a browser:</p>
+  ${command(fleet.install.docs, "the address of Fleet's install instructions")}
   <div class="wizard-actions">${checkAgain()}</div>`;
   const problems = fleet.doctor.problems.length
     ? `<ul class="wizard-problems">${fleet.doctor.problems.map((p) => `<li class="mono">${esc(p)}</li>`).join("")}</ul>`
@@ -151,7 +164,8 @@ const slug = (name: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-const bulkDefault = (bulkRoot: string | null, id: string) => (bulkRoot && id ? `${bulkRoot.replace(/\/+$/, "")}/${id}` : "");
+const bulkDefault = (bulkRoot: string | null, id: string) =>
+  bulkRoot && id ? `${bulkRoot.replace(/\/+$/, "")}/${id}` : "";
 
 function field(name: string, label: string, value: string, hint: string, extra = "") {
   return `<label class="wizard-field"><span>${esc(label)}</span><input name="${name}" value="${esc(value)}" autocomplete="off" spellcheck="false"${extra}><small class="muted">${hint}</small></label>`;
@@ -261,7 +275,7 @@ root.addEventListener("click", async (event) => {
 root.addEventListener("input", (event) => {
   const input = event.target as HTMLInputElement;
   const formEl = input.form;
-  if (!formEl || formEl.dataset.form !== "project") return;
+  if (formEl?.dataset.form !== "project") return;
   const named = (name: string) => formEl.elements.namedItem(name) as HTMLInputElement;
   if (input.name === "name") form.name = input.value;
   if (input.name === "id") form = { ...form, id: input.value, idEdited: true };

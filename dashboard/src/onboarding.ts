@@ -13,9 +13,10 @@ type Step = (typeof STEPS)[number];
 export type Progress = { step: Step; skipped: Step[] };
 
 const FLEET_INSTALL = {
-  command: "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only",
+  command:
+    "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only",
   docs: "https://thurbox.thurbeen.eu/docs/fleet-install.html",
-  then: "fleet init",
+  afterwards: "fleet init",
 };
 
 const HARNESSES = [
