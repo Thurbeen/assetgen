@@ -17,7 +17,7 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 `views.<side>_shape` names an image in the asset folder, such as a plain outline of a hex tile seen from above. That side is then drawn from the front and the shape image together, so a rigid object keeps an exact outline in a view the model would not otherwise rotate to.
 
-`assetsmith guide <folder>` renders those images in flat grey from the asset's proxy mesh (`raw.glb` from the shape stage), or from a flat slab with `--proxy slab` for a tile with no mesh yet, and sets `views.<side>_shape`. Run the views stage again to redraw from them. It needs no GPU.
+`assetsmith asset guide <folder>` renders those images in flat grey from the asset's proxy mesh (`raw.glb` from the shape stage), or from a flat slab with `--proxy slab` for a tile with no mesh yet, and sets `views.<side>_shape`. Run the views stage again to redraw from them. It needs no GPU.
 
 The concept and views stages take several asset folders in one process (`python -m assetsmith.stages.concept <folder>...`, then `views`), loading each model once for the batch. A failing asset is recorded as failed and the others go on. Once `assetsmith setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check.
 
@@ -37,14 +37,34 @@ uv run assetsmith setup          # TripoSG code + weights (about 30 GB in ~/.cac
 ## Use
 
 ```sh
-uv run assetsmith new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
-uv run assetsmith new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
-uv run assetsmith stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
-uv run assetsmith run work/dwarf --from game                     # then the stages after it
-uv run assetsmith show work/dwarf                                # status, params, metrics (JSON)
-uv run assetsmith rig-pose work/dwarf left.png --view left       # then: run work/dwarf --from cutout
+uv run assetsmith asset new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv run assetsmith asset new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
+uv run assetsmith asset stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
+uv run assetsmith asset run work/dwarf --from game                     # then the stages after it
+uv run assetsmith asset show work/dwarf                                # status, params, metrics (JSON)
+uv run assetsmith asset rig-pose work/dwarf left.png --view left       # then: asset run work/dwarf --from cutout
 uv run assetsmith ui                                             # web interface on http://127.0.0.1:7860
 ```
+
+The asset commands moved under `asset` in this release. The old forms without it (`assetsmith new`, `assetsmith run <folder>`, and so on) still work until the next release and print a line saying so.
+
+## The app from the command line
+
+The same `assetsmith` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer.
+
+```sh
+uv run assetsmith project list|show|create
+uv run assetsmith batch list|add|run|stop|resume
+uv run assetsmith gate list|pick|repick|restore
+uv run assetsmith review approve|redo|pass
+uv run assetsmith estimate pick|redo
+uv run assetsmith run list|show
+uv run assetsmith settings get|set
+```
+
+`--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.
+
+Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a pick, a redo, a batch added or resumed that would rent is refused at `rentals.agentCap`, exactly as the route refuses it. `estimate pick|redo` gives the estimate the app shows before a run. Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` switches them off. `settings set store|bulk|bulk-root FOLDER` moves a storage root as the Settings page does; `--check` only reports, and exits 1 when it finds a problem. A dashboard that is already running picks up the new root at its next start. With Fleet control configured, both go through the settings route's own action, so they are throttled and audited. The [skill](../.agents/skills/assetsmith/SKILL.md) teaches an agent to run the pipeline through these commands.
 
 Every command prints JSON. `assetsmith --help` lists them all.
 

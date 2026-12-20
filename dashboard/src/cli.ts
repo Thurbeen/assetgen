@@ -1,0 +1,356 @@
+import { readFileSync } from "node:fs";
+import { userInfo } from "node:os";
+import { parseArgs } from "node:util";
+import { projectsConfigFile } from "../../core/src/bulk.ts";
+import { migrateLegacyRoots, NAME } from "../../core/src/compat.ts";
+import { ContractError } from "../../core/src/contract.ts";
+import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
+import { queueBatch, resumeCapped, runLines, runLocally } from "../../core/src/runner/local.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
+import { queueLines, queueReport } from "../../core/src/runner/status.ts";
+import { stopBatch } from "../../core/src/runner/stop.ts";
+import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
+import { configPath, loadDashboard } from "./config.ts";
+import { Refused } from "./review.ts";
+import { settingsAction } from "./settings.ts";
+
+const EXIT_REFUSED = 1;
+const EXIT_USAGE = 2;
+const EXIT_CRASHED = 3;
+
+const OPTIONS = {
+  config: { type: "string" },
+  store: { type: "string" },
+  project: { type: "string" },
+  name: { type: "string" },
+  profile: { type: "string" },
+  bulk: { type: "string" },
+  reason: { type: "string" },
+  comment: { type: "string" },
+  seed: { type: "string" },
+  try: { type: "string" },
+  check: { type: "boolean", default: false },
+  "confirm-empty": { type: "boolean", default: false },
+  json: { type: "boolean", default: false },
+  help: { type: "boolean", short: "h", default: false },
+} as const;
+
+type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
+
+class Usage extends Error {}
+
+type Call = { args: string[]; values: Values; scope: () => Scope };
+
+type Command = {
+  usage: string;
+  help: string;
+  route?: Route;
+  run: (call: Call) => unknown;
+  line: (result: never) => string;
+  failed?: (result: never) => boolean;
+};
+
+const arity = (usage: string) => {
+  const words = usage.split(" ").slice(2);
+  return [words.filter((word) => !word.startsWith("[")).length, words.length] as const;
+};
+
+const store = (call: Call) => call.scope().config.store;
+
+const json = (path: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Refusal(`cannot read the batch file ${path}: ${(error as Error).message}`);
+  }
+};
+
+const onRoute = <Name extends Route>(route: Name, run: (operation: (typeof ROUTES)[Name], call: Call) => unknown) => ({
+  route,
+  run: (call: Call) => run(ROUTES[route], call),
+});
+
+const pick = (replace: boolean, restore: boolean) =>
+  onRoute("POST /api/designs/pick", (operation, { args: [asset, round, design], scope }) =>
+    operation(scope(), { asset, round, design: Number(design), replace, restore }),
+  );
+
+const review = (decision: string) =>
+  onRoute("POST /api/stage-reviews", (operation, { args: [asset, round, stage], values, scope }) =>
+    operation(scope(), {
+      asset,
+      round,
+      stage,
+      decision,
+      comment: values.comment ?? "",
+      ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
+      ...(values.try === undefined ? {} : { try: Number(values.try) }),
+    }),
+  );
+
+const COMMAND_LINE = "a request from the command line, which counts as an agent's";
+
+const agentTaskOf = (env: NodeJS.ProcessEnv) => (env.FLEET_TASK ? `Fleet Task ${env.FLEET_TASK}` : COMMAND_LINE);
+
+const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
+
+const estimated = (result: { runsOn: string; seconds: number | null; cost: number | null } | null) =>
+  result
+    ? `${result.runsOn}, ${result.seconds === null ? "no history yet" : `about ${Math.round(result.seconds)} s`}${result.cost === null ? "" : `, $${result.cost.toFixed(2)}`}`
+    : "nothing would run";
+
+const picked = (result: { batch: string | null; waiting?: string }) =>
+  result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`;
+
+export const COMMANDS: Record<string, Command> = {
+  "project list": {
+    usage: "project list",
+    help: "the projects of the dashboard config",
+    ...onRoute("GET /api/projects", (operation, { scope }) => operation(scope())),
+    line: (result: { projects: { id: string }[] }) => result.projects.map((p) => p.id).join("\n"),
+  },
+  "project show": {
+    usage: "project show",
+    help: "the project's summary: its kinds and what waits for review",
+    ...onRoute("GET /api/summary", (operation, { scope }) => operation(scope())),
+    line: (result: { project: { id: string; name: string } }) => `${result.project.id}: ${result.project.name}`,
+  },
+  "project create": {
+    usage: "project create ID",
+    help: "add a project with --name NAME --profile PROFILE --store PATH [--bulk PATH], as the setup wizard does; an app already running shows it after its next start",
+    ...onRoute("POST /api/onboarding/project", (operation, { args: [id], values }) =>
+      operation(
+        { configFile: configPath(values.config) ?? projectsConfigFile(process.env), env: process.env, running: false },
+        { id, name: values.name, profile: values.profile, store: values.store, bulk: values.bulk },
+      ),
+    ),
+    line: (result: { id: string }) => `project ${result.id} created`,
+  },
+  "batch list": {
+    usage: "batch list",
+    help: "the batches in the queue and their state",
+    run: (call) => queueReport(store(call)),
+    line: (result: ReturnType<typeof queueReport>) => queueLines(result).join("\n"),
+  },
+  "batch add": {
+    usage: "batch add FILE",
+    help: "check a batch file and put it in the queue",
+    run: (call) => {
+      const file = call.args[0] as string;
+      const entry = queueBatch(store(call), json(file), file, call.scope().agentTask);
+      return { added: entry.batch.name, state: entry.state };
+    },
+    line: (result: { added: string; state: string }) => `batch ${result.added}: ${result.state}`,
+  },
+  "batch run": {
+    usage: "batch run [BATCH]",
+    help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them",
+    run: (call) => runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`)),
+    line: (result: Awaited<ReturnType<typeof runLocally>>) => runLines(result).join("\n"),
+    failed: (result: Awaited<ReturnType<typeof runLocally>>) => !result.ok,
+  },
+  "batch stop": {
+    usage: "batch stop BATCH",
+    help: "stop a batch with --reason TEXT: its running stages become stopped and its job folders are kept",
+    run: async (call) => {
+      if (!call.values.reason?.trim()) throw new Usage("batch stop needs --reason TEXT");
+      const [batch] = call.args as [string];
+      return {
+        stopped: batch,
+        jobs: await stopBatch(store(call), batch, call.values.reason, fleetPublisher() ?? silent),
+      };
+    },
+    line: (result: { stopped: string }) => `batch ${result.stopped}: stopped`,
+  },
+  "batch resume": {
+    usage: "batch resume BATCH",
+    help: "clear a stop: the next batch run starts the stopped jobs again",
+    run: async (call) => {
+      const [batch] = call.args as [string];
+      return { resumed: batch, jobs: await resumeCapped(store(call), batch, call.scope().agentTask) };
+    },
+    line: (result: { resumed: string }) => `batch ${result.resumed}: resumed`,
+  },
+  "gate list": {
+    usage: "gate list",
+    help: "every gate and the assets waiting at it",
+    ...onRoute("GET /api/workflow", (operation, { scope }) => operation(scope()).gates),
+    line: (result: { id: string; waiting: { asset: string }[] }[]) =>
+      result.map((gate) => `${gate.id}: ${gate.waiting.map((w) => w.asset).join(", ") || "none waiting"}`).join("\n"),
+  },
+  "gate pick": {
+    usage: "gate pick ASSET ROUND DESIGN",
+    help: "pick a preview design at gate 1; batch A is queued when rentals are allowed",
+    ...pick(false, false),
+    line: picked,
+  },
+  "gate repick": {
+    usage: "gate repick ASSET ROUND DESIGN",
+    help: "pick again when the current pick already started: replaces it and stops its batch A, keeping its outputs",
+    ...pick(true, false),
+    line: picked,
+  },
+  "gate restore": {
+    usage: "gate restore ASSET ROUND DESIGN",
+    help: "make an earlier pick the current one again; like repick, it replaces a pick that already started",
+    ...pick(true, true),
+    line: picked,
+  },
+  "review approve": {
+    usage: "review approve ASSET ROUND STAGE",
+    help: "approve a stage [--comment TEXT] [--seed N at gate 2] [--try N for the winner]",
+    ...review("approved"),
+    line: (result: { decision: string }) => result.decision,
+  },
+  "review redo": {
+    usage: "review redo ASSET ROUND STAGE",
+    help: "send a stage back to be redone [--comment TEXT]",
+    ...review("redo"),
+    line: (result: { decision: string }) => result.decision,
+  },
+  "review pass": {
+    usage: "review pass ASSET ROUND STAGE",
+    help: "pass a QA gate, as the app's QA button does [--comment TEXT]",
+    ...review("qa-passed"),
+    line: (result: { decision: string }) => result.decision,
+  },
+  "estimate pick": {
+    usage: "estimate pick ASSET ROUND DESIGN",
+    help: "what a gate pick would run, where, about how long and what it costs, from the store's history",
+    ...onRoute("GET /api/estimate", (operation, { args: [asset, round, design], scope }) =>
+      operation(scope(), { asset, round, design } as Input),
+    ),
+    line: estimated,
+  },
+  "estimate redo": {
+    usage: "estimate redo ASSET STAGE",
+    help: "what a redo of STAGE would run again, from the store's history",
+    ...onRoute("GET /api/estimate", (operation, { args: [asset, stage], scope }) =>
+      operation(scope(), { asset, stage } as Input),
+    ),
+    line: estimated,
+  },
+  "run list": {
+    usage: "run list",
+    help: "every run of every asset and the state of its steps",
+    ...onRoute("GET /api/steps", (operation, { scope }) => operation(scope())),
+    line: (result: { assets: { id: string; runs: unknown[] }[] }) =>
+      result.assets.map((asset) => `${asset.id}: ${asset.runs.length} runs`).join("\n"),
+  },
+  "run show": {
+    usage: "run show ASSET",
+    help: "the timeline of one asset: its rounds, stages and reviews",
+    ...onRoute("GET /api/asset", (operation, { args: [id], scope }) => operation(scope(), { id } as Input)),
+    line: () => "use --json to read the timeline",
+  },
+  "settings get": {
+    usage: "settings get",
+    help: "the settings the app shows: whether rentals are on, their ceiling and the rental key's state",
+    ...onRoute("GET /api/settings", (operation, { scope }) => operation(scope())),
+    line: (result: { rental: { enabled: boolean } }) => `rentals ${result.rental.enabled ? "on" : "off"}`,
+  },
+  "settings set": {
+    usage: "settings set KEY VALUE",
+    help: "settings set rentals off, or move a root: settings set store|bulk|bulk-root PATH [--check] [--confirm-empty]; rentals are switched on in the app",
+    run: (call) => {
+      const [key = "", value] = call.args;
+      if (key === "rentals" && value === "on")
+        throw new Refused(403, "only a person switches rentals on, in the app's Settings");
+      const root = ROOT_KEYS[key];
+      if (!root && !(key === "rentals" && value === "off"))
+        throw new Usage("settings set takes rentals off, or store, bulk or bulk-root and a folder");
+      const { dashboard, config, env } = call.scope();
+      const [action, body] = root
+        ? ["roots", { [root]: value, check: call.values.check, confirmEmpty: call.values["confirm-empty"] }]
+        : ["rentals", { enabled: false }];
+      return settingsAction(dashboard, config, config.fleet?.control, `cli:${userInfo().username}`, action, body, env);
+    },
+    line: (result: { ok: boolean; problems?: string[] }) =>
+      result.ok ? "done" : `refused: ${(result.problems ?? []).join("; ")}`,
+    failed: (result: { ok: boolean }) => !result.ok,
+  },
+};
+
+const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];
+
+const helpOf = (commands: Command[]) =>
+  commands.map((command) => `  ${NAME} ${command.usage}\n      ${command.help}`).join("\n");
+
+const USAGE = `usage: ${NAME} <noun> <verb> [args] [--config FILE] [--project ID] [--json]
+
+${helpOf(Object.values(COMMANDS))}
+
+  --config FILE   the dashboard config; default: the same config the app reads
+  --project ID    the project to act on; default: the first one listed
+  --json          print JSON; the default when stdout is not a terminal
+
+exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
+      settings check whose report is not ok (the report still prints), 2 wrong usage or a config
+      that cannot be read, 3 the command itself crashed. With --json an error is {"error": "..."} on stderr.`;
+
+function scopeOf(values: Values): () => Scope {
+  let scope: Scope | undefined;
+  return () => {
+    if (scope) return scope;
+    let dashboard: ReturnType<typeof loadDashboard>;
+    try {
+      dashboard = loadDashboard(configPath(values.config), values.store);
+    } catch (error) {
+      throw new Usage(`the dashboard config cannot be read: ${(error as Error).message}`);
+    }
+    const config = values.project
+      ? dashboard.projects.find((project) => project.id === values.project)
+      : dashboard.projects[0];
+    if (!config) throw new Usage(`no project ${values.project} in the dashboard config`);
+    scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(process.env) };
+    return scope;
+  };
+}
+
+function fail(asJson: boolean, error: string, code: number): number {
+  console.error(asJson ? JSON.stringify({ error }) : `${NAME}: ${error}`);
+  return code;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  migrateLegacyRoots();
+  let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
+  try {
+    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+  } catch (error) {
+    return fail(argv.includes("--json") || !process.stdout.isTTY, (error as Error).message, EXIT_USAGE);
+  }
+  const { values, positionals } = parsed;
+  const asJson = values.json || !process.stdout.isTTY;
+  const [noun = "", verb = "", ...args] = positionals;
+  const command = COMMANDS[`${noun} ${verb}`];
+  if (values.help) {
+    const shown = command ? [command] : Object.values(COMMANDS).filter((c) => c.usage.startsWith(`${noun} `));
+    if ((noun && !shown.length) || (verb && !command))
+      return fail(asJson, `unknown command: ${positionals.join(" ")}`, EXIT_USAGE);
+    console.log(noun ? helpOf(shown) : USAGE);
+    return 0;
+  }
+  if (!command) {
+    const known = NOUNS.includes(noun)
+      ? `; ${noun} takes ${Object.keys(COMMANDS)
+          .filter((name) => name.startsWith(`${noun} `))
+          .map((name) => name.split(" ")[1])
+          .join(", ")}`
+      : "";
+    return fail(asJson, `unknown command: ${positionals.join(" ") || "(none)"}${known}; see --help`, EXIT_USAGE);
+  }
+  const [fewest, most] = arity(command.usage);
+  if (args.length < fewest || args.length > most) return fail(asJson, `usage: ${NAME} ${command.usage}`, EXIT_USAGE);
+  try {
+    const result = await command.run({ args, values, scope: scopeOf(values) });
+    console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));
+    return command.failed?.(result as never) ? EXIT_REFUSED : 0;
+  } catch (error) {
+    if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);
+    if (error instanceof Refused && error.status === 400) return fail(asJson, error.message, EXIT_USAGE);
+    if (error instanceof Refused || error instanceof Refusal || error instanceof ContractError)
+      return fail(asJson, error.message, EXIT_REFUSED);
+    return fail(asJson, `the command itself failed: ${(error as Error).stack ?? String(error)}`, EXIT_CRASHED);
+  }
+}

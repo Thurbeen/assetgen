@@ -1,0 +1,550 @@
+import assert from "node:assert/strict";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { PROFILE } from "../../core/test-klein/support.ts";
+import {
+  addBatch,
+  batch,
+  fakeWorker,
+  cli as coreCli,
+  makeWorld,
+  stage,
+  tempDir,
+  type World,
+} from "../../core/test/runner/support.ts";
+import { COMMANDS } from "../src/cli.ts";
+import { ROUTES, type Scope } from "../src/api.ts";
+import { loadDashboard } from "../src/config.ts";
+import { Refused } from "../src/review.ts";
+import { settingsAction } from "../src/settings.ts";
+
+const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
+const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
+const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
+const TOKEN = "launch-token-for-the-test";
+
+type Side = { world: World; config: string };
+
+function side(): Side {
+  const world = makeWorld({ initialised: false });
+  return { world, config: join(tempDir("cli-config"), "dashboard.json") };
+}
+
+function run(at: Side, ...args: string[]) {
+  const done = spawnSync(process.execPath, [CLI, ...args, "--config", at.config, "--json"], {
+    env: at.world.env,
+    encoding: "utf8",
+    timeout: 300_000,
+  });
+  return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+}
+
+function json(at: Side, ...args: string[]): unknown {
+  const done = run(at, ...args);
+  assert.equal(done.code, 0, `${args.join(" ")}: exit ${done.code}\n${done.stdout}\n${done.stderr}`);
+  return JSON.parse(done.stdout);
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function serve(at: Side): Promise<{ base: string; server: ChildProcess }> {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, [SERVER, "--config", at.config, "--port", String(port)], {
+    env: { ...at.world.env, ASSETSMITH_APP_TOKEN: TOKEN },
+    stdio: [
+      "pipe",
+      process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
+      process.env.DASHBOARD_TEST_LOG ? "inherit" : "ignore",
+    ],
+  });
+  for (let i = 0; ; i++) {
+    try {
+      await fetch(`${base}/welcome`);
+      return { base, server };
+    } catch {
+      if (i === 100) throw new Error("the dashboard never answered");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
+
+const post = async (url: string, body: unknown) => {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": TOKEN },
+    body: JSON.stringify(body),
+  });
+  assert.equal(res.status, 200, await res.clone().text());
+  return res.json();
+};
+
+const get = async (url: string) => {
+  const res = await fetch(url);
+  assert.equal(res.status, 200, await res.clone().text());
+  return res.json();
+};
+
+function useProjectConfig(at: Side) {
+  const project = join(tempDir("cli-project"), "project.json");
+  writeFileSync(project, JSON.stringify(PROFILE));
+  const config = JSON.parse(readFileSync(at.config, "utf8"));
+  config.projects[0].project_config = project;
+  writeFileSync(at.config, JSON.stringify(config));
+}
+
+function previewBatchFile(at: Side): string {
+  const file = join(tempDir("cli-batch"), "previews.json");
+  const preview = batch(
+    at.world,
+    "previews-kettle",
+    [{ id: "kettle", kind: "hero", brief: { prompt: "One kettle", seed: 7 }, params: {} }],
+    [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+  );
+  writeFileSync(file, JSON.stringify(preview));
+  return file;
+}
+
+describe("the command line does what the app does", () => {
+  const cli = side();
+  const app = side();
+  let base: string;
+  let server: ChildProcess | undefined;
+  const project = (at: Side) => ({ id: "demo", name: "Demo", profile: "generic", store: at.world.store });
+
+  before(async () => {
+    ({ base, server } = await serve(app));
+  });
+
+  after(() => server?.kill());
+
+  test("project create answers as the setup wizard does", async () => {
+    const created = json(
+      cli,
+      "project",
+      "create",
+      "demo",
+      "--name",
+      "Demo",
+      "--profile",
+      "generic",
+      "--store",
+      cli.world.store,
+    );
+    assert.deepEqual(created, await post(`${base}/api/onboarding/project`, project(app)));
+    assert.deepEqual(
+      (json(cli, "project", "list") as { projects: { id: string }[] }).projects.map((p) => p.id),
+      ["demo"],
+    );
+  });
+
+  test("a preview batch runs on the stub worker and gate 1 lists it as the route does", async () => {
+    for (const at of [cli, app]) {
+      useProjectConfig(at);
+      assert.deepEqual(json(at, "batch", "add", previewBatchFile(at)), { added: "previews-kettle", state: "queued" });
+      assert.equal((json(at, "batch", "run") as { ok: boolean }).ok, true);
+    }
+    server?.kill();
+    ({ base, server } = await serve(app));
+    const gates = json(cli, "gate", "list") as { id: string; waiting: { asset: string }[] }[];
+    assert.deepEqual(
+      gates.find((gate) => gate.id === "gate-1")?.waiting.map((w) => w.asset),
+      ["kettle"],
+    );
+    assert.deepEqual(gates, ((await get(`${base}/p/demo/api/workflow`)) as { gates: unknown }).gates);
+  });
+
+  test("gate pick, repick and restore answer as the pick route does", async () => {
+    const pick = (design: number, replace: boolean, restore = false) =>
+      post(`${base}/p/demo/api/designs/pick`, { asset: "kettle", round: "r1", design, replace, restore });
+    assert.deepEqual(json(cli, "gate", "pick", "kettle", "r1", "2"), await pick(2, false));
+    assert.deepEqual(json(cli, "gate", "repick", "kettle", "r1", "3"), await pick(3, true));
+    assert.deepEqual(json(cli, "gate", "restore", "kettle", "r1", "2"), await pick(2, true, true));
+    assert.deepEqual(
+      json(cli, "gate", "list"),
+      ((await get(`${base}/p/demo/api/workflow`)) as { gates: unknown }).gates,
+    );
+  });
+
+  test("a refused pick exits 1 with the route's error as JSON on stderr", async () => {
+    const done = run(cli, "gate", "pick", "kettle", "r1", "9");
+    assert.equal(done.code, 1);
+    const res = await fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 9 }),
+    });
+    assert.equal(res.status, 409);
+    assert.deepEqual(JSON.parse(done.stderr), await res.json());
+  });
+
+  test("restore refuses a design that was never picked, as the route does", async () => {
+    const done = run(cli, "gate", "restore", "kettle", "r1", "1");
+    assert.equal(done.code, 1);
+    const res = await fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 1, replace: true, restore: true }),
+    });
+    assert.equal(res.status, 409);
+    const refused = (await res.json()) as { error: string };
+    assert.match(refused.error, /design 1 of round r1 is not an earlier pick of kettle/);
+    assert.deepEqual(JSON.parse(done.stderr), refused);
+  });
+
+  test("settings set never turns rentals on", () => {
+    const done = run(cli, "settings", "set", "rentals", "on");
+    assert.equal(done.code, 1);
+    assert.deepEqual(json(cli, "settings", "set", "rentals", "off"), { ok: true, enabled: false });
+    assert.equal((json(cli, "settings", "get") as { rental: { enabled: boolean } }).rental.enabled, false);
+  });
+
+  test("a batch run with a failed job prints its report and exits 1", () => {
+    const file = join(tempDir("cli-batch"), "broken.json");
+    writeFileSync(
+      file,
+      JSON.stringify(batch(cli.world, "broken", ["lamp"], [stage("shape", { params: { fail: "no mesh" } })])),
+    );
+    assert.equal(run(cli, "batch", "add", file).code, 0);
+    const done = run(cli, "batch", "run", "broken");
+    assert.equal(done.code, 1, done.stderr);
+    assert.equal((JSON.parse(done.stdout) as { ok: boolean }).ok, false);
+  });
+
+  test("settings set rentals off goes through the settings route's action, so the audit records it", () => {
+    const root = tempDir("cli-audit");
+    writeFileSync(join(root, "secret"), "a-secret-for-the-test");
+    const audited = { ...cli, config: join(root, "dashboard.json") };
+    const listed = JSON.parse(readFileSync(cli.config, "utf8"));
+    writeFileSync(
+      audited.config,
+      JSON.stringify({
+        ...listed,
+        fleet: {
+          command: ["true"],
+          access: { secret_file: join(root, "secret") },
+          audit: join(root, "audit.jsonl"),
+          actions_per_minute: 1000,
+        },
+      }),
+    );
+    assert.deepEqual(json(audited, "settings", "set", "rentals", "off"), { ok: true, enabled: false });
+    assert.match(readFileSync(join(root, "audit.jsonl"), "utf8"), /"action":"rentals"/);
+  });
+
+  test("usage errors exit 2", () => {
+    assert.equal(run(cli, "gate", "fly").code, 2);
+    assert.equal(run(cli, "gate", "pick", "kettle", "r1", "x").code, 2);
+  });
+});
+
+describe("the command line cannot start", () => {
+  test("a Node that cannot load it exits 3 with a JSON error, never the refused code", () => {
+    const done = spawnSync(process.execPath, ["--no-experimental-strip-types", CLI, "gate", "list", "--json"], {
+      encoding: "utf8",
+    });
+    assert.equal(done.status, 3, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /the command line could not start/);
+  });
+});
+
+describe("a command and its route share one function", () => {
+  const routes = ROUTES as Record<string, unknown>;
+  const SERVER_SOURCE = readFileSync(SERVER, "utf8");
+
+  test("every command that names a route runs that route's operation and answers with what it returns", async () => {
+    const routed = Object.entries(COMMANDS).filter(([, command]) => command.route);
+    assert.ok(routed.length >= 12);
+    for (const [name, command] of routed) {
+      const route = command.route as string;
+      const real = routes[route];
+      assert.ok(real, `${name} names ${route}, which is not a route`);
+      const answer = { gates: ["answered"], route };
+      const calls: unknown[][] = [];
+      routes[route] = (...args: unknown[]) => {
+        calls.push(args);
+        return answer;
+      };
+      try {
+        const result = await command.run({
+          args: ["kettle", "r1", "2"],
+          values: {
+            json: true,
+            help: false,
+            check: false,
+            "confirm-empty": false,
+            name: "Demo",
+            profile: "generic",
+            store: "/nowhere",
+          },
+          scope: () => ({}) as Scope,
+        });
+        assert.equal(calls.length, 1, `${name} did not call the ${route} operation`);
+        assert.deepEqual(result, name === "gate list" ? answer.gates : answer);
+      } finally {
+        routes[route] = real;
+      }
+    }
+  });
+
+  test("review pass records the QA decision the app records at a QA gate", async () => {
+    const real = routes["POST /api/stage-reviews"];
+    const sent: unknown[] = [];
+    routes["POST /api/stage-reviews"] = (_scope: unknown, body: unknown) => sent.push(body);
+    try {
+      await COMMANDS["review pass"]?.run({
+        args: ["kettle", "r1", "qa"],
+        values: { json: true, help: false, check: false, "confirm-empty": false },
+        scope: () => ({}) as Scope,
+      });
+    } finally {
+      routes["POST /api/stage-reviews"] = real;
+    }
+    assert.deepEqual(sent, [{ asset: "kettle", round: "r1", stage: "qa", decision: "qa-passed", comment: "" }]);
+  });
+
+  test("the server answers every one of those routes through the same table", () => {
+    for (const route of Object.keys(ROUTES)) assert.ok(SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
+  });
+});
+
+describe("settings set changes a storage root with the settings route's own action", () => {
+  const at = side();
+  const audit = join(tempDir("cli-roots-audit"), "audit.jsonl");
+  const elsewhere = tempDir("cli-roots");
+
+  before(() => {
+    json(at, "project", "create", "demo", "--name", "Demo", "--profile", "generic", "--store", at.world.store);
+    writeFileSync(join(at.world.store, "kettle.txt"), "an asset folder stands in here");
+    const secret = join(elsewhere, "secret");
+    writeFileSync(secret, "a-secret-for-the-test");
+    const config = JSON.parse(readFileSync(at.config, "utf8"));
+    const fleet = { command: ["true"], access: { secret_file: secret }, audit, actions_per_minute: 1000 };
+    writeFileSync(at.config, JSON.stringify({ ...config, fleet }));
+  });
+
+  test("a check is audited as roots-check and changes nothing", () => {
+    const report = json(at, "settings", "set", "store", join(elsewhere, "new-store"), "--check") as { ok: boolean };
+    assert.equal(report.ok, true);
+    assert.match(readFileSync(audit, "utf8"), /"action":"roots-check"/);
+    assert.equal(JSON.parse(readFileSync(at.config, "utf8")).projects[0].store, at.world.store);
+  });
+
+  test("a check that finds a problem prints its report and exits 1", () => {
+    const file = join(elsewhere, "a-file");
+    writeFileSync(file, "not a folder");
+    const done = run(at, "settings", "set", "store", file, "--check");
+    assert.equal(done.code, 1, done.stderr);
+    const report = JSON.parse(done.stdout) as { ok: boolean; problems: string[] };
+    assert.equal(report.ok, false);
+    assert.match(report.problems.join("; "), /is not a folder/);
+  });
+
+  test("a body that is not an object is a 400 refusal, not a crash", async () => {
+    const dashboard = loadDashboard(at.config, undefined);
+    const config = dashboard.projects[0] as Scope["config"];
+    for (const body of [5, "store", null, ["store"]])
+      await assert.rejects(
+        () => settingsAction(dashboard, config, undefined, "test", "roots", body, process.env),
+        (error: unknown) => error instanceof Refused && error.status === 400,
+      );
+  });
+
+  test("an unreadable folder is refused by name", () => {
+    const locked = join(elsewhere, "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      const done = run(at, "settings", "set", "store", locked, "--check");
+      assert.equal(done.code, 1, done.stderr);
+      assert.match((JSON.parse(done.stderr) as { error: string }).error, new RegExp(`${locked} cannot be read`));
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  test("a dangling link at the target is refused by name", () => {
+    const link = join(elsewhere, "dangling");
+    symlinkSync(join(elsewhere, "gone"), link);
+    const done = run(at, "settings", "set", "store", link, "--confirm-empty");
+    assert.equal(done.code, 1, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, new RegExp(`${link} cannot be made`));
+  });
+
+  test("an empty new store needs --confirm-empty, then the config names it", () => {
+    const target = join(elsewhere, "new-store");
+    const refused = run(at, "settings", "set", "store", target);
+    assert.equal(refused.code, 1);
+    assert.match((JSON.parse(refused.stderr) as { error: string }).error, /confirm/);
+    json(at, "settings", "set", "store", target, "--confirm-empty");
+    assert.equal(JSON.parse(readFileSync(at.config, "utf8")).projects[0].store, target);
+    assert.match(readFileSync(audit, "utf8"), /"action":"roots"/);
+  });
+});
+
+describe("the agent cap holds on the command line as on the route", () => {
+  const at = side();
+  let base: string;
+  let server: ChildProcess | undefined;
+  const fleetTask = (env: NodeJS.ProcessEnv) => ({ ...at.world.env, ...env });
+  const runAs = (env: NodeJS.ProcessEnv, ...args: string[]) => {
+    const done = spawnSync(process.execPath, [CLI, ...args, "--config", at.config, "--json"], {
+      env: fleetTask(env),
+      encoding: "utf8",
+    });
+    return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+  };
+  const pickRoute = (headers: Record<string, string>) =>
+    fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
+    });
+
+  before(async () => {
+    mkdirSync(join(at.world.store, "_pipeline"), { recursive: true });
+    writeFileSync(join(at.world.store, "_pipeline", "store.json"), JSON.stringify({ version: 2 }));
+    const preview = batch(
+      at.world,
+      "previews-kettle",
+      [{ id: "kettle", kind: "hero", brief: { prompt: "One kettle", seed: 7 }, params: {} }],
+      [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+    );
+    assert.equal(addBatch(at.world, preview).code, 0);
+    coreCli(at.world, "run");
+    writeFileSync(
+      join(at.world.store, "_pipeline", "settings.json"),
+      JSON.stringify({ version: 2, rentals: { enabled: true, ceiling: 5 } }),
+    );
+    const folder = tempDir("cli-cap");
+    const project = join(folder, "project.json");
+    writeFileSync(project, JSON.stringify(PROFILE));
+    const batchA = join(folder, "batch-a.json");
+    writeFileSync(
+      batchA,
+      JSON.stringify({
+        name: "a1",
+        project: "Fixture",
+        rental: {
+          image: "example/klein:1",
+          gpu_type: "NVIDIA GeForce RTX 4090",
+          port: 8188,
+          startup_seconds: 60,
+          seconds_per_job: 30,
+        },
+      }),
+    );
+    writeFileSync(
+      at.config,
+      JSON.stringify({ projects: [{ id: "demo", store: at.world.store, project_config: project, batch_a: batchA }] }),
+    );
+    ({ base, server } = await serve(at));
+  });
+
+  after(() => server?.kill());
+
+  test("a Fleet Task's pick that would rent is refused with the same error as on the route", async () => {
+    const done = runAs({ FLEET_TASK: "kettle-builder" }, "gate", "pick", "kettle", "r1", "1");
+    const route = await pickRoute({ "x-assetsmith-task": "kettle-builder" });
+    assert.equal(route.status, 409);
+    assert.equal(done.code, 1, done.stderr);
+    assert.deepEqual(JSON.parse(done.stderr), await route.json());
+    assert.match(done.stderr, /Fleet Task kettle-builder: refused/);
+  });
+
+  test("a command line call that names no Task counts as an agent's too", () => {
+    const done = runAs({}, "gate", "pick", "kettle", "r1", "1");
+    assert.equal(done.code, 1, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /agent cap/);
+  });
+
+  test("a batch added from the command line that would rent is held under the cap", () => {
+    const file = join(tempDir("cli-cap-batch"), "rented.json");
+    const rented = batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })]);
+    writeFileSync(file, JSON.stringify(rented));
+    const done = runAs({ FLEET_TASK: "kettle-builder" }, "batch", "add", file);
+    assert.equal(done.code, 1, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /Fleet Task kettle-builder: refused/);
+  });
+
+  test("a batch added with no Task named is held under the cap too", () => {
+    const file = join(tempDir("cli-cap-batch"), "rented.json");
+    writeFileSync(
+      file,
+      JSON.stringify(batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })])),
+    );
+    const done = runAs({}, "batch", "add", file);
+    assert.equal(done.code, 1, done.stderr);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /from the command line.*agent cap/);
+  });
+
+  test("a resume of a rented batch and a redo that would rent are refused, the redo as on the route", async () => {
+    const file = join(tempDir("cli-cap-batch"), "person.json");
+    const rentable = {
+      ...fakeWorker(at.world),
+      rental: {
+        image: "example/fake:1",
+        gpu_type: "NVIDIA GeForce RTX 4090",
+        port: 8188,
+        startup_seconds: 60,
+        seconds_per_job: 30,
+      },
+    };
+    const rented = batch(at.world, "by-a-person", ["stool"], [stage("shape", { placement: "rented" })], {
+      workers: { fake: rentable },
+    });
+    writeFileSync(file, JSON.stringify(rented));
+    const queued = coreCli(at.world, "queue", "add", file);
+    assert.equal(queued.code, 0, queued.stderr);
+
+    const resumed = runAs({ FLEET_TASK: "kettle-builder" }, "batch", "resume", "by-a-person");
+    assert.equal(resumed.code, 1, resumed.stderr);
+    assert.match(resumed.stderr, /Fleet Task kettle-builder: refused/);
+
+    const redo = runAs(
+      { FLEET_TASK: "kettle-builder" },
+      "review",
+      "redo",
+      "stool",
+      "r1",
+      "shape",
+      "--comment",
+      "again",
+    );
+    const route = await fetch(`${base}/p/demo/api/stage-reviews`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-assetsmith-task": "kettle-builder" },
+      body: JSON.stringify({ asset: "stool", round: "r1", stage: "shape", decision: "redo", comment: "again" }),
+    });
+    assert.equal(route.status, 409);
+    assert.equal(redo.code, 1, redo.stderr);
+    assert.deepEqual(JSON.parse(redo.stderr), await route.json());
+  });
+
+  test("estimate pick and estimate redo answer as the estimate route does", async () => {
+    assert.deepEqual(
+      runAsJson("estimate", "pick", "kettle", "r1", "2"),
+      await (await fetch(`${base}/p/demo/api/estimate?asset=kettle&round=r1&design=2`)).json(),
+    );
+    assert.deepEqual(
+      runAsJson("estimate", "redo", "kettle", "preview"),
+      await (await fetch(`${base}/p/demo/api/estimate?asset=kettle&stage=preview`)).json(),
+    );
+  });
+
+  const runAsJson = (...args: string[]) => {
+    const done = runAs({}, ...args);
+    assert.equal(done.code, 0, done.stderr);
+    return JSON.parse(done.stdout);
+  };
+});

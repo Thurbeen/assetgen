@@ -99,7 +99,7 @@ def test_an_asset_with_no_proxy_mesh_gets_a_flat_slab_only_when_asked(tmp_path: 
     with pytest.raises(AssetError, match="raw.glb"):
         guide.run(folder)
 
-    cli.command(["guide", str(folder), "--proxy", "slab"])
+    cli.command(["asset", "guide", str(folder), "--proxy", "slab"])
 
     assert json.loads(capsys.readouterr().out) == {"top": "shape_top.png"}
     width, height = drawn_extent(folder / "shape_top.png")

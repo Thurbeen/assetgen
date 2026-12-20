@@ -1,5 +1,6 @@
 import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
+import { ROUTES, type Scope, summary } from "./api.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -10,27 +11,16 @@ import { envVar, migrateLegacyRoots } from "../../core/src/compat.ts";
 import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
-import { caller, fleetAction, headerOf, fleetControlSummary, isTaskName, mayType, templates } from "./orchestrate.ts";
+import { caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
-import { createProject, detect, saveProgress } from "./onboarding.ts";
+import { detect, saveProgress } from "./onboarding.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
-import { assetTimeline, findings, Refused, recordDecision, reviewState } from "./review.ts";
-import { settingsAction, settingsState } from "./settings.ts";
+import { findings, Refused, recordDecision, reviewState } from "./review.ts";
+import { settingsAction } from "./settings.ts";
 import { thumbnail } from "./thumbnail.ts";
-import {
-  designPick,
-  forgottenRentals,
-  gzippedSteps,
-  runCounts,
-  runEstimate,
-  stageReview,
-  steps,
-  storeFile,
-  workflow,
-  workflowGraph,
-} from "./steps.ts";
+import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const PAGES = [
@@ -77,12 +67,6 @@ const sendJson = (res: ServerResponse, status: number, data: unknown) =>
 
 const acceptsGzip = (req: IncomingMessage) => /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
 
-const projectOf = (config: Config) => ({
-  id: config.id,
-  name: config.name,
-  ...(config.profile ? { profile: config.profile } : {}),
-});
-
 export function webManifest(dashboard: Dashboard) {
   const themeColour = readFileSync(join(DIST, "index.html"), "utf8").match(/name="theme-color" content="([^"]+)"/)?.[1];
   return {
@@ -97,43 +81,6 @@ export function webManifest(dashboard: Dashboard) {
       { src: "/512x512.png", sizes: "512x512", type: "image/png" },
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
     ],
-  };
-}
-
-function projects(dashboard: Dashboard) {
-  return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
-}
-
-function runCountsOf(config: Config) {
-  const { waitingOnUser, ...runs } = runCounts(config);
-  return { runs, waitingOnUser };
-}
-
-function summary(dashboard: Dashboard, config: Config) {
-  const review = reviewState(config);
-  const qa = findings(config);
-  return {
-    ...projects(dashboard),
-    project: projectOf(config),
-    kinds: config.kinds,
-    fleet: Boolean(config.fleet),
-    fleetControl: fleetControlSummary(config),
-    palette: Boolean(config.palette),
-    device: Boolean(config.device),
-    counts: {
-      toReview: review.toReview.length,
-      rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
-      approved: review.approved.length,
-      commented: review.commented.length,
-      waitingQa: review.waitingQa.length,
-      openFindings: qa.items.filter((f) => f.open).length,
-      forgottenRentals: forgottenRentals(config),
-      ...runCountsOf(config),
-    },
-    workflowDigest: createHash("sha1")
-      .update(JSON.stringify(workflow(config)))
-      .digest("hex")
-      .slice(0, 16),
   };
 }
 
@@ -273,9 +220,9 @@ function agentTaskOf(req: IncomingMessage): string | undefined {
   return fromThePage ? undefined : OUTSIDE_THE_PAGE;
 }
 
-function answer(res: ServerResponse, read: () => unknown) {
+async function answer(res: ServerResponse, run: () => unknown) {
   try {
-    sendJson(res, 200, read());
+    sendJson(res, 200, await run());
   } catch (error) {
     if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
     throw error;
@@ -429,7 +376,10 @@ async function onboardingRoute(
     return await postJson(req, res, async (body) => saveProgress(configFile, body));
   if (req.method === "POST" && path === "/api/onboarding/project")
     return await postJson(req, res, async (body) => {
-      const project = createProject(configFile, body, process.env, dashboard !== undefined);
+      const project = ROUTES["POST /api/onboarding/project"](
+        { configFile, env: process.env, running: dashboard !== undefined },
+        body,
+      );
       created();
       return project;
     });
@@ -478,8 +428,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     if (!config) return send(res, 404, "text/plain", "no such project");
     const path = scoped ? (scoped[2] ?? "/") : url.pathname;
     const snapshot = snapshots.get(config.id) as () => string;
+    const scope: Scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(req) };
     try {
-      if (req.method === "GET" && path === "/api/projects") return sendJson(res, 200, projects(dashboard));
+      if (req.method === "GET" && path === "/api/projects")
+        return await answer(res, () => ROUTES["GET /api/projects"](scope));
       if (req.method === "GET" && !scoped && PAGES.includes(path)) {
         return send(res, 302, "text/plain", "moved", {
           Location: `/p/${first.id}${path === "/" ? "/home" : path}${url.search}`,
@@ -494,9 +446,9 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
-        return await postJson(req, res, (body) => stageReview(config, body, agentTaskOf(req)));
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
       if (req.method === "POST" && path === "/api/designs/pick")
-        return await postJson(req, res, (body) => designPick(config, body, agentTaskOf(req)));
+        return await postJson(req, res, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
@@ -504,8 +456,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "index.html")));
       if (path === "/manifest.webmanifest")
         return send(res, 200, "application/manifest+json; charset=utf-8", JSON.stringify(webManifest(dashboard)));
-      if (path === "/api/settings") return sendJson(res, 200, await settingsState(dashboard, config, process.env));
-      if (path === "/api/summary") return sendJson(res, 200, summary(dashboard, config));
+      if (path === "/api/settings") return await answer(res, () => ROUTES["GET /api/settings"](scope));
+      if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));
       if (path === "/api/review") return sendJson(res, 200, reviewState(config));
@@ -515,20 +467,19 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/home") return sendJson(res, 200, await homePage(dashboard, config));
       if (path === "/api/fleet") return sendJson(res, 200, await fleetTasks(config));
       if (path === "/events") return events(snapshot, req, res);
-      if (path === "/api/asset") {
-        const timeline = assetTimeline(config, url.searchParams.get("id") ?? "");
-        return timeline ? sendJson(res, 200, timeline) : send(res, 404, "text/plain", "not found");
-      }
+      if (path === "/api/asset")
+        return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/steps")
         return acceptsGzip(req)
           ? send(res, 200, "application/json; charset=utf-8", gzippedSteps(config), {
               "Content-Encoding": "gzip",
               Vary: "Accept-Encoding",
             })
-          : sendJson(res, 200, steps(config));
-      if (path === "/api/estimate") return answer(res, () => runEstimate(config, url.searchParams));
+          : await answer(res, () => ROUTES["GET /api/steps"](scope));
+      if (path === "/api/estimate")
+        return await answer(res, () => ROUTES["GET /api/estimate"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
-      if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
+      if (path === "/api/workflow") return await answer(res, () => ROUTES["GET /api/workflow"](scope));
       if (path === "/api/provenance") {
         const found = provenanceOf(config.store, url.searchParams.get("path") ?? "");
         return found ? sendJson(res, 200, found) : send(res, 404, "text/plain", "not found");

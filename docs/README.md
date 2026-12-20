@@ -2,7 +2,7 @@
 
 Use:
 
-- [Local pipeline](local-pipeline.md): the `assetsmith` command, its profiles and the model licences.
+- [Local pipeline](local-pipeline.md): the `assetsmith` command, the app commands it shares with the dashboard, its profiles and the model licences.
 - [Dashboard](dashboard.md): its pages, its config, and running it as a service.
 - [Desktop app](desktop-app.md): the Tauri window around the dashboard.
 - [Project config](project-config.md): a project's kinds, views, pose and style.

@@ -80,8 +80,8 @@ On the dashboard they are a review item of their own, reviewed as one set: appro
 Once approved, bring one into a Python work folder and rebuild from the cutout:
 
 ```sh
-assetsmith rig-pose <asset dir> <image> --view <view>
-assetsmith run <asset dir> --from cutout
+assetsmith asset rig-pose <asset dir> <image> --view <view>
+assetsmith asset run <asset dir> --from cutout
 ```
 
 A rig-pose image counts only while the concept view it stands for keeps the bytes it had when the image was brought in. Redraw that view and the cutout reads the new concept view again and lists the outdated image under `outdated_rig_poses` in its metrics.

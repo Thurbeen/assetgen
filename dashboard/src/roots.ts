@@ -41,8 +41,14 @@ const within = (path: string, folder: string) => {
   return inner === outer || inner.startsWith(`${outer}${sep}`);
 };
 
-const entriesIn = (path: string | undefined) =>
-  path && existsSync(path) && statSync(path).isDirectory() ? readdirSync(path).length : 0;
+function entriesIn(path: string | undefined): number {
+  if (!path || !existsSync(path) || !statSync(path).isDirectory()) return 0;
+  try {
+    return readdirSync(path).length;
+  } catch (error) {
+    throw new Refused(409, `${path} cannot be read: ${(error as NodeJS.ErrnoException).code}`);
+  }
+}
 
 const freeBytesAt = (path: string) => {
   const stats = statfsSync(nearestExisting(path));
@@ -61,7 +67,9 @@ function newPath(value: unknown): string {
 }
 
 function changeOf(body: unknown): Change {
-  const input = (body ?? {}) as Record<string, unknown>;
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new Refused(400, "send a JSON object naming one of store, bulk or bulkRoot");
+  const input = body as Record<string, unknown>;
   const named = ["store", "bulk", "bulkRoot"].filter((key) => key in input);
   if (named.length !== 1) throw new Refused(400, "change one of store, bulk or bulkRoot at a time");
   const key = named[0] as "store" | "bulk" | "bulkRoot";
@@ -210,7 +218,11 @@ export function changeRoot(dashboard: Dashboard, config: Config, body: unknown, 
       { needsConfirm: true },
     );
   const configFile = dashboard.configFile as string;
-  mkdirSync(target, { recursive: true });
+  try {
+    mkdirSync(target, { recursive: true });
+  } catch (error) {
+    throw new Refused(409, `${target} cannot be made: ${(error as NodeJS.ErrnoException).code}`);
+  }
   backup(configFile, env);
   const next = edited(raw, config.id, change);
   writeJsonAtomic(realpathSync(configFile), next);

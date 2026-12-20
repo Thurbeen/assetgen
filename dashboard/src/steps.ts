@@ -347,6 +347,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       by: "owner",
       profile: config.project,
       replace: request.replace === true,
+      restore: request.restore === true,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
       ...(agentTask ? { agentTask } : {}),
     });

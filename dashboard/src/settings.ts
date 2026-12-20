@@ -109,23 +109,30 @@ async function listPods(config: Config, env: NodeJS.ProcessEnv) {
   }
 }
 
+function switchRentals(config: Config, enabled: boolean) {
+  storeExists(config);
+  setRentalsEnabled(config.store, enabled);
+  return { ok: true, enabled };
+}
+
 export async function settingsAction(
   dashboard: Dashboard,
   config: Config,
-  control: FleetControl,
+  control: FleetControl | undefined,
   who: string,
   action: string,
   body: unknown,
   env: NodeJS.ProcessEnv,
 ) {
-  throttle(control.actionsPerMinute);
+  if (control) throttle(control.actionsPerMinute);
+  const record = (name: string, code: number) => control && audit(control, who, name, [], code);
   const done = async (name: string, run: () => unknown) => {
     try {
       const result = await run();
-      audit(control, who, name, [], 0);
+      record(name, 0);
       return result;
     } catch (error) {
-      audit(control, who, name, [], 1);
+      record(name, 1);
       throw error;
     }
   };
@@ -153,25 +160,13 @@ export async function settingsAction(
   if (action === "rentals") {
     const enabled = (body as { enabled?: unknown } | null)?.enabled;
     if (typeof enabled !== "boolean") throw new Refused(400, "enabled must be true or false");
-    return done("rentals", () => {
-      storeExists(config);
-      setRentalsEnabled(config.store, enabled);
-      return { ok: true, enabled };
-    });
+    return done("rentals", () => switchRentals(config, enabled));
   }
   if (action === "roots") {
-    if ((body as { check?: unknown } | null)?.check === true) return rootsCheck(dashboard, config, body).report;
+    if ((body as { check?: unknown } | null)?.check === true)
+      return done("roots-check", () => rootsCheck(dashboard, config, body).report);
     return done("roots", () => changeRoot(dashboard, config, body, env));
   }
-  if (action === "rental-test") {
-    try {
-      const result = await listPods(config, env);
-      audit(control, who, "rental-test", [], 0);
-      return result;
-    } catch (error) {
-      audit(control, who, "rental-test", [], 1);
-      throw error;
-    }
-  }
+  if (action === "rental-test") return done("rental-test", () => listPods(config, env));
   throw new Refused(404, "no such action");
 }

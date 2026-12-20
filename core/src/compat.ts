@@ -4,7 +4,9 @@ import { basename, dirname, join } from "node:path";
 
 type Warn = (message: string) => void;
 
-const warnOnStderr: Warn = (message) => console.error(`assetsmith: ${message}`);
+export const NAME = "assetsmith";
+
+const warnOnStderr: Warn = (message) => console.error(`${NAME}: ${message}`);
 
 export const legacyName = (name: string) =>
   name

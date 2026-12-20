@@ -2,17 +2,30 @@
 
 Every command prints JSON on stdout, so a script or an agent can drive it.
 
-  assetsmith new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
+  assetsmith asset new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
                [--project project.json --kind KIND]
-  assetsmith run <asset dir> [--from shape] [--to game]
-  assetsmith stage <stage> <asset dir> [--set shape.seed=7]
-  assetsmith show <asset dir>
-  assetsmith rig-pose <asset dir> <approved image> [--view front|back|left|right]
-  assetsmith inspect <asset dir> --colour-by-height | --colour-by-facing
-  assetsmith guide <asset dir> [--proxy slab]
+  assetsmith asset run <asset dir> [--from shape] [--to game]
+  assetsmith asset stage <stage> <asset dir> [--set shape.seed=7]
+  assetsmith asset show <asset dir>
+  assetsmith asset rig-pose <asset dir> <approved image> [--view front|back|left|right]
+  assetsmith asset inspect <asset dir> --colour-by-height | --colour-by-facing
+  assetsmith asset guide <asset dir> [--proxy slab]
   assetsmith profiles
   assetsmith setup [--models flux2-klein-4b z-image-turbo]
   assetsmith ui [--work work] [--port 7860]
+
+The asset commands also answer without `asset` (assetsmith new ...) until the next release.
+
+The app's own commands work on the asset store the dashboard and the desktop app show;
+`assetsmith <noun> --help` lists each noun's verbs:
+
+  assetsmith project list|show|create
+  assetsmith batch list|add|run|stop|resume
+  assetsmith gate list|pick|repick|restore
+  assetsmith review approve|redo|pass
+  assetsmith estimate pick|redo
+  assetsmith run list|show
+  assetsmith settings get|set
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png, from rig_pose*.png over the concept view each stands for),
@@ -23,6 +36,8 @@ next to asset.json, which holds the params, status, metrics and timings of each 
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,8 +50,53 @@ def legacy_main() -> None:
     main()
 
 
+APP_NOUNS = ("project", "batch", "gate", "review", "estimate", "settings")
+APP_RUN_VERBS = ("list", "show")
+ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
+APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
+
+
+APP_SWITCHES = ("--json", "--help", "-h", "--check", "--confirm-empty")
+APP_CRASHED = 3
+
+
+def positionals(argv: list[str]) -> list[str]:
+    words, skip_value = [], False
+    for word in argv:
+        if skip_value:
+            skip_value = False
+        elif word.startswith("-"):
+            skip_value = word not in APP_SWITCHES and "=" not in word
+        else:
+            words.append(word)
+    return words
+
+
+def app_command(argv: list[str]) -> bool:
+    noun, verb = (positionals(argv) + ["", ""])[:2]
+    asks_help = any(word in ("--help", "-h") for word in argv)
+    return noun in APP_NOUNS or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
+
+
+def run_app_command(argv: list[str]) -> None:
+    node = shutil.which("node")
+    if not node:
+        error = "the app commands need Node on the path"
+        as_json = "--json" in argv or not sys.stdout.isatty()
+        print(json.dumps({"error": error}) if as_json else f"{compat.NAME}: {error}", file=sys.stderr)
+        sys.exit(APP_CRASHED)
+    code = subprocess.run([node, str(APP_CLI), *argv], check=False).returncode
+    sys.exit(APP_CRASHED if code < 0 else code)
+
+
 def main(argv=None) -> None:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if app_command(argv):
+        run_app_command(argv)
     compat.migrate_legacy_roots()
+    if argv and argv[0] in ASSET_COMMANDS:
+        compat.warn(f"{compat.NAME} {argv[0]} is deprecated, use {compat.NAME} asset {argv[0]}")
+        argv = ["asset", *argv]
     try:
         command(argv)
     except AssetError as error:
@@ -48,8 +108,11 @@ def command(argv=None) -> None:
         prog="assetsmith", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    assets = commands.add_parser("asset", help="make and tune one asset in a work folder").add_subparsers(
+        dest="asset_command", required=True
+    )
 
-    new = commands.add_parser("new", help="create an asset folder")
+    new = assets.add_parser("new", help="create an asset folder")
     new.add_argument("name")
     new.add_argument("--prompt", default="")
     new.add_argument("--image", type=Path, help="a concept image to start from instead of a prompt")
@@ -60,33 +123,33 @@ def command(argv=None) -> None:
     new.add_argument("--kind", help="the asset's kind in the project config")
     new.add_argument("--run", action="store_true", help="run every stage after creating it")
 
-    run = commands.add_parser("run", help="run stages in order")
+    run = assets.add_parser("run", help="run stages in order")
     run.add_argument("dir", type=Path)
     run.add_argument("--from", dest="first", default="concept", choices=asset.STAGES)
     run.add_argument("--to", dest="last", default="game", choices=asset.STAGES)
 
-    stage = commands.add_parser("stage", help="run one stage, with optional param changes")
+    stage = assets.add_parser("stage", help="run one stage, with optional param changes")
     stage.add_argument("stage", choices=asset.STAGES)
     stage.add_argument("dir", type=Path)
     stage.add_argument("--set", action="append", default=[], metavar="STAGE.KEY=VALUE")
 
-    rig_pose = commands.add_parser(
+    rig_pose = assets.add_parser(
         "rig-pose",
-        help="bring in an approved rig-pose image: the cutout and later stages build from it; go on with run --from cutout",
+        help="bring in an approved rig-pose image: the cutout and later stages build from it; go on with asset run --from cutout",
     )
     rig_pose.add_argument("dir", type=Path)
     rig_pose.add_argument("image", type=Path)
     rig_pose.add_argument("--view", default="front")
 
-    show = commands.add_parser("show", help="print an asset's manifest")
+    show = assets.add_parser("show", help="print an asset's manifest")
     show.add_argument("dir", type=Path)
 
-    inspect = commands.add_parser("inspect", help="measure the game model")
+    inspect = assets.add_parser("inspect", help="measure the game model")
     inspect.add_argument("dir", type=Path)
     inspect.add_argument("--colour-by-height", action="store_true")
     inspect.add_argument("--colour-by-facing", action="store_true")
 
-    shape_guide = commands.add_parser("guide", help="render a grey shape guide for each view from the proxy mesh")
+    shape_guide = assets.add_parser("guide", help="render a grey shape guide for each view from the proxy mesh")
     shape_guide.add_argument("dir", type=Path)
     shape_guide.add_argument("--proxy", choices=["mesh", "slab"], default="mesh")
 
@@ -100,6 +163,8 @@ def command(argv=None) -> None:
     ui.add_argument("--port", type=int, default=7860)
 
     args = parser.parse_args(argv)
+    if args.command == "asset":
+        args.command = args.asset_command
     log = lambda line: print(line, end="", file=sys.stderr)
     if args.command == "new":
         folder = asset.create(
