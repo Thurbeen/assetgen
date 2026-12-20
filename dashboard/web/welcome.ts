@@ -1,3 +1,5 @@
+import { PITCH, stageStrip } from "./labels.ts";
+
 type Step = "fleet" | "harness" | "project" | "done";
 type Progress = { step: Step; skipped: Step[] };
 type Install = { command: string; docs: string; afterwards: string };
@@ -194,8 +196,8 @@ function doneStep(): string {
     return `<p>No project was created in this session.</p>
     <div class="wizard-actions"><button class="btn" type="button" data-goto="project">Create a project</button><a class="btn ghost" href="/">Open the dashboard</a></div>`;
   return `<p>${state(true, "Ready")} The project <strong>${esc(created.name)}</strong> is set up. GPU rentals stay off; turn them on in Settings when you want them.</p>
-  <p>Next step: queue its first batch. Home lists what runs and what waits on you once it is queued.</p>
-  <div class="wizard-actions"><a class="btn approve" href="${esc(created.home)}">Open Home</a></div>`;
+  <p>Next step: queue its first batch. Start shows what runs and what waits for you once it is queued.</p>
+  <div class="wizard-actions"><a class="btn approve" href="${esc(created.home)}">Open Start</a></div>`;
 }
 
 function stepper(): string {
@@ -223,14 +225,14 @@ function render() {
     progress.step === "done"
       ? ""
       : `<button class="btn ghost" type="button" data-action="skip">Skip</button><button class="btn" type="button" data-action="next">Continue</button>`;
-  root.innerHTML = `<header class="wizard-head"><h1>Set up ${esc(detection.title)}</h1><p class="muted">Each step shows what this machine has. Skip any step and come back from Settings.</p></header>
+  root.innerHTML = `<header class="wizard-head"><h2>Set up ${esc(detection.title)}</h2><p class="muted">Each step shows what this machine has. Skip any step and come back from Settings.</p></header>
   ${stepper()}
   <section class="wizard-panel" aria-labelledby="wizard-title"><h2 id="wizard-title" tabindex="-1">${esc(label)}</h2>${body(detection)}
   <div class="wizard-nav">${skip}</div></section>`;
 }
 
 function renderLocked() {
-  root.innerHTML = `<section class="wizard-panel"><h1>Setup</h1><p>Open this page from the desktop app, or enter the dashboard secret.</p>
+  root.innerHTML = `<section class="wizard-panel"><h2>Setup</h2><p>Open this page from the desktop app, or enter the dashboard secret.</p>
   <form class="wizard-form" data-form="secret"><label class="wizard-field"><span>Secret</span><input type="password" name="secret" autocomplete="off" required></label>
   <div class="wizard-actions"><button class="btn approve" type="submit">Use it</button></div></form></section>`;
 }
@@ -307,4 +309,6 @@ root.addEventListener("submit", async (event) => {
   }
 });
 
+(document.getElementById("intro") as HTMLElement).innerHTML =
+  `<h1>${esc(PITCH.title)}</h1><p class="muted">${esc(PITCH.body)}</p>${stageStrip()}`;
 load();

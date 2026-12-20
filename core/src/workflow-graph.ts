@@ -74,6 +74,35 @@ export function stepChip(run: Run, step: Step): NodeState {
   return ended ?? (step.kind === "gate" ? gateState(run, step) : stageState(run, step));
 }
 
+export const noStates = (): NodeCounts => ({
+  queued: 0,
+  running: 0,
+  "waiting-for-you": 0,
+  blocked: 0,
+  done: 0,
+  failed: 0,
+});
+
+export function assetChip(asset: AssetSteps): NodeState | undefined {
+  const run = asset.runs.at(-1);
+  const chips = run ? run.steps.map((step) => stepChip(run, step)) : [];
+  return STATE_ORDER.find((state) => chips.includes(state));
+}
+
+export const neverRan = (asset: AssetSteps) =>
+  asset.runs.every(
+    (run) => !RUN_ENDED[run.state] && run.steps.every((step) => step.state === "queued" && !step.started_at),
+  );
+
+export function assetStates(assets: AssetSteps[]): NodeCounts {
+  const counts = noStates();
+  for (const asset of assets) {
+    const chip = assetChip(asset);
+    if (chip) counts[chip] += 1;
+  }
+  return counts;
+}
+
 function stepReason(run: Run, step: Step): string {
   if (step.state === "done" || !RUN_ENDED[run.state]) return step.detail;
   if (run.state === "refused") return run.refusal ?? "batch refused";

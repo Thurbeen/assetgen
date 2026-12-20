@@ -8,7 +8,7 @@ import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS, type Viewpor
 import { startDashboard } from "./dashboard-server.ts";
 
 const READY: Record<string, string> = {
-  "/home": "document.querySelector('.home-block')",
+  "/start": "document.querySelector('.home-block') && document.querySelector('.start-project')",
   "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
   "/monitor": "document.querySelector('.chart')",
   "/monitor/qa": "document.querySelector('.finding')",
@@ -38,7 +38,8 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const PRIMARY_ROUTES = ["/home", "/monitor", "/monitor/qa", "/workflow", "/runs", "/fleet", "/review", "/gallery"];
+const TOP_BAR_ROUTES = ["/start", "/workflow", "/gallery", "/runs"];
+const PHONE_TAB_ROUTES = ["/start", "/start#waiting", "/workflow"];
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
 const MIN_TOUCH_TARGET = 44;
@@ -299,41 +300,49 @@ describe("assetsmith dashboard in a browser", {
     }
   });
 
-  test("every section is one tap away, or two on a phone or a short screen through Review, and the current one is marked", async () => {
+  test("every page is one tap away in the top bar or the phone tabs, or two through More, and the current one is marked", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of NAV_ROUTES) {
         await at(viewport, route);
+        const section = `(a) => a.getAttribute("href").replace(/^\\/p\\/default/, "")`;
         const nav = await browser.evaluate<{
-          pages: string[];
-          railMarks: boolean;
-          reachable: string[];
+          shown: string[];
           current: string[];
+          more: string[];
+          moreCurrent: string[];
           inView: boolean;
         }>(`(() => {
-          const visible = ${VISIBLE};
-          const links = [...document.querySelectorAll("a[data-nav]")].filter((a) => a.closest("nav")).filter(visible);
-          const current = links.filter((a) => a.getAttribute("aria-current") === "page");
-          const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
-          const side = document.querySelector(".side");
-          const pages = [...new Set([...document.querySelectorAll("a[aria-current=page]")].filter(visible).map((a) => a.getAttribute("href").replace(/^\\/p\\/default/, "")))];
-          const railMarks = getComputedStyle(side).display === "none" || [...side.querySelectorAll("a[data-nav]")].filter(visible).filter((a) => getComputedStyle(a, "::before").content !== "none").length === 1;
-          return { pages, railMarks, reachable: [...new Set(links.map(section))].sort(), current: current.map(section), inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0 };
+          const visible = ${VISIBLE}; const section = ${section};
+          const links = [...document.querySelectorAll("#bar nav a[data-nav], #tabs a[data-nav]")].filter(visible);
+          const more = [...document.querySelectorAll("#more a[data-nav]")];
+          return {
+            shown: [...new Set(links.map(section))].sort(),
+            current: links.filter((a) => a.getAttribute("aria-current") === "page").map(section),
+            more: [...new Set(more.map(section))].sort(),
+            moreCurrent: more.filter((a) => a.getAttribute("aria-current") === "page").map(section),
+            inView: links.every((a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; }) || scrollY > 0,
+          };
         })()`);
-        const compact = phones.includes(viewport) || landscapes.includes(viewport);
-        const expected = compact
-          ? [...PRIMARY_ROUTES, ...(route.startsWith("/review") ? REVIEW_ROUTES : [])]
-          : NAV_ROUTES.filter((path) => path !== "/overview");
-        const marked = route === "/overview" ? "/home" : route;
-        assert.deepEqual(nav.reachable, [...new Set(expected)].sort(), `${viewport.name} ${route}: links`);
-        assert.ok(nav.current.includes(marked), `${viewport.name} ${route}: current is ${nav.current}`);
-        assert.deepEqual(nav.pages, [marked], `${viewport.name} ${route}: links marked as the current page`);
-        assert.ok(nav.railMarks, `${viewport.name} ${route}: the sidebar does not highlight exactly one section`);
+        const expected = phones.includes(viewport) ? PHONE_TAB_ROUTES : TOP_BAR_ROUTES;
+        assert.deepEqual(nav.shown, [...expected].sort(), `${viewport.name} ${route}: links shown`);
+        assert.deepEqual(
+          nav.more,
+          [...NAV_ROUTES, "/settings"].sort(),
+          `${viewport.name} ${route}: More lists every page`,
+        );
+        assert.deepEqual(nav.moreCurrent, [route], `${viewport.name} ${route}: More marks the current page`);
+        assert.deepEqual(nav.current, expected.includes(route) ? [route] : [], `${viewport.name} ${route}: marked`);
         assert.ok(nav.inView, `${viewport.name} ${route}: a navigation link sits outside the viewport`);
+        await browser.evaluate(`[...document.querySelectorAll('[data-action="open-more"]')].find(${VISIBLE}).click()`);
+        assert.ok(
+          await browser.evaluate<boolean>("document.querySelector('#more').open"),
+          `${viewport.name}: More opens`,
+        );
       }
     }
   });
 
-  test("Settings is one full-size icon link in the sidebar footer or the app bar, marked on its own page", async () => {
+  test("Settings is one full-size icon link in the top bar, marked on its own page", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ["/overview", "/settings"]) {
         await at(viewport, route);
@@ -357,21 +366,11 @@ describe("assetsmith dashboard in a browser", {
     }
   });
 
-  test("the sidebar is a rail on narrow or short screens and a bottom bar on a phone", async () => {
-    const shape = `(() => { const side = document.querySelector(".side"); const tabs = document.querySelector(".tabs"); return { side: getComputedStyle(side).display === "none" ? 0 : Math.round(side.getBoundingClientRect().width), tabs: getComputedStyle(tabs).display !== "none", scrolls: side.scrollHeight > side.clientHeight + 1 }; })()`;
-    await at(desktop, "/monitor");
-    assert.deepEqual(await browser.evaluate(shape), { side: 240, tabs: false, scrolls: false });
-    for (const viewport of landscapes) {
+  test("the top bar shows at every size, and the bottom tabs only on a phone", async () => {
+    const shape = `(() => { const bar = document.querySelector("#bar").getBoundingClientRect(); return { bar: bar.height > 0 && bar.height <= 64 && bar.top === 0, tabs: getComputedStyle(document.querySelector("#tabs")).display !== "none" }; })()`;
+    for (const viewport of VIEWPORTS) {
       await at(viewport, "/monitor");
-      const rail = await browser.evaluate<{ side: number; tabs: boolean; scrolls: boolean }>(shape);
-      assert.ok(
-        rail.side > 0 && rail.side <= 72 && !rail.tabs && !rail.scrolls,
-        `${viewport.name}: ${JSON.stringify(rail)}`,
-      );
-    }
-    for (const viewport of phones) {
-      await at(viewport, "/monitor");
-      assert.deepEqual(await browser.evaluate(shape), { side: 0, tabs: true, scrolls: false }, viewport.name);
+      assert.deepEqual(await browser.evaluate(shape), { bar: true, tabs: phones.includes(viewport) }, viewport.name);
     }
   });
 
@@ -388,20 +387,6 @@ describe("assetsmith dashboard in a browser", {
         `${viewport.name}: lines per count`,
       );
     }
-  });
-
-  test("collapsing the sidebar keeps every card title, keeps the link names and survives a reload", async () => {
-    await at(desktop, "/monitor");
-    const titles =
-      "[...document.querySelectorAll('main .label')].filter((e) => getComputedStyle(e).display !== 'none').length";
-    const before = await browser.evaluate<number>(titles);
-    assert.ok(before > 3);
-    await browser.evaluate("document.querySelector('[data-action=collapse]').click()");
-    const collapsed = `(() => { const side = document.querySelector(".side"); const button = document.querySelector("[data-action=collapse]"); return { width: Math.round(side.getBoundingClientRect().width), expanded: button.getAttribute("aria-expanded"), names: [...side.querySelectorAll("a[data-nav]")].every((a) => a.textContent.trim().length > 2), badges: [...side.querySelectorAll(".count")].filter((c) => getComputedStyle(c).display !== "none").every((c) => { const r = c.getBoundingClientRect(); const s = side.getBoundingClientRect(); return r.left >= s.left && r.right <= s.right; }) }; })()`;
-    assert.deepEqual(await browser.evaluate(collapsed), { width: 64, expanded: "false", names: true, badges: true });
-    assert.equal(await browser.evaluate<number>(titles), before);
-    await browser.open(`${base}/monitor`, READY["/monitor"]);
-    assert.equal((await browser.evaluate<{ width: number }>(collapsed)).width, 64);
   });
 
   test("keyboard focus, a typed value and scroll positions survive a repaint", async () => {
@@ -435,19 +420,43 @@ describe("assetsmith dashboard in a browser", {
     await at(desktop, "/overview");
     await browser.key("Tab");
     assert.equal(await browser.evaluate("document.activeElement.getAttribute('href')"), "#main");
-    await browser.evaluate("document.querySelector('.side a[href=\"/p/default/monitor\"]').click()");
-    await browser.until("location.pathname === '/p/default/monitor'", "the monitor page");
+    await browser.evaluate("document.querySelector('#bar a[href=\"/p/default/runs\"]').click()");
+    await browser.until("location.pathname === '/p/default/runs'", "the history page");
     assert.equal(
       await browser.evaluate(
         "document.activeElement.tagName + ':' + document.activeElement.getAttribute('aria-label')",
       ),
-      "MAIN:Generation",
+      "MAIN:History",
     );
     await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
     assert.equal(await browser.evaluate("document.activeElement.tagName"), "MAIN");
     for (const route of ROUTES) {
       await at(desktop, route);
       assert.equal(await browser.evaluate("document.querySelectorAll('h1').length"), 1, route);
+    }
+  });
+
+  test("an open sheet takes the review keys from the page behind it, and its button marks the page it holds", async () => {
+    const page = `JSON.stringify({ path: location.pathname + location.search, view: document.querySelector('.view[aria-pressed=true]')?.dataset.view, toasts: document.querySelector('#toasts').children.length })`;
+    for (const viewport of [desktop, ...touchViewports]) {
+      await at(viewport, "/review");
+      const before = await browser.evaluate<string>(page);
+      const more = `[...document.querySelectorAll('[data-action="open-more"]')].find((b) => b.getClientRects().length)`;
+      await browser.evaluate(`${more}.click()`);
+      assert.ok(await browser.evaluate<boolean>("document.querySelector('#more').open"), viewport.name);
+      assert.equal(await browser.evaluate(`${more}.getAttribute("aria-current")`), "true", viewport.name);
+      for (const key of ["a", "j", "2"]) {
+        await browser.evaluate(
+          `document.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", bubbles: true }))`,
+        );
+      }
+      await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+      assert.equal(
+        await browser.evaluate<string>(page),
+        before,
+        `${viewport.name}: no key acts on the page behind the sheet`,
+      );
+      await browser.evaluate("document.querySelector('#more').close()");
     }
   });
 
@@ -523,9 +532,9 @@ describe("assetsmith dashboard in a browser", {
     }
   });
 
-  test("the sidebar and the phone app bar show the app icon", async () => {
+  test("the top bar shows the app icon at every size", async () => {
     for (const viewport of [desktop, phones[0]]) {
-      await at(viewport, "/home");
+      await at(viewport, "/start");
       const marks = await browser.evaluate<{ tag: string; path: string; drawn: boolean }[]>(
         `[...document.querySelectorAll('.sigil')].filter((m) => m.getClientRects().length).map((m) => ({
           tag: m.tagName,

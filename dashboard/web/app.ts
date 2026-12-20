@@ -12,6 +12,7 @@ import {
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import { ICONS, type IconKey } from "./icons.ts";
+import { DECISIONS, PITCH, stageStrip } from "./labels.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -33,11 +34,12 @@ type Counts = {
   openFindings: number;
   forgottenRentals: number;
   runs: { failed: number; running: number };
-  waitingOnUser: number;
+  states: Record<ChipState, number>;
 };
 type Project = { id: string; name: string; profile?: string };
 type Summary = {
   title: string;
+  rentals: boolean;
   project: Project;
   projects: Project[];
   kinds: Record<string, string>;
@@ -224,6 +226,8 @@ type HomeReport = {
   blocked: HomeItem[];
   recent: HomeItem[];
 };
+type StartProject = Project & { assets: number; neverRun: number; states: Record<ChipState, number>; rentals: boolean };
+type StartReport = { title: string; projects: StartProject[] };
 type FleetTask = {
   name: string;
   phase: string;
@@ -394,6 +398,7 @@ const state = {
   review: undefined as Review | undefined,
   fleet: undefined as FleetTask[] | undefined,
   home: undefined as HomeReport | undefined,
+  start: undefined as StartReport | undefined,
   settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
@@ -431,13 +436,13 @@ const state = {
 
 const app = document.getElementById("app") as HTMLElement;
 const regions = {
-  side: document.getElementById("side") as HTMLElement,
   bar: document.getElementById("bar") as HTMLElement,
   main: document.getElementById("main") as HTMLElement,
   tabs: document.getElementById("tabs") as HTMLElement,
+  more: document.getElementById("more") as HTMLDialogElement,
+  machine: document.getElementById("machine") as HTMLDialogElement,
 };
 const announcer = document.getElementById("announce") as HTMLElement;
-const narrowOrShort = matchMedia("(max-width: 1100px), (max-height: 500px)");
 const lightbox = document.getElementById("lightbox") as HTMLElement;
 const toasts = document.getElementById("toasts") as HTMLElement;
 
@@ -478,7 +483,7 @@ const kindIcon = (kind: string | undefined) => {
 };
 
 type Route =
-  | "home"
+  | "start"
   | "overview"
   | "monitor"
   | "qa"
@@ -506,10 +511,10 @@ function route(): Route {
   if (path === "/runs") return "runs";
   if (path === "/workflow") return "workflow";
   if (path === "/overview") return "overview";
-  return "home";
+  return "start";
 }
 const SECTION_PATH: Record<Route, string> = {
-  home: "/home",
+  start: "/start",
   overview: "/overview",
   monitor: "/monitor",
   qa: "/monitor/qa",
@@ -528,9 +533,26 @@ const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path
   string
 >;
 
+let hashToShow = "";
+
+function showHash() {
+  const target = hashToShow && document.getElementById(hashToShow);
+  if (!target) return;
+  hashToShow = "";
+  target.scrollIntoView({ block: "start" });
+}
+
+for (const sheet of [regions.more, regions.machine])
+  sheet.addEventListener("click", (event) => {
+    if (event.target === sheet) sheet.close();
+  });
+
 function navigate(path: string) {
+  regions.more.close();
+  regions.machine.close();
   history.pushState(null, "", path);
   scrollTo(0, 0);
+  hashToShow = location.hash.slice(1);
   onRoute();
   regions.main.focus({ preventScroll: true });
 }
@@ -575,7 +597,11 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
-  if (r === "home" && (force || !state.home)) state.home = await getJson<HomeReport>("/api/home");
+  if (r === "start" && (force || !state.home || !state.start))
+    [state.home, state.start] = await Promise.all([
+      getJson<HomeReport>("/api/home"),
+      getJson<StartReport>("/api/start"),
+    ]);
   if (r === "workflow" && (force || !state.workflow))
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
@@ -600,12 +626,10 @@ function onRoute() {
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
-const routeLabel = (r: Route) =>
-  r === "overview" ? "Overview" : r === "settings" ? "Settings" : (navItems().find((i) => i.route === r)?.label ?? "");
+const routeLabel = (r: Route) => (r === "settings" ? "Settings" : (navItems().find((i) => i.route === r)?.label ?? ""));
 
 const settingsLink = (className: string) =>
   `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-tip="Settings"${current(route() === "settings")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
-const navRoute = (): Route => (route() === "overview" ? "home" : route());
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -615,7 +639,7 @@ type NavItem = {
   icon: IconKey;
   label: string;
   short: string;
-  group: string;
+  place: "primary" | "more";
   count?: number;
   tone?: string;
   tip?: string;
@@ -625,50 +649,33 @@ const runsTip = ({ failed, running }: Counts["runs"]) =>
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   const items: NavItem[] = [
-    { route: "home", icon: "home", label: "Home", short: "Home", group: "Overview" },
-    {
-      route: "monitor",
-      icon: "monitor",
-      label: "Generation",
-      short: "Monitor",
-      group: "Monitor",
-      count: c?.forgottenRentals || undefined,
-      tone: "hot",
-    },
-    {
-      route: "qa",
-      icon: "qa",
-      label: "QA findings",
-      short: "QA",
-      group: "Monitor",
-      count: c?.openFindings,
-      tone: "warn",
-    },
-    {
-      route: "runs",
-      icon: "runs",
-      label: "Runs",
-      short: "Runs",
-      group: "Monitor",
-      count: c?.runs.failed || c?.runs.running || undefined,
-      tone: c?.runs.failed ? "warn" : "live",
-      tip: c ? runsTip(c.runs) : undefined,
-    },
+    { route: "start", icon: "home", label: "Start", short: "Start", place: "primary" },
     {
       route: "workflow",
       icon: "lanes",
-      label: "Workflow",
-      short: "Flow",
-      group: "Monitor",
-      count: c?.waitingOnUser || undefined,
-      tone: "hot",
+      label: "Board",
+      short: "Board",
+      place: "primary",
+      count: c?.states["waiting-for-you"] || undefined,
+      tone: "s-waiting-for-you",
+    },
+    { route: "gallery", icon: "gallery", label: "Assets", short: "Assets", place: "primary" },
+    {
+      route: "runs",
+      icon: "runs",
+      label: "History",
+      short: "History",
+      place: "primary",
+      count: c?.runs.failed || c?.runs.running || undefined,
+      tone: c?.runs.failed ? "warn" : "live",
+      tip: c ? runsTip(c.runs) : undefined,
     },
     {
       route: "review",
       icon: "review",
       label: "To review",
       short: "Review",
-      group: "Review",
+      place: "more",
       count: c ? c.toReview + c.rigPoseToReview : undefined,
       tone: "hot",
     },
@@ -677,16 +684,34 @@ function navItems(): NavItem[] {
       icon: "waiting",
       label: "Waiting on redraw",
       short: "Waiting",
-      group: "Review",
+      place: "more",
       count: c?.commented,
       tone: "wait",
     },
-    { route: "approved", icon: "approved", label: "Approved", short: "Approved", group: "Review", count: c?.approved },
-    { route: "all", icon: "all", label: "All assets", short: "All", group: "Review" },
-    { route: "gallery", icon: "gallery", label: "Gallery", short: "Gallery", group: "Assets" },
+    { route: "approved", icon: "approved", label: "Approved", short: "Approved", place: "more", count: c?.approved },
+    { route: "all", icon: "all", label: "All assets", short: "All", place: "more" },
+    {
+      route: "qa",
+      icon: "qa",
+      label: "QA findings",
+      short: "QA",
+      place: "more",
+      count: c?.openFindings,
+      tone: "warn",
+    },
+    {
+      route: "monitor",
+      icon: "monitor",
+      label: "Generation",
+      short: "Monitor",
+      place: "more",
+      count: c?.forgottenRentals || undefined,
+      tone: "hot",
+    },
+    { route: "overview", icon: "monitor", label: "Overview", short: "Overview", place: "more" },
   ];
   if (state.summary?.fleet)
-    items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", group: "Agents" });
+    items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", place: "more" });
   return items;
 }
 
@@ -694,98 +719,114 @@ const countBadge = (item: NavItem) =>
   item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
-function navLink(item: NavItem, label: string, here: Route): string {
-  const parent = item.route === "review" && isReviewSub(here);
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon)}<span class="nav-label">${esc(label)}</span>${countBadge(item)}</a>`;
-}
-
-function connection(): { live: boolean; text: string; gpu: string } {
-  const m = state.monitor;
-  return {
-    live: state.live,
-    text: state.live ? "Live" : "Reconnecting",
-    gpu: m ? `GPU ${m.gpu.busy ? "in use" : "idle"}${m.pipeline.current ? ` · ${m.pipeline.current}` : ""}` : "",
-  };
-}
-
-function projectSwitcher(tip: boolean): string {
+function projectSwitcher(): string {
   const summary = state.summary;
   if (!summary) return "";
   if (summary.projects.length < 2) return `<div class="project-name ellipsis">${esc(summary.project.name)}</div>`;
   const options = summary.projects
     .map((p) => `<option value="${esc(p.id)}"${p.id === summary.project.id ? " selected" : ""}>${esc(p.name)}</option>`)
     .join("");
-  return `<label class="project"${tip ? ` data-tip="Project: ${esc(summary.project.name)}"` : ""}><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
-}
-
-function liveCounts(): string {
-  const c = state.summary?.counts;
-  return c ? `${c.runs.running} running · ${c.waitingOnUser} waiting for you` : "";
+  return `<label class="project"><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
 }
 
 function titleCounts(): string {
-  const c = state.summary?.counts;
+  const states = state.summary?.counts.states;
   const parts = [
-    c?.runs.running ? `${c.runs.running} running` : "",
-    c?.waitingOnUser ? `${c.waitingOnUser} waiting for you` : "",
+    states?.running ? `${states.running} running` : "",
+    states?.["waiting-for-you"] ? `${states["waiting-for-you"]} waiting for you` : "",
   ].filter(Boolean);
   return parts.length ? `(${parts.join(" · ")}) ` : "";
 }
 
-function liveCounter(): string {
-  const text = liveCounts();
-  return text
-    ? `<a class="live-counter" href="${ROUTE_PATH.runs}" data-nav data-live-counter data-tip="${esc(text)}">${icon("live", "sm")}<span class="nav-label">${esc(text)}</span></a>`
-    : "";
+const waitingCount = () => state.summary?.counts.states["waiting-for-you"] ?? 0;
+
+function waitingLink(className: string, label: string): string {
+  const n = waitingCount();
+  return `<a class="${className}" href="${ROUTE_PATH.start}#waiting" data-nav data-waiting-count="${n}"><span class="mark" aria-hidden="true"></span><span class="count${n ? " s-waiting-for-you" : " zero"}">${n}</span><span class="nav-label">${esc(label)}</span></a>`;
 }
 
-function sidebar(): string {
-  const here = navRoute();
-  const items = navItems();
-  const groups = [...new Set(items.map((i) => i.group))];
-  const lists = groups
-    .map(
-      (group, n) =>
-        `<div class="group" id="nav-group-${n}">${esc(group)}</div><ul aria-labelledby="nav-group-${n}">${items
-          .filter((i) => i.group === group)
-          .map((i) => `<li${isReviewSub(i.route) ? ` class="nav-sub"` : ""}>${navLink(i, i.label, here)}</li>`)
-          .join("")}</ul>`,
-    )
-    .join("");
-  const rail = app.classList.contains("rail");
-  const link = connection();
-  const toggle = narrowOrShort.matches
-    ? ""
-    : `<button class="side-toggle" data-action="collapse" aria-expanded="${!rail}" data-tip="${rail ? "Expand sidebar" : "Collapse sidebar"}">${icon(rail ? "expand" : "collapse")}<span class="nav-label">${rail ? "Expand sidebar" : "Collapse sidebar"}</span><kbd>[</kbd></button>`;
-  return `<div class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></div>
-    ${projectSwitcher(true)}
-    <nav class="nav" id="side-nav" aria-label="Sections">${lists}</nav>
-    <div class="side-foot">
-      ${liveCounter()}
-      <div class="status ${link.live ? "is-live" : "is-down"}" data-tip="${esc([link.text, link.gpu].filter(Boolean).join(" · "))}"><span class="pulse ${link.live ? "on" : ""}"></span>
-        <div class="status-text"><div><b>${link.text}</b> <span class="faint">· <span data-ago></span></span></div>${link.gpu ? `<div class="status-gpu">${icon("gpu", "sm")}<span class="ellipsis">${esc(link.gpu)}</span></div>` : ""}</div></div>
-      <div class="foot-actions">${toggle}${settingsLink("settings-link")}</div>
-    </div>`;
+function machineText(): string {
+  const running = state.summary?.counts.states.running ?? 0;
+  const gpu = state.monitor ? `GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : "";
+  const rentals = state.summary?.rentals ? "rentals on" : "rentals off";
+  return [`${running} running`, gpu, rentals].filter(Boolean).join(" · ");
 }
+
+function primaryLink(item: NavItem, here: Route): string {
+  const parent = item.route === "review" && isReviewSub(here);
+  return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
+}
+
+const inMore = (here: Route, items: NavItem[]) =>
+  items.some((i) => i.place === "more" && (i.route === here || (i.route === "review" && isReviewSub(here))));
 
 function appBar(): string {
-  const link = connection();
-  return `<img class="sigil" src="/icon-small.svg" alt="">${projectSwitcher(false)}
-    ${settingsLink("settings-link")}<span class="status-pill ${link.live ? "is-live" : "is-down"}"><span class="pulse ${link.live ? "on" : ""}"></span>${link.live ? "Live" : "Offline"}${state.monitor ? ` · GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : ""}</span>`;
+  const here = route();
+  const items = navItems();
+  const live = state.live;
+  const moreCurrent = inMore(here, items) ? ` aria-current="true"` : "";
+  return `<a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></a>
+    ${projectSwitcher()}
+    <nav class="primary-nav" aria-label="Sections">${items
+      .filter((i) => i.place === "primary")
+      .map((i) => primaryLink(i, here))
+      .join(
+        "",
+      )}<button class="more-button" type="button" data-action="open-more" aria-haspopup="dialog"${moreCurrent}>${icon("all", "sm")}<span class="nav-label">More</span></button></nav>
+    <span class="bar-gap"></span>
+    ${waitingLink("waiting-pill", "wait for you")}
+    <button class="machine-pill ${live ? "is-live" : "is-down"}" type="button" data-action="machine" aria-haspopup="dialog"><span class="pulse ${live ? "on" : ""}"></span><span class="nav-label">${esc(live ? machineText() : "Reconnecting")}</span></button>
+    ${settingsLink("settings-link")}`;
+}
+
+function moreMenu(): string {
+  const here = route();
+  const items = navItems();
+  const link = (i: NavItem) => `<li>${primaryLink(i, here)}</li>`;
+  return `<div class="more-menu"><h2>More</h2><p class="muted">Every page of the app. The project board, assets and history take these over in the next releases.</p>
+    <ul class="more-primary">${items
+      .filter((i) => i.place === "primary")
+      .map(link)
+      .join("")}</ul>
+    <ul>${items
+      .filter((i) => i.place === "more")
+      .map(link)
+      .join("")}<li>${settingsLink("")}</li></ul>
+    <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
+}
+
+function machinePanel(): string {
+  const m = state.monitor;
+  const fleet = state.summary?.fleet;
+  const agents = state.home?.running.filter((item) => item.who.startsWith("agent ")) ?? [];
+  const rentals = state.summary?.rentals;
+  const section = (title: string, body: string, href?: string, action?: string) =>
+    `<section><h3>${esc(title)}</h3><p>${body}</p>${href && action ? `<a data-nav href="${href}">${esc(action)}</a>` : ""}</section>`;
+  return `<div class="machine-body"><h2>Agents and compute</h2>
+    ${section(
+      "Agents",
+      fleet
+        ? agents.length
+          ? esc(agents.map((a) => a.text).join(" · "))
+          : "No agent works on this project now. An agent can review, redraw or run a stage for you."
+        : "No agent is set up for this project.",
+      fleet ? ROUTE_PATH.fleet : undefined,
+      "Open Fleet",
+    )}
+    ${section("Local GPU", m ? esc(m.gpu.busy ? `Busy: ${m.gpu.detail || "in use"}` : "Idle. Runs previews and cutout.") : "Checking…", ROUTE_PATH.monitor, "Open Generation")}
+    ${section("Rented GPU", rentals ? "On. Batch A and B rent one when they run." : "Off. Batch A and B need it: add a key and a ceiling in Settings.", ROUTE_PATH.settings, "Open Settings")}
+    ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline (D4). It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
+    <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
 }
 
 function tabs(): string {
-  const here = navRoute();
-  const shown: Route[] = ["home", "monitor", "qa", "workflow", "runs", "review", "gallery"];
-  if (state.summary?.fleet) shown.push("fleet");
-  regions.tabs.style.gridTemplateColumns = `repeat(${shown.length}, 1fr)`;
-  return navItems()
-    .filter((i) => shown.includes(i.route))
-    .map(
-      (i) =>
-        `<a href="${ROUTE_PATH[i.route]}" data-nav${i.route === here ? current(true) : i.route === "review" && REVIEW_ROUTES.includes(here) ? ` aria-current="true"` : ""}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`,
-    )
-    .join("");
+  const here = route();
+  const items = navItems();
+  const tab = (r: Route) => {
+    const i = items.find((item) => item.route === r) as NavItem;
+    return `<a href="${ROUTE_PATH[r]}" data-nav${current(r === here)}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`;
+  };
+  return `${tab("start")}${waitingLink("waiting-tab", "Waiting")}${tab("workflow")}<button type="button" data-action="open-more" aria-haspopup="dialog"${inMore(here, items) ? ` aria-current="true"` : ""}>${icon("all")}<span>More</span></button>`;
 }
 
 function reviewTabs(): string {
@@ -940,20 +981,9 @@ function refreshAgo() {
     el.textContent = state.lastUpdate ? ago(state.lastUpdate) : "…";
 }
 
-function applyRail() {
-  app.classList.toggle("rail", narrowOrShort.matches || localStorage.getItem("sidebar") === "mini");
-}
-
-function toggleSidebar() {
-  if (narrowOrShort.matches) return;
-  localStorage.setItem("sidebar", app.classList.contains("rail") ? "full" : "mini");
-  applyRail();
-  render();
-}
-
 function render() {
   const views: Record<Route, () => string> = {
-    home: homeView,
+    start: startView,
     overview: overviewView,
     monitor: monitorView,
     qa: qaView,
@@ -970,10 +1000,11 @@ function render() {
   const r = route();
   app.classList.toggle("review-page", reviewing());
   regions.main.setAttribute("aria-label", routeLabel(r));
-  patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
   patch(regions.tabs, tabs());
+  patch(regions.more, moreMenu());
+  patch(regions.machine, machinePanel());
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -982,6 +1013,7 @@ function render() {
     (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
   }
   if (r === "workflow") applyView();
+  showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
   document.title = `${titleCounts()}${[state.summary?.title ?? "assetsmith", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
@@ -1580,8 +1612,14 @@ function decidedView(kind: "commented" | "approved"): string {
 
 function settingsView(): string {
   if (!state.settings) return `${head("settings", "Settings")}${waitingFor("settings", "Loading settings…")}`;
-  return `${head("settings", "Settings")}<div class="settings">${settingsBody(state.settings)}</div>`;
+  return `${head("settings", "Settings")}<div class="settings">${settingsBody(state.settings)}${decisionsSection()}</div>`;
 }
+
+const decisionsSection = () =>
+  `<section class="panel decisions"><h2>Labels and defaults</h2><p class="muted">The redesign uses these defaults for its labels. Each one is revisable.</p><ul>${DECISIONS.map(
+    (d) =>
+      `<li><b>${d.id}</b> · ${esc(d.title)} <span class="badge">${d.revisable ? "revisable" : "fixed"}</span><p class="muted">${esc(d.text)}</p></li>`,
+  ).join("")}</ul></section>`;
 
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
@@ -1852,8 +1890,18 @@ document.addEventListener("click", (event) => {
   if (handleFleetAction(action, target) || handleSettingsAction(action, target, state.settings)) return;
   const box = state.lightbox;
   switch (action) {
-    case "collapse":
-      return toggleSidebar();
+    case "open-more":
+      return regions.more.showModal();
+    case "machine":
+      regions.machine.showModal();
+      getJson<HomeReport>("/api/home").then(
+        (report) => {
+          state.home = report;
+          render();
+        },
+        () => undefined,
+      );
+      return;
     case "prev-asset":
       return stepAsset(-1);
     case "next-asset":
@@ -1993,8 +2041,7 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "Tab") trapFocus(event);
     return;
   }
-  if (event.key === "[" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) return toggleSidebar();
-  if (!reviewing()) return;
+  if (!reviewing() || document.querySelector("dialog.sheet[open]")) return;
   if (typing) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -2095,11 +2142,6 @@ function followComposer() {
 }
 document.addEventListener("focusin", () => setTimeout(followComposer));
 document.addEventListener("focusout", () => setTimeout(followComposer));
-
-narrowOrShort.addEventListener("change", () => {
-  applyRail();
-  render();
-});
 
 window.addEventListener("popstate", onRoute);
 window.addEventListener("pagehide", flushPending);
@@ -2211,8 +2253,7 @@ setInterval(() => {
   if (terminalOpen() && !document.hidden) refreshFleet().then(render, () => undefined);
 }, FLEET_REFRESH_MS);
 
-applyRail();
-if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.home);
+if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.start);
 Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(
   ([sprite, summary]) => {
     const holder = document.createElement("div");
@@ -2304,13 +2345,13 @@ const HOME_BLOCKS: {
   icon: IconKey;
   empty: string;
 }[] = [
-  { key: "running", title: "Running now", icon: "live", empty: "Nothing runs. Queue a batch to start." },
   {
     key: "waiting",
-    title: "Waiting on you",
+    title: "Waiting for you",
     icon: "waiting",
     empty: "Nothing waits on you. Design picks, approvals, reviews and agent questions show up here.",
   },
+  { key: "running", title: "Running now", icon: "live", empty: "Nothing runs. Queue a batch to start." },
   {
     key: "blocked",
     title: "Blocked",
@@ -2334,24 +2375,45 @@ function homeItem(item: HomeItem): string {
   return `<li><span class="home-text">${esc(item.text)}</span><span class="mono note">${esc(item.who)}${when}</span>${action}</li>`;
 }
 
-function homeView(): string {
+const START_STATES: ChipState[] = ["waiting-for-you", "running", "queued", "blocked", "failed", "done"];
+const projectPath = (id: string, page: string) => `/p/${encodeURIComponent(id)}${page}`;
+
+function projectState(p: StartProject): string {
+  const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
+  if (p.assets === 0)
+    return `<p class="start-next">This project has no assets yet, so every stage is empty. Add the assets your game needs: list them in a batch file, then run ${command(`assetsmith batch add my-assets.json --project ${p.id}`)}.</p>`;
+  if (p.neverRun === p.assets)
+    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`assetsmith batch run --project ${p.id}`)} or from the board.</p>`;
+  return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
+    .map((chip) => stateChip(chip, { count: p.states[chip] }))
+    .join("")}</div>`;
+}
+
+function startProject(p: StartProject): string {
+  const here = p.id === state.summary?.project.id;
+  return `<section class="panel start-project" data-project="${esc(p.id)}"${here ? ` aria-current="true"` : ""}>
+    <div class="start-project-head"><h3><a data-nav href="${projectPath(p.id, "/start")}">${esc(p.name)}</a></h3><span class="muted">${p.assets} ${p.assets === 1 ? "asset" : "assets"}</span></div>
+    ${projectState(p)}
+    <a class="btn ghost" data-nav href="${projectPath(p.id, "/workflow")}">Open the board</a></section>`;
+}
+
+function startView(): string {
   const report = state.home;
-  if (!report) return `${head("home", "Home")}${waitingFor("home", "Loading Home…")}`;
-  const projects =
-    report.projects.length > 1
-      ? `<section class="panel home-block"><h2>${icon("all")} Projects</h2><ul class="home-list">${report.projects
-          .map((p) => `<li><a data-nav href="/p/${encodeURIComponent(p.id)}/home">${esc(p.title)}</a></li>`)
-          .join("")}</ul></section>`
-      : "";
+  const start = state.start;
+  const intro = `<section class="panel start-intro"><h1>${esc(PITCH.short)}</h1><p class="muted">${esc(PITCH.body)}</p>${stageStrip()}</section>`;
+  if (!report || !start) return `${intro}${waitingFor("home", "Loading Start…")}`;
   const blocks = HOME_BLOCKS.map(
     (block) =>
-      `<section class="panel home-block" data-home="${block.key}"><h2>${icon(block.icon)} ${block.title}</h2>${
+      `<section class="panel home-block" data-home="${block.key}"${block.key === "waiting" ? ` id="waiting"` : ""}><h2>${icon(block.icon)} ${block.title}</h2>${
         report[block.key].length
           ? `<ul class="home-list">${report[block.key].map(homeItem).join("")}</ul>`
           : `<p class="muted home-empty">${esc(block.empty)}</p>`
       }</section>`,
   ).join("");
-  return `${head("home", "Home")}<div class="home">${blocks}${projects}</div><a class="link-row" data-nav href="${ROUTE_PATH.overview}">Counters: Overview ${icon("next", "sm")}</a>`;
+  return `${intro}<div class="start">
+    <div class="start-projects"><div class="start-projects-head"><h2>Projects · ${start.projects.length}</h2><a class="btn ghost" href="/welcome">New project</a></div>${start.projects.map(startProject).join("")}</div>
+    <div class="start-now"><h2 class="sr-only">${esc(state.summary?.project.name ?? "")}</h2>${blocks}</div></div>
+    <a class="link-row" data-nav href="${ROUTE_PATH.overview}">Counters: Overview ${icon("next", "sm")}</a>`;
 }
 
 function overviewView(): string {
@@ -3456,11 +3518,12 @@ document.addEventListener("input", (event) => {
 const RUNS_REFRESH_MS = 5000;
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
-  if (route() === "home" && !document.hidden)
-    getJson<HomeReport>("/api/home")
-      .then((report) => {
-        if (JSON.stringify(report) === JSON.stringify(state.home)) return;
+  if (route() === "start" && !document.hidden)
+    Promise.all([getJson<HomeReport>("/api/home"), getJson<StartReport>("/api/start")])
+      .then(([report, start]) => {
+        if (JSON.stringify([report, start]) === JSON.stringify([state.home, state.start])) return;
         state.home = report;
+        state.start = start;
         render();
       })
       .catch(() => undefined);

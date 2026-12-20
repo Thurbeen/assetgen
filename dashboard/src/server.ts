@@ -24,9 +24,10 @@ import { thumbnail } from "./thumbnail.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const MOVED_PAGES: Record<string, string> = { "/home": "/start" };
 const PAGES = [
   "/",
-  "/home",
+  "/start",
   "/overview",
   "/monitor",
   "/monitor/qa",
@@ -433,9 +434,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     try {
       if (req.method === "GET" && path === "/api/projects")
         return await answer(res, () => ROUTES["GET /api/projects"](scope));
-      if (req.method === "GET" && !scoped && PAGES.includes(path)) {
+      const moved = path === "/" ? "/start" : MOVED_PAGES[path];
+      if (req.method === "GET" && (moved || (!scoped && PAGES.includes(path)))) {
         return send(res, 302, "text/plain", "moved", {
-          Location: `/p/${first.id}${path === "/" ? "/home" : path}${url.search}`,
+          Location: `/p/${config.id}${moved ?? path}${url.search}`,
         });
       }
       if (path.startsWith("/api/fleet/"))
@@ -466,6 +468,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/manifest.webmanifest")
         return send(res, 200, "application/manifest+json; charset=utf-8", JSON.stringify(webManifest(dashboard)));
       if (path === "/api/settings") return await answer(res, () => ROUTES["GET /api/settings"](scope));
+      if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));

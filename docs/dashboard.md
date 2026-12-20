@@ -66,6 +66,12 @@ A `projects` list makes one dashboard for several stores. Each entry takes the k
 }
 ```
 
+## Navigation and states
+
+The top bar links Start, Board (the workflow page), Assets (the gallery) and History (the runs); every other page sits under More, and on a phone the bottom tabs hold Start, Waiting, Board and More. `/` and `/home` redirect to `/p/<project id>/start`.
+
+An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`, built on `stepChip`). `counts.states` in `/api/summary` and each project in `/api/start` count assets this way, so the top bar, the phone tabs and Start show the same numbers. Each state's colours and mark are four tokens in `:root` of `web/app.css` (`--state-<state>-ink`, `-fill`, `-line`, `-mark`); `test/state-tokens.test.ts` fails on a state rule with a colour of its own. The label defaults D1 to D4 are in `web/labels.ts`, and Settings lists them.
+
 ## Agents and spend
 
 A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-assetsmith-task` header or does not come from the page (no same-origin `Origin`). An agent's request is refused with 409 when it would rent and its estimate is over `rentals.agentCap` or unknown ([estimates](rental.md#estimates-and-the-agent-cap)). A person on the page is asked to confirm with the estimate instead.

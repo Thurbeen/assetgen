@@ -161,7 +161,7 @@ describe("creating the first project through the wizard", () => {
     assert.deepEqual(progress, { step: "project", skipped: ["fleet"] });
   });
 
-  test("writes the store marker and the projects list, and the new project's Home answers", async () => {
+  test("writes the store marker and the projects list, and the new project's Start answers", async () => {
     const store = join(root, "synced", "meadow");
     const bulk = join(root, "bulk", "meadow");
     const created = await post(base, "/api/onboarding/project", {
@@ -172,7 +172,7 @@ describe("creating the first project through the wizard", () => {
       bulk,
     });
     assert.equal(created.status, 200);
-    assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/home" });
+    assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/start" });
 
     const config = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "dashboard.json"), "utf8"));
     assert.deepEqual(config, {
@@ -186,7 +186,7 @@ describe("creating the first project through the wizard", () => {
     const homePage = await fetch(`${base}/p/meadow/api/home`);
     assert.equal(homePage.status, 200);
     const root_ = await fetch(`${base}/`, { redirect: "manual" });
-    assert.equal(root_.headers.get("location"), "/p/meadow/home");
+    assert.equal(root_.headers.get("location"), "/p/meadow/start");
   });
 
   test("refuses a store inside an existing store, an id already listed, and a folder that is not empty", async () => {

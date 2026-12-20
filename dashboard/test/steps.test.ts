@@ -473,7 +473,7 @@ describe("every step of every run, through the dashboard", () => {
     assert.deepEqual(counts.counts.runs, { failed: 0, running: 0 });
   });
 
-  test("in a browser, Runs sits in the sidebar and the phone tabs, flagged when a run failed or is running", {
+  test("in a browser, History sits in the top bar, and in More on a phone, flagged when a run failed or is running", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
@@ -481,14 +481,20 @@ describe("every step of every run, through the dashboard", () => {
       `(() => { const a = [...document.querySelectorAll("${region} a[data-nav]")].find((a) => a.getAttribute("href").endsWith("/runs")); if (!a || !a.getBoundingClientRect().height) return null; const c = a.querySelector(".count"); return { count: c?.textContent ?? "", tone: c ? [...c.classList].filter((k) => k !== "count").join(" ") : "", current: a.getAttribute("aria-current") }; })()`;
     try {
       for (const [viewport, region] of [
-        [VIEWPORTS.find((v) => v.name === "desktop"), ".side"],
-        [VIEWPORTS.find((v) => v.name === "phone-390"), ".tabs"],
+        [VIEWPORTS.find((v) => v.name === "desktop"), "#bar"],
+        [VIEWPORTS.find((v) => v.name === "phone-390"), "#more"],
       ] as const) {
+        const reveal = () =>
+          region === "#more"
+            ? browser.evaluate(`document.querySelector('#tabs [data-action="open-more"]').click()`)
+            : undefined;
         await browser.viewport(viewport as (typeof VIEWPORTS)[number]);
         await browser.open(`${base}/p/demo/overview`, "document.querySelector('.count')");
+        await reveal();
         await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the failed run on Runs`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "warn", current: null });
         await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
+        await reveal();
         await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the running run on Runs`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "live", current: "page" });
         const layout = await browser.evaluate<{ head: number; wrapped: string[] }>(

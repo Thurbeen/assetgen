@@ -391,9 +391,11 @@ describe("GET /api/home", () => {
     assert.deepEqual([body.blocked, body.recent], [[], []]);
   });
 
-  test("the home page is served, and the root lands on it", async () => {
-    assert.equal((await fetch(`${base}/p/lantern/home`)).status, 200);
+  test("the Start page is served, and the root and the old Home land on it", async () => {
+    assert.equal((await fetch(`${base}/p/lantern/start`)).status, 200);
     const moved = await fetch(`${base}/`, { redirect: "manual" });
-    assert.equal(moved.headers.get("location"), "/p/lantern/home");
+    assert.equal(moved.headers.get("location"), "/p/lantern/start");
+    const home = await fetch(`${base}/p/lantern/home`, { redirect: "manual" });
+    assert.equal(home.headers.get("location"), "/p/lantern/start");
   });
 });
