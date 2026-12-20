@@ -3,7 +3,15 @@ import type { Publisher } from "./events.ts";
 import { recordEvent } from "./journal.ts";
 import { runnerLockName, tryLock } from "./lock.ts";
 import { applyReviews, loadManifests, planBatch, readReviews, type StagePlan, type Todo } from "./plan.ts";
-import { assertRunnerStore, batchProblems, readQueue, Refusal, stagesHeldAfter, writeEntry } from "./queue.ts";
+import {
+  assertRunnerStore,
+  batchProblems,
+  readQueue,
+  Refusal,
+  stagesHeldAfter,
+  stoppedAfter,
+  writeEntry,
+} from "./queue.ts";
 import { saveManifest } from "./runner.ts";
 import type { QueueEntry, RunnerEvent } from "./schema.ts";
 
@@ -97,9 +105,9 @@ export function resumeBatch(store: string, name: string): Promise<StoppedJob[]> 
       delete job.previous.stop;
     }
     save();
+    if (entry.stop?.reason === stoppedAfter(entry.batch)) delete entry.batch.stop_after;
     entry.state = "waiting";
     delete entry.stop;
-    delete entry.batch.stop_after;
     writeEntry(store, entry);
     return jobs.map((job) => ({ asset: job.asset, stage: job.stage, round: job.round, job_key: job.key }));
   });

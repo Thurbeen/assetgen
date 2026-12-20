@@ -3250,8 +3250,11 @@ const HOLDS: string[] = ["queued", "waiting"];
 
 function runActions(run: Run): string {
   const batch = esc(run.batch);
-  if (run.state === "stopped")
-    return `<div class="row run-actions"><button class="btn" data-action="run-release" data-batch="${batch}">${icon("runs", "sm")} Release</button></div>`;
+  if (run.state === "stopped") {
+    const stillHolds = run.stopAfter && run.stop !== `stopped after ${run.stopAfter}`;
+    const note = stillHolds ? `<span class="mono note">Then stops after ${esc(run.stopAfter)}</span>` : "";
+    return `<div class="row run-actions">${note}<button class="btn" data-action="run-release" data-batch="${batch}">${icon("runs", "sm")} Release</button></div>`;
+  }
   if (run.stopAfter && HOLDS.includes(run.state))
     return `<div class="row run-actions"><span class="mono note">Stops after ${esc(run.stopAfter)}</span><button class="btn ghost" data-action="run-release" data-batch="${batch}">Don't stop</button></div>`;
   const stages = run.steps.filter((s) => s.kind === "stage");

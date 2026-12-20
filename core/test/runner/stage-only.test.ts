@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { queueStageOnly } from "../../src/runner/local.ts";
@@ -132,4 +132,17 @@ test("a hold on a batch that is already stopped is refused, so resume cannot dro
   assert.equal(addBatch(world, batch(world, "props-8", ["lantern"], POST_PROCESS, { stop_after: "shape" })).code, 0);
   assert.equal(cli(world, "run").code, 0);
   await assert.rejects(holdAfter(world.store, "props-8", "retopo"), /is stopped: resume it first/);
+});
+
+test("resuming a batch a person stopped keeps its hold after shape", async () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "props-9", ["lantern"], POST_PROCESS, { stop_after: "shape" })).code, 0);
+  const entry = join(world.store, "_pipeline", "queue", "props-9.json");
+  const queued = JSON.parse(readFileSync(entry, "utf8"));
+  writeFileSync(
+    entry,
+    JSON.stringify({ ...queued, state: "stopped", stop: { reason: "the card is needed", at: queued.added_at } }),
+  );
+  await resumeBatch(world.store, "props-9");
+  assert.equal(queueEntry(world, "props-9").batch.stop_after, "shape");
 });
