@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ROUTES, type Scope, summary } from "./api.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -526,9 +527,11 @@ if (import.meta.main) {
       ? loadDashboard(configPath(values.config), values.store)
       : undefined;
   const names = hostNames(values.host, values["allowed-host"]);
-  const server = createServer(serve(load, configFile, names, Number(values.port)));
+  const server = createServer();
   server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
-    console.log(`assetsmith dashboard on http://${values.host}:${values.port}/`);
+    const { port } = server.address() as AddressInfo;
+    server.on("request", serve(load, configFile, names, port));
+    console.log(`assetsmith dashboard on http://${values.host}:${port}/`);
   });
   process.once("SIGTERM", () => stopGracefully(server));
   if (envVar(process.env, "APP_TOKEN")) process.stdin.once("close", () => stopGracefully(server)).resume();
