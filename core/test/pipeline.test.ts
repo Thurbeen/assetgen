@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { before, describe, test } from "node:test";
+import {
+  boardOf,
+  checkPipeline,
+  DEFAULT_PIPELINE,
+  type Pipeline,
+  PipelineRefused,
+  pipelineFromWorkflow,
+  pipelineOf,
+  readPipelineVersions,
+  savePipeline,
+  workflowSpecOf,
+} from "../src/pipeline.ts";
+import { stepsReport } from "../src/steps.ts";
+import { DEFAULT_WORKFLOW } from "../src/workflow.ts";
+import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
+
+const withStages = (stages: Pipeline["stages"]): Pipeline => ({ stages });
+const ids = (pipeline: Pipeline) => pipeline.stages.map((stage) => stage.id);
+const problemsOf = (pipeline: Pipeline) =>
+  checkPipeline(pipeline).map(({ stage, level, text }) => ({ stage, level, text }));
+
+describe("the default pipeline", () => {
+  test("has the seven stages of the default template, two of them gates, and no problem", () => {
+    assert.deepEqual(ids(DEFAULT_PIPELINE), ["previews", "gate-1", "batch-a", "cutout", "gate-2", "batch-b", "finish"]);
+    assert.deepEqual(
+      DEFAULT_PIPELINE.stages.filter((stage) => stage.kind === "gate").map((stage) => stage.id),
+      ["gate-1", "gate-2"],
+    );
+    assert.deepEqual(checkPipeline(DEFAULT_PIPELINE), []);
+  });
+
+  test("gives the workflow report the default lanes, without the training loop, and the default gates", () => {
+    const spec = workflowSpecOf(DEFAULT_PIPELINE);
+    assert.deepEqual(
+      spec.lanes.map((lane) => [lane.id, lane.place, lane.stages]),
+      DEFAULT_WORKFLOW.lanes
+        .filter((lane) => lane.id !== "adapters")
+        .map((lane) => [
+          lane.id === "previews" ? "previews" : lane.id === "cpu" ? "finish" : lane.id,
+          lane.place,
+          lane.stages,
+        ]),
+    );
+    assert.deepEqual(
+      spec.gates.map((gate) => [gate.id, gate.stages]),
+      DEFAULT_WORKFLOW.gates.map((gate) => [gate.id, gate.stages]),
+    );
+  });
+});
+
+test("a project's workflow lanes and gates become a pipeline, each gate after the last lane it guards", () => {
+  const pipeline = pipelineFromWorkflow({
+    lanes: [
+      { id: "draw", label: "Drawing", place: "home", stages: ["preview", "concept"] },
+      { id: "clean", label: "Cleaning", place: "cpu", stages: ["cutout"] },
+    ],
+    gates: [
+      { id: "look", label: "Look at it", stages: ["concept", "cutout"] },
+      { id: "pick", label: "Pick one", stages: ["preview"] },
+    ],
+  });
+  assert.deepEqual(pipeline && ids(pipeline), ["draw", "pick", "clean", "look"]);
+  assert.equal(pipeline?.stages[2]?.place, "local-cpu");
+  assert.equal(pipelineFromWorkflow({}), undefined);
+});
+
+describe("checking a pipeline", () => {
+  const run = (id: string, steps: string[], more: object = {}) => ({
+    id,
+    label: id,
+    kind: "run" as const,
+    steps,
+    ...more,
+  });
+  const gate = (id: string, steps: string[], more: object = {}) => ({
+    id,
+    label: id,
+    kind: "gate" as const,
+    steps,
+    ...more,
+  });
+
+  test("refuses a pipeline the board could not draw", () => {
+    assert.deepEqual(problemsOf(withStages([])), [
+      { stage: undefined, level: "error", text: "the pipeline has no stage" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([run("a", ["x"]), run("a", ["y"])])), [
+      { stage: "a", level: "error", text: "the id a is used twice" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([run("a", ["x"]), run("b", ["x"])])), [
+      { stage: "b", level: "error", text: "the step x is already run by a" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([gate("g", ["x"]), run("a", ["x"])])), [
+      { stage: "g", level: "error", text: "it guards x, which no stage before it runs" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([run("a", [])])), [
+      { stage: "a", level: "error", text: "a stage runs no step" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([run("a", ["x"], { tries: 2, keep: 3 })])), [
+      { stage: "a", level: "error", text: "it keeps more tries than it makes" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([run("a", ["x"], { on_pass: "nowhere" })])), [
+      { stage: "a", level: "error", text: "after it passes it goes to nowhere, which is not a stage" },
+    ]);
+  });
+
+  test("warns, without refusing, when a stage needs what no earlier stage makes or a gate is given run settings", () => {
+    assert.deepEqual(problemsOf(withStages([run("a", ["x"], { input: "views" })])), [
+      { stage: "a", level: "warning", text: "it needs views, which no earlier stage makes" },
+    ]);
+    assert.deepEqual(problemsOf(withStages([run("a", ["x"]), gate("g", ["x"], { tries: 2 })])), [
+      { stage: "g", level: "warning", text: "a gate runs nothing: its machine, worker and tries are ignored" },
+    ]);
+  });
+});
+
+describe("saving a pipeline", () => {
+  test("keeps every version, newest in use, and refuses one with errors", () => {
+    const world = makeWorld();
+    assert.deepEqual(pipelineOf(world.store), { pipeline: DEFAULT_PIPELINE, source: "default", version: 0 });
+    const mine = withStages([{ id: "draw", label: "Draw", kind: "run", steps: ["preview"] }]);
+    assert.deepEqual(savePipeline(world.store, mine, new Date("2026-12-20T10:00:00Z")), { version: 1 });
+    assert.deepEqual(savePipeline(world.store, DEFAULT_PIPELINE), { version: 2 });
+    assert.deepEqual(
+      readPipelineVersions(world.store).versions.map((v) => [v.n, ids(v.pipeline)]),
+      [
+        [1, ["draw"]],
+        [2, ids(DEFAULT_PIPELINE)],
+      ],
+    );
+    assert.equal(pipelineOf(world.store).version, 2);
+    const before = readFileSync(join(world.store, "_pipeline", "pipeline.json"), "utf8");
+    assert.throws(() => savePipeline(world.store, withStages([])), PipelineRefused);
+    assert.throws(() => savePipeline(world.store, { stages: [{ id: "Bad id" }] }));
+    assert.equal(readFileSync(join(world.store, "_pipeline", "pipeline.json"), "utf8"), before);
+  });
+
+  test("the project config's pipeline, then its workflow, stand in until one is saved", () => {
+    const world = makeWorld();
+    const mine = withStages([{ id: "draw", label: "Draw", kind: "run", steps: ["preview"] }]);
+    assert.equal(pipelineOf(world.store, { pipeline: mine }).source, "project");
+    assert.equal(
+      pipelineOf(world.store, { workflow: { lanes: [{ id: "d", label: "D", place: "home", stages: ["x"] }] } }).source,
+      "workflow",
+    );
+    assert.equal(existsSync(join(world.store, "_pipeline", "pipeline.json")), false);
+  });
+});
+
+describe("the board", () => {
+  let world: World;
+  const approve = (asset: string, name: string) => {
+    const outputs = readManifestJson(world, asset).rounds.r1?.stages[name]?.outputs ?? {};
+    review(world, [{ asset, stage: name, decision: "approved", outputs }]);
+  };
+
+  before(() => {
+    world = makeWorld();
+    const spec = batch(
+      world,
+      "b1",
+      ["kettle", "lamp", "stool", { id: "crate", kind: "prop", params: { concept: { fail: "out of memory" } } }],
+      [
+        stage("preview", { gate: "owner", params: { files: ["design.png"] } }),
+        stage("concept", { needs: ["preview"], params: { files: ["seed-1.png", "seed-2.png"] } }),
+        stage("cutout", { needs: ["concept"], gate: "owner", params: { files: ["seed-1.png", "seed-2.png"] } }),
+        stage("shape", { needs: ["cutout"], params: { files: ["model.glb"] } }),
+        stage("retopo", { needs: ["shape"], params: { files: ["low.glb"] } }),
+      ],
+    );
+    assert.equal(addBatch(world, spec).code, 0);
+    cli(world, "run");
+    for (const asset of ["lamp", "stool", "crate"]) approve(asset, "preview");
+    cli(world, "run");
+    approve("stool", "cutout");
+    cli(world, "run");
+  });
+
+  test("counts each asset once, in the column it sits in, with a strip across every column", () => {
+    const board = boardOf(stepsReport(world.store), DEFAULT_PIPELINE);
+    const row = (asset: string) => {
+      const found = board.assets.find((a) => a.asset === asset);
+      return found && { stage: found.stage, state: found.state, strip: found.strip };
+    };
+    assert.deepEqual(row("kettle"), {
+      stage: "gate-1",
+      state: "waiting-for-you",
+      strip: ["done", "waiting-for-you", null, null, null, null, null],
+    });
+    assert.deepEqual(row("lamp")?.stage, "gate-2");
+    assert.deepEqual(row("crate"), {
+      stage: "batch-a",
+      state: "failed",
+      strip: ["done", "done", "failed", null, null, null, null],
+    });
+    assert.deepEqual(row("stool")?.strip, Array(7).fill("done"));
+    const column = (id: string) => board.columns.find((c) => c.id === id)?.counts;
+    assert.equal(column("gate-1")?.["waiting-for-you"], 1);
+    assert.equal(column("gate-2")?.["waiting-for-you"], 1);
+    assert.equal(column("batch-a")?.failed, 1);
+    assert.deepEqual(
+      { waiting: board.counts["waiting-for-you"], failed: board.counts.failed, done: board.counts.done },
+      { waiting: 2, failed: 1, done: 1 },
+    );
+  });
+
+  test("follows a configured pipeline: its own columns, order and hidden stages", () => {
+    const mine: Pipeline = withStages([
+      { id: "everything", label: "Everything", kind: "run", steps: ["preview", "concept", "cutout"] },
+      { id: "pick", label: "Pick", kind: "gate", steps: ["preview"] },
+      { id: "look", label: "Look", kind: "gate", steps: ["concept", "cutout"], board: false },
+      { id: "model", label: "Model", kind: "run", steps: ["shape", "retopo"] },
+    ]);
+    const board = boardOf(stepsReport(world.store), mine);
+    assert.deepEqual(
+      board.columns.map((c) => c.id),
+      ["everything", "pick", "model"],
+    );
+    assert.equal(board.assets.find((a) => a.asset === "kettle")?.stage, "pick");
+    assert.equal(board.assets.find((a) => a.asset === "crate")?.stage, "everything");
+    assert.equal(board.assets.find((a) => a.asset === "lamp")?.stage, "everything", "its gate has no column");
+  });
+});

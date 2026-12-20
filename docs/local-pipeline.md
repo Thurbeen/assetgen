@@ -60,6 +60,8 @@ uv run assetsmith review approve|redo|pass
 uv run assetsmith estimate pick|redo|only
 uv run assetsmith run list|show
 uv run assetsmith settings get|set
+uv run assetsmith pipeline show|save
+uv run assetsmith board show
 ```
 
 `--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.

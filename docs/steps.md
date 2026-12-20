@@ -40,6 +40,8 @@ A project of the dashboard config can rename and reorder steps: `"steps": { "lab
 
 ## Workflow
 
+The board's columns come from the project's [pipeline](pipeline.md); the Workflow page below still reads `workflow`.
+
 `workflowReport` in `core/src/workflow.ts` places each asset in a lane of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces the lanes or the gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
 
 `workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in lane order. That is why an empty store still shows every stage and gate in order.

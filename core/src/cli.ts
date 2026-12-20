@@ -10,6 +10,8 @@ import { runnerLockName, tryLock } from "./runner/lock.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
+import { checkPipeline, PipelineRefused, pipelineOf, savePipeline } from "./pipeline.ts";
+import { pipelineLines } from "./pipeline-cli.ts";
 import { assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { queueBatch, resumeCapped, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
@@ -49,6 +51,11 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   winner approve ASSET ROUND [--try N] [--by NAME]
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given
+  pipeline           the stages the board draws: the newest saved version, else the default
+  pipeline save FILE check a pipeline file and save it as the store's next version; refused
+                     when it has an error. Assets keep their results
+  pipeline check FILE
+                     the errors and warnings of a pipeline file; needs no store
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
   adapters init LOOP TEMPLATE [--every N]
                      train an adapter LOOP from the TEMPLATE file (a batch without round
@@ -99,6 +106,11 @@ function options() {
 if (process.argv[2] === "project") {
   const { runProject } = await import("./project/cli.ts");
   process.exit(runProject(process.argv.slice(3)));
+}
+
+if (process.argv[2] === "pipeline" && process.argv[3] === "check") {
+  const { checkPipelineFile } = await import("./pipeline-cli.ts");
+  process.exit(checkPipelineFile(process.argv[4], process.argv.includes("--json")));
 }
 
 if (process.argv[2] === "check") {
@@ -251,6 +263,18 @@ async function main(): Promise<number> {
     ]);
     return 0;
   }
+  if (command === "pipeline" && rest.length === 0) {
+    const { pipeline, source, version } = pipelineOf(store as string);
+    const problems = checkPipeline(pipeline);
+    print({ source, version, pipeline, problems }, () => pipelineLines(pipeline, source, version, problems));
+    return 0;
+  }
+  if (command === "pipeline" && rest.length === 2 && rest[0] === "save") {
+    assertRunnerStore(store as string);
+    const { version } = savePipeline(store as string, readBatchFile(rest[1] as string));
+    print({ saved: version }, () => [`pipeline version ${version} saved; the board follows it now`]);
+    return 0;
+  }
   if (command === "adapters" && rest.length === 0) {
     const loops = adapterReport(store as string);
     print({ loops }, () =>
@@ -294,7 +318,7 @@ async function main(): Promise<number> {
 try {
   process.exitCode = await main();
 } catch (error) {
-  if (error instanceof Refusal || error instanceof ContractError) {
+  if (error instanceof Refusal || error instanceof ContractError || error instanceof PipelineRefused) {
     console.error(`assetsmith: ${error.message}`);
     process.exitCode = EXIT_FAILED;
   } else {

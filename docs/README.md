@@ -11,6 +11,7 @@ The production system in `core/`:
 
 - [Store contract](store-contract.md): the files an asset store holds, and `verify`.
 - [Runner](runner.md): batches, jobs, workers, the GPU lock and events.
+- [Pipeline](pipeline.md): a project's stages, the board they draw and the editor that changes them.
 - [Steps](steps.md): how a run becomes steps, the progress file a worker writes, and the gate 2 and winner rules.
 - [Rented GPUs](rental.md): the rental settings, the budget guard and the watchdog.
 - [Quality checks](quality-checks.md): the mesh, UV, texture and LOD measures.

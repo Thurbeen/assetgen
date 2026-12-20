@@ -40,6 +40,7 @@ const PAGES = [
   "/runs",
   "/workflow",
   "/settings",
+  "/settings/pipeline",
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
@@ -460,6 +461,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, async (body) => ROUTES["POST /api/batches/stop-after"](scope, body));
       if (req.method === "POST" && path === "/api/batches/resume")
         return await postJson(req, res, async (body) => ROUTES["POST /api/batches/resume"](scope, body));
+      if (req.method === "POST" && path === "/api/pipeline/check")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/pipeline/check"](scope, body));
+      if (req.method === "POST" && path === "/api/pipeline")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/pipeline"](scope, body));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
@@ -494,6 +499,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await answer(res, () => ROUTES["GET /api/stages/rerun"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return await answer(res, () => ROUTES["GET /api/workflow"](scope));
+      if (path === "/api/pipeline") return await answer(res, () => ROUTES["GET /api/pipeline"](scope));
+      if (path === "/api/board") return await answer(res, () => ROUTES["GET /api/board"](scope));
       if (path === "/api/provenance") {
         const found = provenanceOf(config.store, url.searchParams.get("path") ?? "");
         return found ? sendJson(res, 200, found) : send(res, 404, "text/plain", "not found");

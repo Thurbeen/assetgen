@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { KleinModel } from "../workers/klein/schema.ts";
 import Type, { type Static } from "typebox";
 import { parse } from "../contract.ts";
+import { Pipeline } from "../schema/pipeline.ts";
 
 const closed = { additionalProperties: false } as const;
 const length = Type.Integer({ minimum: 16 });
@@ -128,6 +129,7 @@ export const ProjectConfig = Type.Object(
         { ...closed, description: "how the dashboard names and orders the steps of a run" },
       ),
     ),
+    pipeline: Type.Optional(Pipeline),
     workflow: Type.Optional(
       Type.Object(
         {
