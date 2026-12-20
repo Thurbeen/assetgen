@@ -21,11 +21,14 @@ export type RunEstimate = {
   seconds: number | null;
   cost: number | null;
 };
-export type History = { durations: Map<string, number[]>; costs: Map<string, number[]> };
+export type RentalCosts = { startup: number[]; perJob: number[] };
+export type History = { durations: Map<string, number[]>; rentals: Map<string, RentalCosts> };
 
 export const RECENT_RUNS = 10;
 
-const keyOf = (stage: string, worker: string) => `${stage}|${worker}`;
+const SECONDS_PER_HOUR = 3600;
+
+export const historyKey = (first: string, second: string) => JSON.stringify([first, second]);
 
 function median(values: number[]): number | null {
   if (!values.length) return null;
@@ -36,14 +39,12 @@ function median(values: number[]): number | null {
     : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
 }
 
-function push(map: Map<string, number[]>, key: string, value: number) {
-  map.set(key, [...(map.get(key) ?? []), value]);
-}
-
 function durationsOf(store: string): Map<string, number[]> {
   const workers = new Map(
     readQueue(store).flatMap((entry) =>
-      entry.batch.stages.map((definition) => [keyOf(entry.batch.name, definition.stage), definition.worker] as const),
+      entry.batch.stages.map(
+        (definition) => [historyKey(entry.batch.name, definition.stage), definition.worker] as const,
+      ),
     ),
   );
   const started = new Map<string, number>();
@@ -53,72 +54,80 @@ function durationsOf(store: string): Map<string, number[]> {
     if (typeof jobKey !== "string" || typeof batch !== "string" || typeof stage !== "string") continue;
     if (event.type === "assetsmith.stage.running") started.set(jobKey, Date.parse(event.at));
     if (event.type !== "assetsmith.stage.produced" || !started.has(jobKey)) continue;
-    const worker = workers.get(keyOf(batch, stage));
-    if (worker !== undefined)
-      push(durations, keyOf(stage, worker), (Date.parse(event.at) - (started.get(jobKey) as number)) / 1000);
+    const worker = workers.get(historyKey(batch, stage));
+    const key = worker === undefined ? undefined : historyKey(stage, worker);
+    if (key)
+      durations.set(key, [
+        ...(durations.get(key) ?? []),
+        (Date.parse(event.at) - (started.get(jobKey) as number)) / 1000,
+      ]);
     started.delete(jobKey);
   }
   return durations;
 }
 
-function costsOf(store: string): Map<string, number[]> {
-  const costs = new Map<string, number[]>();
-  for (const instance of rentalsReport(store).instances)
-    if (instance.state === "deleted" && instance.jobs > 0)
-      for (const stage of instance.stages) push(costs, keyOf(stage, instance.worker), instance.cost / instance.jobs);
-  return costs;
+function rentalsOf(store: string): Map<string, RentalCosts> {
+  const rentals = new Map<string, RentalCosts>();
+  for (const instance of rentalsReport(store).instances) {
+    if (instance.state !== "deleted" || instance.jobs === 0 || instance.running_at === null) continue;
+    const startedAt = Date.parse(instance.created_at);
+    const answeredAt = Date.parse(instance.running_at);
+    const perHour = instance.price_per_hour / SECONDS_PER_HOUR;
+    const startup = (perHour * Math.max(0, answeredAt - startedAt)) / 1000;
+    const perJob = (instance.cost - startup) / instance.jobs;
+    for (const stage of instance.stages) {
+      const key = historyKey(stage, instance.worker);
+      const found = rentals.get(key) ?? { startup: [], perJob: [] };
+      rentals.set(key, { startup: [...found.startup, startup], perJob: [...found.perJob, perJob] });
+    }
+  }
+  return rentals;
 }
 
 export function readHistory(store: string): History {
-  return { durations: durationsOf(store), costs: costsOf(store) };
+  return { durations: durationsOf(store), rentals: rentalsOf(store) };
 }
 
-function recent(map: Map<string, number[]>, stage: string, worker: string | undefined): number[] {
-  const values =
-    worker === undefined
-      ? [...map].filter(([key]) => key.startsWith(`${stage}|`)).flatMap(([, found]) => found)
-      : (map.get(keyOf(stage, worker)) ?? []);
-  return values.slice(-RECENT_RUNS);
+const recent = (values: number[] | undefined) => (values ?? []).slice(-RECENT_RUNS);
+
+function rentedCost(costs: RentalCosts | undefined, assets: number): number | null {
+  const startup = median(recent(costs?.startup));
+  const perJob = median(recent(costs?.perJob));
+  return startup === null || perJob === null ? null : startup + perJob * assets;
 }
 
-const sumOrNull = (values: (number | null)[], times: number) =>
-  values.some((value) => value === null)
-    ? null
-    : values.reduce((sum: number, value) => sum + (value as number), 0) * times;
+const sumOrNull = (values: (number | null)[]) =>
+  values.some((value) => value === null) ? null : values.reduce((sum: number, value) => sum + (value as number), 0);
 
-export function estimate(history: History, stages: StageToRun[], assets: number): RunEstimate {
+export function estimate(history: History, stages: StageToRun[], assets: number): RunEstimate | null {
+  if (!stages.length) return null;
   const estimated = stages.map(({ stage, worker, placement }): StageEstimate => {
     const runsOn: RunsOn = placement === "rented" ? "rented" : "local";
-    const durations = recent(history.durations, stage, worker);
-    const costs = recent(history.costs, stage, worker);
+    const key = worker === undefined ? undefined : historyKey(stage, worker);
+    const durations = recent(key ? history.durations.get(key) : undefined);
+    const perAsset = median(durations);
     return {
       stage,
       ...(worker === undefined ? {} : { worker }),
       runsOn,
       history: durations.length,
-      seconds: median(durations),
-      cost: runsOn === "local" ? 0 : median(costs),
+      seconds: perAsset === null ? null : perAsset * assets,
+      cost: runsOn === "local" ? 0 : rentedCost(key ? history.rentals.get(key) : undefined, assets),
     };
   });
   return {
     assets,
     runsOn: estimated.some((stage) => stage.runsOn === "rented") ? "rented" : "local",
     stages: estimated,
-    seconds: sumOrNull(
-      estimated.map((stage) => stage.seconds),
-      assets,
-    ),
-    cost: sumOrNull(
-      estimated.map((stage) => stage.cost),
-      assets,
-    ),
+    seconds: sumOrNull(estimated.map((stage) => stage.seconds)),
+    cost: sumOrNull(estimated.map((stage) => stage.cost)),
   };
 }
 
 export const usd = (amount: number) => `$${amount.toFixed(2)}`;
 
-export function capRefusal(run: RunEstimate, cap: number): string | undefined {
-  if (run.runsOn === "local") return undefined;
+export function capRefusal(run: RunEstimate | null, cap: number): string | undefined {
+  if (run === null || run.runsOn === "local") return undefined;
   if (run.cost === null)
     return `refused: the run rents a GPU and has no cost history yet, so it cannot be held under the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
   if (run.cost > cap)
@@ -129,7 +138,7 @@ export function capRefusal(run: RunEstimate, cap: number): string | undefined {
 export function refuseOverAgentCap(store: string, stages: StageToRun[], assets: number, agentTask: string | undefined) {
   if (agentTask === undefined) return;
   const refusal = capRefusal(estimate(readHistory(store), stages, assets), agentCapOf(store));
-  if (refusal) throw new Refusal(`${agentTask} is an agent's Task: ${refusal}`);
+  if (refusal) throw new Refusal(`${agentTask}: ${refusal}`);
 }
 
 export function redoStages(store: string, asset: string, stage: string): StageToRun[] {

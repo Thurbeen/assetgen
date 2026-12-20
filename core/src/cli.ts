@@ -145,6 +145,7 @@ if (values.help) {
 const [command, ...rest] = positionals;
 
 const store = values.store ?? (envVar(process.env, "STORE") || undefined);
+const agentTask = process.env.FLEET_TASK ? `Fleet Task ${process.env.FLEET_TASK}` : undefined;
 if (!store) refuse("no store: pass --store PATH or set ASSETSMITH_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 const bulk = values.bulk ?? (process.env[BULK_ROOT_VARIABLE] || undefined) ?? bulkRootFromConfig(store);
@@ -210,7 +211,7 @@ async function main(): Promise<number> {
   if (command === "queue" && rest.length === 2 && rest[0] === "add") {
     const file = rest[1] as string;
     const batch = parseBatch(readBatchFile(file), file);
-    refuseOverAgentCap(store as string, batch.stages, batch.assets.length, process.env.FLEET_TASK || undefined);
+    refuseOverAgentCap(store as string, batch.stages, batch.assets.length, agentTask);
     const entry = addToQueue(store as string, batch, file);
     print({ added: entry.batch.name, state: entry.state }, () => [
       `added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`,
@@ -239,6 +240,8 @@ async function main(): Promise<number> {
   }
   if (command === "resume" && rest.length === 0) {
     if (!values.batch) refuse("resume needs --batch NAME");
+    const stopped = readQueue(store as string).find((entry) => entry.batch.name === values.batch)?.batch;
+    if (stopped) refuseOverAgentCap(store as string, stopped.stages, stopped.assets.length, agentTask);
     const resumed = await resumeBatch(store as string, values.batch);
     print({ resumed: values.batch, jobs: resumed }, () => [
       ...resumed.map((job) => `resumed  ${job.asset}  ${job.stage}  ${job.round}`),
@@ -295,6 +298,7 @@ async function main(): Promise<number> {
       seed,
       by: values.by ?? "owner",
       batchB: readBatchFile(template) as BatchBTemplate,
+      ...(agentTask ? { agentTask } : {}),
     });
     print({ approved: asset, seed, queued: queued.batch.name }, () => [
       `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} queued`,
@@ -331,6 +335,7 @@ async function main(): Promise<number> {
       round,
       pick: values.try === undefined ? undefined : Number(values.try),
       by: values.by ?? "owner",
+      ...(agentTask ? { agentTask } : {}),
     });
     print({ approved: asset, winner, queued: queued.batch.name }, () => [
       `the winner of ${asset} approved: try ${winner} is textured in batch ${queued.batch.name}`,

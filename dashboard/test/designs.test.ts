@@ -86,7 +86,7 @@ const workflowOf = async (base: string) =>
 const pickAt = (base: string, asset: string, design: number) =>
   fetch(`${base}/p/demo/api/designs/pick`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", origin: base },
     body: JSON.stringify({ asset, round: "r1", design }),
   });
 
@@ -191,7 +191,7 @@ describe("gate 1 on the dashboard", () => {
     const pick = (design: number) =>
       fetch(`${base}/p/demo/api/designs/pick`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", origin: base },
         body: JSON.stringify({ asset: "kettle", round: "r1", design }),
       });
     assert.equal((await pick(9)).status, 409);
@@ -328,7 +328,7 @@ const picksOf = async (base: string, asset: string) =>
 const pickIn = (base: string, asset: string, round: string, design: number, more: object = {}) =>
   fetch(`${base}/p/demo/api/designs/pick`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", origin: base },
     body: JSON.stringify({ asset, round, design, ...more }),
   });
 
@@ -576,10 +576,18 @@ describe("an estimate before every run, and the agent cap", () => {
     });
     assert.equal(agent.status, 409);
     const { error } = (await agent.json()) as { error: string };
-    assert.match(error, /kettle-builder is an agent's Task/);
+    assert.match(error, /Fleet Task kettle-builder: refused/);
     assert.match(error, /no cost history yet, so it cannot be held under the agent cap of \$0\.00/);
     assert.match(error, /nothing ran and it cost \$0\.00/);
     assert.equal(queuedFor("kettle"), false, "nothing was queued for the agent");
+
+    const outside = await fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
+    });
+    assert.equal(outside.status, 409, "a caller that is not the dashboard page and names no Task counts as an agent");
+    assert.match(((await outside.json()) as { error: string }).error, /outside the dashboard page/);
 
     const person = await pickAt(base, "lamp", 1);
     assert.equal(person.status, 200, await person.clone().text());

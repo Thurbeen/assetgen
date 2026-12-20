@@ -306,10 +306,17 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
         by: "owner",
         comment,
         batchB: batchBTemplate(config.batchB),
+        ...(agentTask ? { agentTask } : {}),
       }).review;
     if (stage === WINNER_STAGE && decision === "approved")
-      return approveWinner(config.store, { asset, round, pick: wholeNumber(request.try, "try"), by: "owner", comment })
-        .review;
+      return approveWinner(config.store, {
+        asset,
+        round,
+        pick: wholeNumber(request.try, "try"),
+        by: "owner",
+        comment,
+        ...(agentTask ? { agentTask } : {}),
+      }).review;
     return recordReview(config.store, { asset, round, stage, decision, comment, by: "owner" });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);

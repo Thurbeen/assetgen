@@ -30,7 +30,7 @@ export function estimateText({ runsOn, seconds, cost }: RunEstimate): string {
 export const estimateNote = (estimate: RunEstimate | null | undefined) =>
   estimate
     ? `<p class="mono note run-estimate" data-estimate>${estimateText(estimate)}</p><p class="faint">From the median of the last runs of the same stage and worker in this store. Local runs cost nothing.</p>`
-    : `<p class="mono note run-estimate" data-estimate>Nothing runs now: batch A waits until rentals are set up.</p>`;
+    : `<p class="mono note run-estimate" data-estimate>Nothing is queued by this now: it runs nothing and costs $0.00.</p>`;
 
 const sumOrNull = (values: (number | null)[]) =>
   values.some((value) => value === null) ? null : values.reduce((sum: number, value) => sum + (value as number), 0);

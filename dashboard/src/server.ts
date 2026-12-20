@@ -264,12 +264,16 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
 
 const AGENT_TASK_HEADER = "x-assetsmith-task";
 
+const OUTSIDE_THE_PAGE = "a request from outside the dashboard page, which counts as an agent's";
+
 function agentTaskOf(req: IncomingMessage): string | undefined {
   const named = headerOf(req, AGENT_TASK_HEADER);
-  return typeof named === "string" && named ? named : undefined;
+  if (typeof named === "string" && named) return `Fleet Task ${named}`;
+  const fromThePage = req.headers.origin !== undefined && sameOrigin(req.headers.origin, req.headers.host);
+  return fromThePage ? undefined : OUTSIDE_THE_PAGE;
 }
 
-async function answer(res: ServerResponse, read: () => unknown) {
+function answer(res: ServerResponse, read: () => unknown) {
   try {
     sendJson(res, 200, read());
   } catch (error) {
@@ -522,7 +526,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
               Vary: "Accept-Encoding",
             })
           : sendJson(res, 200, steps(config));
-      if (path === "/api/estimate") return await answer(res, () => runEstimate(config, url.searchParams));
+      if (path === "/api/estimate") return answer(res, () => runEstimate(config, url.searchParams));
       if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
       if (path === "/api/workflow") return sendJson(res, 200, workflow(config));
       if (path === "/api/provenance") {

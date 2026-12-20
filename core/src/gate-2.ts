@@ -1,6 +1,7 @@
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { fileWithinRound, loadManifest } from "./runner/plan.ts";
+import { refuseOverAgentCap } from "./estimate.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { recordReview } from "./runner/reviews.ts";
@@ -18,6 +19,7 @@ export type Gate2Approval = {
   by: string;
   comment?: string;
   batchB: BatchBTemplate;
+  agentTask?: string;
 };
 
 function kindOf(store: string, asset: string): string {
@@ -31,7 +33,7 @@ function kindOf(store: string, asset: string): string {
 
 export function approveGate2(
   store: string,
-  { asset, round, seed, by, comment, batchB }: Gate2Approval,
+  { asset, round, seed, by, comment, batchB, agentTask }: Gate2Approval,
 ): { review: Review; queued: QueueEntry } {
   const textured = texturedTry(store, asset);
   if (textured)
@@ -81,6 +83,7 @@ export function approveGate2(
     );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch B for ${asset} is refused: ${problems.join("; ")}`);
+  refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
   const review = recordReview(
     store,
     {

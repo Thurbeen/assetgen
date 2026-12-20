@@ -4,6 +4,7 @@ import type { BatchBTemplate } from "./gate-2.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { isProduced, loadManifest } from "./runner/plan.ts";
+import { refuseOverAgentCap } from "./estimate.ts";
 import { readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
 import type { QueueEntry, Worker } from "./runner/schema.ts";
@@ -51,7 +52,14 @@ export const batchBTemplate = ({ name, project, round, tries, shape, texture }: 
   ],
 });
 
-export type WinnerApproval = { asset: string; round: string; pick: number | undefined; by: string; comment?: string };
+export type WinnerApproval = {
+  asset: string;
+  round: string;
+  pick: number | undefined;
+  by: string;
+  comment?: string;
+  agentTask?: string;
+};
 
 export function texturedTry(store: string, asset: string): string | undefined {
   const textured = Object.values(loadManifest(store, asset)?.rounds ?? {})
@@ -74,7 +82,7 @@ function queuedBatchB(store: string, asset: string): QueueEntry {
 
 export function approveWinner(
   store: string,
-  { asset, round, pick, by, comment }: WinnerApproval,
+  { asset, round, pick, by, comment, agentTask }: WinnerApproval,
 ): { review: Review; queued: QueueEntry; winner: number } {
   const manifest = loadManifest(store, asset);
   const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, WINNER_STAGE);
@@ -123,6 +131,7 @@ export function approveWinner(
     },
     "batch B",
   );
+  refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
   const queued: QueueEntry = { ...entry, state: "queued", batch };
   writeEntry(store, queued);
   const review = recordReview(
