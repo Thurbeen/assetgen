@@ -68,6 +68,15 @@ describe("the queue position and the running count", () => {
     );
   });
 
+  test("a queued step with no history of the jobs ahead gives no start time", async () => {
+    const { assets } = await get<{ assets: { id: string; runs: { steps: { ahead?: number; startsIn?: number }[] }[] }[] }>(
+      "/p/demo/api/steps",
+    );
+    const queued = assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)).filter((step) => step.ahead !== undefined);
+    assert.equal(queued.length, 2);
+    assert.ok(queued.every((step) => step.startsIn === undefined));
+  });
+
   test("Home says how many of the local slots run", async () => {
     const home = await get<Home>("/p/demo/api/home");
     assert.equal(home.running[0]?.text, "1 of 1 running on the local machine, 2 queued");

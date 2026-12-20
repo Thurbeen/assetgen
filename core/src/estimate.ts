@@ -124,6 +124,37 @@ export function estimate(history: History, stages: StageToRun[], assets: number)
   };
 }
 
+export type QueuedStep = { stage: string; worker?: string; state: string; ahead?: number; started_at?: string };
+
+const medianOf = (history: History, { stage, worker }: QueuedStep) =>
+  worker === undefined ? null : median(recent(history.durations.get(historyKey(stage, worker))));
+
+function busyFor(history: History, running: QueuedStep[], now: number): number | null {
+  let busy = 0;
+  for (const step of running) {
+    const took = medianOf(history, step);
+    if (took === null || step.started_at === undefined) return null;
+    busy = Math.max(busy, took - (now - Date.parse(step.started_at)) / 1000);
+  }
+  return Math.max(0, busy);
+}
+
+export function queueStarts(history: History, steps: QueuedStep[], now: number): Map<number, number> {
+  const starts = new Map<number, number>();
+  const byPlace = new Map(steps.flatMap((step) => (step.ahead === undefined ? [] : [[step.ahead, step] as const])));
+  let at = busyFor(
+    history,
+    steps.filter((step) => step.state === "running"),
+    now,
+  );
+  for (let ahead = 0; at !== null && byPlace.has(ahead); ahead++) {
+    starts.set(ahead, at);
+    const took = medianOf(history, byPlace.get(ahead) as QueuedStep);
+    at = took === null ? null : at + took;
+  }
+  return starts;
+}
+
 export const usd = (amount: number) => `$${amount.toFixed(2)}`;
 
 export function capRefusal(run: RunEstimate | null, cap: number): string | undefined {

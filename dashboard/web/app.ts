@@ -248,6 +248,7 @@ type Step = {
   state: StepState;
   chip: ChipState;
   ahead?: number;
+  startsIn?: number;
   detail: string;
   round?: string;
   worker?: string;
@@ -2950,7 +2951,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
-    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
@@ -2996,7 +2997,7 @@ function runsView(): string {
       const { chip, step: now } = runChip(run);
       const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
       return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
+        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead, startsIn: now?.startsIn })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
         ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
       </li>`;
     })
