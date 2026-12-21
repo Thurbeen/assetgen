@@ -239,15 +239,17 @@ type Spawn = {
 const spawn: Spawn = { open: false, chosen: "", values: {}, busy: false };
 const randomSuffix = () => Math.random().toString(16).slice(2, 6);
 
-let composing = false;
+let composingField: Element | undefined;
+
+export const composing = () => composingField?.isConnected === true;
 
 function keepSpawnField(event: Event) {
   const field = event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.closest(".spawn")) return;
   spawn.values[field.name] = field.value;
-  if (event.type === "compositionstart") composing = true;
-  if (event.type === "compositionend") composing = false;
-  if (composing) return;
+  if (event.type === "compositionstart") composingField = field;
+  if (event.type === "compositionend") composingField = undefined;
+  if (composingField === field) return;
   rerender();
 }
 

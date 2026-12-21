@@ -241,7 +241,7 @@ esac
     await eventually(() => log().includes(`delete task ${applied().at(-1)?.items[0].metadata.name}`), "the delete");
   });
 
-  test("an IME composition in the assets field is not cut by a re-render", async () => {
+  test("an IME composition in the assets field outlasts a Fleet poll", async () => {
     await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
     await click("[data-action=spawn-open]");
     await browser.until(`document.querySelector(".spawn input[name=assets]")`, "the assets field");
@@ -250,6 +250,7 @@ esac
     await browser.evaluate(`(() => { window.fieldAtStart = ${field}; })()`);
     for (const text of ["k", "ka", "kan"])
       await browser.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await new Promise((resolve) => setTimeout(resolve, 3500));
     assert.ok(
       await browser.evaluate<boolean>(`window.fieldAtStart === ${field}`),
       "the field survives the composition",

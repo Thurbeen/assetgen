@@ -15,6 +15,7 @@ import {
   announceTasks,
   agentControls,
   choose,
+  composing,
   dockFocus,
   dockTerminal,
   terminalOpen,
@@ -2388,7 +2389,11 @@ initPipeline({ base: BASE, toast, render });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
   const showsAgents = route() === "fleet" || (route() === "workflow" && state.summary?.fleet);
-  if ((terminalOpen() || showsAgents) && !document.hidden) refreshFleet().then(render, () => undefined);
+  if ((terminalOpen() || showsAgents) && !document.hidden)
+    refreshFleet().then(
+      () => composing() || render(),
+      () => undefined,
+    );
 }, FLEET_REFRESH_MS);
 
 if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.workflow);
