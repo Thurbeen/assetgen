@@ -626,8 +626,11 @@ async function load(force = false) {
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
-  if (r === "settings" && (force || !state.settings)) state.settings = await getJson<SettingsState>("/api/settings");
-  if (r === "pipeline") await loadPipeline(force);
+  const settingsWanted = (r === "settings" || r === "pipeline") && (force || !state.settings);
+  await Promise.all([
+    settingsWanted ? getJson<SettingsState>("/api/settings").then((s) => (state.settings = s)) : undefined,
+    r === "pipeline" ? loadPipeline(force) : undefined,
+  ]);
   render();
 }
 
@@ -1634,15 +1637,44 @@ function decidedView(kind: "commented" | "approved"): string {
 const pipelineLink = () =>
   `<a class="btn ghost" href="${ROUTE_PATH.pipeline}" data-nav>${icon("lanes")} Edit stages</a>`;
 
+const SETTINGS_SECTIONS: { id: string; label: string; icon: IconKey; href: () => string }[] = [
+  { id: "pipeline", label: "Pipeline", icon: "lanes", href: () => ROUTE_PATH.pipeline },
+  { id: "storage", label: "Storage", icon: "storage", href: () => `${ROUTE_PATH.settings}#storage` },
+  { id: "compute", label: "Compute", icon: "gpu", href: () => `${ROUTE_PATH.settings}#compute` },
+  { id: "project", label: "Project", icon: "folder", href: () => `${ROUTE_PATH.settings}#project` },
+];
+
+function settingsShell(here: string, content: string): string {
+  const nav = SETTINGS_SECTIONS.map(
+    (s) =>
+      `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}>${icon(s.icon, "sm")}<span>${s.label}</span></a>`,
+  ).join("");
+  return `${head("settings", "Settings")}<div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
+}
+
 function settingsView(): string {
-  const tools = pipelineLink();
-  if (!state.settings) return `${head("settings", "Settings", tools)}${waitingFor("settings", "Loading settings…")}`;
-  return `${head("settings", "Settings", tools)}<div class="settings">${settingsBody(state.settings)}</div>`;
+  const here = location.hash.slice(1) || "storage";
+  if (!state.settings) return settingsShell(here, waitingFor("settings", "Loading settings…"));
+  return settingsShell(
+    here,
+    `<div class="settings">${settingsBody(state.settings, { title: state.summary?.title ?? "assetsmith" })}</div>`,
+  );
 }
 
 function pipelineView(): string {
-  const back = `<a class="btn ghost" href="${ROUTE_PATH.settings}" data-nav>Settings</a>`;
-  return `${head("lanes", "Settings › Pipeline", back)}${pipelineBody()}`;
+  const project = BASE.startsWith("/p/") ? decodeURIComponent(BASE.slice(3)) : undefined;
+  const root = state.settings?.roots.find((r) => r.id === project) ?? state.settings?.roots[0];
+  return settingsShell(
+    "pipeline",
+    pipelineBody({
+      project,
+      rentals: state.settings?.rental.enabled,
+      store: root?.store,
+      bulk: root?.bulk ?? state.settings?.bulkRoot,
+      storageHref: `${ROUTE_PATH.settings}#storage`,
+      rentalsHref: `${ROUTE_PATH.settings}#compute`,
+    }),
+  );
 }
 
 function fleetView(): string {

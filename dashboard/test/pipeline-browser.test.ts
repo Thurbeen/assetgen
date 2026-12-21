@@ -87,8 +87,10 @@ describe("the pipeline editor in a browser", {
     const set = (stage: string, field: string, value: string) =>
       browser.evaluate(`(() => {
         document.querySelector('.pl-row[data-stage="${stage}"] [data-action="pipeline-select"]').click();
-        const input = document.querySelector('[data-pipeline-field="${field}"]');
-        input.value = ${JSON.stringify(value)};
+        const radio = document.querySelector('[data-pipeline-field="${field}"][value=' + JSON.stringify(${JSON.stringify(value)}) + ']');
+        const input = radio ?? document.querySelector('[data-pipeline-field="${field}"]');
+        if (radio) radio.checked = true;
+        else input.value = ${JSON.stringify(value)};
         input.dispatchEvent(new Event("change", { bubbles: true }));
       })()`);
     await set("cutout", "step_kind", "bake");
@@ -104,7 +106,7 @@ describe("the pipeline editor in a browser", {
       `document.querySelector('.pl-row[data-stage="cutout"] [data-action="pipeline-select"]').click()`,
     );
     const values = await browser.evaluate<string[]>(
-      `["step_kind", "gpu", "storage"].map((f) => document.querySelector('[data-pipeline-field="' + f + '"]').value)`,
+      `["step_kind", "gpu", "storage"].map((f) => (document.querySelector('[data-pipeline-field="' + f + '"]:checked') ?? document.querySelector('[data-pipeline-field="' + f + '"]')).value)`,
     );
     assert.deepEqual(values, ["bake", "desk-gpu", "bulk"]);
     await set("cutout", "place", "rented-gpu");

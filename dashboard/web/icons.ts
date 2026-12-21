@@ -64,6 +64,18 @@ export const ICONS = {
   ui: "frame",
   brand: "flag",
   other: "shapes",
+  up: "arrow-up",
+  down: "arrow-down",
+  grip: "grip-vertical",
+  lock: "lock",
+  terminal: "terminal",
+  storage: "hard-drive",
+  folder: "folder",
+  cpu: "cpu",
+  cloud: "cloud",
+  person: "user-check",
+  agent: "bot",
+  advanced: "sliders-horizontal",
 } as const;
 
 export type IconKey = keyof typeof ICONS;
