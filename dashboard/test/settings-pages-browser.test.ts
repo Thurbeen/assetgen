@@ -248,6 +248,7 @@ describe("one settings page per pipeline concern, in a browser", {
     assert.equal(after.version, before.version + 1);
     await browser.until(
       `(document.querySelector('.pf-saved')?.textContent ?? '').includes('Pipeline version ${after.version} is in use')`,
+      "the saved version line",
     );
   });
 
@@ -258,7 +259,7 @@ describe("one settings page per pipeline concern, in a browser", {
     await saveAndWait(before.version);
     const middle = await saved();
     assert.equal(middle.pipeline.stages.find((stage) => stage.id === "cutout")?.storage, "bulk");
-    await browser.until(`!document.querySelector('.pf-dirty')`);
+    await browser.until(`!document.querySelector('.pf-dirty')`, "the saved page");
     await setField("cutout", "storage", "");
     assert.equal(await picked("cutout", "storage"), "");
     await saveAndWait(middle.version);
