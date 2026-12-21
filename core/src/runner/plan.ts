@@ -12,6 +12,7 @@ import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 import { fileIn } from "../bulk.ts";
+import { type Executor, executorOf, storageProblems, writesTo } from "./stage-settings.ts";
 
 export const RANK: Record<StageState, number> = {
   queued: 0,
@@ -65,7 +66,12 @@ export function entryProblems(
       throw error;
     }
   });
-  return [...batchProblems(batch), ...versionOne, ...(rentalGate ? rentalProblems(store, batch) : [])];
+  return [
+    ...batchProblems(batch),
+    ...versionOne,
+    ...storageProblems(store, batch),
+    ...(rentalGate ? rentalProblems(store, batch) : []),
+  ];
 }
 
 export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
@@ -169,6 +175,9 @@ export type Todo = {
   redo?: { of: string; comment: string };
   priority: number;
   previous?: StageRecord;
+  executor: Executor;
+  writes_to: string;
+  timeout_min?: number;
 };
 
 export type StagePlan = { batch: Batch; asset: string; stage: string } & (
@@ -332,6 +341,9 @@ function planAsset(
         inputs,
         round: freeRound(manifest, definition.stage, batch.round),
         priority,
+        executor: executorOf(definition),
+        writes_to: writesTo(store, definition.storage),
+        ...(definition.timeout_min ? { timeout_min: definition.timeout_min } : {}),
         ...(redo ? { redo } : {}),
         ...(found ? { previous: found.record } : {}),
       });

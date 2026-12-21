@@ -3,8 +3,9 @@ import { readEvents } from "./runner/journal.ts";
 import { readQueue, Refusal } from "./runner/queue.ts";
 import { agentCapOf } from "./rental/settings.ts";
 import type { Placement } from "./runner/schema.ts";
+import { placementIn, savedPipeline } from "./runner/stage-settings.ts";
 
-export type StageToRun = { stage: string; worker?: string; placement: Placement };
+export type StageToRun = { stage: string; worker?: string; placement?: Placement };
 export type RunsOn = "local" | "rented";
 export type StageEstimate = {
   stage: string;
@@ -183,7 +184,9 @@ export function capRefusal(run: RunEstimate | null, cap: number): string | undef
 
 export function refuseOverAgentCap(store: string, stages: StageToRun[], assets: number, agentTask: string | undefined) {
   if (agentTask === undefined) return;
-  const refusal = capRefusal(estimate(readHistory(store), stages, assets), agentCapOf(store));
+  const pipeline = savedPipeline(store);
+  const asRun = stages.map((stage) => ({ ...stage, placement: stage.placement ?? placementIn(pipeline, stage.stage) }));
+  const refusal = capRefusal(estimate(readHistory(store), asRun, assets), agentCapOf(store));
   if (refusal) throw new Refusal(`${agentTask}: ${refusal}`);
 }
 
@@ -198,5 +201,5 @@ export function redoStages(store: string, asset: string, stage: string): StageTo
     if (definition.needs.some((need) => rerun.has(need))) rerun.add(definition.stage);
   return (entry?.batch.stages ?? [])
     .filter((definition) => rerun.has(definition.stage))
-    .map(({ stage: name, worker, placement }) => ({ stage: name, worker, placement }));
+    .map(({ stage: name, worker, placement }) => ({ stage: name, worker, ...(placement ? { placement } : {}) }));
 }

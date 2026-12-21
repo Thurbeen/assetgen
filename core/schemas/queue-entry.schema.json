@@ -211,7 +211,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["stage", "worker", "needs", "params", "gate", "placement"],
+            "required": ["stage", "worker", "needs", "params", "gate"],
             "properties": {
               "stage": {
                 "type": "string",
@@ -239,7 +239,27 @@
                 "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
               },
               "placement": {
-                "enum": ["local", "rented", "auto"]
+                "enum": ["local", "cpu", "rented", "auto"],
+                "description": "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: the pipeline stage that covers it decides, else local"
+              },
+              "gpu": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the name of the local GPU it runs on"
+              },
+              "storage": {
+                "enum": ["store", "bulk"],
+                "description": "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set"
+              },
+              "parallel": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "the most of its jobs sent together"
+              },
+              "timeout_min": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "minutes a job may run before it fails"
               }
             },
             "additionalProperties": false
