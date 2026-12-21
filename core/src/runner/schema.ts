@@ -189,7 +189,7 @@ export const RunnerEvent = Type.Object(
   {
     ...closed,
     title: "Runner event",
-    description: "an thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes",
+    description: "a thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes",
   },
 );
 
