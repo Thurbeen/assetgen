@@ -41,6 +41,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `findings` | `_pipeline/findings.json` | the runner |
 | `settings` | `_pipeline/settings.json`, such as the [rental](rental.md#settings) settings | the owner |
 | `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md) | `assetsmith adapters init`, and the core |
+| `pipeline-versions` | `_pipeline/pipeline.json`: every saved [pipeline](pipeline.md), the newest in use | the dashboard's Settings › Pipeline and `pipeline save` |
 | `rental-instance`, `rental-batch` | `_pipeline/rentals/instances/<name>.json`, `_pipeline/rentals/batches/<batch>.json` | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `klein-params` | the params of an [image worker](image-worker.md) job | the core |

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://assetsmith.invalid/schemas/pipeline-versions.schema.json",
+  "type": "object",
+  "required": ["version", "versions"],
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["n", "at", "pipeline"],
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "at": {
+            "type": "string",
+            "description": "when it was saved, ISO 8601"
+          },
+          "pipeline": {
+            "type": "object",
+            "required": ["stages"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "label", "kind", "steps"],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+                      "description": "unique in the pipeline; the board's column id"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "the name every surface shows"
+                    },
+                    "kind": {
+                      "enum": ["run", "gate", "agent"],
+                      "description": "run: a worker does it; gate: someone decides before assets go on; agent: an agent does it"
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "description": "the batch stages it covers, in order; for a gate, the stages whose approval it is. A step belongs to one run or agent stage only"
+                    },
+                    "place": {
+                      "enum": ["local-gpu", "rented-gpu", "local-cpu", "any"],
+                      "description": "where its steps run"
+                    },
+                    "worker": {
+                      "type": "string",
+                      "description": "the worker that runs its steps"
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "the worker's model or script"
+                    },
+                    "decides": {
+                      "enum": ["owner", "editor", "agent"],
+                      "description": "a gate's decider"
+                    },
+                    "input": {
+                      "type": "string",
+                      "description": "what it takes in, as an earlier stage's output names it"
+                    },
+                    "output": {
+                      "type": "string",
+                      "description": "what it hands on"
+                    },
+                    "tries": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "tries per asset"
+                    },
+                    "keep": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "how many tries it keeps, best first"
+                    },
+                    "parallel": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "jobs it runs at once"
+                    },
+                    "timeout_min": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "minutes a job may take before it fails"
+                    },
+                    "cost_cap": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "the most one asset may spend in it, in dollars"
+                    },
+                    "on_pass": {
+                      "type": "string",
+                      "description": "next (the default), done, or the id of the stage an asset goes to"
+                    },
+                    "on_fail": {
+                      "enum": ["retry-once", "retry-3", "back", "block", "skip"],
+                      "description": "what happens to an asset when it fails"
+                    },
+                    "board": {
+                      "type": "boolean",
+                      "description": "false hides its column; the asset strips still count it"
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "an asset may skip it"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "the board's columns, left to right"
+              }
+            },
+            "additionalProperties": false,
+            "description": "a project's stages: the board, the counts and the gate queues follow it"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "every saved pipeline, oldest first; the last one is in use"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Pipeline versions",
+  "description": "_pipeline/pipeline.json: a project's saved pipelines"
+}

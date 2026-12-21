@@ -1,0 +1,128 @@
+import { ContractError, parse } from "../../core/src/contract.ts";
+import {
+  boardOf,
+  checkPipeline,
+  DEFAULT_PIPELINE,
+  Pipeline,
+  PipelineRefused,
+  pipelineOf,
+  readPipelineVersions,
+  savePipeline,
+} from "../../core/src/pipeline.ts";
+import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
+import type { Config } from "./config.ts";
+import { Refused } from "./review.ts";
+import { reportOf } from "./steps.ts";
+
+const PLACE_NAMES = {
+  "local-gpu": "local GPU",
+  "rented-gpu": "rented GPU",
+  "local-cpu": "local CPU",
+  any: "any free machine",
+};
+
+/** Templates a new pipeline can start from. Each is a starting point the editor changes freely. */
+export const PIPELINE_TEMPLATES: { id: string; label: string; note: string; pipeline: Pipeline }[] = [
+  { id: "rigged", label: "3D model, rigged", note: "the default", pipeline: DEFAULT_PIPELINE },
+  {
+    id: "static",
+    label: "3D model, static prop",
+    note: "the default, finished without a rig",
+    pipeline: {
+      name: "3D model, static prop",
+      stages: DEFAULT_PIPELINE.stages.map((stage) =>
+        stage.id === "finish"
+          ? { ...stage, label: "Finish: retopology, bake", steps: stage.steps.filter((step) => step !== "rig") }
+          : stage,
+      ),
+    },
+  },
+  {
+    id: "from-concept",
+    label: "From my concept art",
+    note: "starts at the views: no previews, no gate 1",
+    pipeline: {
+      name: "From my concept art",
+      stages: DEFAULT_PIPELINE.stages
+        .filter((stage) => stage.id !== "previews" && stage.id !== "gate-1")
+        .map((stage) => (stage.id === "batch-a" ? { ...stage, input: "asset list" } : stage)),
+    },
+  },
+  {
+    id: "images",
+    label: "2D images only",
+    note: "ends once the views are approved",
+    pipeline: {
+      name: "2D images only",
+      stages: DEFAULT_PIPELINE.stages.filter((stage) => !["batch-b", "finish"].includes(stage.id)),
+    },
+  },
+];
+
+function knownSteps(config: Config, pipeline: Pipeline): string[] {
+  const seen = new Set<string>([...DEFAULT_PIPELINE.stages, ...pipeline.stages].flatMap((stage) => stage.steps));
+  for (const asset of reportOf(config).assets)
+    for (const run of asset.runs) for (const step of run.steps) if (step.kind === "stage") seen.add(step.stage);
+  return [...seen];
+}
+
+const isRunnerStore = (store: string) => {
+  try {
+    assertRunnerStore(store);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export function pipelineState(config: Config) {
+  const { pipeline, source, version } = pipelineOf(config.store, config.project);
+  return {
+    source,
+    version,
+    editable: isRunnerStore(config.store),
+    versions: readPipelineVersions(config.store).versions.map(({ n, at }) => ({ n, at })),
+    pipeline,
+    problems: checkPipeline(pipeline),
+    templates: PIPELINE_TEMPLATES,
+    steps: knownSteps(config, pipeline),
+    places: PLACE_NAMES,
+  };
+}
+
+export function savePipelineFor(config: Config, body: unknown) {
+  const pipeline = (body as { pipeline?: unknown } | null)?.pipeline;
+  if (pipeline === undefined) throw new Refused(400, "send { pipeline }");
+  try {
+    assertRunnerStore(config.store);
+    return { ...savePipeline(config.store, pipeline), problems: checkPipeline(pipeline as Pipeline) };
+  } catch (error) {
+    if (error instanceof Refusal) throw new Refused(409, error.message);
+    if (error instanceof PipelineRefused || error instanceof ContractError) throw new Refused(400, error.message);
+    throw error;
+  }
+}
+
+/** The problems of a pipeline the editor holds, before it is saved. Writes nothing. */
+export function checkDraft(body: unknown) {
+  const pipeline = (body as { pipeline?: unknown } | null)?.pipeline;
+  if (pipeline === undefined) throw new Refused(400, "send { pipeline }");
+  try {
+    return { problems: checkPipeline(parse(Pipeline, pipeline, "pipeline")) };
+  } catch (error) {
+    if (error instanceof ContractError) return { problems: [{ level: "error", text: error.message }] };
+    throw error;
+  }
+}
+
+export function board(config: Config) {
+  const { pipeline, version } = pipelineOf(config.store, config.project);
+  const report = boardOf(reportOf(config), pipeline);
+  const runUrl = (asset: string, batch: string) =>
+    `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+  return {
+    version,
+    ...report,
+    assets: report.assets.map((row) => ({ ...row, url: runUrl(row.asset, row.batch) })),
+  };
+}

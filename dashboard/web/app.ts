@@ -1,4 +1,5 @@
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
+import { handlePipelineAction, handlePipelineChange, initPipeline, loadPipeline, pipelineBody } from "./pipeline.ts";
 import {
   announceTasks,
   choose,
@@ -12,7 +13,7 @@ import {
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import { ICONS, type IconKey } from "./icons.ts";
-import { DECISIONS, PITCH, stageStrip } from "./labels.ts";
+import { PITCH, stageStrip } from "./labels.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -495,7 +496,8 @@ type Route =
   | "all"
   | "gallery"
   | "fleet"
-  | "settings";
+  | "settings"
+  | "pipeline";
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -507,6 +509,7 @@ function route(): Route {
   if (path === "/gallery") return "gallery";
   if (path === "/fleet") return "fleet";
   if (path === "/settings") return "settings";
+  if (path === "/settings/pipeline") return "pipeline";
   if (path === "/monitor") return "monitor";
   if (path === "/runs") return "runs";
   if (path === "/workflow") return "workflow";
@@ -527,6 +530,7 @@ const SECTION_PATH: Record<Route, string> = {
   gallery: "/gallery",
   fleet: "/fleet",
   settings: "/settings",
+  pipeline: "/settings/pipeline",
 };
 const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<
   Route,
@@ -607,6 +611,7 @@ async function load(force = false) {
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
   if (r === "settings" && (force || !state.settings)) state.settings = await getJson<SettingsState>("/api/settings");
+  if (r === "pipeline") await loadPipeline(force);
   render();
 }
 
@@ -626,10 +631,11 @@ function onRoute() {
 
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
-const routeLabel = (r: Route) => (r === "settings" ? "Settings" : (navItems().find((i) => i.route === r)?.label ?? ""));
+const routeLabel = (r: Route) =>
+  r === "settings" ? "Settings" : r === "pipeline" ? "Pipeline" : (navItems().find((i) => i.route === r)?.label ?? "");
 
 const settingsLink = (className: string) =>
-  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-tip="Settings"${current(route() === "settings")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
+  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-tip="Settings"${current(route() === "settings" || route() === "pipeline")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -815,7 +821,7 @@ function machinePanel(): string {
     )}
     ${section("Local GPU", m ? esc(m.gpu.busy ? `Busy: ${m.gpu.detail || "in use"}` : "Idle. Runs previews and cutout.") : "Checking…", ROUTE_PATH.monitor, "Open Generation")}
     ${section("Rented GPU", rentals ? "On. Batch A and B rent one when they run." : "Off. Batch A and B need it: add a key and a ceiling in Settings.", ROUTE_PATH.settings, "Open Settings")}
-    ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline (D4). It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
+    ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline. It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
     <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
 }
 
@@ -996,6 +1002,7 @@ function render() {
     gallery: galleryView,
     fleet: fleetView,
     settings: settingsView,
+    pipeline: pipelineView,
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
@@ -1610,16 +1617,19 @@ function decidedView(kind: "commented" | "approved"): string {
     .join("")}</div>`;
 }
 
+const pipelineLink = () =>
+  `<a class="btn ghost" href="${ROUTE_PATH.pipeline}" data-nav>${icon("lanes")} Edit stages</a>`;
+
 function settingsView(): string {
-  if (!state.settings) return `${head("settings", "Settings")}${waitingFor("settings", "Loading settings…")}`;
-  return `${head("settings", "Settings")}<div class="settings">${settingsBody(state.settings)}${decisionsSection()}</div>`;
+  const tools = pipelineLink();
+  if (!state.settings) return `${head("settings", "Settings", tools)}${waitingFor("settings", "Loading settings…")}`;
+  return `${head("settings", "Settings", tools)}<div class="settings">${settingsBody(state.settings)}</div>`;
 }
 
-const decisionsSection = () =>
-  `<section class="panel decisions"><h2>Labels and defaults</h2><p class="muted">The redesign uses these defaults for its labels. Each one is revisable.</p><ul>${DECISIONS.map(
-    (d) =>
-      `<li><b>${d.id}</b> · ${esc(d.title)} <span class="badge">${d.revisable ? "revisable" : "fixed"}</span><p class="muted">${esc(d.text)}</p></li>`,
-  ).join("")}</ul></section>`;
+function pipelineView(): string {
+  const back = `<a class="btn ghost" href="${ROUTE_PATH.settings}" data-nav>Settings</a>`;
+  return `${head("lanes", "Settings › Pipeline", back)}${pipelineBody()}`;
+}
 
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
@@ -1887,7 +1897,12 @@ document.addEventListener("click", (event) => {
   const lb = target.closest<HTMLElement>("[data-lightbox]");
   if (lb) return openLightbox(lb.dataset.lightbox ?? "", Number(lb.dataset.index ?? 0));
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
-  if (handleFleetAction(action, target) || handleSettingsAction(action, target, state.settings)) return;
+  if (
+    handleFleetAction(action, target) ||
+    handleSettingsAction(action, target, state.settings) ||
+    handlePipelineAction(action, target)
+  )
+    return;
   const box = state.lightbox;
   switch (action) {
     case "open-more":
@@ -2022,6 +2037,7 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
+  if (route() === "pipeline" && handlePipelineChange(target)) return;
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
   if (target.matches("select[data-project]"))
@@ -2248,6 +2264,7 @@ initGraph((id) => {
 });
 initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
+initPipeline({ base: BASE, toast, render });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
   if (terminalOpen() && !document.hidden) refreshFleet().then(render, () => undefined);
@@ -3293,14 +3310,14 @@ function workflowView(): string {
   if (!report) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
-  const tools = report.nodes.length ? `<div class="workflow-tools">${toggle}${steps ? graphTools() : ""}</div>` : "";
+  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}${steps && report.nodes.length ? graphTools() : ""}</div>`;
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""
       : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`;
   const spend = report.rentals.spent > 0 || report.rentals.ceiling !== null ? spendCard(report) : "";
   if (!report.nodes.length)
-    return `${head("lanes", "Workflow")}${waitingFor("queue", "No run is in the queue yet. The graph shows the steps the project's batches use.")}`;
+    return `${head("lanes", "Workflow", tools)}${waitingFor("queue", "No run is in the queue yet. The graph shows the steps the project's batches use.")}`;
   if (!steps)
     return `${head("lanes", "Workflow", tools)}${notice}${spend}
     <ol class="workflow-simple card" aria-label="Stages">${stageRows(report).map(stageRow).join("")}</ol>`;

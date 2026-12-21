@@ -11,6 +11,7 @@ import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
+import { savePipelineFor } from "./pipeline.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
 import { settingsAction } from "./settings.ts";
@@ -63,7 +64,7 @@ const json = (path: string): unknown => {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    throw new Refusal(`cannot read the batch file ${path}: ${(error as Error).message}`);
+    throw new Refusal(`cannot read the file ${path}: ${(error as Error).message}`);
   }
 };
 
@@ -217,6 +218,51 @@ export const COMMANDS: Record<string, Command> = {
       operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }), params: edits(values.set ?? []) }),
     ),
     line: (result: { batch: string }) => `batch ${result.batch} queued`,
+  },
+  "pipeline show": {
+    usage: "pipeline show",
+    help: "the project's stages, in board order: where they come from, their version and any problem",
+    ...onRoute("GET /api/pipeline", (operation, { scope }) => operation(scope())),
+    line: (result: {
+      version: number;
+      pipeline: { stages: { id: string; label: string; kind: string; steps: string[] }[] };
+      problems: { level: string; stage?: string; text: string }[];
+    }) =>
+      [
+        `pipeline version ${result.version}`,
+        ...result.pipeline.stages.map((s, i) => `${i + 1}. ${s.label} (${s.id}, ${s.kind}): ${s.steps.join(", ")}`),
+        ...result.problems.map((p) => `${p.level}: ${p.stage ? `${p.stage}: ` : ""}${p.text}`),
+      ].join("\n"),
+  },
+  "pipeline save": {
+    usage: "pipeline save FILE",
+    help: "save a pipeline file ({ stages: [...] }) as the project's next version; refused when it has an error",
+    run: ({ args: [file], scope }) => {
+      if (!file) throw new Usage("pipeline save needs a FILE");
+      return savePipelineFor(scope().config, { pipeline: json(file) });
+    },
+    line: (result: { version: number }) => `pipeline version ${result.version} saved`,
+  },
+  "board show": {
+    usage: "board show",
+    help: "every stage with its counts per state, and where each asset is",
+    ...onRoute("GET /api/board", (operation, { scope }) => operation(scope())),
+    line: (result: {
+      columns: { label: string; counts: Record<string, number> }[];
+      assets: { asset: string; stage: string | null; state: string }[];
+    }) =>
+      [
+        ...result.columns.map(
+          (c) =>
+            `${c.label}: ${
+              Object.entries(c.counts)
+                .filter(([, n]) => n > 0)
+                .map(([state, n]) => `${n} ${state}`)
+                .join(", ") || "empty"
+            }`,
+        ),
+        ...result.assets.map((a) => `  ${a.asset}: ${a.state}${a.stage ? ` at ${a.stage}` : ""}`),
+      ].join("\n"),
   },
   "gate list": {
     usage: "gate list",

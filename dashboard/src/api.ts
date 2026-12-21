@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { createProject } from "./onboarding.ts";
 import { fleetControlSummary } from "./orchestrate.ts";
@@ -83,6 +84,10 @@ export const ROUTES = {
   "GET /api/start": ({ dashboard }: Scope) => start(dashboard),
   "GET /api/summary": ({ dashboard, config }: Scope) => summary(dashboard, config),
   "GET /api/workflow": ({ config }: Scope) => workflow(config),
+  "GET /api/pipeline": ({ config }: Scope) => pipelineState(config),
+  "POST /api/pipeline": ({ config }: Scope, body: unknown) => savePipelineFor(config, body),
+  "POST /api/pipeline/check": (_scope: Scope, body: unknown) => checkDraft(body),
+  "GET /api/board": ({ config }: Scope) => board(config),
   "GET /api/steps": ({ config }: Scope) => steps(config),
   "GET /api/asset": timeline,
   "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),

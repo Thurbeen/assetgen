@@ -21,9 +21,10 @@ const READY: Record<string, string> = {
   "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.task')",
   "/settings": "document.querySelector('.roots-project')",
+  "/settings/pipeline": "document.querySelector('.pl-row')",
 };
 const ROUTES = Object.keys(READY);
-const NAV_ROUTES = ROUTES.filter((path) => path !== "/settings");
+const NAV_ROUTES = ROUTES.filter((path) => !path.startsWith("/settings"));
 const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
 const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";

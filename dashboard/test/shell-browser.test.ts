@@ -273,19 +273,6 @@ describe("the shell, its navigation and its states", {
     });
   }
 
-  test("Settings lists the label defaults D1 to D4, each marked revisable", async () => {
-    await browser.viewport(SIZES[0] as Viewport);
-    await browser.open(`${busy.base}/p/demo/settings`, "document.querySelector('.decisions')");
-    const shown = await browser.evaluate<string[]>(
-      `[...document.querySelectorAll('.decisions li')].map((li) => li.textContent.replace(/\\s+/g, " ").trim())`,
-    );
-    assert.deepEqual(
-      shown.map((text) => text.slice(0, 2)),
-      ["D1", "D2", "D3", "D4"],
-    );
-    assert.ok(shown.every((text) => text.includes("revisable")));
-  });
-
   test("every pre-redesign route answers 200 or redirects to its new place", async () => {
     for (const page of PRE_REDESIGN_PAGES) {
       for (const path of [page, `/p/demo${page}`]) {

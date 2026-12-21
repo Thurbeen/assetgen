@@ -29,6 +29,14 @@ Rentals spend money. They run only when the store's settings allow them, and onl
 
 To move a project's store, bulk folder or the default bulk root: `$ settings set store <folder> --check` reports what the move finds, without changing anything. Run it again without `--check` to apply the move; `--confirm-empty` is needed when the new folder is empty and the old one is not. A check that finds a problem exits 1. Moving the files is the person's job, and a dashboard that is already running shows the new root after its next start.
 
+## Stages
+
+A project's stages are its own: their names, order, gates, steps, machine and limits. The board, the counts and the gate queues follow them.
+
+1. `$ pipeline show` lists the stages in board order, the version in use and any problem.
+2. To change them, write the whole pipeline as JSON (`{"stages": [...]}`, as `pipeline show --json` prints it) and `$ pipeline save <pipeline.json>`. A pipeline with an error is refused, naming it; each save is a new version, and assets keep the results they have.
+3. `$ board show` gives each stage's count per state and where each asset is.
+
 ## Gates and reviews
 
 Before a pick or a redo, read what it would cost: `$ estimate pick <asset> <round> <design>` or `$ estimate redo <asset> <stage>`. A run that would rent more than `rentals.agentCap` is refused for an agent, and every call from this command line counts as an agent's. When that happens, report the refusal to the person; do not look for a way around it.

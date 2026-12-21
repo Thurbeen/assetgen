@@ -78,7 +78,7 @@ function ordered(config: Config, steps: Step[]): Step[] {
 const LIVE_REPORT_TTL_MS = 4000;
 const liveReports = new Map<string, { at: number; report: StepsReport }>();
 
-function reportOf(config: Config): StepsReport {
+export function reportOf(config: Config): StepsReport {
   const now = Date.now();
   const kept = liveReports.get(config.id);
   if (kept && now - kept.at < LIVE_REPORT_TTL_MS) return kept.report;
