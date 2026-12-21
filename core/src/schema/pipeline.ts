@@ -6,6 +6,17 @@ const count = (description: string) => Type.Integer({ minimum: 1, description })
 
 export const STAGE_KINDS = ["run", "gate", "agent"] as const;
 export const STAGE_PLACES = ["local-gpu", "rented-gpu", "local-cpu", "any"] as const;
+export const STEP_KINDS = [
+  "image-generator",
+  "3d-generator",
+  "texture-generator",
+  "cutout",
+  "retopology",
+  "bake",
+  "rig",
+  "review",
+] as const;
+export const STORAGE_ROOTS = ["store", "bulk"] as const;
 export const DECIDERS = ["owner", "editor", "agent"] as const;
 export const ON_FAIL = ["retry-once", "retry-3", "back", "block", "skip"] as const;
 
@@ -20,10 +31,20 @@ export const PipelineStage = Type.Object(
       description:
         "the batch stages it covers, in order; for a gate, the stages whose approval it is. A step belongs to one run or agent stage only",
     }),
+    step_kind: Type.Optional(Type.Enum(STEP_KINDS, { description: "what kind of step it is; a gate is a review" })),
     place: Type.Optional(Type.Enum(STAGE_PLACES, { description: "where its steps run" })),
+    gpu: Type.Optional(Type.String({ minLength: 1, description: "the name of the local GPU it runs on" })),
+    storage: Type.Optional(
+      Type.Enum(STORAGE_ROOTS, {
+        description: "the storage root its outputs go to: the project's store or its bulk folder",
+      }),
+    ),
     worker: Type.Optional(Type.String({ description: "the worker that runs its steps" })),
     model: Type.Optional(Type.String({ description: "the worker's model or script" })),
-    decides: Type.Optional(Type.Enum(DECIDERS, { description: "a gate's decider" })),
+    decides: Type.Optional(
+      Type.Enum(DECIDERS, { description: "a gate's decider: owner or editor is a human gate, agent is not" }),
+    ),
+    reviews: Type.Optional(Type.String({ minLength: 1, description: "what a gate's decider reviews" })),
     input: Type.Optional(Type.String({ description: "what it takes in, as an earlier stage's output names it" })),
     output: Type.Optional(Type.String({ description: "what it hands on" })),
     tries: Type.Optional(count("tries per asset")),

@@ -60,4 +60,58 @@ describe("the pipeline editor in a browser", {
       "gate-2",
     );
   });
+
+  const ICON_OF = (selector: string) =>
+    `[...document.querySelectorAll('${selector}')].map((el) => el.querySelector('svg.ic use')?.getAttribute('href') ?? '')`;
+
+  test("every stage row and every Start strip cell shows its step kind's icon, and a gate its own", async () => {
+    await browser.open(`${base}/p/lantern/settings/pipeline`, "document.querySelector('.pl-row')");
+    const rows = await browser.evaluate<string[]>(ICON_OF(".pl-row"));
+    assert.deepEqual(
+      rows.map((href) => href.split("#")[1]),
+      ["image", "shield-check", "image", "scissors", "shield-check", "box", "bone"],
+    );
+    const columns = await browser.evaluate<string[]>(ICON_OF(".pl-preview li"));
+    assert.deepEqual(columns, rows);
+    await browser.open(`${base}/p/lantern/start`, "document.querySelector('.stage-cell')");
+    const cells = await browser.evaluate<string[]>(ICON_OF(".stage-cell"));
+    assert.equal(cells.length, 7);
+    assert.ok(
+      cells.every((href) => /#[a-z0-9-]+$/.test(href)),
+      cells.join(", "),
+    );
+  });
+
+  test("a stage's step kind, GPU name, storage root and what its gate reviews are edited in the panel", async () => {
+    await browser.open(`${base}/p/lantern/settings/pipeline`, "document.querySelector('.pl-row')");
+    const set = (stage: string, field: string, value: string) =>
+      browser.evaluate(`(() => {
+        document.querySelector('.pl-row[data-stage="${stage}"] [data-action="pipeline-select"]').click();
+        const input = document.querySelector('[data-pipeline-field="${field}"]');
+        input.value = ${JSON.stringify(value)};
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+    await set("cutout", "step_kind", "bake");
+    await set("cutout", "gpu", "desk-gpu");
+    await set("cutout", "storage", "bulk");
+    await set("gate-2", "reviews", "the baked maps");
+    const row = (stage: string) =>
+      browser.evaluate<string>(
+        `document.querySelector('.pl-row[data-stage="${stage}"] svg.ic use').getAttribute('href')`,
+      );
+    assert.match(await row("cutout"), /#flame$/);
+    await browser.evaluate(
+      `document.querySelector('.pl-row[data-stage="cutout"] [data-action="pipeline-select"]').click()`,
+    );
+    const values = await browser.evaluate<string[]>(
+      `["step_kind", "gpu", "storage"].map((f) => document.querySelector('[data-pipeline-field="' + f + '"]').value)`,
+    );
+    assert.deepEqual(values, ["bake", "desk-gpu", "bulk"]);
+    await set("cutout", "place", "rented-gpu");
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector('[data-pipeline-field="gpu"]')?.value ?? ""`),
+      "",
+      "a GPU name only belongs to the local GPU",
+    );
+  });
 });
