@@ -92,7 +92,7 @@ function rentalSection(state: SettingsState): string {
   const off = rental.canAct ? "" : " disabled";
   return `<section class="settings-card" id="compute"><h2>Compute</h2>
   <p class="muted">Stages run on the local GPU or CPU. Rented GPUs are used only while rentals are on, up to the ceiling.</p>
-  <p><button type="button" class="btn ghost" data-action="machine" aria-haspopup="dialog">Show what runs now</button></p>
+  <p><a class="btn ghost" data-nav href="${base}/activity?tab=gpu">Show what runs now</a></p>
   <h3>GPU rental</h3>
   <dl class="settings-facts">
     <dt>Provider</dt><dd>${esc(rental.provider)}</dd>

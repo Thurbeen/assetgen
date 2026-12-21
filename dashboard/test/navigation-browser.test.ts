@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -46,6 +47,16 @@ function gatedProject() {
   return world;
 }
 
+function agentDecidesConcept() {
+  const world = gatedProject();
+  const { pipeline } = pipelineOf(world.store);
+  const stages = pipeline.stages.map((s) =>
+    s.kind === "gate" && s.steps.includes("concept") ? { ...s, decides: "agent" as const } : s,
+  );
+  savePipeline(world.store, { ...pipeline, stages });
+  return world;
+}
+
 function configWith(projects: { id: string; name: string; store: string }[]) {
   const file = join(tempDir("dashboard-nav"), "dashboard.json");
   writeFileSync(file, JSON.stringify({ projects }));
@@ -63,7 +74,13 @@ describe("the left menu, its seven places and the Review inbox", {
 
   before(async () => {
     const world = gatedProject();
-    dashboard = await startDashboard(["--config", configWith([{ id: "demo", name: "Demo", store: world.store }])]);
+    dashboard = await startDashboard([
+      "--config",
+      configWith([
+        { id: "demo", name: "Demo", store: world.store },
+        { id: "auto", name: "Auto", store: agentDecidesConcept().store },
+      ]),
+    ]);
     browser = await Browser.launch(chromium as string);
     await browser.viewport(DESKTOP);
   });
@@ -127,6 +144,8 @@ describe("the left menu, its seven places and the Review inbox", {
     }
     const kept = await fetch(page("/runs?run=anvil%7Cdrafts"), { redirect: "manual" });
     assert.equal(kept.headers.get("location"), "/p/demo/activity?run=anvil%7Cdrafts");
+    const many = await fetch(page("/runs?run=a&run=b"), { redirect: "manual" });
+    assert.equal(many.headers.get("location"), "/p/demo/activity?run=a&run=b");
     const once = await fetch(page("/monitor?tab=qa"), { redirect: "manual" });
     assert.equal(once.headers.get("location"), "/p/demo/activity?tab=gpu");
     const both = await fetch(page("/review/all?asset=anvil"), { redirect: "manual" });
@@ -176,6 +195,19 @@ describe("the left menu, its seven places and the Review inbox", {
       `document.querySelector('#side [data-entry="Review"] .count')?.textContent === "2"`,
       "the count drops",
     );
+  });
+
+  test("a gate an agent decides never reaches Review", async () => {
+    const inbox = (await (await fetch(`${dashboard.base}/p/auto/api/inbox`)).json()) as {
+      total: number;
+      groups: { stage: string; items: { asset: string }[] }[];
+    };
+    assert.deepEqual(
+      inbox.groups.map((g) => g.stage),
+      ["shape"],
+    );
+    assert.deepEqual(inbox.groups[0]?.items.map((i) => i.asset).sort(), ["anvil", "crate"]);
+    assert.equal(inbox.total, 2);
   });
 
   test("run rows link to Review instead of deciding there", async () => {

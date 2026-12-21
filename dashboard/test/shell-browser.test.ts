@@ -197,7 +197,7 @@ describe("the shell, its navigation and its states", {
       await snapshot(viewport, "first-use");
     });
 
-    test(`the machine panel is right on every page at ${viewport.name} size`, async () => {
+    test(`the machine panel counts the runner's jobs and shows rentals on at ${viewport.name} size`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${busy.base}/p/demo/assets`, "document.querySelector('.machine-pill')");
       await browser.until(shows(".machine-pill", "1 running"), "the runner's count");

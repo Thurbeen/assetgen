@@ -2937,7 +2937,7 @@ const stepDecision = (asset: string, run: Run, step: Step) =>
 
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
-    return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
+    return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
   if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
@@ -3261,7 +3261,7 @@ const placeIntro = (line: string, lead: string, tools = "") =>
 
 function inboxDetail(item: InboxItem, label: string): string {
   const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;
-  if (item.stage === "images")
+  if (item.stage === "image review")
     return `${top}<p>Its drawn views wait for your approval or a comment.</p><a class="btn approve" data-nav href="${ROUTE_PATH.review}">${icon("review", "sm")} Open the image review</a>`;
   const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));

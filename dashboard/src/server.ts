@@ -59,7 +59,8 @@ const PAGES = [
 function movedTo(projectId: string, page: string, search: URLSearchParams): string {
   const [path, query] = page.split("?");
   const params = new URLSearchParams(query);
-  for (const [key, value] of search) if (!params.has(key)) params.append(key, value);
+  const fixed = new Set(params.keys());
+  for (const [key, value] of search) if (!fixed.has(key)) params.append(key, value);
   return `/p/${projectId}${path}${params.size ? `?${params}` : ""}`;
 }
 
