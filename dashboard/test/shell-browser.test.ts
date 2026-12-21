@@ -164,7 +164,7 @@ describe("the shell, its navigation and its states", {
       await browser.viewport(viewport);
       await browser.open(`${busy.base}/p/demo/start`, "document.querySelector('.start-project')");
       const linked = await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('#bar a[href], #tabs a[href], .more-menu a[href]')].map((a) => new URL(a.href).pathname)`,
+        `[...document.querySelectorAll('#side a[href], .more-menu a[href]')].map((a) => new URL(a.href).pathname)`,
       );
       for (const page of [...PRE_REDESIGN_PAGES.filter((p) => !(p in MOVED)), "/start"])
         assert.ok(linked.includes(`/p/demo${page}`), `${page} is linked from the navigation`);

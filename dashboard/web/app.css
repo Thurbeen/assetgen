@@ -46,7 +46,6 @@
   --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
   --side: 240px;
   --rail: 64px;
-  --tabs: 56px;
   --gap: 14px;
   --pad: 26px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -178,7 +177,6 @@ main:focus-visible {
   min-width: 0;
 }
 .appbar,
-.tabs,
 .seg {
   display: none;
 }
@@ -336,8 +334,7 @@ main:focus-visible {
 .nav a[aria-current="page"] .ic {
   color: var(--ember-2);
 }
-.nav a:focus-visible,
-.tabs a:focus-visible,
+.side a:focus-visible,
 .seg a:focus-visible {
   outline-offset: -2px;
 }
@@ -2170,36 +2167,8 @@ details.rules ul {
     --pad: 12px;
     --gap: 10px;
   }
-  .app {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .appbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
-    min-height: 44px;
-    font: 600 16px var(--serif);
-  }
-  .appbar .sigil {
-    width: 22px;
-    height: 22px;
-  }
-  .appbar .project,
-  .appbar .project-name {
-    margin: 0;
-    padding: 0;
-    flex: 0 1 auto;
-    max-width: 55vw;
-  }
-  .appbar .project-name {
-    font: 600 16px var(--serif);
-    color: inherit;
-  }
-
   .main {
-    padding: 8px calc(var(--pad) + var(--safe-right)) calc(var(--tabs) + 28px + var(--safe-bottom))
+    padding: 8px calc(var(--pad) + var(--safe-right)) calc(28px + var(--safe-bottom))
       calc(var(--pad) + var(--safe-left));
   }
   .topbar {
@@ -2207,59 +2176,6 @@ details.rules ul {
   }
   .topbar h1 {
     font-size: 20px;
-  }
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 40;
-    background: rgba(20, 16, 21, 0.97);
-    border-top: 1px solid var(--line);
-    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
-    backdrop-filter: blur(8px);
-  }
-  .tabs a {
-    display: grid;
-    align-content: center;
-    justify-items: center;
-    gap: 2px;
-    height: var(--tabs);
-    color: var(--muted);
-    text-decoration: none;
-    font-size: 11px;
-    font-weight: 500;
-    position: relative;
-  }
-  .tabs a[aria-current] {
-    color: var(--ember-2);
-  }
-  .tabs a[aria-current]::before {
-    content: "";
-    position: absolute;
-    top: -1px;
-    left: 22%;
-    right: 22%;
-    height: 3px;
-    border-radius: 0 0 3px 3px;
-    background: var(--ember);
-    box-shadow: 0 0 12px var(--ember);
-  }
-  .tabs .ic {
-    width: 22px;
-    height: 22px;
-  }
-  .tabs .count {
-    position: absolute;
-    top: 5px;
-    left: calc(50% + 6px);
-    min-width: 18px;
-    font-size: 10px;
-    line-height: 16px;
-    padding: 0 4px;
-    white-space: nowrap;
   }
   .cards {
     gap: 10px;
@@ -2344,19 +2260,18 @@ details.rules ul {
     margin-inline: auto;
   }
   .review-page .main {
-    padding-bottom: calc(var(--tabs) + 96px + var(--safe-bottom));
+    padding-bottom: calc(96px + var(--safe-bottom));
   }
   .dock {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--tabs) + var(--safe-bottom));
+    bottom: var(--safe-bottom);
     z-index: 30;
     padding: 10px calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
     background: linear-gradient(180deg, transparent, var(--bg) 35%);
   }
-  .composing .dock,
-  .composing .tabs {
+  .composing .dock {
     display: none;
   }
   .tile .strip {
@@ -2365,7 +2280,7 @@ details.rules ul {
   .toasts {
     left: calc(12px + var(--safe-left));
     right: calc(12px + var(--safe-right));
-    bottom: calc(var(--tabs) + 88px + var(--safe-bottom));
+    bottom: calc(88px + var(--safe-bottom));
   }
   .toast {
     min-width: 0;
@@ -3428,60 +3343,53 @@ details.rules ul {
   }
 }
 
-.app {
-  grid-template-columns: minmax(0, 1fr);
-}
-.appbar {
+.side {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 35;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 56px;
-  padding: calc(6px + var(--safe-top)) calc(16px + var(--safe-right)) 6px calc(16px + var(--safe-left));
+  flex-direction: column;
+  gap: 12px;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: calc(12px + var(--safe-top)) 12px calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left));
   background: var(--bg-2);
-  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
   font: 14px var(--sans);
 }
-.appbar .brand {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
+.side .brand {
+  padding: 0 4px;
   color: var(--text);
   text-decoration: none;
   font: 700 17px var(--serif);
-  white-space: nowrap;
 }
-.appbar .sigil {
+.sigil {
   width: 24px;
   height: 24px;
 }
-.appbar .project,
-.appbar .project-name {
-  margin: 0;
+.side .project,
+.side .project-name {
+  margin: 4px 0 0;
   padding: 0;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 220px;
 }
-.primary-nav {
+.side-nav,
+.side-foot {
   display: flex;
+  flex-direction: column;
   gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.primary-nav a,
+.side-foot {
+  margin-top: auto;
+}
+.side-nav a,
 .more-button,
 .waiting-pill,
 .machine-pill,
-.appbar .settings-link {
-  display: inline-flex;
+.side .settings-link {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
   min-height: 44px;
   margin: 0;
   padding: 0 12px;
@@ -3489,17 +3397,32 @@ details.rules ul {
   border-radius: 8px;
   background: none;
   color: var(--muted);
-  font-weight: 600;
+  font: 600 14px var(--sans);
+  text-align: left;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
 }
-.primary-nav a[aria-current],
+.side .settings-link .nav-label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+.side-nav .count {
+  margin-left: auto;
+}
+.side-nav a:hover,
+.more-button:hover,
+.side-nav a[aria-current],
 .more-button[aria-current] {
   color: var(--text);
   background: var(--surface-2);
 }
-.bar-gap {
-  flex: 1;
+.side-nav a[aria-current],
+.more-button[aria-current],
+.side .settings-link[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--ember);
 }
 .waiting-pill,
 .machine-pill {
@@ -3507,12 +3430,73 @@ details.rules ul {
   color: var(--text);
   font-weight: 500;
 }
-.machine-pill {
-  min-width: 44px;
-  justify-content: center;
+.machine-pill .nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .machine-pill .pulse {
   margin: 0;
+  flex: none;
+}
+.machine-pill.is-down {
+  color: var(--muted);
+}
+.waiting-pill .mark::before {
+  content: var(--state-waiting-for-you-mark);
+  color: var(--state-waiting-for-you-line);
+}
+.bar-gap {
+  flex: 1;
+}
+.appbar .waiting-pill {
+  width: auto;
+}
+.menu-button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+@media (max-width: 760px), (max-height: 500px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .appbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: calc(4px + var(--safe-top)) calc(12px + var(--safe-right)) 4px calc(4px + var(--safe-left));
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .appbar .brand {
+    gap: 8px;
+    padding: 0;
+    min-width: 0;
+    font: 700 17px var(--serif);
+  }
+  .side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(300px, 85vw);
+    height: auto;
+    visibility: hidden;
+  }
+  .side-open .side {
+    visibility: visible;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+  }
 }
 @media (max-height: 500px) {
   .appbar {
@@ -3525,52 +3509,6 @@ details.rules ul {
   }
   .seg ~ .review .stage {
     height: calc(100dvh - 190px - var(--safe-top));
-  }
-}
-.machine-pill.is-down {
-  color: var(--muted);
-}
-.waiting-pill .mark::before,
-.waiting-tab .mark::before {
-  content: var(--state-waiting-for-you-mark);
-  color: var(--state-waiting-for-you-line);
-}
-@media (max-width: 1100px) {
-  .waiting-pill .nav-label,
-  .machine-pill .nav-label,
-  .appbar .settings-link .nav-label,
-  .primary-nav .ic {
-    display: none;
-  }
-}
-@media (max-width: 760px) and (min-height: 501px) {
-  .appbar {
-    min-height: 52px;
-  }
-  .primary-nav,
-  .waiting-pill {
-    display: none;
-  }
-  .appbar .project,
-  .appbar .project-name {
-    max-width: 45vw;
-  }
-  .tabs a,
-  .tabs button {
-    display: grid;
-    align-content: center;
-    justify-items: center;
-    gap: 2px;
-    height: var(--tabs);
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 500;
-    text-decoration: none;
   }
 }
 dialog.sheet {
@@ -3767,10 +3705,6 @@ dialog.sheet::backdrop {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
-}
-.waiting-tab .mark {
-  font-size: 16px;
-  line-height: 1;
 }
 .count.s-waiting-for-you {
   color: var(--state-waiting-for-you-ink);
