@@ -227,4 +227,23 @@ describe("the left menu, its seven places and the Review inbox", {
       "crate's decision opens",
     );
   });
+
+  test("a gate an agent decides keeps no Review link, and a link to an asset that waits on no one says so", async () => {
+    await browser.open(`${dashboard.base}/p/auto/activity`, "document.querySelector('.run')");
+    await browser.evaluate(`document.querySelector('[data-run="bucket|drafts"] [data-action=toggle-run]').click()`);
+    await browser.until("document.querySelector('.step')", "the steps of bucket");
+    assert.equal(
+      await browser.evaluate<boolean>(`document.querySelector('main .step a[href$="/review?asset=bucket"]') !== null`),
+      false,
+    );
+    await browser.open(`${dashboard.base}/p/auto/review?asset=bucket`, "document.querySelector('.inbox')");
+    assert.equal(
+      await browser.evaluate<string | null>("document.querySelector('.inbox-detail h2')?.textContent ?? null"),
+      null,
+    );
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('.inbox-missing')?.textContent ?? ''"),
+      /bucket waits on no one/,
+    );
+  });
 });

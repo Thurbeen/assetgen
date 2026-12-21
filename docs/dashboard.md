@@ -82,7 +82,7 @@ The left menu is always shown on a wide window. It holds the project switcher, t
 
 Each place's title is its menu label, and a Settings page's title is its entry in the Settings list. On a window 760 px wide or 500 px tall or less, a menu button opens the menu, and following an entry closes it.
 
-Every earlier URL answers 302 with its new place, keeping its query: `/`, `/start`, `/home` and `/workflow` go to `/pipeline`; `/gallery` to `/assets`; `/review/waiting`, `/review/approved` and `/review/all` to `/assets?filter=…`; `/runs` to `/activity`; `/monitor`, `/monitor/qa` and `/overview` to `/activity?tab=gpu|qa|overview`; `/fleet` to `/agents`. Without a project in the path they go to the first project.
+Every earlier URL answers 302 with its new place, keeping its query except the keys the new place sets itself: `/`, `/start`, `/home` and `/workflow` go to `/pipeline`; `/gallery` to `/assets`; `/review/waiting`, `/review/approved` and `/review/all` to `/assets?filter=…`; `/runs` to `/activity`; `/monitor`, `/monitor/qa` and `/overview` to `/activity?tab=gpu|qa|overview`; `/fleet` to `/agents`. Without a project in the path they go to the first project.
 
 Review is the one place where a person decides. `GET /api/inbox` lists each asset that waits on a person at most once, at the first gate it waits at, grouped by gate stage; images waiting in the review queue form one more group. Its `total` is the Review badge (`counts.review` in `/api/summary`). A gate an agent decides is not listed. Run rows and the graph's node panels link to the asset in Review instead of deciding there; picking a design again or restoring an earlier pick stays on the run row.
 

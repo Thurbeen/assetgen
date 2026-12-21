@@ -110,6 +110,12 @@ function stepsOf(config: Config, report: StepsReport) {
     report.assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)),
     Date.now(),
   );
+  const agentGated = new Set(
+    pipelineOf(config.store, config.project)
+      .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
+      .flatMap((stage) => stage.steps),
+  );
+  const decidedBy = (step: Step) => (step.kind === "gate" && agentGated.has(step.stage) ? { decides: "agent" } : {});
   const startsIn = (step: Step) => {
     const seconds = step.ahead === undefined ? undefined : starts.get(step.ahead);
     return seconds === undefined ? {} : { startsIn: seconds };
@@ -127,6 +133,7 @@ function stepsOf(config: Config, report: StepsReport) {
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
           chip: stepChip(run, step),
+          ...decidedBy(step),
           ...startsIn(step),
           label: labelled(config, step),
           ...scoresOf(config, step),

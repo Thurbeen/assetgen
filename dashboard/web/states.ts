@@ -76,10 +76,18 @@ export function stepPercent(step: { state: string; progress?: { step?: number; t
     : undefined;
 }
 
-type ReviewStep = { kind: "stage" | "gate"; stage: string; gate?: string; state: string; chip: ChipState };
+type ReviewStep = {
+  kind: "stage" | "gate";
+  stage: string;
+  gate?: string;
+  decides?: string;
+  state: string;
+  chip: ChipState;
+};
 
 export const awaitsReview = (steps: ReviewStep[], gate: ReviewStep) =>
   gate.kind === "gate" &&
   gate.gate !== "checks" &&
+  gate.decides !== "agent" &&
   (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
   steps.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");

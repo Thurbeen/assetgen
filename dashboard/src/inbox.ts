@@ -13,6 +13,7 @@ export const IMAGE_REVIEW = "image review";
 const waitsOnAPerson = (run: ReportStep[], gate: ReportStep) =>
   gate.kind === "gate" &&
   gate.gate !== "checks" &&
+  gate.decides !== "agent" &&
   (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
   run.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");
 
@@ -20,22 +21,20 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[] } {
   const groups = new Map<string, InboxGroup>();
   const stages = pipelineOf(config.store, config.project).pipeline.stages;
   const gateAt = (stage: string) => stages.findIndex((s) => s.kind === "gate" && s.steps.includes(stage));
-  const agentDecides = (stage: string) => stages[gateAt(stage)]?.decides === "agent";
   const groupOf = (stage: string, label: string) => {
-    const known = groups.get(stage);
-    if (known) return known;
     const at = gateAt(stage);
     const gate = stages[at];
-    const group = { stage, label: gate?.label ?? label, n: at < 0 ? stages.length + 1 : at + 1, items: [] };
-    groups.set(stage, group);
+    const key = gate ? gate.id : stage;
+    const known = groups.get(key);
+    if (known) return known;
+    const group = { stage, label: gate?.label ?? label, n: gate ? at + 1 : stages.length + 1, items: [] };
+    groups.set(key, group);
     return group;
   };
   const waiting = new Set<string>();
   for (const asset of steps(config).assets)
     for (const run of asset.runs) {
-      const gate = waiting.has(asset.id)
-        ? undefined
-        : run.steps.find((step) => waitsOnAPerson(run.steps, step) && !agentDecides(step.stage));
+      const gate = waiting.has(asset.id) ? undefined : run.steps.find((step) => waitsOnAPerson(run.steps, step));
       if (!gate) continue;
       waiting.add(asset.id);
       groupOf(gate.stage, gate.label).items.push({

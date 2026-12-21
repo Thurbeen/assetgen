@@ -3167,7 +3167,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
     node.links.gate
       ? `<a class="btn" href="${esc(node.links.gate)}" data-nav>${icon("approve", "sm")} Open the gate</a>`
       : "",
-    `<a class="btn ghost" href="${esc(node.links.review)}" data-nav>${icon("review", "sm")} Assets in Review</a>`,
+    `<a class="btn ghost" href="${esc(node.links.review)}" data-nav>${icon("review", "sm")} Show these assets</a>`,
     `<a class="btn ghost" href="${esc(node.links.runs)}" data-nav>${icon("runs", "sm")} Runs</a>`,
   ].join("");
   return `<aside class="card graph-panel" aria-label="Details of ${esc(node.label)}" data-panel="${esc(node.id)}">
@@ -3292,21 +3292,25 @@ function inboxView(): string {
   const items = state.inbox.groups.flatMap((g) => g.items.map((item) => ({ item, label: g.label })));
   if (!items.length)
     return `${intro}<div class="empty">${icon("empty")}<p>Nothing waits for you.</p></div>${agentNote}`;
-  const picked =
-    items.find(({ item }) => item.asset === filters().get("asset")) ?? (items[0] as (typeof items)[number]);
+  const asked = filters().get("asset");
+  const picked = items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
   const groups = state.inbox.groups
     .map(
       (g) =>
         `<section class="inbox-group" data-gate-stage="${esc(g.stage)}"><h2><span class="stage-tag mono">stage ${g.n}</span> ${esc(g.label)}</h2><ul>${g.items
           .map(
             (item) =>
-              `<li><button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === picked.item}"><span class="mark" aria-hidden="true">◆</span><b>${esc(item.asset)}</b><span class="note">round ${esc(item.round)}</span></button></li>`,
+              `<li><button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === picked?.item}"><span class="mark" aria-hidden="true">◆</span><b>${esc(item.asset)}</b><span class="note">round ${esc(item.round)}</span></button></li>`,
           )
           .join("")}</ul></section>`,
     )
     .join("");
   return `${intro}<div class="inbox"><div class="inbox-list">${groups}${agentNote}</div>
-    <section class="inbox-detail panel" aria-label="Decision">${inboxDetail(picked.item, picked.label)}</section></div>`;
+    ${
+      picked
+        ? `<section class="inbox-detail panel" aria-label="Decision">${inboxDetail(picked.item, picked.label)}</section>`
+        : `<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p></section>`
+    }</div>`;
 }
 
 function agentsSetupView(): string {
