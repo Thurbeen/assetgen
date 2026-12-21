@@ -24,7 +24,7 @@ import {
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
-import { PITCH, shownStages, stageDoes, stageStrip } from "./labels.ts";
+import { shownStages, stageDoes } from "./labels.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -38,6 +38,7 @@ import {
 } from "./states.ts";
 
 type Counts = {
+  review: number;
   toReview: number;
   rigPoseToReview: number;
   approved: number;
@@ -223,6 +224,8 @@ type Review = {
   waitingQa: ReviewItem[];
   error?: string;
 };
+type InboxItem = { asset: string; kind: string; batch: string; round: string; stage: string; gate: string };
+type Inbox = { total: number; groups: { stage: string; label: string; n: number; items: InboxItem[] }[] };
 type Timeline = {
   asset: string;
   kind: string;
@@ -408,6 +411,8 @@ const state = {
   monitor: undefined as Monitor | undefined,
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
+  inbox: undefined as Inbox | undefined,
+  inboxPick: undefined as string | undefined,
   fleet: undefined as FleetTask[] | undefined,
   home: undefined as HomeReport | undefined,
   start: undefined as StartReport | undefined,
@@ -453,8 +458,6 @@ const regions = {
   page: document.querySelector(".page") as HTMLElement,
   bar: document.getElementById("bar") as HTMLElement,
   main: document.getElementById("main") as HTMLElement,
-  more: document.getElementById("more") as HTMLDialogElement,
-  machine: document.getElementById("machine") as HTMLDialogElement,
 };
 const announcer = document.getElementById("announce") as HTMLElement;
 const lightbox = document.getElementById("lightbox") as HTMLElement;
@@ -497,69 +500,77 @@ const kindIcon = (kind: string | undefined) => {
 };
 
 type Route =
-  | "start"
-  | "overview"
-  | "monitor"
-  | "qa"
-  | "runs"
   | "workflow"
+  | "inbox"
   | "review"
+  | "gallery"
   | "waiting"
   | "approved"
   | "all"
-  | "gallery"
   | "fleet"
+  | "runs"
+  | "monitor"
+  | "qa"
+  | "overview"
+  | "capabilities"
   | "settings"
   | "pipeline"
   | Concern;
 const isConcern = (r: Route): r is Concern => Object.hasOwn(CONCERNS, r);
 const editsPipeline = (r: Route) => r === "pipeline" || isConcern(r);
-const inSettings = (r: Route) => r === "settings" || editsPipeline(r);
+type Place = { label: string; path: string; icon: IconKey };
+const PLACES = {
+  pipeline: { label: "Pipeline", path: "/pipeline", icon: "lanes" },
+  review: { label: "Review", path: "/review", icon: "review" },
+  assets: { label: "Assets", path: "/assets", icon: "gallery" },
+  agents: { label: "Agents", path: "/agents", icon: "fleet" },
+  activity: { label: "Activity", path: "/activity", icon: "runs" },
+  capabilities: { label: "Capabilities", path: "/capabilities", icon: "all" },
+  settings: { label: "Settings", path: "/settings", icon: "settings" },
+} satisfies Record<string, Place>;
+type PlaceId = keyof typeof PLACES;
+const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: string }> = {
+  workflow: { place: "pipeline" },
+  inbox: { place: "review" },
+  review: { place: "review", query: ["gate", "images"] },
+  gallery: { place: "assets", tab: "Grid" },
+  waiting: { place: "assets", query: ["filter", "waiting"], tab: "Waiting on redraw" },
+  approved: { place: "assets", query: ["filter", "approved"], tab: "Approved" },
+  all: { place: "assets", query: ["filter", "all"], tab: "One by one" },
+  fleet: { place: "agents" },
+  runs: { place: "activity", tab: "Runs" },
+  monitor: { place: "activity", query: ["tab", "gpu"], tab: "GPU and queue" },
+  qa: { place: "activity", query: ["tab", "qa"], tab: "QA findings" },
+  overview: { place: "activity", query: ["tab", "overview"], tab: "Overview" },
+  capabilities: { place: "capabilities" },
+  settings: { place: "settings" },
+  pipeline: { place: "settings" },
+  ...(Object.fromEntries(Object.keys(CONCERNS).map((c) => [c, { place: "settings" }])) as Record<
+    Concern,
+    { place: PlaceId }
+  >),
+};
+const ROUTES = Object.keys(PAGE) as Route[];
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
+const pathOf = (r: Route) => (r === "pipeline" || isConcern(r) ? `/settings/${r}` : PLACES[PAGE[r].place].path);
 function route(): Route {
   const path = sectionPath();
-  if (path === "/monitor/qa") return "qa";
-  if (path === "/review") return "review";
-  if (path === "/review/waiting") return "waiting";
-  if (path === "/review/approved") return "approved";
-  if (path === "/review/all") return "all";
-  if (path === "/gallery") return "gallery";
-  if (path === "/fleet") return "fleet";
-  if (path === "/settings") return "settings";
-  if (path === "/settings/pipeline") return "pipeline";
-  const concern = path.startsWith("/settings/") ? path.slice("/settings/".length) : "";
-  if (Object.hasOwn(CONCERNS, concern)) return concern as Concern;
-  if (path === "/monitor") return "monitor";
-  if (path === "/runs") return "runs";
-  if (path === "/workflow") return "workflow";
-  if (path === "/overview") return "overview";
-  return "start";
+  const params = new URLSearchParams(location.search);
+  return (
+    ROUTES.find((r) => pathOf(r) === path && PAGE[r].query && params.get(PAGE[r].query[0]) === PAGE[r].query[1]) ??
+    ROUTES.find((r) => pathOf(r) === path && !PAGE[r].query) ??
+    "workflow"
+  );
 }
-const SECTION_PATH: Record<Route, string> = {
-  start: "/start",
-  overview: "/overview",
-  monitor: "/monitor",
-  qa: "/monitor/qa",
-  runs: "/runs",
-  workflow: "/workflow",
-  review: "/review",
-  waiting: "/review/waiting",
-  approved: "/review/approved",
-  all: "/review/all",
-  gallery: "/gallery",
-  fleet: "/fleet",
-  settings: "/settings",
-  pipeline: "/settings/pipeline",
-  "step-kinds": "/settings/step-kinds",
-  compute: "/settings/compute",
-  gates: "/settings/gates",
-  storage: "/settings/storage",
-  limits: "/settings/limits",
-};
-const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<
-  Route,
-  string
->;
+function routeHref(r: Route, extra: Record<string, string> = {}): string {
+  const query = PAGE[r].query;
+  const params = new URLSearchParams(query ? [query] : []);
+  for (const [key, value] of Object.entries(extra)) params.set(key, value);
+  return `${BASE}${pathOf(r)}${params.size ? `?${params}` : ""}`;
+}
+const ROUTE_PATH = Object.fromEntries(ROUTES.map((r) => [r, routeHref(r)])) as Record<Route, string>;
+const placeOf = (r: Route): Place => PLACES[PAGE[r].place];
+const inSettings = (r: Route) => PAGE[r].place === "settings";
 
 let hashToShow = "";
 
@@ -569,11 +580,6 @@ function showHash() {
   hashToShow = "";
   target.scrollIntoView({ block: "start" });
 }
-
-for (const sheet of [regions.more, regions.machine])
-  sheet.addEventListener("click", (event) => {
-    if (event.target === sheet) sheet.close();
-  });
 
 const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
 const menuButton = () => regions.bar.querySelector<HTMLElement>('[data-action="menu"]');
@@ -591,8 +597,6 @@ function openSidebar(open: boolean) {
 narrowWindow.addEventListener("change", () => openSidebar(false));
 
 function navigate(path: string) {
-  regions.more.close();
-  regions.machine.close();
   history.pushState(null, "", path);
   scrollTo(0, 0);
   hashToShow = location.hash.slice(1);
@@ -631,7 +635,7 @@ async function load(force = false) {
   void loadTimeline(force);
   if ((r === "qa" || r === "monitor") && (force || !state.findings))
     state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
-  if ((REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
+  if ((IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
     state.review = await getJson<Review>("/api/review");
   if ((r === "review" || r === "all" || r === "gallery") && (force || !state.findings))
     state.findings = await getJson<{ items: Finding[] }>("/api/findings").then(
@@ -640,12 +644,14 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
-  if (r === "start" && (force || !state.home || !state.start))
-    [state.home, state.start] = await Promise.all([
-      getJson<HomeReport>("/api/home"),
-      getJson<StartReport>("/api/start"),
+  if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
+  if (r === "workflow") state.stages = await getJson<PipelineState>("/api/pipeline");
+  if (r === "inbox" && (force || !state.inbox))
+    [state.inbox, state.steps, state.workflow] = await Promise.all([
+      getJson<Inbox>("/api/inbox"),
+      getJson<StepsReport>("/api/steps"),
+      getJson<WorkflowGraph>("/api/workflow/graph"),
     ]);
-  if (r === "workflow" || r === "start") state.stages = await getJson<PipelineState>("/api/pipeline");
   if (r === "workflow" && (force || !state.workflow))
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
@@ -678,102 +684,33 @@ function onRoute() {
   load().catch((error) => toast(String(error), "error"));
 }
 
-const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
-const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
-const routeLabel = (r: Route) =>
-  r === "settings"
-    ? "Settings"
-    : r === "pipeline"
-      ? "Pipeline"
-      : isConcern(r)
-        ? CONCERNS[r].label
-        : (navItems().find((i) => i.route === r)?.label ?? "");
+const IMAGE_REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
+const routeLabel = (r: Route) => (isConcern(r) ? CONCERNS[r].label : placeOf(r).label);
 
-const settingsLink = (className: string) =>
-  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-entry="Settings" data-tip="Settings"${current(inSettings(route()))}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
 
-type NavItem = {
-  route: Route;
-  icon: IconKey;
-  label: string;
-  short: string;
-  place: "primary" | "more";
-  count?: number;
-  tone?: string;
-  tip?: string;
-};
+type NavItem = Place & { route: Route; count?: number; tone?: string; tip?: string };
 const runsTip = ({ failed, running }: Counts["runs"]) =>
   [failed ? `${failed} failed` : "", running ? `${running} running` : ""].filter(Boolean).join(" · ");
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
-  const items: NavItem[] = [
-    { route: "start", icon: "home", label: "Start", short: "Start", place: "primary" },
+  return [
+    { ...PLACES.pipeline, route: "workflow" },
+    { ...PLACES.review, route: "inbox", count: c?.review, tone: "s-waiting-for-you" },
+    { ...PLACES.assets, route: "gallery" },
+    { ...PLACES.agents, route: "fleet" },
     {
-      route: "workflow",
-      icon: "lanes",
-      label: "Board",
-      short: "Board",
-      place: "primary",
-      count: c?.states["waiting-for-you"] || undefined,
-      tone: "s-waiting-for-you",
-    },
-    { route: "gallery", icon: "gallery", label: "Assets", short: "Assets", place: "primary" },
-    {
+      ...PLACES.activity,
       route: "runs",
-      icon: "runs",
-      label: "History",
-      short: "History",
-      place: "primary",
       count: c?.runs.failed || c?.runs.running || undefined,
       tone: c?.runs.failed ? "warn" : "live",
       tip: c ? runsTip(c.runs) : undefined,
     },
-    {
-      route: "review",
-      icon: "review",
-      label: "To review",
-      short: "Review",
-      place: "more",
-      count: c ? c.toReview + c.rigPoseToReview : undefined,
-      tone: "hot",
-    },
-    {
-      route: "waiting",
-      icon: "waiting",
-      label: "Waiting on redraw",
-      short: "Waiting",
-      place: "more",
-      count: c?.commented,
-      tone: "wait",
-    },
-    { route: "approved", icon: "approved", label: "Approved", short: "Approved", place: "more", count: c?.approved },
-    { route: "all", icon: "all", label: "All assets", short: "All", place: "more" },
-    {
-      route: "qa",
-      icon: "qa",
-      label: "QA findings",
-      short: "QA",
-      place: "more",
-      count: c?.openFindings,
-      tone: "warn",
-    },
-    {
-      route: "monitor",
-      icon: "monitor",
-      label: "Generation",
-      short: "Monitor",
-      place: "more",
-      count: c?.forgottenRentals || undefined,
-      tone: "hot",
-    },
-    { route: "overview", icon: "monitor", label: "Overview", short: "Overview", place: "more" },
+    { ...PLACES.capabilities, route: "capabilities" },
+    { ...PLACES.settings, route: "settings" },
   ];
-  if (state.summary?.fleet)
-    items.push({ route: "fleet", icon: "fleet", label: "Fleet", short: "Fleet", place: "more" });
-  return items;
 }
 
 const countBadge = (item: NavItem) =>
@@ -799,107 +736,51 @@ function titleCounts(): string {
   return parts.length ? `(${parts.join(" · ")}) ` : "";
 }
 
-const waitingCount = () => state.summary?.counts.states["waiting-for-you"] ?? 0;
-
-function waitingLink(className: string, label: string): string {
-  const n = waitingCount();
-  return `<a class="${className}" href="${ROUTE_PATH.start}#waiting" data-nav data-waiting-count="${n}"><span class="mark" aria-hidden="true"></span><span class="count${n ? " s-waiting-for-you" : " zero"}">${n}</span><span class="nav-label">${esc(label)}</span></a>`;
-}
-
-function machineText(): string {
+function machinePanel(): string {
+  const m = state.monitor;
+  const live = state.live;
   const running = state.summary?.counts.states.running ?? 0;
-  const gpu = state.monitor ? `GPU ${state.monitor.gpu.busy ? "busy" : "idle"}` : "";
-  const rentals = state.summary?.rentals ? "rentals on" : "rentals off";
-  return [`${running} running`, gpu, rentals].filter(Boolean).join(" · ");
+  const rentals = state.summary?.rentals;
+  const row = (mark: string, title: string, detail: string) =>
+    `<li><span class="machine-mark" aria-hidden="true">${mark}</span><b>${esc(title)}</b><span class="note">${esc(detail)}</span></li>`;
+  return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2 class="mono">Machine</h2><ul>
+    ${row(m?.gpu.busy ? "●" : "○", "GPU", m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking…")}
+    ${row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off")}
+    ${row(live ? "✓" : "!", "Runner", live ? `${running} running` : "reconnecting")}</ul></section>`;
 }
 
 function primaryLink(item: NavItem, here: Route): string {
-  const parent = item.route === "review" && isReviewSub(here);
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav data-entry="${esc(item.label)}"${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
+  const on = placeOf(here).label === item.label;
+  return `<a href="${ROUTE_PATH[item.route]}" data-nav data-entry="${esc(item.label)}"${current(on)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
 }
-
-const inMore = (here: Route, items: NavItem[]) =>
-  items.some((i) => i.place === "more" && (i.route === here || (i.route === "review" && isReviewSub(here))));
 
 function sidebar(): string {
   const here = route();
-  const items = navItems();
-  const live = state.live;
-  const moreCurrent = inMore(here, items) ? ` aria-current="true"` : "";
-  return `<div class="side-head"><a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></a>
+  return `<div class="side-head"><a class="brand" href="${ROUTE_PATH.workflow}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></a>
     ${projectSwitcher()}</div>
-    <nav class="side-nav" aria-label="Sections">${items
-      .filter((i) => i.place === "primary")
+    <nav class="side-nav" aria-label="Places">${navItems()
       .map((i) => primaryLink(i, here))
-      .join(
-        "",
-      )}<button class="more-button" type="button" data-action="open-more" data-entry="More" aria-haspopup="dialog"${moreCurrent}>${icon("all", "sm")}<span class="nav-label">More</span></button></nav>
-    <div class="side-foot">${waitingLink("waiting-pill", "wait for you")}
-    <button class="machine-pill ${live ? "is-live" : "is-down"}" type="button" data-action="machine" data-entry="machine" aria-haspopup="dialog"><span class="pulse ${live ? "on" : ""}"></span><span class="nav-label">${esc(live ? machineText() : "Reconnecting")}</span></button>
-    ${settingsLink("settings-link")}</div>`;
+      .join("")}</nav>
+    <div class="side-foot">${machinePanel()}</div>`;
 }
 
 function appBar(): string {
   const open = app.classList.contains("side-open");
   return `<button class="menu-button" type="button" data-action="menu" aria-controls="side" aria-expanded="${open}" aria-label="Menu">${icon("menu", "sm")}</button>
     <span class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></span>
-    <span class="bar-gap"></span>
-    ${waitingLink("waiting-pill", "wait for you")}`;
+    <span class="bar-gap"></span>`;
 }
 
-function moreMenu(): string {
+function placeTabs(): string {
   const here = route();
-  const items = navItems();
-  const link = (i: NavItem) => `<li>${primaryLink(i, here)}</li>`;
-  return `<div class="more-menu"><h2>More</h2><p class="muted">Every page of the app. The project board, assets and history take these over in the next releases.</p>
-    <ul class="more-primary">${items
-      .filter((i) => i.place === "primary")
-      .map(link)
-      .join("")}</ul>
-    <ul>${items
-      .filter((i) => i.place === "more")
-      .map(link)
-      .join("")}<li>${settingsLink("")}</li></ul>
-    <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
-}
-
-function machinePanel(): string {
-  const m = state.monitor;
-  const fleet = state.summary?.fleet;
-  const agents = state.home?.running.filter((item) => item.who.startsWith("agent ")) ?? [];
-  const rentals = state.summary?.rentals;
-  const section = (title: string, body: string, href?: string, action?: string) =>
-    `<section><h3>${esc(title)}</h3><p>${body}</p>${href && action ? `<a data-nav href="${href}">${esc(action)}</a>` : ""}</section>`;
-  return `<div class="machine-body"><h2>Agents and compute</h2>
-    ${section(
-      "Agents",
-      fleet
-        ? agents.length
-          ? esc(agents.map((a) => a.text).join(" · "))
-          : "No agent works on this project now. An agent can review, redraw or run a stage for you."
-        : "No agent is set up for this project.",
-      fleet ? ROUTE_PATH.fleet : undefined,
-      "Open Fleet",
-    )}
-    ${section("Local GPU", m ? esc(m.gpu.busy ? `Busy: ${m.gpu.detail || "in use"}` : "Idle. Runs previews and cutout.") : "Checking…", ROUTE_PATH.monitor, "Open Generation")}
-    ${section("Rented GPU", rentals ? "On. Batch A and B rent one when they run." : "Off. Batch A and B need it: add a key and a ceiling in Settings.", ROUTE_PATH.settings, "Open Settings")}
-    ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline. It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
-    <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
-}
-
-function reviewTabs(): string {
-  const here = route();
-  return `<nav class="seg" aria-label="Review sections">${navItems()
-    .filter((i) => REVIEW_ROUTES.includes(i.route))
-    .map(
-      (i) =>
-        `<a href="${ROUTE_PATH[i.route]}" data-nav${current(i.route === here)}><span>${esc(i.route === "review" ? "To review" : i.short)}</span>${countBadge(i)}</a>`,
-    )
+  const tabs = ROUTES.filter((r) => PAGE[r].tab && PAGE[r].place === PAGE[here].place);
+  if (!tabs.length) return "";
+  return `<nav class="seg" aria-label="${esc(placeOf(here).label)} views">${tabs
+    .map((r) => `<a href="${ROUTE_PATH[r]}" data-nav${current(r === here)}><span>${esc(PAGE[r].tab)}</span></a>`)
     .join("")}</nav>`;
 }
 
-const head = (key: IconKey, title: string, tools = "") =>
-  `<div class="topbar"><h1>${icon(key, "lg")} ${title}</h1>${tools}</div>`;
+const head = (tools = "") => `<div class="topbar"><h1>${esc(routeLabel(route()))}</h1>${tools}</div>${placeTabs()}`;
 const waitingFor = (key: IconKey, message: string) =>
   `<div class="empty" role="status">${icon(key)}<p>${message}</p></div>`;
 
@@ -1041,18 +922,19 @@ function refreshAgo() {
 
 function render() {
   const views: Record<Route, () => string> = {
-    start: startView,
     overview: overviewView,
     monitor: monitorView,
     qa: qaView,
     runs: runsView,
     workflow: workflowView,
     review: reviewView,
+    inbox: inboxView,
+    capabilities: capabilitiesView,
     waiting: () => decidedView("commented"),
     approved: () => decidedView("approved"),
     all: allView,
     gallery: galleryView,
-    fleet: fleetView,
+    fleet: () => (state.summary?.fleet ? fleetView() : agentsSetupView()),
     settings: settingsView,
     pipeline: pipelineView,
     "step-kinds": () => concernView("step-kinds"),
@@ -1067,8 +949,6 @@ function render() {
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
-  patch(regions.more, moreMenu());
-  patch(regions.machine, machinePanel());
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1080,7 +960,7 @@ function render() {
   showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${titleCounts()}${[state.summary?.title ?? "thurcast", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
+  document.title = `${titleCounts()}${[routeLabel(r), state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : "", state.summary?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -1127,7 +1007,7 @@ function thumb(path: string, tag: string, group: string, index: number): string 
 function monitorView(): string {
   const m = state.monitor;
   const c = state.summary?.counts;
-  if (!m) return `${head("monitor", "Generation")}${waitingFor("live", "Connecting…")}`;
+  if (!m) return `${head()}${waitingFor("live", "Connecting…")}`;
   const cov = m.coverage;
   const pctOf = (n: number) => (cov.total ? (n / cov.total) * 100 : 0);
   const hourly = m.throughput.hourly;
@@ -1142,7 +1022,7 @@ function monitorView(): string {
   const doneRows = m.pipeline.rows.filter((r) => r.state === "done");
   const openRows = m.pipeline.rows.filter((r) => r.state !== "done");
   return `
-  ${head("monitor", "Generation", `<div class="chips" role="group" aria-label="Chart range"><button class="chip" aria-pressed="${state.chartRange === 24}" data-range="24">24 h</button><button class="chip" aria-pressed="${state.chartRange === 168}" data-range="168">7 d</button></div>`)}
+  ${head(`<div class="chips" role="group" aria-label="Chart range"><button class="chip" aria-pressed="${state.chartRange === 24}" data-range="24">24 h</button><button class="chip" aria-pressed="${state.chartRange === 168}" data-range="168">7 d</button></div>`)}
   <div class="cards">
     <div class="card"><div class="label">${icon("coverage", "sm")} Coverage</div><div class="kpi">${cov.covered}<small> / ${cov.total}</small></div>
       <div class="bar"><i style="width:${pctOf(cov.covered)}%;background:var(--moss)"></i><i style="width:${pctOf(cov.partial)}%;background:var(--gold)"></i></div>
@@ -1204,7 +1084,7 @@ function setFilter(key: string, value: string | undefined) {
 
 function qaView(): string {
   const items = state.findings;
-  if (!items) return `${head("qa", "QA findings")}${waitingFor("qa", "Loading findings…")}`;
+  if (!items) return `${head()}${waitingFor("qa", "Loading findings…")}`;
   const f = filters();
   const status = f.get("status") ?? "open";
   const severity = f.get("severity");
@@ -1229,7 +1109,7 @@ function qaView(): string {
       label: `${x.asset} · ${x.view ?? ""} · ${i ? `redraw ${x.redraw?.round}` : `flagged ${x.round}`}`,
     }));
   return `
-  ${head("qa", "QA findings", `<span class="mono" role="status">${matches.length} of ${items.length}</span>`)}
+  ${head(`<span class="mono" role="status">${matches.length} of ${items.length}</span>`)}
   <div class="filters">
     <label class="search">${icon("search", "sm")}<input type="search" id="finding-search" aria-label="Search findings" placeholder="Search asset or text" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     <div class="filter-row" data-keep-scroll="status" role="group" aria-label="Status">
@@ -1328,9 +1208,10 @@ function filteredAssets(): Asset[] {
 
 function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
   const params = filters();
+  params.delete("filter");
   if (asset) params.set("asset", asset);
   else params.delete("asset");
-  return `${ROUTE_PATH[page]}${params.size ? `?${params}` : ""}`;
+  return routeHref(page, Object.fromEntries(params));
 }
 
 function filteredWithOpenAsset(): Asset[] {
@@ -1467,7 +1348,7 @@ function qaSummary(item: ReviewItem, asset: Asset | undefined): string {
   const open = found.filter((f) => f.open);
   const views = Object.keys(item.views).length;
   const every = found.length
-    ? `<a class="link-row" data-nav href="${ROUTE_PATH.qa}?status=all&q=${encodeURIComponent(item.asset)}">${found.length} QA ${found.length === 1 ? "finding" : "findings"} on this asset, ${open.length} open ${icon("next", "sm")}</a>`
+    ? `<a class="link-row" data-nav href="${esc(routeHref("qa", { status: "all", q: item.asset }))}">${found.length} QA ${found.length === 1 ? "finding" : "findings"} on this asset, ${open.length} open ${icon("next", "sm")}</a>`
     : "";
   if (open.length) {
     return `<div class="qa-warn">${icon("alert", "sm")} <span>${open.length} open QA ${open.length === 1 ? "finding" : "findings"}</span></div>
@@ -1481,7 +1362,7 @@ function qaSummary(item: ReviewItem, asset: Asset | undefined): string {
 function reviewView(): string {
   const all = route() === "all";
   const titled = (tools = "") =>
-    `${all ? head("all", "All assets", tools) : head("review", "Review queue", tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : reviewTabs()}`;
+    `${all ? head(tools) : head(tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : `<div class="crumb"><a class="btn ghost" data-nav href="${ROUTE_PATH.inbox}">${icon("back")} Back to the inbox</a></div>`}`;
   if (!state.review) return `${titled()}${waitingFor("review", "Loading the review queue…")}`;
   const queue = reviewQueue();
   const item = currentItem();
@@ -1568,7 +1449,7 @@ function assetFilters(every: Asset[]): string {
 
 function galleryView(): string {
   if (galleryAsset() !== null) return galleryAssetView();
-  if (!state.review) return `${head("gallery", "Gallery")}${waitingFor("gallery", "Loading every asset…")}`;
+  if (!state.review) return `${head()}${waitingFor("gallery", "Loading every asset…")}`;
   const every = allAssets();
   const matches = filteredAssets();
   const kinds = [...new Set(matches.map((a) => a.kind ?? ""))].sort();
@@ -1585,7 +1466,7 @@ function galleryView(): string {
       return `<section class="kind-group"><h2>${kindIcon(kind)}${esc(kind || "no kind")} <span class="mono">${members.length}</span></h2><div class="gallery-grid">${members.map(tile).join("")}</div></section>`;
     })
     .join("");
-  return `${head("gallery", "Gallery", `<span class="mono" role="status">${matches.length} of ${every.length}</span>`)}
+  return `${head(`<span class="mono" role="status">${matches.length} of ${every.length}</span>`)}
   ${assetFilters(every)}
   ${groups || `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`}`;
 }
@@ -1595,10 +1476,10 @@ function galleryAssetView(): string {
   const back = `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}">${icon("back")} Back to the gallery</a></div>`;
   const timeline = state.timelineOf === id ? state.timeline : undefined;
   if (timeline === "failed")
-    return `${head("gallery", "Gallery")}${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
+    return `${head()}${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
   if (timeline === "missing")
-    return `${head("gallery", "Gallery")}${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
-  if (!timeline) return `${head("gallery", "Gallery")}${back}${waitingFor("gallery", "Loading the asset…")}`;
+    return `${head()}${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
+  if (!timeline) return `${head()}${back}${waitingFor("gallery", "Loading the asset…")}`;
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
@@ -1612,12 +1493,12 @@ function galleryAssetView(): string {
         <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
-  return `${head("gallery", "Gallery")}${back}
+  return `${head()}${back}
   <article class="gallery-asset">
     <div class="gallery-head">
       <div><h2>${kindIcon(timeline.kind)}${esc(id)}</h2>
       <div class="meta">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")} · ${current.length} ${current.length === 1 ? "view" : "views"}${asset ? ` <span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""}</div></div>
-      ${asset ? `<a class="btn to-review" data-nav href="${ROUTE_PATH.all}?asset=${encodeURIComponent(id)}">${icon("review")} Review this asset</a>` : ""}
+      ${asset ? `<a class="btn to-review" data-nav href="${esc(routeHref("all", { asset: id }))}">${icon("review")} Review this asset</a>` : ""}
     </div>
     <div class="gallery-views">${current
       .map(
@@ -1632,7 +1513,7 @@ function galleryAssetView(): string {
 
 function allView(): string {
   if (openAsset() !== null) return reviewView();
-  const title = (tools = "") => `${head("all", "All assets", tools)}${reviewTabs()}`;
+  const title = (tools = "") => `${head(tools)}`;
   if (!state.review) return `${title()}${waitingFor("all", "Loading every asset…")}`;
   const every = allAssets();
   const matches = filteredAssets();
@@ -1654,13 +1535,11 @@ function allView(): string {
 }
 
 function decidedView(kind: "commented" | "approved"): string {
-  const title = kind === "approved" ? "Approved" : "Waiting on a redraw";
-  const headerIcon: IconKey = kind === "approved" ? "approved" : "waiting";
-  if (!state.review) return `${head(headerIcon, title)}${reviewTabs()}${waitingFor("review", "Loading…")}`;
+  if (!state.review) return `${head()}${waitingFor("review", "Loading…")}`;
   const items = state.review[kind];
   if (!items.length)
-    return `${head(headerIcon, title)}${reviewTabs()}<div class="empty">${icon("empty")}<p>${kind === "approved" ? "Nothing approved yet." : "No comment waits on a redraw."}</p></div>`;
-  return `${head(headerIcon, title, `<span class="mono">${items.length}</span>`)}${reviewTabs()}
+    return `${head()}<div class="empty">${icon("empty")}<p>${kind === "approved" ? "Nothing approved yet." : "No comment waits on a redraw."}</p></div>`;
+  return `${head(`<span class="mono">${items.length}</span>`)}
   <div class="tiles">${items
     .map((item) => {
       const views = Object.keys(item.views);
@@ -1744,9 +1623,9 @@ const concernView = (concern: Concern) =>
   );
 
 function fleetView(): string {
-  if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
+  if (!state.fleet) return `${head()}${waitingFor("fleet", "Loading Fleet…")}`;
   const control = state.summary?.fleetControl;
-  return `${head("fleet", "Fleet", `${startControl(control)}<span class="mono">${state.fleet.length} tasks</span>`)}
+  return `${head(`${startControl(control)}<span class="mono">${state.fleet.length} tasks</span>`)}
   <div class="fleet">${state.fleet
     .map((t) => {
       const waits = [
@@ -2021,22 +1900,14 @@ document.addEventListener("click", (event) => {
     return;
   const box = state.lightbox;
   switch (action) {
+    case "inbox-pick":
+      state.inboxPick = target.closest<HTMLElement>("[data-asset]")?.dataset.asset;
+      render();
+      if (narrowWindow.matches || matchMedia("(max-width: 900px)").matches)
+        document.querySelector(".inbox-detail")?.scrollIntoView({ block: "start" });
+      return;
     case "menu":
       return openSidebar(true);
-    case "open-more":
-      openSidebar(false);
-      return regions.more.showModal();
-    case "machine":
-      openSidebar(false);
-      regions.machine.showModal();
-      getJson<HomeReport>("/api/home").then(
-        (report) => {
-          state.home = report;
-          render();
-        },
-        () => undefined,
-      );
-      return;
     case "prev-asset":
       return stepAsset(-1);
     case "next-asset":
@@ -2162,7 +2033,7 @@ document.addEventListener("change", (event) => {
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
   if (target.matches("select[data-project]"))
     location.assign(
-      `/p/${encodeURIComponent((target as HTMLSelectElement).value)}${SECTION_PATH[route() === "fleet" ? "overview" : route()]}`,
+      `/p/${encodeURIComponent((target as HTMLSelectElement).value)}${routeHref(route()).slice(BASE.length)}`,
     );
 });
 
@@ -2396,7 +2267,7 @@ setInterval(() => {
   if (terminalOpen() && !document.hidden) refreshFleet().then(render, () => undefined);
 }, FLEET_REFRESH_MS);
 
-if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.start);
+if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.workflow);
 Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(
   ([sprite, summary]) => {
     const holder = document.createElement("div");
@@ -2482,44 +2353,7 @@ function swatchGrid(swatches: (Swatch & { mark?: string })[], editable: boolean)
 
 const STATUS_TONE: Record<string, string> = { proposed: "wait", sampled: "warn", accepted: "ok", rejected: "attn" };
 
-const HOME_BLOCKS: {
-  key: "running" | "waiting" | "blocked" | "recent";
-  title: string;
-  icon: IconKey;
-  empty: string;
-}[] = [
-  {
-    key: "waiting",
-    title: "Waiting for you",
-    icon: "waiting",
-    empty: "Nothing waits on you. Design picks, approvals, reviews and agent questions show up here.",
-  },
-  { key: "running", title: "Running now", icon: "live", empty: "Nothing runs. Queue a batch to start." },
-  {
-    key: "blocked",
-    title: "Blocked",
-    icon: "alert",
-    empty:
-      "Nothing is blocked. A batch you stopped, rentals that are off, a gate or a failed job shows up here with its cause.",
-  },
-  {
-    key: "recent",
-    title: "Recent",
-    icon: "history",
-    empty: "Nothing finished yet. Finished and failed jobs and agent results show up here.",
-  },
-];
-
-function homeItem(item: HomeItem): string {
-  const when = item.since ? ` · ${ago(Date.parse(item.since))}` : "";
-  const action = item.action
-    ? `<a class="btn ghost" data-nav href="${esc(item.action.href)}">${esc(item.action.label)}</a>`
-    : "";
-  return `<li><span class="home-text">${esc(item.text)}</span><span class="mono note">${esc(item.who)}${when}</span>${action}</li>`;
-}
-
 const START_STATES: ChipState[] = ["waiting-for-you", "running", "queued", "blocked", "failed", "done"];
-const projectPath = (id: string, page: string) => `/p/${encodeURIComponent(id)}${page}`;
 
 function projectState(p: StartProject): string {
   const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
@@ -2530,34 +2364,6 @@ function projectState(p: StartProject): string {
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))
     .join("")}</div>`;
-}
-
-function startProject(p: StartProject): string {
-  const here = p.id === state.summary?.project.id;
-  return `<section class="panel start-project" data-project="${esc(p.id)}"${here ? ` aria-current="true"` : ""}>
-    <div class="start-project-head"><h3><a data-nav href="${projectPath(p.id, "/start")}">${esc(p.name)}</a></h3><span class="muted">${p.assets} ${p.assets === 1 ? "asset" : "assets"}</span></div>
-    ${projectState(p)}
-    <a class="btn ghost" data-nav href="${projectPath(p.id, "/workflow")}">Open the board</a></section>`;
-}
-
-function startView(): string {
-  const report = state.home;
-  const start = state.start;
-  const strip = state.stages ? stageStrip(state.stages.pipeline.stages, state.stages.places) : "";
-  const intro = `<section class="panel start-intro"><h1>${esc(PITCH.short)}</h1><p class="muted">${esc(PITCH.body)}</p>${strip}</section>`;
-  if (!report || !start) return `${intro}${waitingFor("home", "Loading Start…")}`;
-  const blocks = HOME_BLOCKS.map(
-    (block) =>
-      `<section class="panel home-block" data-home="${block.key}"${block.key === "waiting" ? ` id="waiting"` : ""}><h2>${icon(block.icon)} ${block.title}</h2>${
-        report[block.key].length
-          ? `<ul class="home-list">${report[block.key].map(homeItem).join("")}</ul>`
-          : `<p class="muted home-empty">${esc(block.empty)}</p>`
-      }</section>`,
-  ).join("");
-  return `${intro}<div class="start">
-    <div class="start-projects"><div class="start-projects-head"><h2>Projects · ${start.projects.length}</h2><a class="btn ghost" href="/welcome">New project</a></div>${start.projects.map(startProject).join("")}</div>
-    <div class="start-now"><h2 class="sr-only">${esc(state.summary?.project.name ?? "")}</h2>${blocks}</div></div>
-    <a class="link-row" data-nav href="${ROUTE_PATH.overview}">Counters: Overview ${icon("next", "sm")}</a>`;
 }
 
 function overviewView(): string {
@@ -2571,7 +2377,7 @@ function overviewView(): string {
     ${card("/review/waiting", "waiting", "Waiting on redraw", c?.commented ?? "…", "commented by you")}
     ${card("/monitor/qa", "qa", "Open QA findings", c?.openFindings ?? "…", `${c?.waitingQa ?? 0} assets wait for QA`)}
   </div>`;
-  const header = head("overview", "Overview");
+  const header = head();
   const device = deviceView(true);
   if (!state.summary?.palette) return `${header}${kpis}${device}`;
   const pal = state.palette;
@@ -3127,6 +2933,12 @@ function picksAgain(asset: string, run: Run, step: Step): boolean {
   return isPreviewGate(step) && Boolean(steps?.picks?.length) && newestPreviewRun === run;
 }
 
+const decideInReview = (asset: string) =>
+  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
+
+const stepDecision = (asset: string, run: Run, step: Step) =>
+  awaitsReview(run.steps, step) ? decideInReview(asset) : stepActions(asset, run, step);
+
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment on the Review page</a></p>`;
@@ -3237,7 +3049,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}
     ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`)}
-    ${metrics}${checks}${findings}${decisions}${stepActions(asset, run, step)}${state.steps?.runner && step.kind === "stage" && step.round && step.outputs.length ? rerunButton(asset, step.stage, step.round) : ""}
+    ${metrics}${checks}${findings}${decisions}${stepDecision(asset, run, step)}${state.steps?.runner && step.kind === "stage" && step.round && step.outputs.length ? rerunButton(asset, step.stage, step.round) : ""}
     ${step.log ? `<details class="log"><summary>Log</summary><pre>${esc(step.log)}</pre></details>` : ""}
   </li>`;
 }
@@ -3258,10 +3070,10 @@ function runMatches(run: Run): boolean {
 function runsView(): string {
   const report = state.steps;
   const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
-  if (!report) return `${head("runs", "Runs")}${waitingFor("queue", "Loading the runs…")}`;
+  if (!report) return `${head()}${waitingFor("queue", "Loading the runs…")}`;
   const rentals = rentalsCard(report.rentals);
   if (!report.runner && !report.live)
-    return `${head("runs", "Runs")}${rentals}${waitingFor("runs", "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.")}`;
+    return `${head()}${rentals}${waitingFor("runs", "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.")}`;
   const runs = report.assets
     .flatMap((asset) => asset.runs.map((run) => ({ asset, run })))
     .filter(({ run }) => runMatches(run));
@@ -3284,7 +3096,7 @@ function runsView(): string {
       </li>`;
     })
     .join("");
-  return `${head("runs", "Runs", tools)}${rentals}${stageTable(report)}
+  return `${head(tools)}${rentals}${stageTable(report)}
     ${rows ? `<ul class="runs" aria-label="Runs">${rows}</ul>` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`;
 }
 
@@ -3329,7 +3141,7 @@ function gateActionsFor(asset: GraphNodeData["assets"][number]): string {
     .find((candidate) => candidate.id === asset.asset)
     ?.runs.find((r) => r.batch === asset.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.gate === "owner" && s.stage === asset.stage);
-  return run && step && asset.state === "waiting-for-you" ? stepActions(asset.asset, run, step) : "";
+  return run && step && asset.state === "waiting-for-you" ? stepDecision(asset.asset, run, step) : "";
 }
 
 function nodePanel(node: WorkflowGraph["nodes"][number]): string {
@@ -3448,13 +3260,91 @@ function stageRow(row: StageRow): string {
   </li>`;
 }
 
+const placeIntro = (line: string, lead: string, tools = "") =>
+  `<p class="place-crumb mono">${esc(state.summary?.project.name ?? "")} / ${esc(line)}</p>${head(tools)}<p class="place-lead">${esc(lead)}</p>`;
+
+function inboxDetail(item: InboxItem, label: string): string {
+  const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;
+  if (item.stage === "images")
+    return `${top}<p>Its drawn views wait for your approval or a comment.</p><a class="btn approve" data-nav href="${ROUTE_PATH.review}">${icon("review", "sm")} Open the image review</a>`;
+  const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
+  const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
+  if (!run || !step) return `${top}${waitingFor("review", "Loading…")}`;
+  const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
+  const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
+  const nextBox = `<div class="inbox-next"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
+  const actions = stepActions(item.asset, run, step);
+  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${nextBox}`;
+}
+
+function waitingPill(linked: boolean): string {
+  const n = state.inbox?.total ?? state.summary?.counts.review ?? 0;
+  const text = `<span aria-hidden="true">◆</span> ${n} waiting for you`;
+  return linked
+    ? `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}">${text}</a>`
+    : `<span class="pill-waiting" data-waiting-count="${n}">${text}</span>`;
+}
+
+function inboxView(): string {
+  const intro = placeIntro(
+    "review · every gate where a person decides",
+    "One inbox for every decision the pipeline waits on: design picks, view approvals, shape winners, QA passes and redo requests.",
+    waitingPill(false),
+  );
+  if (!state.inbox) return `${intro}${waitingFor("review", "Loading the inbox…")}`;
+  const agentNote = `<p class="inbox-agent-note">Gates an <b>agent</b> decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
+  const items = state.inbox.groups.flatMap((g) => g.items.map((item) => ({ item, label: g.label })));
+  if (!items.length)
+    return `${intro}<div class="empty">${icon("empty")}<p>Nothing waits for you.</p></div>${agentNote}`;
+  const picked =
+    items.find(({ item }) => item.asset === (state.inboxPick ?? filters().get("asset"))) ??
+    (items[0] as (typeof items)[number]);
+  const groups = state.inbox.groups
+    .map(
+      (g) =>
+        `<section class="inbox-group" data-gate-stage="${esc(g.stage)}"><h2><span class="stage-tag mono">stage ${g.n}</span> ${esc(g.label)}</h2><ul>${g.items
+          .map(
+            (item) =>
+              `<li><button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === picked.item}"><span class="mark" aria-hidden="true">◆</span><b>${esc(item.asset)}</b><span class="note">round ${esc(item.round)}</span></button></li>`,
+          )
+          .join("")}</ul></section>`,
+    )
+    .join("");
+  return `${intro}<div class="inbox"><div class="inbox-list">${groups}${agentNote}</div>
+    <section class="inbox-detail panel" aria-label="Decision">${inboxDetail(picked.item, picked.label)}</section></div>`;
+}
+
+function agentsSetupView(): string {
+  return `${placeIntro("agents", "Agents review, redraw and run stages for you. They run through Fleet.")}
+    <section class="panel agents-setup"><h2>Fleet is not set up for this project</h2>
+    <p>Install Fleet, then add a <code class="mono">fleet</code> entry to this project in the dashboard config. Agents then show here: spawn one, answer its questions, pause it or type in its terminal.</p>
+    <a class="btn approve" data-nav href="${ROUTE_PATH.settings}">${icon("settings", "sm")} Open Settings</a></section>`;
+}
+
+function capabilitiesView(): string {
+  return `${placeIntro("capabilities", "What the file, the CLI and the API can each do, and which page does the same.")}
+    <div class="empty">${icon("all")}<p>The capabilities table comes with the next release.</p></div>`;
+}
+
 function workflowView(): string {
   const report = state.workflow;
   const pipeline = state.stages;
-  if (!report || !pipeline) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
+  const stageCount = pipeline?.pipeline.stages.length;
+  const intro = (tools = "") =>
+    placeIntro(
+      `pipeline${pipeline ? ` version ${pipeline.version} · ${stageCount} stages` : ""}`,
+      "One list of stages is the board, the workflow and the settings. A column is a stage: each says what it does, where it runs, who decides and where its files land.",
+      tools,
+    );
+  if (!report || !pipeline) return `${intro()}${waitingFor("queue", "Loading the pipeline…")}`;
+  const current = state.start?.projects.find((p) => p.id === state.summary?.project.id);
+  const firstUse =
+    current && (current.assets === 0 || current.neverRun === current.assets)
+      ? `<section class="panel first-use" data-project="${esc(current.id)}">${projectState(current)}</section>`
+      : "";
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
-  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}${steps && report.nodes.length ? graphTools() : ""}</div>`;
+  const tools = `<div class="workflow-tools">${waitingPill(true)}${report.nodes.length ? toggle : ""}${pipelineLink()}${steps && report.nodes.length ? graphTools() : ""}</div>`;
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""
@@ -3462,10 +3352,10 @@ function workflowView(): string {
   const spend = report.rentals.spent > 0 || report.rentals.ceiling !== null ? spendCard(report) : "";
   const rows = `<ol class="workflow-simple card" aria-label="Stages">${stageRows(report, pipeline).map(stageRow).join("")}</ol>`;
   if (!report.nodes.length)
-    return `${head("lanes", "Workflow", tools)}<p class="mono note">No run is in the queue yet.</p>${rows}`;
-  if (!steps) return `${head("lanes", "Workflow", tools)}${notice}${spend}${rows}`;
+    return `${intro(tools)}${firstUse}<p class="mono note">No run is in the queue yet.</p>${rows}`;
+  if (!steps) return `${intro(tools)}${firstUse}${notice}${spend}${rows}`;
   const selected = report.nodes.find((node) => node.id === state.graphNode);
-  return `${head("lanes", "Workflow", tools)}${notice}${spend}
+  return `${intro(tools)}${firstUse}${notice}${spend}
     <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
 }
 
@@ -3649,6 +3539,7 @@ async function reviewStep(holder: HTMLElement, action: string, clicked?: HTMLEle
     );
     state.steps = await getJson<StepsReport>("/api/steps");
     if (route() === "workflow") state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
+    [state.inbox, state.summary] = await Promise.all([getJson<Inbox>("/api/inbox"), getJson<Summary>("/api/summary")]);
   } catch (error) {
     toast(`Not recorded: ${(error as Error).message}`, "error");
   } finally {
@@ -3678,15 +3569,6 @@ document.addEventListener("input", (event) => {
 const RUNS_REFRESH_MS = 5000;
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
-  if (route() === "start" && !document.hidden)
-    Promise.all([getJson<HomeReport>("/api/home"), getJson<StartReport>("/api/start")])
-      .then(([report, start]) => {
-        if (JSON.stringify([report, start]) === JSON.stringify([state.home, state.start])) return;
-        state.home = report;
-        state.start = start;
-        render();
-      })
-      .catch(() => undefined);
   if (route() !== "runs" || typing || state.stepSending || document.hidden) return;
   getJson<StepsReport>("/api/steps")
     .then((report) => {

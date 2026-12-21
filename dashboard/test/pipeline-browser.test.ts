@@ -64,7 +64,7 @@ describe("the pipeline editor in a browser", {
   const ICON_OF = (selector: string) =>
     `[...document.querySelectorAll('${selector}')].map((el) => el.querySelector('svg.ic use')?.getAttribute('href') ?? '')`;
 
-  test("every stage row and every Start strip cell shows its step kind's icon, and a gate its own", async () => {
+  test("every stage row and every preview column shows its step kind's icon, and a gate its own", async () => {
     await browser.open(`${base}/p/lantern/settings/pipeline`, "document.querySelector('.pl-row')");
     const rows = await browser.evaluate<string[]>(ICON_OF(".pl-row"));
     assert.deepEqual(
@@ -73,13 +73,6 @@ describe("the pipeline editor in a browser", {
     );
     const columns = await browser.evaluate<string[]>(ICON_OF(".pl-preview li"));
     assert.deepEqual(columns, rows);
-    await browser.open(`${base}/p/lantern/start`, "document.querySelector('.stage-cell')");
-    const cells = await browser.evaluate<string[]>(ICON_OF(".stage-cell"));
-    assert.equal(cells.length, 7);
-    assert.ok(
-      cells.every((href) => /#[a-z0-9-]+$/.test(href)),
-      cells.join(", "),
-    );
   });
 
   test("a stage's step kind, GPU name, storage root and what its gate reviews are edited in the panel", async () => {

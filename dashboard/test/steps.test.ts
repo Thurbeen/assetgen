@@ -473,29 +473,30 @@ describe("every step of every run, through the dashboard", () => {
     assert.deepEqual(counts.counts.runs, { failed: 0, running: 0 });
   });
 
-  test("in a browser, History sits in the sidebar, and in More on a phone, flagged when a run failed or is running", {
+  test("in a browser, Activity sits in the sidebar at every size, flagged when a run failed or is running", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     const runsLink = (region: string) =>
-      `(() => { const a = [...document.querySelectorAll("${region} a[data-nav]")].find((a) => a.getAttribute("href").endsWith("/runs")); if (!a || !a.getBoundingClientRect().height) return null; const c = a.querySelector(".count"); return { count: c?.textContent ?? "", tone: c ? [...c.classList].filter((k) => k !== "count").join(" ") : "", current: a.getAttribute("aria-current") }; })()`;
+      `(() => { const a = [...document.querySelectorAll("${region} a[data-nav]")].find((a) => a.getAttribute("href").endsWith("/activity")); if (!a || !a.getBoundingClientRect().height) return null; const c = a.querySelector(".count"); return { count: c?.textContent ?? "", tone: c ? [...c.classList].filter((k) => k !== "count").join(" ") : "", current: a.getAttribute("aria-current") }; })()`;
     try {
-      for (const [viewport, region] of [
-        [VIEWPORTS.find((v) => v.name === "desktop"), "#side"],
-        [VIEWPORTS.find((v) => v.name === "phone-390"), "#more"],
-      ] as const) {
+      const region = "#side";
+      for (const viewport of [
+        VIEWPORTS.find((v) => v.name === "desktop"),
+        VIEWPORTS.find((v) => v.name === "phone-390"),
+      ]) {
         const reveal = () =>
-          region === "#more"
-            ? browser.evaluate(`document.querySelector('#side [data-action="open-more"]').click()`)
-            : undefined;
+          viewport?.name === "desktop"
+            ? undefined
+            : browser.evaluate(`document.querySelector('[data-action="menu"]').click()`);
         await browser.viewport(viewport as (typeof VIEWPORTS)[number]);
-        await browser.open(`${base}/p/demo/overview`, "document.querySelector('.count')");
+        await browser.open(`${base}/p/demo/assets`, "document.querySelector('.count')");
         await reveal();
-        await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the failed run on Runs`);
+        await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the failed run on Activity`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "warn", current: null });
         await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
         await reveal();
-        await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the running run on Runs`);
+        await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the running run on Activity`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "live", current: "page" });
         const layout = await browser.evaluate<{ head: number; wrapped: string[] }>(
           `(() => ({ head: Math.round(document.querySelector(".run-head").getBoundingClientRect().height), wrapped: [...document.querySelectorAll(".stage-table th")].filter((th) => th.getClientRects().length > 1 || th.scrollWidth > th.clientWidth + 1 || th.getBoundingClientRect().height > 40).map((th) => th.textContent) }))()`,
@@ -508,7 +509,7 @@ describe("every step of every run, through the dashboard", () => {
     }
   });
 
-  test("in a browser, at desktop and phone sizes, a run opens on its steps and its stage is approved", {
+  test("in a browser, at desktop and phone sizes, a run opens on its steps and its stage is approved in Review", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
@@ -554,11 +555,9 @@ describe("every step of every run, through the dashboard", () => {
         "document.querySelector('.progress-block [role=progressbar]') && document.querySelector('.progress-block .series') && document.querySelector('.progress-block img')",
         "the training's progress bar, loss chart and checkpoint sample",
       );
-      await browser.open(`${base}/p/demo/runs`, "document.querySelector('.run')");
-      await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action=toggle-run]').click()`);
-      await browser.until("document.querySelector('.step')", "the steps of crate");
+      await browser.open(`${base}/p/demo/review?asset=crate`, "document.querySelector('.inbox-detail [data-step]')");
       await browser.evaluate(
-        `document.querySelector('[data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
+        `document.querySelector('.inbox-detail [data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
       );
       await browser.until("!document.querySelector('[data-step=\"crate|r1|concept\"]')", "the approval to land");
       const report = await steps();
@@ -589,8 +588,7 @@ describe("every step of every run, through the dashboard", () => {
     try {
       for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/gate2/runs`, "document.querySelector('.run')");
-        await browser.evaluate(`document.querySelector('[data-run="scout|a1"] [data-action=toggle-run]').click()`);
+        await browser.open(`${base}/p/gate2/review?asset=scout`, "document.querySelector('.inbox-detail')");
         await browser.until(`document.querySelector('${card}')`, `${viewport.name}: the gate 2 card`);
         assert.deepEqual(
           await browser.evaluate<string[]>(
@@ -648,8 +646,7 @@ describe("every step of every run, through the dashboard", () => {
     try {
       for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/tries/runs`, "document.querySelector('.run')");
-        await browser.evaluate(`document.querySelector('[data-run="scout|b-scout"] [data-action=toggle-run]').click()`);
+        await browser.open(`${base}/p/tries/review?asset=scout`, "document.querySelector('.inbox-detail')");
         await browser.until(`document.querySelector('${card}')`, `${viewport.name}: the winner card`);
         assert.deepEqual(
           await browser.evaluate<string[]>(

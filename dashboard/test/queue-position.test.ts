@@ -83,8 +83,11 @@ describe("the queue position and the running count", () => {
       assert.match(counter, /1 running/);
       assert.match(await browser.evaluate<string>("document.title"), /^\(1 running\) /);
 
-      await browser.evaluate(`document.querySelector('#side a[href="/p/demo/runs"]').click()`);
-      await browser.until("location.pathname === '/p/demo/runs' && document.querySelector('[data-run]')", "Runs");
+      await browser.evaluate(`document.querySelector('#side a[href="/p/demo/activity"]').click()`);
+      await browser.until(
+        "location.pathname === '/p/demo/activity' && document.querySelector('[data-run]')",
+        "Activity",
+      );
       await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action="toggle-run"]').click()`);
       await browser.until(`document.querySelector('[data-run="crate|b1"] .step .state-chip')`, "the steps of crate");
       assert.equal(

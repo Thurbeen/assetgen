@@ -55,7 +55,7 @@ function localSlots(steps: Step[]): HomeItem[] {
 
 export function home(input: HomeInput) {
   const base = `/p/${input.projectId}`;
-  const runsLink = { label: "Open the run", href: `${base}/runs` };
+  const runsLink = { label: "Open the run", href: `${base}/activity` };
   const live = input.assets.flatMap((asset) =>
     asset.runs.flatMap((run) => run.steps.map((step): Located => ({ asset: asset.id, run, step }))),
   );
@@ -96,7 +96,7 @@ export function home(input: HomeInput) {
       return {
         text: `${plural(count, "asset")} ${count === 1 ? "waits" : "wait"} for you at ${gate.label}`,
         who: "you",
-        action: { label: "Open the workflow", href: `${base}/workflow` },
+        action: { label: "Open Review", href: `${base}/review` },
       };
     });
   const reviews = input.positions.filter(({ status, gate }) => status === "waits-on-user" && !gate).length;
@@ -107,7 +107,7 @@ export function home(input: HomeInput) {
           {
             text: `${plural(reviews, "stage review")} ${reviews === 1 ? "waits" : "wait"} for you`,
             who: "you",
-            action: { label: "Open the runs", href: `${base}/runs` },
+            action: { label: "Open Review", href: `${base}/review` },
           },
         ]
       : []),
@@ -116,7 +116,7 @@ export function home(input: HomeInput) {
         (question): HomeItem => ({
           text: question.text ? `Agent ${task.name} asks: ${question.text}` : `Agent ${task.name} has an open question`,
           who: "you",
-          action: { label: "Answer in Fleet", href: `${base}/fleet` },
+          action: { label: "Answer in Agents", href: `${base}/agents` },
         }),
       ),
     ),
@@ -126,7 +126,7 @@ export function home(input: HomeInput) {
         (task): HomeItem => ({
           text: `Agent ${task.name} (${task.role}) waits for you in its terminal`,
           who: "you",
-          action: { label: "Open Fleet", href: `${base}/fleet` },
+          action: { label: "Open Agents", href: `${base}/agents` },
         }),
       ),
   ];

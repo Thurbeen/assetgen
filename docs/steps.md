@@ -1,6 +1,6 @@
 # Steps
 
-`stepsReport(store)` in `core/src/steps.ts` turns a store into the steps of every run, read-only, and `GET /p/<project>/api/steps` serves them to the Runs page. Nothing in the dashboard names a stage: any stage a batch names gives steps.
+`stepsReport(store)` in `core/src/steps.ts` turns a store into the steps of every run, read-only, and `GET /p/<project>/api/steps` serves them to the Activity page. Nothing in the dashboard names a stage: any stage a batch names gives steps.
 
 ```text
 queue entry (batch, its stages)   manifest records    reviews.json, findings.json   events.jsonl, logs/, jobs/<key>/progress.json
@@ -10,7 +10,7 @@ queue entry (batch, its stages)   manifest records    reviews.json, findings.jso
               stepsReport(store)  ──►  per asset, per run (batch):  [stage, its gate] × each stage of the batch
                            │
                            ▼
-              GET /p/<project>/api/steps  ──►  Runs page, workflow, graph
+              GET /p/<project>/api/steps  ──►  Activity page, Pipeline, graph
 ```
 
 Each stage of a run gives two steps: `<stage>`, done once its outputs are recorded, and `<stage>.gate`, done once the stage reached what its gate needs (`checked`, `qa-passed` or `approved`). A store with no `_pipeline/store.json` is not a runner store; if it holds version 1 or batch manifests it is a [live store](#live-stores).
@@ -40,7 +40,7 @@ A project of the dashboard config can rename and reorder steps: `"steps": { "lab
 
 ## Workflow
 
-The board's columns, the Workflow page's rows and its step graph, and the Start strip all come from the project's [pipeline](pipeline.md): a saved pipeline, else the config's `pipeline`, else one made from the config's `workflow`, else the default. The dashboard adds the adapter-training lane of `DEFAULT_WORKFLOW` to the graph, because training runs outside the asset pipeline.
+The board's columns and the Pipeline page's rows and step graph come from the project's [pipeline](pipeline.md): a saved pipeline, else the config's `pipeline`, else one made from the config's `workflow`, else the default. The dashboard adds the adapter-training lane of `DEFAULT_WORKFLOW` to the graph, because training runs outside the asset pipeline.
 
 `workflowReport` in `core/src/workflow.ts` places each asset in a lane of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces the lanes or the gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
 

@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
+import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+
+const chromium = findChromium();
+const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as (typeof VIEWPORTS)[number];
+
+const PLACES: [string, string][] = [
+  ["Pipeline", "/pipeline"],
+  ["Review", "/review"],
+  ["Assets", "/assets"],
+  ["Agents", "/agents"],
+  ["Activity", "/activity"],
+  ["Capabilities", "/capabilities"],
+  ["Settings", "/settings"],
+];
+
+const MOVED: [string, string][] = [
+  ["/", "/pipeline"],
+  ["/start", "/pipeline"],
+  ["/home", "/pipeline"],
+  ["/workflow", "/pipeline"],
+  ["/gallery", "/assets"],
+  ["/review/waiting", "/assets?filter=waiting"],
+  ["/review/approved", "/assets?filter=approved"],
+  ["/review/all", "/assets?filter=all"],
+  ["/runs", "/activity"],
+  ["/monitor", "/activity?tab=gpu"],
+  ["/monitor/qa", "/activity?tab=qa"],
+  ["/overview", "/activity?tab=overview"],
+  ["/fleet", "/agents"],
+];
+
+function gatedProject() {
+  const world = makeWorld();
+  const concept = [stage("concept", { gate: "owner" }), stage("shape", { needs: ["concept"] })];
+  assert.equal(addBatch(world, batch(world, "drafts", ["anvil", "bucket"], concept)).code, 0);
+  const shape = [stage("shape", { gate: "owner" })];
+  assert.equal(addBatch(world, batch(world, "late", ["anvil", "crate"], shape)).code, 0);
+  assert.equal(cli(world, "run").code, 0);
+  return world;
+}
+
+function configWith(projects: { id: string; name: string; store: string }[]) {
+  const file = join(tempDir("dashboard-nav"), "dashboard.json");
+  writeFileSync(file, JSON.stringify({ projects }));
+  return file;
+}
+
+describe("the left menu, its seven places and the Review inbox", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let dashboard: { server: ChildProcess; base: string };
+  const page = (path: string) => `${dashboard.base}/p/demo${path}`;
+  const menuLabels = () =>
+    browser.evaluate<string[]>(`[...document.querySelectorAll('#side .side-nav a')].map((a) => a.dataset.entry)`);
+
+  before(async () => {
+    const world = gatedProject();
+    dashboard = await startDashboard(["--config", configWith([{ id: "demo", name: "Demo", store: world.store }])]);
+    browser = await Browser.launch(chromium as string);
+    await browser.viewport(DESKTOP);
+  });
+
+  after(async () => {
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  test("the menu holds exactly the seven places, in order, and nothing is named more", async () => {
+    await browser.open(page("/pipeline"), "document.querySelector('#side .side-nav a')");
+    assert.deepEqual(
+      await menuLabels(),
+      PLACES.map(([label]) => label),
+    );
+    const hrefs = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll('#side .side-nav a')].map((a) => new URL(a.href).pathname)`,
+    );
+    assert.deepEqual(
+      hrefs,
+      PLACES.map(([, path]) => `/p/demo${path}`),
+    );
+    assert.equal(
+      await browser.evaluate<number>(
+        `document.querySelectorAll('[id*="more" i], dialog[class*="more" i], #side [class*="more" i], #bar [class*="more" i], [data-action="open-more"], [data-entry*="more" i]').length`,
+      ),
+      0,
+    );
+    assert.ok(await browser.evaluate<boolean>(`document.querySelector('#side .machine-pill') !== null`));
+    for (const path of ["/more", "/p/demo/more"])
+      assert.equal((await fetch(`${dashboard.base}${path}`)).status, 404, `${path} is not a page`);
+  });
+
+  test("each place's title is its menu label and its URL matches it", async () => {
+    for (const [label, path] of PLACES) {
+      await browser.open(
+        page(path),
+        `document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(label)}`,
+      );
+      assert.equal(await browser.evaluate<string>("location.pathname"), `/p/demo${path}`);
+      assert.equal(
+        await browser.evaluate<string>(`document.querySelector('#side [aria-current="page"]')?.dataset.entry`),
+        label,
+      );
+      assert.match(await browser.evaluate<string>("document.title"), new RegExp(`\\b${label}\\b`));
+    }
+  });
+
+  test("every old URL redirects to its new home with its tab or filter", async () => {
+    for (const [old, home] of MOVED) {
+      for (const [from, to] of [
+        [old, `/p/demo${home}`],
+        [`/p/demo${old}`, `/p/demo${home}`],
+      ]) {
+        if (from === "/p/demo/") continue;
+        const response = await fetch(`${dashboard.base}${from}`, { redirect: "manual" });
+        assert.equal(response.status, 302, `${from} answers ${response.status}`);
+        assert.equal(response.headers.get("location"), to, `${from} moves`);
+        assert.equal((await fetch(`${dashboard.base}${to}`)).status, 200, `${to} answers`);
+      }
+    }
+    const kept = await fetch(page("/runs?run=anvil%7Cdrafts"), { redirect: "manual" });
+    assert.equal(kept.headers.get("location"), "/p/demo/activity?run=anvil%7Cdrafts");
+    const both = await fetch(page("/review/all?asset=anvil"), { redirect: "manual" });
+    assert.equal(both.headers.get("location"), "/p/demo/assets?filter=all&asset=anvil");
+    for (const [label, path] of [
+      ["Assets", "/assets?filter=approved"],
+      ["Activity", "/activity?tab=gpu"],
+      ["Activity", "/activity?tab=qa"],
+    ]) {
+      await browser.open(
+        page(path),
+        `document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(label)}`,
+      );
+      assert.ok(
+        await browser.evaluate<boolean>(
+          `document.querySelector('main [aria-current="page"][href*="${path.split("?")[1]}"]') !== null`,
+        ),
+        `${path} marks its tab`,
+      );
+    }
+  });
+
+  test("Agents shows how to set Fleet up when it is not configured", async () => {
+    await browser.open(page("/agents"), "document.querySelector('main h1')");
+    assert.ok(await browser.evaluate<boolean>(`document.querySelector('main').textContent.includes("Fleet")`));
+    assert.ok(await browser.evaluate<boolean>(`document.querySelector('main a[href*="/settings"]') !== null`));
+  });
+
+  test("Review shows each waiting asset once, grouped by gate stage, and deciding removes it", async () => {
+    await browser.open(page("/review"), "document.querySelectorAll('.inbox-item').length === 3");
+    const items = await browser.evaluate<{ asset: string; stage: string }[]>(
+      `[...document.querySelectorAll('.inbox-item')].map((el) => ({ asset: el.dataset.asset, stage: el.closest('[data-gate-stage]').dataset.gateStage }))`,
+    );
+    assert.deepEqual(items.map((i) => i.asset).sort(), ["anvil", "bucket", "crate"]);
+    assert.deepEqual([...new Set(items.map((i) => i.stage))].sort(), ["concept", "shape"]);
+    const count = () =>
+      browser.evaluate<string>(`document.querySelector('#side [data-entry="Review"] .count')?.textContent`);
+    assert.equal(await count(), "3");
+    await browser.evaluate(`document.querySelector('.inbox-item[data-asset="bucket"]').click()`);
+    await browser.until(
+      `document.querySelector('.inbox-detail h2')?.textContent === "bucket"`,
+      "bucket's decision opens",
+    );
+    await browser.evaluate(`document.querySelector('.inbox-detail [data-action=step-approve]').click()`);
+    await browser.until(`!document.querySelector('.inbox-item[data-asset="bucket"]')`, "bucket leaves the inbox");
+    await browser.until(
+      `document.querySelector('#side [data-entry="Review"] .count')?.textContent === "2"`,
+      "the count drops",
+    );
+  });
+
+  test("run rows link to Review instead of deciding there", async () => {
+    await browser.open(page("/activity"), "document.querySelector('.run')");
+    await browser.evaluate(`document.querySelector('[data-run="crate|late"] [data-action=toggle-run]').click()`);
+    await browser.until("document.querySelector('.step')", "the steps of crate");
+    assert.equal(
+      await browser.evaluate<number>("document.querySelectorAll('main [data-action=step-approve]').length"),
+      0,
+    );
+    assert.ok(
+      await browser.evaluate<boolean>(`document.querySelector('main .step a[href$="/review?asset=crate"]') !== null`),
+    );
+  });
+});

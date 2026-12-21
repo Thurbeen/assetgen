@@ -68,9 +68,25 @@ A `projects` list makes one dashboard for several stores. Each entry takes the k
 
 ## Navigation and states
 
-The left sidebar holds the project switcher, then Start, Board (the workflow page), Assets (the gallery), History (the runs), More, the waiting count, the machine panel and Settings; every other page sits under More. On a window 760 px wide or 500 px tall or less, a menu button opens the sidebar, and following an entry closes it. `/` and `/home` redirect to `/p/<project id>/start`.
+The left menu is always shown on a wide window. It holds the project switcher, then the seven places, then the machine panel (local GPU, rented GPU, runner):
 
-An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`, built on `stepChip`). `counts.states` in `/api/summary` and each project in `/api/start` count assets this way, so the sidebar and Start show the same numbers. Each state's colours and mark are four tokens in `:root` of `web/app.css` (`--state-<state>-ink`, `-fill`, `-line`, `-mark`); `test/state-tokens.test.ts` fails on a state rule with a colour of its own.
+| Place | URL | Holds |
+| --- | --- | --- |
+| Pipeline | `/pipeline` | the stages, their state and what they cost; a project opens here |
+| Review | `/review` | every gate where a person decides, grouped by gate stage |
+| Assets | `/assets` | the asset grid; `?filter=waiting`, `approved` or `all` for the review lists |
+| Agents | `/agents` | Fleet Tasks, or how to set Fleet up when it is not configured |
+| Activity | `/activity` | the runs; `?tab=gpu`, `qa` or `overview` for the GPU and queue, QA findings and counters |
+| Capabilities | `/capabilities` | what the file, the CLI and the API can each do |
+| Settings | `/settings` | one page per concern |
+
+Each page's title is its menu label. On a window 760 px wide or 500 px tall or less, a menu button opens the menu, and following an entry closes it.
+
+Every earlier URL answers 302 with its new place, keeping its query: `/`, `/start`, `/home` and `/workflow` go to `/pipeline`; `/gallery` to `/assets`; `/review/waiting`, `/review/approved` and `/review/all` to `/assets?filter=…`; `/runs` to `/activity`; `/monitor`, `/monitor/qa` and `/overview` to `/activity?tab=gpu|qa|overview`; `/fleet` to `/agents`. Without a project in the path they go to the first project.
+
+Review is the one place where a person decides. `GET /api/inbox` lists each asset that waits on a person at most once, at the first gate it waits at, grouped by gate stage; images waiting in the review queue form one more group. Its `total` is the Review badge (`counts.review` in `/api/summary`). A gate an agent decides is not listed. Run rows and the graph's node panels link to the asset in Review instead of deciding there; picking a design again or restoring an earlier pick stays on the run row.
+
+An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`, built on `stepChip`). `counts.states` in `/api/summary` and each project in `/api/start` count assets this way, so the menu and the project list show the same numbers. Each state's colours and mark are four tokens in `:root` of `web/app.css` (`--state-<state>-ink`, `-fill`, `-line`, `-mark`); `test/state-tokens.test.ts` fails on a state rule with a colour of its own.
 
 ## Agents and spend
 
@@ -78,7 +94,7 @@ A pick, an approval, a redo or a stage run counts as an agent's when it carries 
 
 ## Fleet actions and terminals
 
-The Fleet page only reads (`fleet list task --json`, `fleet list changerequest --json`) unless the config switches more on. The dashboard never writes Fleet's store: every action is a `fleet` command, with its arguments passed separately, never through a shell.
+The Agents page only reads (`fleet list task --json`, `fleet list changerequest --json`) unless the config switches more on. The dashboard never writes Fleet's store: every action is a `fleet` command, with its arguments passed separately, never through a shell.
 
 ```json
 "fleet": {

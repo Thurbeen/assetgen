@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
 import type { Config, Dashboard } from "./config.ts";
+import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { fleetControlSummary } from "./orchestrate.ts";
 import { assetTimeline, findings, Refused, reviewState } from "./review.ts";
@@ -49,6 +50,7 @@ export function summary(dashboard: Dashboard, config: Config) {
     device: Boolean(config.device),
     rentals: status.rentals,
     counts: {
+      review: inbox(config).total,
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
       approved: review.approved.length,
@@ -83,6 +85,7 @@ export const ROUTES = {
   "GET /api/projects": ({ dashboard }: Scope) => projects(dashboard),
   "GET /api/start": ({ dashboard }: Scope) => start(dashboard),
   "GET /api/summary": ({ dashboard, config }: Scope) => summary(dashboard, config),
+  "GET /api/inbox": ({ config }: Scope) => inbox(config),
   "GET /api/workflow": ({ config }: Scope) => workflow(config),
   "GET /api/pipeline": ({ config }: Scope) => pipelineState(config),
   "POST /api/pipeline": ({ config }: Scope, body: unknown) => savePipelineFor(config, body),

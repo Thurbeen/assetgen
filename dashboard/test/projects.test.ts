@@ -169,8 +169,8 @@ describe("a dashboard of several projects", () => {
     assert.equal((await fetch(`${base}/p/meadow/img/buoy/concept/r1/concept.png`)).status, 404);
     const moved = await fetch(`${base}/monitor?x=1`, { redirect: "manual" });
     assert.equal(moved.status, 302);
-    assert.equal(moved.headers.get("location"), "/p/meadow/monitor?x=1");
-    assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/start");
+    assert.equal(moved.headers.get("location"), "/p/meadow/activity?tab=gpu&x=1");
+    assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/pipeline");
     assert.equal((await get<Summary>("/api/summary")).project.id, "meadow");
     assert.equal((await fetch(`${base}/p/nowhere/api/summary`)).status, 404);
   });
@@ -190,12 +190,12 @@ describe("a dashboard of several projects", () => {
           await browser.evaluate<boolean>("document.scrollingElement.scrollWidth <= innerWidth"),
           `${viewport.name}: the page scrolls sideways`,
         );
-        assert.match(await browser.evaluate<string>("document.title"), /^Thurcast · Meadow · /);
+        assert.match(await browser.evaluate<string>("document.title"), /^Assets · Meadow · Thurcast$/);
         await browser.evaluate(
           `(() => { const s = [...document.querySelectorAll("select[data-project]")].find((e) => e.getBoundingClientRect().width > 1); s.value = "harbor"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
         );
         await browser.until(
-          "location.pathname === '/p/harbor/review/all' && document.querySelector('.asset-card')",
+          "location.pathname === '/p/harbor/assets' && location.search === '?filter=all' && document.querySelector('.asset-card')",
           `${viewport.name}: the second project`,
         );
         assert.ok(

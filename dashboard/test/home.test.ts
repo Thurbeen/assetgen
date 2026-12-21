@@ -112,7 +112,7 @@ describe("home", () => {
       {
         text: "Agent glass (review) waits for you in its terminal",
         who: "you",
-        action: { label: "Open Fleet", href: "/p/lantern/fleet" },
+        action: { label: "Open Agents", href: "/p/lantern/agents" },
       },
     ]);
   });
@@ -167,7 +167,7 @@ describe("home", () => {
       {
         text: "Agent wick asks: Keep the glow?",
         who: "you",
-        action: { label: "Answer in Fleet", href: "/p/lantern/fleet" },
+        action: { label: "Answer in Agents", href: "/p/lantern/agents" },
       },
     ]);
   });
@@ -187,9 +187,9 @@ describe("home", () => {
     assert.deepEqual(
       waiting.map(({ text, action }) => [text, action?.href]),
       [
-        ["2 assets wait for you at Gate 1: pick a design", "/p/lantern/workflow"],
-        ["1 asset waits for you at Gate 2: concept and views", "/p/lantern/workflow"],
-        ["1 stage review waits for you", "/p/lantern/runs"],
+        ["2 assets wait for you at Gate 1: pick a design", "/p/lantern/review"],
+        ["1 asset waits for you at Gate 2: concept and views", "/p/lantern/review"],
+        ["1 stage review waits for you", "/p/lantern/review"],
       ],
     );
     assert.ok(waiting.every((item) => item.who === "you"));
@@ -202,7 +202,7 @@ describe("home", () => {
       {
         text: "Concept images for 1 asset: stopped by you (the GPU is needed for training)",
         who: "you",
-        action: { label: "Open the run", href: "/p/lantern/runs" },
+        action: { label: "Open the run", href: "/p/lantern/activity" },
       },
     ]);
   });
@@ -214,7 +214,7 @@ describe("home", () => {
       {
         text: "Concept images for 1 asset: rentals off (no rented GPU starts)",
         who: "you",
-        action: { label: "Open the run", href: "/p/lantern/runs" },
+        action: { label: "Open the run", href: "/p/lantern/activity" },
       },
     ]);
     assert.deepEqual(home(input({ assets, rentalsEnabled: true })).blocked, []);
@@ -394,11 +394,11 @@ describe("GET /api/home", () => {
     assert.deepEqual([body.blocked, body.recent], [[], []]);
   });
 
-  test("the Start page is served, and the root and the old Home land on it", async () => {
-    assert.equal((await fetch(`${base}/p/lantern/start`)).status, 200);
-    const moved = await fetch(`${base}/`, { redirect: "manual" });
-    assert.equal(moved.headers.get("location"), "/p/lantern/start");
-    const home = await fetch(`${base}/p/lantern/home`, { redirect: "manual" });
-    assert.equal(home.headers.get("location"), "/p/lantern/start");
+  test("the root, the old Start and the old Home land on Pipeline", async () => {
+    for (const path of ["/", "/p/lantern/start", "/p/lantern/home"]) {
+      const moved = await fetch(`${base}${path}`, { redirect: "manual" });
+      assert.equal(moved.headers.get("location"), "/p/lantern/pipeline", path);
+    }
+    assert.equal((await fetch(`${base}/p/lantern/pipeline`)).status, 200);
   });
 });

@@ -125,7 +125,7 @@ export function board(config: Config) {
   const { pipeline, version } = pipelineOf(config.store, config.project);
   const report = boardOf(reportOf(config), pipeline);
   const runUrl = (asset: string, batch: string) =>
-    `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+    `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
     version,
     ...report,

@@ -70,7 +70,7 @@ describe("every page draws the configured pipeline", {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("a stage added, renamed, re-kinded and a gate moved in Settings show the same on the workflow page and Start", async () => {
+  test("a stage added, renamed, re-kinded and a gate moved in Settings show the same on the Pipeline page", async () => {
     await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
     const edit = (stage: string, field: string, value: string) =>
       browser.evaluate(`(() => {
@@ -107,9 +107,6 @@ describe("every page draws the configured pipeline", {
 
     await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple [data-row]')");
     assert.deepEqual(await browser.evaluate<Drawn[]>(drawn(".workflow-simple [data-row]", ".row-label")), want);
-
-    await browser.open(`${base}/p/orchard/start`, "document.querySelector('.stage-cell')");
-    assert.deepEqual(await browser.evaluate<Drawn[]>(drawn(".stage-cell", "b")), want);
   });
 
   test("the workflow page names each stage's compute, gate and storage", async () => {

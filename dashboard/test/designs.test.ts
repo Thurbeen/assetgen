@@ -189,21 +189,18 @@ describe("gate 1 on the dashboard", () => {
       for (const [n, design] of DESIGNS.entries())
         writeFileSync(join(world.store, "lamp", "preview", "r1", design), markedPng(600 + 300 * n, 900 - 150 * n));
       if (phone) await browser.viewport(phone);
-      await openGraph(browser, `${base}/p/demo/workflow`);
-      await browser.evaluate(
-        `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      const picks = `.graph-panel [data-asset="lamp"] [data-action="step-pick"]`;
-      await browser.until(`document.querySelectorAll('${picks}').length === 3`, "three pick buttons in gate 1's panel");
+      await browser.open(`${base}/p/demo/review?asset=lamp`, "document.querySelector('.inbox-detail')");
+      const picks = `.inbox-detail [data-asset="lamp"] [data-action="step-pick"]`;
+      await browser.until(`document.querySelectorAll('${picks}').length === 3`, "three pick buttons in Review");
       const seen = await browser.evaluate<{ designs: string[]; approveAll: number; wide: boolean }>(`(() => ({
         designs: [...document.querySelectorAll('${picks}')].map((b) => b.dataset.design),
-        approveAll: document.querySelectorAll('.graph-panel [data-asset="lamp"] [data-action="step-approve"]').length,
+        approveAll: document.querySelectorAll('.inbox-detail [data-asset="lamp"] [data-action="step-approve"]').length,
         wide: document.documentElement.scrollWidth > innerWidth,
       }))()`);
       assert.deepEqual(seen.designs, ["1", "2", "3"]);
       assert.equal(seen.approveAll, 0, "gate 1 picks one design, it does not approve them all");
       assert.equal(seen.wide, false);
-      const shown = await cornersShown(browser, `.graph-panel [data-asset="lamp"] .design img`);
+      const shown = await cornersShown(browser, `.inbox-detail [data-asset="lamp"] .design img`);
       assert.deepEqual(
         shown.map(({ missing }) => missing),
         [[], [], []],
@@ -271,18 +268,12 @@ describe("gate 1 after the designs were drawn again", () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       if (phone) await browser.viewport(phone);
-      await openGraph(browser, `${base}/p/demo/workflow`);
-      await browser.evaluate(
-        `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      const vase = `.graph-panel li[data-asset="vase"] a.lane-asset`;
-      await browser.until(`document.querySelector('${vase}')`, "vase in gate 1's panel");
-      await browser.evaluate(`document.querySelector('${vase}').click()`);
-      const buttons = `.run[data-run="vase|previews-vase"] [data-action="step-pick"]`;
+      await browser.open(`${base}/p/demo/review?asset=vase`, "document.querySelector('.inbox-detail')");
+      const buttons = `.inbox-detail [data-asset="vase"] [data-action="step-pick"]`;
       await browser.until(`document.querySelectorAll('${buttons}').length === 6`, "six pick buttons on vase's run");
       const seen = await browser.evaluate<{ picks: string[]; labels: string[] }>(`(() => ({
         picks: [...document.querySelectorAll('${buttons}')].map((b) => b.dataset.round + "/" + b.dataset.design),
-        labels: [...document.querySelectorAll('.run[data-run="vase|previews-vase"] [data-design-round]')].map((l) => l.textContent.trim()),
+        labels: [...document.querySelectorAll('.inbox-detail [data-design-round]')].map((l) => l.textContent.trim()),
       }))()`);
       assert.deepEqual(seen.picks, ["r1-2/1", "r1-2/2", "r1-2/3", "r1/1", "r1/2", "r1/3"]);
       assert.deepEqual(seen.labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
@@ -351,20 +342,25 @@ describe("picking again at gate 1", () => {
     try {
       if (phone) await browser.viewport(phone);
       const run = `.run[data-run="jug|previews-jug"]`;
-      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
-      await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
-      const design = (round: string, n: number) =>
-        `${run} .designs [data-action="step-pick"][data-round="${round}"][data-design="${n}"]`;
-      await browser.until(`document.querySelector('${design("r1", 1)}')`, "design 1 of round r1");
+      const designIn = (scope: string, round: string, n: number) =>
+        `${scope} .designs [data-action="step-pick"][data-round="${round}"][data-design="${n}"]`;
+      await browser.open(`${base}/p/demo/review?asset=jug`, "document.querySelector('.inbox-detail')");
+      await browser.until(`document.querySelector('${designIn(".inbox-detail", "r1", 1)}')`, "design 1 of round r1");
       const labels = await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('${run} [data-design-round]')].map((l) => l.textContent.trim())`,
+        `[...document.querySelectorAll('.inbox-detail [data-design-round]')].map((l) => l.textContent.trim())`,
       );
       assert.deepEqual(labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
 
-      await browser.evaluate(`document.querySelector('${design("r1", 1)}').click()`);
+      await browser.evaluate(`document.querySelector('${designIn(".inbox-detail", "r1", 1)}').click()`);
       await browser.confirm("the pick");
       await until(() => pinnedOf("jug")[0] === "preview/r1/design-1.png");
       assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
+      await browser.until(`!document.querySelector('.inbox-item[data-asset="jug"]')`, "jug leaves Review");
+
+      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
+      await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
+      const design = (round: string, n: number) => designIn(run, round, n);
+      await browser.until(`document.querySelector('${design("r1-2", 2)}')`, "the picks on the run");
 
       await browser.until(`!document.querySelector('${design("r1-2", 2)}')?.disabled`, "the picks are ready again");
       await browser.evaluate(`document.querySelector('${design("r1-2", 2)}').click()`);
@@ -606,10 +602,8 @@ describe("an estimate before every run, and the agent cap", () => {
         estimates.some((text) => /rented GPU · no history yet/.test(text)),
         estimates.join(" | "),
       );
-      await browser.evaluate(
-        `document.querySelector('[data-node="gate-1"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      const pick = `.graph-panel [data-asset="stool"] [data-action="step-pick"][data-design="2"]`;
+      await browser.open(`${base}/p/demo/review?asset=stool`, "document.querySelector('.inbox-detail')");
+      const pick = `.inbox-detail [data-asset="stool"] [data-action="step-pick"][data-design="2"]`;
       await browser.until(`document.querySelector('${pick}')`, "stool's pick buttons");
       await browser.evaluate(`document.querySelector('${pick}').click()`);
       await browser.until(`document.querySelector('dialog[open] [data-estimate]')`, "the confirm dialog's estimate");

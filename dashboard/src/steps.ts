@@ -164,7 +164,7 @@ function pipelineSpec(config: Config) {
 export function workflow(config: Config) {
   const report = workflowOf(reportOf(config), pipelineSpec(config), adapterReport(config.store));
   const runUrl = (asset: string, batch: string) =>
-    `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+    `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
     ...report,
     lanes: report.lanes.map((lane) => ({
@@ -203,7 +203,7 @@ const nodeEstimate = (report: StepsReport, history: History, node: GraphNode) =>
 
 export async function workflowGraph(config: Config) {
   const base = `/p/${config.id}`;
-  const runUrl = (asset: string, batch: string) => `${base}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+  const runUrl = (asset: string, batch: string) => `${base}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   const flow = workflow(config);
   const lanes = new Map(flow.lanes.map((lane) => [lane.id, lane]));
   const report = reportOf(config);
@@ -246,7 +246,7 @@ export async function workflowGraph(config: Config) {
         },
         links: {
           review: `${base}/review/all${shown.length ? `?assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
-          runs: `${base}/runs`,
+          runs: `${base}/activity`,
           ...(node.kind === "user gate" && first ? { gate: runUrl(first.asset, first.batch) } : {}),
         },
       };

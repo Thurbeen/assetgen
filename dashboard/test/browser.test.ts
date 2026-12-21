@@ -8,11 +8,12 @@ import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS, type Viewpor
 import { startDashboard } from "./dashboard-server.ts";
 
 const READY: Record<string, string> = {
-  "/start": "document.querySelector('.home-block') && document.querySelector('.start-project')",
+  "/pipeline": "document.querySelector('.workflow-simple')",
   "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
   "/monitor": "document.querySelector('.chart')",
   "/monitor/qa": "document.querySelector('.finding')",
-  "/review": "document.querySelector('.stage img')",
+  "/review": "document.querySelector('.inbox-item')",
+  "/review?gate=images": "document.querySelector('.stage img')",
   "/review/waiting": "document.querySelector('.tile')",
   "/review/approved": "document.querySelector('.tile')",
   "/review/all": "document.querySelector('.asset-card')",
@@ -20,6 +21,7 @@ const READY: Record<string, string> = {
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.task')",
+  "/capabilities": "document.querySelector('main .empty')",
   "/settings": "document.querySelector('.settings-card')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
 };
@@ -39,13 +41,33 @@ const DRAWN_ASSETS = [
   "round_table",
   "rusted_gate",
 ];
-const SIDEBAR_ENTRIES = ["Start", "Board", "Assets", "History", "More", "machine", "Settings"];
 const SIDEBAR_ROUTES: Record<string, string> = {
-  Start: "/start",
-  Board: "/workflow",
-  Assets: "/gallery",
-  History: "/runs",
+  Pipeline: "/pipeline",
+  Review: "/review",
+  Assets: "/assets",
+  Agents: "/agents",
+  Activity: "/activity",
+  Capabilities: "/capabilities",
   Settings: "/settings",
+};
+const SIDEBAR_ENTRIES = Object.keys(SIDEBAR_ROUTES);
+const MOVED: Record<string, string> = {
+  "/start": "/pipeline",
+  "/workflow": "/pipeline",
+  "/gallery": "/assets",
+  "/review/waiting": "/assets",
+  "/review/approved": "/assets",
+  "/review/all": "/assets",
+  "/runs": "/activity",
+  "/monitor": "/activity",
+  "/monitor/qa": "/activity",
+  "/overview": "/activity",
+  "/fleet": "/agents",
+};
+const placeOf = (route: string) => {
+  const path = route.split("?")[0] as string;
+  const moved = MOVED[path] ?? path;
+  return Object.entries(SIDEBAR_ROUTES).find(([, own]) => moved === own || moved.startsWith(`${own}/`))?.[0];
 };
 const REVIEW_ROUTES = ["/review", "/review/waiting", "/review/approved", "/review/all"];
 const SIDE_VIEWS = ["back", "left", "right"];
@@ -339,8 +361,7 @@ describe("thurcast dashboard in a browser", {
         assert.deepEqual(side.top, ["brand /icon-small.svg", "project"], `${viewport.name} ${route}: its top`);
         assert.deepEqual(side.entries, SIDEBAR_ENTRIES, `${viewport.name} ${route}: its entries`);
         assert.ok(side.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
-        const own = Object.entries(SIDEBAR_ROUTES).find(([, path]) => path === route)?.[0];
-        assert.deepEqual(side.current, [own ?? "More"], `${viewport.name} ${route}: the current page is marked`);
+        assert.deepEqual(side.current, [placeOf(route)], `${viewport.name} ${route}: the current page is marked`);
         assert.deepEqual(side.hrefs, SIDEBAR_ROUTES, `${viewport.name} ${route}: where the entries lead`);
       }
     }
@@ -348,7 +369,7 @@ describe("thurcast dashboard in a browser", {
 
   test("on a narrow screen one tap on the menu button shows every sidebar entry", async () => {
     for (const viewport of narrow) {
-      for (const route of ["/start", "/monitor/qa"]) {
+      for (const route of ["/pipeline", "/monitor/qa"]) {
         await at(viewport, route);
         const closed = await browser.evaluate<Sidebar>(SIDEBAR);
         assert.deepEqual(closed.entries, [], `${viewport.name} ${route}: the sidebar starts closed`);
@@ -361,8 +382,8 @@ describe("thurcast dashboard in a browser", {
         assert.deepEqual(open.entries, SIDEBAR_ENTRIES, `${viewport.name} ${route}: one tap shows every entry`);
         assert.ok(open.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
         assert.deepEqual(open.top, ["brand /icon-small.svg", "project"], `${viewport.name} ${route}: its top`);
-        await browser.evaluate(`document.querySelector('#side [data-entry="History"]').click()`);
-        await browser.until("location.pathname === '/p/default/runs'", "the history page");
+        await browser.evaluate(`document.querySelector('#side [data-entry="Activity"]').click()`);
+        await browser.until("location.pathname === '/p/default/activity'", "the Activity page");
         const after = await browser.evaluate<Sidebar>(SIDEBAR);
         assert.deepEqual(after.entries, [], `${viewport.name}: following an entry closes the sidebar`);
       }
@@ -379,7 +400,7 @@ describe("thurcast dashboard in a browser", {
       assert.equal(await expanded(), "true", "the menu button says the sidebar is open");
       assert.ok(await browser.evaluate<boolean>("document.querySelector('#side').contains(document.activeElement)"));
     };
-    await at(viewport, "/start");
+    await at(viewport, "/pipeline");
     await openIt();
     await browser.key("Escape");
     assert.deepEqual((await browser.evaluate<Sidebar>(SIDEBAR)).entries, [], "Escape closes it");
@@ -387,7 +408,7 @@ describe("thurcast dashboard in a browser", {
     assert.ok(await browser.evaluate<boolean>(`document.activeElement === ${menu}`), "focus goes back to the menu");
     await openIt();
     const point = await browser.evaluate<{ x: number; y: number }>(
-      `(() => { const target = document.querySelector(".start-project a.btn[data-nav]"); target.scrollIntoView({ block: "center" }); const r = target.getBoundingClientRect(); return { x: innerWidth - 12, y: r.top + r.height / 2 }; })()`,
+      `(() => { const target = document.querySelector("#main h1"); target.scrollIntoView({ block: "center" }); const r = target.getBoundingClientRect(); return { x: innerWidth - 12, y: r.top + r.height / 2 }; })()`,
     );
     await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -395,7 +416,7 @@ describe("thurcast dashboard in a browser", {
     await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
     assert.equal(
       await browser.evaluate<string>("location.pathname"),
-      "/p/default/start",
+      "/p/default/pipeline",
       "the tap acts on nothing else",
     );
     assert.equal(await expanded(), "false");
@@ -403,7 +424,7 @@ describe("thurcast dashboard in a browser", {
 
   test("no review shortcut acts on the page behind the open sidebar", async () => {
     for (const viewport of [phones[0], landscapes[0]]) {
-      await at(viewport, "/review");
+      await at(viewport, "/review?gate=images");
       const page = "document.querySelector('#main').textContent";
       const settled = async () => {
         let last = "";
@@ -435,36 +456,14 @@ describe("thurcast dashboard in a browser", {
       })()`);
       assert.deepEqual(outside, [], `${viewport.name}: navigation outside the sidebar`);
       assert.equal(
-        await browser.evaluate<number>(`document.querySelectorAll('nav[aria-label="Sections"]').length`),
+        await browser.evaluate<number>(`document.querySelectorAll('nav[aria-label="Places"]').length`),
         1,
         viewport.name,
       );
     }
   });
 
-  test("More lists every page and marks the current one", async () => {
-    for (const viewport of [desktop, phones[0]]) {
-      for (const route of NAV_ROUTES) {
-        await at(viewport, route);
-        const more = await browser.evaluate<{ all: string[]; current: string[] }>(`(() => {
-          const links = [...document.querySelectorAll("#more a[data-nav]")];
-          const section = (a) => a.getAttribute("href").replace(/^\\/p\\/default/, "");
-          return { all: [...new Set(links.map(section))].sort(), current: links.filter((a) => a.getAttribute("aria-current") === "page").map(section) };
-        })()`);
-        assert.deepEqual(more.all, [...NAV_ROUTES, "/settings"].sort(), `${viewport.name} ${route}`);
-        assert.deepEqual(more.current, [route], `${viewport.name} ${route}`);
-      }
-      if (narrow.includes(viewport))
-        await browser.evaluate(`[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE}).click()`);
-      await browser.evaluate(`[...document.querySelectorAll('[data-action="open-more"]')].find(${VISIBLE}).click()`);
-      assert.ok(
-        await browser.evaluate<boolean>("document.querySelector('#more').open"),
-        `${viewport.name}: More opens`,
-      );
-    }
-  });
-
-  test("Settings is one full-size link in the sidebar, marked on its own page", async () => {
+  test("Settings is one full-size entry in the sidebar, marked on its own page", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ["/overview", "/settings"]) {
         await at(viewport, route);
@@ -472,7 +471,7 @@ describe("thurcast dashboard in a browser", {
           await browser.evaluate(`[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE}).click()`);
         const links = await browser.evaluate<{ size: number[]; reachable: boolean; current: boolean }[]>(`(() => {
           const visible = ${VISIBLE};
-          return [...document.querySelectorAll("a.settings-link")].filter(visible).map((a) => {
+          return [...document.querySelectorAll('#side a[data-entry="Settings"]')].filter(visible).map((a) => {
             const r = a.getBoundingClientRect();
             const side = a.closest(".side");
             const scrolls = side !== null && side.scrollHeight > side.clientHeight;
@@ -521,13 +520,13 @@ describe("thurcast dashboard in a browser", {
     await at(desktop, "/overview");
     await browser.key("Tab");
     assert.equal(await browser.evaluate("document.activeElement.getAttribute('href')"), "#main");
-    await browser.evaluate("document.querySelector('#side a[href=\"/p/default/runs\"]').click()");
-    await browser.until("location.pathname === '/p/default/runs'", "the history page");
+    await browser.evaluate("document.querySelector('#side a[href=\"/p/default/activity\"]').click()");
+    await browser.until("location.pathname === '/p/default/activity'", "the Activity page");
     assert.equal(
       await browser.evaluate(
         "document.activeElement.tagName + ':' + document.activeElement.getAttribute('aria-label')",
       ),
-      "MAIN:History",
+      "MAIN:Activity",
     );
     await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
     assert.equal(await browser.evaluate("document.activeElement.tagName"), "MAIN");
@@ -537,33 +536,9 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("an open sheet takes the review keys from the page behind it, and its button marks the page it holds", async () => {
-    const page = `JSON.stringify({ path: location.pathname + location.search, view: document.querySelector('.view[aria-pressed=true]')?.dataset.view, toasts: document.querySelector('#toasts').children.length })`;
-    for (const viewport of [desktop, ...touchViewports]) {
-      await at(viewport, "/review");
-      const before = await browser.evaluate<string>(page);
-      const more = `[...document.querySelectorAll('[data-action="open-more"]')].find((b) => b.getClientRects().length)`;
-      await browser.evaluate(`${more}.click()`);
-      assert.ok(await browser.evaluate<boolean>("document.querySelector('#more').open"), viewport.name);
-      assert.equal(await browser.evaluate(`${more}.getAttribute("aria-current")`), "true", viewport.name);
-      for (const key of ["a", "j", "2"]) {
-        await browser.evaluate(
-          `document.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", bubbles: true }))`,
-        );
-      }
-      await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
-      assert.equal(
-        await browser.evaluate<string>(page),
-        before,
-        `${viewport.name}: no key acts on the page behind the sheet`,
-      );
-      await browser.evaluate("document.querySelector('#more').close()");
-    }
-  });
-
   test("on a phone the image, the view strip and Approve fit one screen, in portrait and in landscape", async () => {
     for (const viewport of touchViewports) {
-      await at(viewport, "/review");
+      await at(viewport, "/review?gate=images");
       const fit = await browser.evaluate<Record<string, boolean>>(`(() => {
         const inView = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; };
         return { image: inView(".stage"), approve: inView("[data-action=approve]"), comment: inView("[data-action=focus-comment], #comment-text") };
@@ -574,7 +549,7 @@ describe("thurcast dashboard in a browser", {
 
   test("a sideways swipe changes the view, a vertical drag does not, and the next asset is a tap away", async () => {
     const [phone] = phones;
-    await at(phone, "/review");
+    await at(phone, "/review?gate=images");
     const view = "document.querySelector('.view[aria-pressed=true]').dataset.view";
     const stage = await browser.evaluate<{ x: number; y: number }>(
       "(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()",
@@ -593,7 +568,7 @@ describe("thurcast dashboard in a browser", {
   });
 
   test("a decision leaves the keyboard on the page, not on the next asset's Approve button", async () => {
-    await at(desktop, "/review");
+    await at(desktop, "/review?gate=images");
     await browser.evaluate(
       "(() => { const b = document.querySelector('[data-action=approve]'); b.focus(); b.click(); })()",
     );
@@ -604,7 +579,7 @@ describe("thurcast dashboard in a browser", {
 
   test("the comment box and the view tags stay above a phone keyboard", async () => {
     for (const viewport of phones) {
-      await at(viewport, "/review");
+      await at(viewport, "/review?gate=images");
       await browser.tap("[data-action=focus-comment]");
       await browser.until("document.activeElement.id === 'comment-text'", "the comment box to take focus");
       await browser.type("too dark @");
@@ -635,7 +610,7 @@ describe("thurcast dashboard in a browser", {
 
   test("the sidebar, and the bar on a phone, show the app icon", async () => {
     for (const viewport of [desktop, phones[0]]) {
-      await at(viewport, "/start");
+      await at(viewport, "/pipeline");
       const marks = await browser.evaluate<{ tag: string; path: string; drawn: boolean }[]>(
         `[...document.querySelectorAll('.sigil')].filter((m) => m.getClientRects().length).map((m) => ({
           tag: m.tagName,
@@ -650,7 +625,7 @@ describe("thurcast dashboard in a browser", {
   });
 
   test("the fullscreen viewer is a dialog that traps focus and gives it back", async () => {
-    await at(desktop, "/review");
+    await at(desktop, "/review?gate=images");
     await browser.evaluate("document.querySelector('.stage .zoom').focus()");
     await browser.key("Enter");
     await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
@@ -774,7 +749,7 @@ describe("thurcast dashboard in a browser", {
       ),
       ["true", "false", "false", "false"],
     );
-    for (const route of ["/monitor", "/overview", "/review"]) {
+    for (const route of ["/monitor", "/overview", "/review?gate=images"]) {
       await at(desktop, route);
       const weak = await browser.evaluate<string[]>(`(() => {
         const channel = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -816,7 +791,7 @@ describe("thurcast dashboard in a browser", {
         await browser.evaluate(
           "[document.querySelector('[data-filter=status][data-value=approved]').getAttribute('aria-pressed'), location.search]",
         ),
-        ["true", "?status=approved"],
+        ["true", "?filter=all&status=approved"],
       );
       await press("[data-filter=status][data-value=approved]");
       await press("[data-filter=status][data-value=not-ready]");
@@ -971,7 +946,7 @@ describe("thurcast dashboard in a browser", {
       await browser.until(ASSET_READY, "the review page of the asset");
       assert.deepEqual(
         await browser.evaluate(`[location.pathname, ${shownAsset}]`),
-        ["/p/default/review/all", "round_table"],
+        ["/p/default/assets", "round_table"],
         viewport.name,
       );
     }
@@ -979,7 +954,7 @@ describe("thurcast dashboard in a browser", {
 
   test("every preview shows the whole image, tall, wide or square, at desktop and phone sizes", async () => {
     const pages = [
-      "/review",
+      "/review?gate=images",
       "/review/waiting",
       "/review/approved",
       "/review/all",

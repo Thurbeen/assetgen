@@ -49,7 +49,7 @@ describe("the onboarding wizard in a browser", {
   };
 
   for (const viewport of SIZES)
-    test(`walks every step to the new project's Home at ${viewport.name} size`, async () => {
+    test(`walks every step to the new project's Pipeline at ${viewport.name} size`, async () => {
       const root = mkdtempSync(join(tmpdir(), "thurcast-wizard-"));
       const home = join(root, "home");
       const bin = join(root, "bin");
@@ -117,7 +117,7 @@ describe("the onboarding wizard in a browser", {
           },
         ]);
         await click(".wizard-actions a.btn");
-        await browser.until(`location.pathname === "/p/lantern-grove/start"`, "Start of the new project");
+        await browser.until(`location.pathname === "/p/lantern-grove/pipeline"`, "Pipeline of the new project");
         await browser.open(`${base}/p/lantern-grove/settings`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
