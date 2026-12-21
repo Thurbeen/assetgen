@@ -107,5 +107,11 @@ describe("the pipeline editor in a browser", {
       `["step_kind", "gpu", "storage"].map((f) => document.querySelector('[data-pipeline-field="' + f + '"]').value)`,
     );
     assert.deepEqual(values, ["bake", "desk-gpu", "bulk"]);
+    await set("cutout", "place", "rented-gpu");
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector('[data-pipeline-field="gpu"]')?.value ?? ""`),
+      "",
+      "a GPU name only belongs to the local GPU",
+    );
   });
 });

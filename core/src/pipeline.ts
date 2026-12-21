@@ -147,10 +147,10 @@ export const workflowSpecOf = (pipeline: Pipeline): WorkflowSpec => ({
 
 export type PipelineProblem = { stage?: string; level: "error" | "warning"; text: string };
 
-/** What stops a pipeline from being saved (errors), and what the editor flags on a stage (warnings). */
 const placeName = (place: PipelineStage["place"]) =>
   place === "rented-gpu" ? "rented" : place === "local-cpu" ? "the CPU" : place === "any" ? "any machine" : "set";
 
+/** What stops a pipeline from being saved (errors), and what the editor flags on a stage (warnings). */
 export function checkPipeline(pipeline: Pipeline): PipelineProblem[] {
   const problems: PipelineProblem[] = [];
   const error = (text: string, stage?: string) => problems.push({ level: "error", text, ...(stage ? { stage } : {}) });
@@ -174,7 +174,7 @@ export function checkPipeline(pipeline: Pipeline): PipelineProblem[] {
       const before = new Set(pipeline.stages.slice(0, index).flatMap((s) => (s.kind === "gate" ? [] : s.steps)));
       const ahead = stage.steps.filter((step) => !before.has(step));
       if (ahead.length) error(`it guards ${ahead.join(", ")}, which no stage before it runs`, stage.id);
-      if (stage.place || stage.worker || stage.tries || stage.parallel)
+      if (stage.place || stage.gpu || stage.storage || stage.worker || stage.tries || stage.parallel)
         warning("a gate runs nothing: its machine, worker and tries are ignored", stage.id);
     } else {
       for (const step of stage.steps) {
@@ -183,6 +183,7 @@ export function checkPipeline(pipeline: Pipeline): PipelineProblem[] {
         else owner.set(step, stage.id);
       }
       if (stage.decides) warning("only a gate has a decider", stage.id);
+      if (stage.reviews) warning("only a gate reviews: what it reviews is ignored", stage.id);
     }
     if (stage.keep && stage.tries && stage.keep > stage.tries) error("it keeps more tries than it makes", stage.id);
     if (stage.input && !made.has(stage.input))

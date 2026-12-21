@@ -269,7 +269,7 @@ function settingsPanel(stage: Stage | undefined, state: PipelineState): string {
             .map(([v, l]) => option(v, l, stage.place))
             .join("")}</select>`,
         ),
-        text("gpu", "Local GPU name", false, "only on the local GPU"),
+        stage.place === "local-gpu" ? text("gpu", "Local GPU name", false, "the GPU's name") : "",
         field(
           "Outputs go to",
           `<select data-pipeline-field="storage"${off}>${STORAGE.map(([v, l]) => option(v, l, stage.storage ?? "")).join("")}</select>`,
@@ -568,6 +568,7 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
     const value = target.value.trim();
     if (value) record[key] = value;
     else delete record[key];
+    if (key === "place" && value !== "local-gpu") delete stage.gpu;
   } else return false;
   changed();
   return true;

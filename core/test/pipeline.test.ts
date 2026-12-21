@@ -123,6 +123,17 @@ describe("per-stage configuration", () => {
     );
   });
 
+  test("warns when a gate is given a storage root, or a run stage says what it reviews", () => {
+    const stages: Pipeline["stages"] = [
+      { id: "draw", label: "Draw", kind: "run", steps: ["sketch"], reviews: "the sketch" },
+      { id: "look", label: "Look", kind: "gate", steps: ["sketch"], storage: "bulk" },
+    ];
+    assert.deepEqual(problemsOf(withStages(stages)), [
+      { stage: "draw", level: "warning", text: "only a gate reviews: what it reviews is ignored" },
+      { stage: "look", level: "warning", text: "a gate runs nothing: its machine, worker and tries are ignored" },
+    ]);
+  });
+
   test("a stage's step kind, compute, human gate and storage root are saved and read back", () => {
     const world = makeWorld();
     const mine = withStages([
