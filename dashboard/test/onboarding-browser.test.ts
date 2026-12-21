@@ -121,7 +121,7 @@ describe("the onboarding wizard in a browser", {
         await browser.open(`${base}/p/lantern-grove/settings`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
-          `location.pathname === "/welcome" && ${shown("Set up thurcast")}`,
+          `location.pathname === "/welcome" && ${shown("Set up Thurcast")}`,
           "the wizard from Settings",
         );
         assert.ok(

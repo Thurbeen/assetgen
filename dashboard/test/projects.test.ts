@@ -190,7 +190,7 @@ describe("a dashboard of several projects", () => {
           await browser.evaluate<boolean>("document.scrollingElement.scrollWidth <= innerWidth"),
           `${viewport.name}: the page scrolls sideways`,
         );
-        assert.match(await browser.evaluate<string>("document.title"), /^thurcast · Meadow · /);
+        assert.match(await browser.evaluate<string>("document.title"), /^Thurcast · Meadow · /);
         await browser.evaluate(
           `(() => { const s = [...document.querySelectorAll("select[data-project]")].find((e) => e.getBoundingClientRect().width > 1); s.value = "harbor"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
         );
