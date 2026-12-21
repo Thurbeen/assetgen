@@ -62,6 +62,7 @@ async function fixture(root: string, typing: boolean) {
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
   "list task --json") cat '${join(root, "tasks.json")}';;
+  "list changerequest --json") [ -e '${join(root, "slow")}' ] && sleep 0.4; echo '[]';;
   "attach --json gone-agent") cat '${join(root, "gone.json")}';;
   "attach --json "*) cat '${join(root, "attach.json")}';;
   "list "*) echo '[]';;
@@ -186,7 +187,7 @@ describe("the Agents page", {
     const access = await browser.evaluate<string>(`document.querySelector(".agent-access").textContent`);
     assert.match(access, /It may/);
     assert.match(access, /It is refused/);
-    assert.match(access, /agent cap is \$0/);
+    assert.match(access, /rentals are off/);
   });
 
   test("an agent chip on its pipeline stage links to the Agents page", async () => {
@@ -277,5 +278,36 @@ describe("the Agents page", {
       10_000,
     );
     assert.equal(await browser.evaluate<string>(`document.activeElement?.value`), "half a line");
+  });
+
+  test("viewers that leave while the server still looks the Task up release their terminal", async () => {
+    const dir = join(root, "read-only");
+    await browser.open(
+      `${readOnly.base}/agents?task=views-fixer`,
+      "document.querySelector('.agent-terminal')?.terminal",
+    );
+    writeFileSync(join(dir, "slow"), "");
+    for (let i = 0; i < 6; i++) {
+      const task = i % 2 ? "views-fixer" : "qa-pass";
+      await browser.evaluate(`document.querySelector('.agent-card[data-task="${task}"]').click()`);
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    rmSync(join(dir, "slow"));
+    await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
+    await browser.until(
+      `document.querySelector(".agent-terminal")?.getAttribute("aria-label") === "Terminal of qa-pass"`,
+      "qa-pass",
+    );
+    await browser.until(`${BUFFER}.includes("thinking about lanterns")`, "the screen after leaving mid-lookup", 10_000);
+  });
+
+  test("reloading the page five times releases each terminal", async () => {
+    for (let i = 0; i < 5; i++) {
+      await browser.open(
+        `${readOnly.base}/agents?task=views-fixer`,
+        "document.querySelector('.agent-terminal')?.terminal",
+      );
+      await browser.until(`${BUFFER}.includes("thinking about lanterns")`, `the screen on load ${i + 1}`);
+    }
   });
 });

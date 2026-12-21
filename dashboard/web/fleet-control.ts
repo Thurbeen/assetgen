@@ -509,6 +509,7 @@ async function stream(
     });
   let res = await open().catch(() => undefined);
   if (res?.status === 401 && (await askSecret())) res = await open().catch(() => undefined);
+  if (!alive.open) return;
   if (!res?.ok || !res.body) {
     term.write(`Could not open the session: ${res ? res.status : "no answer"}\r\n`);
     disconnect(`the session did not open (${res ? res.status : "no answer"})`);
@@ -573,6 +574,7 @@ export function handleFleetAction(action: string | undefined, target: HTMLElemen
     docked?.close();
     docked = undefined;
     rerender();
+    document.querySelector<HTMLElement>(".agent-terminal-head")?.focus();
   } else if (action === "fleet-answer") void message(task, question);
   else if (action === "agent-accept" && question) void accept(task, question);
   else if (action === "fleet-send") void message(task);

@@ -105,8 +105,8 @@ export async function terminal(
     stream.stdin?.end(frame(Up.detach, ""));
     setTimeout(() => stream?.kill(), DETACH_GRACE_MS).unref();
   };
-  if (req.destroyed || res.destroyed) viewerGone();
-  else res.on("close", viewerGone);
+  if (req.destroyed || res.destroyed) return viewerGone();
+  res.on("close", viewerGone);
   const fleet = config.fleet as NonNullable<Config["fleet"]>;
   const attach = await runFleet(fleet, ["attach", "--json", task]);
   const argv =

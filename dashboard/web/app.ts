@@ -1692,15 +1692,17 @@ function agentAccessCards(): string {
     access.rentals && access.agentCap > 0 ? `start a run that rents a GPU when its estimate is ${cap} or less` : "",
   ].filter(Boolean);
   const refused = [
-    access.agentCap > 0
-      ? `a run that would rent over the ${cap} agent cap, or with no estimate (409)`
-      : `a run that would rent a GPU: the agent cap is ${cap} (409)`,
+    !access.rentals
+      ? "a run that would rent a GPU: rentals are off"
+      : access.agentCap > 0
+        ? `a run that would rent over the ${cap} agent cap, or with no estimate (409)`
+        : `a run that would rent a GPU: the agent cap is ${cap} (409)`,
     access.agentGates.length ? "" : "a gate decision: every gate is a person's",
   ].filter(Boolean);
   return `<div class="agent-access" aria-label="What it may do">
     <div class="agent-may"><b>${icon("approved", "sm")} It may</b><p>${esc(may.join(" · "))}</p></div>
     <div class="agent-refused"><b>${icon("alert", "sm")} It is refused</b><p>${esc(refused.join(" · "))}</p></div>
-    <p class="note agent-access-source">Read from the store's settings (<code class="mono">rentals.agentCap</code>) and the pipeline's gates.</p></div>`;
+    <p class="note agent-access-source">Read from the store's settings (<code class="mono">rentals.enabled</code>, <code class="mono">rentals.agentCap</code>) and the pipeline's gates.</p></div>`;
 }
 
 function agentDetail(t: FleetTask): string {
@@ -2265,7 +2267,9 @@ window.addEventListener("pagehide", flushPending);
 let liveSource: EventSource | undefined;
 window.addEventListener("pagehide", () => liveSource?.close());
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) connect();
+  if (!event.persisted) return;
+  connect();
+  render();
 });
 
 function connect() {
