@@ -55,6 +55,9 @@ describe("the pipeline editor in a browser", {
       id.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     assert.deepEqual(await browser.evaluate<string[]>(STAGE_IDS), before);
-    assert.equal(await browser.evaluate<string>(`document.querySelector('[data-pipeline-field="id"]').value`), "gate-2");
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector('[data-pipeline-field="id"]').value`),
+      "gate-2",
+    );
   });
 });

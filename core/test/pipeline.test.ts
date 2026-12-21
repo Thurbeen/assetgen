@@ -221,10 +221,13 @@ describe("the board", () => {
     };
     const board = boardOf(stepsReport(world.store), hidden);
     const crate = board.assets.find((a) => a.asset === "crate");
-    assert.deepEqual({ stage: crate?.stage, strip: crate?.strip }, {
-      stage: "gate-1",
-      strip: ["done", "failed", null, null, null, null],
-    });
+    assert.deepEqual(
+      { stage: crate?.stage, strip: crate?.strip },
+      {
+        stage: "gate-1",
+        strip: ["done", "failed", null, null, null, null],
+      },
+    );
     assert.equal(board.columns.find((c) => c.id === "gate-1")?.counts.failed, 1);
   });
 
