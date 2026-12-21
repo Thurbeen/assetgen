@@ -40,7 +40,7 @@ A project of the dashboard config can rename and reorder steps: `"steps": { "lab
 
 ## Workflow
 
-The board's columns come from the project's [pipeline](pipeline.md); the Workflow page below still reads `workflow`.
+The board's columns, the Workflow page's rows and its step graph, and the Start strip all come from the project's [pipeline](pipeline.md): a saved pipeline, else the config's `pipeline`, else one made from the config's `workflow`, else the default. The dashboard adds the adapter-training lane of `DEFAULT_WORKFLOW` to the graph, because training runs outside the asset pipeline.
 
 `workflowReport` in `core/src/workflow.ts` places each asset in a lane of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces the lanes or the gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
 

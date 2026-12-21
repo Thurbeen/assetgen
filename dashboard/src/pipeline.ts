@@ -76,6 +76,8 @@ const isRunnerStore = (store: string) => {
   }
 };
 
+export const defaultPipelineState = () => ({ pipeline: DEFAULT_PIPELINE, places: PLACE_NAMES });
+
 export function pipelineState(config: Config) {
   const { pipeline, source, version } = pipelineOf(config.store, config.project);
   return {

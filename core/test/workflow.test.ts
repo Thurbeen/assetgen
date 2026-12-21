@@ -173,7 +173,7 @@ test("a picked design waits for a rental at the project's first stage after the 
     ],
   };
   const report = stepsReport(world.store);
-  const vase = workflowOf(report, configured).assets.find((a) => a.asset === "vase");
+  const vase = workflowOf(report, workflowSpec(configured)).assets.find((a) => a.asset === "vase");
   assert.deepEqual([vase?.status, vase?.lane], ["waits-on-rental", "drawing"]);
   const sketch = workflowGraph(report, workflowSpec(configured)).nodes.find((n) => n.id === "sketch");
   assert.deepEqual([sketch?.counts.blocked, sketch?.blocked], [1, ["rentals off"]]);

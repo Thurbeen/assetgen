@@ -18,6 +18,7 @@ import { monitor } from "./monitor.ts";
 import { detect, saveProgress } from "./onboarding.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
+import { defaultPipelineState } from "./pipeline.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
 import { thumbnail } from "./thumbnail.ts";
@@ -404,6 +405,7 @@ export function serve(load: () => Dashboard | undefined, configFile: string, nam
       if (pathname === "/welcome" || pathname === "/api/onboarding" || pathname.startsWith("/api/onboarding/"))
         return await onboardingRoute(dashboard, configFile, pathname, req, res, reload);
       if (projects) return await projects(req, res);
+      if (pathname === "/api/pipeline" && req.method === "GET") return sendJson(res, 200, defaultPipelineState());
       if (pathname === "/") return send(res, 302, "text/plain", "moved", { Location: "/welcome" });
       if (req.method === "GET" && sendStatic(res, pathname)) return;
       send(res, 404, "text/plain", "no project yet: create one at /welcome");

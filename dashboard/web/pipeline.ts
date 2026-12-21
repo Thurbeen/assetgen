@@ -661,7 +661,7 @@ async function save() {
 
 export function handlePipelineAction(action: string | undefined, target: HTMLElement): boolean {
   if (!action?.startsWith("pipeline-")) return false;
-  if (swallowClick) return true;
+  if (swallowClick && action === "pipeline-select") return true;
   const draft = editor.draft;
   if (!draft) return true;
   const id = target.closest<HTMLElement>("[data-stage]")?.dataset.stage;
