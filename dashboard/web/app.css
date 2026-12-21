@@ -4019,7 +4019,7 @@ dialog.sheet::backdrop {
   border-radius: var(--radius);
   padding: 4px 14px 14px;
 }
-.pf-access h3 {
+.pf-access h2 {
   display: flex;
   align-items: center;
   gap: 8px;

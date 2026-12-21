@@ -107,11 +107,9 @@ export function initPipeline(options: {
     (event) => {
       const details = event.target;
       if (!(details instanceof HTMLDetailsElement)) return;
-      for (const name of ["pl-advanced"])
-        if (details.classList.contains(name)) {
-          if (details.open) editor.open.add(name);
-          else editor.open.delete(name);
-        }
+      if (!details.classList.contains("pl-advanced")) return;
+      if (details.open) editor.open.add("pl-advanced");
+      else editor.open.delete("pl-advanced");
     },
     true,
   );
@@ -206,6 +204,7 @@ let lastContext: PipelineContext = { storageHref: "", rentalsHref: "" };
 const headers = { "content-type": "application/json" };
 
 export async function loadPipeline(force = false) {
+  if (!force && location.hash === "#limits") editor.open.add("pl-advanced");
   if (editor.loaded && !force) return;
   const res = await fetch(`${base}/api/pipeline`);
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
@@ -518,7 +517,7 @@ function advancedGroup(stage: Stage, off: string): string {
     ? ""
     : `${field("Worker", `<input data-pipeline-field="worker" value="${esc(stage.worker ?? "")}"${off}>`)}
 ${field("Model or script", `<input data-pipeline-field="model" value="${esc(stage.model ?? "")}"${off}>`)}`;
-  return `<details class="pl-group pl-advanced" id="limits"${editor.open.has("pl-advanced") || location.hash === "#limits" ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
+  return `<details class="pl-group pl-advanced" id="limits"${editor.open.has("pl-advanced") ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
 <div class="pl-grid">
 ${field("Id", `<input data-pipeline-field="id" value="${esc(stage.id)}" pattern="[a-z0-9][a-z0-9_-]*" aria-describedby="pl-id-hint"${off}>`, false, `<div id="pl-id-hint">${fieldError(stage, "id") || hint("Lower case letters, digits, - and _.")}</div>`)}
 ${run}
@@ -578,7 +577,7 @@ function command(draft: Pipeline, state: PipelineState, context: PipelineContext
 
 function accessPanel(state: PipelineState, context: PipelineContext): string {
   return `<section class="pf-access" aria-label="File, CLI and API">
-<h3>${ic("terminal")} The same change from a file, the CLI or the API</h3>
+<h2>${ic("terminal")} The same change from a file, the CLI or the API</h2>
 <dl>
 <dt>File</dt><dd><span class="mono">${esc(state.file)}</span><span class="muted">Every version of the pipeline; the last one is in use.</span></dd>
 <dt>CLI</dt><dd><span class="mono">${esc(saveCommand(state, context))}</span><span class="muted">Saves the pipeline in pipeline.json as the next version. The button below copies the whole command, with this page's pipeline written to pipeline.json first.</span></dd>
@@ -918,7 +917,7 @@ type ConcernPage = {
   intro: string;
   columns: string[];
   shows: (stage: Stage) => boolean;
-  cells: (stage: Stage, off: string, state: PipelineState) => string[];
+  cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext) => string[];
 };
 
 const select = (
@@ -932,6 +931,14 @@ const select = (
 
 const text = (field: string, value: string | undefined, label: string, off: string) =>
   `<input data-pipeline-field="${field}" value="${esc(value ?? "")}" aria-label="${esc(label)}"${off}>`;
+
+const rentalsOffNote = (stage: Stage, context: PipelineContext) =>
+  stage.place === "rented-gpu" && context.rentals === false
+    ? hint(
+        `Rentals are off, so this stage waits. Turn them on in <a href="${context.rentalsHref}" data-nav>GPU rental</a>.`,
+        "pl-warning",
+      )
+    : "";
 
 const notApplicable = (why: string) => `<span class="muted">${esc(why)}</span>`;
 
@@ -949,7 +956,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         "step_kind",
         stage.step_kind,
         [
-          ...(stage.kind === "gate" ? [] : [["", "Not set"] as const]),
+          ...(stage.kind === "gate" && stage.step_kind ? [] : [["", "Not set"] as const]),
           ...stepKindsOf(stage).map((k) => [k, STEP_KIND_LABELS[k]] as const),
         ],
         `Step kind of ${stage.label}`,
@@ -962,17 +969,23 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     intro: "Where each stage runs, on which GPU, and which worker runs it. Gates run nothing.",
     columns: ["Where it runs", "Local GPU name", "Worker"],
     shows: () => true,
-    cells: (stage, off, state) =>
+    cells: (stage, off, state, context) =>
       stage.kind === "gate"
         ? [notApplicable("a gate runs nothing"), "", ""]
         : [
             select(
               "place",
               stage.place,
-              [["", "Not set"], ...(Object.entries(state.places) as [string, string][])],
+              [
+                ["", "Not set"],
+                ...(Object.entries(state.places) as [string, string][]).map(
+                  ([value, label]) =>
+                    [value, value === "rented-gpu" && context.rentals === false ? `${label} (off)` : label] as const,
+                ),
+              ],
               `Where ${stage.label} runs`,
               off,
-            ),
+            ) + rentalsOffNote(stage, context),
             text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"),
             text("worker", stage.worker, `Worker of ${stage.label}`, off),
           ],
@@ -1001,7 +1014,7 @@ export function concernBody(concern: Concern, context: PipelineContext): string 
     .map(
       (stage) =>
         `<tr class="pf-row${problemsOf(stage.id).some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}"><th scope="row">${stageIcon(stage)} ${esc(stage.label)} <span class="mono muted">${esc(stage.id)}</span>${problemList(problemsOf(stage.id))}</th>${page
-          .cells(stage, off, state)
+          .cells(stage, off, state, context)
           .map((cell) => `<td>${cell}</td>`)
           .join("")}</tr>`,
     )

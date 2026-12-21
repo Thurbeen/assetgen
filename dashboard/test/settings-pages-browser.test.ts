@@ -163,6 +163,21 @@ describe("one settings page per pipeline concern, in a browser", {
     assert.equal(await pipelinePageValue("finish", "place"), "local-cpu");
   });
 
+  test("Compute says a stage on a rented GPU waits while rentals are off", async () => {
+    await browser.open(`${base}/p/orchard/settings/compute`, ROWS);
+    const shown = await browser.evaluate<{ option: string; rented: string; local: string }>(`(() => {
+      const row = (id) => document.querySelector('.pf-row[data-stage="' + id + '"]');
+      return {
+        option: row("batch-b").querySelector('[data-pipeline-field="place"] option[value="rented-gpu"]').textContent,
+        rented: row("batch-b").textContent,
+        local: row("cutout").textContent,
+      };
+    })()`);
+    assert.match(shown.option, /off/i);
+    assert.match(shown.rented, /Rentals are off, so this stage waits/);
+    assert.doesNotMatch(shown.local, /Rentals are off/);
+  });
+
   test("Gates lists only the gates and saves who decides and what they review", async () => {
     const before = (await saved()).version;
     await browser.open(`${base}/p/orchard/settings/gates`, ROWS);
