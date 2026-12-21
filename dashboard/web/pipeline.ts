@@ -984,7 +984,6 @@ const number = (stage: Stage, key: (typeof NUMBERS)[number][0], label: string, m
   `<input type="number" min="${min}" step="${key === "cost_cap" ? "0.5" : "1"}" data-pipeline-field="${key}" value="${esc(stage[key] ?? "")}" aria-label="${esc(`${label} of ${stage.label}`)}"${off}>`;
 
 const pills = (
-  stage: Stage,
   field: string,
   current: string | undefined,
   items: readonly (readonly [string, string])[],
@@ -1077,7 +1076,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         ? { info: esc(stage.steps.join(", ")), choice: `<b>Review</b>`, note: "Fixed for a gate" }
         : {
             info: esc(stage.steps.join(", ")),
-            choice: pills(stage, "step_kind", stage.step_kind, KIND_PILLS, `Step kind of ${stage.label}`, off),
+            choice: pills("step_kind", stage.step_kind, KIND_PILLS, `Step kind of ${stage.label}`, off),
             note: "Icon and label on the board",
           },
     doors: (state, context) =>
@@ -1111,7 +1110,6 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       return {
         info: esc(stage.steps.join(", ")),
         choice: pills(
-          stage,
           "place",
           stage.place,
           [
@@ -1157,7 +1155,6 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     cells: (stage, off) => ({
       info: text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
       choice: pills(
-        stage,
         "decides",
         stage.decides ?? "owner",
         [
@@ -1190,7 +1187,6 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     cells: (stage, off, _state, context) => ({
       info: esc(stage.output ?? "—"),
       choice: pills(
-        stage,
         "storage",
         stage.storage,
         [
@@ -1238,7 +1234,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     },
     cells: (stage, off) => ({
       info: `<div class="pf-limits">${NUMBERS.map(([key, label, min]) => labelled(LIMIT_LABELS[key], number(stage, key, label, min, off))).join("")}</div>`,
-      choice: pills(stage, "on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
+      choice: pills("on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
       note: select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
     }),
     doors: (state, context) =>
