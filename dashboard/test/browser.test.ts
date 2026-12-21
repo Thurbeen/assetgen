@@ -401,6 +401,19 @@ describe("assetsmith dashboard in a browser", {
     assert.equal(await expanded(), "false");
   });
 
+  test("no review shortcut acts on the page behind the open sidebar", async () => {
+    for (const viewport of [phones[0], landscapes[0]]) {
+      await at(viewport, "/review");
+      const page = "document.querySelector('#main').textContent";
+      const before = await browser.evaluate<string>(page);
+      await browser.tap('[data-action="menu"]');
+      await browser.until(`${SIDEBAR}.entries.length > 0`, "the sidebar to open");
+      for (const key of ["j", "ArrowRight", "2"]) await browser.key(key);
+      await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+      assert.equal(await browser.evaluate<string>(page), before, `${viewport.name}: a key acted behind the sidebar`);
+    }
+  });
+
   test("there is one navigation: no top-bar links and no bottom tabs at any size", async () => {
     for (const viewport of VIEWPORTS) {
       await at(viewport, "/monitor");

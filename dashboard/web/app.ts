@@ -562,13 +562,12 @@ function openSidebar(open: boolean) {
   regions.page.inert = open;
   menuButton()?.setAttribute("aria-expanded", String(open));
   if (open) regions.side.querySelector<HTMLElement>("a, select, button")?.focus();
-  else if (focusWasInside) menuButton()?.focus();
+  else if (focusWasInside && narrowWindow.matches) menuButton()?.focus();
 }
 
 narrowWindow.addEventListener("change", () => openSidebar(false));
 
 function navigate(path: string) {
-  openSidebar(false);
   regions.more.close();
   regions.machine.close();
   history.pushState(null, "", path);
@@ -634,6 +633,7 @@ async function load(force = false) {
 
 let shownRoute: Route | undefined;
 function onRoute() {
+  openSidebar(false);
   if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
   shownRoute = route();
   const run = route() === "runs" ? filters().get("run") : null;
@@ -2073,7 +2073,10 @@ document.addEventListener("keydown", (event) => {
     event.target instanceof HTMLTextAreaElement ||
     event.target instanceof HTMLInputElement ||
     event.target instanceof HTMLSelectElement;
-  if (event.key === "Escape" && app.classList.contains("side-open")) return openSidebar(false);
+  if (app.classList.contains("side-open")) {
+    if (event.key === "Escape") openSidebar(false);
+    return;
+  }
   if (state.lightbox) {
     if (event.key === "Escape" || event.key === "f") closeLightbox();
     else if (event.key === "ArrowRight" || event.key === "ArrowLeft") stepLightbox(event.key === "ArrowRight" ? 1 : -1);
