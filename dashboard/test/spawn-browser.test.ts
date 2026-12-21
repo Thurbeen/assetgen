@@ -183,7 +183,10 @@ esac
     })()`);
     await browser.evaluate(`document.querySelector("[data-action=spawn-dispatch]").click()`);
     await browser.until(`!document.querySelector("[data-action=spawn-dispatch]")`, "the panel to clear");
-    assert.notEqual(await browser.evaluate<string>(`document.querySelector("#spawn-name").value`), name);
+    assert.ok(name);
+    const renamed = await browser.evaluate<string>(`document.querySelector("#spawn-name").value`);
+    assert.notEqual(renamed, name);
+    assert.match(renamed, /^asset-generator-[0-9a-f]{4}$/);
     await browser.until(
       `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(${JSON.stringify(name)}))`,
       "a toast naming the Task",
@@ -236,5 +239,27 @@ esac
     assert.equal(applied().at(-1)?.items[0].metadata.labels["thurcast.dev/asset"], "mug");
     await click("[data-action=spawn-cancel]");
     await eventually(() => log().includes(`delete task ${applied().at(-1)?.items[0].metadata.name}`), "the delete");
+  });
+
+  test("an IME composition in the assets field is not cut by a re-render", async () => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await click("[data-action=spawn-open]");
+    await browser.until(`document.querySelector(".spawn input[name=assets]")`, "the assets field");
+    await click(".spawn input[name=assets]");
+    const field = `document.querySelector(".spawn input[name=assets]")`;
+    await browser.evaluate(`(() => { window.fieldAtStart = ${field}; })()`);
+    for (const text of ["k", "ka", "kan"])
+      await browser.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    assert.ok(
+      await browser.evaluate<boolean>(`window.fieldAtStart === ${field}`),
+      "the field survives the composition",
+    );
+    await browser.send("Input.insertText", { text: "kanji" });
+    await browser.until(
+      `document.querySelector(".spawn-manifest").textContent.includes("kanji")`,
+      "the preview after the commit",
+    );
+    assert.equal(await browser.evaluate<string>(`${field}.value`), "kanji");
+    assert.ok(await browser.evaluate<boolean>(`document.activeElement === ${field}`), "the field keeps focus");
   });
 });

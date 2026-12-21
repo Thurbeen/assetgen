@@ -92,6 +92,7 @@ export function initFleetControl(options: {
   showAgent = options.showAgent;
   document.addEventListener("input", keepSpawnField);
   document.addEventListener("change", keepSpawnField);
+  document.addEventListener("compositionstart", keepSpawnField);
   document.addEventListener("compositionend", keepSpawnField);
 }
 
@@ -238,11 +239,15 @@ type Spawn = {
 const spawn: Spawn = { open: false, chosen: "", values: {}, busy: false };
 const randomSuffix = () => Math.random().toString(16).slice(2, 6);
 
+let composing = false;
+
 function keepSpawnField(event: Event) {
   const field = event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.closest(".spawn")) return;
   spawn.values[field.name] = field.value;
-  if (event instanceof InputEvent && event.isComposing) return;
+  if (event.type === "compositionstart") composing = true;
+  if (event.type === "compositionend") composing = false;
+  if (composing) return;
   rerender();
 }
 
