@@ -518,7 +518,7 @@ function advancedGroup(stage: Stage, off: string): string {
     ? ""
     : `${field("Worker", `<input data-pipeline-field="worker" value="${esc(stage.worker ?? "")}"${off}>`)}
 ${field("Model or script", `<input data-pipeline-field="model" value="${esc(stage.model ?? "")}"${off}>`)}`;
-  return `<details class="pl-group pl-advanced"${editor.open.has("pl-advanced") ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
+  return `<details class="pl-group pl-advanced" id="limits"${editor.open.has("pl-advanced") || location.hash === "#limits" ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
 <div class="pl-grid">
 ${field("Id", `<input data-pipeline-field="id" value="${esc(stage.id)}" pattern="[a-z0-9][a-z0-9_-]*" aria-describedby="pl-id-hint"${off}>`, false, `<div id="pl-id-hint">${fieldError(stage, "id") || hint("Lower case letters, digits, - and _.")}</div>`)}
 ${run}
@@ -581,7 +581,7 @@ function accessPanel(state: PipelineState, context: PipelineContext): string {
 <h3>${ic("terminal")} The same change from a file, the CLI or the API</h3>
 <dl>
 <dt>File</dt><dd><span class="mono">${esc(state.file)}</span><span class="muted">Every version of the pipeline; the last one is in use.</span></dd>
-<dt>CLI</dt><dd><span class="mono">${esc(saveCommand(state, context))}</span><span class="muted">Saves the pipeline in pipeline.json as the next version.</span></dd>
+<dt>CLI</dt><dd><span class="mono">${esc(saveCommand(state, context))}</span><span class="muted">Saves the pipeline in pipeline.json as the next version. The button below copies the whole command, with this page's pipeline written to pipeline.json first.</span></dd>
 <dt>API</dt><dd><span class="mono">GET ${esc(base)}/api/pipeline</span> <span class="mono">POST ${esc(base)}/api/pipeline</span><span class="muted">Reads it; saves <span class="mono">{ "pipeline": … }</span> as the next version. <span class="mono">POST ${esc(base)}/api/pipeline/check</span> checks without saving.</span></dd>
 </dl>
 <button type="button" class="btn ghost" data-action="pipeline-copy">${ic("copy")} Copy this change as a command</button></section>`;
@@ -921,8 +921,14 @@ type ConcernPage = {
   cells: (stage: Stage, off: string, state: PipelineState) => string[];
 };
 
-const select = (field: string, current: string | undefined, items: readonly (readonly [string, string])[], off: string) =>
-  `<select data-pipeline-field="${field}"${off}>${items.map(([value, label]) => option(value, label, current)).join("")}</select>`;
+const select = (
+  field: string,
+  current: string | undefined,
+  items: readonly (readonly [string, string])[],
+  label: string,
+  off: string,
+) =>
+  `<select data-pipeline-field="${field}" aria-label="${esc(label)}"${off}>${items.map(([value, label]) => option(value, label, current)).join("")}</select>`;
 
 const text = (field: string, value: string | undefined, label: string, off: string) =>
   `<input data-pipeline-field="${field}" value="${esc(value ?? "")}" aria-label="${esc(label)}"${off}>`;
@@ -942,7 +948,11 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       select(
         "step_kind",
         stage.step_kind,
-        [["", "Not set"], ...stepKindsOf(stage).map((k) => [k, STEP_KIND_LABELS[k]] as const)],
+        [
+          ...(stage.kind === "gate" ? [] : [["", "Not set"] as const]),
+          ...stepKindsOf(stage).map((k) => [k, STEP_KIND_LABELS[k]] as const),
+        ],
+        `Step kind of ${stage.label}`,
         off,
       ),
     ],
@@ -960,6 +970,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
               "place",
               stage.place,
               [["", "Not set"], ...(Object.entries(state.places) as [string, string][])],
+              `Where ${stage.label} runs`,
               off,
             ),
             text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"),
@@ -972,7 +983,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     columns: ["Who decides", "What they review"],
     shows: (stage) => stage.kind === "gate",
     cells: (stage, off) => [
-      select("decides", stage.decides ?? "owner", DECIDERS, off),
+      select("decides", stage.decides ?? "owner", DECIDERS, `Who decides at ${stage.label}`, off),
       text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
     ],
   },

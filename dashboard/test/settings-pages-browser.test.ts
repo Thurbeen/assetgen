@@ -112,6 +112,10 @@ describe("one settings page per pipeline concern, in a browser", {
       assert.ok(shown.access.includes(join(store, "_pipeline", "pipeline.json")), shown.access);
       assert.match(shown.access, /thurcast pipeline save pipeline\.json --project 'orchard'/);
       assert.match(shown.access, /POST \/p\/orchard\/api\/pipeline/);
+      const unnamed = await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('.pf-row select, .pf-row input')].filter((el) => !el.getAttribute('aria-label')?.trim()).map((el) => el.dataset.pipelineField)`,
+      );
+      assert.deepEqual(unnamed, [], "every control names its field and its stage");
     });
 
   test("the Settings section list links every concern, each to its own place", async () => {
