@@ -4307,3 +4307,7 @@ dialog.sheet::backdrop {
 .pl-preview li.is-gate .stage-ic {
   color: var(--gold);
 }
+.row-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
