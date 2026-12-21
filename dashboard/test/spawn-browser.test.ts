@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { Browser, findChromium } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+
+const SECRET = "secret-for-spawn-tests";
+const chromium = findChromium();
+
+type Manifest = {
+  kind: string;
+  metadata: { name: string; labels: Record<string, string> };
+  spec: { brief: string; dispatch: boolean };
+};
+
+describe("spawning an agent from the Agents page", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let root: string;
+  let server: ChildProcess;
+  let base: string;
+  let browser: Browser;
+  const log = () => (existsSync(join(root, "fleet.log")) ? readFileSync(join(root, "fleet.log"), "utf8") : "");
+  const applied = () =>
+    readdirSync(join(root, "applied"))
+      .sort()
+      .map((file) => JSON.parse(readFileSync(join(root, "applied", file), "utf8")) as { items: Manifest[] });
+  const eventually = async (condition: () => boolean, what: string, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (!condition()) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+  const spawn = async (assets: string) => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.evaluate(`document.querySelector("[data-action=spawn-open]").click()`);
+    await browser.until(`document.querySelector(".spawn [data-template='asset-generator']")`, "the templates");
+    await browser.evaluate(`document.querySelector(".spawn [data-template='asset-generator']").click()`);
+    await browser.until(`document.querySelector(".spawn input[name=assets]")`, "the assets field");
+    await browser.evaluate(`(() => {
+      const assets = document.querySelector(".spawn input[name=assets]");
+      assets.value = ${JSON.stringify(assets)};
+      assets.dispatchEvent(new Event("input", { bubbles: true }));
+      const stage = document.querySelector(".spawn select[name=stage]");
+      stage.value = "batch-a";
+      stage.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await browser.evaluate(`document.querySelector("[data-action=spawn-create]").click()`);
+    await browser.until(`document.querySelector("[data-action=spawn-dispatch]")`, "the Dispatch button");
+  };
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "thurcast-spawn-browser-"));
+    const store = join(root, "store");
+    mkdirSync(store);
+    mkdirSync(join(root, "applied"));
+    writeFileSync(join(root, "secret"), SECRET);
+    const fleet = join(root, "fleet");
+    writeFileSync(
+      fleet,
+      `#!/bin/sh
+printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
+case "$*" in
+  "apply "*) cat > '${join(root, "applied")}'/$(date +%s%N).json; echo '{}';;
+  "list "*) echo '[]';;
+  *) echo '{}';;
+esac
+`,
+    );
+    chmodSync(fleet, 0o755);
+    const config = join(root, "dashboard.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        title: "Fixture",
+        fleet: {
+          command: [fleet],
+          labels: { step: "thurcast.dev/step", asset: "thurcast.dev/asset" },
+          orchestration: true,
+          access: { secret_file: join(root, "secret") },
+        },
+      }),
+    );
+    ({ server, base } = await startDashboard(["--config", config, "--store", store]));
+    browser = await Browser.launch(chromium as string);
+    await browser.viewport({ name: "wide", width: 1440, height: 900, touch: false });
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`,
+    });
+  });
+
+  after(async () => {
+    await browser?.close();
+    server?.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("the three built-in templates show, and the chosen one shows what the agent starts with", async () => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.evaluate(`document.querySelector("[data-action=spawn-open]").click()`);
+    await browser.until(`document.querySelectorAll(".spawn [data-template]").length >= 3`, "the templates");
+    const labels = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll(".spawn [data-template] b")].map((b) => b.textContent.trim())`,
+    );
+    assert.deepEqual(labels.slice(0, 3), ["Asset generator", "Stage fixer", "QA reviewer"]);
+    const context = await browser.evaluate<string>(`document.querySelector(".spawn-context").textContent`);
+    assert.match(context, /thurcast skill/);
+    assert.match(context, /default/);
+    assert.match(context, /agent cap \$0\.00 per asset/);
+  });
+
+  test("Create writes one Task, not dispatched, with the project, role, stage and asset labels", async () => {
+    await spawn("chest, potion");
+    assert.match(log(), /^apply --create-only -f -$/m);
+    const [created] = applied();
+    assert.equal(created.items.length, 1);
+    const [task] = created.items;
+    assert.equal(task.kind, "Task");
+    assert.equal(task.spec.dispatch, false);
+    assert.equal(task.metadata.labels["thurcast.dev/project"], "default");
+    assert.equal(task.metadata.labels["thurcast.dev/role"], "Asset generator");
+    assert.equal(task.metadata.labels["thurcast.dev/step"], "batch-a");
+    assert.equal(task.metadata.labels["thurcast.dev/asset"], "chest,potion");
+    assert.match(task.spec.brief, /thurcast skill/);
+    assert.match(task.spec.brief, /--project default/);
+    assert.match(task.spec.brief, /agent cap is \$0\.00 per asset/);
+    assert.match(task.metadata.name, /^[a-z0-9][a-z0-9.-]*$/);
+  });
+
+  test("Cancel deletes the Task it created", async () => {
+    const name = applied().at(-1)?.items[0].metadata.name;
+    await browser.evaluate(`document.querySelector("[data-action=spawn-cancel]").click()`);
+    await eventually(() => log().includes(`delete task ${name}`), "the delete");
+    assert.doesNotMatch(log(), /^apply -f -$/m);
+  });
+
+  test("Dispatch starts it", async () => {
+    await spawn("lantern");
+    await browser.evaluate(`document.querySelector("[data-action=spawn-dispatch]").click()`);
+    await eventually(() => /^apply -f -$/m.test(log()), "the dispatch");
+    const dispatched = applied().at(-1)?.items[0];
+    assert.equal(dispatched?.spec.dispatch, true);
+    assert.equal(dispatched?.metadata.labels["thurcast.dev/asset"], "lantern");
+  });
+});

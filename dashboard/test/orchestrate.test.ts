@@ -304,24 +304,35 @@ describe("Fleet orchestration, switched on", () => {
       headers: { "x-thurcast-secret": SECRET, "x-thurcast-fleet": "1" },
     });
     assert.equal(res.status, 200);
-    const { templates } = (await res.json()) as { templates: unknown[] };
-    assert.deepEqual(templates, [
-      {
-        name: "review step",
-        budget: "about one review session",
-        variables: ["asset"],
-        tasks: [
-          {
-            name: "review-{{asset}}",
-            harness: "claude",
-            model: "example-model",
-            host: "",
-            pauseAfterMs: 600000,
-            configRef: "",
-          },
-        ],
-      },
-    ]);
+    const { templates } = (await res.json()) as { templates: { name: string; builtIn: boolean }[] };
+    assert.deepEqual(
+      templates.filter((t) => t.builtIn).map((t) => t.name),
+      ["asset-generator", "stage-fixer", "qa-reviewer"],
+    );
+    assert.deepEqual(
+      templates.filter((t) => !t.builtIn),
+      [
+        {
+          name: "review step",
+          builtIn: false,
+          label: "review step",
+          note: "",
+          context: [],
+          budget: "about one review session",
+          variables: ["asset"],
+          tasks: [
+            {
+              name: "review-{{asset}}",
+              harness: "claude",
+              model: "example-model",
+              host: "",
+              pauseAfterMs: 600000,
+              configRef: "",
+            },
+          ],
+        },
+      ],
+    );
   });
 
   test("a start applies the Tasks undispatched, then dispatch applies them again dispatched", async () => {

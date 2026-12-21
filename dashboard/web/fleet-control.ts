@@ -12,7 +12,17 @@ type Limits = {
   pauseAfterMs: number | null;
   configRef: string;
 };
-type Template = { name: string; budget: string; variables: string[]; tasks: Limits[] };
+type Template = {
+  name: string;
+  builtIn: boolean;
+  label: string;
+  note: string;
+  context: string[];
+  budget: string;
+  variables: string[];
+  tasks: Limits[];
+};
+type SpawnContext = { project: string; agentCap: string; stages: { id: string; label: string }[] };
 type Started = { id: string; budget: string; tasks: Limits[] };
 type XTerm = {
   cols: number;
@@ -62,12 +72,14 @@ let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
 let refresh: () => void = () => {};
 let rerender: () => void = () => {};
+let showAgent: (task: string) => void = () => {};
 
 export function initFleetControl(options: {
   base: string;
   toast: (message: string, tone?: string) => void;
   refresh: () => void;
   render: () => void;
+  showAgent: (task: string) => void;
 }) {
   base = options.base;
   notify = options.toast;
@@ -77,6 +89,9 @@ export function initFleetControl(options: {
     docked?.close();
     docked = undefined;
   });
+  showAgent = options.showAgent;
+  document.addEventListener("input", keepSpawnField);
+  document.addEventListener("change", keepSpawnField);
 }
 
 function secret(): string {
@@ -202,8 +217,162 @@ export function agentControls(control: FleetControl | undefined, task: { name: s
   }`;
 }
 
-export const startControl = (control: FleetControl | undefined) =>
-  control?.orchestration ? `<button class="btn" data-action="fleet-start">Start a step's agents</button>` : "";
+export const spawnControl = (control: FleetControl | undefined) =>
+  control?.orchestration
+    ? `<button class="btn approve" data-action="${spawn.open ? "spawn-close" : "spawn-open"}" aria-expanded="${spawn.open}">${spawn.open ? "Close" : "Spawn an agent"}</button>`
+    : "";
+
+type Spawn = {
+  open: boolean;
+  templates?: Template[];
+  chosen: string;
+  values: Record<string, string>;
+  created?: Started & { names: string[] };
+  busy: boolean;
+};
+const spawn: Spawn = { open: false, chosen: "", values: {}, busy: false };
+const randomSuffix = () => Math.random().toString(16).slice(2, 6);
+
+function keepSpawnField(event: Event) {
+  const field = event.target;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.closest(".spawn")) return;
+  spawn.values[field.name] = field.value;
+  if (event.type === "change" || field instanceof HTMLSelectElement) rerender();
+}
+
+function pickTemplate(name: string) {
+  spawn.chosen = name;
+  spawn.created = undefined;
+  const template = spawn.templates?.find((t) => t.name === name);
+  spawn.values = template?.builtIn
+    ? { name: `${name}-${randomSuffix()}`, stage: "", assets: "" }
+    : Object.fromEntries((template?.variables ?? []).map((v) => [v, ""]));
+}
+
+async function openSpawn() {
+  spawn.open = true;
+  rerender();
+  const res = await call("templates", { method: "GET" });
+  if (!res.ok) {
+    spawn.open = false;
+    rerender();
+    return notify(`No templates: ${res.status}`, "error");
+  }
+  spawn.templates = ((await res.json()) as { templates: Template[] }).templates;
+  if (!spawn.templates.some((t) => t.name === spawn.chosen)) pickTemplate(spawn.templates[0]?.name ?? "");
+  rerender();
+}
+
+const field = (label: string, control: string) =>
+  `<label class="spawn-field"><span>${esc(label)}</span>${control}</label>`;
+
+function spawnFields(template: Template, context: SpawnContext) {
+  const value = (name: string) => esc(spawn.values[name] ?? "");
+  const locked = spawn.created ? " disabled" : "";
+  if (!template.builtIn)
+    return template.variables
+      .map((v) => field(v, `<input id="spawn-${esc(v)}" name="${esc(v)}" value="${value(v)}"${locked}>`))
+      .join("");
+  return [
+    field(
+      "Assets it works on, separated by commas",
+      `<input id="spawn-assets" name="assets" value="${value("assets")}" placeholder="chest, potion"${locked}>`,
+    ),
+    field(
+      "Stage",
+      `<select id="spawn-stage" name="stage"${locked}>${context.stages
+        .map(
+          (s) =>
+            `<option value="${esc(s.id)}"${s.id === spawn.values.stage ? " selected" : ""}>${esc(s.label)}</option>`,
+        )
+        .join("")}</select>`,
+    ),
+    field("Task name", `<input id="spawn-name" name="name" class="mono" value="${value("name")}"${locked}>`),
+  ].join("");
+}
+
+function manifestText(template: Template, context: SpawnContext) {
+  const rows: [string, string][] = template.builtIn
+    ? [
+        ["template", template.name],
+        ["name", spawn.values.name ?? ""],
+        ["project", context.project],
+        [
+          "assets",
+          (spawn.values.assets ?? "")
+            .split(",")
+            .map((a) => a.trim())
+            .filter(Boolean)
+            .join(", ") || "none yet",
+        ],
+        ["stage", spawn.values.stage ?? ""],
+        ["agent cap", `${context.agentCap} per asset`],
+        ["budget", template.budget],
+      ]
+    : [
+        ["template", template.name],
+        ["project", context.project],
+        ...template.variables.map((v): [string, string] => [v, spawn.values[v] ?? ""]),
+        ["budget", template.budget || "none given"],
+      ];
+  return rows.map(([key, value]) => `${key.padEnd(10)} ${value}`).join("\n");
+}
+
+export function spawnPanel(control: FleetControl | undefined, context: SpawnContext): string {
+  if (!control?.orchestration || !spawn.open) return "";
+  if (!spawn.templates)
+    return `<section class="spawn panel" aria-busy="true"><p class="note">Loading the templates…</p></section>`;
+  const template = spawn.templates.find((t) => t.name === spawn.chosen);
+  if (template?.builtIn && !spawn.values.stage && context.stages[0]) spawn.values.stage = context.stages[0].id;
+  const tiles = spawn.templates
+    .map(
+      (t) =>
+        `<button type="button" class="spawn-template${t.name === spawn.chosen ? " on" : ""}" data-action="spawn-pick" data-template="${esc(t.name)}" aria-pressed="${t.name === spawn.chosen}"${spawn.created ? " disabled" : ""}><b>${esc(t.label)}</b>${t.note ? `<span class="note">${esc(t.note)}</span>` : ""}</button>`,
+    )
+    .join("");
+  if (!template)
+    return `<section class="spawn panel"><div class="spawn-step"><h2>1 · What should it do?</h2><div class="spawn-templates">${tiles}</div></div></section>`;
+  const starts = template.builtIn
+    ? `<ul class="spawn-context">${template.context.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`
+    : `<div class="spawn-context">${limitsTable(template.tasks)}</div>`;
+  const busy = spawn.busy ? " disabled" : "";
+  const actions = spawn.created
+    ? `<p class="note spawn-note">Created ${esc(spawn.created.names.join(", "))}, not dispatched: nothing runs until you dispatch it. Dispatch starts the session, which spends tokens. ${esc(NO_CEILING)}</p>
+      <div class="spawn-actions"><button class="btn approve" data-action="spawn-dispatch"${busy}>Dispatch</button><button class="btn ghost" data-action="spawn-cancel"${busy}>Cancel, delete it</button></div>`
+    : `<p class="note spawn-note">Creating writes the Task but does not start it.</p>
+      <div class="spawn-actions"><button class="btn approve" data-action="spawn-create"${busy}>Create, not dispatched</button><button class="btn ghost" data-action="spawn-close">Cancel</button></div>`;
+  return `<section class="spawn panel" aria-label="Spawn an agent">
+    <div class="spawn-step"><h2>1 · What should it do?</h2><div class="spawn-templates">${tiles}</div></div>
+    <div class="spawn-step"><h2>2 · What it starts with</h2>${starts}${spawnFields(template, context)}</div>
+    <div class="spawn-step"><h2>3 · Check, then dispatch</h2><pre class="spawn-manifest mono">${esc(manifestText(template, context))}</pre>${actions}</div>
+  </section>`;
+}
+
+async function spawnStep(action: "create" | "dispatch" | "cancel") {
+  spawn.busy = true;
+  rerender();
+  try {
+    if (action === "create") {
+      const started = (await post(
+        "start",
+        { template: spawn.chosen, variables: spawn.values },
+        "Created, not dispatched",
+      )) as Started | undefined;
+      if (started) spawn.created = { ...started, names: started.tasks.map((t) => t.name) };
+      return;
+    }
+    const created = spawn.created;
+    if (!created) return;
+    const done = await post(action, { id: created.id }, action === "dispatch" ? "Dispatched" : "Cancelled and deleted");
+    if (!done) return;
+    spawn.created = undefined;
+    spawn.open = false;
+    if (action === "dispatch" && created.names[0]) showAgent(created.names[0]);
+  } finally {
+    spawn.busy = false;
+    rerender();
+  }
+}
 
 async function message(task: string, question?: string) {
   const form = await choose(
@@ -227,44 +396,6 @@ async function accept(task: string, question: string) {
 async function wake(task: string) {
   if (await choose(`<h3>Wake ${esc(task)}?</h3><p>The session runs again and spends tokens.</p>`, "Wake it"))
     await post("wake", { task }, "Woken");
-}
-
-async function start() {
-  const res = await call("templates", { method: "GET" });
-  if (!res.ok) return notify(`No templates: ${res.status}`, "error");
-  const { templates } = (await res.json()) as { templates: Template[] };
-  if (!templates.length) return notify("The config names no template", "error");
-  const form = await choose(
-    `<h3>Start a step's agents</h3><label>Template <select name="template">${templates
-      .map((t) => `<option>${esc(t.name)}</option>`)
-      .join("")}</select></label>${templates
-      .map(
-        (t, i) =>
-          `<fieldset data-template="${i}"><legend>${esc(t.name)}</legend>${t.variables
-            .map((v, j) => `<label>${esc(v)} <input name="var-${i}-${j}"></label>`)
-            .join("")}${limitsTable(t.tasks)}<p>Budget: ${esc(t.budget || "none given")}</p></fieldset>`,
-      )
-      .join(
-        "",
-      )}<p>${esc(NO_CEILING)}</p><p>Step 1 creates the Tasks undispatched: nothing runs until you confirm again.</p>`,
-    "Create undispatched",
-  );
-  if (!form) return;
-  const index = (form.elements.namedItem("template") as HTMLSelectElement).selectedIndex;
-  const template = templates[index];
-  const variables = Object.fromEntries(
-    template.variables.map((v, j) => [v, (form.elements.namedItem(`var-${index}-${j}`) as HTMLInputElement).value]),
-  );
-  const started = (await post("start", { template: template.name, variables }, "Created, not dispatched")) as
-    | Started
-    | undefined;
-  if (!started) return;
-  const go = await choose(
-    `<h3>Dispatch these Tasks?</h3>${limitsTable(started.tasks)}<p>Budget: ${esc(started.budget || "none given")}</p><p>${esc(NO_CEILING)}</p><p>Cancel deletes them; nothing ran.</p>`,
-    "Dispatch",
-  );
-  if (go) await post("dispatch", { id: started.id }, "Dispatched");
-  else await post("cancel", { id: started.id }, "Cancelled and deleted");
 }
 
 function writeSnapshot(term: XTerm, data: string) {
@@ -580,7 +711,16 @@ export function handleFleetAction(action: string | undefined, target: HTMLElemen
   else if (action === "fleet-send") void message(task);
   else if (action === "fleet-pause") void post("pause", { task }, "Paused");
   else if (action === "fleet-wake") void wake(task);
-  else if (action === "fleet-start") void start();
+  else if (action === "spawn-open") void openSpawn();
+  else if (action === "spawn-close") {
+    spawn.open = false;
+    rerender();
+  } else if (action === "spawn-pick") {
+    pickTemplate(target.closest<HTMLElement>("[data-template]")?.dataset.template ?? "");
+    rerender();
+  } else if (action === "spawn-create") void spawnStep("create");
+  else if (action === "spawn-dispatch") void spawnStep("dispatch");
+  else if (action === "spawn-cancel") void spawnStep("cancel");
   else return false;
   return true;
 }
