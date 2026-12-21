@@ -220,6 +220,13 @@ describe("the left menu, its seven places and the Review inbox", {
       "the late batch's decision",
     );
     assert.equal(await browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent"), "anvil");
+    const inbox = (await (await fetch(page("/api/inbox"))).json()) as { groups: { stage: string; label: string }[] };
+    const shape = inbox.groups.find((g) => g.stage === "shape")?.label as string;
+    assert.ok(
+      (await browser.evaluate<string>("document.querySelector('.inbox-detail .inbox-gate').textContent")).startsWith(
+        `${shape} · `,
+      ),
+    );
   });
 
   test("run rows link to Review instead of deciding there", async () => {

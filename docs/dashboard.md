@@ -72,7 +72,7 @@ The page sets its titles in Space Grotesk, its text in Inter and its numbers and
 
 ## Navigation and states
 
-The left menu is always shown on a wide window. It holds the project switcher, then the seven places, then the machine panel (local GPU, rented GPU, runner; a rented GPU left running after its batch shows as forgotten, with a link to the overview):
+The left menu is always shown on a wide window. It holds the project switcher, then the seven places, then the machine panel (local GPU, rented GPU, runner; a rented GPU left running after its batch shows as forgotten, with a link to the Activity page that lists it):
 
 | Place | URL | Holds |
 | --- | --- | --- |

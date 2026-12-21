@@ -735,7 +735,7 @@ function machinePanel(): string {
   const row = (mark: string, title: string, detail: string) =>
     `<li><span class="machine-mark" aria-hidden="true">${mark}</span><b>${esc(title)}</b><span class="note">${esc(detail)}</span></li>`;
   const rented = forgotten
-    ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.overview}">${forgotten} forgotten</a></li>`
+    ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.runs}">${forgotten} forgotten</a></li>`
     : row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off");
   return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2 class="mono">Machine</h2><ul>
     ${row(m?.gpu.busy ? "●" : "○", "GPU", m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking…")}
@@ -3264,13 +3264,19 @@ function stageRow(row: StageRow): string {
 const placeIntro = (line: string, lead: string, tools = "") =>
   `<p class="place-crumb mono">${esc(state.summary?.project.name ?? "")} / ${esc(line)}</p>${head(tools)}<p class="place-lead">${esc(lead)}</p>`;
 
-function inBatch(item: InboxItem, batch: string | undefined): InboxItem {
+function inBatch(listed: { item: InboxItem; label: string }, batch: string | undefined) {
+  const { item } = listed;
   const run =
     batch === undefined
       ? undefined
       : state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === batch);
   const gate = run?.steps.find((s) => awaitsReview(run.steps, s));
-  return run && gate ? { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round } : item;
+  if (!run || !gate || (gate.stage === item.stage && run.batch === item.batch)) return listed;
+  const group = state.inbox?.groups.find((g) => g.items.some((i) => i.stage === gate.stage));
+  return {
+    item: { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round },
+    label: group?.label ?? gate.label,
+  };
 }
 
 function inboxDetail(item: InboxItem, label: string): string {
@@ -3308,7 +3314,7 @@ function inboxView(): string {
     return `${intro}<div class="empty">${icon("empty")}<p>Nothing waits for you.</p></div>${agentNote}`;
   const asked = filters().get("asset");
   const listed = items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
-  const picked = listed && { ...listed, item: inBatch(listed.item, filters().get("batch") ?? undefined) };
+  const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
   const groups = state.inbox.groups
     .map(
       (g) =>

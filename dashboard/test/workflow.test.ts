@@ -275,7 +275,7 @@ describe("the workflow view", () => {
       [["drawer", "generation"]],
     );
     assert.deepEqual(at("preview").agents, []);
-    assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle");
+    assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle&batch=b1");
     assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");
     assert.equal(at("preview").links.runs, "/p/demo/activity");
     assert.deepEqual(
@@ -297,7 +297,7 @@ describe("the workflow view", () => {
       savePipeline(world.store, pipeline);
     }
     const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
-    assert.equal(gate.links.gate, "/p/demo/review?asset=kettle");
+    assert.equal(gate.links.gate, "/p/demo/review?asset=kettle&batch=b1");
   });
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";

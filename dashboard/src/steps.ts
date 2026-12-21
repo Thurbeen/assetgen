@@ -223,8 +223,8 @@ export async function workflowGraph(config: Config) {
       .map((stage) => stage.id),
   );
   const gateLink = (node: GraphNode, asset: GraphNode["assets"][number]) =>
-    (asset.state === "waiting-for-you" || asset.state === "queued") && !agentGates.has(node.id)
-      ? `${base}/review?asset=${encodeURIComponent(asset.asset)}`
+    asset.state === "waiting-for-you" && !agentGates.has(node.id)
+      ? `${base}/review?asset=${encodeURIComponent(asset.asset)}&batch=${encodeURIComponent(asset.batch)}`
       : runUrl(asset.asset, asset.batch);
   const named = (node: GraphNode) => {
     const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));

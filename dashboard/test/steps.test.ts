@@ -750,7 +750,7 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(shape.rental?.gpu_type, "NVIDIA GeForce RTX 4090");
   });
 
-  test("in a browser, a forgotten rented GPU is flagged in the machine panel and opens the overview", {
+  test("in a browser, a forgotten rented GPU is flagged in the machine panel and opens the page that lists it", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
@@ -759,7 +759,8 @@ describe("every step of every run, through the dashboard", () => {
       await browser.open(`${base}/p/demo/assets`, "document.querySelector('#side .count')");
       const flag = `document.querySelector('.machine-pill li.hot a')`;
       await browser.until(`${flag}?.textContent === "2 forgotten"`, "two forgotten GPUs in the machine panel");
-      assert.match(await browser.evaluate<string>(`${flag}.getAttribute("href")`), /\/activity\?tab=overview$/);
+      await browser.evaluate(`${flag}.click()`);
+      await browser.until(`document.querySelector('main .rental.forgotten')`, "the forgotten GPU's row");
     } finally {
       await browser.close();
     }
