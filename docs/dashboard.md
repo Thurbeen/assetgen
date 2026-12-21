@@ -80,7 +80,7 @@ The left menu is always shown on a wide window. It holds the project switcher, t
 | Capabilities | `/capabilities` | what the file, the CLI and the API can each do |
 | Settings | `/settings` | one page per concern |
 
-Each page's title is its menu label. On a window 760 px wide or 500 px tall or less, a menu button opens the menu, and following an entry closes it.
+Each place's title is its menu label, and a Settings page's title is its entry in the Settings list. On a window 760 px wide or 500 px tall or less, a menu button opens the menu, and following an entry closes it.
 
 Every earlier URL answers 302 with its new place, keeping its query: `/`, `/start`, `/home` and `/workflow` go to `/pipeline`; `/gallery` to `/assets`; `/review/waiting`, `/review/approved` and `/review/all` to `/assets?filter=…`; `/runs` to `/activity`; `/monitor`, `/monitor/qa` and `/overview` to `/activity?tab=gpu|qa|overview`; `/fleet` to `/agents`. Without a project in the path they go to the first project.
 

@@ -197,7 +197,7 @@ function doneStep(): string {
     <div class="wizard-actions"><button class="btn" type="button" data-goto="project">Create a project</button><a class="btn ghost" href="/">Open the dashboard</a></div>`;
   return `<p>${state(true, "Ready")} The project <strong>${esc(created.name)}</strong> is set up. GPU rentals stay off; turn them on in Settings when you want them.</p>
   <p>Next step: queue its first batch. Start shows what runs and what waits for you once it is queued.</p>
-  <div class="wizard-actions"><a class="btn approve" href="${esc(created.home)}">Open Start</a></div>`;
+  <div class="wizard-actions"><a class="btn approve" href="${esc(created.home)}">Open Pipeline</a></div>`;
 }
 
 function stepper(): string {

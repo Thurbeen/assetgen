@@ -233,14 +233,6 @@ type Timeline = {
   current: { view: string; path: string; round: string }[];
   rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[];
 };
-type HomeItem = { text: string; who: string; since?: string; action?: { label: string; href: string } };
-type HomeReport = {
-  projects: { id: string; title: string }[];
-  running: HomeItem[];
-  waiting: HomeItem[];
-  blocked: HomeItem[];
-  recent: HomeItem[];
-};
 type StartProject = Project & { assets: number; neverRun: number; states: Record<ChipState, number>; rentals: boolean };
 type StartReport = { title: string; projects: StartProject[] };
 type FleetTask = {
@@ -412,9 +404,7 @@ const state = {
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
   inbox: undefined as Inbox | undefined,
-  inboxPick: undefined as string | undefined,
   fleet: undefined as FleetTask[] | undefined,
-  home: undefined as HomeReport | undefined,
   start: undefined as StartReport | undefined,
   settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
@@ -646,7 +636,7 @@ async function load(force = false) {
     state.palette = await getJson<PaletteState>("/api/palette");
   if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
   if (r === "workflow") state.stages = await getJson<PipelineState>("/api/pipeline");
-  if (r === "inbox" && (force || !state.inbox))
+  if (r === "inbox")
     [state.inbox, state.steps, state.workflow] = await Promise.all([
       getJson<Inbox>("/api/inbox"),
       getJson<StepsReport>("/api/steps"),
@@ -728,10 +718,10 @@ function projectSwitcher(): string {
 }
 
 function titleCounts(): string {
-  const states = state.summary?.counts.states;
+  const counts = state.summary?.counts;
   const parts = [
-    states?.running ? `${states.running} running` : "",
-    states?.["waiting-for-you"] ? `${states["waiting-for-you"]} waiting for you` : "",
+    counts?.states.running ? `${counts.states.running} running` : "",
+    counts?.review ? `${counts.review} waiting for you` : "",
   ].filter(Boolean);
   return parts.length ? `(${parts.join(" · ")}) ` : "";
 }
@@ -1073,6 +1063,13 @@ function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
 }
 
+function pickInInbox(asset: string) {
+  const params = filters();
+  params.set("asset", asset);
+  history.replaceState(null, "", `${location.pathname}?${params}`);
+  render();
+}
+
 function setFilter(key: string, value: string | undefined) {
   const params = filters();
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
@@ -1362,7 +1359,7 @@ function qaSummary(item: ReviewItem, asset: Asset | undefined): string {
 function reviewView(): string {
   const all = route() === "all";
   const titled = (tools = "") =>
-    `${all ? head(tools) : head(tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : `<div class="crumb"><a class="btn ghost" data-nav href="${ROUTE_PATH.inbox}">${icon("back")} Back to the inbox</a></div>`}`;
+    `${head(tools)}${all ? `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref())}">${icon("back")} Back to the list</a></div>` : `<div class="crumb"><a class="btn ghost" data-nav href="${ROUTE_PATH.inbox}">${icon("back")} Back to the inbox</a></div>`}`;
   if (!state.review) return `${titled()}${waitingFor("review", "Loading the review queue…")}`;
   const queue = reviewQueue();
   const item = currentItem();
@@ -1901,8 +1898,7 @@ document.addEventListener("click", (event) => {
   const box = state.lightbox;
   switch (action) {
     case "inbox-pick":
-      state.inboxPick = target.closest<HTMLElement>("[data-asset]")?.dataset.asset;
-      render();
+      pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
       if (narrowWindow.matches || matchMedia("(max-width: 900px)").matches)
         document.querySelector(".inbox-detail")?.scrollIntoView({ block: "start" });
       return;
@@ -2370,12 +2366,12 @@ function overviewView(): string {
   const c = state.summary?.counts;
   const cov = state.monitor?.coverage;
   const card = (href: string, key: IconKey, label: string, value: string | number, sub: string) =>
-    `<a class="card" href="${BASE}${href}" data-nav><div class="label">${icon(key, "sm")} ${label}</div><div class="kpi">${esc(value)}</div><div class="mono">${sub}</div></a>`;
+    `<a class="card" href="${href}" data-nav><div class="label">${icon(key, "sm")} ${label}</div><div class="kpi">${esc(value)}</div><div class="mono">${sub}</div></a>`;
   const kpis = `<div class="cards">
-    ${card("/monitor", "coverage", "Coverage", cov ? cov.covered : "…", cov ? `of ${cov.total} assets · ${cov.partial} partial` : "")}
-    ${card("/review", "review", "To review", c?.toReview ?? "…", `${c?.approved ?? 0} approved`)}
-    ${card("/review/waiting", "waiting", "Waiting on redraw", c?.commented ?? "…", "commented by you")}
-    ${card("/monitor/qa", "qa", "Open QA findings", c?.openFindings ?? "…", `${c?.waitingQa ?? 0} assets wait for QA`)}
+    ${card(ROUTE_PATH.monitor, "coverage", "Coverage", cov ? cov.covered : "…", cov ? `of ${cov.total} assets · ${cov.partial} partial` : "")}
+    ${card(ROUTE_PATH.review, "review", "To review", c?.toReview ?? "…", `${c?.approved ?? 0} approved`)}
+    ${card(ROUTE_PATH.waiting, "waiting", "Waiting on redraw", c?.commented ?? "…", "commented by you")}
+    ${card(ROUTE_PATH.qa, "qa", "Open QA findings", c?.openFindings ?? "…", `${c?.waitingQa ?? 0} assets wait for QA`)}
   </div>`;
   const header = head();
   const device = deviceView(true);
@@ -3278,7 +3274,7 @@ function inboxDetail(item: InboxItem, label: string): string {
 }
 
 function waitingPill(linked: boolean): string {
-  const n = state.inbox?.total ?? state.summary?.counts.review ?? 0;
+  const n = state.summary?.counts.review ?? 0;
   const text = `<span aria-hidden="true">◆</span> ${n} waiting for you`;
   return linked
     ? `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}">${text}</a>`
@@ -3297,8 +3293,7 @@ function inboxView(): string {
   if (!items.length)
     return `${intro}<div class="empty">${icon("empty")}<p>Nothing waits for you.</p></div>${agentNote}`;
   const picked =
-    items.find(({ item }) => item.asset === (state.inboxPick ?? filters().get("asset"))) ??
-    (items[0] as (typeof items)[number]);
+    items.find(({ item }) => item.asset === filters().get("asset")) ?? (items[0] as (typeof items)[number]);
   const groups = state.inbox.groups
     .map(
       (g) =>

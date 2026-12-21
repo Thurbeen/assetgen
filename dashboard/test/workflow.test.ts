@@ -274,8 +274,8 @@ describe("the workflow view", () => {
       [["drawer", "generation"]],
     );
     assert.deepEqual(at("preview").agents, []);
-    assert.equal(at("gate-1").links.gate, "/p/demo/activity?run=kettle%7Cb1");
-    assert.equal(at("gate-1").links.review, "/p/demo/review/all?assets=kettle");
+    assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle");
+    assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");
     assert.equal(at("preview").links.runs, "/p/demo/activity");
     assert.deepEqual(
       at("gate-1")

@@ -345,26 +345,6 @@ main:focus-visible {
   border-color: rgba(212, 58, 78, 0.6);
 }
 
-.pulse {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--blood);
-  justify-self: center;
-  margin-top: 4px;
-  flex: none;
-}
-.pulse.on {
-  background: var(--moss);
-  box-shadow: 0 0 10px var(--moss);
-  animation: pulse 1.6s infinite;
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 .main {
   padding: 22px var(--pad) 60px;
   padding-right: calc(var(--pad) + var(--safe-right));

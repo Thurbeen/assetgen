@@ -245,9 +245,11 @@ export async function workflowGraph(config: Config) {
           adapters: lane.adapters,
         },
         links: {
-          review: `${base}/review/all${shown.length ? `?assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
+          review: `${base}/assets?filter=all${shown.length ? `&assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
           runs: `${base}/activity`,
-          ...(node.kind === "user gate" && first ? { gate: runUrl(first.asset, first.batch) } : {}),
+          ...(node.kind === "user gate" && first
+            ? { gate: `${base}/review?asset=${encodeURIComponent(first.asset)}` }
+            : {}),
         },
       };
     }),

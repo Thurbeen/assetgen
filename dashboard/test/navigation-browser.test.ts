@@ -127,6 +127,8 @@ describe("the left menu, its seven places and the Review inbox", {
     }
     const kept = await fetch(page("/runs?run=anvil%7Cdrafts"), { redirect: "manual" });
     assert.equal(kept.headers.get("location"), "/p/demo/activity?run=anvil%7Cdrafts");
+    const once = await fetch(page("/monitor?tab=qa"), { redirect: "manual" });
+    assert.equal(once.headers.get("location"), "/p/demo/activity?tab=gpu");
     const both = await fetch(page("/review/all?asset=anvil"), { redirect: "manual" });
     assert.equal(both.headers.get("location"), "/p/demo/assets?filter=all&asset=anvil");
     for (const [label, path] of [
@@ -186,6 +188,11 @@ describe("the left menu, its seven places and the Review inbox", {
     );
     assert.ok(
       await browser.evaluate<boolean>(`document.querySelector('main .step a[href$="/review?asset=crate"]') !== null`),
+    );
+    await browser.evaluate(`document.querySelector('main .step a[href$="/review?asset=crate"]').click()`);
+    await browser.until(
+      `document.querySelector('.inbox-detail h2')?.textContent === "crate"`,
+      "crate's decision opens",
     );
   });
 });
