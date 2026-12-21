@@ -4254,9 +4254,6 @@ dialog.sheet::backdrop {
   .pl-grid.three {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pl-order .btn.icon {
-    width: 40px;
-  }
   .pl-row {
     flex-wrap: wrap;
   }
