@@ -1111,7 +1111,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       ),
       {
         k: "Rented GPU",
-        v: context.rentals ? "on" : "off",
+        v: context.rentals === undefined ? "unknown" : context.rentals ? "on" : "off",
         note: `providers and keys are on <a href="${context.rentalsHref}" data-nav>GPU rental</a>`,
       },
       fact(
@@ -1218,7 +1218,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       return {
         file: `# ${extra?.configFile ?? "the dashboard config"}\n{ "projects": [ ${JSON.stringify({ id: context.project ?? "default", store: context.store, ...(context.bulk ? { bulk: context.bulk } : {}) })} ] }\n\n# ${state.file}\n{ "id": "batch-b", "storage": "bulk" }`,
         cli: `${state.cli} settings get${flag}\n${state.cli} settings set store PATH --check${flag}\n${state.cli} settings set bulk PATH --confirm-empty${flag}\n${state.cli} pipeline save pipeline.json${flag}`,
-        api: `GET  ${base}/api/settings\nPOST ${base}/api/settings/roots   # { "store" | "bulk": PATH, "check"?: true }\nPOST ${base}/api/pipeline         # version ${state.version + 1}`,
+        api: `GET  ${base}/api/settings\nPOST ${base}/api/settings/roots   # { "store" | "bulk": PATH, "check"?: true, "confirmEmpty"?: true }\nPOST ${base}/api/pipeline         # version ${state.version + 1}`,
       };
     },
   },
