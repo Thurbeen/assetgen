@@ -3330,11 +3330,38 @@ type StageRow = { stage: Stage; nodes: WorkflowNode[] };
 const WORKFLOW_VIEW_KEY = "workflow-view";
 const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
 
+const PLACE_OF_LANE = { home: "local-gpu", rented: "rented-gpu", cpu: "local-cpu" } as const;
+
 function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
-  return shownStages(pipeline.pipeline.stages).map((stage) => ({
-    stage,
-    nodes: report.nodes.filter((node) => (stage.kind === "gate" ? node.gate === stage.id : node.lane?.id === stage.id)),
-  }));
+  const all = pipeline.pipeline.stages;
+  const shown = shownStages(all);
+  const rows = new Map<string, StageRow>(shown.map((stage) => [stage.id, { stage, nodes: [] }]));
+  const visibleAtOrBefore = (id: string) => {
+    const at = all.findIndex((stage) => stage.id === id);
+    if (at < 0) return undefined;
+    return (
+      all.slice(0, at + 1).findLast((stage) => stage.board !== false) ?? all.slice(at).find((s) => s.board !== false)
+    );
+  };
+  for (const node of report.nodes) {
+    const own = node.kind === "user gate" ? node.gate : node.lane?.id;
+    const stage = own ? visibleAtOrBefore(own) : undefined;
+    const key = stage?.id ?? `outside-${node.lane?.id ?? "pipeline"}`;
+    const row = rows.get(key) ?? {
+      stage: {
+        id: key,
+        label: node.lane?.label ?? "Steps outside the pipeline",
+        kind: "run",
+        steps: [],
+        ...(node.lane ? { place: PLACE_OF_LANE[node.lane.place] } : {}),
+      },
+      nodes: [],
+    };
+    row.nodes.push(node);
+    if (!stage && node.stage && !row.stage.steps.includes(node.stage)) row.stage.steps.push(node.stage);
+    rows.set(key, row);
+  }
+  return [...rows.values()].filter((row) => shown.includes(row.stage) || row.nodes.some((node) => !node.planned));
 }
 
 const countsOf = (row: StageRow) =>
