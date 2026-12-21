@@ -4005,12 +4005,6 @@ dialog.sheet::backdrop {
 .pl-palette-items .btn.is-gate {
   color: var(--gold);
 }
-.pl-command {
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  padding: 0 14px;
-}
-.pl-command summary,
 .pl-advanced summary {
   display: flex;
   align-items: center;
@@ -4019,17 +4013,55 @@ dialog.sheet::backdrop {
   cursor: pointer;
   font-weight: 600;
 }
-.pl-command[open] {
-  padding-bottom: 12px;
+.pf-access {
+  margin: 16px 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  padding: 4px 14px 14px;
 }
-.pl-command pre {
-  margin: 0 0 10px;
-  max-height: 260px;
-  overflow: auto;
-  padding: 10px;
-  background: var(--bg);
-  border-radius: 8px;
-  font-size: 12px;
+.pf-access h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.pf-access dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 0 0 12px;
+}
+.pf-access dt {
+  font-weight: 600;
+}
+.pf-access dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pf-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pf-table th,
+.pf-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.pf-table tbody th {
+  font-weight: 600;
+}
+.pf-table select,
+.pf-table input {
+  width: 100%;
+  min-height: 36px;
+}
+.pf-row.has-error th {
+  color: var(--blood);
 }
 .pl-grid {
   display: grid;

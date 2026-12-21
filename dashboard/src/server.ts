@@ -42,6 +42,9 @@ const PAGES = [
   "/workflow",
   "/settings",
   "/settings/pipeline",
+  "/settings/step-kinds",
+  "/settings/compute",
+  "/settings/gates",
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",

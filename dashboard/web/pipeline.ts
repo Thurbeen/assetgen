@@ -35,6 +35,7 @@ export type PipelineState = {
   source: "store" | "project" | "workflow" | "default";
   version: number;
   editable: boolean;
+  file: string;
   versions: { n: number; at: string }[];
   pipeline: Pipeline;
   problems: Problem[];
@@ -106,11 +107,9 @@ export function initPipeline(options: {
     (event) => {
       const details = event.target;
       if (!(details instanceof HTMLDetailsElement)) return;
-      for (const name of ["pl-advanced", "pl-command"])
-        if (details.classList.contains(name)) {
-          if (details.open) editor.open.add(name);
-          else editor.open.delete(name);
-        }
+      if (!details.classList.contains("pl-advanced")) return;
+      if (details.open) editor.open.add("pl-advanced");
+      else editor.open.delete("pl-advanced");
     },
     true,
   );
@@ -205,6 +204,7 @@ let lastContext: PipelineContext = { storageHref: "", rentalsHref: "" };
 const headers = { "content-type": "application/json" };
 
 export async function loadPipeline(force = false) {
+  if (!force && location.hash === "#limits") editor.open.add("pl-advanced");
   if (editor.loaded && !force) return;
   const res = await fetch(`${base}/api/pipeline`);
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
@@ -246,6 +246,11 @@ function changed() {
 }
 
 const selectedStage = () => editor.draft?.stages.find((stage) => stage.id === editor.selected);
+
+function stageFor(target: Element): Stage | undefined {
+  const row = target.closest<HTMLElement>(".pf-row[data-stage]");
+  return row ? editor.draft?.stages.find((stage) => stage.id === row.dataset.stage) : selectedStage();
+}
 
 function uniqueId(stem: string): string {
   const taken = new Set(editor.draft?.stages.map((stage) => stage.id));
@@ -512,7 +517,7 @@ function advancedGroup(stage: Stage, off: string): string {
     ? ""
     : `${field("Worker", `<input data-pipeline-field="worker" value="${esc(stage.worker ?? "")}"${off}>`)}
 ${field("Model or script", `<input data-pipeline-field="model" value="${esc(stage.model ?? "")}"${off}>`)}`;
-  return `<details class="pl-group pl-advanced"${editor.open.has("pl-advanced") ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
+  return `<details class="pl-group pl-advanced" id="limits"${editor.open.has("pl-advanced") ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
 <div class="pl-grid">
 ${field("Id", `<input data-pipeline-field="id" value="${esc(stage.id)}" pattern="[a-z0-9][a-z0-9_-]*" aria-describedby="pl-id-hint"${off}>`, false, `<div id="pl-id-hint">${fieldError(stage, "id") || hint("Lower case letters, digits, - and _.")}</div>`)}
 ${run}
@@ -563,9 +568,22 @@ function palette(state: PipelineState, off: string): string {
     .join("")}</select></label></div>`;
 }
 
+const saveCommand = (state: PipelineState, context: PipelineContext) =>
+  `${state.cli} pipeline save pipeline.json${context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : ""}`;
+
 function command(draft: Pipeline, state: PipelineState, context: PipelineContext): string {
-  const project = context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : "";
-  return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${state.cli} pipeline save pipeline.json${project}`;
+  return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${saveCommand(state, context)}`;
+}
+
+function accessPanel(state: PipelineState, context: PipelineContext): string {
+  return `<section class="pf-access" aria-label="File, CLI and API">
+<h2>${ic("terminal")} The same change from a file, the CLI or the API</h2>
+<dl>
+<dt>File</dt><dd><span class="mono">${esc(state.file)}</span><span class="muted">Every version of the pipeline; the last one is in use.</span></dd>
+<dt>CLI</dt><dd><span class="mono">${esc(saveCommand(state, context))}</span><span class="muted">Saves the pipeline in pipeline.json as the next version. The button below copies the whole command, with this page's pipeline written to pipeline.json first.</span></dd>
+<dt>API</dt><dd><span class="mono">GET ${esc(base)}/api/pipeline</span> <span class="mono">POST ${esc(base)}/api/pipeline</span><span class="muted">Reads it; saves <span class="mono">{ "pipeline": … }</span> as the next version. <span class="mono">POST ${esc(base)}/api/pipeline/check</span> checks without saving.</span></dd>
+</dl>
+<button type="button" class="btn ghost" data-action="pipeline-copy">${ic("copy")} Copy this change as a command</button></section>`;
 }
 
 function saveBar(state: PipelineState): string {
@@ -607,11 +625,10 @@ ${lock}${problemList(problemsOf(undefined))}
 <section class="pl-stages" aria-label="Stages"><ol class="pl-list">${draft.stages.map((s, i) => stageRow(s, i, draft.stages.length, state.editable)).join("")}</ol>
 ${state.editable ? hint("Drag a stage by its handle, or use its arrow buttons.") : ""}
 ${palette(state, off)}
-<details class="pl-command"${editor.open.has("pl-command") ? " open" : ""}><summary>${ic("terminal")} Copy as command</summary><p class="pl-hint">What an agent would run to save this pipeline:</p><pre class="mono">${esc(command(draft, state, context))}</pre>
-<button type="button" class="btn ghost" data-action="pipeline-copy">${ic("copy")} Copy</button></details>
 </section>
 ${settingsPanel(selectedStage(), state, context)}
 </div>
+${accessPanel(state, context)}
 ${saveBar(state)}
 </div>`;
 }
@@ -815,7 +832,7 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
     }
     return true;
   }
-  const stage = selectedStage();
+  const stage = stageFor(target);
   if (target.dataset.pipelineCheck === "gate") {
     if (stage) toggleGate(stage, (target as HTMLInputElement).checked);
     return true;
@@ -891,4 +908,131 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
   } else return false;
   changed();
   return true;
+}
+
+export type Concern = "step-kinds" | "compute" | "gates";
+
+type ConcernPage = {
+  label: string;
+  intro: string;
+  columns: string[];
+  shows: (stage: Stage) => boolean;
+  cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext) => string[];
+};
+
+const select = (
+  field: string,
+  current: string | undefined,
+  items: readonly (readonly [string, string])[],
+  label: string,
+  off: string,
+) =>
+  `<select data-pipeline-field="${field}" aria-label="${esc(label)}"${off}>${items.map(([value, label]) => option(value, label, current)).join("")}</select>`;
+
+const text = (field: string, value: string | undefined, label: string, off: string) =>
+  `<input data-pipeline-field="${field}" value="${esc(value ?? "")}" aria-label="${esc(label)}"${off}>`;
+
+const rentalsOffNote = (stage: Stage, context: PipelineContext) =>
+  stage.place === "rented-gpu" && context.rentals === false
+    ? hint(
+        `Rentals are off, so this stage waits. Turn them on in <a href="${context.rentalsHref}" data-nav>GPU rental</a>.`,
+        "pl-warning",
+      )
+    : "";
+
+const notApplicable = (why: string) => `<span class="muted">${esc(why)}</span>`;
+
+const stepKindsOf = (stage: Stage) =>
+  (Object.keys(STEP_KIND_LABELS) as StepKind[]).filter((k) => (stage.kind === "gate") === (k === "review"));
+
+export const CONCERNS: Record<Concern, ConcernPage> = {
+  "step-kinds": {
+    label: "Step kinds",
+    intro: "What each stage does. The step kind picks the stage's icon and what its column shows.",
+    columns: ["Step kind"],
+    shows: () => true,
+    cells: (stage, off) => [
+      select(
+        "step_kind",
+        stage.step_kind,
+        [
+          ...(stage.kind === "gate" && stage.step_kind ? [] : [["", "Not set"] as const]),
+          ...stepKindsOf(stage).map((k) => [k, STEP_KIND_LABELS[k]] as const),
+        ],
+        `Step kind of ${stage.label}`,
+        off,
+      ),
+    ],
+  },
+  compute: {
+    label: "Compute",
+    intro: "Where each stage runs, on which GPU, and which worker runs it. Gates run nothing.",
+    columns: ["Where it runs", "Local GPU name", "Worker"],
+    shows: () => true,
+    cells: (stage, off, state, context) =>
+      stage.kind === "gate"
+        ? [notApplicable("a gate runs nothing"), "", ""]
+        : [
+            select(
+              "place",
+              stage.place,
+              [
+                ["", "Not set"],
+                ...(Object.entries(state.places) as [string, string][]).map(
+                  ([value, label]) =>
+                    [value, value === "rented-gpu" && context.rentals === false ? `${label} (off)` : label] as const,
+                ),
+              ],
+              `Where ${stage.label} runs`,
+              off,
+            ) + rentalsOffNote(stage, context),
+            text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"),
+            text("worker", stage.worker, `Worker of ${stage.label}`, off),
+          ],
+  },
+  gates: {
+    label: "Gates",
+    intro: "Who decides at each gate, and what they look at. Add or remove a gate on the Pipeline page.",
+    columns: ["Who decides", "What they review"],
+    shows: (stage) => stage.kind === "gate",
+    cells: (stage, off) => [
+      select("decides", stage.decides ?? "owner", DECIDERS, `Who decides at ${stage.label}`, off),
+      text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
+    ],
+  },
+};
+
+export function concernBody(concern: Concern, context: PipelineContext): string {
+  lastContext = context;
+  const page = CONCERNS[concern];
+  const state = editor.loaded;
+  const draft = editor.draft;
+  if (!state || !draft) return `<p class="muted" role="status">Loading the pipeline…</p>`;
+  const off = state.editable ? "" : " disabled";
+  const stages = draft.stages.filter(page.shows);
+  const rows = stages
+    .map(
+      (stage) =>
+        `<tr class="pf-row${problemsOf(stage.id).some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}"><th scope="row">${stageIcon(stage)} ${esc(stage.label)} <span class="mono muted">${esc(stage.id)}</span>${problemList(problemsOf(stage.id))}</th>${page
+          .cells(stage, off, state, context)
+          .map((cell) => `<td>${cell}</td>`)
+          .join("")}</tr>`,
+    )
+    .join("");
+  const version = state.version ? `version ${state.version}, ` : "";
+  const lock = state.editable
+    ? ""
+    : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
+  return `<div class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}">
+<h2>${esc(page.label)}</h2>
+<p class="pl-intro">${esc(page.intro)} Each save is the next pipeline version. <span class="muted">In use: ${version}${SOURCE_TEXT[state.source]}.</span></p>
+${lock}${problemList(problemsOf(undefined))}
+${
+  stages.length
+    ? `<table class="pf-table"><thead><tr><th scope="col">Stage</th>${page.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`
+    : `<p class="muted">No stage of this pipeline has this setting.</p>`
+}
+${accessPanel(state, context)}
+${saveBar(state)}
+</div>`;
 }
