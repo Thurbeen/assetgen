@@ -66,6 +66,10 @@ A `projects` list makes one dashboard for several stores. Each entry takes the k
 }
 ```
 
+## Fonts
+
+The page sets its titles in Space Grotesk, its text in Inter and its numbers and paths in JetBrains Mono. The dashboard serves all three itself, so the browser and the desktop app draw the same type without a network. They are in `dashboard/web/fonts/`, each with its SIL Open Font License, and the build copies them to `dist/`: Inter 4.1 and Space Grotesk 2.0.0 as variable fonts, and JetBrains Mono 2.304 in regular and bold. To update one, take the woff2 and the licence from the font's latest release and keep the file names.
+
 ## Navigation and states
 
 The left menu is always shown on a wide window. It holds the project switcher, then the seven places, then the machine panel (local GPU, rented GPU, runner):

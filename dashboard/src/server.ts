@@ -71,6 +71,7 @@ const STATIC: Record<string, string> = {
   ".svg": "image/svg+xml; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
   ".png": "image/png",
+  ".woff2": "font/woff2",
 };
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
