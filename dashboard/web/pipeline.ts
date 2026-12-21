@@ -478,7 +478,10 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
     else record[key] = value;
   } else if (key === "id") {
     const value = target.value.trim();
-    if (!value || value === stage.id) return true;
+    if (!value || value === stage.id || editor.draft?.stages.some((other) => other.id === value)) {
+      target.value = stage.id;
+      return true;
+    }
     for (const other of editor.draft?.stages ?? []) if (other.on_pass === stage.id) other.on_pass = value;
     stage.id = value;
     editor.selected = value;
