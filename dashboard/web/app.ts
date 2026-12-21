@@ -731,11 +731,15 @@ function machinePanel(): string {
   const live = state.live;
   const running = state.summary?.counts.states.running ?? 0;
   const rentals = state.summary?.rentals;
+  const forgotten = state.summary?.counts.forgottenRentals ?? 0;
   const row = (mark: string, title: string, detail: string) =>
     `<li><span class="machine-mark" aria-hidden="true">${mark}</span><b>${esc(title)}</b><span class="note">${esc(detail)}</span></li>`;
+  const rented = forgotten
+    ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.overview}">${forgotten} forgotten</a></li>`
+    : row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off");
   return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2 class="mono">Machine</h2><ul>
     ${row(m?.gpu.busy ? "●" : "○", "GPU", m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking…")}
-    ${row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off")}
+    ${rented}
     ${row(live ? "✓" : "!", "Runner", live ? `${running} running` : "reconnecting")}</ul></section>`;
 }
 
@@ -1066,6 +1070,7 @@ function filters(): URLSearchParams {
 function pickInInbox(asset: string) {
   const params = filters();
   params.set("asset", asset);
+  params.delete("batch");
   history.replaceState(null, "", `${location.pathname}?${params}`);
   render();
 }
@@ -2929,11 +2934,11 @@ function picksAgain(asset: string, run: Run, step: Step): boolean {
   return isPreviewGate(step) && Boolean(steps?.picks?.length) && newestPreviewRun === run;
 }
 
-const decideInReview = (asset: string) =>
-  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
+const decideInReview = (asset: string, batch: string) =>
+  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset, batch }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
 
 const stepDecision = (asset: string, run: Run, step: Step) =>
-  awaitsReview(run.steps, step) ? decideInReview(asset) : stepActions(asset, run, step);
+  awaitsReview(run.steps, step) ? decideInReview(asset, run.batch) : stepActions(asset, run, step);
 
 function stepActions(asset: string, run: Run, step: Step): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
@@ -3259,6 +3264,15 @@ function stageRow(row: StageRow): string {
 const placeIntro = (line: string, lead: string, tools = "") =>
   `<p class="place-crumb mono">${esc(state.summary?.project.name ?? "")} / ${esc(line)}</p>${head(tools)}<p class="place-lead">${esc(lead)}</p>`;
 
+function inBatch(item: InboxItem, batch: string | undefined): InboxItem {
+  const run =
+    batch === undefined
+      ? undefined
+      : state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === batch);
+  const gate = run?.steps.find((s) => awaitsReview(run.steps, s));
+  return run && gate ? { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round } : item;
+}
+
 function inboxDetail(item: InboxItem, label: string): string {
   const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;
   if (item.stage === "image review")
@@ -3293,14 +3307,15 @@ function inboxView(): string {
   if (!items.length)
     return `${intro}<div class="empty">${icon("empty")}<p>Nothing waits for you.</p></div>${agentNote}`;
   const asked = filters().get("asset");
-  const picked = items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
+  const listed = items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
+  const picked = listed && { ...listed, item: inBatch(listed.item, filters().get("batch") ?? undefined) };
   const groups = state.inbox.groups
     .map(
       (g) =>
         `<section class="inbox-group" data-gate-stage="${esc(g.stage)}"><h2><span class="stage-tag mono">stage ${g.n}</span> ${esc(g.label)}</h2><ul>${g.items
           .map(
             (item) =>
-              `<li><button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === picked?.item}"><span class="mark" aria-hidden="true">◆</span><b>${esc(item.asset)}</b><span class="note">round ${esc(item.round)}</span></button></li>`,
+              `<li><button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed?.item}"><span class="mark" aria-hidden="true">◆</span><b>${esc(item.asset)}</b><span class="note">round ${esc(item.round)}</span></button></li>`,
           )
           .join("")}</ul></section>`,
     )
@@ -3308,7 +3323,7 @@ function inboxView(): string {
   return `${intro}<div class="inbox"><div class="inbox-list">${groups}${agentNote}</div>
     ${
       picked
-        ? `<section class="inbox-detail panel" aria-label="Decision">${inboxDetail(picked.item, picked.label)}</section>`
+        ? `<section class="inbox-detail panel" aria-label="Decision" data-batch="${esc(picked.item.batch)}">${inboxDetail(picked.item, picked.label)}</section>`
         : `<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p></section>`
     }</div>`;
 }

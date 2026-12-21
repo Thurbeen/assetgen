@@ -3328,6 +3328,10 @@ details.rules ul {
 .machine-mark {
   color: var(--state-running-line);
 }
+.machine-pill li.hot .machine-mark,
+.machine-pill li.hot .note {
+  color: var(--state-failed-ink);
+}
 .machine-pill.is-down .machine-mark {
   color: var(--state-failed-ink, var(--muted));
 }

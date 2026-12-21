@@ -210,6 +210,18 @@ describe("the left menu, its seven places and the Review inbox", {
     assert.equal(inbox.total, 2);
   });
 
+  test("a run row opens Review on its own batch's gate when the asset waits in two batches", async () => {
+    await browser.open(page("/activity"), "document.querySelector('.run')");
+    await browser.evaluate(`document.querySelector('[data-run="anvil|late"] [data-action=toggle-run]').click()`);
+    await browser.until(`document.querySelector('[data-run="anvil|late"] .decide-in-review a')`, "anvil's late gate");
+    await browser.evaluate(`document.querySelector('[data-run="anvil|late"] .decide-in-review a').click()`);
+    await browser.until(
+      `document.querySelector('.inbox-detail')?.dataset.batch === "late"`,
+      "the late batch's decision",
+    );
+    assert.equal(await browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent"), "anvil");
+  });
+
   test("run rows link to Review instead of deciding there", async () => {
     await browser.open(page("/activity"), "document.querySelector('.run')");
     await browser.evaluate(`document.querySelector('[data-run="crate|late"] [data-action=toggle-run]').click()`);
@@ -219,9 +231,11 @@ describe("the left menu, its seven places and the Review inbox", {
       0,
     );
     assert.ok(
-      await browser.evaluate<boolean>(`document.querySelector('main .step a[href$="/review?asset=crate"]') !== null`),
+      await browser.evaluate<boolean>(
+        `document.querySelector('main .step a[href$="/review?asset=crate&batch=late"]') !== null`,
+      ),
     );
-    await browser.evaluate(`document.querySelector('main .step a[href$="/review?asset=crate"]').click()`);
+    await browser.evaluate(`document.querySelector('main .step a[href$="/review?asset=crate&batch=late"]').click()`);
     await browser.until(
       `document.querySelector('.inbox-detail h2')?.textContent === "crate"`,
       "crate's decision opens",
