@@ -103,7 +103,7 @@ describe("the onboarding wizard in a browser", {
         assert.deepEqual(await smallTargets(), []);
         await snapshot(viewport, "3-project");
         await click('.wizard-form [type="submit"]');
-        await browser.until(shown("Open Start"), "the done step");
+        await browser.until(shown("Open Pipeline"), "the done step");
         assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
         await snapshot(viewport, "4-done");
 
