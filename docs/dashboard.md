@@ -68,9 +68,9 @@ A `projects` list makes one dashboard for several stores. Each entry takes the k
 
 ## Navigation and states
 
-The top bar links Start, Board (the workflow page), Assets (the gallery) and History (the runs); every other page sits under More, and on a phone the bottom tabs hold Start, Waiting, Board and More. `/` and `/home` redirect to `/p/<project id>/start`.
+The left sidebar holds the project switcher, then Start, Board (the workflow page), Assets (the gallery), History (the runs), More, the waiting count, the machine panel and Settings; every other page sits under More. On a window 760 px wide or 500 px tall or less, a menu button opens the sidebar, and following an entry closes it. `/` and `/home` redirect to `/p/<project id>/start`.
 
-An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`, built on `stepChip`). `counts.states` in `/api/summary` and each project in `/api/start` count assets this way, so the top bar, the phone tabs and Start show the same numbers. Each state's colours and mark are four tokens in `:root` of `web/app.css` (`--state-<state>-ink`, `-fill`, `-line`, `-mark`); `test/state-tokens.test.ts` fails on a state rule with a colour of its own.
+An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`, built on `stepChip`). `counts.states` in `/api/summary` and each project in `/api/start` count assets this way, so the sidebar and Start show the same numbers. Each state's colours and mark are four tokens in `:root` of `web/app.css` (`--state-<state>-ink`, `-fill`, `-line`, `-mark`); `test/state-tokens.test.ts` fails on a state rule with a colour of its own.
 
 ## Agents and spend
 

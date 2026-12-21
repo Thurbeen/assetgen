@@ -437,9 +437,10 @@ const state = {
 
 const app = document.getElementById("app") as HTMLElement;
 const regions = {
+  side: document.getElementById("side") as HTMLElement,
+  page: document.querySelector(".page") as HTMLElement,
   bar: document.getElementById("bar") as HTMLElement,
   main: document.getElementById("main") as HTMLElement,
-  tabs: document.getElementById("tabs") as HTMLElement,
   more: document.getElementById("more") as HTMLDialogElement,
   machine: document.getElementById("machine") as HTMLDialogElement,
 };
@@ -551,6 +552,21 @@ for (const sheet of [regions.more, regions.machine])
     if (event.target === sheet) sheet.close();
   });
 
+const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
+const menuButton = () => regions.bar.querySelector<HTMLElement>('[data-action="menu"]');
+
+function openSidebar(open: boolean) {
+  if (open === app.classList.contains("side-open")) return;
+  const focusWasInside = regions.side.contains(document.activeElement);
+  app.classList.toggle("side-open", open);
+  regions.page.inert = open;
+  menuButton()?.setAttribute("aria-expanded", String(open));
+  if (open) regions.side.querySelector<HTMLElement>("a, select, button")?.focus();
+  else if (focusWasInside && narrowWindow.matches) menuButton()?.focus();
+}
+
+narrowWindow.addEventListener("change", () => openSidebar(false));
+
 function navigate(path: string) {
   regions.more.close();
   regions.machine.close();
@@ -617,6 +633,7 @@ async function load(force = false) {
 
 let shownRoute: Route | undefined;
 function onRoute() {
+  openSidebar(false);
   if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
   shownRoute = route();
   const run = route() === "runs" ? filters().get("run") : null;
@@ -635,7 +652,7 @@ const routeLabel = (r: Route) =>
   r === "settings" ? "Settings" : r === "pipeline" ? "Pipeline" : (navItems().find((i) => i.route === r)?.label ?? "");
 
 const settingsLink = (className: string) =>
-  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-tip="Settings"${current(route() === "settings" || route() === "pipeline")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
+  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-entry="Settings" data-tip="Settings"${current(route() === "settings" || route() === "pipeline")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -760,29 +777,36 @@ function machineText(): string {
 
 function primaryLink(item: NavItem, here: Route): string {
   const parent = item.route === "review" && isReviewSub(here);
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
+  return `<a href="${ROUTE_PATH[item.route]}" data-nav data-entry="${esc(item.label)}"${parent ? ` aria-current="true"` : current(item.route === here)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
 }
 
 const inMore = (here: Route, items: NavItem[]) =>
   items.some((i) => i.place === "more" && (i.route === here || (i.route === "review" && isReviewSub(here))));
 
-function appBar(): string {
+function sidebar(): string {
   const here = route();
   const items = navItems();
   const live = state.live;
   const moreCurrent = inMore(here, items) ? ` aria-current="true"` : "";
-  return `<a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></a>
-    ${projectSwitcher()}
-    <nav class="primary-nav" aria-label="Sections">${items
+  return `<div class="side-head"><a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></a>
+    ${projectSwitcher()}</div>
+    <nav class="side-nav" aria-label="Sections">${items
       .filter((i) => i.place === "primary")
       .map((i) => primaryLink(i, here))
       .join(
         "",
-      )}<button class="more-button" type="button" data-action="open-more" aria-haspopup="dialog"${moreCurrent}>${icon("all", "sm")}<span class="nav-label">More</span></button></nav>
+      )}<button class="more-button" type="button" data-action="open-more" data-entry="More" aria-haspopup="dialog"${moreCurrent}>${icon("all", "sm")}<span class="nav-label">More</span></button></nav>
+    <div class="side-foot">${waitingLink("waiting-pill", "wait for you")}
+    <button class="machine-pill ${live ? "is-live" : "is-down"}" type="button" data-action="machine" data-entry="machine" aria-haspopup="dialog"><span class="pulse ${live ? "on" : ""}"></span><span class="nav-label">${esc(live ? machineText() : "Reconnecting")}</span></button>
+    ${settingsLink("settings-link")}</div>`;
+}
+
+function appBar(): string {
+  const open = app.classList.contains("side-open");
+  return `<button class="menu-button" type="button" data-action="menu" aria-controls="side" aria-expanded="${open}" aria-label="Menu">${icon("menu", "sm")}</button>
+    <span class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></span>
     <span class="bar-gap"></span>
-    ${waitingLink("waiting-pill", "wait for you")}
-    <button class="machine-pill ${live ? "is-live" : "is-down"}" type="button" data-action="machine" aria-haspopup="dialog"><span class="pulse ${live ? "on" : ""}"></span><span class="nav-label">${esc(live ? machineText() : "Reconnecting")}</span></button>
-    ${settingsLink("settings-link")}`;
+    ${waitingLink("waiting-pill", "wait for you")}`;
 }
 
 function moreMenu(): string {
@@ -823,16 +847,6 @@ function machinePanel(): string {
     ${section("Rented GPU", rentals ? "On. Batch A and B rent one when they run." : "Off. Batch A and B need it: add a key and a ceiling in Settings.", ROUTE_PATH.settings, "Open Settings")}
     ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline. It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
     <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
-}
-
-function tabs(): string {
-  const here = route();
-  const items = navItems();
-  const tab = (r: Route) => {
-    const i = items.find((item) => item.route === r) as NavItem;
-    return `<a href="${ROUTE_PATH[r]}" data-nav${current(r === here)}>${icon(i.icon)}${i.count ? `<span class="count ${i.tone ?? ""}">${i.count}</span>` : ""}<span>${esc(i.short)}</span></a>`;
-  };
-  return `${tab("start")}${waitingLink("waiting-tab", "Waiting")}${tab("workflow")}<button type="button" data-action="open-more" aria-haspopup="dialog"${inMore(here, items) ? ` aria-current="true"` : ""}>${icon("all")}<span>More</span></button>`;
 }
 
 function reviewTabs(): string {
@@ -1007,9 +1021,9 @@ function render() {
   const r = route();
   app.classList.toggle("review-page", reviewing());
   regions.main.setAttribute("aria-label", routeLabel(r));
+  patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   patch(regions.main, views[r]());
-  patch(regions.tabs, tabs());
   patch(regions.more, moreMenu());
   patch(regions.machine, machinePanel());
   const run =
@@ -1888,6 +1902,10 @@ document.addEventListener(
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  if (app.classList.contains("side-open") && !regions.side.contains(target)) {
+    event.preventDefault();
+    return openSidebar(false);
+  }
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
@@ -1905,9 +1923,13 @@ document.addEventListener("click", (event) => {
     return;
   const box = state.lightbox;
   switch (action) {
+    case "menu":
+      return openSidebar(true);
     case "open-more":
+      openSidebar(false);
       return regions.more.showModal();
     case "machine":
+      openSidebar(false);
       regions.machine.showModal();
       getJson<HomeReport>("/api/home").then(
         (report) => {
@@ -2051,6 +2073,10 @@ document.addEventListener("keydown", (event) => {
     event.target instanceof HTMLTextAreaElement ||
     event.target instanceof HTMLInputElement ||
     event.target instanceof HTMLSelectElement;
+  if (app.classList.contains("side-open")) {
+    if (event.key === "Escape") openSidebar(false);
+    return;
+  }
   if (state.lightbox) {
     if (event.key === "Escape" || event.key === "f") closeLightbox();
     else if (event.key === "ArrowRight" || event.key === "ArrowLeft") stepLightbox(event.key === "ArrowRight" ? 1 : -1);
