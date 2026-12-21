@@ -15,6 +15,7 @@ import {
   workflowSpecOf,
 } from "../src/pipeline.ts";
 import { stepsReport } from "../src/steps.ts";
+import { assetStates } from "../src/workflow-graph.ts";
 import { DEFAULT_WORKFLOW } from "../src/workflow.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
@@ -206,6 +207,11 @@ describe("the board", () => {
       { waiting: board.counts["waiting-for-you"], failed: board.counts.failed, done: board.counts.done },
       { waiting: 2, failed: 1, done: 1 },
     );
+  });
+
+  test("counts the same states as the top bar, which reads each asset's chip", () => {
+    const report = stepsReport(world.store);
+    assert.deepEqual(boardOf(report, DEFAULT_PIPELINE).counts, assetStates(report.assets));
   });
 
   test("follows a configured pipeline: its own columns, order and hidden stages", () => {
