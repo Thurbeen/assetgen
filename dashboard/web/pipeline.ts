@@ -1,3 +1,5 @@
+import { type StepKind, STAGE_ICONS, stageIcon } from "./icons.ts";
+
 export type StageKind = "run" | "gate" | "agent";
 export type Place = "local-gpu" | "rented-gpu" | "local-cpu" | "any";
 
@@ -6,10 +8,14 @@ export type Stage = {
   label: string;
   kind: StageKind;
   steps: string[];
+  step_kind?: StepKind;
   place?: Place;
+  gpu?: string;
+  storage?: "store" | "bulk";
   worker?: string;
   model?: string;
   decides?: "owner" | "editor" | "agent";
+  reviews?: string;
   input?: string;
   output?: string;
   tries?: number;
@@ -46,6 +52,21 @@ const DECIDERS = [
   ["owner", "the project owner"],
   ["editor", "any editor"],
   ["agent", "an agent"],
+] as const;
+const STEP_KIND_LABELS: Record<StepKind, string> = {
+  "image-generator": "image generator",
+  "3d-generator": "3D generator",
+  "texture-generator": "texture generator",
+  cutout: "cut-out",
+  retopology: "retopology",
+  bake: "bake",
+  rig: "rig",
+  review: "review",
+};
+const STORAGE = [
+  ["", "the runner's default"],
+  ["store", "the project's store"],
+  ["bulk", "the project's bulk folder"],
 ] as const;
 const ON_FAIL = [
   ["", "the runner's default"],
@@ -186,7 +207,7 @@ function stageRow(stage: Stage, index: number, count: number, editable: boolean)
   const mine = problemsOf(stage.id);
   return `<li class="pl-row${stage.id === editor.selected ? " is-selected" : ""}${gate ? " is-gate" : ""}${stage.board === false ? " is-hidden" : ""}" data-stage="${esc(stage.id)}">
 <button type="button" class="pl-name" data-action="pipeline-select" aria-pressed="${stage.id === editor.selected}">
-<b>${esc(stage.label)}</b><span class="muted">${kind}${place ? ` · ${esc(place)}` : ""}${flow}${stage.board === false ? " · hidden on the board" : ""}</span>
+${stageIcon(stage)}<b>${esc(stage.label)}</b><span class="muted">${kind}${place ? ` · ${esc(place)}` : ""}${flow}${stage.board === false ? " · hidden on the board" : ""}</span>
 <span class="mono muted">${esc(stage.steps.join(", ") || "no step")}</span>${mine.length ? problemList(mine) : ""}</button>
 <span class="pl-order">
 <button type="button" class="btn ghost" data-action="pipeline-up" aria-label="Move ${esc(stage.label)} up"${index === 0 ? " disabled" : off}>↑</button>
@@ -222,17 +243,36 @@ function settingsPanel(stage: Stage | undefined, state: PipelineState): string {
     );
   const outputs = [...new Set(editor.draft.stages.flatMap((s) => (s.output ? [s.output] : [])).concat("asset list"))];
   const others = editor.draft.stages.filter((s) => s.id !== stage.id);
+  const stepKinds = (Object.keys(STAGE_ICONS) as (keyof typeof STAGE_ICONS)[]).filter(
+    (k): k is StepKind => k !== "gate" && (!gate || k === "review"),
+  );
+  const kindField = field(
+    "Step kind",
+    `<select data-pipeline-field="step_kind"${off}>${option("", "not set", stage.step_kind)}${stepKinds
+      .map((k) => option(k, STEP_KIND_LABELS[k], stage.step_kind))
+      .join("")}</select>`,
+  );
   const run = gate
-    ? field(
-        "Who decides",
-        `<select data-pipeline-field="decides"${off}>${DECIDERS.map(([v, l]) => option(v, l, stage.decides ?? "owner")).join("")}</select>`,
-      )
+    ? [
+        kindField,
+        field(
+          "Who decides (a person, or an agent)",
+          `<select data-pipeline-field="decides"${off}>${DECIDERS.map(([v, l]) => option(v, l, stage.decides ?? "owner")).join("")}</select>`,
+        ),
+        text("reviews", "What they review", true, "the clean views, before shapes are made"),
+      ].join("")
     : [
+        kindField,
         field(
           "Runs on",
           `<select data-pipeline-field="place"${off}>${option("", "not set", stage.place)}${Object.entries(state.places)
             .map(([v, l]) => option(v, l, stage.place))
             .join("")}</select>`,
+        ),
+        text("gpu", "Local GPU name", false, "only on the local GPU"),
+        field(
+          "Outputs go to",
+          `<select data-pipeline-field="storage"${off}>${STORAGE.map(([v, l]) => option(v, l, stage.storage ?? "")).join("")}</select>`,
         ),
         text("worker", "Worker", false, "klein, cutout, blender, a command…"),
         text("model", "Model or script", true),
@@ -286,7 +326,7 @@ export function pipelineBody(): string {
     .filter((stage) => stage.board !== false)
     .map(
       (stage) =>
-        `<li class="${stage.kind === "gate" ? "is-gate" : ""}${stage.id === editor.selected ? " is-selected" : ""}">${esc(stage.label)}</li>`,
+        `<li class="${stage.kind === "gate" ? "is-gate" : ""}${stage.id === editor.selected ? " is-selected" : ""}">${stageIcon(stage)}${esc(stage.label)}</li>`,
     )
     .join("");
   const version = state.version ? `version ${state.version}, ` : "";
@@ -447,7 +487,20 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
 }
 
 const NUMBER_FIELDS = new Set<string>(NUMBERS.map(([key]) => key));
-const OPTIONAL_TEXT = new Set(["place", "worker", "model", "decides", "input", "output", "on_pass", "on_fail"]);
+const OPTIONAL_TEXT = new Set([
+  "step_kind",
+  "place",
+  "gpu",
+  "storage",
+  "worker",
+  "model",
+  "decides",
+  "reviews",
+  "input",
+  "output",
+  "on_pass",
+  "on_fail",
+]);
 
 /** Applies a changed field. Returns false when the event is not the editor's. */
 export function handlePipelineChange(target: EventTarget | null): boolean {
@@ -491,10 +544,26 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
   } else if (key === "kind") {
     stage.kind = target.value as StageKind;
     if (stage.kind === "gate") {
-      for (const k of ["place", "worker", "model", "tries", "keep", "parallel", "timeout_min", "cost_cap"])
+      stage.step_kind = "review";
+      for (const k of [
+        "place",
+        "gpu",
+        "storage",
+        "worker",
+        "model",
+        "tries",
+        "keep",
+        "parallel",
+        "timeout_min",
+        "cost_cap",
+      ])
         delete record[k];
       stage.decides ??= "owner";
-    } else delete stage.decides;
+    } else {
+      delete stage.decides;
+      delete stage.reviews;
+      if (stage.step_kind === "review") delete stage.step_kind;
+    }
   } else if (OPTIONAL_TEXT.has(key)) {
     const value = target.value.trim();
     if (value) record[key] = value;

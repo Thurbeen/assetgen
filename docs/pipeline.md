@@ -31,14 +31,20 @@ A project's pipeline is its list of stages, left to right. The board draws one c
 | `id`, `label` | The column's id and the name every surface shows. |
 | `kind` | `run`: a worker does it. `gate`: someone decides before assets go on. `agent`: an agent does it. |
 | `steps` | The batch stages it covers, in order. A gate lists the stages whose owner approval it is. A batch stage belongs to one run or agent stage only. |
-| `place`, `worker`, `model` | Where its steps run (`local-gpu`, `rented-gpu`, `local-cpu`, `any`), and with what. |
-| `decides` | A gate's decider: `owner`, `editor` or `agent`. |
+| `step_kind` | What kind of step it is: `image-generator`, `3d-generator`, `texture-generator`, `cutout`, `retopology`, `bake`, `rig` or `review`. A gate is a `review`. Each kind has its own icon on every surface that shows the stage. |
+| `place`, `gpu`, `worker`, `model` | Its compute: `local-gpu` (with `gpu`, the local GPU's name), `rented-gpu`, `local-cpu` or `any`; and what runs it. Choosing `rented-gpu` rents nothing until renting is set up. |
+| `storage` | The storage root its outputs go to: `store` (the project's store) or `bulk` (its bulk folder), as Settings edits them. |
+| `decides`, `reviews` | A gate's decider: `owner` or `editor` is a human gate, `agent` is not. `reviews` says what the decider looks at. |
 | `input`, `output` | What it takes in and hands on. `asset list` is what the first stage gets. |
 | `tries`, `keep`, `parallel`, `timeout_min`, `cost_cap` | Tries per asset, how many it keeps, jobs at once, minutes per job, dollars per asset. |
 | `on_pass`, `on_fail` | Where an asset goes after it: `next`, `done` or a stage id; and `retry-once`, `retry-3`, `back`, `block` or `skip`. |
 | `board`, `optional` | `false` hides the column (the strips still count it); `true` lets an asset skip it. |
 
 The board, the strips and the counts follow `id`, `label`, `kind`, `steps` and `board` now. The run settings (`place` to `optional`) are recorded with each version for the start dialog and the batches it builds; until those read them, a batch's own file still decides how its jobs run.
+
+## Icons
+
+The step kinds and the gate map to their icons in one table, `STAGE_ICONS` in `dashboard/web/icons.ts`; a new kind needs one line there and one in `STEP_KINDS`. The icons come from [Lucide](https://lucide.dev) (`lucide-static`, ISC licence, copied to `dist/icons.LICENSE.txt`). The build inlines only the icons it uses, and they draw in `currentColor`, so they take the state colour of what holds them.
 
 ## Which pipeline is in use
 
