@@ -238,6 +238,7 @@ describe("the Agents page", {
       await browser.evaluate(`document.querySelector("[data-action=terminal-reconnect]")?.click()`);
       await new Promise((r) => setTimeout(r, 300));
     }
+    await browser.until(`document.activeElement?.matches(".agent-terminal-head")`, "focus on the new terminal");
   });
 
   test("switching agents again and again closes each stream, so the next one still opens", async () => {
@@ -286,13 +287,21 @@ describe("the Agents page", {
       `${readOnly.base}/agents?task=views-fixer`,
       "document.querySelector('.agent-terminal')?.terminal",
     );
+    const lookups = () =>
+      log(dir)
+        .split("\n")
+        .filter((line) => line === "list changerequest --json").length;
     writeFileSync(join(dir, "slow"), "");
-    for (let i = 0; i < 6; i++) {
-      const task = i % 2 ? "views-fixer" : "qa-pass";
-      await browser.evaluate(`document.querySelector('.agent-card[data-task="${task}"]').click()`);
-      await new Promise((r) => setTimeout(r, 60));
+    try {
+      for (let i = 0; i < 6; i++) {
+        const task = i % 2 ? "views-fixer" : "qa-pass";
+        const before = lookups();
+        await browser.evaluate(`document.querySelector('.agent-card[data-task="${task}"]').click()`);
+        await eventually(() => lookups() > before, "the server to look the Task up");
+      }
+    } finally {
+      rmSync(join(dir, "slow"), { force: true });
     }
-    rmSync(join(dir, "slow"));
     await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
     await browser.until(
       `document.querySelector(".agent-terminal")?.getAttribute("aria-label") === "Terminal of qa-pass"`,
