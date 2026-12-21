@@ -246,9 +246,8 @@ describe("one settings page per pipeline concern, in a browser", {
     });
     assert.deepEqual(changes, ["cutout.place"]);
     assert.equal(after.version, before.version + 1);
-    assert.match(
-      await browser.evaluate<string>(`document.querySelector('.pf-saved')?.textContent ?? ''`),
-      new RegExp(`Pipeline version ${after.version} is in use`),
+    await browser.until(
+      `(document.querySelector('.pf-saved')?.textContent ?? '').includes('Pipeline version ${after.version} is in use')`,
     );
   });
 

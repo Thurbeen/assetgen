@@ -651,7 +651,7 @@ ${palette(state, off)}
 ${settingsPanel(selectedStage(), state, context)}
 </div>
 ${doorsPanel({
-  ...pipelineDoors(state, context, "the stages and their order", JSON.stringify(draft.stages[0] ?? {}, null, 1)),
+  ...pipelineDoors(state, context, "every field", JSON.stringify(draft.stages[0] ?? {}, null, 1)),
   cli: command(draft, state, context),
 })}
 ${saveBar(state)}
