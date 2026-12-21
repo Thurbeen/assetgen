@@ -3346,7 +3346,7 @@ function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
   for (const node of report.nodes) {
     const own = node.kind === "user gate" ? node.gate : node.lane?.id;
     const stage = own ? visibleAtOrBefore(own) : undefined;
-    const key = stage?.id ?? `outside-${node.lane?.id ?? "pipeline"}`;
+    const key = stage?.id ?? `outside:${node.lane?.id ?? "pipeline"}`;
     const row = rows.get(key) ?? {
       stage: {
         id: key,
