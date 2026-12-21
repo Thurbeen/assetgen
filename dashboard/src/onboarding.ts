@@ -94,8 +94,7 @@ async function detectHarness(harness: (typeof HARNESSES)[number], env: NodeJS.Pr
   return { ...base, found: true, path, version: firstLine(version.stdout), signedIn: status.code === 0 };
 }
 
-const profilesFolder = (env: NodeJS.ProcessEnv) =>
-  envVar(env, "PROFILES") || join(configRoot(env), "profiles");
+const profilesFolder = (env: NodeJS.ProcessEnv) => envVar(env, "PROFILES") || join(configRoot(env), "profiles");
 
 function profileNames(env: NodeJS.ProcessEnv): string[] {
   const names = [BUNDLED_PROFILES, profilesFolder(env)].flatMap((folder) =>

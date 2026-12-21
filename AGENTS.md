@@ -1,6 +1,6 @@
 # Agent guide
 
-thurcast turns a prompt or a concept image into a game-ready 3D model. [README.md](README.md) describes the pipeline and [docs/](docs/README.md) everything else.
+Thurcast turns a prompt or a concept image into a game-ready 3D model. [README.md](README.md) describes the pipeline and [docs/](docs/README.md) everything else.
 
 ## Rules
 

@@ -343,7 +343,10 @@ describe("GET /api/home", () => {
         },
       },
       {
-        metadata: { name: "oldwick", labels: { "assetsmith.dev/project": "lantern", "assetsmith.dev/role": "builder" } },
+        metadata: {
+          name: "oldwick",
+          labels: { "assetsmith.dev/project": "lantern", "assetsmith.dev/role": "builder" },
+        },
         status: { agentState: "working", sessionState: "Running" },
       },
       {

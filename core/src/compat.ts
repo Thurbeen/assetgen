@@ -21,8 +21,7 @@ const renamed = (name: string, from: string, to: string) =>
 
 export const legacyName = (name: string) => renamed(name, NAME, FORMER_NAME);
 
-export const currentName = (name: string) =>
-  renamed(renamed(name, FORMER_NAME, NAME), FORMER_EVENT_NAME, NAME);
+export const currentName = (name: string) => renamed(renamed(name, FORMER_NAME, NAME), FORMER_EVENT_NAME, NAME);
 
 const warnedVariables = new Set<string>();
 

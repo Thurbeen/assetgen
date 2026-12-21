@@ -29,11 +29,17 @@ test("the old variable is the fallback and warns once", () => {
 });
 
 test("an empty new variable falls back to the old one", () => {
-  assert.equal(envVar({ THURCAST_EMPTY: "", ASSETSMITH_EMPTY: "old" }, "EMPTY", () => {}), "old");
+  assert.equal(
+    envVar({ THURCAST_EMPTY: "", ASSETSMITH_EMPTY: "old" }, "EMPTY", () => {}),
+    "old",
+  );
 });
 
 test("a variable under the name before that is no longer read", () => {
-  assert.equal(envVar({ ASSETGEN_GONE: "older" }, "GONE", () => {}), undefined);
+  assert.equal(
+    envVar({ ASSETGEN_GONE: "older" }, "GONE", () => {}),
+    undefined,
+  );
 });
 
 test("names map between the current and the previous release", () => {
@@ -61,8 +67,14 @@ test("the current folder wins when it exists, and a fresh machine gets the curre
   const root = mkdtempSync(join(tmpdir(), "thurcast-compat-"));
   mkdirSync(join(root, "cache", "assetsmith"), { recursive: true });
   mkdirSync(join(root, "cache", "thurcast"));
-  assert.equal(usableRoot(join(root, "cache", "thurcast"), () => {}), join(root, "cache", "thurcast"));
-  assert.equal(usableRoot(join(root, "none", "thurcast"), () => {}), join(root, "none", "thurcast"));
+  assert.equal(
+    usableRoot(join(root, "cache", "thurcast"), () => {}),
+    join(root, "cache", "thurcast"),
+  );
+  assert.equal(
+    usableRoot(join(root, "none", "thurcast"), () => {}),
+    join(root, "none", "thurcast"),
+  );
 });
 
 test("the config and cache folders follow XDG and the name setting", () => {

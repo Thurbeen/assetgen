@@ -121,7 +121,7 @@ describe("a dashboard of several projects", () => {
     const listed = await get<{ title: string; projects: { id: string; name: string; profile?: string }[] }>(
       "/api/projects",
     );
-    assert.equal(listed.title, "thurcast");
+    assert.equal(listed.title, "Thurcast");
     assert.deepEqual(listed.projects, [
       { id: "meadow", name: "Meadow", profile: "meadow-style" },
       { id: "harbor", name: "Harbor", profile: "harbor-style" },

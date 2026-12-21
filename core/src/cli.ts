@@ -238,9 +238,7 @@ async function main(): Promise<number> {
   }
   if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
   if (command === "run" && rest.length === 0) {
-    const report = await runLocally(store as string, values.batch, (message) =>
-      console.error(`thurcast: ${message}`),
-    );
+    const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`));
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
   }

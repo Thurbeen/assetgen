@@ -94,7 +94,7 @@ describe("onboarding on a machine with nothing set up", () => {
 
   test("Fleet and every harness report not found, with the instructions, then check again passes once they exist", async () => {
     const before = await detect(base);
-    assert.equal(before.title, "thurcast");
+    assert.equal(before.title, "Thurcast");
     assert.equal(before.fleet.found, false);
     assert.match(before.fleet.install.command, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/Thurbeen\/thurbox\//);
     assert.deepEqual(

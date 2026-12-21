@@ -56,8 +56,7 @@ const text = (value: unknown): string | undefined =>
   typeof value === "string" && value ? expandHome(value) : undefined;
 
 export const projectsConfigFile = (env: NodeJS.ProcessEnv): string =>
-  envVar(env, "DASHBOARD_CONFIG") ||
-  join(configRoot(env), "dashboard.json");
+  envVar(env, "DASHBOARD_CONFIG") || join(configRoot(env), "dashboard.json");
 
 export function bulkRootInConfig(store: string, configFile: string): string | undefined {
   if (!existsSync(configFile)) return undefined;

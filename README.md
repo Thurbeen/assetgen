@@ -1,8 +1,8 @@
-# thurcast
+# Thurcast
 
 <img src="brand/icon.svg" width="96" height="96" alt="">
 
-thurcast turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. It draws a concept, redraws it from the other sides, cuts each view out, builds a mesh from them, and bakes a light model (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. It uses open-weight models only: no paid service and no account.
+Thurcast turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. It draws a concept, redraws it from the other sides, cuts each view out, builds a mesh from them, and bakes a light model (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. It uses open-weight models only: no paid service and no account.
 
 A web dashboard follows every run step by step, and a person reviews and approves the drawn views there.
 

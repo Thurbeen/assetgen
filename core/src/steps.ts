@@ -195,8 +195,7 @@ function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step
   if (!jobKey) return {};
   const mine = events.filter((event) => event.data.job_key === jobKey);
   const start = mine.findLast((event) => event.type === "thurcast.stage.running");
-  const end =
-    start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "thurcast.stage.running");
+  const end = start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "thurcast.stage.running");
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
 }
 

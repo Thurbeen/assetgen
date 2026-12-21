@@ -188,9 +188,7 @@ const isListOfObjects = (value: unknown): value is Raw[] =>
 const hasTextIdAndStore = (project: Raw) =>
   typeof project.id === "string" && typeof project.store === "string" && project.store !== "";
 
-const profilesFolder = () =>
-  envVar(process.env, "PROFILES") ||
-  join(configRoot(), "profiles");
+const profilesFolder = () => envVar(process.env, "PROFILES") || join(configRoot(), "profiles");
 
 const inProfiles = (value: string) => {
   const path = expandHome(value);
