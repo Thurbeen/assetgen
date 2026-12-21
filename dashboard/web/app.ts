@@ -1,4 +1,4 @@
-import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
+import { handleSettingsAction, initSettings, rootsSection, type SettingsState, settingsBody } from "./settings.ts";
 import {
   CONCERNS,
   type Concern,
@@ -553,6 +553,8 @@ const SECTION_PATH: Record<Route, string> = {
   "step-kinds": "/settings/step-kinds",
   compute: "/settings/compute",
   gates: "/settings/gates",
+  storage: "/settings/storage",
+  limits: "/settings/limits",
 };
 const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<
   Route,
@@ -1056,6 +1058,8 @@ function render() {
     "step-kinds": () => concernView("step-kinds"),
     compute: () => concernView("compute"),
     gates: () => concernView("gates"),
+    storage: () => concernView("storage"),
+    limits: () => concernView("limits"),
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
@@ -1679,8 +1683,8 @@ const SETTINGS_SECTIONS: { id: string; label: string; icon: IconKey; href: () =>
   { id: "compute", label: CONCERNS.compute.label, icon: "gpu", href: () => ROUTE_PATH.compute },
   { id: "rental", label: "GPU rental", icon: "rental", href: () => `${ROUTE_PATH.settings}#compute` },
   { id: "gates", label: CONCERNS.gates.label, icon: "review", href: () => ROUTE_PATH.gates },
-  { id: "storage", label: "Storage", icon: "storage", href: () => `${ROUTE_PATH.settings}#storage` },
-  { id: "limits", label: "Limits and routing", icon: "advanced", href: () => `${ROUTE_PATH.pipeline}#limits` },
+  { id: "storage", label: CONCERNS.storage.label, icon: "storage", href: () => ROUTE_PATH.storage },
+  { id: "limits", label: CONCERNS.limits.label, icon: "advanced", href: () => ROUTE_PATH.limits },
   { id: "projects", label: "Projects", icon: "folder", href: () => `${ROUTE_PATH.settings}#project` },
   { id: "agents", label: "Agents and access", icon: "agent", href: () => ROUTE_PATH.fleet },
   { id: "style", label: "Style", icon: "palette", href: () => ROUTE_PATH.overview },
@@ -1712,13 +1716,23 @@ function pipelineContext() {
     rentals: state.settings?.rental.enabled,
     store: root?.store,
     bulk: root?.bulk ?? state.settings?.bulkRoot,
-    storageHref: `${ROUTE_PATH.settings}#storage`,
+    storageHref: ROUTE_PATH.storage,
     rentalsHref: `${ROUTE_PATH.settings}#compute`,
   };
 }
 
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
-const concernView = (concern: Concern) => settingsShell(concern, concernBody(concern, pipelineContext()));
+const concernView = (concern: Concern) =>
+  settingsShell(
+    concern,
+    concernBody(
+      concern,
+      pipelineContext(),
+      concern === "storage" && state.settings
+        ? { lead: rootsSection(state.settings), configFile: state.settings.configFile }
+        : undefined,
+    ),
+  );
 
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;

@@ -77,7 +77,7 @@ function projectCard(state: SettingsState, r: SettingsState["roots"][number]): s
   return `<article class="roots-project"><h3>${esc(r.title)} <span class="mono muted">${esc(r.id)}</span></h3>${hint}<dl>${store}${bulk}</dl></article>`;
 }
 
-function rootsSection(state: SettingsState): string {
+export function rootsSection(state: SettingsState): string {
   const where = state.canChangeRoots
     ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.`
     : state.configFile
