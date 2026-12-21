@@ -1703,7 +1703,7 @@ function settingsShell(here: string, content: string): string {
       `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}><b>${s.label}</b><small class="mono">${s.hint}</small></a>`,
   ).join("");
   const project = state.summary?.project.name ?? "";
-  return `<header class="settings-head"><p class="settings-crumb mono">${esc(project)} / settings · ${esc(sectionPath())}</p><h1>Settings</h1>
+  return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1>
 <p class="settings-lead">One page per concern, each with its own address. Every page says which file it writes and shows the command and the route that do the same.</p></header>
 <div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
 }

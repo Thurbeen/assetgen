@@ -3007,41 +3007,10 @@ details.rules ul {
   gap: 16px;
   max-width: 960px;
 }
-.roots-project {
-  border: 1px solid var(--line, #333);
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin-bottom: 10px;
-}
-.roots-project h3 {
-  font-size: 14px;
-  margin: 0 0 6px;
-}
-.roots-project dl,
-.roots-default {
-  margin: 0;
-  display: grid;
-  gap: 8px;
-}
-.roots-folder dt {
-  font-size: 12px;
-  opacity: 0.7;
-}
-.roots-folder dd {
-  margin: 2px 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
 .roots-path,
 .roots-found .mono {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.roots-hint {
-  margin: 0 0 6px;
-  color: var(--warn, #e0a030);
 }
 .roots-found {
   padding-left: 18px;
@@ -4205,6 +4174,7 @@ dialog.sheet::backdrop {
   font-size: 13px;
   color: var(--muted);
 }
+.pf-fact .pf-warn,
 .pf-note.is-warn {
   color: var(--pending-ink);
 }

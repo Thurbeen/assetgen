@@ -73,13 +73,16 @@ export function storageFacts(state: SettingsState, project: string | undefined) 
       note: root.bulk
         ? `not synced: large tries and intermediates${root.bulkExists ? ` · ${free(root.bulkFreeBytes)} free` : " · missing"}`
         : "none set: outputs go into the store",
+      ...(root.idHint ? { warn: root.idHint } : {}),
     },
     {
       k: "Changing a folder",
       v: "moves no file",
       note: state.canChangeRoots
         ? `written to <span class="mono">${esc(state.configFile ?? "")}</span>, with a backup`
-        : esc(NEEDS_IDENTITY),
+        : state.configFile
+          ? esc(NEEDS_IDENTITY)
+          : "No config file: the store comes from --store or THURCAST_STORE.",
     },
   ];
 }

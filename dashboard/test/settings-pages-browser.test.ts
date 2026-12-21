@@ -251,9 +251,46 @@ describe("one settings page per pipeline concern, in a browser", {
     );
   });
 
-  test("Compute, Storage and Limits list the stages that run, not the gates", async () => {
+  test("a choice goes back to its default, and the saved stage no longer has the field", async () => {
+    const before = await saved();
+    await browser.open(`${base}/p/orchard/settings/storage`, ROWS);
+    await setField("cutout", "storage", "bulk");
+    await saveAndWait(before.version);
+    const middle = await saved();
+    assert.equal(middle.pipeline.stages.find((stage) => stage.id === "cutout")?.storage, "bulk");
+    await browser.until(`!document.querySelector('.pf-dirty')`);
+    await setField("cutout", "storage", "");
+    assert.equal(await picked("cutout", "storage"), "");
+    await saveAndWait(middle.version);
+    const after = await saved();
+    assert.equal("storage" in (after.pipeline.stages.find((stage) => stage.id === "cutout") ?? {}), false);
+  });
+
+  test("Limits and routing routes every stage, gates included, and limits only the stages that run", async () => {
+    const stages = (await saved()).pipeline.stages;
+    await browser.open(`${base}/p/orchard/settings/limits`, ROWS);
+    assert.deepEqual(
+      await browser.evaluate<string[]>(`[...document.querySelectorAll('.pf-row')].map((row) => row.dataset.stage)`),
+      stages.map((stage) => stage.id),
+    );
+    const gate = stages.find((stage) => stage.kind === "gate")?.id;
+    assert.equal(
+      await browser.evaluate<number>(
+        `document.querySelectorAll('.pf-row[data-stage="${gate}"] input[type="number"]').length`,
+      ),
+      0,
+    );
+    assert.equal(
+      await browser.evaluate<number>(
+        `document.querySelectorAll('.pf-row[data-stage="${gate}"] [data-field="on_fail"]').length > 0`,
+      ),
+      true,
+    );
+  });
+
+  test("Compute and Storage list the stages that run, not the gates", async () => {
     const runs = (await saved()).pipeline.stages.filter((stage) => stage.kind !== "gate").map((stage) => stage.id);
-    for (const page of ["compute", "storage", "limits"]) {
+    for (const page of ["compute", "storage"]) {
       await browser.open(`${base}/p/orchard/settings/${page}`, ROWS);
       assert.deepEqual(
         await browser.evaluate<string[]>(`[...document.querySelectorAll('.pf-row')].map((row) => row.dataset.stage)`),
@@ -266,7 +303,8 @@ describe("one settings page per pipeline concern, in a browser", {
   test("Discard drops the page's unsaved changes", async () => {
     await browser.open(`${base}/p/orchard/settings/step-kinds`, ROWS);
     const was = await picked("previews", "step_kind");
-    await setField("previews", "step_kind", "rig");
+    await setField("previews", "step_kind", was === "rig" ? "bake" : "rig");
+    assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 1);
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
     assert.equal(await picked("previews", "step_kind"), was);
     assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 0);

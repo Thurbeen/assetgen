@@ -97,6 +97,19 @@ describe("the settings pages in a browser", {
     );
   });
 
+  test("a read-only store disables every choice on the concern pages", async () => {
+    for (const page of ["step-kinds", "compute", "gates", "storage", "limits"]) {
+      await browser.open(`${base}${READ_ONLY.replace("/pipeline", `/${page}`)}`, `document.querySelector('.pf-row')`);
+      assert.deepEqual(
+        await browser.evaluate<string[]>(
+          `[...document.querySelectorAll('.pf-page :is(input, select, [data-action="pipeline-pick"])')].filter((el) => !el.disabled).map((el) => el.outerHTML.slice(0, 80))`,
+        ),
+        [],
+        page,
+      );
+    }
+  });
+
   test("every stage row action has an accessible name, a tooltip and a drawn icon", async () => {
     await browser.open(`${base}${EDITABLE}`, ROWS);
     const bad = await browser.evaluate<string[]>(`[...document.querySelectorAll('.pl-row .pl-order button')]

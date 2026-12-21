@@ -575,7 +575,7 @@ function command(draft: Pipeline, state: PipelineState, context: PipelineContext
   return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${saveCommand(state, context)}`;
 }
 
-export type Fact = { k: string; v: string; note: string };
+export type Fact = { k: string; v: string; note: string; warn?: string };
 export type ConcernExtra = { facts: Fact[]; configFile: string | null };
 type Door = "file" | "cli" | "api";
 type Doors = Record<Door, string>;
@@ -593,7 +593,7 @@ function pipelineDoors(state: PipelineState, context: PipelineContext, field: st
   const next = state.version + 1;
   return {
     file: `# ${state.file}: the newest version wins, a save appends one\n# this page edits ${field} of each stage:\n${example}`,
-    cli: `${state.cli} pipeline show${flag}   # ${field} of every stage\n${state.cli} pipeline save pipeline.json${flag}   # saves the edited file as version ${next}`,
+    cli: `${state.cli} pipeline show --json${flag}   # ${field} of every stage\n${state.cli} pipeline save pipeline.json${flag}   # saves the edited file as version ${next}`,
     api: `GET  ${base}/api/pipeline\nPOST ${base}/api/pipeline/check   # problems, saves nothing\nPOST ${base}/api/pipeline         # { "pipeline": … } becomes version ${next}; 409 on a store the runner does not own`,
   };
 }
@@ -801,7 +801,13 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
     case "pipeline-pick": {
       const pill = target.closest<HTMLElement>("[data-field]")?.dataset;
       const key = pill?.field;
-      if (!stage || !key || !PICKED.has(key)) return true;
+      if (
+        !stage ||
+        !key ||
+        !PICKED.has(key) ||
+        target.closest("[aria-pressed]")?.getAttribute("aria-pressed") === "true"
+      )
+        return true;
       const record = stage as Record<string, unknown>;
       if (pill.value) record[key] = pill.value;
       else delete record[key];
@@ -1032,7 +1038,10 @@ const PLACE_NOTE: Record<string, string> = {
   any: "First free machine",
 };
 
+const DEFAULT_PILL = ["", "Default"] as const;
+
 const ON_FAIL_PILLS = [
+  DEFAULT_PILL,
   ["retry-once", "Retry once"],
   ["retry-3", "Retry 3"],
   ["back", "Back"],
@@ -1076,7 +1085,13 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         ? { info: esc(stage.steps.join(", ")), choice: `<b>Review</b>`, note: "Fixed for a gate" }
         : {
             info: esc(stage.steps.join(", ")),
-            choice: pills("step_kind", stage.step_kind, KIND_PILLS, `Step kind of ${stage.label}`, off),
+            choice: pills(
+              "step_kind",
+              stage.step_kind,
+              [["", "Not set"], ...KIND_PILLS],
+              `Step kind of ${stage.label}`,
+              off,
+            ),
             note: "Icon and label on the board",
           },
     doors: (state, context) =>
@@ -1113,6 +1128,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
           "place",
           stage.place,
           [
+            DEFAULT_PILL,
             ["local-gpu", "Local GPU"],
             ["rented-gpu", context.rentals === false ? "Rented GPU (off)" : "Rented GPU"],
             ["local-cpu", "Local CPU"],
@@ -1189,10 +1205,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       choice: pills(
         "storage",
         stage.storage,
-        [
-          ["store", "Store"],
-          ["bulk", "Bulk"],
-        ],
+        [DEFAULT_PILL, ["store", "Store"], ["bulk", "Bulk"]],
         `Where ${stage.label} writes`,
         off,
       ),
@@ -1214,7 +1227,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     hint: "tries, cost, what is next",
     lead: "How hard each stage tries, what it may cost, and where an asset goes when the stage passes or fails.",
     heads: ["Stage", "Limits", "When it fails", "When it passes"],
-    shows: runs,
+    shows: () => true,
     facts: (stages) => {
       const capped = stages.filter((stage) => stage.cost_cap !== undefined);
       const optional = stages.filter((stage) => stage.optional);
@@ -1233,7 +1246,10 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       ];
     },
     cells: (stage, off) => ({
-      info: `<div class="pf-limits">${NUMBERS.map(([key, label, min]) => labelled(LIMIT_LABELS[key], number(stage, key, label, min, off))).join("")}</div>`,
+      info:
+        stage.kind === "gate"
+          ? `<span class="pf-note">A gate makes no tries; it waits for its decider</span>`
+          : `<div class="pf-limits">${NUMBERS.map(([key, , min]) => labelled(LIMIT_LABELS[key], number(stage, key, LIMIT_LABELS[key], min, off))).join("")}</div>`,
       choice: pills("on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
       note: select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
     }),
@@ -1276,7 +1292,7 @@ function saveStatus(state: PipelineState): string {
   if (!count)
     return `<p class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</p>`;
   const errors = editor.problems.filter((p) => p.level === "error").length;
-  return `<div class="pf-dirty" role="status"><span>${count} unsaved ${count === 1 ? "change" : "changes"}${errors ? ` · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : ""}</span>
+  return `<div class="pf-dirty"><span role="status">${count} unsaved ${count === 1 ? "change" : "changes"}${errors ? ` · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : ""}</span>
 <button type="button" class="pf-discard" data-action="pipeline-revert">Discard</button>
 <button type="button" class="pf-save" data-action="pipeline-save"${errors || editor.saving ? " disabled" : ""}>${editor.saving ? "Saving…" : `Save as version ${state.version + 1}`}</button></div>`;
 }
@@ -1305,7 +1321,7 @@ export function concernBody(concern: Concern, context: PipelineContext, extra?: 
   return `<section class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}" aria-label="${esc(page.label)}">
 <div class="pf-head"><div><p class="pf-writes mono">writes ${esc(writes)}</p><h2>${esc(page.label)}</h2><p class="pf-lead">${esc(page.lead)}</p></div>${saveStatus(state)}</div>
 ${lock}${problemList(problemsOf(undefined))}${hiddenProblems(stages)}
-<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small></div>`).join("")}</div>
+<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>
 ${
   stages.length
     ? `<div class="pf-table-wrap"><table class="pf-table"><thead><tr>${page.heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`
