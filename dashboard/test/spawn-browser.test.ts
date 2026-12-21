@@ -46,7 +46,13 @@ describe("spawning an agent from the Agents page", {
   };
   const click = async (selector: string) => {
     const point = await browser.evaluate<{ x: number; y: number }>(
-      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+      `(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+    );
+    assert.ok(
+      await browser.evaluate<boolean>(
+        `!!document.elementFromPoint(${point.x}, ${point.y})?.closest(${JSON.stringify(selector)})`,
+      ),
+      `${selector} is under the pointer`,
     );
     for (const type of ["mousePressed", "mouseReleased"])
       await browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
@@ -177,10 +183,25 @@ esac
     })()`);
     await browser.evaluate(`document.querySelector("[data-action=spawn-dispatch]").click()`);
     await browser.until(`!document.querySelector("[data-action=spawn-dispatch]")`, "the panel to clear");
+    assert.notEqual(await browser.evaluate<string>(`document.querySelector("#spawn-name").value`), name);
     await browser.until(
       `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(${JSON.stringify(name)}))`,
       "a toast naming the Task",
     );
+  });
+
+  test("a request the dashboard never answers says so and frees the panel", async () => {
+    await spawn("brazier");
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = (url, init) => String(url).endsWith("/api/fleet/dispatch") ? Promise.reject(new TypeError("offline")) : real(url, init);
+    })()`);
+    await browser.evaluate(`document.querySelector("[data-action=spawn-dispatch]").click()`);
+    await browser.until(
+      `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("No answer from the dashboard"))`,
+      "a toast saying the dashboard did not answer",
+    );
+    await browser.until(`!document.querySelector("[data-action=spawn-dispatch]").disabled`, "the panel to unlock");
   });
 
   test("assets that are only commas are refused", async () => {
@@ -201,12 +222,15 @@ esac
     await browser.type("mug");
     writeFileSync(join(root, "hold"), "");
     const before = applied().length;
-    await click("[data-action=spawn-create]");
-    await browser.until(
-      `[...document.querySelectorAll(".spawn [data-template], .spawn [data-action=spawn-create], .spawn [data-action=spawn-close], .spawn input")].every((b) => b.disabled)`,
-      "the panel to lock while Create runs",
-    );
-    rmSync(join(root, "hold"));
+    try {
+      await click("[data-action=spawn-create]");
+      await browser.until(
+        `[...document.querySelectorAll(".spawn [data-template], .spawn [data-action=spawn-create], .spawn [data-action=spawn-close], .spawn input")].every((b) => b.disabled)`,
+        "the panel to lock while Create runs",
+      );
+    } finally {
+      rmSync(join(root, "hold"), { force: true });
+    }
     await browser.until(`document.querySelector("[data-action=spawn-dispatch]")`, "the Dispatch button");
     assert.equal(applied().length, before + 1);
     assert.equal(applied().at(-1)?.items[0].metadata.labels["thurcast.dev/asset"], "mug");

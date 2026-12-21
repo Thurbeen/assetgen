@@ -92,6 +92,7 @@ export function initFleetControl(options: {
   showAgent = options.showAgent;
   document.addEventListener("input", keepSpawnField);
   document.addEventListener("change", keepSpawnField);
+  document.addEventListener("compositionend", keepSpawnField);
 }
 
 function secret(): string {
@@ -241,6 +242,7 @@ function keepSpawnField(event: Event) {
   const field = event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.closest(".spawn")) return;
   spawn.values[field.name] = field.value;
+  if (event instanceof InputEvent && event.isComposing) return;
   rerender();
 }
 
@@ -375,7 +377,8 @@ async function spawnStep(action: "create" | "dispatch" | "cancel") {
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (res.status === 404) {
       spawn.created = undefined;
-      spawn.values.name = `${spawn.chosen}-${randomSuffix()}`;
+      if (spawn.templates?.find((t) => t.name === spawn.chosen)?.builtIn)
+        spawn.values.name = `${spawn.chosen}-${randomSuffix()}`;
       refresh();
       return notify(
         `The start of ${created.names.join(", ")} expired, so it was not ${action === "dispatch" ? "dispatched" : "deleted"}. It is still in Fleet: dispatch or delete it with fleet.`,
