@@ -36,17 +36,19 @@ describe("the design's three fonts ship with the dashboard", {
   });
 
   test("each font and its licence are served from the dashboard itself", async () => {
-    for (const [, file] of FONTS) {
+    for (const file of ["space-grotesk", "inter", "jetbrains-mono", "jetbrains-mono-bold"]) {
       const font = await fetch(`${dashboard.base}/${file}.woff2`);
       assert.equal(font.status, 200, `${file}.woff2`);
       assert.equal(font.headers.get("content-type"), "font/woff2");
+    }
+    for (const [, file] of FONTS) {
       const licence = await fetch(`${dashboard.base}/${file}.LICENSE.txt`);
       assert.equal(licence.status, 200, `${file}.LICENSE.txt`);
       assert.match(await licence.text(), /SIL OPEN FONT LICENSE/i);
     }
   });
 
-  test("the page loads all three before it draws its text", async () => {
+  test("the page's font faces resolve to the served files for all three families", async () => {
     await browser.open(`${dashboard.base}/p/demo/pipeline`, "document.querySelector('.topbar h1')");
     for (const [family] of FONTS) {
       const faces = await browser.evaluate<number>(

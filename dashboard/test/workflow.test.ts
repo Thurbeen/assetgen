@@ -13,6 +13,7 @@ import {
   tempDir,
   type World,
 } from "../../core/test/runner/support.ts";
+import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -283,6 +284,20 @@ describe("the workflow view", () => {
         .map((asset) => [asset.asset, asset.url]),
       [["kettle", "/p/demo/activity?run=kettle%7Cb1"]],
     );
+  });
+
+  test("a gate an agent decides opens its run from the graph, not Review", async () => {
+    const { pipeline } = pipelineOf(world.store);
+    const byAgent = pipeline.stages.map((s) => (s.id === "gate-1" ? { ...s, decides: "agent" as const } : s));
+    savePipeline(world.store, { ...pipeline, stages: byAgent });
+    try {
+      const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
+      assert.equal(gate.links.gate, "/p/demo/activity?run=kettle%7Cb1");
+    } finally {
+      savePipeline(world.store, pipeline);
+    }
+    const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
+    assert.equal(gate.links.gate, "/p/demo/review?asset=kettle");
   });
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";

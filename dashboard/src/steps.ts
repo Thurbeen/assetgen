@@ -217,6 +217,15 @@ export async function workflowGraph(config: Config) {
   const graph = graphOf(report, pipelineSpec(config));
   const history = readHistory(config.store);
   const { tasks } = await fleetTasks(config);
+  const agentGates = new Set(
+    pipelineOf(config.store, config.project)
+      .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
+      .map((stage) => stage.id),
+  );
+  const gateLink = (node: GraphNode, asset: GraphNode["assets"][number]) =>
+    asset.state === "waiting-for-you" && !agentGates.has(node.id)
+      ? `${base}/review?asset=${encodeURIComponent(asset.asset)}`
+      : runUrl(asset.asset, asset.batch);
   const named = (node: GraphNode) => {
     const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));
     return tasks.filter((task) => wanted.has(task.step));
@@ -254,9 +263,7 @@ export async function workflowGraph(config: Config) {
         links: {
           review: `${base}/assets?filter=all${shown.length ? `&assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
           runs: `${base}/activity`,
-          ...(node.kind === "user gate" && first
-            ? { gate: `${base}/review?asset=${encodeURIComponent(first.asset)}` }
-            : {}),
+          ...(node.kind === "user gate" && first ? { gate: gateLink(node, first) } : {}),
         },
       };
     }),
