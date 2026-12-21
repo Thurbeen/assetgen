@@ -279,10 +279,12 @@ const ic = (key: IconKey) => `<svg class="ic sm" aria-hidden="true"><use href="#
 const option = (value: string, label: string, current: string | undefined) =>
   `<option value="${esc(value)}"${value === (current ?? "") ? " selected" : ""}>${esc(label)}</option>`;
 
-const field = (label: string, control: string, wide = false, hint = "") =>
-  `<label class="pl-field${wide ? " wide" : ""}"><span>${label}</span>${control}${hint}</label>`;
+const field = (label: string, control: string, wide = false, hint = "") => {
+  const wrap = control.includes("pl-choices") ? "div" : "label";
+  return `<div class="pl-field${wide ? " wide" : ""}"><${wrap}><span>${label}</span>${control}</${wrap}>${hint}</div>`;
+};
 
-const hint = (text: string, tone = "") => `<small class="pl-hint${tone ? ` ${tone}` : ""}">${text}</small>`;
+const hint = (text: string, tone = "") => `<p class="pl-hint${tone ? ` ${tone}` : ""}">${text}</p>`;
 
 function choices(
   name: string,
@@ -502,7 +504,7 @@ function advancedGroup(stage: Stage, off: string): string {
 ${field("Model or script", `<input data-pipeline-field="model" value="${esc(stage.model ?? "")}"${off}>`)}`;
   return `<details class="pl-group pl-advanced"${editor.open.has("pl-advanced") ? " open" : ""}><summary>${ic("advanced")} Advanced <span class="muted">id, worker, model, tries, limits, what comes next</span></summary>
 <div class="pl-grid">
-${field("Id", `<input data-pipeline-field="id" value="${esc(stage.id)}" pattern="[a-z0-9][a-z0-9_-]*" aria-describedby="pl-id-hint"${off}>`, false, `<span id="pl-id-hint">${fieldError(stage, "id") || hint("Lower case letters, digits, - and _.")}</span>`)}
+${field("Id", `<input data-pipeline-field="id" value="${esc(stage.id)}" pattern="[a-z0-9][a-z0-9_-]*" aria-describedby="pl-id-hint"${off}>`, false, `<div id="pl-id-hint">${fieldError(stage, "id") || hint("Lower case letters, digits, - and _.")}</div>`)}
 ${run}
 </div>
 ${numbers}

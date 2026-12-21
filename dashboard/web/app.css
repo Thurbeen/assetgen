@@ -4029,7 +4029,9 @@ dialog.sheet::backdrop {
 .pl-grid.one {
   grid-template-columns: minmax(0, 1fr);
 }
-.pl-field {
+.pl-field,
+.pl-field > label,
+.pl-field > div {
   display: grid;
   gap: 4px;
   font-size: 12px;
@@ -4125,7 +4127,7 @@ dialog.sheet::backdrop {
 .pl-choice input {
   position: absolute;
   opacity: 0;
-  inset: 0;
+  inset: -1px;
   margin: 0;
   cursor: inherit;
 }
@@ -4169,8 +4171,9 @@ dialog.sheet::backdrop {
   cursor: pointer;
 }
 .pl-switch input {
-  width: 22px;
-  height: 22px;
+  width: 44px;
+  height: 44px;
+  flex: none;
   margin: 0;
   accent-color: var(--ember);
 }
@@ -4202,9 +4205,10 @@ dialog.sheet::backdrop {
   min-height: 44px;
 }
 .pl-check input {
-  width: 22px;
-  height: 22px;
-  margin: 0 11px;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  margin: 0;
   accent-color: var(--ember);
 }
 .pl-problems {
