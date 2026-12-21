@@ -124,7 +124,11 @@ A message, an answer, a wake and a start ask for a confirm first, since each can
 
 A template is a JSON file: `budget` (text shown before a start), `variables` (names the page asks for) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). A placeholder with no variable of that name is left as it is.
 
-The terminal view writes nothing to a session but the input, paste and resize frames of `POST /api/fleet/terminal/input`.
+The Agents page lists the project's Tasks on the left; `/agents?task=<name>` selects one. The selected agent shows its role, links to its stage (the `step` label, matched against the pipeline's stage ids and labels) and its assets, each open Question with an answer button, Message, and Pause or Wake. Accept its recommendation shows when the Question's text names a recommendation, and answers it with "Go with your recommendation.". A Task whose `step` label names a stage shows as a chip on that stage's row of the Pipeline page, linking back here.
+
+"It may" and "It is refused" are read from the store's `rentals.agentCap` and `rentals.enabled` and from the pipeline's gates (`GET /api/fleet` carries them as `access`), so they say what the dashboard enforces, not what the agent was told.
+
+With `terminal_view` on, the selected agent's screen is docked in the page: the stream of `fleet attach --json`, with copy (Ctrl+Shift+C), Escape sent to the agent, Shift+Escape to leave the terminal, and the WebGL renderer falling back to the DOM when its context is lost. When the caller may type, the header says "typing on · sent through Fleet" and a line field under the screen sends a line with Enter; otherwise the header says "read-only" and there is no field. The terminal view writes nothing to a session but the input, paste and resize frames of `POST /api/fleet/terminal/input`.
 
 The trust boundary is the machine's user account: any process of that user can already run `fleet` and read the secret file. Another user on the same machine could connect over loopback and forge `Tailscale-User-Login`, so on a shared machine leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback. `GET /api/settings` shows store and config paths to whoever reaches the port.
 

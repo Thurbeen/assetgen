@@ -35,7 +35,6 @@ type XTerm = {
   };
 };
 type Fitter = { proposeDimensions(): { cols: number; rows: number } | undefined; fit(): void };
-type TerminalDialog = HTMLDialogElement & { terminal?: XTerm };
 type WatchedTask = { name: string; agentState: string };
 
 const SECRET_KEY = "thurcast-fleet-secret";
@@ -90,8 +89,8 @@ function headers(json: boolean): Record<string, string> {
   };
 }
 
-function dialog(html: string, className = ""): TerminalDialog {
-  const el: TerminalDialog = document.createElement("dialog");
+function dialog(html: string, className = ""): HTMLDialogElement {
+  const el = document.createElement("dialog");
   el.className = `fleet-dialog ${className}`.trim();
   el.innerHTML = `<form method="dialog">${html}</form>`;
   el.addEventListener("close", () => el.remove());
@@ -173,30 +172,27 @@ export function announceTasks(tasks: WatchedTask[]) {
   for (const watcher of watchers) watcher(tasks);
 }
 
-const canType = (control: FleetControl) => control.typing === "config" || (control.typing === "app" && secret() !== "");
+const RECOMMENDS = /\brecommend/i;
+export const ACCEPT_TEXT = "Go with your recommendation.";
 
-export function taskControls(control: FleetControl | undefined, task: { name: string; questions: { id: string }[] }) {
-  if (!control) return "";
+export function questionActions(
+  control: FleetControl | undefined,
+  task: string,
+  question: { id: string; text: string },
+) {
+  if (!control?.orchestration) return "";
+  const data = `data-task="${esc(task)}" data-question="${esc(question.id)}"`;
+  return `${RECOMMENDS.test(question.text) ? `<button class="btn" data-action="agent-accept" ${data}>Accept its recommendation</button>` : ""}<button class="btn ghost" data-action="fleet-answer" ${data}>Write an answer</button>`;
+}
+
+export function agentControls(control: FleetControl | undefined, task: { name: string; paused: boolean }) {
+  if (!control?.orchestration) return "";
   const name = esc(task.name);
-  const buttons = [
-    ...(control.orchestration
-      ? [
-          ...task.questions.map(
-            (q) =>
-              `<button class="btn ghost" data-action="fleet-answer" data-task="${name}" data-question="${esc(q.id)}">Answer ${esc(q.id)}</button>`,
-          ),
-          `<button class="btn ghost" data-action="fleet-send" data-task="${name}">Message</button>`,
-          `<button class="btn ghost" data-action="fleet-pause" data-task="${name}">Pause</button>`,
-          `<button class="btn ghost" data-action="fleet-wake" data-task="${name}">Wake</button>`,
-        ]
-      : []),
-    ...(control.terminal
-      ? [
-          `<button class="btn ghost" data-action="fleet-terminal" data-task="${name}">Terminal${canType(control) ? "" : " (read-only)"}</button>`,
-        ]
-      : []),
-  ];
-  return buttons.length ? `<div class="fleet-controls">${buttons.join("")}</div>` : "";
+  return `<button class="btn ghost" data-action="fleet-send" data-task="${name}">Message</button>${
+    task.paused
+      ? `<button class="btn ghost" data-action="fleet-wake" data-task="${name}">Wake</button>`
+      : `<button class="btn ghost" data-action="fleet-pause" data-task="${name}">Pause</button>`
+  }`;
 }
 
 export const startControl = (control: FleetControl | undefined) =>
@@ -209,6 +205,16 @@ async function message(task: string, question?: string) {
   );
   const text = (form?.elements.namedItem("text") as HTMLTextAreaElement | null)?.value ?? "";
   if (text.trim()) await post("send", { task, text, ...(question ? { answers: question } : {}) }, "Sent to Fleet");
+}
+
+async function accept(task: string, question: string) {
+  if (
+    await choose(
+      `<h3>Accept the recommendation of ${esc(task)}?</h3><p>It answers ${esc(question)} with “${esc(ACCEPT_TEXT)}” and wakes a paused session, which spends tokens.</p>`,
+      "Send the answer",
+    )
+  )
+    await post("send", { task, text: ACCEPT_TEXT, answers: question }, "Answered");
 }
 
 async function wake(task: string) {
@@ -276,27 +282,64 @@ function bytes(base64: string): Uint8Array {
 const waitsOnYou = (tasks: WatchedTask[], task: string) =>
   tasks.some((t) => t.name === task && t.agentState === "attention");
 
-async function terminal(task: string) {
-  const el = dialog(
-    `<h3>${esc(task)} <span class="faint terminal-mode">read-only</span></h3><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><div class="fleet-dialog-actions"><span class="terminal-status faint"></span><button class="btn" value="close">Close</button></div>`,
-    "terminal-dialog",
-  );
+type Docked = { task: string; el: HTMLElement & { terminal?: XTerm }; close: () => void };
+let docked: Docked | undefined;
+
+export const dockFocus = () => {
+  const active = document.activeElement;
+  return docked && active instanceof HTMLElement && docked.el.contains(active) ? active : undefined;
+};
+
+export function dockTerminal(slot: HTMLElement | null, task: string | undefined, focus?: HTMLElement) {
+  if (!slot || !task) {
+    docked?.close();
+    docked = undefined;
+    return;
+  }
+  if (docked?.task !== task) {
+    docked?.close();
+    docked = openTerminal(task);
+  }
+  slot.replaceChildren(docked.el);
+  focus?.focus({ preventScroll: true });
+}
+
+function openTerminal(task: string): Docked {
+  const el: Docked["el"] = document.createElement("section");
+  el.className = "agent-terminal";
+  el.setAttribute("aria-label", `Terminal of ${task}`);
+  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
+  const alive = { open: true };
+  const abort = new AbortController();
+  const close = () => {
+    alive.open = false;
+    abort.abort();
+    for (const done of closers) done();
+  };
+  const closers: (() => void)[] = [];
+  void stream(el, task, alive, abort, closers);
+  return { task, el, close };
+}
+
+async function stream(
+  el: Docked["el"],
+  task: string,
+  alive: { open: boolean },
+  abort: AbortController,
+  closers: (() => void)[],
+) {
   const holder = el.querySelector<HTMLElement>(".fleet-terminal") as HTMLElement;
   const banner = el.querySelector<HTMLElement>(".terminal-banner") as HTMLElement;
   const status = el.querySelector<HTMLElement>(".terminal-status") as HTMLElement;
   const mode = el.querySelector<HTMLElement>(".terminal-mode") as HTMLElement;
-  const closeButton = el.querySelector<HTMLButtonElement>("button[value=close]") as HTMLButtonElement;
-  const abort = new AbortController();
+  const head = el.querySelector<HTMLElement>(".agent-terminal-head") as HTMLElement;
   const watcher = (tasks: WatchedTask[]) => {
     banner.hidden = !waitsOnYou(tasks, task);
     banner.textContent = banner.hidden ? "" : attentionText(task);
   };
   watchers.add(watcher);
   watcher(watched);
-  el.addEventListener("close", () => {
-    abort.abort();
-    watchers.delete(watcher);
-  });
+  closers.push(() => watchers.delete(watcher));
   const [{ Terminal }, { FitAddon }, { WebglAddon }] = (await Promise.all([
     import(`${location.origin}/xterm.mjs`),
     import(`${location.origin}/xterm-addon-fit.mjs`),
@@ -306,7 +349,7 @@ async function terminal(task: string) {
     { FitAddon: new () => Fitter },
     { WebglAddon: new () => { onContextLoss(listener: () => void): void; dispose(): void } },
   ];
-  if (!el.open) return;
+  if (!alive.open) return;
   const term = new Terminal({
     disableStdin: true,
     cursorBlink: false,
@@ -338,22 +381,12 @@ async function terminal(task: string) {
   };
   holder.addEventListener("focusin", showStatus);
   holder.addEventListener("focusout", () => setTimeout(showStatus, 0));
-  el.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key === "Escape" && !event.shiftKey && typing && focused()) event.preventDefault();
-    },
-    true,
-  );
-  el.addEventListener("cancel", (event) => {
-    if (typing && focused()) event.preventDefault();
-  });
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown") return true;
     if (event.key === "Escape" && event.shiftKey) {
       event.preventDefault();
       term.blur();
-      closeButton.focus();
+      head.focus();
       return false;
     }
     if (event.ctrlKey && event.shiftKey && event.code === "KeyC") {
@@ -377,7 +410,8 @@ async function terminal(task: string) {
     typing = false;
     term.options.disableStdin = true;
     term.options.cursorBlink = false;
-    status.textContent = `Typing stopped: ${reason} · reopen the terminal`;
+    status.textContent = `Typing stopped: ${reason} · select the agent again`;
+    el.querySelector(".terminal-line")?.remove();
   };
   const stopReason = (code: number) =>
     code === 0
@@ -399,13 +433,13 @@ async function terminal(task: string) {
       if (!warned) notify("The terminal is not taking your typing; retrying", "error");
       warned = true;
       await new Promise((resolve) => setTimeout(resolve, wait));
-      if (!el.open) return false;
+      if (!alive.open) return false;
     }
   };
   const flush = async () => {
     if (flushing) return;
     flushing = true;
-    while (el.open && !stopped && (buffer || resizeWanted)) {
+    while (alive.open && !stopped && (buffer || resizeWanted)) {
       const body = { ...(buffer ? { input: buffer } : {}), ...(resizeWanted ? { resize: resizeWanted } : {}) };
       buffer = "";
       resizeWanted = undefined;
@@ -423,8 +457,8 @@ async function terminal(task: string) {
       void flush();
     });
   };
-  term.onData((data) => {
-    if (!typing) return;
+  const send = (data: string) => {
+    if (!typing || stopped) return;
     if (buffer.length + data.length > MAX_BUFFER_CHARS) {
       if (!paused) notify("Typing paused: the session is not keeping up", "error");
       paused = true;
@@ -432,7 +466,8 @@ async function terminal(task: string) {
     }
     buffer += data;
     schedule();
-  });
+  };
+  term.onData(send);
   let posted = `${term.cols}x${term.rows}`;
   let debounce: ReturnType<typeof setTimeout> | undefined;
   const observer = new ResizeObserver(() => {
@@ -447,7 +482,7 @@ async function terminal(task: string) {
     }, RESIZE_DEBOUNCE_MS);
   });
   observer.observe(holder);
-  el.addEventListener("close", () => {
+  closers.push(() => {
     clearTimeout(debounce);
     observer.disconnect();
     term.dispose();
@@ -481,8 +516,9 @@ async function terminal(task: string) {
         typing = ready.typing;
         term.options.disableStdin = !typing;
         term.options.cursorBlink = typing;
-        mode.hidden = typing;
-        if (typing) term.focus();
+        mode.textContent = typing ? "typing on · sent through Fleet" : "read-only";
+        mode.classList.toggle("on", typing);
+        if (typing) el.append(lineField(send));
         showStatus();
       } else if (event === "snapshot") writeSnapshot(term, data);
       else if (event === "output") term.write(bytes(data));
@@ -495,14 +531,28 @@ async function terminal(task: string) {
   }
 }
 
+function lineField(send: (data: string) => void): HTMLFormElement {
+  const form = document.createElement("form");
+  form.className = "terminal-line";
+  form.innerHTML = `<span class="mono" aria-hidden="true">&gt;</span><input name="line" autocomplete="off" aria-label="A line to send to the agent" placeholder="Type a line, Enter sends it"><button class="btn send">Send</button>`;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = form.elements.namedItem("line") as HTMLInputElement;
+    send(`${input.value}\r`);
+    input.value = "";
+  });
+  return form;
+}
+
 export function handleFleetAction(action: string | undefined, target: HTMLElement): boolean {
   const task = target.closest<HTMLElement>("[data-task]")?.dataset.task ?? "";
-  if (action === "fleet-answer") void message(task, target.closest<HTMLElement>("[data-question]")?.dataset.question);
+  const question = target.closest<HTMLElement>("[data-question]")?.dataset.question;
+  if (action === "fleet-answer") void message(task, question);
+  else if (action === "agent-accept" && question) void accept(task, question);
   else if (action === "fleet-send") void message(task);
   else if (action === "fleet-pause") void post("pause", { task }, "Paused");
   else if (action === "fleet-wake") void wake(task);
   else if (action === "fleet-start") void start();
-  else if (action === "fleet-terminal") void terminal(task);
   else return false;
   return true;
 }

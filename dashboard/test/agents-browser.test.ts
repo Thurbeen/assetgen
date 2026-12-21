@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { Browser, findChromium } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+import { fakeStream, parseFrames } from "./fleet-stream.ts";
+
+const SECRET = "secret-for-agents-tests";
+const PROJECT = "thurcast.dev/project";
+const BUFFER = `(() => { const b = document.querySelector(".agent-terminal").terminal.buffer.active; return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join("\\n"); })()`;
+
+const chromium = findChromium();
+const writeJson = (path: string, data: unknown) => writeFileSync(path, JSON.stringify(data));
+
+const TASKS = [
+  {
+    metadata: {
+      name: "views-fixer",
+      labels: { [PROJECT]: "default", "thurcast.dev/role": "Stage fixer", "thurcast.dev/step": "batch-a" },
+    },
+    status: { phase: "Running", sessionState: "Running", agentState: "working" },
+  },
+  {
+    metadata: {
+      name: "qa-pass",
+      labels: { [PROJECT]: "default", "thurcast.dev/role": "QA reviewer", "thurcast.dev/asset": "lantern,rook" },
+    },
+    status: {
+      phase: "Running",
+      agentState: "idle",
+      declared: [
+        {
+          kind: "Question",
+          id: "gate-qa-g1",
+          text: "The back view adds a handle. A pass it, B send it back. Recommend B.",
+        },
+      ],
+    },
+  },
+];
+
+async function fixture(root: string, typing: boolean) {
+  const store = join(root, "store");
+  mkdirSync(store, { recursive: true });
+  writeJson(join(root, "tasks.json"), TASKS);
+  writeJson(join(root, "attach.json"), {
+    stream: { argv: [process.execPath, fakeStream(root), join(root, "stdin.bin")] },
+  });
+  writeFileSync(join(root, "secret"), SECRET);
+  const fleet = join(root, "fleet");
+  writeFileSync(
+    fleet,
+    `#!/bin/sh
+printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
+case "$*" in
+  "list task --json") cat '${join(root, "tasks.json")}';;
+  "attach --json "*) cat '${join(root, "attach.json")}';;
+  "list "*) echo '[]';;
+  *) echo '{}';;
+esac
+`,
+  );
+  chmodSync(fleet, 0o755);
+  const config = join(root, "dashboard.json");
+  writeJson(config, {
+    title: "Fixture",
+    fleet: {
+      command: [fleet],
+      labels: { step: "thurcast.dev/step", asset: "thurcast.dev/asset" },
+      orchestration: true,
+      terminal_view: true,
+      terminal_input: typing,
+      access: { secret_file: join(root, "secret") },
+    },
+  });
+  return startDashboard(["--config", config, "--store", store]);
+}
+
+describe("the Agents page", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let root: string;
+  let readOnly: { server: ChildProcess; base: string };
+  let typing: { server: ChildProcess; base: string };
+  let browser: Browser;
+  const log = (dir: string) => (existsSync(join(dir, "fleet.log")) ? readFileSync(join(dir, "fleet.log"), "utf8") : "");
+  const eventually = async (condition: () => boolean, what: string, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (!condition()) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "thurcast-agents-browser-"));
+    readOnly = await fixture(join(root, "read-only"), false);
+    typing = await fixture(join(root, "typing"), true);
+    browser = await Browser.launch(chromium as string, { webgl: true });
+    await browser.viewport({ name: "wide", width: 1440, height: 900, touch: false });
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`,
+    });
+  });
+
+  after(async () => {
+    await browser?.close();
+    readOnly?.server.kill();
+    typing?.server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("the list shows each agent with its role, and selecting one streams its screen in the page", async () => {
+    await browser.open(`${readOnly.base}/agents`, "document.querySelector('.agent-card')");
+    const names = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll(".agent-card")].map((card) => card.querySelector(".agent-name").textContent.trim())`,
+    );
+    assert.deepEqual(names, ["views-fixer", "qa-pass"]);
+    await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
+    await browser.until(`location.search === "?task=qa-pass"`, "the URL to name the agent");
+    await browser.until(
+      `document.querySelector(".agent-detail h2")?.textContent.includes("QA reviewer")`,
+      "the detail",
+    );
+    await browser.until(`!document.querySelector("dialog.fleet-dialog")`, "no terminal dialog");
+    await browser.until(`document.querySelector(".agent-terminal")?.terminal`, "the docked terminal");
+    await browser.until(`${BUFFER}.includes("thinking about lanterns")`, "the agent's screen");
+    assert.match(log(join(root, "read-only")), /^attach --json qa-pass$/m);
+  });
+
+  test("with terminal_input off there is no input field and the terminal says it is read-only", async () => {
+    await browser.open(`${readOnly.base}/agents?task=qa-pass`, "document.querySelector('.agent-terminal')?.terminal");
+    await browser.until(
+      `document.querySelector(".agent-terminal .terminal-mode")?.textContent.includes("read-only")`,
+      "the mode",
+    );
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `Boolean(document.querySelector(".agent-terminal input, .agent-terminal .terminal-line, .agent-terminal textarea:not(.xterm-helper-textarea)"))`,
+      ),
+      false,
+    );
+  });
+
+  test("the agent's stage and assets link to their pages", async () => {
+    await browser.open(`${readOnly.base}/agents?task=qa-pass`, "document.querySelector('.agent-detail')");
+    const assets = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll(".agent-detail .agent-links a")].map((a) => a.textContent.trim())`,
+    );
+    assert.deepEqual(assets, ["lantern", "rook"]);
+    await browser.open(`${readOnly.base}/agents?task=views-fixer`, "document.querySelector('.agent-detail')");
+    const stage = await browser.evaluate<string>(`document.querySelector(".agent-detail .agent-links a").textContent`);
+    assert.match(stage, /Batch A: concept and views/);
+  });
+
+  test("the open question shows with answer buttons, and accepting the recommendation answers it through Fleet", async () => {
+    await browser.open(`${readOnly.base}/agents?task=qa-pass`, "document.querySelector('.agent-question')");
+    const question = await browser.evaluate<string>(`document.querySelector(".agent-question").textContent`);
+    assert.match(question, /The back view adds a handle/);
+    await browser.evaluate(`document.querySelector("[data-action=agent-accept]").click()`);
+    await browser.confirm("the answer");
+    await eventually(() => /^send qa-pass --answers gate-qa-g1 -- /m.test(log(join(root, "read-only"))), "the answer");
+    assert.ok(await browser.evaluate<boolean>(`Boolean(document.querySelector("[data-action=fleet-answer]"))`));
+  });
+
+  test("pause and wake go through Fleet", async () => {
+    await browser.open(
+      `${readOnly.base}/agents?task=views-fixer`,
+      "document.querySelector('[data-action=fleet-pause]')",
+    );
+    await browser.evaluate(`document.querySelector("[data-action=fleet-pause]").click()`);
+    await eventually(() => /^pause views-fixer$/m.test(log(join(root, "read-only"))), "the pause");
+  });
+
+  test("what the agent may do and what it is refused is read from the settings", async () => {
+    await browser.open(`${readOnly.base}/agents?task=views-fixer`, "document.querySelector('.agent-access')");
+    const access = await browser.evaluate<string>(`document.querySelector(".agent-access").textContent`);
+    assert.match(access, /It may/);
+    assert.match(access, /It is refused/);
+    assert.match(access, /agent cap is \$0/);
+  });
+
+  test("an agent chip on its pipeline stage links to the Agents page", async () => {
+    await browser.open(
+      `${readOnly.base}/pipeline`,
+      `document.querySelector('.stage-row[data-row="batch-a"] .agent-chip')`,
+    );
+    const href = await browser.evaluate<string>(
+      `document.querySelector('.stage-row[data-row="batch-a"] .agent-chip').getAttribute("href")`,
+    );
+    assert.match(href, /\/agents\?task=views-fixer$/);
+  });
+
+  test("with terminal_input on, a line typed in the field reaches the session", async () => {
+    await browser.open(
+      `${typing.base}/agents?task=views-fixer`,
+      "document.querySelector('.agent-terminal .terminal-line input')",
+    );
+    await browser.evaluate(`(() => {
+      const input = document.querySelector(".agent-terminal .terminal-line input");
+      input.value = "status";
+      input.form.requestSubmit();
+    })()`);
+    const typed = () =>
+      existsSync(join(root, "typing", "stdin.bin"))
+        ? parseFrames(readFileSync(join(root, "typing", "stdin.bin")))
+            .filter((f) => f.type === 0x81)
+            .map((f) => f.payload)
+            .join("")
+        : "";
+    await eventually(() => typed().includes("status\r"), "the typed line");
+  });
+});

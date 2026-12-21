@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
 import { envVar } from "../../core/src/compat.ts";
 import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
-import { fleetTasks } from "./fleet.ts";
+import { agentAccess, fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
 import { caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
@@ -503,7 +503,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
       if (path === "/api/home") return sendJson(res, 200, await homePage(dashboard, config));
-      if (path === "/api/fleet") return sendJson(res, 200, await fleetTasks(config));
+      if (path === "/api/fleet")
+        return sendJson(res, 200, { ...(await fleetTasks(config)), access: agentAccess(config) });
       if (path === "/events") return events(snapshot, req, res);
       if (path === "/api/asset")
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));

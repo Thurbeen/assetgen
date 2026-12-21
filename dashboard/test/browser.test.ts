@@ -20,7 +20,7 @@ const READY: Record<string, string> = {
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.workflow-simple')",
-  "/fleet": "document.querySelector('.task')",
+  "/fleet": "document.querySelector('.agent-card')",
   "/capabilities": "document.querySelector('main .empty')",
   "/settings": "document.querySelector('.settings-card')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
@@ -1002,36 +1002,30 @@ describe("thurcast dashboard in a browser", {
       right: true,
     });
   });
-  test("a Fleet card clamps long Question text to two lines and fits a phone", async () => {
+  test("an agent's long Questions show in full and fit a phone", async () => {
     for (const viewport of [desktop, ...phones, ...landscapes]) {
       await at(viewport, "/fleet");
-      const card = await browser.evaluate<{
+      const shown = await browser.evaluate<{
         width: number;
-        lines: number[];
-        height: number;
         overflow: string[];
         clipped: string[];
-        focusedLines: number;
+        full: boolean[];
       }>(`(() => {
         const visible = ${VISIBLE};
-        const task = document.querySelector(".task");
-        const texts = [...task.querySelectorAll(".question-text")];
+        const detail = document.querySelector(".agent-detail");
+        const right = Math.min(innerWidth, detail.getBoundingClientRect().right) + 1;
+        const inside = [...detail.querySelectorAll(".agent-question, .agent-question *")].filter(visible);
         return {
           width: innerWidth,
-          lines: texts.map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))),
-          height: Math.round(task.getBoundingClientRect().height),
-          overflow: [task, ...task.querySelectorAll("*")].filter(visible).filter((e) => e.getBoundingClientRect().right > Math.min(innerWidth, task.getBoundingClientRect().right) + 1).map((e) => e.tagName + "." + e.className),
-          clipped: ${viewport.touch} ? [...task.querySelectorAll("*")].filter(visible).filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className) : [],
-          focusedLines: (() => { texts[0].focus(); const r = Math.round(texts[0].getBoundingClientRect().height / parseFloat(getComputedStyle(texts[0]).lineHeight)); texts[0].blur(); return r; })(),
+          overflow: inside.filter((e) => e.getBoundingClientRect().right > right).map((e) => e.tagName + "." + e.className),
+          clipped: inside.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className),
+          full: [...detail.querySelectorAll(".agent-question-text")].map((e) => e.scrollHeight <= e.clientHeight + 1),
         };
       })()`);
-      assert.equal(card.width, viewport.width, `${viewport.name} the page keeps the device width`);
-      assert.deepEqual(card.overflow, [], `${viewport.name} nothing runs past the card`);
-      assert.deepEqual(card.clipped, [], `${viewport.name} no text is cut off sideways`);
-      if (!landscapes.includes(viewport))
-        assert.ok(card.height < viewport.height / 2, `${viewport.name} card height ${card.height}`);
-      assert.deepEqual(card.lines, [2, 2], `${viewport.name} question lines`);
-      assert.ok(card.focusedLines > 2, `${viewport.name} a focused Question shows its full text`);
+      assert.equal(shown.width, viewport.width, `${viewport.name} the page keeps the device width`);
+      assert.deepEqual(shown.overflow, [], `${viewport.name} nothing runs past the panel`);
+      assert.deepEqual(shown.clipped, [], `${viewport.name} no text is cut off sideways`);
+      assert.deepEqual(shown.full, [true, true], `${viewport.name} each Question shows in full`);
     }
   });
 });

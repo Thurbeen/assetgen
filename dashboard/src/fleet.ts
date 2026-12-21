@@ -3,6 +3,8 @@ import { Refused } from "./review.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Config } from "./config.ts";
+import { pipelineOf } from "../../core/src/pipeline.ts";
+import { agentCapOf, readSettings } from "../../core/src/rental/settings.ts";
 
 const run = promisify(execFile);
 const FLEET_TIMEOUT_MS = 15_000;
@@ -57,6 +59,25 @@ function latestStep(declared: Declared[]): string {
 }
 
 const labelOf = (task: Task, key: string) => task.metadata.labels?.[key] ?? task.metadata.labels?.[legacyName(key)];
+
+export function agentAccess(config: Config) {
+  try {
+    return accessOf(config);
+  } catch (error) {
+    console.error(`what an agent may do could not be read: ${error}`);
+    return undefined;
+  }
+}
+
+function accessOf(config: Config) {
+  const { stages } = pipelineOf(config.store, config.project).pipeline;
+  return {
+    agentCap: agentCapOf(config.store),
+    rentals: readSettings(config.store).rentals?.enabled === true,
+    agentGates: stages.filter((s) => s.kind === "gate" && s.decides === "agent").map((s) => s.label),
+    stages: stages.map((s) => ({ id: s.id, label: s.label })),
+  };
+}
 
 export async function fleetTasks(config: Config) {
   if (!config.fleet) return { configured: false, tasks: [] };
