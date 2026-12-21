@@ -1,13 +1,13 @@
 # Project config
 
-assetsmith serves any game. What belongs to one game sits in its project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file. The Python pipeline builds its concept, redraw and view prompts from it too, for an asset created with `--project` and `--kind` (see [local pipeline](local-pipeline.md)).
+thurcast serves any game. What belongs to one game sits in its project config: its asset kinds, the views of each kind, which kinds are animated and in which pose, its style and palette, and its canvas sizes. The klein stages, the review checklist and the dashboard read only that file. The Python pipeline builds its concept, redraw and view prompts from it too, for an asset created with `--project` and `--kind` (see [local pipeline](local-pipeline.md)).
 
 | What | Where |
 | --- | --- |
 | Fields and their meaning | [`core/schemas/project.schema.json`](../core/schemas/project.schema.json), written from `core/src/project/schema.ts` |
 | View and pose rules | `core/src/project/rules.ts` |
 | Example project | [`examples/tabletop/`](../examples/tabletop/README.md) |
-| A real project's config | `<name>.project.json` in the private profile folder: `$ASSETSMITH_PROFILES`, else `~/.config/assetsmith/profiles`. Never in this repository. |
+| A real project's config | `<name>.project.json` in the private profile folder: `$THURCAST_PROFILES`, else `~/.config/thurcast/profiles`. Never in this repository. |
 
 ## Add a project
 
@@ -80,8 +80,8 @@ On the dashboard they are a review item of their own, reviewed as one set: appro
 Once approved, bring one into a Python work folder and rebuild from the cutout:
 
 ```sh
-assetsmith asset rig-pose <asset dir> <image> --view <view>
-assetsmith asset run <asset dir> --from cutout
+thurcast asset rig-pose <asset dir> <image> --view <view>
+thurcast asset run <asset dir> --from cutout
 ```
 
 A rig-pose image counts only while the concept view it stands for keeps the bytes it had when the image was brought in. Redraw that view and the cutout reads the new concept view again and lists the outdated image under `outdated_rig_poses` in its metrics.

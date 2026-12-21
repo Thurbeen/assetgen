@@ -11,7 +11,7 @@ runner ◄── result.json: status, outputs with sha256, metrics, tool_version
 
 The worker reads files from the job folder and writes files into it. It never sees the store: the runner stages the inputs and copies the outputs into a round.
 
-`just blender` runs its lint, type check and tests (see [ci.md](ci.md)). The tests need Blender 5.3.1 and Mesa, on the `PATH` or in `ASSETSMITH_BLENDER`.
+`just blender` runs its lint, type check and tests (see [ci.md](ci.md)). The tests need Blender 5.3.1 and Mesa, on the `PATH` or in `THURCAST_BLENDER`.
 
 ## Using it from a batch
 
@@ -25,7 +25,7 @@ An operation that takes one `.glb` uses the job's only `.glb` input. When the jo
 
 Runs a character's model code inside Blender, on an empty scene.
 
-- The script finds the folder to write to in the environment variable `ASSETSMITH_MODEL_OUT`. The param `out_env` names another variable, for a script written for one.
+- The script finds the folder to write to in the environment variable `THURCAST_MODEL_OUT`. The param `out_env` names another variable, for a script written for one.
 - A script that writes one or more `.glb` files there has exported its own model. A script that writes none leaves its scene to the worker, which exports it as `model.glb`: modifiers applied, +Y up, skins and actions, no cameras or lights.
 - The script's own folder is on the import path, and the job folder is its working directory. It must write only there.
 - The script runs in Blender's own process. Blender has no switch that stops a script's own sockets or disk access: `--offline-mode` and `--factory-startup` are all the worker sets, so review the model code.
@@ -53,7 +53,7 @@ Counts the self-intersections of each mesh of a glb, into `intersections.json` a
 
 ## The contract in Python
 
-`workers/blender/assetsmith_blender/contract/` holds the `Job` and `JobResult` types, generated from `core/schemas/job.schema.json` and `job-result.schema.json` by `generate-contract.sh`. CI regenerates them and fails on a difference. Run it after a schema change.
+`workers/blender/thurcast_blender/contract/` holds the `Job` and `JobResult` types, generated from `core/schemas/job.schema.json` and `job-result.schema.json` by `generate-contract.sh`. CI regenerates them and fails on a difference. Run it after a schema change.
 
 The worker checks `job.json` and `result.json` against those types, but not string patterns such as a sha256; the runner checks those.
 

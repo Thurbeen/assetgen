@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetsmith.invalid/schemas/coverage.schema.json",
+  "$id": "https://thurcast.invalid/schemas/coverage.schema.json",
   "type": "object",
   "required": ["total", "covered", "partial", "missing", "rows"],
   "properties": {

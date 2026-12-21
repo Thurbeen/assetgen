@@ -51,7 +51,7 @@ test("every document of the contract has a schema with an id and a title", () =>
   ]);
   for (const [name, schema] of Object.entries(generated)) {
     assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
-    assert.equal(schema.$id, `https://assetsmith.invalid/schemas/${name}.schema.json`);
+    assert.equal(schema.$id, `https://thurcast.invalid/schemas/${name}.schema.json`);
     assert.equal(typeof schema.title, "string");
   }
 });

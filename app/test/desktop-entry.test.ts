@@ -9,7 +9,7 @@ import { fileOf, ICON_SIZES } from "../../brand/icons.ts";
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TAURI = join(APP, "src-tauri");
-const data = mkdtempSync(join(tmpdir(), "assetsmith-desktop-"));
+const data = mkdtempSync(join(tmpdir(), "thurcast-desktop-"));
 
 after(() => rmSync(data, { recursive: true, force: true }));
 

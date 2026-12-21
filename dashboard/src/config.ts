@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { envVar } from "../../core/src/compat.ts";
+import { configRoot, DISPLAY_NAME, envVar } from "../../core/src/compat.ts";
 import { useBulkRoot } from "../../core/src/bulk.ts";
 import { type ProjectConfig, readProject } from "../../core/src/project/index.ts";
 
@@ -102,7 +102,7 @@ export type FleetControl = {
 
 export type FleetLabels = { project: string; role: string; step?: string; asset?: string; run?: string };
 
-export const DEFAULT_FLEET_LABELS = { project: "assetsmith.dev/project", role: "assetsmith.dev/role" };
+export const DEFAULT_FLEET_LABELS = { project: "thurcast.dev/project", role: "thurcast.dev/role" };
 
 const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
@@ -131,14 +131,14 @@ export type Dashboard = { title: string; projects: Config[]; configFile?: string
 
 type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };
 
-export const DEFAULT_TITLE = "assetsmith";
+export const DEFAULT_TITLE = DISPLAY_NAME;
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export function configPath(flag: string | undefined): string | undefined {
   if (flag) return flag;
   const named = envVar(process.env, "DASHBOARD_CONFIG");
   if (named) return named;
-  const fallback = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetsmith", "dashboard.json");
+  const fallback = join(configRoot(), "dashboard.json");
   return existsSync(fallback) ? fallback : undefined;
 }
 
@@ -190,7 +190,7 @@ const hasTextIdAndStore = (project: Raw) =>
 
 const profilesFolder = () =>
   envVar(process.env, "PROFILES") ||
-  join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "assetsmith", "profiles");
+  join(configRoot(), "profiles");
 
 const inProfiles = (value: string) => {
   const path = expandHome(value);
@@ -205,7 +205,7 @@ const iconsOf = (project: ProjectConfig): Record<string, string> =>
 function loadProject(raw: Raw): Config {
   const storeValue = raw.store;
   if (typeof storeValue !== "string" || !storeValue)
-    throw new Error(`the dashboard needs a store as text: --store, ASSETSMITH_STORE or "store" in the config`);
+    throw new Error(`the dashboard needs a store as text: --store, THURCAST_STORE or "store" in the config`);
   const store = expandHome(storeValue);
   const bulk = raw.bulk ? expandHome(raw.bulk) : undefined;
   useBulkRoot(store, bulk);

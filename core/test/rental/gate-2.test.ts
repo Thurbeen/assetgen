@@ -156,7 +156,7 @@ test("the plain stage approval the dashboard sends is refused at gate 2, because
         comment: "",
         by: "owner",
       }),
-    /gate 2 of scout is approved with its kept seed: assetsmith gate-2 approve/,
+    /gate 2 of scout is approved with its kept seed: thurcast gate-2 approve/,
   );
   assert.equal(existsSync(join(world.store, "_pipeline", "reviews.json")), false);
 });

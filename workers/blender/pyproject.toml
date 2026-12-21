@@ -1,7 +1,7 @@
 [project]
-name = "assetsmith-blender-worker"
+name = "thurcast-blender-worker"
 version = "0.1.0"
-description = "The Blender worker of assetsmith: one operation per job, files in, files out"
+description = "The Blender worker of thurcast: one operation per job, files in, files out"
 requires-python = "==3.13.*"
 dependencies = []
 
@@ -20,11 +20,11 @@ package = false
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["worker.py", "assetsmith_blender", "fixtures"]
+files = ["worker.py", "thurcast_blender", "fixtures"]
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["assetsmith_blender/contract"]
+extend-exclude = ["thurcast_blender/contract"]
 
 [tool.ruff.lint]
 extend-select = ["BLE", "RUF100"]

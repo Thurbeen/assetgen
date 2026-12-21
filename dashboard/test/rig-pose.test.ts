@@ -89,7 +89,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     });
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-rig-pose-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-rig-pose-"));
     store = buildStore(root);
     const project = join(root, "garden.project.json");
     writeJson(project, {
@@ -115,7 +115,7 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
         },
       ],
     });
-    ({ server, base } = await startDashboard([], { env: { ...process.env, ASSETSMITH_DASHBOARD_CONFIG: config } }));
+    ({ server, base } = await startDashboard([], { env: { ...process.env, THURCAST_DASHBOARD_CONFIG: config } }));
   });
 
   after(() => {

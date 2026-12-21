@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from assetsmith import cli
-from assetsmith.compat import NAME
+from thurcast import cli
+from thurcast.compat import NAME
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".agents" / "skills" / NAME / "SKILL.md"
 
 
-def assetsmith(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess:
+def thurcast(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-c", "from assetsmith.cli import main; main()", *args],
+        [sys.executable, "-c", "from thurcast.cli import main; main()", *args],
         capture_output=True,
         check=False,
         text=True,
@@ -24,7 +24,7 @@ def assetsmith(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess:
 
 
 def test_an_app_command_runs_through_the_same_entry_point(tmp_path):
-    done = assetsmith("project", "list", "--config", str(tmp_path / "missing.json"), "--json")
+    done = thurcast("project", "list", "--config", str(tmp_path / "missing.json"), "--json")
     assert done.returncode == 2, done.stderr
     assert "the dashboard config cannot be read" in json.loads(done.stderr)["error"]
 
@@ -46,17 +46,17 @@ def test_an_app_command_killed_by_a_signal_is_a_crash(monkeypatch):
 
 def test_asset_commands_live_under_asset(tmp_path):
     folder = tmp_path / "work"
-    done = assetsmith("asset", "new", "kettle", "--prompt", "a copper kettle", "--work", str(folder))
+    done = thurcast("asset", "new", "kettle", "--prompt", "a copper kettle", "--work", str(folder))
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["dir"] == str(folder / "kettle")
-    shown = assetsmith("asset", "show", str(folder / "kettle"))
+    shown = thurcast("asset", "show", str(folder / "kettle"))
     assert json.loads(shown.stdout)["dir"] == str(folder / "kettle")
 
 
 def test_the_old_asset_forms_still_work_and_say_they_moved(tmp_path):
     folder = tmp_path / "work"
-    assert assetsmith("asset", "new", "kettle", "--work", str(folder)).returncode == 0
-    done = assetsmith("show", str(folder / "kettle"))
+    assert thurcast("asset", "new", "kettle", "--work", str(folder)).returncode == 0
+    done = thurcast("show", str(folder / "kettle"))
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["dir"] == str(folder / "kettle")
     assert f"{NAME} show is deprecated, use {NAME} asset show" in done.stderr
@@ -90,10 +90,10 @@ def test_every_command_the_skill_names_exists():
     named = commands_in_skill()
     assert len(named) >= 10
     for words in named:
-        done = assetsmith(*words, "--help")
+        done = thurcast(*words, "--help")
         assert done.returncode == 0, f"{' '.join(words)} --help: {done.stderr}"
 
 
 @pytest.mark.parametrize("words", [["gate", "fly"], ["asset", "fly"]])
 def test_an_unknown_command_is_wrong_usage(words):
-    assert assetsmith(*words, "--help").returncode == 2
+    assert thurcast(*words, "--help").returncode == 2

@@ -9,7 +9,7 @@ import { makeWorld, readManifestJson, tempDir, type World } from "../test/runner
 import { queue, run } from "./support.ts";
 
 const WORKER_DIR = join(import.meta.dirname, "..", "..", "workers", "klein");
-const PYTHON = process.env.ASSETSMITH_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
+const PYTHON = process.env.THURCAST_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const SIDES = ["back", "left", "right"] as const;
 
 function picture(width: number, height: number, box: [number, number, number, number]): Uint8Array {
@@ -67,7 +67,7 @@ function sourceStore(assets: SourceAsset[]): { store: string; approvals: string;
 
 const turnsWorker = {
   transport: { kind: "subprocess" as const, argv: [PYTHON, join(WORKER_DIR, "turns.py")] },
-  tool: { name: "assetsmith-turns", version: "1.0.0" },
+  tool: { name: "thurcast-turns", version: "1.0.0" },
   image: null,
   variants: { default: { min_vram_mib: 0 } },
 };
@@ -125,9 +125,9 @@ function turnBatch(
 }
 
 type Record_ = { state: string; outputs: Record<string, string>; metrics: Record<string, unknown> };
-function isolate(prefix = "ASSETSMITH"): (lines: string, fromCall?: number) => void {
-  delete process.env.ASSETSMITH_TURNS_STATE;
-  delete process.env.ASSETSMITH_NVIDIA_SMI;
+function isolate(prefix = "THURCAST"): (lines: string, fromCall?: number) => void {
+  delete process.env.THURCAST_TURNS_STATE;
+  delete process.env.THURCAST_NVIDIA_SMI;
   process.env[`${prefix}_TURNS_STATE`] = tempDir("turn-state");
   const folder = tempDir("turn-smi");
   const smi = join(folder, "nvidia-smi");
@@ -268,7 +268,7 @@ test("the previous release's variable names still point at the GPU probe", async
     { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
   ]);
   const world = makeWorld();
-  const gpuUsers = isolate("ASSETGEN");
+  const gpuUsers = isolate("ASSETSMITH");
   queue(world, turnBatch(source));
   gpuUsers("4242, 5100\\n");
   const waiting = await run(world);

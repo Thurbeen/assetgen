@@ -23,7 +23,7 @@ test("a rented pod drains and is deleted once its batch stops after shape, thoug
     store: world.store,
     publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
+    gpuLock: world.env.THURCAST_GPU_LOCK ?? "",
     commit: "testcommit",
     env: world.env,
   });
@@ -37,9 +37,9 @@ test("a rented pod drains and is deleted once its batch stops after shape, thoug
     clearTimeout(deadline);
   }
 
-  const produced = events.filter((event) => event.type === "assetsmith.stage.checked").map((event) => event.subject);
+  const produced = events.filter((event) => event.type === "thurcast.stage.checked").map((event) => event.subject);
   assert.deepEqual(produced, ["anvil/shape"]);
-  const deleted = events.filter((event) => event.type === "assetsmith.rental.deleted");
+  const deleted = events.filter((event) => event.type === "thurcast.rental.deleted");
   assert.equal(deleted.length, 1);
   assert.equal(deleted[0]?.data.ended, "drained");
   const entry = JSON.parse(readFileSync(join(world.store, "_pipeline", "queue", "b1.json"), "utf8")) as {
@@ -55,7 +55,7 @@ async function runWithin(world: ReturnType<typeof rentalWorld>) {
     store: world.store,
     publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
+    gpuLock: world.env.THURCAST_GPU_LOCK ?? "",
     commit: "testcommit",
     env: world.env,
   });
@@ -88,7 +88,7 @@ test("a stage held after shape does not defer the rented shape that shares its p
   assert.equal(addBatch(world, held).code, 0);
 
   const { events } = await runWithin(world);
-  const checked = events.filter((event) => event.type === "assetsmith.stage.checked").map((event) => event.subject);
+  const checked = events.filter((event) => event.type === "thurcast.stage.checked").map((event) => event.subject);
   assert.deepEqual(checked, ["anvil/concept", "anvil/shape"]);
   assert.equal(queueEntryOf(world, "b2").state, "stopped");
 });
@@ -105,6 +105,6 @@ test("a rental for a batch held after shape is sized for shape alone, so the cei
 
   const { events, report } = await runWithin(world);
   assert.deepEqual(report.refused, []);
-  const checked = events.filter((event) => event.type === "assetsmith.stage.checked").map((event) => event.subject);
+  const checked = events.filter((event) => event.type === "thurcast.stage.checked").map((event) => event.subject);
   assert.deepEqual(checked, ["anvil/shape"]);
 });

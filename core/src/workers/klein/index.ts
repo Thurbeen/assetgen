@@ -126,7 +126,7 @@ export const kleinWorker = ({
 
 export const viewsWorker = (): Worker => ({
   transport: { kind: "in-process", stage: VIEWS },
-  tool: { name: "assetsmith-views", version: "1.0.0" },
+  tool: { name: "thurcast-views", version: "1.0.0" },
   image: null,
   variants: KLEIN_VARIANTS,
 });
@@ -231,7 +231,7 @@ export type BatchA = {
 
 export const cutoutWorker = (): Worker => ({
   transport: { kind: "in-process", stage: GATE_2_STAGE },
-  tool: { name: "assetsmith-cutout", version: "1.0.0" },
+  tool: { name: "thurcast-cutout", version: "1.0.0" },
   image: null,
   variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } },
 });

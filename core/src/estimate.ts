@@ -52,8 +52,8 @@ function durationsOf(store: string): Map<string, number[]> {
   for (const event of readEvents(store)) {
     const { job_key: jobKey, batch, stage } = event.data as Record<string, unknown>;
     if (typeof jobKey !== "string" || typeof batch !== "string" || typeof stage !== "string") continue;
-    if (event.type === "assetsmith.stage.running") started.set(jobKey, Date.parse(event.at));
-    if (event.type !== "assetsmith.stage.produced" || !started.has(jobKey)) continue;
+    if (event.type === "thurcast.stage.running") started.set(jobKey, Date.parse(event.at));
+    if (event.type !== "thurcast.stage.produced" || !started.has(jobKey)) continue;
     const worker = workers.get(historyKey(batch, stage));
     const key = worker === undefined ? undefined : historyKey(stage, worker);
     if (key)

@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetsmith.invalid/schemas/event.schema.json",
+  "$id": "https://thurcast.invalid/schemas/event.schema.json",
   "type": "object",
   "required": ["type", "subject", "key", "correlation", "data"],
   "properties": {
     "type": {
       "type": "string",
-      "pattern": "^(assetsmith|assetgen)\\.(stage|batch|rental)\\.[a-z-]+$"
+      "pattern": "^(thurcast|assetsmith|assetgen)\\.(stage|batch|rental)\\.[a-z-]+$"
     },
     "subject": {
       "type": "string",
@@ -27,5 +27,5 @@
   },
   "additionalProperties": false,
   "title": "Runner event",
-  "description": "an assetsmith.stage.*, assetsmith.batch.* or assetsmith.rental.* event the runner publishes"
+  "description": "an thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes"
 }

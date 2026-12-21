@@ -7,7 +7,7 @@ import { providerBaseUrl, providerFor, RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL 
 import { RTX_4090, startProvider } from "./support.ts";
 
 const request = {
-  name: "assetsmith-test",
+  name: "thurcast-test",
   image: "ghcr.io/example/shape:1",
   gpuType: RTX_4090,
   gpuCount: 1,
@@ -33,7 +33,7 @@ test("the adapter creates, gets, lists and deletes an instance over the publishe
   assert.match(running.endpoints[8188] ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.deepEqual(
     (await provider.listInstances()).map((instance) => instance.name),
-    ["assetsmith-test"],
+    ["thurcast-test"],
   );
 
   await provider.deleteInstance(created.id);
@@ -132,7 +132,7 @@ test("a pod of someone else that is not the published shape does not break the l
   const pods = [
     {
       id: "p1",
-      name: "assetsmith-ours",
+      name: "thurcast-ours",
       status: "RUNNING",
       cost: 0.89,
       createdAt: "2026-12-16T10:00:00Z",
@@ -146,7 +146,7 @@ test("a pod of someone else that is not the published shape does not break the l
   assert.deepEqual(
     listed.map(({ id, name, status }) => ({ id, name, status })),
     [
-      { id: "p1", name: "assetsmith-ours", status: "running" },
+      { id: "p1", name: "thurcast-ours", status: "running" },
       { id: "p2", name: "someone-elses", status: "failed" },
     ],
   );

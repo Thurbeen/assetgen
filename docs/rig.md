@@ -13,11 +13,11 @@ The stage fits a shared skeleton to each part's bounds, builds a reference body 
 | `creature` | refused | none |
 | `object`, or a kind that is not animated | refused | none |
 
-Build the mesh from the rig-pose images (`assetsmith asset rig-pose`), so it stands in the pose the skeleton is built in.
+Build the mesh from the rig-pose images (`thurcast asset rig-pose`), so it stands in the pose the skeleton is built in.
 
 A rider model holds only parts named `rider*` and `mount*`, in any case; `rider_part` and `mount_part` change the prefixes. Any other part fails the job.
 
-The shared skeletons and the `idle` and `walk` clips are in [skeletons.py](../workers/blender/assetsmith_blender/skeletons.py).
+The shared skeletons and the `idle` and `walk` clips are in [skeletons.py](../workers/blender/thurcast_blender/skeletons.py).
 
 ## Why a creature is refused
 

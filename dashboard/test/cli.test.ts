@@ -57,7 +57,7 @@ function json(at: Side, ...args: string[]): unknown {
 
 async function serve(at: Side): Promise<{ base: string; server: ChildProcess }> {
   return startDashboard(["--config", at.config], {
-    env: { ...at.world.env, ASSETSMITH_APP_TOKEN: TOKEN },
+    env: { ...at.world.env, THURCAST_APP_TOKEN: TOKEN },
     stdin: "pipe",
   });
 }
@@ -65,7 +65,7 @@ async function serve(at: Side): Promise<{ base: string; server: ChildProcess }> 
 const post = async (url: string, body: unknown) => {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": TOKEN },
+    headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": TOKEN },
     body: JSON.stringify(body),
   });
   assert.equal(res.status, 200, await res.clone().text());
@@ -438,7 +438,7 @@ describe("the agent cap holds on the command line as on the route", () => {
 
   test("a Fleet Task's pick that would rent is refused with the same error as on the route", async () => {
     const done = runAs({ FLEET_TASK: "kettle-builder" }, "gate", "pick", "kettle", "r1", "1");
-    const route = await pickRoute({ "x-assetsmith-task": "kettle-builder" });
+    const route = await pickRoute({ "x-thurcast-task": "kettle-builder" });
     assert.equal(route.status, 409);
     assert.equal(done.code, 1, done.stderr);
     assert.deepEqual(JSON.parse(done.stderr), await route.json());
@@ -506,7 +506,7 @@ describe("the agent cap holds on the command line as on the route", () => {
     );
     const route = await fetch(`${base}/p/demo/api/stage-reviews`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-task": "kettle-builder" },
+      headers: { "content-type": "application/json", "x-thurcast-task": "kettle-builder" },
       body: JSON.stringify({ asset: "stool", round: "r1", stage: "shape", decision: "redo", comment: "again" }),
     });
     assert.equal(route.status, 409);

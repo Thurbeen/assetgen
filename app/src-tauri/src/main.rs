@@ -11,8 +11,8 @@ use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 const SERVER_START_TIMEOUT: Duration = Duration::from_secs(20);
 const SERVER_STOP_GRACE: Duration = Duration::from_secs(5);
-const LAUNCH_TOKEN_ENV: &str = "ASSETSMITH_APP_TOKEN";
-const FLEET_SECRET_STORAGE_KEY: &str = "assetsmith-fleet-secret";
+const LAUNCH_TOKEN_ENV: &str = "THURCAST_APP_TOKEN";
+const FLEET_SECRET_STORAGE_KEY: &str = "thurcast-fleet-secret";
 
 struct DashboardServer(Mutex<Option<Child>>);
 

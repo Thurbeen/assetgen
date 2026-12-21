@@ -1,12 +1,13 @@
 {
-  "name": "assetsmith-core",
+  "name": "thurcast-core",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=26"
   },
   "bin": {
-    "assetsmith": "src/cli.ts"
+    "thurcast": "src/cli.ts",
+    "assetsmith": "src/legacy-cli.ts"
   },
   "scripts": {
     "schemas": "node scripts/write-schemas.ts",

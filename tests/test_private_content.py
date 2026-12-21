@@ -508,11 +508,11 @@ def default_config(home: Path) -> Path:
 
 
 def test_the_configuration_is_read_from_the_old_folder_until_the_new_one_has_it(tmp_path: Path):
-    old = tmp_path / ".config" / "assetgen" / "private-content.toml"
+    old = tmp_path / ".config" / "assetsmith" / "private-content.toml"
     old.parent.mkdir(parents=True)
     old.write_text("terms = []\n")
     assert default_config(tmp_path) == old
-    new = tmp_path / ".config" / "assetsmith" / "private-content.toml"
+    new = tmp_path / ".config" / "thurcast" / "private-content.toml"
     new.parent.mkdir(parents=True)
     new.write_text("terms = []\n")
     assert default_config(tmp_path) == new

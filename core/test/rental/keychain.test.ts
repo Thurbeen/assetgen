@@ -9,7 +9,7 @@ import { providerFor, RUNPOD_API_KEY_VARIABLE } from "../../src/rental/settings.
 const KEY = "rp-fake-key-for-tests";
 
 function fakeSecretTool(t: { after: (cleanup: () => void) => void }) {
-  const root = mkdtempSync(join(tmpdir(), "assetsmith-secret-tool-"));
+  const root = mkdtempSync(join(tmpdir(), "thurcast-secret-tool-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const tool = join(root, "secret-tool");
   writeFileSync(
@@ -43,7 +43,7 @@ test("a key is stored through secret-tool's stdin, never its arguments, and read
   assert.equal(tool.stdin(), KEY);
   assert.match(
     tool.argv(),
-    /^argv \[store\] \[--label\] \[assetsmith rental key\] \[service\] \[assetsmith\] \[kind\] \[rental\] \[provider\] \[runpod\]\n/,
+    /^argv \[store\] \[--label\] \[thurcast rental key\] \[service\] \[thurcast\] \[kind\] \[rental\] \[provider\] \[runpod\]\n/,
   );
   assert.equal(lookupRentalKey(tool.env), KEY);
   assert.equal(tool.argv().includes(KEY), false);
@@ -54,36 +54,41 @@ test("clearing the key removes it", (t) => {
   storeRentalKey(KEY, tool.env);
   clearRentalKey(tool.env);
   assert.equal(lookupRentalKey(tool.env), undefined);
-  assert.match(tool.argv(), /\[clear\] \[service\] \[assetsmith\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
+  assert.match(tool.argv(), /\[clear\] \[service\] \[thurcast\] \[kind\] \[rental\] \[provider\] \[runpod\]/);
 });
 
 test("a key kept under the old service name is still found", (t) => {
   const tool = fakeSecretTool(t);
-  tool.seed("assetgen", KEY);
+  tool.seed("assetsmith", KEY);
   assert.equal(lookupRentalKey(tool.env), KEY);
 });
 
 test("the new service name is looked up before the old one", (t) => {
   const tool = fakeSecretTool(t);
-  tool.seed("assetgen", "old-key");
-  tool.seed("assetsmith", KEY);
+  tool.seed("assetsmith", "old-key");
+  tool.seed("thurcast", KEY);
   assert.equal(lookupRentalKey(tool.env), KEY);
 });
 
-test("a key is stored under both service names, so the previous release finds it", (t) => {
+test("a key is stored under the new service name only, and an old entry is left as it is", (t) => {
   const tool = fakeSecretTool(t);
   storeRentalKey(KEY, tool.env);
-  assert.equal(tool.holds("assetsmith"), true);
-  assert.equal(tool.holds("assetgen"), true);
+  assert.equal(tool.holds("thurcast"), true);
+  assert.equal(tool.holds("assetsmith"), false);
+  const kept = fakeSecretTool(t);
+  kept.seed("assetsmith", "old-key");
+  storeRentalKey(KEY, kept.env);
+  assert.equal(kept.holds("assetsmith"), true);
+  assert.doesNotMatch(kept.argv(), /\[store\][^\n]*\[assetsmith\]/);
 });
 
 test("clearing removes the key under both service names", (t) => {
   const tool = fakeSecretTool(t);
-  tool.seed("assetgen", KEY);
+  tool.seed("assetsmith", KEY);
   storeRentalKey(KEY, tool.env);
   clearRentalKey(tool.env);
+  assert.equal(tool.holds("thurcast"), false);
   assert.equal(tool.holds("assetsmith"), false);
-  assert.equal(tool.holds("assetgen"), false);
 });
 
 test("a missing binary means no key", () => {

@@ -67,8 +67,8 @@ def show(work: Path, name: str | None):
 
 
 def build(work: Path) -> gr.Blocks:
-    with gr.Blocks(title="assetsmith") as app:
-        gr.Markdown("## assetsmith: prompt or concept image to game-ready 3D")
+    with gr.Blocks(title="thurcast") as app:
+        gr.Markdown("## thurcast: prompt or concept image to game-ready 3D")
         with gr.Row():
             with gr.Column(scale=1):
                 picked = gr.Dropdown(assets_in(work), label="Asset", value=next(iter(assets_in(work)), None))

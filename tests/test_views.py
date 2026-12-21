@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from assetsmith import asset, profiles
-from assetsmith.stages import views
+from thurcast import asset, profiles
+from thurcast.stages import views
 
 
 @pytest.fixture

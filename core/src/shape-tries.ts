@@ -18,7 +18,7 @@ export type TryScores = { automatic: number; tries: TryScore[] };
 
 export const winnerWorker = (): Worker => ({
   transport: { kind: "in-process", stage: WINNER_STAGE },
-  tool: { name: "assetsmith-winner", version: "1.0.0" },
+  tool: { name: "thurcast-winner", version: "1.0.0" },
   image: null,
   variants: { default: { min_vram_mib: 0 } },
 });

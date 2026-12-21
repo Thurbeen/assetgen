@@ -5,8 +5,8 @@ import pytest
 import torch
 from PIL import Image
 
-from assetsmith import asset
-from assetsmith.stages import concept, main
+from thurcast import asset
+from thurcast.stages import concept, main
 
 
 class FakePipe:

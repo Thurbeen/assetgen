@@ -13,7 +13,7 @@ approved fronts and views ──► turn-dataset ──► pairs.json, evaluate.
                                     ──► evaluation, verdict, adapter_sha256
 ```
 
-The code is in `workers/klein/assetsmith_klein/turns/`; `workers/klein/turns.py` is the command a batch names. The params of both stages are read in `turns/dataset.py` and `turns/train.py`.
+The code is in `workers/klein/thurcast_klein/turns/`; `workers/klein/turns.py` is the command a batch names. The params of both stages are read in `turns/dataset.py` and `turns/train.py`.
 
 ## turn-dataset
 
@@ -44,7 +44,7 @@ The turn profile holds the captions and belongs to one project, so it stays outs
 
 On an 8 GB card the text encoder (int8) encodes every caption and leaves the card, then klein base 4B trains in nf4 with fp16 compute and fp32 LoRA weights. Every 10 steps `progress.json` in the job folder holds the step, the loss series, the peak GPU memory and the last samples.
 
-**It gives way to other GPU users.** Before it loads and every 10 steps, it asks `nvidia-smi` (or `$ASSETSMITH_NVIDIA_SMI`) for other processes holding 256 MiB or more of the card. An idle CUDA context counts. When one does, it saves its state and ends the job failed with `waiting before loading for another GPU user` or `paused at step N for another GPU user`. The runner has no paused state, so this shows as a failed stage and anything that alerts on failures sees it. The next `run` resumes from that step. The state is kept in `$ASSETSMITH_TURNS_STATE/<job key>` (default `~/.cache/assetsmith/turns/`) and removed once the job succeeds.
+**It gives way to other GPU users.** Before it loads and every 10 steps, it asks `nvidia-smi` (or `$THURCAST_NVIDIA_SMI`) for other processes holding 256 MiB or more of the card. An idle CUDA context counts. When one does, it saves its state and ends the job failed with `waiting before loading for another GPU user` or `paused at step N for another GPU user`. The runner has no paused state, so this shows as a failed stage and anything that alerts on failures sees it. The next `run` resumes from that step. The state is kept in `$THURCAST_TURNS_STATE/<job key>` (default `~/.cache/thurcast/turns/`) and removed once the job succeeds.
 
 **Evaluation.** Base 4B draws each held-out pair and both side views of each `evaluate` asset with the same seeds, first without the adapter, then with it. The silhouettes are compared as in the [facing check](image-worker.md#the-facing-check).
 

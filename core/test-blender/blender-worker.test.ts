@@ -152,7 +152,7 @@ before(
     assert.equal(
       installedBlenderVersion(findBlender()),
       BLENDER_VERSION,
-      `the tests need Blender ${BLENDER_VERSION}: install it or set ASSETSMITH_BLENDER`,
+      `the tests need Blender ${BLENDER_VERSION}: install it or set THURCAST_BLENDER`,
     );
     box = makeWorld();
     const stages = [

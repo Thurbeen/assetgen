@@ -1,15 +1,15 @@
 import { execFile, execFileSync } from "node:child_process";
-import { envVar, legacyName } from "../compat.ts";
+import { envVar, FORMER_NAME, NAME } from "../compat.ts";
 
-export const SECRET_TOOL_VARIABLE = "ASSETSMITH_SECRET_TOOL";
+export const SECRET_TOOL_VARIABLE = "THURCAST_SECRET_TOOL";
 
 const secretTool = (env: NodeJS.ProcessEnv) => envVar(env, "SECRET_TOOL") || DEFAULT_SECRET_TOOL;
 
 const DEFAULT_SECRET_TOOL = "secret-tool";
 const attributes = (service: string) => ["service", service, "kind", "rental", "provider", "runpod"];
-const ATTRIBUTES = attributes("assetsmith");
-const LEGACY_ATTRIBUTES = attributes(legacyName("assetsmith"));
-const LABEL = "assetsmith rental key";
+const ATTRIBUTES = attributes(NAME);
+const LEGACY_ATTRIBUTES = attributes(FORMER_NAME);
+const LABEL = `${NAME} rental key`;
 const TIMEOUT_MS = 10_000;
 
 const run = (env: NodeJS.ProcessEnv, args: string[], input?: string) =>
@@ -33,7 +33,6 @@ export const lookupRentalKey = (env: NodeJS.ProcessEnv): string | undefined =>
 
 export function storeRentalKey(key: string, env: NodeJS.ProcessEnv) {
   run(env, ["store", "--label", LABEL, ...ATTRIBUTES], key);
-  run(env, ["store", "--label", legacyName(LABEL), ...LEGACY_ATTRIBUTES], key);
 }
 
 export function clearRentalKey(env: NodeJS.ProcessEnv) {
@@ -72,7 +71,6 @@ export async function lookupRentalKeyAsync(env: NodeJS.ProcessEnv, timeoutMs = T
 
 export async function storeRentalKeyAsync(key: string, env: NodeJS.ProcessEnv) {
   await runAsync(env, ["store", "--label", LABEL, ...ATTRIBUTES], key, TIMEOUT_MS);
-  await runAsync(env, ["store", "--label", legacyName(LABEL), ...LEGACY_ATTRIBUTES], key, TIMEOUT_MS);
 }
 
 export async function clearRentalKeyAsync(env: NodeJS.ProcessEnv) {

@@ -1,4 +1,4 @@
-import { legacyName } from "../compat.ts";
+import { NAME } from "../compat.ts";
 import { execFile } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -6,7 +6,7 @@ import type { RunnerEvent } from "./schema.ts";
 
 export type Publisher = (event: RunnerEvent) => Promise<void>;
 
-export const BOARD = "assetgen";
+export const BOARD = NAME;
 
 const PUBLISH_TIMEOUT_MS = 10_000;
 
@@ -38,7 +38,7 @@ export function fleetPublisher(env: NodeJS.ProcessEnv = process.env): Publisher 
         "--board",
         BOARD,
         "--type",
-        legacyName(type),
+        type,
         "--subject",
         subject,
         "--key",

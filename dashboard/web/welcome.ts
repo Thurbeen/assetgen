@@ -31,7 +31,7 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "project", label: "First project" },
   { id: "done", label: "Done" },
 ];
-const SECRET_KEY = "assetsmith-fleet-secret";
+const SECRET_KEY = "thurcast-fleet-secret";
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const root = document.getElementById("wizard") as HTMLElement;
@@ -52,9 +52,9 @@ function secret(): string {
 }
 
 const headers = (json: boolean): Record<string, string> => ({
-  "X-Assetsmith-Fleet": "1",
+  "X-Thurcast-Fleet": "1",
   ...(json ? { "Content-Type": "application/json" } : {}),
-  ...(secret() ? { "X-Assetsmith-Secret": secret() } : {}),
+  ...(secret() ? { "X-Thurcast-Secret": secret() } : {}),
 });
 
 function toast(message: string, tone = "") {

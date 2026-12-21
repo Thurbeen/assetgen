@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetsmith.invalid/schemas/project.schema.json",
+  "$id": "https://thurcast.invalid/schemas/project.schema.json",
   "type": "object",
   "required": ["name", "canvas", "style", "framing", "front_phrases", "facing_redraws", "pose", "kinds"],
   "properties": {

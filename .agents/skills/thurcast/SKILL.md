@@ -1,11 +1,11 @@
 ---
-name: assetsmith
-description: Drive the assetsmith pipeline from the command line - create a project, queue and run batches, pick designs at gate 1, approve or redo stages, read runs and settings - or generate a single 3D asset (.glb) from a prompt or a concept image and tune its stages. Use when asked to make, regenerate or tune a 3D model, prop or character, or to do from a terminal what the assetsmith app does.
+name: thurcast
+description: Drive the thurcast pipeline from the command line - create a project, queue and run batches, pick designs at gate 1, approve or redo stages, read runs and settings - or generate a single 3D asset (.glb) from a prompt or a concept image and tune its stages. Use when asked to make, regenerate or tune a 3D model, prop or character, or to do from a terminal what the thurcast app does.
 ---
 
-# assetsmith
+# thurcast
 
-Every command below is `uv run assetsmith`, run from the repository root; it is written `$` here. The app commands do what the dashboard and the desktop app do, through the same functions. Use only these commands: never call the app's HTTP routes or edit the store's files.
+Every command below is `uv run thurcast`, run from the repository root; it is written `$` here. The app commands do what the dashboard and the desktop app do, through the same functions. Use only these commands: never call the app's HTTP routes or edit the store's files.
 
 Each command prints JSON on stdout when stdout is not a terminal, or with `--json`. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why) or a `batch run` whose report says `"ok": false`, 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
 

@@ -7,10 +7,10 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const APP = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "target", "debug", "assetsmith-app");
+const APP = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "target", "debug", "thurcast-app");
 const DISPLAY_NUMBER = 97;
 
-const root = mkdtempSync(join(tmpdir(), "assetsmith-app-"));
+const root = mkdtempSync(join(tmpdir(), "thurcast-app-"));
 const started: ChildProcess[] = [];
 
 function launch(command: string, args: string[], env: NodeJS.ProcessEnv): ChildProcess {
@@ -59,7 +59,7 @@ before(async () => {
   mkdirSync(join(store, "_pipeline"), { recursive: true });
   const config = join(root, "dashboard.json");
   writeFileSync(config, JSON.stringify({ title: "Example", store }));
-  env = { ...process.env, ASSETSMITH_DASHBOARD_CONFIG: config, XDG_CONFIG_HOME: join(root, "config") };
+  env = { ...process.env, THURCAST_DASHBOARD_CONFIG: config, XDG_CONFIG_HOME: join(root, "config") };
   if (!env.DISPLAY && !env.WAYLAND_DISPLAY) {
     launch("Xvfb", [`:${DISPLAY_NUMBER}`, "-screen", "0", "1280x900x24"], env);
     env.DISPLAY = `:${DISPLAY_NUMBER}`;

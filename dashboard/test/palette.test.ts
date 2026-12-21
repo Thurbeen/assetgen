@@ -67,7 +67,7 @@ describe("palette overview and proposals", () => {
     });
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-palette-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-palette-"));
     store = join(root, "store");
     writeJson(join(store, "_pipeline", "coverage.json"), {
       rows: [

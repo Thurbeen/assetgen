@@ -56,7 +56,7 @@ function compare(matte: Uint8Array, reference: Uint8Array): Comparison {
 const gpuLock = onGpu
   ? await lock(envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME, `cutout-parity pid ${process.pid}`)
   : undefined;
-const work = mkdtempSync(join(tmpdir(), "assetsmith-cutout-parity-"));
+const work = mkdtempSync(join(tmpdir(), "thurcast-cutout-parity-"));
 try {
   if (onGpu) {
     const users = busyUsers(await nvidiaSmiProbe()());
@@ -81,7 +81,7 @@ try {
       stage: "cutout",
       inputs: { "concept.png": { path: "inputs/concept.png", sha256: "0".repeat(64) } },
       params: {},
-      tool: { name: "assetsmith-cutout", version: "parity" },
+      tool: { name: "thurcast-cutout", version: "parity" },
       image: null,
       assetgen_commit: "parity",
       output_dir: "out",

@@ -1,7 +1,7 @@
 [project]
-name = "assetsmith-klein-worker"
+name = "thurcast-klein-worker"
 version = "1.0.0"
-description = "The image worker of assetsmith: FLUX.2 klein 4B behind the HTTP job endpoint, files in, files out"
+description = "The image worker of thurcast: FLUX.2 klein 4B behind the HTTP job endpoint, files in, files out"
 requires-python = "==3.13.*"
 dependencies = [
     "jsonschema==4.26.0",
@@ -32,7 +32,7 @@ package = false
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["worker.py", "assetsmith_klein"]
+files = ["worker.py", "thurcast_klein"]
 
 [[tool.mypy.overrides]]
 module = ["torch", "torch.*", "diffusers", "diffusers.*", "transformers", "transformers.*", "peft", "peft.*", "safetensors", "safetensors.*"]
@@ -41,7 +41,7 @@ ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["assetsmith_klein/contract"]
+extend-exclude = ["thurcast_klein/contract"]
 
 [tool.ruff.lint]
 extend-select = ["BLE", "RUF100"]

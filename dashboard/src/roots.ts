@@ -155,7 +155,7 @@ export function rootsCheck(dashboard: Dashboard, config: Config, body: unknown) 
   const change = changeOf(body);
   const target = Object.values(change)[0] as string;
   if (dashboard.storeFromOutside)
-    throw new Refused(409, "this store comes from --store or ASSETSMITH_STORE, not from the config file");
+    throw new Refused(409, "this store comes from --store or THURCAST_STORE, not from the config file");
   const layout = layoutAfter(dashboard, raw, config, change);
   const storeNow = (id: string) => dashboard.projects.find((project) => project.id === id)?.store ?? "";
   const busy = layout.filter(

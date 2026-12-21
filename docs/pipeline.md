@@ -64,9 +64,9 @@ Each save appends a version to `_pipeline/pipeline.json` and never edits an earl
 ## From the command line and the API
 
 ```sh
-uv run assetsmith pipeline show            # the stages in use, the version and any problem
-uv run assetsmith pipeline save pipeline.json
-uv run assetsmith board show               # each stage's counts, and where each asset is
+uv run thurcast pipeline show            # the stages in use, the version and any problem
+uv run thurcast pipeline save pipeline.json
+uv run thurcast board show               # each stage's counts, and where each asset is
 node core/src/cli.ts pipeline check pipeline.json
 ```
 

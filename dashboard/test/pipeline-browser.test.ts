@@ -25,7 +25,7 @@ describe("the pipeline editor in a browser", {
   let browser: Browser;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-pipeline-browser-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-pipeline-browser-"));
     writeJson(join(root, "lantern-store", "moss-lamp", "manifest.json"), {});
     const config = join(root, "config", "dashboard.json");
     writeJson(config, {

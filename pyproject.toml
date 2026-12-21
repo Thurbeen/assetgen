@@ -1,5 +1,5 @@
 [project]
-name = "assetsmith"
+name = "thurcast"
 version = "0.1.0"
 description = "Local text or image to game-ready 3D asset pipeline"
 requires-python = "==3.13.*"
@@ -30,8 +30,8 @@ dependencies = [
 ]
 
 [project.scripts]
-assetsmith = "assetsmith.cli:main"
-assetgen = "assetsmith.cli:legacy_main"
+thurcast = "thurcast.cli:main"
+assetsmith = "thurcast.cli:legacy_main"
 
 [build-system]
 requires = ["uv_build"]

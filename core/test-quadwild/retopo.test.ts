@@ -16,8 +16,8 @@ type Record = {
   checks?: { name: string; passed: boolean; message: string }[];
 };
 
-const engine = process.env.ASSETSMITH_CONTAINER ?? "podman";
-const image = process.env.ASSETSMITH_QUADWILD_IMAGE ?? QUADWILD_IMAGE;
+const engine = process.env.THURCAST_CONTAINER ?? "podman";
+const image = process.env.THURCAST_QUADWILD_IMAGE ?? QUADWILD_IMAGE;
 const retopoOf = (world: World, asset: string): Record =>
   JSON.parse(readFileSync(join(world.store, asset, "manifest.json"), "utf8")).rounds.r1.stages.retopo;
 

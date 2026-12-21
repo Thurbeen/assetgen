@@ -58,7 +58,7 @@ const fakeFleet = (dir: string) => {
   const task = (name: string, project: string, step: string) => ({
     metadata: {
       name,
-      labels: { "assetsmith.dev/project": project, "assetsmith.dev/role": "generation", "example/step": step },
+      labels: { "thurcast.dev/project": project, "thurcast.dev/role": "generation", "example/step": step },
     },
     status: { phase: "Running", agentState: "working", sessionState: "Running" },
   });

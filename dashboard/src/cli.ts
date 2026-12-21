@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 import { projectsConfigFile } from "../../core/src/bulk.ts";
-import { migrateLegacyRoots, NAME } from "../../core/src/compat.ts";
+import { NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
 import { queueBatch, runLines, runLocally } from "../../core/src/runner/local.ts";
@@ -414,7 +414,6 @@ function fail(asJson: boolean, error: string, code: number): number {
 }
 
 export async function main(argv: string[]): Promise<number> {
-  migrateLegacyRoots();
   let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });

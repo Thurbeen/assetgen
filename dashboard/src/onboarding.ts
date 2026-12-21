@@ -12,7 +12,7 @@ import {
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { envVar } from "../../core/src/compat.ts";
+import { configRoot, envVar, NAME } from "../../core/src/compat.ts";
 import { writeJsonAtomic } from "../../core/src/runner/files.ts";
 import { initStore, MARKER } from "../../core/src/runner/queue.ts";
 import { Refused } from "./review.ts";
@@ -35,7 +35,7 @@ const HARNESSES = [
 
 const INSTALL_PLACES = [".local/bin", ".local/lib/thurbox/current/bin", ".cargo/bin", ".npm-global/bin"];
 const COMMAND_TIMEOUT_MS = 15_000;
-const BUNDLED_PROFILES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "assetsmith", "profiles");
+const BUNDLED_PROFILES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", NAME, "profiles");
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
 const MAX_NAME_LENGTH = 80;
 
@@ -95,7 +95,7 @@ async function detectHarness(harness: (typeof HARNESSES)[number], env: NodeJS.Pr
 }
 
 const profilesFolder = (env: NodeJS.ProcessEnv) =>
-  envVar(env, "PROFILES") || join(env.XDG_CONFIG_HOME || join(homeOf(env), ".config"), "assetsmith", "profiles");
+  envVar(env, "PROFILES") || join(configRoot(env), "profiles");
 
 function profileNames(env: NodeJS.ProcessEnv): string[] {
   const names = [BUNDLED_PROFILES, profilesFolder(env)].flatMap((folder) =>
@@ -232,7 +232,7 @@ export function createProject(configFile: string, body: unknown, env: NodeJS.Pro
   if (running && !Array.isArray(config?.projects))
     throw new Refused(
       409,
-      "this dashboard runs one store from --store, ASSETSMITH_STORE or a single-store config: list its projects in a projects list by hand",
+      "this dashboard runs one store from --store, THURCAST_STORE or a single-store config: list its projects in a projects list by hand",
     );
   if (config && !Array.isArray(config.projects))
     throw new Refused(

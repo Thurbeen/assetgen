@@ -1,11 +1,11 @@
 # Agent guide
 
-assetsmith turns a prompt or a concept image into a game-ready 3D model. [README.md](README.md) describes the pipeline and [docs/](docs/README.md) everything else.
+thurcast turns a prompt or a concept image into a game-ready 3D model. [README.md](README.md) describes the pipeline and [docs/](docs/README.md) everything else.
 
 ## Rules
 
 - **This repository is public. Nothing from a private project goes in it:** no generated asset or image, no asset, unit or class name, no project-specific prompt, style profile, palette or store path, and no project or repository name. That covers code, docs, tests, commit messages, branch names, and the titles, descriptions and review threads of pull requests. Examples use made-up names. [docs/private-content.md](docs/private-content.md) describes the check that enforces it.
-- A profile that belongs to one project lives in the private profile folder (`$ASSETSMITH_PROFILES`, else `~/.config/assetsmith/profiles`), never in `src/assetsmith/profiles/`.
+- A profile that belongs to one project lives in the private profile folder (`$THURCAST_PROFILES`, else `~/.config/thurcast/profiles`), never in `src/thurcast/profiles/`.
 - Agent files are agent-neutral. This file and `.agents/skills/` are the only copies. `.claude/skills/<name>` is a symlink to `.agents/skills/<name>`, because Claude Code loads project skills only from `.claude/skills/`. There is no `CLAUDE.md`: Claude Code reads `AGENTS.md` when no `CLAUDE.md` exists.
 - Python runs through `uv`. Squash merges only; the pull request title is a Conventional Commit.
 - Only one GPU stage runs at a time on an 8 GB card.
@@ -24,4 +24,4 @@ The gate needs `just`, `uv`, Node 26 or later, `python3`, and for the desktop ap
 
 ## Skills
 
-- [.agents/skills/assetsmith](.agents/skills/assetsmith/SKILL.md): run the pipeline, inspect a stage's output, re-run a stage with new params.
+- [.agents/skills/thurcast](.agents/skills/thurcast/SKILL.md): run the pipeline, inspect a stage's output, re-run a stage with new params.

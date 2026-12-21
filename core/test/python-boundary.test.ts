@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
 const WORKERS = "workers/";
-const PYTHON_PIPELINE_UNTIL_UNIT_16 = ["src/assetsmith/", "tests/"];
+const PYTHON_PIPELINE_UNTIL_UNIT_16 = ["src/thurcast/", "tests/"];
 const REPOSITORY_CHECKS = ["scripts/"];
 
 test("every Python file lives under workers/, but for the Python pipeline that unit 16 removes and the repository's checks in scripts/", () => {

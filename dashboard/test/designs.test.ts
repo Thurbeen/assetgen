@@ -549,7 +549,7 @@ describe("an estimate before every run, and the agent cap", () => {
   test("an agent's pick that would rent is refused by the cap with the estimate and the cap named; a person's is not", async () => {
     const agent = await fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-task": "kettle-builder" },
+      headers: { "content-type": "application/json", "x-thurcast-task": "kettle-builder" },
       body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
     });
     assert.equal(agent.status, 409);
