@@ -61,7 +61,7 @@ wheels = [
 ]
 
 [[package]]
-name = "assetsmith-klein-worker"
+name = "thurcast-klein-worker"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

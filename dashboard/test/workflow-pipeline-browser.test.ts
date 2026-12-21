@@ -53,7 +53,7 @@ describe("every page draws the configured pipeline", {
   let browser: Browser;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-workflow-pipeline-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-workflow-pipeline-"));
     const world = makeWorld();
     const config = join(root, "config", "dashboard.json");
     writeJson(config, { title: "Fixture", projects: [{ id: "orchard", name: "Orchard", store: world.store }] });

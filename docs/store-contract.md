@@ -13,7 +13,7 @@ npm run schemas      # rewrite schemas/*.schema.json after a schema change; a te
 ## Verify a store
 
 ```sh
-node src/cli.ts verify --store ~/assets [--json]   # --store defaults to ASSETSMITH_STORE
+node src/cli.ts verify --store ~/assets [--json]   # --store defaults to THURCAST_STORE
 ```
 
 `verify` recomputes the sha256 of every file each `<asset>/manifest.json` names and compares it with the manifest. It only reads.
@@ -40,17 +40,17 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file | the dashboard and the QA agents |
 | `findings` | `_pipeline/findings.json` | the runner |
 | `settings` | `_pipeline/settings.json`, such as the [rental](rental.md#settings) settings | the owner |
-| `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md) | `assetsmith adapters init`, and the core |
+| `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md) | `thurcast adapters init`, and the core |
 | `pipeline-versions` | `_pipeline/pipeline.json`: every saved [pipeline](pipeline.md), the newest in use | the dashboard's Settings › Pipeline and `pipeline save` |
 | `rental-instance`, `rental-batch` | `_pipeline/rentals/instances/<name>.json`, `_pipeline/rentals/batches/<batch>.json` | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `klein-params` | the params of an [image worker](image-worker.md) job | the core |
 | `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |
-| `event` | an `assetsmith.*` event | the runner |
+| `event` | an `thurcast.*` event | the runner |
 | `store` | `_pipeline/store.json`, the mark of a store the runner may write | `init` |
 | `common` | the definitions the others share through `$ref` | |
 
-The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder. The version 1 schemas require the fields those scripts always write and allow others. The version 2 schemas are closed: an unknown field is an error. Neither layout is the `asset.json` work folder that `uv run assetsmith` writes.
+The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder. The version 1 schemas require the fields those scripts always write and allow others. The version 2 schemas are closed: an unknown field is an error. Neither layout is the `asset.json` work folder that `uv run thurcast` writes.
 
 A version 2 review names each file it decides with its sha256, so an approval is void once the file changes. The [runner](runner.md#reviews) says how entries add up to a stage's state.
 

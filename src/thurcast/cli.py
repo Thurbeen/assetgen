@@ -1,31 +1,31 @@
-"""assetsmith: local text or image to game-ready 3D asset.
+"""thurcast: local text or image to game-ready 3D asset.
 
 Every command prints JSON on stdout, so a script or an agent can drive it.
 
-  assetsmith asset new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
+  thurcast asset new <name> --prompt "a dwarf blacksmith" [--image concept.png] [--profile chibi] [--set game.triangles=6000]
                [--project project.json --kind KIND]
-  assetsmith asset run <asset dir> [--from shape] [--to game]
-  assetsmith asset stage <stage> <asset dir> [--set shape.seed=7]
-  assetsmith asset show <asset dir>
-  assetsmith asset rig-pose <asset dir> <approved image> [--view front|back|left|right]
-  assetsmith asset inspect <asset dir> --colour-by-height | --colour-by-facing
-  assetsmith asset guide <asset dir> [--proxy slab]
-  assetsmith profiles
-  assetsmith setup [--models flux2-klein-4b z-image-turbo]
-  assetsmith ui [--work work] [--port 7860]
+  thurcast asset run <asset dir> [--from shape] [--to game]
+  thurcast asset stage <stage> <asset dir> [--set shape.seed=7]
+  thurcast asset show <asset dir>
+  thurcast asset rig-pose <asset dir> <approved image> [--view front|back|left|right]
+  thurcast asset inspect <asset dir> --colour-by-height | --colour-by-facing
+  thurcast asset guide <asset dir> [--proxy slab]
+  thurcast profiles
+  thurcast setup [--models flux2-klein-4b z-image-turbo]
+  thurcast ui [--work work] [--port 7860]
 
-The asset commands also answer without `asset` (assetsmith new ...) until the next release.
+The asset commands also answer without `asset` (thurcast new ...) until the next release.
 
 The app's own commands work on the asset store the dashboard and the desktop app show;
-`assetsmith <noun> --help` lists each noun's verbs:
+`thurcast <noun> --help` lists each noun's verbs:
 
-  assetsmith project list|show|create
-  assetsmith batch list|add|run|stop|resume
-  assetsmith gate list|pick|repick|restore
-  assetsmith review approve|redo|pass
-  assetsmith estimate pick|redo
-  assetsmith run list|show
-  assetsmith settings get|set
+  thurcast project list|show|create
+  thurcast batch list|add|run|stop|resume
+  thurcast gate list|pick|repick|restore
+  thurcast review approve|redo|pass
+  thurcast estimate pick|redo
+  thurcast run list|show
+  thurcast settings get|set
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png, from rig_pose*.png over the concept view each stands for),
@@ -93,19 +93,18 @@ def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else list(argv)
     if app_command(argv):
         run_app_command(argv)
-    compat.migrate_legacy_roots()
     if argv and argv[0] in ASSET_COMMANDS:
         compat.warn(f"{compat.NAME} {argv[0]} is deprecated, use {compat.NAME} asset {argv[0]}")
         argv = ["asset", *argv]
     try:
         command(argv)
     except AssetError as error:
-        sys.exit(f"assetsmith: {error}")
+        sys.exit(f"thurcast: {error}")
 
 
 def command(argv=None) -> None:
     parser = argparse.ArgumentParser(
-        prog="assetsmith", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="thurcast", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     commands = parser.add_subparsers(dest="command", required=True)
     assets = commands.add_parser("asset", help="make and tune one asset in a work folder").add_subparsers(

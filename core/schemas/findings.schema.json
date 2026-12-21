@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://assetsmith.invalid/schemas/findings.schema.json",
+  "$id": "https://thurcast.invalid/schemas/findings.schema.json",
   "type": "object",
   "required": ["version", "findings"],
   "properties": {

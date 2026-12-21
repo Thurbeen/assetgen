@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { readSettings, setRentalsEnabled, SETTINGS_FILE } from "../../src/rental/settings.ts";
 
 function store(t: { after: (cleanup: () => void) => void }, settings?: unknown) {
-  const root = mkdtempSync(join(tmpdir(), "assetsmith-settings-"));
+  const root = mkdtempSync(join(tmpdir(), "thurcast-settings-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   if (settings !== undefined) {
     mkdirSync(join(root, "_pipeline"));

@@ -23,7 +23,7 @@ function verify(args: string[], env: Record<string, string> = {}) {
     encoding: "utf8",
     timeout: 60_000,
     maxBuffer: 2 ** 28,
-    env: { ...process.env, ASSETSMITH_STORE: "", ...env },
+    env: { ...process.env, THURCAST_STORE: "", ...env },
   });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
@@ -98,9 +98,9 @@ test("verify exits non-zero and names the field when a manifest breaks the contr
   assert.match(run.stdout, /invalid\s+\S*hero\/manifest\.json: \/rounds\/full\/stages\/concept\/files /);
 });
 
-test("verify takes the store from ASSETSMITH_STORE and refuses to run without one", () => {
+test("verify takes the store from THURCAST_STORE and refuses to run without one", () => {
   const store = makeStore();
-  assert.equal(verify([], { ASSETSMITH_STORE: store }).code, 0);
+  assert.equal(verify([], { THURCAST_STORE: store }).code, 0);
   const none = verify([]);
   assert.equal(none.code, 2);
   assert.match(none.stderr, /--store/);
@@ -225,7 +225,7 @@ function verifyBreaking(preload: string, args: string[]) {
   const run = spawnSync(
     process.execPath,
     ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, CLI, "verify", ...args],
-    { encoding: "utf8", timeout: 20_000, env: { ...process.env, ASSETSMITH_STORE: "" } },
+    { encoding: "utf8", timeout: 20_000, env: { ...process.env, THURCAST_STORE: "" } },
   );
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }

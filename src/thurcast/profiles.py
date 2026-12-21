@@ -1,4 +1,3 @@
-import os
 import tomllib
 from importlib import resources
 from pathlib import Path
@@ -38,11 +37,11 @@ def private_folder() -> Path:
     named = compat.env_var("PROFILES")
     if named:
         return Path(named)
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "assetsmith" / "profiles"
+    return compat.config_root() / "profiles"
 
 
 def _files() -> dict[str, Path]:
-    bundled = Path(str(resources.files("assetsmith") / "profiles"))
+    bundled = Path(str(resources.files("thurcast") / "profiles"))
     folders = [bundled, private_folder()]
     return {p.stem: p for folder in folders if folder.is_dir() for p in folder.glob("*.toml")}
 

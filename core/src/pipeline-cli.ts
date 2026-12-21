@@ -33,7 +33,7 @@ export function pipelineLines(
 
 export function checkPipelineFile(file: string | undefined, json: boolean): number {
   if (!file) {
-    console.error("assetsmith: pipeline check needs a FILE");
+    console.error("thurcast: pipeline check needs a FILE");
     return EXIT_USAGE;
   }
   let pipeline: Pipeline;
@@ -42,7 +42,7 @@ export function checkPipelineFile(file: string | undefined, json: boolean): numb
   } catch (error) {
     if (!(error instanceof ContractError) && !(error instanceof SyntaxError) && !("code" in (error as object)))
       throw error;
-    console.error(`assetsmith: ${(error as Error).message}`);
+    console.error(`thurcast: ${(error as Error).message}`);
     return EXIT_FAILED;
   }
   const problems = checkPipeline(pipeline);

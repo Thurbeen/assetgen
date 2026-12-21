@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from assetsmith import asset
-from assetsmith.stages import main
+from thurcast import asset
+from thurcast.stages import main
 
 
 def stage_record(folder: Path, stage: str) -> dict:

@@ -122,7 +122,7 @@ test("the instance is created with the worker's image, GPU type, port and volume
   assert.match(run.report.rentals[0]?.reason ?? "", /did not start within 0\.2 s/);
   assert.equal(state.requests.find((request) => request.method === "POST")?.status, 201);
   const [{ name, ...created } = { name: "" }] = state.created;
-  assert.match(String(name), /^assetsmith-[0-9a-f]{12}-b1-gpu-/);
+  assert.match(String(name), /^thurcast-[0-9a-f]{12}-b1-gpu-/);
   assert.deepEqual(created, {
     image: "ghcr.io/example/shape:1",
     gpu: { id: RTX_4090, count: 2 },
@@ -410,7 +410,7 @@ test("an instance the provider will not delete is reported, stays in the ledger 
   const run = cliJson<RunReport>(world, "run");
 
   assert.equal(run.code, 1);
-  assert.match(run.stderr, /could not be deleted.*assetsmith rentals watchdog/s);
+  assert.match(run.stderr, /could not be deleted.*thurcast rentals watchdog/s);
   assert.equal(instanceRecords(world)[0]?.deleted_at, null);
   assert.equal(cliJson<RentalStatus>(world, "rentals").report.open.length, 1);
 
@@ -528,7 +528,7 @@ test("the store keeps its own id, so a moved store still finds and deletes its i
   await killedMidJob(world, provider);
   const { id } = readJsonFile<{ id?: string }>(join(world.store, "_pipeline", "store.json"));
   assert.match(id ?? "", /^[0-9a-f]{12}$/);
-  assert.equal((await provider.state()).pods[0]?.name.startsWith(`assetsmith-${id}-`), true);
+  assert.equal((await provider.state()).pods[0]?.name.startsWith(`thurcast-${id}-`), true);
   const moved = { ...world, store: `${world.store}-moved` };
   renameSync(world.store, moved.store);
 

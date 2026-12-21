@@ -284,7 +284,7 @@ function buildFleet(root: string): string {
   return fleet;
 }
 
-describe("assetsmith dashboard", () => {
+describe("thurcast dashboard", () => {
   let root: string;
   let store: string;
   let base: string;
@@ -316,7 +316,7 @@ describe("assetsmith dashboard", () => {
     ).toReview;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-dashboard-"));
     store = buildStore(root);
     const qa = buildQa(root);
     const fleet = buildFleet(root);
@@ -868,7 +868,7 @@ describe("a project config drives kinds, reviewed views, rules and step labels",
   const get = async <T>(path: string): Promise<T> => (await fetch(base + path)).json() as Promise<T>;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-project-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-dashboard-project-"));
     const store = buildStore(root);
     const qa = buildQa(root);
     const project = join(root, "garden.project.json");
@@ -936,13 +936,13 @@ describe("a project config drives kinds, reviewed views, rules and step labels",
   test("a relative project config is read from the private profile folder", () => {
     const relative = join(root, "relative.json");
     writeJson(relative, { title: "Garden", project_config: "garden.project.json" });
-    const saved = process.env.ASSETSMITH_PROFILES;
-    process.env.ASSETSMITH_PROFILES = root;
+    const saved = process.env.THURCAST_PROFILES;
+    process.env.THURCAST_PROFILES = root;
     try {
       assert.equal(loadDashboard(relative, root).projects[0]?.project?.name, "Garden");
     } finally {
-      if (saved === undefined) delete process.env.ASSETSMITH_PROFILES;
-      else process.env.ASSETSMITH_PROFILES = saved;
+      if (saved === undefined) delete process.env.THURCAST_PROFILES;
+      else process.env.THURCAST_PROFILES = saved;
     }
   });
 });

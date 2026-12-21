@@ -21,7 +21,7 @@ wheels = [
 ]
 
 [[package]]
-name = "assetsmith-blender-worker"
+name = "thurcast-blender-worker"
 version = "0.1.0"
 source = { virtual = "." }
 

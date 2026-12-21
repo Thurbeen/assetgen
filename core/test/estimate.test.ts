@@ -13,7 +13,7 @@ function ranFor(world: World, batchName: string, jobKey: string, stageName: stri
   const event = (type: string, when: number) =>
     `${JSON.stringify({
       at: new Date(when).toISOString(),
-      type: `assetsmith.stage.${type}`,
+      type: `thurcast.stage.${type}`,
       subject: `anvil/${stageName}`,
       key: `${jobKey}-${type}`,
       correlation: batchName,

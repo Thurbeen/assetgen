@@ -44,7 +44,7 @@ export function findBlender(env: NodeJS.ProcessEnv = process.env): string {
     .find((path) => statSync(path, { throwIfNoEntry: false })?.isFile());
   if (!found)
     throw new Error(
-      `blender is not on the PATH: install Blender ${BLENDER_VERSION} or set ASSETSMITH_BLENDER to its binary`,
+      `blender is not on the PATH: install Blender ${BLENDER_VERSION} or set THURCAST_BLENDER to its binary`,
     );
   return found;
 }

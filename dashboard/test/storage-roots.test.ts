@@ -67,7 +67,7 @@ describe("editing the storage roots from Settings", () => {
   const post = (project: string, body: unknown) =>
     fetch(`${base}/p/${project}/api/settings/roots`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       body: JSON.stringify(body),
     });
   const check = async (project: string, body: object) =>
@@ -78,7 +78,7 @@ describe("editing the storage roots from Settings", () => {
       .roots;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-roots-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-roots-"));
     state = join(root, "state");
     for (const asset of ["moss-lamp", "iron-gate"]) writeJson(join(store("lantern"), asset, "manifest.json"), {});
     writeJson(join(root, "bulk", "lantern", "moss-lamp", "shape", "r1", "model.json"), {});
@@ -87,7 +87,7 @@ describe("editing the storage roots from Settings", () => {
     writeJson(join(store("ember"), "copper-bell", "manifest.json"), {});
     writeJson(join(store("fern"), "oak-door", "manifest.json"), {});
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
-    config = join(root, "config", "assetsmith", "dashboard.json");
+    config = join(root, "config", "thurcast", "dashboard.json");
     writeJson(config, {
       title: "Fixture",
       bulk_root: join(root, "bulk"),
@@ -158,13 +158,13 @@ describe("editing the storage roots from Settings", () => {
     const body = JSON.stringify({ bulk: join(root, "anywhere"), confirmEmpty: true });
     const noSecret = await fetch(`${base}/p/lantern/api/settings/roots`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1" },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1" },
       body,
     });
     assert.equal(noSecret.status, 401);
     const noHeader = await fetch(`${base}/p/lantern/api/settings/roots`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-secret": SECRET },
+      headers: { "content-type": "application/json", "x-thurcast-secret": SECRET },
       body,
     });
     assert.equal(noHeader.status, 403);
@@ -270,7 +270,7 @@ describe("editing the storage roots from Settings", () => {
     assert.deepEqual(readdirSync(target), []);
 
     assert.deepEqual(readdirSync(dirname(config)), ["dashboard.json"]);
-    const backups = join(state, "assetsmith", "config-backups");
+    const backups = join(state, "thurcast", "config-backups");
     const [backup] = readdirSync(backups);
     assert.ok(backup);
     assert.equal(readFileSync(join(backups, backup), "utf8"), original);
@@ -327,7 +327,7 @@ describe("the id hint and a single-store config", () => {
   let servers: ChildProcess[] = [];
 
   before(() => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-roots-default-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-roots-default-"));
     mkdirSync(join(root, "store"));
     mkdirSync(join(root, "other-store"));
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
@@ -369,15 +369,15 @@ describe("the id hint and a single-store config", () => {
     const { base, config } = await start(
       "same",
       { store: join(root, "store") },
-      { ASSETSMITH_STORE: join(root, "store") },
+      { THURCAST_STORE: join(root, "store") },
     );
     const res = await fetch(`${base}/p/default/api/settings/roots`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       body: JSON.stringify({ store: join(root, "store-2"), confirmEmpty: true }),
     });
     assert.equal(res.status, 409);
-    assert.match(((await res.json()) as { error: string }).error, /--store or ASSETSMITH_STORE/);
+    assert.match(((await res.json()) as { error: string }).error, /--store or THURCAST_STORE/);
     assert.equal(JSON.parse(readFileSync(config, "utf8")).store, join(root, "store"));
   });
 
@@ -395,7 +395,7 @@ describe("the id hint and a single-store config", () => {
     servers = [...servers, started.server];
     const res = await fetch(`${started.base}/p/default/api/settings/roots`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       body: JSON.stringify({ bulk: join(root, "linked-bulk") }),
     });
     assert.equal(res.status, 200, await res.clone().text());
@@ -407,17 +407,17 @@ describe("the id hint and a single-store config", () => {
     const { base, config } = await start(
       "env",
       { store: join(root, "store") },
-      { ASSETSMITH_STORE: join(root, "other-store") },
+      { THURCAST_STORE: join(root, "other-store") },
     );
     const state = (await (await fetch(`${base}/p/default/api/settings`)).json()) as { canChangeRoots: boolean };
     assert.equal(state.canChangeRoots, false);
     const res = await fetch(`${base}/p/default/api/settings/roots`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       body: JSON.stringify({ bulk: join(root, "bulk-x"), confirmEmpty: true }),
     });
     assert.equal(res.status, 409);
-    assert.match(((await res.json()) as { error: string }).error, /--store or ASSETSMITH_STORE/);
+    assert.match(((await res.json()) as { error: string }).error, /--store or THURCAST_STORE/);
     assert.equal(JSON.parse(readFileSync(config, "utf8")).bulk, undefined);
   });
 });

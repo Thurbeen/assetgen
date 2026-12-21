@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from assetsmith import asset, cli
-from assetsmith.stages import cutout
+from thurcast import asset, cli
+from thurcast.stages import cutout
 
 
 def saved(folder: Path, *names: str) -> None:
@@ -30,7 +30,7 @@ def test_without_a_rig_pose_image_the_cutout_reads_the_concept_and_its_views(tmp
     assert cutout.sources(tmp_path, {})[0] == ("concept.png", "cutout.png")
 
 
-def test_assetsmith_rig_pose_brings_an_approved_image_in_and_the_cutout_runs_again(tmp_path: Path, capsys):
+def test_thurcast_rig_pose_brings_an_approved_image_in_and_the_cutout_runs_again(tmp_path: Path, capsys):
     folder = asset.create(tmp_path, "tom", "a gnome", "generic", [], None)
     saved(folder, "concept.png", "concept_left.png")
     state = asset.load(folder)
@@ -51,7 +51,7 @@ def test_a_rig_pose_image_of_a_view_the_cutout_does_not_cut_is_refused(tmp_path:
     folder = asset.create(tmp_path, "well", "a well", "generic", [], None)
     saved(tmp_path, "top.png")
 
-    with pytest.raises(SystemExit, match="assetsmith: top"):
+    with pytest.raises(SystemExit, match="thurcast: top"):
         cli.main(["rig-pose", str(folder), str(tmp_path / "top.png"), "--view", "top"])
 
 
@@ -75,7 +75,7 @@ def test_a_rig_pose_image_counts_while_the_concept_it_was_drawn_from_is_unchange
 def test_a_rig_pose_image_that_is_not_there_is_named(tmp_path: Path):
     folder = asset.create(tmp_path, "tom", "a gnome", "generic", [], None)
 
-    with pytest.raises(SystemExit, match="assetsmith: .*missing.png is not a file"):
+    with pytest.raises(SystemExit, match="thurcast: .*missing.png is not a file"):
         cli.main(["rig-pose", str(folder), str(tmp_path / "missing.png")])
 
 
@@ -84,5 +84,5 @@ def test_a_rig_pose_image_waits_for_the_concept_view_it_stands_for(tmp_path: Pat
     saved(folder, "concept.png")
     saved(tmp_path, "left.png")
 
-    with pytest.raises(SystemExit, match="assetsmith: concept_left.png is not drawn yet: run the views stage first"):
+    with pytest.raises(SystemExit, match="thurcast: concept_left.png is not drawn yet: run the views stage first"):
         cli.main(["rig-pose", str(folder), str(tmp_path / "left.png"), "--view", "left"])

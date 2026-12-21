@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { envVar, migrateLegacyRoots } from "./compat.ts";
+import { envVar } from "./compat.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
 import { openRentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
@@ -61,7 +61,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      train an adapter LOOP from the TEMPLATE file (a batch without round
                      and assets): each N new approvals (default 50) queue its next round
 
-  --store PATH   the asset store; default: the ASSETSMITH_STORE variable
+  --store PATH   the asset store; default: the THURCAST_STORE variable
   --bulk PATH    where new bulky outputs and job folders go; default: the BULK_ROOT variable, else the store's bulk setting in the dashboard config, else the store
   --json         print the report as JSON
 
@@ -73,10 +73,9 @@ example: node core/src/cli.ts run --store ~/assets --json`;
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const EXIT_CRASHED = 3;
-migrateLegacyRoots();
 
 function refuse(message: string): never {
-  console.error(`assetsmith: ${message}\n\n${USAGE}`);
+  console.error(`thurcast: ${message}\n\n${USAGE}`);
   process.exit(EXIT_USAGE);
 }
 
@@ -127,7 +126,7 @@ const [command, ...rest] = positionals;
 
 const store = values.store ?? (envVar(process.env, "STORE") || undefined);
 const agentTask = process.env.FLEET_TASK ? `Fleet Task ${process.env.FLEET_TASK}` : undefined;
-if (!store) refuse("no store: pass --store PATH or set ASSETSMITH_STORE");
+if (!store) refuse("no store: pass --store PATH or set THURCAST_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 const bulk = values.bulk ?? (process.env[BULK_ROOT_VARIABLE] || undefined) ?? bulkRootFromConfig(store);
 useBulkRoot(store, bulk);
@@ -157,7 +156,7 @@ function readBatchFile(path: string): unknown {
 
 async function watchdog(store: string): Promise<number> {
   assertRunnerStore(store);
-  const rentals = openRentals({ store, env: process.env, warn: (message) => console.error(`assetsmith: ${message}`) });
+  const rentals = openRentals({ store, env: process.env, warn: (message) => console.error(`thurcast: ${message}`) });
   const alone = await tryLock(runnerLockName(store), `watchdog pid ${process.pid}`);
   try {
     const deleted = await rentals.sweep(
@@ -239,9 +238,7 @@ async function main(): Promise<number> {
   }
   if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
   if (command === "run" && rest.length === 0) {
-    const report = await runLocally(store as string, values.batch, (message) =>
-      console.error(`assetsmith: ${message}`),
-    );
+    const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`));
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
   }
@@ -319,11 +316,11 @@ try {
   process.exitCode = await main();
 } catch (error) {
   if (error instanceof Refusal || error instanceof ContractError || error instanceof PipelineRefused) {
-    console.error(`assetsmith: ${error.message}`);
+    console.error(`thurcast: ${error.message}`);
     process.exitCode = EXIT_FAILED;
   } else {
     console.error(
-      `assetsmith: the command itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      `thurcast: the command itself failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
     );
     process.exitCode = EXIT_CRASHED;
   }

@@ -8,7 +8,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
-import { envVar, migrateLegacyRoots } from "../../core/src/compat.ts";
+import { envVar } from "../../core/src/compat.ts";
 import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
@@ -213,7 +213,7 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
   }
 }
 
-const AGENT_TASK_HEADER = "x-assetsmith-task";
+const AGENT_TASK_HEADER = "x-thurcast-task";
 
 const OUTSIDE_THE_PAGE = "a request from outside the dashboard page, which counts as an agent's";
 
@@ -256,7 +256,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   const control = config.fleet?.control;
   const switchedOn = action.startsWith("terminal") ? control?.terminal : control?.orchestration;
   if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
-  if (headerOf(req, "x-assetsmith-fleet") !== "1")
+  if (headerOf(req, "x-thurcast-fleet") !== "1")
     return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
   const who = caller(req, control);
   if (!who)
@@ -291,7 +291,7 @@ async function settingsRoute(
   res: ServerResponse,
 ) {
   if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  if (headerOf(req, "x-assetsmith-fleet") !== "1")
+  if (headerOf(req, "x-thurcast-fleet") !== "1")
     return sendJson(res, 403, { error: "a Settings request must come from the dashboard page" });
   const control = config.fleet?.control;
   const who = control && caller(req, control);
@@ -371,7 +371,7 @@ async function onboardingRoute(
     return sendJson(res, 401, {
       error: "the desktop app's launch token, an allowed tailnet login or the dashboard secret is needed",
     });
-  if (headerOf(req, "x-assetsmith-fleet") !== "1")
+  if (headerOf(req, "x-thurcast-fleet") !== "1")
     return sendJson(res, 403, { error: "an onboarding request must come from the dashboard page" });
   const title = dashboard?.title ?? DEFAULT_TITLE;
   if (req.method === "GET" && path === "/api/onboarding")
@@ -536,7 +536,6 @@ if (import.meta.main) {
       "reuse-port": { type: "boolean", default: false },
     },
   });
-  migrateLegacyRoots();
   const configFile = configPath(values.config) ?? projectsConfigFile(process.env);
   const load = () =>
     existsSync(configFile) || values.store || envVar(process.env, "STORE")
@@ -547,7 +546,7 @@ if (import.meta.main) {
   server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
     const { port } = server.address() as AddressInfo;
     server.on("request", serve(load, configFile, names, port));
-    console.log(`assetsmith dashboard on http://${values.host}:${port}/`);
+    console.log(`thurcast dashboard on http://${values.host}:${port}/`);
   });
   process.once("SIGTERM", () => stopGracefully(server));
   if (envVar(process.env, "APP_TOKEN")) process.stdin.once("close", () => stopGracefully(server)).resume();

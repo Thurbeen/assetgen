@@ -141,7 +141,7 @@ describe("the prompt and generation details of an image", () => {
   const provenance = (path: string) => fetch(`${base}/p/example/api/provenance?path=${encodeURIComponent(path)}`);
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-provenance-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-provenance-"));
     const store = buildStore(root);
     const config = join(root, "dashboard.json");
     writeJson(config, {

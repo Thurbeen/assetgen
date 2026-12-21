@@ -23,7 +23,7 @@ test("the build exported every app icon from the current masters", () => {
 });
 
 test("the check names an icon that is missing, the wrong size or older than its master", () => {
-  const copy = mkdtempSync(join(tmpdir(), "assetsmith-icons-"));
+  const copy = mkdtempSync(join(tmpdir(), "thurcast-icons-"));
   try {
     cpSync(ICONS, copy, { recursive: true });
     rmSync(join(copy, fileOf(16)));

@@ -63,7 +63,7 @@ export function caller(req: IncomingMessage, control: FleetControl): string | un
   const login = req.headers["tailscale-user-login"];
   if (typeof login === "string" && control.logins.includes(login) && LOOPBACK.has(req.socket.remoteAddress ?? ""))
     return login;
-  const given = headerOf(req, "x-assetsmith-secret");
+  const given = headerOf(req, "x-thurcast-secret");
   if (control.appToken && typeof given === "string" && sameText(given, control.appToken)) return "app";
   const secret = control.secretFile ? readSecret(control.secretFile) : undefined;
   if (secret && typeof given === "string" && sameText(given, secret)) return "secret";
@@ -166,11 +166,7 @@ const applyArgs = (manifests: Manifest[], dispatch: boolean) =>
   JSON.stringify({ items: manifests.map((m) => ({ ...m, spec: { ...m.spec, dispatch } })) });
 
 function labelled(config: Config, manifest: Manifest): Manifest {
-  const written = { ...manifest.metadata?.labels, [(config.fleet as Fleet).labels.project]: config.id };
-  const labels = {
-    ...Object.fromEntries(Object.entries(written).map(([key, value]) => [legacyName(key), value])),
-    ...written,
-  };
+  const labels = { ...manifest.metadata?.labels, [(config.fleet as Fleet).labels.project]: config.id };
   return { ...manifest, metadata: { ...manifest.metadata, labels } };
 }
 

@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::{Mutex, OnceLock};
 
-const CURRENT_PREFIX: &str = "ASSETSMITH_";
-const LEGACY_PREFIX: &str = "ASSETGEN_";
+const CURRENT_PREFIX: &str = "THURCAST_";
+const LEGACY_PREFIX: &str = "ASSETSMITH_";
 
 static WARNED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
@@ -31,7 +31,7 @@ pub fn env_var(suffix: &str) -> Option<OsString> {
         |name| std::env::var_os(name),
         suffix,
         &mut *warned,
-        &mut |message| eprintln!("assetsmith: {message}"),
+        &mut |message| eprintln!("thurcast: {message}"),
     )
 }
 
@@ -52,7 +52,7 @@ mod tests {
     fn the_new_variable_wins_and_says_nothing() {
         let mut messages = Vec::new();
         let value = read(
-            lookup(&[("ASSETSMITH_HOME", "new"), ("ASSETGEN_HOME", "old")]),
+            lookup(&[("THURCAST_HOME", "new"), ("ASSETSMITH_HOME", "old")]),
             "HOME",
             &mut HashSet::new(),
             &mut |message| messages.push(message),
@@ -67,7 +67,7 @@ mod tests {
         let mut warned = HashSet::new();
         let mut get = || {
             read(
-                lookup(&[("ASSETGEN_NODE", "old")]),
+                lookup(&[("ASSETSMITH_NODE", "old")]),
                 "NODE",
                 &mut warned,
                 &mut |message| messages.push(message),
@@ -77,7 +77,7 @@ mod tests {
         assert_eq!(get(), Some(OsString::from("old")));
         assert_eq!(
             messages,
-            vec!["ASSETGEN_NODE is deprecated, use ASSETSMITH_NODE".to_string()]
+            vec!["ASSETSMITH_NODE is deprecated, use THURCAST_NODE".to_string()]
         );
     }
 

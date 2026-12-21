@@ -11,7 +11,7 @@ const run = (world: World, publish: ReturnType<typeof capture>["publish"]) =>
     store: world.store,
     publish,
     gpu: idleGpu,
-    gpuLock: world.env.ASSETSMITH_GPU_LOCK ?? "",
+    gpuLock: world.env.THURCAST_GPU_LOCK ?? "",
     commit: "testcommit",
   });
 
@@ -27,21 +27,21 @@ test("a batch publishes exactly its sequence of events", async () => {
   assert.deepEqual(
     events.map((e) => `${e.type} ${e.subject}`),
     [
-      "assetsmith.batch.started b1",
-      "assetsmith.stage.running anvil/concept",
-      "assetsmith.stage.produced anvil/concept",
-      "assetsmith.stage.checked anvil/concept",
-      "assetsmith.stage.running anvil/views",
-      "assetsmith.stage.produced anvil/views",
-      "assetsmith.stage.checked anvil/views",
-      "assetsmith.stage.running barrel/concept",
-      "assetsmith.stage.failed barrel/concept",
-      "assetsmith.batch.finished b1",
+      "thurcast.batch.started b1",
+      "thurcast.stage.running anvil/concept",
+      "thurcast.stage.produced anvil/concept",
+      "thurcast.stage.checked anvil/concept",
+      "thurcast.stage.running anvil/views",
+      "thurcast.stage.produced anvil/views",
+      "thurcast.stage.checked anvil/views",
+      "thurcast.stage.running barrel/concept",
+      "thurcast.stage.failed barrel/concept",
+      "thurcast.batch.finished b1",
     ],
   );
   assert.ok(events.every((e) => e.correlation === "b1"));
   assert.equal(new Set(events.map((e) => e.key)).size, events.length);
-  const failed = events.find((e) => e.type === "assetsmith.stage.failed");
+  const failed = events.find((e) => e.type === "thurcast.stage.failed");
   assert.deepEqual(
     { ...failed?.data, job_key: "" },
     { batch: "b1", asset: "barrel", stage: "concept", round: "r1", job_key: "", state: "failed", error: "no" },
@@ -53,10 +53,10 @@ test("a batch publishes exactly its sequence of events", async () => {
   assert.deepEqual(
     again.events.map((e) => `${e.type} ${e.subject}`),
     [
-      "assetsmith.batch.resumed b1",
-      "assetsmith.stage.running barrel/concept",
-      "assetsmith.stage.failed barrel/concept",
-      "assetsmith.batch.finished b1",
+      "thurcast.batch.resumed b1",
+      "thurcast.stage.running barrel/concept",
+      "thurcast.stage.failed barrel/concept",
+      "thurcast.batch.finished b1",
     ],
   );
 });
@@ -75,7 +75,7 @@ test("the Fleet publisher runs fleet event publish on the board", async () => {
   const publish = fleetPublisher({ PATH: world.env.PATH ?? "" });
   assert.ok(publish);
   await publish({
-    type: "assetsmith.stage.produced",
+    type: "thurcast.stage.produced",
     subject: "anvil/concept",
     key: "b1/abc/produced",
     correlation: "b1",
@@ -88,7 +88,7 @@ test("the Fleet publisher runs fleet event publish on the board", async () => {
     "--board",
     BOARD,
     "--type",
-    "assetgen.stage.produced",
+    "thurcast.stage.produced",
     "--subject",
     "anvil/concept",
     "--key",
@@ -109,11 +109,11 @@ test("the command line publishes through fleet when it is installed", () => {
     .split("\n")
     .map((line) => line.split("\t")[5]);
   assert.deepEqual(types, [
-    "assetgen.batch.started",
-    "assetgen.stage.running",
-    "assetgen.stage.produced",
-    "assetgen.stage.checked",
-    "assetgen.batch.finished",
+    "thurcast.batch.started",
+    "thurcast.stage.running",
+    "thurcast.stage.produced",
+    "thurcast.stage.checked",
+    "thurcast.batch.finished",
   ]);
 });
 

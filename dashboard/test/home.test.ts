@@ -331,11 +331,11 @@ describe("GET /api/home", () => {
   let server: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-home-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-home-"));
     mkdirSync(join(root, "store"));
     writeJson(join(root, "tasks.json"), [
       {
-        metadata: { name: "wick", labels: { "assetsmith.dev/project": "lantern", "assetsmith.dev/role": "builder" } },
+        metadata: { name: "wick", labels: { "thurcast.dev/project": "lantern", "thurcast.dev/role": "builder" } },
         status: {
           agentState: "working",
           sessionState: "Running",
@@ -343,11 +343,14 @@ describe("GET /api/home", () => {
         },
       },
       {
-        metadata: { name: "oldwick", labels: { "assetgen.dev/project": "lantern", "assetgen.dev/role": "builder" } },
+        metadata: {
+          name: "oldwick",
+          labels: { "assetsmith.dev/project": "lantern", "assetsmith.dev/role": "builder" },
+        },
         status: { agentState: "working", sessionState: "Running" },
       },
       {
-        metadata: { name: "neighbour", labels: { "assetsmith.dev/project": "meadow" } },
+        metadata: { name: "neighbour", labels: { "thurcast.dev/project": "meadow" } },
         status: { agentState: "working", sessionState: "Running" },
       },
     ]);

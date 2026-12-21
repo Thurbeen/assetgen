@@ -8,13 +8,13 @@ Build the image once:
 just quadwild-image
 ```
 
-`workers/quadwild/retopo.sh` runs the image with `podman`, with no network. `ASSETSMITH_CONTAINER` names another engine and `ASSETSMITH_QUADWILD_IMAGE` another image.
+`workers/quadwild/retopo.sh` runs the image with `podman`, with no network. `THURCAST_CONTAINER` names another engine and `THURCAST_QUADWILD_IMAGE` another image.
 
 ## The tool
 
 - [workers/quadwild/Dockerfile](../workers/quadwild/Dockerfile) builds the v0.0.2 tag from source, without Gurobi and without Blossom5. The release's prebuilt binaries are not used.
 - The build applies one upstream fix made after the tag: without it, `quad_from_patches` built with GCC 14 writes its output and never exits.
-- QuadWild-BiMDF is GPL-3.0. assetsmith only starts it as a separate process in its own container and reads the OBJ file it writes. No QuadWild code is linked into or imported by assetsmith; keep it that way.
+- QuadWild-BiMDF is GPL-3.0. thurcast only starts it as a separate process in its own container and reads the OBJ file it writes. No QuadWild code is linked into or imported by thurcast; keep it that way.
 
 ## The stage
 

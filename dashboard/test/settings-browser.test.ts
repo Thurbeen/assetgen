@@ -29,11 +29,11 @@ describe("the storage roots dialog in a browser", {
   let bulk: string;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-settings-browser-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-settings-browser-"));
     writeJson(join(root, "synced", "lantern-store", "moss-lamp", "manifest.json"), {});
     bulk = join(root, "bulk", "lantern");
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
-    config = join(root, "config", "assetsmith", "dashboard.json");
+    config = join(root, "config", "thurcast", "dashboard.json");
     writeJson(config, {
       title: "Fixture",
       bulk_root: join(root, "bulk"),
@@ -58,7 +58,7 @@ describe("the storage roots dialog in a browser", {
       writeJson(join(bulk, "moss-lamp", "shape", "r1", "model.json"), {});
       await browser.viewport(viewport);
       await browser.open(`${base}/p/lantern/settings`, `document.querySelector('[data-action="settings-root"]')`);
-      await browser.evaluate(`sessionStorage.setItem("assetsmith-fleet-secret", ${JSON.stringify(SECRET)})`);
+      await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
       await browser.evaluate(
         `document.querySelector('[data-action="settings-root"][data-field="bulk"][data-project="lantern"]').click()`,
       );

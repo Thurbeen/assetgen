@@ -27,11 +27,11 @@ export function recordReview(
   const approves = request.decision !== "redo" && !choosesOne;
   if (choosesASeed && approves)
     throw new Refusal(
-      `gate 2 of ${request.asset} is approved with its kept seed: assetsmith gate-2 approve ${request.asset} ${request.round} <batch B template> --seed <n>`,
+      `gate 2 of ${request.asset} is approved with its kept seed: thurcast gate-2 approve ${request.asset} ${request.round} <batch B template> --seed <n>`,
     );
   if (request.stage === WINNER_STAGE && approves)
     throw new Refusal(
-      `the winner of ${request.asset} is approved with its try: assetsmith winner approve ${request.asset} ${request.round} [--try <n>]`,
+      `the winner of ${request.asset} is approved with its try: thurcast winner approve ${request.asset} ${request.round} [--try <n>]`,
     );
   if (request.stage === PREVIEW_STAGE && designsIn(Object.keys(record.outputs)) > 1 && approves)
     throw new Refusal(`gate 1 of ${request.asset} is approved by picking one of its designs on the dashboard`);

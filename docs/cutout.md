@@ -8,7 +8,7 @@ The cutout stage runs BiRefNet's ONNX export through ONNX Runtime in the [runner
 "workers": {
   "cutout": {
     "transport": { "kind": "in-process", "stage": "cutout" },
-    "tool": { "name": "assetsmith-cutout", "version": "1.0.0" },
+    "tool": { "name": "thurcast-cutout", "version": "1.0.0" },
     "image": null,
     "variants": { "default": { "min_vram_mib": 0 }, "cuda": { "min_vram_mib": 6000 } }
   }
@@ -38,7 +38,7 @@ The cutout stage runs BiRefNet's ONNX export through ONNX Runtime in the [runner
 
 The weights come from `onnx-community/BiRefNet-ONNX` on Hugging Face, MIT like BiRefNet itself, pinned by revision and sha256 in `core/src/stages/cutout/model.ts`. Its `onnx/model.onnx` is the same file as the official GitHub release's, but only the Hugging Face URL names a revision. No weight is in the repository.
 
-The file is downloaded on first use to `<cache>/models/<sha256>.onnx`, where `<cache>` is `$ASSETSMITH_CACHE`, else `$XDG_CACHE_HOME/assetsmith`, else `~/.cache/assetsmith`. A download with the wrong sha256 is refused, and one that receives no byte for 60 seconds fails the job. A partial download is cleaned up by process id, so runners that share a cache folder must share a host. The first GPU job on a machine downloads while it holds the GPU lock.
+The file is downloaded on first use to `<cache>/models/<sha256>.onnx`, where `<cache>` is `$THURCAST_CACHE`, else `$XDG_CACHE_HOME/thurcast`, else `~/.cache/thurcast`. A download with the wrong sha256 is refused, and one that receives no byte for 60 seconds fails the job. A partial download is cleaned up by process id, so runners that share a cache folder must share a host. The first GPU job on a machine downloads while it holds the GPU lock.
 
 ## Checks
 

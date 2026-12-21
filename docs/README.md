@@ -2,7 +2,7 @@
 
 Use:
 
-- [Local pipeline](local-pipeline.md): the `assetsmith` command, the app commands it shares with the dashboard, its profiles and the model licences.
+- [Local pipeline](local-pipeline.md): the `thurcast` command, the app commands it shares with the dashboard, its profiles and the model licences.
 - [Dashboard](dashboard.md): its config and the files it shares, its access rules, and running it as a service.
 - [Desktop app](desktop-app.md): the Tauri window around the dashboard.
 - [Project config](project-config.md): a project's kinds, views, pose and style.
@@ -28,3 +28,4 @@ The repository:
 
 - [CI and the gate](ci.md): the checks and how to add one.
 - [Private content check](private-content.md): how a private project's names stay out.
+- [Deprecations](deprecations.md): the former names still read, and when they go.

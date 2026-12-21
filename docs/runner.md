@@ -27,7 +27,7 @@ node src/cli.ts stop --batch NAME --reason TEXT --store ~/assets
 node src/cli.ts resume --batch NAME --store ~/assets
 ```
 
-Each takes `--json`. `--store` defaults to `ASSETSMITH_STORE`.
+Each takes `--json`. `--store` defaults to `THURCAST_STORE`.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -57,7 +57,7 @@ A batch names its assets, its stages in order and the workers that run them. Its
     },
     "game": {
       "transport": { "kind": "subprocess", "argv": ["node", "/repo/core/src/runner/workers/python-stage.ts", "/repo/.venv/bin/python"] },
-      "tool": { "name": "assetsmith-python", "version": "0.1.0" },
+      "tool": { "name": "thurcast-python", "version": "0.1.0" },
       "image": null,
       "variants": { "default": { "min_vram_mib": 0 } }
     }
@@ -144,15 +144,15 @@ node src/cli.ts resume --batch turns-1 --store ~/assets
 
 ## Stopping after a stage, and running one stage alone
 
-A batch with `stop_after: "<stage>"` runs up to that stage. Once every asset has it done, the batch becomes `stopped` with the reason `stopped after <stage>`, and its later stages stay held: the Runs page and the graph show them blocked with that reason. `resume` releases them: it clears `stop_after`, and the next `run` runs them. A batch a person stopped keeps its `stop_after` through `resume`. Before the batch reaches its stop, `resume` cancels the hold. A hold with no stage after it is refused, and so is a hold on a batch that is already stopped: resume it first. A rented pod is sized and kept only for the stages before the stop. The dashboard sets `stop_after` on a queued batch (`POST /api/batches/stop-after`, `assetsmith batch stop-after BATCH [STAGE]`, `shape` by default); it is refused while a runner holds the store.
+A batch with `stop_after: "<stage>"` runs up to that stage. Once every asset has it done, the batch becomes `stopped` with the reason `stopped after <stage>`, and its later stages stay held: the Runs page and the graph show them blocked with that reason. `resume` releases them: it clears `stop_after`, and the next `run` runs them. A batch a person stopped keeps its `stop_after` through `resume`. Before the batch reaches its stop, `resume` cancels the hold. A hold with no stage after it is refused, and so is a hold on a batch that is already stopped: resume it first. A rented pod is sized and kept only for the stages before the stop. The dashboard sets `stop_after` on a queued batch (`POST /api/batches/stop-after`, `thurcast batch stop-after BATCH [STAGE]`, `shape` by default); it is refused while a runner holds the store.
 
-Running one stage alone queues a new batch, `<batch>.<asset>.<stage>`, from the newest batch that runs that stage for that asset: that one asset, that stage and the stages it needs, and nothing after it (`POST /api/stages/only`, `assetsmith batch only ASSET STAGE`). The stages it needs must already be done in the batch's round, so only that one job runs; otherwise it is refused with the reason the runner would wait, such as `retopo is not produced yet`. A stage already produced in the round is refused too: ask for a redo. The agent cap and the estimate apply as to any other run (`GET /api/estimate` with `alone=true`).
+Running one stage alone queues a new batch, `<batch>.<asset>.<stage>`, from the newest batch that runs that stage for that asset: that one asset, that stage and the stages it needs, and nothing after it (`POST /api/stages/only`, `thurcast batch only ASSET STAGE`). The stages it needs must already be done in the batch's round, so only that one job runs; otherwise it is refused with the reason the runner would wait, such as `retopo is not produced yet`. A stage already produced in the round is refused too: ask for a redo. The agent cap and the estimate apply as to any other run (`GET /api/estimate` with `alone=true`).
 
-Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them (`GET /api/stages/rerun` gives the params, `POST /api/stages/rerun` with `asset`, `stage`, `round` and the edited `params` queues it; `assetsmith batch rerun-params ASSET STAGE [ROUND]` and `assetsmith batch rerun ASSET STAGE [ROUND] --set KEY=VALUE`). A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The agent cap and the estimate apply as to a stage run alone.
+Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them (`GET /api/stages/rerun` gives the params, `POST /api/stages/rerun` with `asset`, `stage`, `round` and the edited `params` queues it; `thurcast batch rerun-params ASSET STAGE [ROUND]` and `thurcast batch rerun ASSET STAGE [ROUND] --set KEY=VALUE`). A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The agent cap and the estimate apply as to a stage run alone.
 
 ## Provenance in the files
 
-When the runner takes a stage's outputs from its job folder, it writes the job's provenance into each PNG and `.glb`: `run` (the batch), `round`, `stage`, `asset`, `job_key`, `params_sha256` (the sha256 of the job's params as canonical JSON), `tool` and the `tool_versions` the worker reported. A PNG holds it as JSON in a `tEXt` chunk with the keyword `assetsmith`, a `.glb` in `asset.extras.assetsmith`. The pixels and the mesh are not changed. The stamp goes into the store's copy, and the manifest records its sha256; the file in the job folder stays as `result.json` names it, so a result left by a run that stopped can still be adopted. An output that is one of the job's inputs, unchanged, keeps the stamp of the stage that made it. A file of another format, or one that does not parse as its extension says, is left as it is.
+When the runner takes a stage's outputs from its job folder, it writes the job's provenance into each PNG and `.glb`: `run` (the batch), `round`, `stage`, `asset`, `job_key`, `params_sha256` (the sha256 of the job's params as canonical JSON), `tool` and the `tool_versions` the worker reported. A PNG holds it as JSON in a `tEXt` chunk with the keyword `thurcast`, a `.glb` in `asset.extras.thurcast`. The pixels and the mesh are not changed. The stamp goes into the store's copy, and the manifest records its sha256; the file in the job folder stays as `result.json` names it, so a result left by a run that stopped can still be adopted. An output that is one of the job's inputs, unchanged, keeps the stamp of the stage that made it. A file of another format, or one that does not parse as its extension says, is left as it is.
 
 ## Workers
 
@@ -173,11 +173,11 @@ _pipeline/jobs/<job key>/
 | `http` | `GET <url>/jobs/<key>` (404 unknown, 202 running, 200 result), then `POST <url>/jobs` with the job and poll every `poll_ms` (default 1000). With `"batch": N`, up to N jobs of one batch, worker and variant go in one `POST <url>/batches` with `{"jobs": […]}`. On a rented instance, inputs and outputs travel by `PUT …/inputs/<name>` and `GET …/outputs/<path>` ([Rented GPUs](rental.md)). |
 | `in-process` | `{ "kind": "in-process", "stage": "views" }` runs a stage of `core/src/stages/` in the runner's process. |
 
-`core/src/runner/workers/python-stage.ts` wraps a stage of the Python pipeline (`python -m assetsmith.stages.<stage>`) as a subprocess worker. Its job params are `profile`, `prompt` and the stage's own params.
+`core/src/runner/workers/python-stage.ts` wraps a stage of the Python pipeline (`python -m thurcast.stages.<stage>`) as a subprocess worker. Its job params are `profile`, `prompt` and the stage's own params.
 
 ## The GPU
 
-- **One lock.** A GPU job holds the lock named by `ASSETSMITH_GPU_LOCK` (default `assetgen-gpu`, so an older runner still excludes this one). A second runner waits. The lock is a Linux abstract socket, freed by the kernel when the runner dies.
+- **One lock.** A GPU job holds the lock named by `THURCAST_GPU_LOCK` (default `thurcast-gpu`). A second runner waits. The lock is a Linux abstract socket, freed by the kernel when the runner dies.
 - **The probe.** Before a GPU job, the runner asks `nvidia-smi` which processes hold memory. One at 256 MiB or more holds the job, listed as waiting with its name and pid; a desktop compositor stays under that. When `nvidia-smi` fails or takes more than 10 seconds, the GPU job fails. An HTTP worker may answer `GET <url>/gpu` with `{"pids": […]}` so its own idle model is not counted. A worker in a container reports pids `nvidia-smi` on the host does not show, so the probe holds its next job.
 
 ## Events
@@ -186,13 +186,13 @@ _pipeline/jobs/<job key>/
 
 | Type | When |
 | --- | --- |
-| `assetsmith.batch.started`, `.resumed` | before a batch's first job in a run |
-| `assetsmith.stage.running` | a worker is about to start |
-| `assetsmith.stage.produced`, `.checked` | the outputs are recorded |
-| `assetsmith.stage.failed`, `.stopped` | a job failed, or `stop` recorded a stop |
-| `assetsmith.batch.finished`, `.refused` | a batch ran a job or changed state, or broke a rule |
-| `assetsmith.rental.*` | see [Rented GPUs](rental.md#events) |
+| `thurcast.batch.started`, `.resumed` | before a batch's first job in a run |
+| `thurcast.stage.running` | a worker is about to start |
+| `thurcast.stage.produced`, `.checked` | the outputs are recorded |
+| `thurcast.stage.failed`, `.stopped` | a job failed, or `stop` recorded a stop |
+| `thurcast.batch.finished`, `.refused` | a batch ran a job or changed state, or broke a rule |
+| `thurcast.rental.*` | see [Rented GPUs](rental.md#events) |
 
-For one release after the rename, events are written under the former name, as `assetgen.stage.*`, `assetgen.batch.*` and `assetgen.rental.*`, to the board and to `events.jsonl`, so a dashboard of the previous release still reads them. Readers accept both names. The table gives the new names; subscribe to the old ones until writes switch.
+Events go to the Fleet board `thurcast` and to `events.jsonl`. Readers also accept the event types of earlier releases found in older journals; [Deprecations](deprecations.md) lists them.
 
 The subject is `<asset>/<stage>` or the batch name; the correlation is the batch name. The data is in `core/schemas/event.schema.json`.

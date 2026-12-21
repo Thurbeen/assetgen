@@ -6,7 +6,7 @@ import { cube, cubeWithoutTopFace, grid, quad, scratchFolder, writeGlb, writePal
 
 const CLI = join(import.meta.dirname, "..", "..", "src", "cli.ts");
 
-function assetsmith(...args: string[]) {
+function thurcast(...args: string[]) {
   const run = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
@@ -21,7 +21,7 @@ function report(stdout: string): {
 }
 
 test("check mesh --json prints the metrics and exits 0 when every threshold holds", async () => {
-  const run = assetsmith(
+  const run = thurcast(
     "check",
     "mesh",
     await writeGlb(scratchFolder(), "cube", [cube()]),
@@ -41,7 +41,7 @@ test("check mesh --json prints the metrics and exits 0 when every threshold hold
 
 test("check mesh exits 1 and names the failed threshold", async () => {
   const file = await writeGlb(scratchFolder(), "open", [cubeWithoutTopFace()]);
-  const json = assetsmith("check", "mesh", file, "--threshold", "maxBoundaryEdges=0", "--json");
+  const json = thurcast("check", "mesh", file, "--threshold", "maxBoundaryEdges=0", "--json");
   assert.equal(json.status, 1);
   assert.deepEqual(report(json.stdout).verdicts, [
     {
@@ -52,7 +52,7 @@ test("check mesh exits 1 and names the failed threshold", async () => {
       message: "boundary edges 4 exceeds maxBoundaryEdges 0",
     },
   ]);
-  const text = assetsmith("check", "mesh", file, "--threshold", "maxBoundaryEdges=0");
+  const text = thurcast("check", "mesh", file, "--threshold", "maxBoundaryEdges=0");
   assert.equal(text.status, 1);
   assert.match(text.stdout, /FAIL\s+boundary edges 4 exceeds maxBoundaryEdges 0/);
   assert.match(text.stdout, /FAILED: mesh, 1 of 1 thresholds/);
@@ -60,7 +60,7 @@ test("check mesh exits 1 and names the failed threshold", async () => {
 
 test("check uv needs a texture size and a padding, and reports stretch", async () => {
   const file = await writeGlb(scratchFolder(), "stretched", [quad([0, 0, 0], 1, [0, 0], [0.8, 0.2])]);
-  const run = assetsmith(
+  const run = thurcast(
     "check",
     "uv",
     file,
@@ -79,7 +79,7 @@ test("check uv needs a texture size and a padding, and reports stretch", async (
     Math.abs((result.metrics.anisotropyMax as number) - 8) < 1e-5,
     "0.8 by 0.2 of a 128x64 texture is 102.4 by 12.8 pixels",
   );
-  const missing = assetsmith("check", "uv", file, "--padding", "4");
+  const missing = thurcast("check", "uv", file, "--padding", "4");
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /--texture-size/);
 });
@@ -88,7 +88,7 @@ test("check texture and check silhouette read PNG files", async () => {
   const folder = scratchFolder();
   const palette = writePalette(folder, ["#ff0000"]);
   const red = writePng(folder, "red", 4, 4, () => [255, 0, 0, 255]);
-  const texture = assetsmith(
+  const texture = thurcast(
     "check",
     "texture",
     red,
@@ -102,7 +102,7 @@ test("check texture and check silhouette read PNG files", async () => {
   assert.equal(report(texture.stdout).metrics.paletteDistanceMax, 0);
 
   const half = writePng(folder, "half", 4, 4, (x) => [255, 0, 0, x < 2 ? 255 : 0]);
-  const silhouette = assetsmith(
+  const silhouette = thurcast(
     "check",
     "silhouette",
     red,
@@ -123,14 +123,14 @@ test("check texture and check silhouette read PNG files", async () => {
 test("check texture without a palette measures the maps and leaves out the palette distance", async () => {
   const folder = scratchFolder();
   const red = writePng(folder, "red", 4, 4, () => [255, 0, 0, 255]);
-  const run = assetsmith("check", "texture", red, "--threshold", "maxAtlasSize=4", "--json");
+  const run = thurcast("check", "texture", red, "--threshold", "maxAtlasSize=4", "--json");
   assert.equal(run.status, 0, run.stderr);
   assert.equal(report(run.stdout).metrics.paletteDistanceMax, null);
 });
 
 test("check lod takes one budget per file", async () => {
   const folder = scratchFolder();
-  const run = assetsmith(
+  const run = thurcast(
     "check",
     "lod",
     await writeGlb(folder, "lod0", [grid(4)]),
@@ -151,51 +151,51 @@ test("check lod takes one budget per file", async () => {
 
 test("wrong usage exits 2 and says what is wrong", async () => {
   const file = await writeGlb(scratchFolder(), "cube", [cube()]);
-  const unknownThreshold = assetsmith("check", "mesh", file, "--threshold", "maxHoles=0");
+  const unknownThreshold = thurcast("check", "mesh", file, "--threshold", "maxHoles=0");
   assert.equal(unknownThreshold.status, 2);
   assert.match(unknownThreshold.stderr, /maxHoles.*maxBoundaryEdges/s);
-  const notANumber = assetsmith("check", "mesh", file, "--threshold", "maxTriangles=many");
+  const notANumber = thurcast("check", "mesh", file, "--threshold", "maxTriangles=many");
   assert.equal(notANumber.status, 2);
   assert.match(notANumber.stderr, /maxTriangles=many/);
-  const unknownCheck = assetsmith("check", "rig", file);
+  const unknownCheck = thurcast("check", "rig", file);
   assert.equal(unknownCheck.status, 2);
   assert.match(unknownCheck.stderr, /rig/);
-  const missingFile = assetsmith("check", "mesh", join(scratchFolder(), "nothing.glb"));
+  const missingFile = thurcast("check", "mesh", join(scratchFolder(), "nothing.glb"));
   assert.equal(missingFile.status, 2);
   assert.match(missingFile.stderr, /nothing\.glb/);
-  assert.equal(assetsmith("check", "--help").status, 0);
+  assert.equal(thurcast("check", "--help").status, 0);
 });
 
 test("a value that is not one number, an option of another check, or a size too large to draw is wrong usage", async () => {
   const file = await writeGlb(scratchFolder(), "cube", [cube()]);
-  const twoValues = assetsmith("check", "mesh", file, "--threshold", "maxTriangles=5=6");
+  const twoValues = thurcast("check", "mesh", file, "--threshold", "maxTriangles=5=6");
   assert.equal(twoValues.status, 2);
   assert.match(twoValues.stderr, /maxTriangles=5=6/);
-  const twice = assetsmith("check", "mesh", file, "--threshold", "maxTriangles=1", "--threshold", "maxTriangles=99");
+  const twice = thurcast("check", "mesh", file, "--threshold", "maxTriangles=1", "--threshold", "maxTriangles=99");
   assert.equal(twice.status, 2);
   assert.match(twice.stderr, /maxTriangles.*twice/);
-  const hexadecimal = assetsmith("check", "mesh", file, "--threshold", "maxTriangles=0x10");
+  const hexadecimal = thurcast("check", "mesh", file, "--threshold", "maxTriangles=0x10");
   assert.equal(hexadecimal.status, 2);
   assert.match(hexadecimal.stderr, /0x10/);
-  const overflowing = assetsmith("check", "mesh", file, "--threshold", "maxTriangles=1e999");
+  const overflowing = thurcast("check", "mesh", file, "--threshold", "maxTriangles=1e999");
   assert.equal(overflowing.status, 2);
   assert.match(overflowing.stderr, /1e999/);
-  const foreignOption = assetsmith("check", "mesh", file, "--padding", "4");
+  const foreignOption = thurcast("check", "mesh", file, "--padding", "4");
   assert.equal(foreignOption.status, 2);
   assert.match(foreignOption.stderr, /--padding.*check mesh/);
-  const unusedPalette = assetsmith("check", "mesh", file, "--palette", join(scratchFolder(), "nothing.json"));
+  const unusedPalette = thurcast("check", "mesh", file, "--palette", join(scratchFolder(), "nothing.json"));
   assert.equal(unusedPalette.status, 2);
   assert.match(unusedPalette.stderr, /--palette.*check mesh/);
-  const huge = assetsmith("check", "uv", file, "--texture-size", "100000", "--padding", "2");
+  const huge = thurcast("check", "uv", file, "--texture-size", "100000", "--padding", "2");
   assert.equal(huge.status, 2);
   assert.match(huge.stderr, /100000x100000/);
-  const cutoff = assetsmith("check", "silhouette", file, file, "--alpha-cutoff", "300");
+  const cutoff = thurcast("check", "silhouette", file, file, "--alpha-cutoff", "300");
   assert.equal(cutoff.status, 2);
   assert.match(cutoff.stderr, /300/);
 });
 
 test("verify still answers next to check", () => {
-  const run = assetsmith("verify", "--store", join(scratchFolder(), "missing"));
+  const run = thurcast("verify", "--store", join(scratchFolder(), "missing"));
   assert.equal(run.status, 2);
   assert.match(run.stderr, /is not a folder/);
 });

@@ -221,7 +221,7 @@ function buildFleet(root: string): string {
       metadata: {
         name: "a-task-with-two-long-questions",
         labels: {
-          "assetsmith.dev/project": "default",
+          "thurcast.dev/project": "default",
           "example/step": "an-unusually-long-step-name-that-cannot-break-anywhere-on-a-narrow-phone-screen",
         },
       },
@@ -272,7 +272,7 @@ type Sidebar = {
 };
 const NAME = `(e) => (e.getAttribute("aria-label") || e.textContent || e.id || e.className).trim().replace(/\\s+/g, " ").slice(0, 40)`;
 
-describe("assetsmith dashboard in a browser", {
+describe("thurcast dashboard in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let root: string;
@@ -287,7 +287,7 @@ describe("assetsmith dashboard in a browser", {
   };
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-dashboard-browser-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-dashboard-browser-"));
     const config = buildFixture(root);
     ({ server, base } = await startDashboard(["--config", config]));
     browser = await Browser.launch(chromium as string);

@@ -806,7 +806,7 @@ function sidebar(): string {
   const items = navItems();
   const live = state.live;
   const moreCurrent = inMore(here, items) ? ` aria-current="true"` : "";
-  return `<div class="side-head"><a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></a>
+  return `<div class="side-head"><a class="brand" href="${ROUTE_PATH.start}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></a>
     ${projectSwitcher()}</div>
     <nav class="side-nav" aria-label="Sections">${items
       .filter((i) => i.place === "primary")
@@ -822,7 +822,7 @@ function sidebar(): string {
 function appBar(): string {
   const open = app.classList.contains("side-open");
   return `<button class="menu-button" type="button" data-action="menu" aria-controls="side" aria-expanded="${open}" aria-label="Menu">${icon("menu", "sm")}</button>
-    <span class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></span>
+    <span class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></span>
     <span class="bar-gap"></span>
     ${waitingLink("waiting-pill", "wait for you")}`;
 }
@@ -1055,7 +1055,7 @@ function render() {
   showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${titleCounts()}${[state.summary?.title ?? "assetsmith", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
+  document.title = `${titleCounts()}${[state.summary?.title ?? "thurcast", state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : ""].filter(Boolean).join(" · ")} · ${routeLabel(r)}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -1672,7 +1672,7 @@ function settingsView(): string {
   if (!state.settings) return settingsShell(here, waitingFor("settings", "Loading settings…"));
   return settingsShell(
     here,
-    `<div class="settings">${settingsBody(state.settings, { title: state.summary?.title ?? "assetsmith" })}</div>`,
+    `<div class="settings">${settingsBody(state.settings, { title: state.summary?.title ?? "thurcast" })}</div>`,
   );
 }
 
@@ -2473,9 +2473,9 @@ const projectPath = (id: string, page: string) => `/p/${encodeURIComponent(id)}$
 function projectState(p: StartProject): string {
   const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
   if (p.assets === 0)
-    return `<p class="start-next">This project has no assets yet, so every stage is empty. Add the assets your game needs: list them in a batch file, then run ${command(`assetsmith batch add my-assets.json --project ${p.id}`)}.</p>`;
+    return `<p class="start-next">This project has no assets yet, so every stage is empty. Add the assets your game needs: list them in a batch file, then run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
   if (p.neverRun === p.assets)
-    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`assetsmith batch run --project ${p.id}`)} or from the board.</p>`;
+    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --project ${p.id}`)} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))
     .join("")}</div>`;

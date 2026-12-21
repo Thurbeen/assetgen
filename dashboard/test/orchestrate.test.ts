@@ -17,12 +17,12 @@ const writeJson = (path: string, data: unknown) => writeFileSync(path, JSON.stri
 function fakeFleet(root: string): string {
   writeJson(join(root, "tasks.json"), [
     {
-      metadata: { name: "lantern-review", labels: { "assetsmith.dev/project": "default" } },
+      metadata: { name: "lantern-review", labels: { "thurcast.dev/project": "default" } },
       status: { phase: "Running", declared: [{ kind: "Question", id: "gate-glow-g1", text: "Keep the glow?" }] },
     },
     { metadata: { name: "stranger-task" }, status: { phase: "Running" } },
     {
-      metadata: { name: "neighbour-task", labels: { "assetsmith.dev/project": "elsewhere" } },
+      metadata: { name: "neighbour-task", labels: { "thurcast.dev/project": "elsewhere" } },
       status: { phase: "Running" },
     },
   ]);
@@ -97,7 +97,7 @@ describe("who may act", () => {
   test("the desktop app's launch token acts as the app, and only that token", () => {
     const withToken = (secret: string) =>
       ({
-        headers: { "x-assetsmith-secret": secret },
+        headers: { "x-thurcast-secret": secret },
         socket: { remoteAddress: "127.0.0.1" },
       }) as unknown as IncomingMessage;
     const app = { ...control, appToken: "launch-token-for-tests" };
@@ -108,7 +108,10 @@ describe("who may act", () => {
   });
 
   test("the secret header of the previous release is still accepted", () => {
-    const old = { headers: { "x-assetgen-secret": "launch-token-for-tests" }, socket: { remoteAddress: "127.0.0.1" } };
+    const old = {
+      headers: { "x-assetsmith-secret": "launch-token-for-tests" },
+      socket: { remoteAddress: "127.0.0.1" },
+    };
     assert.equal(caller(old as unknown as IncomingMessage, { ...control, appToken: "launch-token-for-tests" }), "app");
   });
 });
@@ -119,7 +122,7 @@ describe("Fleet orchestration, off by default", () => {
   let server: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-orchestrate-off-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-orchestrate-off-"));
     const store = join(root, "store");
     mkdirSync(store);
     const config = join(root, "dashboard.json");
@@ -138,7 +141,7 @@ describe("Fleet orchestration, off by default", () => {
     for (const path of ["send", "pause", "wake", "start", "dispatch", "cancel"]) {
       const res = await fetch(`${base}/api/fleet/${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-assetsmith-secret": SECRET },
+        headers: { "content-type": "application/json", "x-thurcast-secret": SECRET },
         body: JSON.stringify({ task: "lantern-review", text: "hi" }),
       });
       assert.equal(res.status, 404, path);
@@ -154,15 +157,15 @@ describe("Fleet orchestration, switched on", () => {
   let base: string;
   let server: ChildProcess;
 
-  const post = (path: string, body: unknown, headers: Record<string, string> = { "x-assetsmith-secret": SECRET }) =>
+  const post = (path: string, body: unknown, headers: Record<string, string> = { "x-thurcast-secret": SECRET }) =>
     fetch(`${base}/api/fleet/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", ...headers },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", ...headers },
       body: JSON.stringify(body),
     });
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-orchestrate-on-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-orchestrate-on-"));
     const store = join(root, "store");
     mkdirSync(store);
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
@@ -175,7 +178,7 @@ describe("Fleet orchestration, switched on", () => {
           kind: "Task",
           metadata: {
             name: "review-{{asset}}",
-            labels: { "assetsmith.dev/role": "reviewer", "assetsmith.dev/asset": "{{asset}}", plain: "kept" },
+            labels: { "thurcast.dev/role": "reviewer", "thurcast.dev/asset": "{{asset}}", plain: "kept" },
           },
           spec: {
             harness: "claude",
@@ -222,7 +225,7 @@ describe("Fleet orchestration, switched on", () => {
   test("an action without the secret or an allowed tailnet login is refused and runs nothing", async () => {
     const before = actions(root).length;
     assert.equal((await post("pause", { task: "lantern-review" }, {})).status, 401);
-    assert.equal((await post("pause", { task: "lantern-review" }, { "x-assetsmith-secret": "wrong" })).status, 401);
+    assert.equal((await post("pause", { task: "lantern-review" }, { "x-thurcast-secret": "wrong" })).status, 401);
     assert.equal(
       (await post("pause", { task: "lantern-review" }, { "tailscale-user-login": "stranger@example.test" })).status,
       401,
@@ -234,7 +237,7 @@ describe("Fleet orchestration, switched on", () => {
     const res = await post(
       "pause",
       { task: "lantern-review" },
-      { "x-assetsmith-secret": SECRET, origin: "https://evil.test" },
+      { "x-thurcast-secret": SECRET, origin: "https://evil.test" },
     );
     assert.equal(res.status, 403);
   });
@@ -281,7 +284,7 @@ describe("Fleet orchestration, switched on", () => {
       ] as const)
         assert.equal((await post(action, body)).status, 404, `${action} ${task}`);
       const terminal = await fetch(`${base}/api/fleet/terminal?task=${task}&cols=80&rows=24`, {
-        headers: { "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+        headers: { "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       });
       assert.equal(terminal.status, 404, `terminal ${task}`);
     }
@@ -298,7 +301,7 @@ describe("Fleet orchestration, switched on", () => {
 
   test("templates show each Task's harness, model and limits before anything starts", async () => {
     const res = await fetch(`${base}/api/fleet/templates`, {
-      headers: { "x-assetsmith-secret": SECRET, "x-assetsmith-fleet": "1" },
+      headers: { "x-thurcast-secret": SECRET, "x-thurcast-fleet": "1" },
     });
     assert.equal(res.status, 200);
     const { templates } = (await res.json()) as { templates: unknown[] };
@@ -344,11 +347,13 @@ describe("Fleet orchestration, switched on", () => {
         );
     const first = applied().at(-1)?.items[0];
     assert.equal(first?.metadata.name, "review-lantern");
-    assert.equal(first?.metadata.labels?.["assetsmith.dev/project"], "default", "a started Task carries its project");
-    assert.equal(first?.metadata.labels?.["assetgen.dev/project"], "default", "and under the previous release's label");
-    assert.equal(first?.metadata.labels?.["assetsmith.dev/role"], "reviewer");
-    assert.equal(first?.metadata.labels?.["assetgen.dev/role"], "reviewer", "every label of the template is mirrored");
-    assert.equal(first?.metadata.labels?.["assetgen.dev/asset"], "lantern");
+    assert.equal(first?.metadata.labels?.["thurcast.dev/project"], "default", "a started Task carries its project");
+    assert.equal(first?.metadata.labels?.["thurcast.dev/role"], "reviewer");
+    assert.deepEqual(
+      Object.keys(first?.metadata.labels ?? {}).filter((key) => key.startsWith("assetsmith.")),
+      [],
+      "no label is written under the previous name",
+    );
     assert.equal(first?.metadata.labels?.plain, "kept");
     assert.equal(first?.spec.brief, "Review lantern.");
     assert.equal(first?.spec.dispatch, false);
@@ -410,7 +415,7 @@ describe("Fleet orchestration, switched on", () => {
   test("the terminal relays the session read-only: only a resize and a detach are ever written to the stream", async () => {
     const controller = new AbortController();
     const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review&cols=100&rows=30`, {
-      headers: { "x-assetsmith-secret": SECRET, "x-assetsmith-fleet": "1" },
+      headers: { "x-thurcast-secret": SECRET, "x-thurcast-fleet": "1" },
       signal: controller.signal,
     });
     assert.equal(res.status, 200);
@@ -447,19 +452,21 @@ describe("Fleet orchestration, switched on", () => {
 
   test("a Fleet request without the page's own header is refused, so another site cannot make one", async () => {
     const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
-      headers: { "x-assetsmith-secret": SECRET },
+      headers: { "x-thurcast-secret": SECRET },
     });
     assert.equal(res.status, 403);
   });
 
   test("the page header of the previous release still passes the page check", async () => {
-    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, { headers: { "x-assetgen-fleet": "1" } });
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
+      headers: { "x-assetsmith-fleet": "1" },
+    });
     assert.equal(res.status, 401);
   });
 
   test("the terminal needs the same identity as an action", async () => {
     const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
-      headers: { "x-assetsmith-fleet": "1" },
+      headers: { "x-thurcast-fleet": "1" },
     });
     assert.equal(res.status, 401);
   });
@@ -471,7 +478,7 @@ describe("Fleet actions are throttled", () => {
   let server: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-orchestrate-throttle-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-orchestrate-throttle-"));
     const store = join(root, "store");
     mkdirSync(store);
     writeFileSync(join(root, "secret"), SECRET);
@@ -497,7 +504,7 @@ describe("Fleet actions are throttled", () => {
     const pause = () =>
       fetch(`${base}/api/fleet/pause`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-assetsmith-fleet": "1", "x-assetsmith-secret": SECRET },
+        headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
         body: JSON.stringify({ task: "lantern-review" }),
       });
     assert.equal((await pause()).status, 200);
@@ -512,7 +519,7 @@ describe("typing into a terminal", () => {
   const sessions: { root: string; base: string; server: ChildProcess }[] = [];
 
   const setup = async (fleet: Record<string, unknown>) => {
-    const root = mkdtempSync(join(tmpdir(), "assetsmith-typing-"));
+    const root = mkdtempSync(join(tmpdir(), "thurcast-typing-"));
     const store = join(root, "store");
     mkdirSync(store);
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
@@ -526,7 +533,7 @@ describe("typing into a terminal", () => {
         ...fleet,
       },
     });
-    const started = await startServer(config, store, { ASSETSMITH_APP_TOKEN: APP_TOKEN });
+    const started = await startServer(config, store, { THURCAST_APP_TOKEN: APP_TOKEN });
     const session = { root, ...started };
     sessions.push(session);
     return session;
@@ -541,8 +548,8 @@ describe("typing into a terminal", () => {
 
   const headers = (secret: string) => ({
     "content-type": "application/json",
-    "x-assetsmith-fleet": "1",
-    "x-assetsmith-secret": secret,
+    "x-thurcast-fleet": "1",
+    "x-thurcast-secret": secret,
   });
 
   const open = async (base: string, secret: string) => {
@@ -655,7 +662,7 @@ describe("typing into a terminal", () => {
     assert.equal((await send(base, "wrong", { id, input: "x" })).status, 401);
     const noHeader = await fetch(`${base}/api/fleet/terminal/input`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-assetsmith-secret": APP_TOKEN },
+      headers: { "content-type": "application/json", "x-thurcast-secret": APP_TOKEN },
       body: JSON.stringify({ id, input: "x" }),
     });
     assert.equal(noHeader.status, 403);

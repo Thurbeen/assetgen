@@ -30,12 +30,12 @@ async function startServer(
   extraArgs: string[] = [],
 ) {
   return startDashboard(extraArgs, {
-    env: { HOME: home, PATH: path, ASSETSMITH_APP_TOKEN: TOKEN, ...extraEnv },
+    env: { HOME: home, PATH: path, THURCAST_APP_TOKEN: TOKEN, ...extraEnv },
     stdin: "pipe",
   });
 }
 
-const asApp = { "X-Assetsmith-Fleet": "1", "X-Assetsmith-Secret": TOKEN };
+const asApp = { "X-Thurcast-Fleet": "1", "X-Thurcast-Secret": TOKEN };
 
 type Detection = {
   title: string;
@@ -65,7 +65,7 @@ describe("onboarding on a machine with nothing set up", () => {
   let base: string;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-onboarding-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-onboarding-"));
     home = join(root, "home");
     bin = join(root, "bin");
     mkdirSync(home);
@@ -88,13 +88,13 @@ describe("onboarding on a machine with nothing set up", () => {
   });
 
   test("detection needs the app's launch token", async () => {
-    assert.equal((await fetch(`${base}/api/onboarding`, { headers: { "X-Assetsmith-Fleet": "1" } })).status, 401);
-    assert.equal((await fetch(`${base}/api/onboarding`, { headers: { "X-Assetsmith-Secret": TOKEN } })).status, 403);
+    assert.equal((await fetch(`${base}/api/onboarding`, { headers: { "X-Thurcast-Fleet": "1" } })).status, 401);
+    assert.equal((await fetch(`${base}/api/onboarding`, { headers: { "X-Thurcast-Secret": TOKEN } })).status, 403);
   });
 
   test("Fleet and every harness report not found, with the instructions, then check again passes once they exist", async () => {
     const before = await detect(base);
-    assert.equal(before.title, "assetsmith");
+    assert.equal(before.title, "Thurcast");
     assert.equal(before.fleet.found, false);
     assert.match(before.fleet.install.command, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/Thurbeen\/thurbox\//);
     assert.deepEqual(
@@ -135,9 +135,9 @@ describe("creating the first project through the wizard", () => {
   let base: string;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-onboarding-project-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-onboarding-project-"));
     home = join(root, "home");
-    mkdirSync(join(home, ".config", "assetsmith"), { recursive: true });
+    mkdirSync(join(home, ".config", "thurcast"), { recursive: true });
     ({ server, base } = await startServer(home, join(root, "bin")));
   });
 
@@ -174,7 +174,7 @@ describe("creating the first project through the wizard", () => {
     assert.equal(created.status, 200);
     assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/start" });
 
-    const config = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "dashboard.json"), "utf8"));
+    const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
     assert.deepEqual(config, {
       projects: [{ id: "meadow", name: "Meadow", profile: "generic", store, bulk }],
     });
@@ -247,12 +247,12 @@ describe("creating the first project through the wizard", () => {
     }
     assert.equal(existsSync(join(root, "synced", "meadow", "bulk")), false);
 
-    const config = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "dashboard.json"), "utf8"));
+    const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
     assert.equal(config.projects.length, 1);
   });
 
   test("a second project defaults its bulk folder to the configured bulk root plus its id", async () => {
-    const file = join(home, ".config", "assetsmith", "dashboard.json");
+    const file = join(home, ".config", "thurcast", "dashboard.json");
     const config = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify({ ...config, bulk_root: join(root, "bulk") }));
     const { project } = await detect(base);
@@ -303,7 +303,7 @@ describe("a dashboard that runs one store from --store", () => {
   let base: string;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-onboarding-single-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-onboarding-single-"));
     home = join(root, "home");
     mkdirSync(home);
     mkdirSync(join(root, "store"));
@@ -325,7 +325,7 @@ describe("a dashboard that runs one store from --store", () => {
     });
     assert.equal(refused.status, 409);
     assert.match(((await refused.json()) as { error: string }).error, /one store/);
-    assert.equal(existsSync(join(home, ".config", "assetsmith", "dashboard.json")), false);
+    assert.equal(existsSync(join(home, ".config", "thurcast", "dashboard.json")), false);
     assert.equal(existsSync(join(root, "harbor")), false);
     assert.equal((await fetch(`${base}/api/summary`)).status, 200);
   });

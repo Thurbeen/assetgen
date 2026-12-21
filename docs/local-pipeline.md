@@ -1,6 +1,6 @@
 # Local pipeline
 
-The `assetsmith` command turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
+The `thurcast` command turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU: a simple mesh (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. Open weights only; no paid service or account.
 
 ```text
 prompt ──► concept ──► views ──► cutout ──► shape ──► game ──► game.glb
@@ -17,9 +17,9 @@ Each stage runs as its own process, so the GPU is free between stages. Its outpu
 
 `views.<side>_shape` names an image in the asset folder, such as a plain outline of a hex tile seen from above. That side is then drawn from the front and the shape image together, so a rigid object keeps an exact outline in a view the model would not otherwise rotate to.
 
-`assetsmith asset guide <folder>` renders those images in flat grey from the asset's proxy mesh (`raw.glb` from the shape stage), or from a flat slab with `--proxy slab` for a tile with no mesh yet, and sets `views.<side>_shape`. Run the views stage again to redraw from them. It needs no GPU.
+`thurcast asset guide <folder>` renders those images in flat grey from the asset's proxy mesh (`raw.glb` from the shape stage), or from a flat slab with `--proxy slab` for a tile with no mesh yet, and sets `views.<side>_shape`. Run the views stage again to redraw from them. It needs no GPU.
 
-The concept and views stages take several asset folders in one process (`python -m assetsmith.stages.concept <folder>...`, then `views`), loading each model once for the batch. A failing asset is recorded as failed and the others go on. Once `assetsmith setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check.
+The concept and views stages take several asset folders in one process (`python -m thurcast.stages.concept <folder>...`, then `views`), loading each model once for the batch. A failing asset is recorded as failed and the others go on. Once `thurcast setup` has fetched the weights, `HF_HUB_OFFLINE=1` skips the Hugging Face update check.
 
 The work folder with `asset.json` is not a production store: the store has one `manifest.json` per asset, as the [store contract](store-contract.md) says.
 
@@ -29,56 +29,56 @@ Linux with an NVIDIA GPU of 8 GB or more, [uv](https://docs.astral.sh/uv/) and g
 
 ```sh
 uv sync
-uv run assetsmith setup          # TripoSG code + weights (about 30 GB in ~/.cache)
+uv run thurcast setup          # TripoSG code + weights (about 30 GB in ~/.cache)
 ```
 
-`ASSETSMITH_HOME` moves the TripoSG checkout (default `~/.cache/assetsmith`); weights use the Hugging Face cache.
+`THURCAST_HOME` moves the TripoSG checkout (default `~/.cache/thurcast`); weights use the Hugging Face cache.
 
 ## Use
 
 ```sh
-uv run assetsmith asset new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
-uv run assetsmith asset new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
-uv run assetsmith asset stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
-uv run assetsmith asset run work/dwarf --from game                     # then the stages after it
-uv run assetsmith asset show work/dwarf                                # status, params, metrics (JSON)
-uv run assetsmith asset rig-pose work/dwarf left.png --view left       # then: asset run work/dwarf --from cutout
-uv run assetsmith ui                                             # web interface on http://127.0.0.1:7860
+uv run thurcast asset new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv run thurcast asset new viking --image concept.png --prompt "Keep the horned helmet. Remove the axe." --run
+uv run thurcast asset stage shape work/dwarf --set shape.seed=7     # re-run one stage with a new param
+uv run thurcast asset run work/dwarf --from game                     # then the stages after it
+uv run thurcast asset show work/dwarf                                # status, params, metrics (JSON)
+uv run thurcast asset rig-pose work/dwarf left.png --view left       # then: asset run work/dwarf --from cutout
+uv run thurcast ui                                             # web interface on http://127.0.0.1:7860
 ```
 
-The asset commands moved under `asset` in this release. The old forms without it (`assetsmith new`, `assetsmith run <folder>`, and so on) still work until the next release and print a line saying so.
+The asset commands moved under `asset` in this release. The old forms without it (`thurcast new`, `thurcast run <folder>`, and so on) still work until the next release and print a line saying so.
 
 ## The app from the command line
 
-The same `assetsmith` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer.
+The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer.
 
 ```sh
-uv run assetsmith project list|show|create
-uv run assetsmith batch list|add|only|run|stop|stop-after|resume
-uv run assetsmith gate list|pick|repick|restore
-uv run assetsmith review approve|redo|pass
-uv run assetsmith estimate pick|redo|only
-uv run assetsmith run list|show
-uv run assetsmith settings get|set
-uv run assetsmith pipeline show|save
-uv run assetsmith board show
+uv run thurcast project list|show|create
+uv run thurcast batch list|add|only|run|stop|stop-after|resume
+uv run thurcast gate list|pick|repick|restore
+uv run thurcast review approve|redo|pass
+uv run thurcast estimate pick|redo|only
+uv run thurcast run list|show
+uv run thurcast settings get|set
+uv run thurcast pipeline show|save
+uv run thurcast board show
 ```
 
 `--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
-Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a pick, a redo, a batch added or resumed, or a stage run alone, that would rent is refused at `rentals.agentCap`, exactly as the route refuses it. `estimate pick|redo|only` gives the estimate the app shows before a run. Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` switches them off. `settings set store|bulk|bulk-root FOLDER` moves a storage root as the Settings page does; `--check` only reports, and exits 1 when it finds a problem. A dashboard that is already running picks up the new root at its next start. With Fleet control configured, both go through the settings route's own action, so they are throttled and audited. The [skill](../.agents/skills/assetsmith/SKILL.md) teaches an agent to run the pipeline through these commands.
+Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a pick, a redo, a batch added or resumed, or a stage run alone, that would rent is refused at `rentals.agentCap`, exactly as the route refuses it. `estimate pick|redo|only` gives the estimate the app shows before a run. Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` switches them off. `settings set store|bulk|bulk-root FOLDER` moves a storage root as the Settings page does; `--check` only reports, and exits 1 when it finds a problem. A dashboard that is already running picks up the new root at its next start. With Fleet control configured, both go through the settings route's own action, so they are throttled and audited. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
 
-Every command prints JSON. `assetsmith --help` lists them all.
+Every command prints JSON. `thurcast --help` lists them all.
 
 ## Profiles
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. `subject` changes only the concept and views wording: one subject on a plain light grey background, with view prompts that fit any subject, not only characters.
 
-A profile that belongs to one project stays out of this repository. Put its TOML file in the private profile folder: `$ASSETSMITH_PROFILES`, else `$XDG_CONFIG_HOME/assetsmith/profiles` (`~/.config/assetsmith/profiles`). `assetsmith profiles` lists the bundled and the private profiles together, and a private profile wins over a bundled one of the same name. A profile for every project goes in `src/assetsmith/profiles/`.
+A profile that belongs to one project stays out of this repository. Put its TOML file in the private profile folder: `$THURCAST_PROFILES`, else `$XDG_CONFIG_HOME/thurcast/profiles` (`~/.config/thurcast/profiles`). `thurcast profiles` lists the bundled and the private profiles together, and a private profile wins over a bundled one of the same name. A profile for every project goes in `src/thurcast/profiles/`.
 
 An asset created with `--project <config> --kind <kind>` takes its concept, redraw and view prompts, and its views, from that [project config](project-config.md): the core prints them with `node core/src/cli.ts project prompts`, so the view and pose rules are written once. Its profile still gives every other param. Without `--project`, the profile's prompts apply as before. Building those prompts needs Node and `npm ci` in `core/`.
 
-`assetsmith profiles` prints every profile and its params; the bundled ones are in `src/assetsmith/profiles/`. The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
+`thurcast profiles` prints every profile and its params; the bundled ones are in `src/thurcast/profiles/`. The outline is a second, single-sided material in the same skinned mesh, so it follows the rig in any glTF viewer. Toon or rim lighting is the game engine's shader, not part of the `.glb`.
 
 ## VRAM
 
@@ -106,4 +106,4 @@ A model or tool joins the pipeline only if its code and weights allow commercial
 - GVHMR and MotionStreamer: their licence excludes entertainment animation;
 - NVIDIA's nvdiffrast and nvdiffrec, which TRELLIS.2 and Pixal3D install by default: non-commercial. Textures are baked in Blender instead.
 
-A GPL tool, such as QuadWild-BiMDF, runs only as a separate process that writes a file assetsmith reads; none of its code is linked or imported.
+A GPL tool, such as QuadWild-BiMDF, runs only as a separate process that writes a file thurcast reads; none of its code is linked or imported.

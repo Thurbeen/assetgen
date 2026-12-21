@@ -112,8 +112,8 @@ describe("the shell, its navigation and its states", {
 
   for (const viewport of SIZES) {
     test(`with no config the app opens on the first-use screen at ${viewport.name} size`, async () => {
-      const home = mkdtempSync(join(tmpdir(), "assetsmith-shell-"));
-      mkdirSync(join(home, ".config", "assetsmith"), { recursive: true });
+      const home = mkdtempSync(join(tmpdir(), "thurcast-shell-"));
+      mkdirSync(join(home, ".config", "thurcast"), { recursive: true });
       const { server, base } = await startDashboard([], { env: { HOME: home, PATH: process.env.PATH } });
       try {
         await browser.viewport(viewport);

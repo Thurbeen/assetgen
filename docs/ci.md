@@ -20,8 +20,8 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 `just gate` runs all of them, `just <recipe>` one. Each CI job is named after what it checks and runs one recipe. What a recipe needs beyond the [AGENTS.md](../AGENTS.md#gate) list:
 
 - `app`: Rust through rustup and WebKitGTK 4.1, and a display or Xvfb. It builds and launches the [desktop app](desktop-app.md).
-- `blender`: Blender 5.3.1 and Mesa, on the path or in `ASSETSMITH_BLENDER`. It runs the [Blender worker](blender-worker.md).
-- `quadwild`: podman, or the container engine `ASSETSMITH_CONTAINER` names. It builds the QuadWild-BiMDF image and runs the [retopo stage](retopology.md) in it.
+- `blender`: Blender 5.3.1 and Mesa, on the path or in `THURCAST_BLENDER`. It runs the [Blender worker](blender-worker.md).
+- `quadwild`: podman, or the container engine `THURCAST_CONTAINER` names. It builds the QuadWild-BiMDF image and runs the [retopo stage](retopology.md) in it.
 - The gate gives `private-content` `--range origin/main..HEAD`; CI gives it the event. See [private content](private-content.md).
 
 Two more checks run on a pull request:
@@ -64,9 +64,9 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 
 `orjson`, which `gradio` pulls in, has advisories with no fixed version. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`, so the recipe fails again as soon as a fixed version is published. Once `uv.lock` holds it, empty that list.
 
-## The former name
+## Former names
 
-`lint` fails on the project's former name in any tracked file outside `former_name_files` in the justfile, except where it matches `former_name_tokens`. Those files keep the previous release's names working, or test that they still work: commands, variables, config folders, labels, event types, headers and the keychain service. In the release after the rename, delete the compatibility modules and the tests that only cover them, remove just the old-name cases from the other files in the list, which stay (the ordinary tests, and the event schema's old event types), and shrink `former_name_files` to the justfile itself, whose lint command names the former name. [#86](https://github.com/Thurbeen/assetsmith/issues/86) tracks these steps.
+`former-names`, which `lint` runs, fails on a name in `former_names` in the justfile in any tracked file outside `former_name_files`, except where it matches `former_name_tokens`. Those files keep the previous release's names working, or test that they still work. [Deprecations](deprecations.md) lists what they keep and when it goes.
 
 ## Repository settings
 

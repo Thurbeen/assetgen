@@ -68,7 +68,7 @@ describe("device metrics", () => {
   const nvidia = (mode: "error" | "ok" | "hang") => writeFileSync(join(root, "nvidia-mode"), mode);
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-device-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-device-"));
     const store = join(root, "store");
     put(join(store, "_pipeline", "coverage.json"), JSON.stringify({ rows: [] }));
     put(join(proc(), "stat"), stat([100, 0, 100, 800, 0, 0, 0, 0], [300, 0, 100, 600, 0, 0, 0, 0]));

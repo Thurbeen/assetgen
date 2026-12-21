@@ -1,6 +1,6 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { currentName, legacyName } from "../compat.ts";
+import { currentName } from "../compat.ts";
 import { PIPELINE } from "./queue.ts";
 import type { RunnerEvent } from "./schema.ts";
 
@@ -14,10 +14,7 @@ const logsDir = (store: string) => join(store, PIPELINE, "logs");
 const logPath = (store: string, jobKey: string) => join(logsDir(store), `${jobKey}.log`);
 
 export function recordEvent(store: string, event: RunnerEvent, at = new Date()) {
-  appendFileSync(
-    eventsPath(store),
-    `${JSON.stringify({ at: at.toISOString(), ...event, type: legacyName(event.type) })}\n`,
-  );
+  appendFileSync(eventsPath(store), `${JSON.stringify({ at: at.toISOString(), ...event })}\n`);
 }
 
 export function readEvents(store: string): RecordedEvent[] {

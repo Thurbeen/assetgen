@@ -7,7 +7,7 @@ from pathlib import Path
 from . import scene
 from .jobs import JobFolder, Metrics, OperationFailure
 
-MODEL_OUT_ENV = "ASSETSMITH_MODEL_OUT"
+MODEL_OUT_ENV = "THURCAST_MODEL_OUT"
 EXPORTED_BY_THE_WORKER = "model.glb"
 
 

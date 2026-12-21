@@ -22,7 +22,7 @@ function gpuBatch(world: World, name: string, assets: string[], minVramMib: numb
 }
 
 async function runTogether(minVramMib: number, sleepMs?: number): Promise<{ start: number; end: number }[]> {
-  const lock = `assetsmith-test-shared-${process.pid}-${minVramMib}`;
+  const lock = `thurcast-test-shared-${process.pid}-${minVramMib}`;
   const worlds = [makeWorld({ gpuLock: lock }), makeWorld({ gpuLock: lock })];
   for (const world of worlds) addBatch(world, gpuBatch(world, "b1", ["anvil", "barrel"], minVramMib, sleepMs));
   const codes = await Promise.all(worlds.map((world) => cliStart(world, "run").exited));

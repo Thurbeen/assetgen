@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from assetsmith import asset
-from assetsmith.stages import concept, views
+from thurcast import asset
+from thurcast.stages import concept, views
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "tabletop"
 VIEW_RULES = {

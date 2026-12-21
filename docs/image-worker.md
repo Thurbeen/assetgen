@@ -23,7 +23,7 @@ uv run python worker.py --jobs-dir ~/assets/_pipeline/jobs    # listens on 127.0
 
 `--model stand-in` draws flat test pictures with Pillow and needs no GPU and no `inference` group; `uv run python worker.py --help` lists the other options. The worker sets `HF_HUB_OFFLINE=1` unless the variable is already set, so the model must already be in the Hugging Face cache.
 
-The HTTP routes are in `assetsmith_klein/server.py`. `assetsmith_klein/contract/` is generated from `core/schemas/` by `./generate-contract.sh`, and CI fails when the committed files differ. `npm run test:klein` in `core/` runs the runner against the stand-in worker.
+The HTTP routes are in `thurcast_klein/server.py`. `thurcast_klein/contract/` is generated from `core/schemas/` by `./generate-contract.sh`, and CI fails when the committed files differ. `npm run test:klein` in `core/` runs the runner against the stand-in worker.
 
 ## Models and VRAM
 
@@ -36,7 +36,7 @@ A batch loads each model once: the text encoder encodes every prompt alone and l
 
 On a card no variant fits, the job fails before the worker is asked.
 
-A job's `params.model` picks one of two pinned models, both Apache-2.0: `klein-4b` (distilled, 4 steps, guidance 1.0; home previews) and `klein-base-4b` (guidance 4.0; rented batch A, any job that names no model, and the [turn adapter](turn-adapter.md)). The repositories and revisions are in `assetsmith_klein/flux.py`. The project config's `workflow.models` changes the model of the `previews` and `batch-a` lanes. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either.
+A job's `params.model` picks one of two pinned models, both Apache-2.0: `klein-4b` (distilled, 4 steps, guidance 1.0; home previews) and `klein-base-4b` (guidance 4.0; rented batch A, any job that names no model, and the [turn adapter](turn-adapter.md)). The repositories and revisions are in `thurcast_klein/flux.py`. The project config's `workflow.models` changes the model of the `previews` and `batch-a` lanes. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either.
 
 The params schema is `core/schemas/klein-params.schema.json`.
 
@@ -60,7 +60,7 @@ The params schema is `core/schemas/klein-params.schema.json`.
 
 A pick records the approval and queues batch A from the picked design, pinned by its sha256. It queues nothing, and the asset shows `waits-on-rental`, while the dashboard has no batch A template or the store's settings lack `rentals.enabled: true` and a `rentals.ceiling`: pick again once both are there. Changing any design file voids the approval.
 
-Picking again keeps the earlier pick: every pick is a review entry, and `picksOf` (`core/src/designs.ts`) lists them newest first, each with the later stages whose records take the picked design as an input. Restoring an earlier pick is picking it again. While the current pick has started a later stage, another pick is refused unless it is sent with `replace`; the stages it started and their outputs stay, and the runner draws the new pick in a free round. A pick replaces the asset's newest batch A only while that batch A has started nothing, and never while a runner is working on the store; otherwise that batch A is kept, stopped when it would still draw (`assetsmith resume --batch <name>` starts it again), and the new one takes the next name no queued batch has, `<name>-<asset>-2` and up. A batch A written by hand that holds several assets is never replaced or stopped by a pick.
+Picking again keeps the earlier pick: every pick is a review entry, and `picksOf` (`core/src/designs.ts`) lists them newest first, each with the later stages whose records take the picked design as an input. Restoring an earlier pick is picking it again. While the current pick has started a later stage, another pick is refused unless it is sent with `replace`; the stages it started and their outputs stay, and the runner draws the new pick in a free round. A pick replaces the asset's newest batch A only while that batch A has started nothing, and never while a runner is working on the store; otherwise that batch A is kept, stopped when it would still draw (`thurcast resume --batch <name>` starts it again), and the new one takes the next name no queued batch has, `<name>-<asset>-2` and up. A batch A written by hand that holds several assets is never replaced or stopped by a pick.
 
 ### Batch A
 

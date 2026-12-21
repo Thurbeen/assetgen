@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { NAME } from "../compat.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export type Lock = { release: () => Promise<void> };
@@ -13,10 +14,10 @@ const address = (name: string) => `\0${name}`;
 const HOLDER_ANSWER_MS = 5000;
 const UNIX_SOCKETS = "/proc/net/unix";
 
-export const GPU_LOCK_NAME = "assetgen-gpu";
+export const GPU_LOCK_NAME = `${NAME}-gpu`;
 
 export const runnerLockName = (store: string) =>
-  `assetgen-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
+  `${NAME}-runner-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
 
 export function isHeld(name: string): boolean {
   try {

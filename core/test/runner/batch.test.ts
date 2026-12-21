@@ -482,7 +482,7 @@ test("a file system error on one asset fails its job and the other asset still r
 
 test("a second runner on the same store is refused while the first one works, even when the first cannot answer", async () => {
   const world = makeWorld();
-  const release = join(mkdtempSync(join(tmpdir(), "assetsmith-release-")), "go");
+  const release = join(mkdtempSync(join(tmpdir(), "thurcast-release-")), "go");
   addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { params: { hold_until_file: release } })]));
   const first = cliStart(world, "run");
   await until(() => started(world).length === 1, "the job to start");

@@ -49,7 +49,7 @@ export function runProject(args: string[]): number {
     if (command === "check") {
       const problems = projectProblems(project, asset ? assetList(asset) : []);
       if (problems.length > 0) {
-        console.error(`assetsmith: ${file}: ${problems.join("; ")}`);
+        console.error(`thurcast: ${file}: ${problems.join("; ")}`);
         return 1;
       }
       console.log(`ok: ${project.name}, ${Object.keys(project.kinds).length} kinds`);
@@ -72,7 +72,7 @@ export function runProject(args: string[]): number {
     console.log(JSON.stringify(printed, null, 1));
     return 0;
   } catch (error) {
-    console.error(`assetsmith: ${(error as Error).message}`);
+    console.error(`thurcast: ${(error as Error).message}`);
     return 1;
   }
 }

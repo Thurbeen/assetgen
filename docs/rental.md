@@ -33,7 +33,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | `rentals.baseUrl` | `https://api.runpod.io/v2` | The provider's API. The API key is sent to whatever URL is set here. |
 | `rentals.prices` | none | USD per hour for one GPU, by RunPod GPU type id. Read only by the dry run. |
 
-The API key comes from `RUNPOD_API_KEY`, read only once rentals are enabled with a ceiling. When it is unset, the key comes from the OS keychain through `secret-tool lookup service assetsmith kind rental provider runpod`; `ASSETSMITH_SECRET_TOOL` names another program. One keychain entry serves every project; the [dashboard's Settings page](dashboard.md#settings) stores it.
+The API key comes from `RUNPOD_API_KEY`, read only once rentals are enabled with a ceiling. When it is unset, the key comes from the OS keychain through `secret-tool lookup service thurcast kind rental provider runpod`; `THURCAST_SECRET_TOOL` names another program. One keychain entry serves every project; the [dashboard's Settings page](dashboard.md#settings) stores it.
 
 With rentals disabled or no ceiling, `queue add` accepts a batch with a rented stage, so you can dry-run it, and `run` refuses it and names the missing setting.
 
@@ -41,7 +41,7 @@ With rentals disabled or no ceiling, `queue add` accepts a batch with a rented s
 
 Before a run starts, `estimate` in `core/src/estimate.ts` says where it runs (local or rented GPU), how long it takes and what it costs. It reads only the store's history: the duration of a stage is the median of the last 10 runs of the same stage and worker in `_pipeline/events.jsonl`, from `stage.running` to `stage.produced`; the rented cost is the median start-up cost (billed seconds before the worker answered) plus the assets times the median cost per job of the rest, over the last 10 deleted instances of that worker and stage. A stage whose worker is not known yet has no history. With no runs to read, the estimate says "no history yet" and gives no number. A local run costs 0. The dashboard and the CLI share this rule.
 
-A run counts as an agent's when it names a Fleet Task or does not come from the dashboard page. The dashboard treats a gate 1 pick, a gate 2 approval, a winner approval or a redo as an agent's when it carries the `x-assetsmith-task` header or has no `Origin` of the dashboard itself. The core CLI (`node core/src/cli.ts`) treats `queue add`, `resume`, `gate-2 approve` and `winner approve` as an agent's when `FLEET_TASK` is set, which Fleet does in every agent session. The `assetsmith` app commands (see [local pipeline](local-pipeline.md#the-app-from-the-command-line)) always count as an agent's, as any caller outside the dashboard page does: `gate pick|repick|restore`, `review approve|redo`, `batch add` and `batch resume` are refused over the cap, named after `FLEET_TASK` when it is set. Such a run goes through `refuseOverAgentCap` with `rentals.agentCap`. Adapter rounds that an approval count queues are not capped: no one starts them. A person's run from the dashboard page or the core CLI is never capped by it. The runs page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
+A run counts as an agent's when it names a Fleet Task or does not come from the dashboard page. The dashboard treats a gate 1 pick, a gate 2 approval, a winner approval or a redo as an agent's when it carries the `x-thurcast-task` header or has no `Origin` of the dashboard itself. The core CLI (`node core/src/cli.ts`) treats `queue add`, `resume`, `gate-2 approve` and `winner approve` as an agent's when `FLEET_TASK` is set, which Fleet does in every agent session. The `thurcast` app commands (see [local pipeline](local-pipeline.md#the-app-from-the-command-line)) always count as an agent's, as any caller outside the dashboard page does: `gate pick|repick|restore`, `review approve|redo`, `batch add` and `batch resume` are refused over the cap, named after `FLEET_TASK` when it is set. Such a run goes through `refuseOverAgentCap` with `rentals.agentCap`. Adapter rounds that an approval count queues are not capped: no one starts them. A person's run from the dashboard page or the core CLI is never capped by it. The runs page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
 
 ## A rented stage
 
@@ -89,7 +89,7 @@ node src/cli.ts rentals --store ~/assets            # spent, ceiling, and instan
 
 Run the watchdog from a timer whenever rentals are enabled: it is what catches an instance a killed or hung runner left behind.
 
-Every instance is named `assetsmith-<store id>-<batch>-<worker>-<time>`, and its record is written before the provider is asked. The store id is in `_pipeline/store.json`. A copy of the store shares that id, so a watchdog run on the copy deletes the original's instances. The watchdog deletes an instance of this store when no runner works on the store, when its batch is not `running`, or when it is older than `rentals.maxInstanceSeconds`. It exits 1 when an instance could not be deleted or the provider could not be asked.
+Every instance is named `thurcast-<store id>-<batch>-<worker>-<time>`, and its record is written before the provider is asked. The store id is in `_pipeline/store.json`. A copy of the store shares that id, so a watchdog run on the copy deletes the original's instances. The watchdog deletes an instance of this store when no runner works on the store, when its batch is not `running`, or when it is older than `rentals.maxInstanceSeconds`. It exits 1 when an instance could not be deleted or the provider could not be asked.
 
 ## The dry run
 
@@ -105,7 +105,7 @@ A worker reports `gpu_samples` in its result: one per second with its utilisatio
 
 ## Events
 
-Each change of an instance record is published in the runner's [event stream](runner.md#events) as `assetsmith.rental.requested` (written under the former name for one release, see [Events](runner.md#events)), `.starting`, `.running`, `.deleted` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
+Each change of an instance record is published in the runner's [event stream](runner.md#events) as `thurcast.rental.requested`, `.starting`, `.running`, `.deleted` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
 
 ## RunPod
 

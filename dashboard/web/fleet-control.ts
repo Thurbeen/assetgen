@@ -38,8 +38,8 @@ type Fitter = { proposeDimensions(): { cols: number; rows: number } | undefined;
 type TerminalDialog = HTMLDialogElement & { terminal?: XTerm };
 type WatchedTask = { name: string; agentState: string };
 
-const SECRET_KEY = "assetsmith-fleet-secret";
-const LEGACY_SECRET_KEY = "assetgen-fleet-secret";
+const SECRET_KEY = "thurcast-fleet-secret";
+const LEGACY_SECRET_KEY = "assetsmith-fleet-secret";
 const TERMINAL_COLS = 120;
 const TERMINAL_ROWS = 36;
 const RESIZE_DEBOUNCE_MS = 150;
@@ -84,9 +84,9 @@ function secret(): string {
 function headers(json: boolean): Record<string, string> {
   const given = secret();
   return {
-    "X-Assetsmith-Fleet": "1",
+    "X-Thurcast-Fleet": "1",
     ...(json ? { "Content-Type": "application/json" } : {}),
-    ...(given ? { "X-Assetsmith-Secret": given } : {}),
+    ...(given ? { "X-Thurcast-Secret": given } : {}),
   };
 }
 

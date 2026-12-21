@@ -50,10 +50,10 @@ describe("the onboarding wizard in a browser", {
 
   for (const viewport of SIZES)
     test(`walks every step to the new project's Home at ${viewport.name} size`, async () => {
-      const root = mkdtempSync(join(tmpdir(), "assetsmith-wizard-"));
+      const root = mkdtempSync(join(tmpdir(), "thurcast-wizard-"));
       const home = join(root, "home");
       const bin = join(root, "bin");
-      mkdirSync(join(home, ".config", "assetsmith"), { recursive: true });
+      mkdirSync(join(home, ".config", "thurcast"), { recursive: true });
       mkdirSync(bin);
       stub(
         bin,
@@ -62,13 +62,13 @@ describe("the onboarding wizard in a browser", {
       );
       stub(bin, "claude", 'case "$1" in --version) echo "1.0.0 (Claude Code)";; auth) exit 1;; esac');
       const { server, base } = await startDashboard([], {
-        env: { HOME: home, PATH: bin, ASSETSMITH_APP_TOKEN: TOKEN },
+        env: { HOME: home, PATH: bin, THURCAST_APP_TOKEN: TOKEN },
         stdin: "pipe",
       });
       try {
         await browser.viewport(viewport);
         await browser.open(`${base}/`, shown("Open this page from the desktop app"));
-        await browser.evaluate(`sessionStorage.setItem("assetsmith-fleet-secret", ${JSON.stringify(TOKEN)})`);
+        await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(TOKEN)})`);
         await browser.open(`${base}/welcome`, shown("fleet 9.9.9"));
         assert.ok(await browser.evaluate<boolean>(shown("restart the service")), "doctor's warning is shown");
         assert.ok(await fitsTheWidth(), "the Fleet step fits the width");
@@ -89,7 +89,7 @@ describe("the onboarding wizard in a browser", {
 
         await click('[data-action="skip"]');
         await browser.until(`document.querySelector('[name="name"]')`, "the project form");
-        const progressFile = join(home, ".config", "assetsmith", "onboarding.json");
+        const progressFile = join(home, ".config", "thurcast", "onboarding.json");
         const savedStep = () => (existsSync(progressFile) ? JSON.parse(readFileSync(progressFile, "utf8")) : undefined);
         for (let i = 0; savedStep()?.step !== "project" && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
         assert.deepEqual(savedStep(), { step: "project", skipped: ["harness"] });
@@ -107,7 +107,7 @@ describe("the onboarding wizard in a browser", {
         assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
         await snapshot(viewport, "4-done");
 
-        const config = JSON.parse(readFileSync(join(home, ".config", "assetsmith", "dashboard.json"), "utf8"));
+        const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
         assert.deepEqual(config.projects, [
           {
             id: "lantern-grove",
@@ -121,7 +121,7 @@ describe("the onboarding wizard in a browser", {
         await browser.open(`${base}/p/lantern-grove/settings`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
-          `location.pathname === "/welcome" && ${shown("Set up assetsmith")}`,
+          `location.pathname === "/welcome" && ${shown("Set up Thurcast")}`,
           "the wizard from Settings",
         );
         assert.ok(

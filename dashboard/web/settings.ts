@@ -82,7 +82,7 @@ function rootsSection(state: SettingsState): string {
     ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.`
     : state.configFile
       ? `${NEEDS_IDENTITY} The config file is <span class="mono">${esc(state.configFile)}</span>.`
-      : "No config file: the store comes from --store or ASSETSMITH_STORE.";
+      : "No config file: the store comes from --store or THURCAST_STORE.";
   return `<section class="settings-card" id="storage"><h2>Storage</h2>
   <p class="muted">Where each project keeps its assets. The synced store holds what you review; the bulk folder holds large outputs.</p>
   ${state.roots.map((r) => projectCard(state, r)).join("")}
@@ -118,7 +118,7 @@ function projectSection(state: SettingsState, title: string): string {
   const projects = state.roots.map((r) => `<dt>${esc(r.title)}</dt><dd class="mono">${esc(r.id)}</dd>`).join("");
   return `<section class="settings-card" id="project"><h2>Project</h2>
   <dl class="settings-facts"><dt>Name</dt><dd>${esc(title)}</dd>${projects}</dl>
-  <p class="muted">${state.configFile ? `The name and the projects come from <span class="mono">${esc(state.configFile)}</span>.` : "No config file: the store comes from --store or ASSETSMITH_STORE."}</p>
+  <p class="muted">${state.configFile ? `The name and the projects come from <span class="mono">${esc(state.configFile)}</span>.` : "No config file: the store comes from --store or THURCAST_STORE."}</p>
   <p><a class="btn" href="/welcome" data-wizard>Open the setup wizard</a></p></section>`;
 }
 

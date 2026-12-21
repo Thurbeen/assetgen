@@ -12,10 +12,10 @@ def run_stage(folder: Path, stage: str, log=None) -> dict:
     problems = asset.unready_inputs(folder, stage)
     if problems:
         raise AssetError(
-            f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `assetsmith asset run {folder} --from <stage>`"
+            f"stage {stage} cannot run: {'; '.join(problems)}. Run the stages before it first, e.g. `thurcast asset run {folder} --from <stage>`"
         )
     process = subprocess.Popen(
-        [sys.executable, "-m", f"assetsmith.stages.{stage}", str(folder)],
+        [sys.executable, "-m", f"thurcast.stages.{stage}", str(folder)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

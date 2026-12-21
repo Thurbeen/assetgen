@@ -329,7 +329,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   const batchEvent = (entry: QueueEntry, what: string, data: object): RunnerEvent => {
     const name = entry.batch.name;
     return {
-      type: `assetsmith.batch.${what}`,
+      type: `thurcast.batch.${what}`,
       subject: name,
       key: uniqueKey(name, what),
       correlation: name,
@@ -406,7 +406,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   };
 
   const stageEvent = (job: PlannedJob, state: string, more: object = {}): RunnerEvent => ({
-    type: `assetsmith.stage.${state}`,
+    type: `thurcast.stage.${state}`,
     subject: `${job.asset}/${job.stage}`,
     key: uniqueKey(job.batch.name, job.key, state),
     correlation: job.batch.name,

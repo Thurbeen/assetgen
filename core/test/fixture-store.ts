@@ -145,7 +145,7 @@ const tempDirs: string[] = [];
 process.on("exit", () => tempDirs.forEach(removeEvenIfReadOnly));
 
 export function makeTempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "assetsmith-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "thurcast-test-"));
   tempDirs.push(dir);
   return dir;
 }

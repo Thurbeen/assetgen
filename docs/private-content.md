@@ -1,6 +1,6 @@
 # Private content check
 
-This repository is public. The projects that use assetsmith may be private. The check fails a push or a pull request that holds a private project's name or one of its asset names.
+This repository is public. The projects that use thurcast may be private. The check fails a push or a pull request that holds a private project's name or one of its asset names.
 
 ```text
 private files (outside the repo)          this repository                       GitHub Actions
@@ -61,13 +61,13 @@ python3 scripts/private_content.py refresh
 python3 scripts/private_content.py check
 ```
 
-`refresh` reads `$XDG_CONFIG_HOME/assetsmith/private-content.toml` (`~/.config/assetsmith/private-content.toml`), or the file given by `--config`, and rewrites `scripts/private-content-hashes.json` with a new salt. `--list-unprotected` prints the ordinary words it left out. Commit the hash file.
+`refresh` reads `$XDG_CONFIG_HOME/thurcast/private-content.toml` (`~/.config/thurcast/private-content.toml`), or the file given by `--config`, and rewrites `scripts/private-content-hashes.json` with a new salt. `--list-unprotected` prints the ordinary words it left out. Commit the hash file.
 
 The configuration, with made-up values:
 
 ```toml
 terms = ["Velvet Harbor", "velvet-harbor-assets"]
-ordinary_words = "~/.config/assetsmith/ordinary-words.txt"
+ordinary_words = "~/.config/thurcast/ordinary-words.txt"
 ordinary = ["favicon"]
 
 [[ids]]

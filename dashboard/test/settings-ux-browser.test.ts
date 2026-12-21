@@ -40,7 +40,7 @@ describe("the settings pages in a browser", {
   };
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "assetsmith-settings-ux-"));
+    root = mkdtempSync(join(tmpdir(), "thurcast-settings-ux-"));
     writeJson(join(root, "lantern-store", "moss-lamp", "manifest.json"), {});
     const world = makeWorld();
     const config = join(root, "config", "dashboard.json");

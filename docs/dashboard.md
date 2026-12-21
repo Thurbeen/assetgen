@@ -2,7 +2,7 @@
 
 `dashboard/` serves a web page for one or more projects, each an asset store. Every page and API route of a project lives under `/p/<project id>/`: `/p/harbor/review` is a page, `/p/harbor/api/review` its data, and `/img`, `/thumb`, `/events` and the POSTs follow the same pattern. `/api/projects` lists the projects. The bare URLs (`/review`, `/api/review`) answer for the first project: pages redirect to it, data is its own.
 
-The `assetsmith` command line calls the same operations as the API routes in-process (see [local pipeline](local-pipeline.md)), so `assetsmith --help` lists what the page can do.
+The `thurcast` command line calls the same operations as the API routes in-process (see [local pipeline](local-pipeline.md)), so `thurcast --help` lists what the page can do.
 
 ```sh
 (cd core && npm ci)
@@ -18,7 +18,7 @@ The server answers only requests addressed to `--host`, a loopback name or a nam
 
 ## Config
 
-The config is private: keep it outside the repository. The server reads `--config`, else `ASSETSMITH_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/assetsmith/dashboard.json` when it exists. A config with no `projects` list describes one project, id `default`, whose store is `--store`, else `ASSETSMITH_STORE`, else the config's `store` key; with none of them the server refuses to start that project. Paths are relative to the store unless absolute, and `~/` is the home folder. Every section is optional.
+The config is private: keep it outside the repository. The server reads `--config`, else `THURCAST_DASHBOARD_CONFIG`, else `$XDG_CONFIG_HOME/thurcast/dashboard.json` when it exists. A config with no `projects` list describes one project, id `default`, whose store is `--store`, else `THURCAST_STORE`, else the config's `store` key; with none of them the server refuses to start that project. Paths are relative to the store unless absolute, and `~/` is the home folder. Every section is optional.
 
 ```json
 {
@@ -41,7 +41,7 @@ The files other tools write or read:
 
 | Key | The file |
 | --- | --- |
-| `project_config`, `batch_a`, `batch_b` | The [project config](project-config.md) and the batch templates a pick at [gate 1](image-worker.md#designs-and-gate-1) and an approval at [gate 2](steps.md#gate-2) queue. A relative path is read from the private profile folder (`$ASSETSMITH_PROFILES`, else `~/.config/assetsmith/profiles`). Without `batch_a`, a pick is recorded and batch A waits for a rental. |
+| `project_config`, `batch_a`, `batch_b` | The [project config](project-config.md) and the batch templates a pick at [gate 1](image-worker.md#designs-and-gate-1) and an approval at [gate 2](steps.md#gate-2) queue. A relative path is read from the private profile folder (`$THURCAST_PROFILES`, else `~/.config/thurcast/profiles`). Without `batch_a`, a pick is recorded and batch A waits for a rental. |
 | `progress.coverage` | Written by a live store's generator: `rows` of `id`, `kind`, `status`, `round` (a round plus single-view rounds, such as `r1+r1-top`) and the `present` views. In a single-view round, `views/<round>/concept_<view>.png` wins over `concept.png`. |
 | `progress.manifests`, `progress.done` | `<name>.json` with `round` and `assets` (`id`, `views`, `description`, optionally `accent`), and `<name>.done` once it ran. |
 | `progress.running`, `driver`, `driver_env`, `queue_file` | A regular expression on process command lines whose group 1 names the manifest running now; the process that runs the queue and its environment variable that lists it; the queue file read when the driver is not running. |
@@ -50,11 +50,11 @@ The files other tools write or read:
 | `review.notify`, `palette.notify` | Commands run on every comment or proposal, with `intro` and the message as the last argument. |
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. A manifest asset's `accent` records the accent it was drawn with, and wins. |
 | `palette.proposals` | `{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`. The dashboard never edits the palette: it appends a proposal, and the generator records its status (`proposed`, `sampled`, `accepted`, `rejected`). |
-| `fleet.labels`, `fleet.request_label` | `project`, by default `assetsmith.dev/project`: the dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404; a Task started from a template gets the label. `role` (by default `assetsmith.dev/role`) and the top-level `fleet.request_label` name the labels shown as a Task's role and the request it works on. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the workflow step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
+| `fleet.labels`, `fleet.request_label` | `project`, by default `thurcast.dev/project`: the dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404; a Task started from a template gets the label. `role` (by default `thurcast.dev/role`) and the top-level `fleet.request_label` name the labels shown as a Task's role and the request it works on. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the workflow step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
 
 ## Several projects
 
-A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name`, `store`, `bulk` and `profile`. `fleet` and `device` sit at the top level and are shared. A top-level `bulk_root` gives a project with no `bulk` the folder `<bulk_root>/<project id>` ([bulk storage](runner.md#bulk-storage)); its runner must take the same folder. With a `projects` list, `--store` is an error and `ASSETSMITH_STORE` is ignored.
+A `projects` list makes one dashboard for several stores. Each entry takes the keys above plus `id` (lower-case letters, digits and dashes; it is the URL), `name`, `store`, `bulk` and `profile`. `fleet` and `device` sit at the top level and are shared. A top-level `bulk_root` gives a project with no `bulk` the folder `<bulk_root>/<project id>` ([bulk storage](runner.md#bulk-storage)); its runner must take the same folder. With a `projects` list, `--store` is an error and `THURCAST_STORE` is ignored.
 
 ```json
 {
@@ -74,7 +74,7 @@ An asset's state is the first of failed, waiting for you, running, queued, block
 
 ## Agents and spend
 
-A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-assetsmith-task` header or does not come from the page (no same-origin `Origin`). An agent's request is refused with 409 when it would rent and its estimate is over `rentals.agentCap` or unknown ([estimates](rental.md#estimates-and-the-agent-cap)). A person on the page is asked to confirm with the estimate instead.
+A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). An agent's request is refused with 409 when it would rent and its estimate is over `rentals.agentCap` or unknown ([estimates](rental.md#estimates-and-the-agent-cap)). A person on the page is asked to confirm with the estimate instead.
 
 ## Fleet actions and terminals
 
@@ -86,19 +86,19 @@ The Fleet page only reads (`fleet list task --json`, `fleet list changerequest -
   "orchestration": true,
   "terminal_view": true,
   "terminal_input": false,
-  "templates": { "review step": "~/.config/assetsmith/fleet-templates/review-step.json" },
-  "access": { "secret_file": "~/.config/assetsmith/fleet-secret", "tailnet_logins": ["someone@example.test"] },
-  "audit": "~/.local/state/assetsmith/fleet-actions.jsonl"
+  "templates": { "review step": "~/.config/thurcast/fleet-templates/review-step.json" },
+  "access": { "secret_file": "~/.config/thurcast/fleet-secret", "tailnet_logins": ["someone@example.test"] },
+  "audit": "~/.local/state/thurcast/fleet-actions.jsonl"
 }
 ```
 
 Who may act:
 
 - A login in `access.tailnet_logins`, read from `Tailscale-User-Login` only on a connection from loopback, which is where `tailscale serve` connects from.
-- A caller sending the content of `access.secret_file` as `X-Assetsmith-Secret`. The file is read on every request, so it changes without a restart.
-- The [desktop app](desktop-app.md), with the launch token it passes in `ASSETSMITH_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`.
+- A caller sending the content of `access.secret_file` as `X-Thurcast-Secret`. The file is read on every request, so it changes without a restart.
+- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`.
 
-Every Fleet and settings request also needs `X-Assetsmith-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
+Every Fleet and settings request also needs `X-Thurcast-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
 
 A message, an answer, a wake and a start ask for a confirm first, since each can spend tokens; Fleet has no spend ceiling on a Task, so a template's `budget` is a note, not a limit. A start runs `fleet apply --create-only` with `dispatch: false`, so it never changes a Task it did not create, and deletes what it created when one name is refused. A second confirm dispatches.
 
@@ -110,13 +110,13 @@ The trust boundary is the machine's user account: any process of that user can a
 
 ## Setup wizard
 
-With no config, no `--store` and no `ASSETSMITH_STORE`, the server starts anyway and serves only the wizard at `/welcome`. It shows install and login commands to copy and never downloads or runs an installer or sees a credential. Its progress is kept in `onboarding.json` beside the config. Creating a project appends it to the config's `projects` list, written whole and renamed, and is refused when the folders overlap another project's, are not empty, or the config describes a single store.
+With no config, no `--store` and no `THURCAST_STORE`, the server starts anyway and serves only the wizard at `/welcome`. It shows install and login commands to copy and never downloads or runs an installer or sees a credential. Its progress is kept in `onboarding.json` beside the config. Creating a project appends it to the config's `projects` list, written whole and renamed, and is refused when the folders overlap another project's, are not empty, or the config describes a single store.
 
 ## Settings
 
 A folder change writes `store`, `bulk` or `bulk_root` in the config and never moves, copies or deletes a file: a synced store loses its server copy of any file moved out of it, so moving is left to the person. The previous config is first copied to `$XDG_STATE_HOME/<config folder name>/config-backups/`, never beside it. A change is refused while a run of the project holds the runner lock or one of its batches runs or waits.
 
-The rental key lives in the OS keychain through libsecret, under `service assetsmith kind rental provider runpod`. `assetsmith run` reads the same entry when `RUNPOD_API_KEY` is unset ([rental](rental.md#settings)). The key goes to `secret-tool` on stdin, never in an argument, file or log; `ASSETSMITH_SECRET_TOOL` names another program. The settings actions need `fleet.access` like the Fleet actions, but not `fleet.orchestration`.
+The rental key lives in the OS keychain through libsecret, under `service thurcast kind rental provider runpod`. `thurcast run` reads the same entry when `RUNPOD_API_KEY` is unset ([rental](rental.md#settings)). The key goes to `secret-tool` on stdin, never in an argument, file or log; `THURCAST_SECRET_TOOL` names another program. The settings actions need `fleet.access` like the Fleet actions, but not `fleet.orchestration`.
 
 ## Review decisions
 
@@ -137,14 +137,14 @@ The latest entry for an asset and round decides. A comment is written first with
 
 ## Run it as a service
 
-A systemd user unit, `~/.config/systemd/user/assetsmith-dashboard.service`:
+A systemd user unit, `~/.config/systemd/user/thurcast-dashboard.service`:
 
 ```ini
 [Unit]
-Description=assetsmith dashboard
+Description=thurcast dashboard
 
 [Service]
-WorkingDirectory=%h/src/assetsmith/dashboard
+WorkingDirectory=%h/src/thurcast/dashboard
 ExecStart=/usr/bin/node src/server.ts --host 127.0.0.1 --port 8780 --reuse-port
 Restart=always
 
@@ -154,12 +154,12 @@ WantedBy=default.target
 
 ```sh
 systemctl --user daemon-reload
-systemctl --user enable --now assetsmith-dashboard
+systemctl --user enable --now thurcast-dashboard
 ```
 
 A restart leaves a short gap. To redeploy with none, use `--reuse-port`, which binds with `SO_REUSEPORT` (Linux, not macOS) so two instances share the port:
 
-1. Start a second instance with the same arguments under another unit name, such as `systemd-run --user --unit=assetsmith-dashboard-bridge`. `systemd-run` does not expand `%h`: give absolute paths.
+1. Start a second instance with the same arguments under another unit name, such as `systemd-run --user --unit=thurcast-dashboard-bridge`. `systemd-run` does not expand `%h`: give absolute paths.
 2. Wait until `ss -ltn` shows two listeners on the port.
 3. Restart the main unit and wait for two listeners again.
 4. Stop the bridge.

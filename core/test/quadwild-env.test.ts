@@ -8,7 +8,7 @@ import { test } from "node:test";
 const RETOPO = join(import.meta.dirname, "..", "..", "workers", "quadwild", "retopo.sh");
 
 function engineSees(env: Record<string, string>, t: { after: (cleanup: () => void) => void }) {
-  const root = mkdtempSync(join(tmpdir(), "assetsmith-quadwild-env-"));
+  const root = mkdtempSync(join(tmpdir(), "thurcast-quadwild-env-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const engine = join(root, "fake-engine");
   writeFileSync(engine, '#!/bin/sh\nfor a; do echo "$a"; done\n');
@@ -25,11 +25,11 @@ function engineSees(env: Record<string, string>, t: { after: (cleanup: () => voi
 }
 
 test("the engine and image come from the new variables, and from the old ones as a fallback", (t) => {
-  assert.match(engineSees({ ASSETSMITH_CONTAINER: "ENGINE", ASSETSMITH_QUADWILD_IMAGE: "image-new" }, t), /image-new/);
-  assert.match(engineSees({ ASSETGEN_CONTAINER: "ENGINE", ASSETGEN_QUADWILD_IMAGE: "image-old" }, t), /image-old/);
+  assert.match(engineSees({ THURCAST_CONTAINER: "ENGINE", THURCAST_QUADWILD_IMAGE: "image-new" }, t), /image-new/);
+  assert.match(engineSees({ ASSETSMITH_CONTAINER: "ENGINE", ASSETSMITH_QUADWILD_IMAGE: "image-old" }, t), /image-old/);
   assert.match(
     engineSees(
-      { ASSETSMITH_CONTAINER: "ENGINE", ASSETSMITH_QUADWILD_IMAGE: "image-new", ASSETGEN_QUADWILD_IMAGE: "image-old" },
+      { THURCAST_CONTAINER: "ENGINE", THURCAST_QUADWILD_IMAGE: "image-new", ASSETSMITH_QUADWILD_IMAGE: "image-old" },
       t,
     ),
     /image-new/,
