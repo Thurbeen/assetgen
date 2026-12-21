@@ -98,13 +98,15 @@ export async function terminal(
     closed = true;
     open--;
   };
-  req.on("close", () => {
+  const viewerGone = () => {
     viewerLeft = true;
     streams.delete(id);
     if (!stream || stream.exitCode !== null) return release();
     stream.stdin?.end(frame(Up.detach, ""));
     setTimeout(() => stream?.kill(), DETACH_GRACE_MS).unref();
-  });
+  };
+  if (req.destroyed || res.destroyed) viewerGone();
+  else res.on("close", viewerGone);
   const fleet = config.fleet as NonNullable<Config["fleet"]>;
   const attach = await runFleet(fleet, ["attach", "--json", task]);
   const argv =

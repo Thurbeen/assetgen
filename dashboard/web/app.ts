@@ -662,7 +662,9 @@ async function load(force = false) {
   if (r === "workflow" && (force || !state.workflow))
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
-  if ((r === "fleet" || (r === "workflow" && state.summary?.fleet)) && (force || !state.fleet)) await refreshFleet();
+  if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
+  if (r === "workflow" && state.summary?.fleet && (force || !state.fleet))
+    void refreshFleet().then(render, () => undefined);
   const settingsWanted = inSettings(r) && (force || !state.settings);
   await Promise.all([
     settingsWanted
@@ -1687,7 +1689,7 @@ function agentAccessCards(): string {
     access.agentGates.length
       ? `decide ${access.agentGates.join(", ")}: the pipeline gives these gates to an agent`
       : "",
-    access.rentals && access.agentCap > 0 ? `rent a GPU up to ${cap} per asset` : "",
+    access.rentals && access.agentCap > 0 ? `start a run that rents a GPU when its estimate is ${cap} or less` : "",
   ].filter(Boolean);
   const refused = [
     access.agentCap > 0
@@ -1707,7 +1709,7 @@ function agentDetail(t: FleetTask): string {
   const stage = stageOf(t);
   const links = [
     stage
-      ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.workflow}">${icon("lanes", "sm")} ${esc(stage.label)}</a>`
+      ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.workflow}#stage-${esc(stage.id)}">${icon("lanes", "sm")} ${esc(stage.label)}</a>`
       : "",
     ...t.assets.map((a) => `<a class="btn ghost" data-nav href="${esc(assetHref(a))}">${esc(a)}</a>`),
   ].join("");
@@ -2362,12 +2364,13 @@ initGraph((id) => {
       () => undefined,
     );
 });
-initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
+initFleetControl({ base: BASE, toast, refresh: () => void load(true), render });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
-  if ((terminalOpen() || route() === "fleet") && !document.hidden) refreshFleet().then(render, () => undefined);
+  const showsAgents = route() === "fleet" || (route() === "workflow" && state.summary?.fleet);
+  if ((terminalOpen() || showsAgents) && !document.hidden) refreshFleet().then(render, () => undefined);
 }, FLEET_REFRESH_MS);
 
 if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.workflow);
@@ -3361,7 +3364,7 @@ function stageRow(row: StageRow): string {
         `<a class="agent-chip" data-nav href="${esc(routeHref("fleet", { task: t.name }))}" title="Open ${esc(t.name)} in Agents">${icon("fleet", "sm")} ${esc(t.name)}</a>`,
     )
     .join("");
-  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${stage.kind === "gate" ? " is-gate" : ""}" data-row="${esc(stage.id)}">
+  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${stage.kind === "gate" ? " is-gate" : ""}" id="stage-${esc(stage.id)}" data-row="${esc(stage.id)}">
     <div class="row-name">${stageIcon(stage)}<b class="row-label">${esc(stage.label)}</b><span class="note row-meta">${esc(stageDoes(stage, state.stages?.places ?? {}))}</span><span class="mono note ellipsis">${esc(stage.steps.join(" · "))}</span></div>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>

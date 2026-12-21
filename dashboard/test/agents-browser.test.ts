@@ -24,6 +24,10 @@ const TASKS = [
     status: { phase: "Running", sessionState: "Running", agentState: "working" },
   },
   {
+    metadata: { name: "gone-agent", labels: { [PROJECT]: "default", "thurcast.dev/role": "Stage fixer" } },
+    status: { phase: "Running", agentState: "idle" },
+  },
+  {
     metadata: {
       name: "qa-pass",
       labels: { [PROJECT]: "default", "thurcast.dev/role": "QA reviewer", "thurcast.dev/asset": "lantern,rook" },
@@ -49,6 +53,7 @@ async function fixture(root: string, typing: boolean) {
   writeJson(join(root, "attach.json"), {
     stream: { argv: [process.execPath, fakeStream(root), join(root, "stdin.bin")] },
   });
+  writeJson(join(root, "gone.json"), { stream: { argv: [process.execPath, "-e", "process.exit(0)"] } });
   writeFileSync(join(root, "secret"), SECRET);
   const fleet = join(root, "fleet");
   writeFileSync(
@@ -57,6 +62,7 @@ async function fixture(root: string, typing: boolean) {
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
   "list task --json") cat '${join(root, "tasks.json")}';;
+  "attach --json gone-agent") cat '${join(root, "gone.json")}';;
   "attach --json "*) cat '${join(root, "attach.json")}';;
   "list "*) echo '[]';;
   *) echo '{}';;
@@ -118,7 +124,7 @@ describe("the Agents page", {
     const names = await browser.evaluate<string[]>(
       `[...document.querySelectorAll(".agent-card")].map((card) => card.querySelector(".agent-name").textContent.trim())`,
     );
-    assert.deepEqual(names, ["views-fixer", "qa-pass"]);
+    assert.deepEqual(names, ["views-fixer", "gone-agent", "qa-pass"]);
     await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
     await browser.until(`location.search === "?task=qa-pass"`, "the URL to name the agent");
     await browser.until(
@@ -212,5 +218,64 @@ describe("the Agents page", {
             .join("")
         : "";
     await eventually(() => typed().includes("status\r"), "the typed line");
+  });
+
+  test("a stream that ends says so, and Reconnect opens it again", async () => {
+    const attaches = () =>
+      log(join(root, "read-only"))
+        .split("\n")
+        .filter((l) => l === "attach --json gone-agent").length;
+    const before = attaches();
+    await browser.open(`${readOnly.base}/agents?task=gone-agent`, "document.querySelector('.agent-terminal')");
+    await browser.until(
+      `document.querySelector(".agent-terminal .terminal-mode")?.textContent.includes("disconnected")`,
+      "the disconnected header",
+    );
+    const end = Date.now() + 10_000;
+    while (attaches() < before + 2) {
+      if (Date.now() > end) throw new Error("timed out waiting for a second attach");
+      await browser.evaluate(`document.querySelector("[data-action=terminal-reconnect]")?.click()`);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  });
+
+  test("switching agents again and again closes each stream, so the next one still opens", async () => {
+    await browser.open(
+      `${readOnly.base}/agents?task=views-fixer`,
+      "document.querySelector('.agent-terminal')?.terminal",
+    );
+    for (let i = 0; i < 6; i++) {
+      const task = i % 2 ? "views-fixer" : "qa-pass";
+      await browser.evaluate(`document.querySelector('.agent-card[data-task="${task}"]').click()`);
+      await browser.until(
+        `document.querySelector(".agent-terminal")?.getAttribute("aria-label") === "Terminal of ${task}"`,
+        task,
+      );
+    }
+    await browser.evaluate(`document.querySelector('a[data-nav][href$="/pipeline"]').click()`);
+    await browser.until(`!document.querySelector(".agent-terminal")`, "the terminal to close off the page");
+    await browser.evaluate(`history.back()`);
+    await browser.until(`document.querySelector(".agent-terminal")?.terminal`, "the terminal back");
+    await browser.until(`${BUFFER}.includes("thinking about lanterns")`, "the screen after many switches");
+  });
+
+  test("a re-render keeps the line field's focus and text", async () => {
+    await browser.open(
+      `${typing.base}/agents?task=views-fixer`,
+      "document.querySelector('.agent-terminal .terminal-line input')",
+    );
+    await browser.evaluate(
+      `(() => { const input = document.querySelector(".terminal-line input"); input.focus(); input.value = "half a line"; })()`,
+    );
+    const tasks = TASKS.map((t) =>
+      t.metadata.name === "views-fixer" ? { ...t, status: { ...t.status, agentState: "idle" } } : t,
+    );
+    writeJson(join(root, "typing", "tasks.json"), tasks);
+    await browser.until(
+      `/idle/.test(document.querySelector('.agent-card[data-task="views-fixer"]').textContent)`,
+      "the re-render",
+      10_000,
+    );
+    assert.equal(await browser.evaluate<string>(`document.activeElement?.value`), "half a line");
   });
 });

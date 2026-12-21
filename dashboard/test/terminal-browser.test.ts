@@ -253,7 +253,7 @@ esac
       const before = typed();
       await browser.key("r");
       await browser.until(
-        `document.querySelector(".terminal-status")?.textContent === ${JSON.stringify(`Typing stopped: ${reason} · select the agent again`)}`,
+        `document.querySelector(".terminal-status")?.textContent === ${JSON.stringify(`Typing stopped: ${reason} · Reconnect to type again`)}`,
         "the stop reason",
       );
       await browser.key("s");

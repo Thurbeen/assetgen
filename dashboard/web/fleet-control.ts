@@ -61,15 +61,22 @@ const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `
 let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
 let refresh: () => void = () => {};
+let rerender: () => void = () => {};
 
 export function initFleetControl(options: {
   base: string;
   toast: (message: string, tone?: string) => void;
   refresh: () => void;
+  render: () => void;
 }) {
   base = options.base;
   notify = options.toast;
   refresh = options.refresh;
+  rerender = options.render;
+  addEventListener("pagehide", () => {
+    docked?.close();
+    docked = undefined;
+  });
 }
 
 function secret(): string {
@@ -410,8 +417,16 @@ async function stream(
     typing = false;
     term.options.disableStdin = true;
     term.options.cursorBlink = false;
-    status.textContent = `Typing stopped: ${reason} · select the agent again`;
+    status.textContent = `Typing stopped: ${reason} · Reconnect to type again`;
     el.querySelector(".terminal-line")?.remove();
+    offerReconnect(head);
+  };
+  const disconnect = (reason: string) => {
+    if (!alive.open) return;
+    stop(reason);
+    mode.textContent = "disconnected";
+    mode.classList.remove("on");
+    status.textContent = `${reason[0].toUpperCase()}${reason.slice(1)} · Reconnect to open it again`;
   };
   const stopReason = (code: number) =>
     code === 0
@@ -496,6 +511,7 @@ async function stream(
   if (res?.status === 401 && (await askSecret())) res = await open().catch(() => undefined);
   if (!res?.ok || !res.body) {
     term.write(`Could not open the session: ${res ? res.status : "no answer"}\r\n`);
+    disconnect(`the session did not open (${res ? res.status : "no answer"})`);
     return;
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -518,7 +534,7 @@ async function stream(
         term.options.cursorBlink = typing;
         mode.textContent = typing ? "typing on · sent through Fleet" : "read-only";
         mode.classList.toggle("on", typing);
-        if (typing) el.append(lineField(send));
+        if (typing && !el.querySelector(".terminal-line")) el.append(lineField(send));
         showStatus();
       } else if (event === "snapshot") writeSnapshot(term, data);
       else if (event === "output") term.write(bytes(data));
@@ -529,6 +545,12 @@ async function stream(
       end = pending.indexOf("\n\n");
     }
   }
+  disconnect("the session stream ended");
+}
+
+function offerReconnect(head: HTMLElement) {
+  if (head.querySelector("[data-action=terminal-reconnect]")) return;
+  head.insertAdjacentHTML("beforeend", `<button class="btn ghost" data-action="terminal-reconnect">Reconnect</button>`);
 }
 
 function lineField(send: (data: string) => void): HTMLFormElement {
@@ -547,7 +569,11 @@ function lineField(send: (data: string) => void): HTMLFormElement {
 export function handleFleetAction(action: string | undefined, target: HTMLElement): boolean {
   const task = target.closest<HTMLElement>("[data-task]")?.dataset.task ?? "";
   const question = target.closest<HTMLElement>("[data-question]")?.dataset.question;
-  if (action === "fleet-answer") void message(task, question);
+  if (action === "terminal-reconnect") {
+    docked?.close();
+    docked = undefined;
+    rerender();
+  } else if (action === "fleet-answer") void message(task, question);
   else if (action === "agent-accept" && question) void accept(task, question);
   else if (action === "fleet-send") void message(task);
   else if (action === "fleet-pause") void post("pause", { task }, "Paused");
