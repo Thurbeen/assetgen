@@ -225,7 +225,11 @@ type Review = {
   error?: string;
 };
 type InboxItem = { asset: string; kind: string; batch: string; round: string; stage: string; gate: string };
-type Inbox = { total: number; groups: { stage: string; label: string; n: number; items: InboxItem[] }[] };
+type Inbox = {
+  total: number;
+  groups: { stage: string; label: string; n: number; items: InboxItem[] }[];
+  labels: Record<string, string>;
+};
 type Timeline = {
   asset: string;
   kind: string;
@@ -3272,10 +3276,9 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
       : state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === batch);
   const gate = run?.steps.find((s) => awaitsReview(run.steps, s));
   if (!run || !gate || (gate.stage === item.stage && run.batch === item.batch)) return listed;
-  const group = state.inbox?.groups.find((g) => g.items.some((i) => i.stage === gate.stage));
   return {
     item: { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round },
-    label: group?.label ?? gate.label,
+    label: state.inbox?.labels[gate.stage] ?? gate.label,
   };
 }
 

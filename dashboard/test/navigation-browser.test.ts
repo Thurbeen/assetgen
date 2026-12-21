@@ -197,6 +197,14 @@ describe("the left menu, its seven places and the Review inbox", {
     );
   });
 
+  test("Review knows each gate stage's heading even when nothing is listed under it", async () => {
+    const inbox = (await (await fetch(page("/api/inbox"))).json()) as {
+      groups: { stage: string; label: string }[];
+      labels: Record<string, string>;
+    };
+    for (const group of inbox.groups) assert.equal(inbox.labels[group.stage], group.label);
+  });
+
   test("a gate an agent decides never reaches Review", async () => {
     const inbox = (await (await fetch(`${dashboard.base}/p/auto/api/inbox`)).json()) as {
       total: number;

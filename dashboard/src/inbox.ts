@@ -17,7 +17,7 @@ const waitsOnAPerson = (run: ReportStep[], gate: ReportStep) =>
   (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
   run.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");
 
-export function inbox(config: Config): { total: number; groups: InboxGroup[] } {
+export function inbox(config: Config): { total: number; groups: InboxGroup[]; labels: Record<string, string> } {
   const groups = new Map<string, InboxGroup>();
   const stages = pipelineOf(config.store, config.project).pipeline.stages;
   const gateAt = (stage: string) => stages.findIndex((s) => s.kind === "gate" && s.steps.includes(stage));
@@ -59,5 +59,10 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[] } {
       gate: "owner",
     });
   }
-  return { total: waiting.size, groups: [...groups.values()].sort((a, b) => a.n - b.n) };
+  const sorted = [...groups.values()].sort((a, b) => a.n - b.n);
+  const labels = Object.fromEntries([
+    ...stages.flatMap((s) => (s.kind === "gate" ? s.steps.map((step) => [step, s.label] as const) : [])),
+    ...sorted.map((g) => [g.stage, g.label] as const),
+  ]);
+  return { total: waiting.size, groups: sorted, labels };
 }
