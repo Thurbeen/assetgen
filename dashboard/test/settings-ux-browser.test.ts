@@ -142,7 +142,8 @@ describe("the settings pages in a browser", {
       return { open: d.open, fields: [...d.querySelectorAll('[data-pipeline-field]')].map((f) => f.dataset.pipelineField) };
     })()`);
     assert.equal(advanced.open, false);
-    for (const field of ["id", "worker", "model", "tries", "keep", "timeout_min"]) assert.ok(advanced.fields.includes(field), field);
+    for (const field of ["id", "worker", "model", "tries", "keep", "timeout_min"])
+      assert.ok(advanced.fields.includes(field), field);
     assert.match(
       await browser.evaluate<string>(`document.querySelector('.pl-compute [data-place="rented-gpu"]').textContent`),
       /off/i,
@@ -217,12 +218,16 @@ describe("the settings pages in a browser", {
     );
     assert.deepEqual(sections, ["Pipeline", "Storage", "Compute", "Project"]);
     assert.equal(
-      await browser.evaluate<number>(`[...document.querySelectorAll('main a, main button')].filter((el) => el.textContent.trim() === 'Settings').length`),
+      await browser.evaluate<number>(
+        `[...document.querySelectorAll('main a, main button')].filter((el) => el.textContent.trim() === 'Settings').length`,
+      ),
       0,
     );
     await browser.open(`${base}${EDITABLE}`, ROWS);
     assert.equal(
-      await browser.evaluate<string>(`document.querySelector('.settings-nav [aria-current="page"]')?.textContent.trim()`),
+      await browser.evaluate<string>(
+        `document.querySelector('.settings-nav [aria-current="page"]')?.textContent.trim()`,
+      ),
       "Pipeline",
     );
   });

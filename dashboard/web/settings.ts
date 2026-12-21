@@ -115,9 +115,7 @@ function rentalSection(state: SettingsState): string {
 }
 
 function projectSection(state: SettingsState, title: string): string {
-  const projects = state.roots
-    .map((r) => `<dt>${esc(r.title)}</dt><dd class="mono">${esc(r.id)}</dd>`)
-    .join("");
+  const projects = state.roots.map((r) => `<dt>${esc(r.title)}</dt><dd class="mono">${esc(r.id)}</dd>`).join("");
   return `<section class="settings-card" id="project"><h2>Project</h2>
   <dl class="settings-facts"><dt>Name</dt><dd>${esc(title)}</dd>${projects}</dl>
   <p class="muted">${state.configFile ? `The name and the projects come from <span class="mono">${esc(state.configFile)}</span>.` : "No config file: the store comes from --store or ASSETSMITH_STORE."}</p>

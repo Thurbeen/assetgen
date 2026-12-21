@@ -120,7 +120,14 @@ export function initPipeline(options: {
   document.addEventListener("pointercancel", cancelDrag);
 }
 
-type Drag = { id: string; axis: "x" | "y"; x: number; y: number; moved: boolean; drop?: { id: string; after: boolean } };
+type Drag = {
+  id: string;
+  axis: "x" | "y";
+  x: number;
+  y: number;
+  moved: boolean;
+  drop?: { id: string; after: boolean };
+};
 let drag: Drag | undefined;
 let swallowClick = false;
 const DRAG_THRESHOLD_PX = 6;
@@ -357,9 +364,7 @@ function whatGroup(stage: Stage, off: string): string {
     (k): k is StepKind => k !== "gate" && (!gate || k === "review"),
   );
   const outputs = [
-    ...new Set(
-      (editor.draft?.stages ?? []).flatMap((s) => (s.output ? [s.output] : [])).concat("asset list"),
-    ),
+    ...new Set((editor.draft?.stages ?? []).flatMap((s) => (s.output ? [s.output] : [])).concat("asset list")),
   ];
   return group(
     "What",
@@ -376,7 +381,17 @@ function whatGroup(stage: Stage, off: string): string {
     )}
 <div class="pl-grid">
 ${field("Name on the board", `<input data-pipeline-field="label" value="${esc(stage.label)}"${off}>`, true)}
-${field("Type", choices("kind", stage.kind, KINDS.map(([value, label]) => ({ value, label })), off, "pl-segmented"), true)}
+${field(
+  "Type",
+  choices(
+    "kind",
+    stage.kind,
+    KINDS.map(([value, label]) => ({ value, label })),
+    off,
+    "pl-segmented",
+  ),
+  true,
+)}
 ${field("Takes in", `<input list="pipeline-outputs" data-pipeline-field="input" value="${esc(stage.input ?? "")}"${off}>`)}
 ${field("Hands on", `<input data-pipeline-field="output" value="${esc(stage.output ?? "")}"${off}>`)}
 <datalist id="pipeline-outputs">${outputs.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>
@@ -415,10 +430,7 @@ function whereGroup(stage: Stage, off: string, context: PipelineContext): string
           hint("Leave empty to use any local GPU."),
         )
       : "";
-  return group(
-    "Where it runs",
-    `${choices("place", stage.place, items, off, "pl-compute")}${rentedNote}${gpu}`,
-  );
+  return group("Where it runs", `${choices("place", stage.place, items, off, "pl-compute")}${rentedNote}${gpu}`);
 }
 
 function whoGroup(stage: Stage, off: string): string {
