@@ -9,6 +9,7 @@ import {
   type Pipeline,
   PipelineRefused,
   pipelineFromWorkflow,
+  STEP_KINDS,
   pipelineOf,
   readPipelineVersions,
   savePipeline,
@@ -67,6 +68,96 @@ test("a project's workflow lanes and gates become a pipeline, each gate after th
   assert.deepEqual(pipeline && ids(pipeline), ["draw", "pick", "clean", "look"]);
   assert.equal(pipeline?.stages[2]?.place, "local-cpu");
   assert.equal(pipelineFromWorkflow({}), undefined);
+});
+
+describe("per-stage configuration", () => {
+  test("every default stage names its step kind, and each gate says what a person reviews", () => {
+    assert.deepEqual(
+      DEFAULT_PIPELINE.stages.map((stage) => [stage.id, stage.step_kind]),
+      [
+        ["previews", "image-generator"],
+        ["gate-1", "review"],
+        ["batch-a", "image-generator"],
+        ["cutout", "cutout"],
+        ["gate-2", "review"],
+        ["batch-b", "3d-generator"],
+        ["finish", "rig"],
+      ],
+    );
+    for (const stage of DEFAULT_PIPELINE.stages.filter((s) => s.kind === "gate")) {
+      assert.equal(stage.decides, "owner");
+      assert.ok(stage.reviews);
+    }
+    assert.deepEqual(STEP_KINDS, [
+      "image-generator",
+      "3d-generator",
+      "texture-generator",
+      "cutout",
+      "retopology",
+      "bake",
+      "rig",
+      "review",
+    ]);
+  });
+
+  test("refuses a gate that is not a review, a GPU name off a local GPU, and a storage root that is not editable", () => {
+    const stages: Pipeline["stages"] = [
+      {
+        id: "draw",
+        label: "Draw",
+        kind: "run",
+        steps: ["sketch"],
+        step_kind: "image-generator",
+        place: "rented-gpu",
+        gpu: "desk-gpu",
+      },
+      { id: "look", label: "Look", kind: "gate", steps: ["sketch"], step_kind: "bake" },
+    ];
+    assert.deepEqual(problemsOf(withStages(stages)), [
+      { stage: "draw", level: "error", text: "a GPU name needs the local GPU: desk-gpu is not rented" },
+      { stage: "look", level: "error", text: "a gate is a review: its step kind is review" },
+    ]);
+    assert.throws(
+      () => savePipeline(makeWorld().store, { stages: [{ ...stages[0], storage: "attic" }] } as unknown as Pipeline),
+      /storage must be equal to one of the allowed values/,
+    );
+  });
+
+  test("a stage's step kind, compute, human gate and storage root are saved and read back", () => {
+    const world = makeWorld();
+    const mine = withStages([
+      {
+        id: "draw",
+        label: "Draw",
+        kind: "run",
+        steps: ["sketch"],
+        step_kind: "image-generator",
+        place: "local-gpu",
+        gpu: "desk-gpu",
+        storage: "bulk",
+      },
+      {
+        id: "look",
+        label: "Look",
+        kind: "gate",
+        steps: ["sketch"],
+        step_kind: "review",
+        decides: "agent",
+        reviews: "the sketch",
+      },
+      {
+        id: "model",
+        label: "Model",
+        kind: "run",
+        steps: ["mesh"],
+        step_kind: "3d-generator",
+        place: "local-cpu",
+        storage: "store",
+      },
+    ]);
+    savePipeline(world.store, mine);
+    assert.deepEqual(pipelineOf(world.store).pipeline, mine);
+  });
 });
 
 describe("checking a pipeline", () => {
@@ -229,6 +320,19 @@ describe("the board", () => {
       },
     );
     assert.equal(board.columns.find((c) => c.id === "gate-1")?.counts.failed, 1);
+  });
+
+  test("an asset in a hidden first stage sits in the first shown column", () => {
+    const hidden: Pipeline = {
+      ...DEFAULT_PIPELINE,
+      stages: DEFAULT_PIPELINE.stages.map((s) =>
+        ["previews", "gate-1", "batch-a"].includes(s.id) ? { ...s, board: false } : s,
+      ),
+    };
+    const board = boardOf(stepsReport(world.store), hidden);
+    assert.equal(board.assets.find((a) => a.asset === "crate")?.stage, "cutout");
+    const placed = board.columns.reduce((sum, column) => sum + column.counts.failed, 0);
+    assert.equal(placed, board.counts.failed);
   });
 
   test("follows a configured pipeline: its own columns, order and hidden stages", () => {

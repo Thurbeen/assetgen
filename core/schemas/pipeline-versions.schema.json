@@ -58,9 +58,31 @@
                       },
                       "description": "the batch stages it covers, in order; for a gate, the stages whose approval it is. A step belongs to one run or agent stage only"
                     },
+                    "step_kind": {
+                      "enum": [
+                        "image-generator",
+                        "3d-generator",
+                        "texture-generator",
+                        "cutout",
+                        "retopology",
+                        "bake",
+                        "rig",
+                        "review"
+                      ],
+                      "description": "what kind of step it is; a gate is a review"
+                    },
                     "place": {
                       "enum": ["local-gpu", "rented-gpu", "local-cpu", "any"],
                       "description": "where its steps run"
+                    },
+                    "gpu": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "the name of the local GPU it runs on"
+                    },
+                    "storage": {
+                      "enum": ["store", "bulk"],
+                      "description": "the storage root its outputs go to: the project's store or its bulk folder"
                     },
                     "worker": {
                       "type": "string",
@@ -72,7 +94,12 @@
                     },
                     "decides": {
                       "enum": ["owner", "editor", "agent"],
-                      "description": "a gate's decider"
+                      "description": "a gate's decider: owner or editor is a human gate, agent is not"
+                    },
+                    "reviews": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "what a gate's decider reviews"
                     },
                     "input": {
                       "type": "string",

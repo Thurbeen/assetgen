@@ -7,7 +7,7 @@ import { Pipeline, type PipelineStage, PipelineVersions } from "./schema/pipelin
 import type { StepsReport } from "./steps.ts";
 import { type AssetPosition, DEFAULT_WORKFLOW, positionsOf, type WorkflowSpec } from "./workflow.ts";
 
-export { Pipeline, PipelineStage, PipelineVersions } from "./schema/pipeline.ts";
+export { Pipeline, PipelineStage, PipelineVersions, STEP_KINDS, STORAGE_ROOTS } from "./schema/pipeline.ts";
 
 /** The default template: seven stages, two of them gates. Training is its own panel, not a stage. */
 export const DEFAULT_PIPELINE: Pipeline = {
@@ -15,6 +15,7 @@ export const DEFAULT_PIPELINE: Pipeline = {
   stages: [
     {
       id: "previews",
+      step_kind: "image-generator",
       label: "Previews",
       kind: "run",
       steps: ["preview"],
@@ -27,16 +28,19 @@ export const DEFAULT_PIPELINE: Pipeline = {
     },
     {
       id: "gate-1",
+      step_kind: "review",
       label: "Gate 1: pick a design",
       kind: "gate",
       steps: ["preview"],
       decides: "owner",
+      reviews: "the drafts: pick one design per asset",
       input: "drafts",
       output: "chosen design",
       on_fail: "back",
     },
     {
       id: "batch-a",
+      step_kind: "image-generator",
       label: "Batch A: concept and views",
       kind: "run",
       steps: ["concept", "views"],
@@ -47,6 +51,7 @@ export const DEFAULT_PIPELINE: Pipeline = {
     },
     {
       id: "cutout",
+      step_kind: "cutout",
       label: "Cutout",
       kind: "run",
       steps: ["cutout"],
@@ -57,16 +62,19 @@ export const DEFAULT_PIPELINE: Pipeline = {
     },
     {
       id: "gate-2",
+      step_kind: "review",
       label: "Gate 2: approve views",
       kind: "gate",
       steps: ["concept", "views", "cutout"],
       decides: "owner",
+      reviews: "the clean views, before shapes are made",
       input: "clean views",
       output: "approved views",
       on_fail: "back",
     },
     {
       id: "batch-b",
+      step_kind: "3d-generator",
       label: "Batch B: shape and texture",
       kind: "run",
       steps: ["shape", "winner", "texture"],
@@ -77,6 +85,7 @@ export const DEFAULT_PIPELINE: Pipeline = {
     },
     {
       id: "finish",
+      step_kind: "rig",
       label: "Finish: retopology, bake, rig",
       kind: "run",
       steps: ["retopo", "bake", "rig", "game"],
@@ -139,6 +148,9 @@ export const workflowSpecOf = (pipeline: Pipeline): WorkflowSpec => ({
 export type PipelineProblem = { stage?: string; level: "error" | "warning"; text: string };
 
 /** What stops a pipeline from being saved (errors), and what the editor flags on a stage (warnings). */
+const placeName = (place: PipelineStage["place"]) =>
+  place === "rented-gpu" ? "rented" : place === "local-cpu" ? "the CPU" : place === "any" ? "any machine" : "set";
+
 export function checkPipeline(pipeline: Pipeline): PipelineProblem[] {
   const problems: PipelineProblem[] = [];
   const error = (text: string, stage?: string) => problems.push({ level: "error", text, ...(stage ? { stage } : {}) });
@@ -154,6 +166,10 @@ export function checkPipeline(pipeline: Pipeline): PipelineProblem[] {
     if (stage.steps.length === 0)
       error(stage.kind === "gate" ? "a gate guards no step" : "a stage runs no step", stage.id);
     if (new Set(stage.steps).size !== stage.steps.length) error("a step is listed twice", stage.id);
+    if (stage.gpu && stage.place !== "local-gpu")
+      error(`a GPU name needs the local GPU: ${stage.gpu} is not ${placeName(stage.place)}`, stage.id);
+    if (stage.kind === "gate" && stage.step_kind && stage.step_kind !== "review")
+      error("a gate is a review: its step kind is review", stage.id);
     if (stage.kind === "gate") {
       const before = new Set(pipeline.stages.slice(0, index).flatMap((s) => (s.kind === "gate" ? [] : s.steps)));
       const ahead = stage.steps.filter((step) => !before.has(step));
@@ -264,7 +280,10 @@ export function boardOf(report: StepsReport, pipeline: Pipeline): Board {
   const positions = positionsOf(report, workflowSpecOf(pipeline));
   const shownAtOrBefore = (id: string | null): number => {
     const at = pipeline.stages.findIndex((stage) => stage.id === id);
-    const stage = pipeline.stages.slice(0, at + 1).findLast((candidate) => candidate.board !== false);
+    const visible = (candidate: PipelineStage) => candidate.board !== false;
+    const stage =
+      pipeline.stages.slice(0, at + 1).findLast(visible) ??
+      (at >= 0 ? pipeline.stages.slice(at).find(visible) : undefined);
     return stage ? shown.indexOf(stage) : -1;
   };
   const columnOf = (position: AssetPosition): number => {
