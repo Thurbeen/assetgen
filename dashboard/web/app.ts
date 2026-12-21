@@ -13,7 +13,7 @@ import {
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import { ICONS, type IconKey } from "./icons.ts";
-import { DECISIONS, PITCH, stageStrip } from "./labels.ts";
+import { PITCH, stageStrip } from "./labels.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -821,7 +821,7 @@ function machinePanel(): string {
     )}
     ${section("Local GPU", m ? esc(m.gpu.busy ? `Busy: ${m.gpu.detail || "in use"}` : "Idle. Runs previews and cutout.") : "Checking…", ROUTE_PATH.monitor, "Open Generation")}
     ${section("Rented GPU", rentals ? "On. Batch A and B rent one when they run." : "Off. Batch A and B need it: add a key and a ceiling in Settings.", ROUTE_PATH.settings, "Open Settings")}
-    ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline (D4). It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
+    ${section("Training", "Adapter training runs in its own loop, outside the asset pipeline. It shows on the workflow page for now.", ROUTE_PATH.workflow, "Open the workflow")}
     <form method="dialog"><button class="btn ghost">Close</button></form></div>`;
 }
 
@@ -1623,19 +1623,13 @@ const pipelineLink = () =>
 function settingsView(): string {
   const tools = pipelineLink();
   if (!state.settings) return `${head("settings", "Settings", tools)}${waitingFor("settings", "Loading settings…")}`;
-  return `${head("settings", "Settings", tools)}<div class="settings">${settingsBody(state.settings)}${decisionsSection()}</div>`;
+  return `${head("settings", "Settings", tools)}<div class="settings">${settingsBody(state.settings)}</div>`;
 }
 
 function pipelineView(): string {
   const back = `<a class="btn ghost" href="${ROUTE_PATH.settings}" data-nav>Settings</a>`;
   return `${head("lanes", "Settings › Pipeline", back)}${pipelineBody()}`;
 }
-
-const decisionsSection = () =>
-  `<section class="panel decisions"><h2>Labels and defaults</h2><p class="muted">The redesign uses these defaults for its labels. Each one is revisable.</p><ul>${DECISIONS.map(
-    (d) =>
-      `<li><b>${d.id}</b> · ${esc(d.title)} <span class="badge">${d.revisable ? "revisable" : "fixed"}</span><p class="muted">${esc(d.text)}</p></li>`,
-  ).join("")}</ul></section>`;
 
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;

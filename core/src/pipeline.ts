@@ -9,7 +9,7 @@ import { type AssetPosition, DEFAULT_WORKFLOW, positionsOf, type WorkflowSpec } 
 
 export { Pipeline, PipelineStage, PipelineVersions } from "./schema/pipeline.ts";
 
-/** The default template (D2): seven stages, two of them gates. Training is its own panel, not a stage. */
+/** The default template: seven stages, two of them gates. Training is its own panel, not a stage. */
 export const DEFAULT_PIPELINE: Pipeline = {
   name: "3D model, rigged",
   stages: [
