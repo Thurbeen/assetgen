@@ -168,14 +168,13 @@ export function positionsOf(report: StepsReport, spec: WorkflowSpec): AssetPosit
 }
 
 export const workflowReport = (store: string, configured: ProjectConfig["workflow"] = {}, now = Date.now()) =>
-  workflowOf(stepsReport(store, now), configured, adapterReport(store));
+  workflowOf(stepsReport(store, now), workflowSpec(configured), adapterReport(store));
 
 export function workflowOf(
   report: StepsReport,
-  configured: ProjectConfig["workflow"] = {},
+  spec: WorkflowSpec,
   adapters: AdapterLoopReport[] = [],
 ): WorkflowReport {
-  const spec = workflowSpec(configured);
   const runs = report.assets.flatMap((asset) => asset.runs.map((run) => ({ asset, run })));
   const latest = positionsOf(report, spec);
   const lanes = spec.lanes.map((lane): LaneReport => {

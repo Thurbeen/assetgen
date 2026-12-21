@@ -24,7 +24,8 @@ import {
   type StageToRun,
 } from "../../core/src/estimate.ts";
 import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
-import { workflowOf, workflowSpec } from "../../core/src/workflow.ts";
+import { pipelineOf, workflowSpecOf } from "../../core/src/pipeline.ts";
+import { DEFAULT_WORKFLOW, workflowOf } from "../../core/src/workflow.ts";
 import {
   assetStates,
   neverRan,
@@ -149,8 +150,19 @@ export function gzippedSteps(config: Config): Buffer {
   return body;
 }
 
+const TRAINING_LANES = DEFAULT_WORKFLOW.lanes.filter((lane) => lane.id === "adapters");
+
+function pipelineSpec(config: Config) {
+  const spec = workflowSpecOf(pipelineOf(config.store, config.project).pipeline);
+  const taken = new Set(spec.lanes.flatMap((lane) => lane.stages));
+  const training = TRAINING_LANES.filter(
+    (lane) => !spec.lanes.some((own) => own.id === lane.id) && !lane.stages.some((step) => taken.has(step)),
+  );
+  return { ...spec, lanes: [...spec.lanes, ...training] };
+}
+
 export function workflow(config: Config) {
-  const report = workflowOf(reportOf(config), config.project?.workflow, adapterReport(config.store));
+  const report = workflowOf(reportOf(config), pipelineSpec(config), adapterReport(config.store));
   const runUrl = (asset: string, batch: string) =>
     `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
@@ -195,7 +207,7 @@ export async function workflowGraph(config: Config) {
   const flow = workflow(config);
   const lanes = new Map(flow.lanes.map((lane) => [lane.id, lane]));
   const report = reportOf(config);
-  const graph = graphOf(report, workflowSpec(config.project?.workflow));
+  const graph = graphOf(report, pipelineSpec(config));
   const history = readHistory(config.store);
   const { tasks } = await fleetTasks(config);
   const named = (node: GraphNode) => {

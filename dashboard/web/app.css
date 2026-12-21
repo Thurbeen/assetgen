@@ -3259,9 +3259,22 @@ details.rules ul {
   border-top: 0;
 }
 .row-name {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
   min-width: 0;
+}
+.row-name > :not(.stage-ic) {
+  grid-column: 2;
+}
+.row-name .stage-ic {
+  grid-row: 1 / span 3;
+  width: 22px;
+  height: 22px;
+}
+.stage-row.is-gate .row-label,
+.stage-row.is-gate .stage-ic {
+  color: var(--gold);
 }
 .row-estimate,
 .row-reason {

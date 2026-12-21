@@ -1,5 +1,13 @@
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
-import { handlePipelineAction, handlePipelineChange, initPipeline, loadPipeline, pipelineBody } from "./pipeline.ts";
+import {
+  handlePipelineAction,
+  handlePipelineChange,
+  initPipeline,
+  loadPipeline,
+  type PipelineState,
+  pipelineBody,
+  type Stage,
+} from "./pipeline.ts";
 import {
   announceTasks,
   choose,
@@ -12,8 +20,8 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
-import { ICONS, type IconKey } from "./icons.ts";
-import { PITCH, stageStrip } from "./labels.ts";
+import { ICONS, type IconKey, stageIcon } from "./icons.ts";
+import { PITCH, shownStages, stageDoes, stageStrip } from "./labels.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -403,6 +411,7 @@ const state = {
   settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
+  stages: undefined as PipelineState | undefined,
   graphNode: undefined as string | undefined,
   runFilter: "all" as RunFilter,
   runOpen: undefined as string | undefined,
@@ -622,6 +631,7 @@ async function load(force = false) {
       getJson<HomeReport>("/api/home"),
       getJson<StartReport>("/api/start"),
     ]);
+  if (r === "workflow" || r === "start") state.stages = await getJson<PipelineState>("/api/pipeline");
   if (r === "workflow" && (force || !state.workflow))
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
@@ -2300,13 +2310,15 @@ async function refreshWorkflow() {
   if (route() !== "workflow" || document.hidden || typing || state.stepSending || workflowFetching) return;
   workflowFetching = true;
   try {
-    const [graph, report] = await Promise.all([
+    const [graph, report, stages] = await Promise.all([
       getJson<WorkflowGraph>("/api/workflow/graph"),
       opensGate() ? getJson<StepsReport>("/api/steps") : Promise.resolve(state.steps),
+      getJson<PipelineState>("/api/pipeline"),
     ]);
-    if (JSON.stringify([graph, report]) === JSON.stringify([state.workflow, state.steps])) return;
+    if (JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])) return;
     state.workflow = graph;
     state.steps = report;
+    state.stages = stages;
     render();
   } finally {
     workflowFetching = false;
@@ -2480,7 +2492,8 @@ function startProject(p: StartProject): string {
 function startView(): string {
   const report = state.home;
   const start = state.start;
-  const intro = `<section class="panel start-intro"><h1>${esc(PITCH.short)}</h1><p class="muted">${esc(PITCH.body)}</p>${stageStrip()}</section>`;
+  const strip = state.stages ? stageStrip(state.stages.pipeline.stages, state.stages.places) : "";
+  const intro = `<section class="panel start-intro"><h1>${esc(PITCH.short)}</h1><p class="muted">${esc(PITCH.body)}</p>${strip}</section>`;
   if (!report || !start) return `${intro}${waitingFor("home", "Loading Start…")}`;
   const blocks = HOME_BLOCKS.map(
     (block) =>
@@ -3312,28 +3325,16 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
 }
 
 type WorkflowNode = WorkflowGraph["nodes"][number];
-type StageRow = { id: string; label: string; stages: string[]; nodes: WorkflowNode[] };
+type StageRow = { stage: Stage; nodes: WorkflowNode[] };
 
 const WORKFLOW_VIEW_KEY = "workflow-view";
 const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
 
-function stageRows(report: WorkflowGraph): StageRow[] {
-  const byId = new Map(report.nodes.map((node) => [node.id, node]));
-  const rows = new Map<string, StageRow>();
-  for (const node of report.nodes) {
-    const feeding = report.edges
-      .filter((edge) => edge.to === node.id)
-      .flatMap((edge) => byId.get(edge.from) ?? [])
-      .filter((from) => from.lane)
-      .sort((a, b) => Number(a.planned) - Number(b.planned));
-    const lane = node.lane ?? (node.kind === "user gate" ? feeding[0]?.lane : null);
-    const id = lane?.id ?? node.id;
-    const row = rows.get(id) ?? { id, label: lane?.label ?? node.label, stages: [], nodes: [] };
-    row.nodes.push(node);
-    if (node.kind !== "user gate") row.stages.push(node.label);
-    rows.set(id, row);
-  }
-  return [...rows.values()];
+function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
+  return shownStages(pipeline.pipeline.stages).map((stage) => ({
+    stage,
+    nodes: report.nodes.filter((node) => (stage.kind === "gate" ? node.gate === stage.id : node.lane?.id === stage.id)),
+  }));
 }
 
 const countsOf = (row: StageRow) =>
@@ -3359,8 +3360,9 @@ function stageRow(row: StageRow): string {
   if (capped && count("running") === 0) counts.unshift(`0 of ${slots} running`);
   const head = states[0];
   const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
-  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}" data-row="${esc(row.id)}">
-    <div class="row-name"><b class="row-label">${esc(row.label)}</b><span class="mono note ellipsis">${esc(row.stages.join(" · "))}</span></div>
+  const { stage } = row;
+  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${stage.kind === "gate" ? " is-gate" : ""}" data-row="${esc(stage.id)}">
+    <div class="row-name">${stageIcon(stage)}<b class="row-label">${esc(stage.label)}</b><span class="note row-meta">${esc(stageDoes(stage, state.stages?.places ?? {}))}</span><span class="mono note ellipsis">${esc(stage.steps.join(" · "))}</span></div>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
     ${estimate ? `<span class="mono note row-estimate" data-estimate>${esc(estimateText(estimate))}</span>` : ""}
@@ -3370,7 +3372,8 @@ function stageRow(row: StageRow): string {
 
 function workflowView(): string {
   const report = state.workflow;
-  if (!report) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
+  const pipeline = state.stages;
+  if (!report || !pipeline) return `${head("lanes", "Workflow")}${waitingFor("queue", "Loading the workflow…")}`;
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
   const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}${steps && report.nodes.length ? graphTools() : ""}</div>`;
@@ -3379,11 +3382,10 @@ function workflowView(): string {
       ? ""
       : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`;
   const spend = report.rentals.spent > 0 || report.rentals.ceiling !== null ? spendCard(report) : "";
+  const rows = `<ol class="workflow-simple card" aria-label="Stages">${stageRows(report, pipeline).map(stageRow).join("")}</ol>`;
   if (!report.nodes.length)
-    return `${head("lanes", "Workflow", tools)}${waitingFor("queue", "No run is in the queue yet. The graph shows the steps the project's batches use.")}`;
-  if (!steps)
-    return `${head("lanes", "Workflow", tools)}${notice}${spend}
-    <ol class="workflow-simple card" aria-label="Stages">${stageRows(report).map(stageRow).join("")}</ol>`;
+    return `${head("lanes", "Workflow", tools)}<p class="mono note">No run is in the queue yet.</p>${rows}`;
+  if (!steps) return `${head("lanes", "Workflow", tools)}${notice}${spend}${rows}`;
   const selected = report.nodes.find((node) => node.id === state.graphNode);
   return `${head("lanes", "Workflow", tools)}${notice}${spend}
     <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;

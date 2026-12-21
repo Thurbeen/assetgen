@@ -309,6 +309,14 @@ root.addEventListener("submit", async (event) => {
   }
 });
 
-(document.getElementById("intro") as HTMLElement).innerHTML =
-  `<h1>${esc(PITCH.title)}</h1><p class="muted">${esc(PITCH.body)}</p>${stageStrip()}`;
+const intro = document.getElementById("intro") as HTMLElement;
+intro.innerHTML = `<h1>${esc(PITCH.title)}</h1><p class="muted">${esc(PITCH.body)}</p>`;
+fetch("/api/pipeline")
+  .then((res) => (res.ok ? res.json() : undefined))
+  .then(
+    (found: { pipeline: { stages: Parameters<typeof stageStrip>[0] }; places: Record<string, string> } | undefined) => {
+      if (found) intro.insertAdjacentHTML("beforeend", stageStrip(found.pipeline.stages, found.places));
+    },
+  )
+  .catch(() => undefined);
 load();

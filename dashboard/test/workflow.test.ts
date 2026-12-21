@@ -303,13 +303,16 @@ describe("the workflow view", () => {
         reason: document.querySelector('[data-row="batch-a"] .row-reason')?.textContent.trim() ?? '',
       })`);
       assert.equal(simple.graph, false, "the graph waits behind show steps");
-      assert.ok(simple.rows.includes("Home previews") && simple.rows.includes("Rented batch A"), simple.rows.join());
+      assert.ok(
+        simple.rows.includes("Previews") && simple.rows.includes("Batch A: concept and views"),
+        simple.rows.join(),
+      );
       assert.match(simple.reason, /waits for a rental/);
-      const row = await browser.evaluate<[string, string]>(chipOf('[data-row="previews"]'));
+      const row = await browser.evaluate<[string, string]>(chipOf('[data-row="gate-1"]'));
       assert.deepEqual(
-        await browser.evaluate(chipOf('[data-row="cutout"]')),
+        await browser.evaluate(chipOf('[data-row="gate-2"]')),
         ["waiting-for-you", "waiting for you"],
-        "gate 2 sits with cutout, the stage that ran before it, not with the planned views",
+        "each gate of the pipeline is its own row",
       );
       assert.deepEqual(row, ["waiting-for-you", "waiting for you"]);
 
