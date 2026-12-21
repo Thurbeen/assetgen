@@ -405,7 +405,16 @@ describe("assetsmith dashboard in a browser", {
     for (const viewport of [phones[0], landscapes[0]]) {
       await at(viewport, "/review");
       const page = "document.querySelector('#main').textContent";
-      const before = await browser.evaluate<string>(page);
+      const settled = async () => {
+        let last = "";
+        for (;;) {
+          const now = await browser.evaluate<string>(page);
+          if (now === last) return now;
+          last = now;
+          await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+        }
+      };
+      const before = await settled();
       await browser.tap('[data-action="menu"]');
       await browser.until(`${SIDEBAR}.entries.length > 0`, "the sidebar to open");
       for (const key of ["j", "ArrowRight", "2"]) await browser.key(key);

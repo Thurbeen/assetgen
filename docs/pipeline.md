@@ -6,7 +6,7 @@ A project's pipeline is its list of stages, left to right. The board draws one c
 | --- | --- |
 | Fields and their meaning | `core/src/schema/pipeline.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) (`pipeline`) and [`pipeline-versions.schema.json`](../core/schemas/pipeline-versions.schema.json) |
 | Checks, versions and the board | `core/src/pipeline.ts` |
-| The editor | Settings › Pipeline in the dashboard (`/p/<project>/settings/pipeline`) |
+| The editor | Settings › Pipeline in the dashboard (`/p/<project>/settings/pipeline`): a stage list you reorder by drag or arrow buttons, and a form grouped as What, Where it runs, Who checks, Where outputs go and a folded Advanced. A store the runner does not own is read-only there. "Copy as command" shows the `pipeline save` an agent would run. |
 
 ## A stage
 

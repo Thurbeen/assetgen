@@ -83,17 +83,20 @@ function rootsSection(state: SettingsState): string {
     : state.configFile
       ? `${NEEDS_IDENTITY} The config file is <span class="mono">${esc(state.configFile)}</span>.`
       : "No config file: the store comes from --store or ASSETSMITH_STORE.";
-  return `<section class="settings-section"><h2>Storage roots</h2>
+  return `<section class="settings-card" id="storage"><h2>Storage</h2>
+  <p class="muted">Where each project keeps its assets. The synced store holds what you review; the bulk folder holds large outputs.</p>
   ${state.roots.map((r) => projectCard(state, r)).join("")}
   <dl class="roots-default">${folderRow("Default bulk root", state.bulkRoot ?? "not set", "", changeButton(state, "bulkRoot", state.roots[0]?.id ?? "", state.bulkRoot))}</dl>
-  <p class="muted">${where}</p>
-  <p><a class="btn" href="/welcome" data-wizard>Open the setup wizard</a></p></section>`;
+  <p class="muted">${where}</p></section>`;
 }
 
 function rentalSection(state: SettingsState): string {
   const { rental } = state;
   const off = rental.canAct ? "" : " disabled";
-  return `<section class="settings-section"><h2>GPU rental</h2>
+  return `<section class="settings-card" id="compute"><h2>Compute</h2>
+  <p class="muted">Stages run on the local GPU or CPU. Rented GPUs are used only while rentals are on, up to the ceiling.</p>
+  <p><button type="button" class="btn ghost" data-action="machine" aria-haspopup="dialog">Show what runs now</button></p>
+  <h3>GPU rental</h3>
   <dl class="settings-facts">
     <dt>Provider</dt><dd>${esc(rental.provider)}</dd>
     <dt>Key</dt><dd>${KEYCHAIN_TEXT[rental.keychain]}</dd>
@@ -111,7 +114,16 @@ function rentalSection(state: SettingsState): string {
   <p><button type="button" class="btn ${rental.enabled ? "ghost" : "approve"}" data-action="settings-rentals" data-enabled="${!rental.enabled}"${off}>${rental.enabled ? "Turn rentals off" : "Turn rentals on"}</button></p></section>`;
 }
 
-export const settingsBody = (state: SettingsState) => `${rootsSection(state)}${rentalSection(state)}`;
+function projectSection(state: SettingsState, title: string): string {
+  const projects = state.roots.map((r) => `<dt>${esc(r.title)}</dt><dd class="mono">${esc(r.id)}</dd>`).join("");
+  return `<section class="settings-card" id="project"><h2>Project</h2>
+  <dl class="settings-facts"><dt>Name</dt><dd>${esc(title)}</dd>${projects}</dl>
+  <p class="muted">${state.configFile ? `The name and the projects come from <span class="mono">${esc(state.configFile)}</span>.` : "No config file: the store comes from --store or ASSETSMITH_STORE."}</p>
+  <p><a class="btn" href="/welcome" data-wizard>Open the setup wizard</a></p></section>`;
+}
+
+export const settingsBody = (state: SettingsState, project: { title: string }) =>
+  `${rootsSection(state)}${rentalSection(state)}${projectSection(state, project.title)}`;
 
 async function act(path: string, body: unknown, done: string) {
   const res = await controlled(`${base}/api/settings/${path}`, { body });
