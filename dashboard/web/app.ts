@@ -628,7 +628,12 @@ async function load(force = false) {
   if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
   const settingsWanted = (r === "settings" || r === "pipeline") && (force || !state.settings);
   await Promise.all([
-    settingsWanted ? getJson<SettingsState>("/api/settings").then((s) => (state.settings = s)) : undefined,
+    settingsWanted
+      ? getJson<SettingsState>("/api/settings").then(
+          (s) => (state.settings = s),
+          (error) => (r === "settings" ? Promise.reject(error) : undefined),
+        )
+      : undefined,
     r === "pipeline" ? loadPipeline(force) : undefined,
   ]);
   render();

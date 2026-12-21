@@ -139,7 +139,7 @@ function startDrag(event: PointerEvent) {
   const id = (grip ?? chip)?.closest<HTMLElement>("[data-stage]")?.dataset.stage;
   if (!id) return;
   drag = { id, axis: grip ? "y" : "x", x: event.clientX, y: event.clientY, moved: false };
-  if (grip) event.preventDefault();
+  event.preventDefault();
 }
 
 function clearDropMarks() {
@@ -292,8 +292,9 @@ function choices(
   items: { value: string; label: string; icon?: string; note?: string; attr?: string }[],
   off: string,
   className = "",
+  label = "",
 ): string {
-  return `<div class="pl-choices ${className}" role="radiogroup">${items
+  return `<div class="pl-choices ${className}" role="radiogroup"${label ? ` aria-label="${esc(label)}"` : ""}>${items
     .map(
       (item) =>
         `<label class="pl-choice"${item.attr ?? ""}><input type="radio" name="pl-${name}" data-pipeline-field="${name}" value="${esc(item.value)}"${item.value === (current ?? "") ? " checked" : ""}${off}>${item.icon ?? ""}<span>${esc(item.label)}</span>${item.note ? `<small>${item.note}</small>` : ""}</label>`,
@@ -373,13 +374,17 @@ function whatGroup(stage: Stage, off: string): string {
     `${choices(
       "step_kind",
       stage.step_kind,
-      kinds.map((k) => ({
-        value: k,
-        label: STEP_KIND_LABELS[k],
-        icon: `<svg class="ic" aria-hidden="true"><use href="#${STAGE_ICONS[k]}"/></svg>`,
-      })),
+      [
+        { value: "", label: "Not set" },
+        ...kinds.map((k) => ({
+          value: k,
+          label: STEP_KIND_LABELS[k],
+          icon: `<svg class="ic" aria-hidden="true"><use href="#${STAGE_ICONS[k]}"/></svg>`,
+        })),
+      ],
       off,
       "pl-kinds",
+      "Step kind",
     )}
 <div class="pl-grid">
 ${field("Name on the board", `<input data-pipeline-field="label" value="${esc(stage.label)}"${off}>`, true)}
@@ -391,6 +396,7 @@ ${field(
     KINDS.map(([value, label]) => ({ value, label })),
     off,
     "pl-segmented",
+    "Type",
   ),
   true,
 )}
@@ -432,7 +438,10 @@ function whereGroup(stage: Stage, off: string, context: PipelineContext): string
           hint("Leave empty to use any local GPU."),
         )
       : "";
-  return group("Where it runs", `${choices("place", stage.place, items, off, "pl-compute")}${rentedNote}${gpu}`);
+  return group(
+    "Where it runs",
+    `${choices("place", stage.place, items, off, "pl-compute", "Where it runs")}${rentedNote}${gpu}`,
+  );
 }
 
 function whoGroup(stage: Stage, off: string): string {
@@ -452,7 +461,7 @@ function whoGroup(stage: Stage, off: string): string {
   const fields = checker
     ? `${field(
         "Who decides",
-        choices("decides", checker.decides ?? "owner", deciders, off, "pl-segmented").replaceAll(
+        choices("decides", checker.decides ?? "owner", deciders, off, "pl-segmented", "Who decides").replaceAll(
           'data-pipeline-field="decides"',
           `${target}="decides"`,
         ),
@@ -483,6 +492,7 @@ function outputsGroup(stage: Stage, off: string, context: PipelineContext): stri
       ],
       off,
       "pl-storage",
+      "Where outputs go",
     )}${hint(`Change the folders in <a href="${context.storageHref}" data-nav>Storage</a>.`)}`,
   );
 }
@@ -554,7 +564,7 @@ function palette(state: PipelineState, off: string): string {
 }
 
 function command(draft: Pipeline, state: PipelineState, context: PipelineContext): string {
-  const project = context.project ? ` --project ${context.project}` : "";
+  const project = context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : "";
   return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${state.cli} pipeline save pipeline.json${project}`;
 }
 
@@ -774,7 +784,10 @@ function toggleGate(stage: Stage, on: boolean) {
   const at = stages.indexOf(stage);
   const next = stages[at + 1];
   if (!on) {
-    if (next?.kind === "gate") stages.splice(at + 1, 1);
+    if (next?.kind === "gate") {
+      stages.splice(at + 1, 1);
+      for (const other of stages) if (other.on_pass === next.id) delete other.on_pass;
+    }
   } else if (next?.kind !== "gate") {
     stages.splice(at + 1, 0, {
       id: uniqueId(`check-${stage.id}`),
