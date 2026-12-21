@@ -20,7 +20,7 @@ const READY: Record<string, string> = {
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.task')",
-  "/settings": "document.querySelector('.roots-project')",
+  "/settings": "document.querySelector('.settings-card')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
 };
 const ROUTES = Object.keys(READY);

@@ -1689,7 +1689,7 @@ const SETTINGS_SECTIONS: { id: string; label: string; icon: IconKey; href: () =>
   { id: "agents", label: "Agents and access", icon: "agent", href: () => ROUTE_PATH.fleet },
   { id: "style", label: "Style", icon: "palette", href: () => ROUTE_PATH.overview },
 ];
-const SETTINGS_ANCHOR_SECTION: Record<string, string> = { storage: "storage", compute: "rental", project: "projects" };
+const SETTINGS_ANCHOR_SECTION: Record<string, string> = { compute: "rental", project: "projects" };
 
 function settingsShell(here: string, content: string): string {
   const nav = SETTINGS_SECTIONS.map(
@@ -1700,7 +1700,7 @@ function settingsShell(here: string, content: string): string {
 }
 
 function settingsView(): string {
-  const here = SETTINGS_ANCHOR_SECTION[location.hash.slice(1)] ?? "storage";
+  const here = SETTINGS_ANCHOR_SECTION[location.hash.slice(1)] ?? "rental";
   if (!state.settings) return settingsShell(here, waitingFor("settings", "Loading settings…"));
   return settingsShell(
     here,

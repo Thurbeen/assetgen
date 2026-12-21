@@ -210,7 +210,7 @@ export async function loadPipeline(force = false) {
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
   const loaded = (await res.json()) as PipelineState;
   editor.loaded = loaded;
-  if (!editor.dirty || force) {
+  if (!editor.dirty) {
     editor.draft = clone(loaded.pipeline);
     editor.problems = loaded.problems;
     editor.dirty = false;
