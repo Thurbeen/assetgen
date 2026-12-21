@@ -59,6 +59,10 @@ describe("spawning an agent from the Agents page", {
       stage.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     await browser.evaluate(`document.querySelector("[data-action=spawn-create]").click()`);
+    await browser.until(
+      `[...document.querySelectorAll(".spawn [data-template], .spawn [data-action=spawn-close]")].every((b) => b.disabled)`,
+      "the panel to lock while Create runs",
+    );
     await browser.until(`document.querySelector("[data-action=spawn-dispatch]")`, "the Dispatch button");
   };
 
@@ -67,6 +71,7 @@ describe("spawning an agent from the Agents page", {
     const store = join(root, "store");
     mkdirSync(store);
     mkdirSync(join(root, "applied"));
+    writeFileSync(join(root, "broken.json"), "{ not json");
     writeFileSync(join(root, "secret"), SECRET);
     const fleet = join(root, "fleet");
     writeFileSync(
@@ -74,7 +79,7 @@ describe("spawning an agent from the Agents page", {
       `#!/bin/sh
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
-  "apply "*) cat > '${join(root, "applied")}'/$(date +%s%N).json; echo '{}';;
+  "apply "*) sleep 0.5; cat > '${join(root, "applied")}'/$(date +%s%N).json; echo '{}';;
   "list "*) echo '[]';;
   *) echo '{}';;
 esac
@@ -90,6 +95,7 @@ esac
           command: [fleet],
           labels: { step: "thurcast.dev/step", asset: "thurcast.dev/asset" },
           orchestration: true,
+          templates: { broken: join(root, "broken.json") },
           access: { secret_file: join(root, "secret") },
         },
       }),
@@ -119,7 +125,7 @@ esac
     const context = await browser.evaluate<string>(`document.querySelector(".spawn-context").textContent`);
     assert.match(context, /thurcast skill/);
     assert.match(context, /default/);
-    assert.match(context, /agent cap \$0\.00 per asset/);
+    assert.match(context, /agent cap \$0\.00 per run/);
   });
 
   test("Create writes one Task, not dispatched, with the project, role, stage and asset labels", async () => {
@@ -136,7 +142,7 @@ esac
     assert.equal(task.metadata.labels["thurcast.dev/asset"], "chest,potion");
     assert.match(task.spec.brief, /thurcast skill/);
     assert.match(task.spec.brief, /--project default/);
-    assert.match(task.spec.brief, /agent cap is \$0\.00 per asset/);
+    assert.match(task.spec.brief, /agent cap is \$0\.00 per run/);
     assert.match(task.metadata.name, /^[a-z0-9][a-z0-9.-]*$/);
   });
 
@@ -149,10 +155,38 @@ esac
 
   test("Dispatch starts it", async () => {
     await spawn("lantern");
+    const before = applied().length;
     await browser.evaluate(`document.querySelector("[data-action=spawn-dispatch]").click()`);
-    await eventually(() => /^apply -f -$/m.test(log()), "the dispatch");
+    await eventually(() => /^apply -f -$/m.test(log()) && applied().length > before, "the dispatch");
     const dispatched = applied().at(-1)?.items[0];
     assert.equal(dispatched?.spec.dispatch, true);
     assert.equal(dispatched?.metadata.labels["thurcast.dev/asset"], "lantern");
+  });
+
+  test("a start the server no longer holds clears the panel and names the Task left behind", async () => {
+    await spawn("anvil");
+    const name = applied().at(-1)?.items[0].metadata.name;
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = (url, init) => String(url).endsWith("/api/fleet/dispatch")
+        ? Promise.resolve(new Response(JSON.stringify({ error: "no such start waiting" }), { status: 404 }))
+        : real(url, init);
+    })()`);
+    await browser.evaluate(`document.querySelector("[data-action=spawn-dispatch]").click()`);
+    await browser.until(`!document.querySelector("[data-action=spawn-dispatch]")`, "the panel to clear");
+    await browser.until(
+      `[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(${JSON.stringify(name)}))`,
+      "a toast naming the Task",
+    );
+  });
+
+  test("assets that are only commas are refused", async () => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    const status = await browser.evaluate<number>(`fetch(location.pathname.replace(/agents$/, "api/fleet/start"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Thurcast-Fleet": "1", "X-Thurcast-Secret": ${JSON.stringify(SECRET)} },
+      body: JSON.stringify({ template: "asset-generator", variables: { name: "comma-only", stage: "batch-a", assets: ", ," } }),
+    }).then((res) => res.status)`);
+    assert.equal(status, 400);
   });
 });

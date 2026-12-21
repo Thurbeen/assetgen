@@ -159,7 +159,7 @@ function builtInContext(config: Config) {
     `The ${NAME} skill: how to run the pipeline, read a stage and tune it`,
     `This project: ${config.id} (${config.name}), its store ${config.store}`,
     `The ${NAME} command line, pointed at the project with --project ${config.id}`,
-    `Its limits: agent cap ${cap} per asset, rentals ${rentals ? "on" : "off"}, gates a person decides stay a person's`,
+    `Its limits: agent cap ${cap} per run, rentals ${rentals ? "on" : "off"}, gates a person decides stay a person's`,
     labels.step && labels.asset
       ? "Labels that link it to its stage and assets, so it shows on the Pipeline page"
       : "No stage or asset label: set fleet.labels.step and fleet.labels.asset in the dashboard config to show it on the Pipeline page",
@@ -185,7 +185,7 @@ function builtInTemplate(config: Config, id: string): Template {
     `Run the ${NAME} command line with --project ${config.id}; every command prints JSON.`,
     known.goal,
     "Stage: {{stage}}. Assets: {{assets}}.",
-    `Stop at every gate a person decides and ask with a Question. The agent cap is ${cap} per asset: a run that would rent over it, or with no estimate, is refused (409).`,
+    `Stop at every gate a person decides and ask with a Question. The agent cap is ${cap} per run: a run whose estimate is over it, or that has no estimate, is refused (409).`,
   ].join("\n");
   return {
     budget: BUILT_IN_BUDGET,
@@ -238,8 +238,14 @@ export function templates(config: Config) {
         variables: BUILT_IN_VARIABLES,
         tasks: [],
       })),
-      ...Object.keys(control.templates).map((name) => {
-        const template = loadTemplate(config, name);
+      ...Object.keys(control.templates).flatMap((name) => {
+        let template: Template;
+        try {
+          template = loadTemplate(config, name);
+        } catch (error) {
+          console.error(`the Fleet template ${name} could not be read: ${error}`);
+          return [];
+        }
         return {
           name,
           builtIn: false,
@@ -297,6 +303,7 @@ export async function fleetAction(config: Config, who: string, action: string, b
       (template.variables ?? []).map((key) => [key, text(given[key], key).trim()]),
     ) as Record<string, string>;
     const variables = template.prepare?.(entered) ?? entered;
+    for (const [key, value] of Object.entries(variables)) text(value, key);
     const manifests = (template.tasks ?? []).map((task) => labelled(config, fill(task, variables) as Manifest));
     if (!manifests.length || manifests.some((m) => m.kind !== "Task"))
       throw new Refused(400, "a template holds Tasks only");

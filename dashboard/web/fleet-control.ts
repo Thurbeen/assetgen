@@ -268,7 +268,7 @@ const field = (label: string, control: string) =>
 
 function spawnFields(template: Template, context: SpawnContext) {
   const value = (name: string) => esc(spawn.values[name] ?? "");
-  const locked = spawn.created ? " disabled" : "";
+  const locked = spawn.created || spawn.busy ? " disabled" : "";
   if (!template.builtIn)
     return template.variables
       .map((v) => field(v, `<input id="spawn-${esc(v)}" name="${esc(v)}" value="${value(v)}"${locked}>`))
@@ -306,7 +306,7 @@ function manifestText(template: Template, context: SpawnContext) {
             .join(", ") || "none yet",
         ],
         ["stage", spawn.values.stage ?? ""],
-        ["agent cap", `${context.agentCap} per asset`],
+        ["agent cap", `${context.agentCap} per run`],
         ["budget", template.budget],
       ]
     : [
@@ -327,7 +327,7 @@ export function spawnPanel(control: FleetControl | undefined, context: SpawnCont
   const tiles = spawn.templates
     .map(
       (t) =>
-        `<button type="button" class="spawn-template${t.name === spawn.chosen ? " on" : ""}" data-action="spawn-pick" data-template="${esc(t.name)}" aria-pressed="${t.name === spawn.chosen}"${spawn.created ? " disabled" : ""}><b>${esc(t.label)}</b>${t.note ? `<span class="note">${esc(t.note)}</span>` : ""}</button>`,
+        `<button type="button" class="spawn-template${t.name === spawn.chosen ? " on" : ""}" data-action="spawn-pick" data-template="${esc(t.name)}" aria-pressed="${t.name === spawn.chosen}"${spawn.created || spawn.busy ? " disabled" : ""}><b>${esc(t.label)}</b>${t.note ? `<span class="note">${esc(t.note)}</span>` : ""}</button>`,
     )
     .join("");
   if (!template)
@@ -336,11 +336,12 @@ export function spawnPanel(control: FleetControl | undefined, context: SpawnCont
     ? `<ul class="spawn-context">${template.context.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`
     : `<div class="spawn-context">${limitsTable(template.tasks)}</div>`;
   const busy = spawn.busy ? " disabled" : "";
+  const waitsForStages = template.builtIn && !context.stages.length;
   const actions = spawn.created
     ? `<p class="note spawn-note">Created ${esc(spawn.created.names.join(", "))}, not dispatched: nothing runs until you dispatch it. Dispatch starts the session, which spends tokens. ${esc(NO_CEILING)}</p>
       <div class="spawn-actions"><button class="btn approve" data-action="spawn-dispatch"${busy}>Dispatch</button><button class="btn ghost" data-action="spawn-cancel"${busy}>Cancel, delete it</button></div>`
     : `<p class="note spawn-note">Creating writes the Task but does not start it.</p>
-      <div class="spawn-actions"><button class="btn approve" data-action="spawn-create"${busy}>Create, not dispatched</button><button class="btn ghost" data-action="spawn-close">Cancel</button></div>`;
+      <div class="spawn-actions"><button class="btn approve" data-action="spawn-create"${busy || (waitsForStages ? " disabled" : "")}>${waitsForStages ? "Loading the stages…" : "Create, not dispatched"}</button><button class="btn ghost" data-action="spawn-close"${busy}>Cancel</button></div>`;
   return `<section class="spawn panel" aria-label="Spawn an agent">
     <div class="spawn-step"><h2>1 · What should it do?</h2><div class="spawn-templates">${tiles}</div></div>
     <div class="spawn-step"><h2>2 · What it starts with</h2>${starts}${spawnFields(template, context)}</div>
@@ -349,6 +350,7 @@ export function spawnPanel(control: FleetControl | undefined, context: SpawnCont
 }
 
 async function spawnStep(action: "create" | "dispatch" | "cancel") {
+  if (spawn.busy) return;
   spawn.busy = true;
   rerender();
   try {
@@ -363,8 +365,18 @@ async function spawnStep(action: "create" | "dispatch" | "cancel") {
     }
     const created = spawn.created;
     if (!created) return;
-    const done = await post(action, { id: created.id }, action === "dispatch" ? "Dispatched" : "Cancelled and deleted");
-    if (!done) return;
+    const res = await call(action, { body: { id: created.id } });
+    const answer = (await res.json().catch(() => ({}))) as { error?: string };
+    if (res.status === 404) {
+      spawn.created = undefined;
+      return notify(
+        `The start of ${created.names.join(", ")} expired, so it was not ${action === "dispatch" ? "dispatched" : "deleted"}. It is still in Fleet: dispatch or delete it with fleet.`,
+        "error",
+      );
+    }
+    if (!res.ok) return notify(answer.error ?? `Fleet refused: ${res.status}`, "error");
+    notify(action === "dispatch" ? "Dispatched" : "Cancelled and deleted");
+    refresh();
     spawn.created = undefined;
     spawn.open = false;
     if (action === "dispatch" && created.names[0]) showAgent(created.names[0]);

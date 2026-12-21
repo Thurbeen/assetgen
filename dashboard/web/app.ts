@@ -1765,7 +1765,7 @@ function agentsView(): string {
   );
   const panel = spawnPanel(control, spawnContext());
   if (!state.fleet) return `${intro}${panel}${waitingFor("fleet", "Loading Fleet…")}`;
-  const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer, a wake and a start ask you to confirm first: each can spend tokens.</p>`;
+  const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
   const selected = selectedAgent();
   if (!selected)
     return `${intro}${panel}<div class="empty">${icon("fleet")}<p>No agent works on this project yet.${control?.orchestration ? " Spawn one above." : ' Turn on <code class="mono">orchestration</code> in the fleet entry to spawn one here.'}</p></div>${audit}`;
