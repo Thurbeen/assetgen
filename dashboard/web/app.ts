@@ -1,4 +1,4 @@
-import { handleSettingsAction, initSettings, rootsSection, type SettingsState, settingsBody } from "./settings.ts";
+import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
 import {
   CONCERNS,
   type Concern,
@@ -1677,26 +1677,35 @@ function decidedView(kind: "commented" | "approved"): string {
 const pipelineLink = () =>
   `<a class="btn ghost" href="${ROUTE_PATH.pipeline}" data-nav>${icon("lanes")} Edit stages</a>`;
 
-const SETTINGS_SECTIONS: { id: string; label: string; icon: IconKey; href: () => string }[] = [
-  { id: "pipeline", label: "Pipeline", icon: "lanes", href: () => ROUTE_PATH.pipeline },
-  { id: "step-kinds", label: CONCERNS["step-kinds"].label, icon: "images", href: () => ROUTE_PATH["step-kinds"] },
-  { id: "compute", label: CONCERNS.compute.label, icon: "gpu", href: () => ROUTE_PATH.compute },
-  { id: "rental", label: "GPU rental", icon: "rental", href: () => `${ROUTE_PATH.settings}#compute` },
-  { id: "gates", label: CONCERNS.gates.label, icon: "review", href: () => ROUTE_PATH.gates },
-  { id: "storage", label: CONCERNS.storage.label, icon: "storage", href: () => ROUTE_PATH.storage },
-  { id: "limits", label: CONCERNS.limits.label, icon: "advanced", href: () => ROUTE_PATH.limits },
-  { id: "projects", label: "Projects", icon: "folder", href: () => `${ROUTE_PATH.settings}#project` },
-  { id: "agents", label: "Agents and access", icon: "agent", href: () => ROUTE_PATH.fleet },
-  { id: "style", label: "Style", icon: "palette", href: () => ROUTE_PATH.overview },
+const concernSection = (id: Concern) => ({
+  id,
+  label: CONCERNS[id].label,
+  hint: CONCERNS[id].hint,
+  href: () => ROUTE_PATH[id],
+});
+const SETTINGS_SECTIONS: { id: string; label: string; hint: string; href: () => string }[] = [
+  { id: "pipeline", label: "Pipeline", hint: "stages and their order", href: () => ROUTE_PATH.pipeline },
+  concernSection("step-kinds"),
+  concernSection("compute"),
+  { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => `${ROUTE_PATH.settings}#compute` },
+  concernSection("gates"),
+  concernSection("storage"),
+  concernSection("limits"),
+  { id: "projects", label: "Projects", hint: "stores this app serves", href: () => `${ROUTE_PATH.settings}#project` },
+  { id: "agents", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.fleet },
+  { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.overview },
 ];
 const SETTINGS_ANCHOR_SECTION: Record<string, string> = { compute: "rental", project: "projects" };
 
 function settingsShell(here: string, content: string): string {
   const nav = SETTINGS_SECTIONS.map(
     (s) =>
-      `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}>${icon(s.icon, "sm")}<span>${s.label}</span></a>`,
+      `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}><b>${s.label}</b><small class="mono">${s.hint}</small></a>`,
   ).join("");
-  return `${head("settings", "Settings")}<div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
+  const project = state.summary?.project.name ?? "";
+  return `<header class="settings-head"><p class="settings-crumb mono">${esc(project)} / settings · ${esc(sectionPath())}</p><h1>Settings</h1>
+<p class="settings-lead">One page per concern, each with its own address. Every page says which file it writes and shows the command and the route that do the same.</p></header>
+<div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
 }
 
 function settingsView(): string {
@@ -1729,7 +1738,7 @@ const concernView = (concern: Concern) =>
       concern,
       pipelineContext(),
       concern === "storage" && state.settings
-        ? { lead: rootsSection(state.settings), configFile: state.settings.configFile }
+        ? { facts: storageFacts(state.settings, pipelineContext().project), configFile: state.settings.configFile }
         : undefined,
     ),
   );
