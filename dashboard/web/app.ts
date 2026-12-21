@@ -1,5 +1,8 @@
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody } from "./settings.ts";
 import {
+  CONCERNS,
+  type Concern,
+  concernBody,
   handlePipelineAction,
   handlePipelineChange,
   initPipeline,
@@ -507,7 +510,11 @@ type Route =
   | "gallery"
   | "fleet"
   | "settings"
-  | "pipeline";
+  | "pipeline"
+  | Concern;
+const isConcern = (r: Route): r is Concern => Object.hasOwn(CONCERNS, r);
+const editsPipeline = (r: Route) => r === "pipeline" || isConcern(r);
+const inSettings = (r: Route) => r === "settings" || editsPipeline(r);
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 function route(): Route {
   const path = sectionPath();
@@ -520,6 +527,8 @@ function route(): Route {
   if (path === "/fleet") return "fleet";
   if (path === "/settings") return "settings";
   if (path === "/settings/pipeline") return "pipeline";
+  const concern = path.startsWith("/settings/") ? path.slice("/settings/".length) : "";
+  if (Object.hasOwn(CONCERNS, concern)) return concern as Concern;
   if (path === "/monitor") return "monitor";
   if (path === "/runs") return "runs";
   if (path === "/workflow") return "workflow";
@@ -541,6 +550,9 @@ const SECTION_PATH: Record<Route, string> = {
   fleet: "/fleet",
   settings: "/settings",
   pipeline: "/settings/pipeline",
+  "step-kinds": "/settings/step-kinds",
+  compute: "/settings/compute",
+  gates: "/settings/gates",
 };
 const ROUTE_PATH = Object.fromEntries(Object.entries(SECTION_PATH).map(([r, path]) => [r, BASE + path])) as Record<
   Route,
@@ -636,7 +648,7 @@ async function load(force = false) {
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
-  const settingsWanted = (r === "settings" || r === "pipeline") && (force || !state.settings);
+  const settingsWanted = inSettings(r) && (force || !state.settings);
   await Promise.all([
     settingsWanted
       ? getJson<SettingsState>("/api/settings").then(
@@ -644,7 +656,7 @@ async function load(force = false) {
           (error) => (r === "settings" ? Promise.reject(error) : undefined),
         )
       : undefined,
-    r === "pipeline" ? loadPipeline(force) : undefined,
+    editsPipeline(r) ? loadPipeline(force) : undefined,
   ]);
   render();
 }
@@ -667,10 +679,16 @@ function onRoute() {
 const REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 const isReviewSub = (r: Route) => REVIEW_ROUTES.includes(r) && r !== "review";
 const routeLabel = (r: Route) =>
-  r === "settings" ? "Settings" : r === "pipeline" ? "Pipeline" : (navItems().find((i) => i.route === r)?.label ?? "");
+  r === "settings"
+    ? "Settings"
+    : r === "pipeline"
+      ? "Pipeline"
+      : isConcern(r)
+        ? CONCERNS[r].label
+        : (navItems().find((i) => i.route === r)?.label ?? "");
 
 const settingsLink = (className: string) =>
-  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-entry="Settings" data-tip="Settings"${current(route() === "settings" || route() === "pipeline")}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
+  `<a class="${className}" href="${ROUTE_PATH.settings}" data-nav data-entry="Settings" data-tip="Settings"${current(inSettings(route()))}>${icon("settings")}<span class="nav-label">Settings</span></a>`;
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
 const reviewing = () => route() === "review" || openAsset() !== null;
@@ -1035,6 +1053,9 @@ function render() {
     fleet: fleetView,
     settings: settingsView,
     pipeline: pipelineView,
+    "step-kinds": () => concernView("step-kinds"),
+    compute: () => concernView("compute"),
+    gates: () => concernView("gates"),
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
@@ -1654,10 +1675,17 @@ const pipelineLink = () =>
 
 const SETTINGS_SECTIONS: { id: string; label: string; icon: IconKey; href: () => string }[] = [
   { id: "pipeline", label: "Pipeline", icon: "lanes", href: () => ROUTE_PATH.pipeline },
+  { id: "step-kinds", label: CONCERNS["step-kinds"].label, icon: "images", href: () => ROUTE_PATH["step-kinds"] },
+  { id: "compute", label: CONCERNS.compute.label, icon: "gpu", href: () => ROUTE_PATH.compute },
+  { id: "rental", label: "GPU rental", icon: "rental", href: () => `${ROUTE_PATH.settings}#compute` },
+  { id: "gates", label: CONCERNS.gates.label, icon: "review", href: () => ROUTE_PATH.gates },
   { id: "storage", label: "Storage", icon: "storage", href: () => `${ROUTE_PATH.settings}#storage` },
-  { id: "compute", label: "Compute", icon: "gpu", href: () => `${ROUTE_PATH.settings}#compute` },
-  { id: "project", label: "Project", icon: "folder", href: () => `${ROUTE_PATH.settings}#project` },
+  { id: "limits", label: "Limits and routing", icon: "advanced", href: () => `${ROUTE_PATH.pipeline}#limits` },
+  { id: "projects", label: "Projects", icon: "folder", href: () => `${ROUTE_PATH.settings}#project` },
+  { id: "agents", label: "Agents and access", icon: "agent", href: () => ROUTE_PATH.fleet },
+  { id: "style", label: "Style", icon: "palette", href: () => ROUTE_PATH.overview },
 ];
+const SETTINGS_ANCHOR_SECTION: Record<string, string> = { storage: "storage", compute: "rental", project: "projects" };
 
 function settingsShell(here: string, content: string): string {
   const nav = SETTINGS_SECTIONS.map(
@@ -1668,7 +1696,7 @@ function settingsShell(here: string, content: string): string {
 }
 
 function settingsView(): string {
-  const here = location.hash.slice(1) || "storage";
+  const here = SETTINGS_ANCHOR_SECTION[location.hash.slice(1)] ?? "storage";
   if (!state.settings) return settingsShell(here, waitingFor("settings", "Loading settings…"));
   return settingsShell(
     here,
@@ -1676,21 +1704,21 @@ function settingsView(): string {
   );
 }
 
-function pipelineView(): string {
+function pipelineContext() {
   const project = BASE.startsWith("/p/") ? decodeURIComponent(BASE.slice(3)) : undefined;
   const root = state.settings?.roots.find((r) => r.id === project) ?? state.settings?.roots[0];
-  return settingsShell(
-    "pipeline",
-    pipelineBody({
-      project,
-      rentals: state.settings?.rental.enabled,
-      store: root?.store,
-      bulk: root?.bulk ?? state.settings?.bulkRoot,
-      storageHref: `${ROUTE_PATH.settings}#storage`,
-      rentalsHref: `${ROUTE_PATH.settings}#compute`,
-    }),
-  );
+  return {
+    project,
+    rentals: state.settings?.rental.enabled,
+    store: root?.store,
+    bulk: root?.bulk ?? state.settings?.bulkRoot,
+    storageHref: `${ROUTE_PATH.settings}#storage`,
+    rentalsHref: `${ROUTE_PATH.settings}#compute`,
+  };
 }
+
+const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
+const concernView = (concern: Concern) => settingsShell(concern, concernBody(concern, pipelineContext()));
 
 function fleetView(): string {
   if (!state.fleet) return `${head("fleet", "Fleet")}${waitingFor("fleet", "Loading Fleet…")}`;
@@ -2106,7 +2134,7 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
-  if (route() === "pipeline" && handlePipelineChange(target)) return;
+  if (editsPipeline(route()) && handlePipelineChange(target)) return;
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
   if (target.matches("select[data-project]"))

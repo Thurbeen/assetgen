@@ -202,10 +202,10 @@ export function checkPipeline(pipeline: Pipeline): PipelineProblem[] {
 export const pipelineErrors = (pipeline: Pipeline) =>
   checkPipeline(pipeline).filter((problem) => problem.level === "error");
 
-const versionsPath = (store: string) => join(store, "_pipeline", "pipeline.json");
+export const pipelineFile = (store: string) => join(store, "_pipeline", "pipeline.json");
 
 export function readPipelineVersions(store: string): PipelineVersions {
-  const path = versionsPath(store);
+  const path = pipelineFile(store);
   if (!existsSync(path)) return { version: 1, versions: [] };
   return parse(PipelineVersions, JSON.parse(readFileSync(path, "utf8")), path);
 }
@@ -236,7 +236,7 @@ export function savePipeline(store: string, value: unknown, at = new Date()): { 
   const document = readPipelineVersions(store);
   const n = (document.versions.at(-1)?.n ?? 0) + 1;
   document.versions.push({ n, at: at.toISOString(), pipeline });
-  writeJsonAtomic(versionsPath(store), document);
+  writeJsonAtomic(pipelineFile(store), document);
   return { version: n };
 }
 
