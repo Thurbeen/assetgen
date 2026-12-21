@@ -44,6 +44,13 @@ describe("spawning an agent from the Agents page", {
       await new Promise((r) => setTimeout(r, 25));
     }
   };
+  const click = async (selector: string) => {
+    const point = await browser.evaluate<{ x: number; y: number }>(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+    );
+    for (const type of ["mousePressed", "mouseReleased"])
+      await browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  };
   const spawn = async (assets: string) => {
     await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
     await browser.evaluate(`document.querySelector("[data-action=spawn-open]").click()`);
@@ -59,10 +66,6 @@ describe("spawning an agent from the Agents page", {
       stage.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     await browser.evaluate(`document.querySelector("[data-action=spawn-create]").click()`);
-    await browser.until(
-      `[...document.querySelectorAll(".spawn [data-template], .spawn [data-action=spawn-close]")].every((b) => b.disabled)`,
-      "the panel to lock while Create runs",
-    );
     await browser.until(`document.querySelector("[data-action=spawn-dispatch]")`, "the Dispatch button");
   };
 
@@ -79,7 +82,7 @@ describe("spawning an agent from the Agents page", {
       `#!/bin/sh
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
-  "apply "*) sleep 0.5; cat > '${join(root, "applied")}'/$(date +%s%N).json; echo '{}';;
+  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; cat > '${join(root, "applied")}'/$(date +%s%N).json; echo '{}';;
   "list "*) echo '[]';;
   *) echo '{}';;
 esac
@@ -188,5 +191,26 @@ esac
       body: JSON.stringify({ template: "asset-generator", variables: { name: "comma-only", stage: "batch-a", assets: ", ," } }),
     }).then((res) => res.status)`);
     assert.equal(status, 400);
+  });
+
+  test("typed in by hand, the panel creates on the first click and locks until Fleet answers", async () => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await click("[data-action=spawn-open]");
+    await browser.until(`document.querySelector(".spawn input[name=assets]")`, "the assets field");
+    await click(".spawn input[name=assets]");
+    await browser.type("mug");
+    writeFileSync(join(root, "hold"), "");
+    const before = applied().length;
+    await click("[data-action=spawn-create]");
+    await browser.until(
+      `[...document.querySelectorAll(".spawn [data-template], .spawn [data-action=spawn-create], .spawn [data-action=spawn-close], .spawn input")].every((b) => b.disabled)`,
+      "the panel to lock while Create runs",
+    );
+    rmSync(join(root, "hold"));
+    await browser.until(`document.querySelector("[data-action=spawn-dispatch]")`, "the Dispatch button");
+    assert.equal(applied().length, before + 1);
+    assert.equal(applied().at(-1)?.items[0].metadata.labels["thurcast.dev/asset"], "mug");
+    await click("[data-action=spawn-cancel]");
+    await eventually(() => log().includes(`delete task ${applied().at(-1)?.items[0].metadata.name}`), "the delete");
   });
 });

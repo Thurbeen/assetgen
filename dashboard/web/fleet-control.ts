@@ -163,7 +163,11 @@ const call = (path: string, init: { method?: string; body?: unknown } = {}) =>
   controlled(`${base}/api/fleet/${path}`, init);
 
 async function post(path: string, body: unknown, done: string): Promise<unknown> {
-  const res = await call(path, { body });
+  const res = await call(path, { body }).catch(() => undefined);
+  if (!res) {
+    notify("No answer from the dashboard: check the agents before trying again", "error");
+    return undefined;
+  }
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) {
     notify(data.error ?? `Fleet refused: ${res.status}`, "error");
@@ -237,7 +241,7 @@ function keepSpawnField(event: Event) {
   const field = event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.closest(".spawn")) return;
   spawn.values[field.name] = field.value;
-  if (event.type === "change" || field instanceof HTMLSelectElement) rerender();
+  rerender();
 }
 
 function pickTemplate(name: string) {
@@ -252,11 +256,11 @@ function pickTemplate(name: string) {
 async function openSpawn() {
   spawn.open = true;
   rerender();
-  const res = await call("templates", { method: "GET" });
-  if (!res.ok) {
+  const res = await call("templates", { method: "GET" }).catch(() => undefined);
+  if (!res?.ok) {
     spawn.open = false;
     rerender();
-    return notify(`No templates: ${res.status}`, "error");
+    return notify(`No templates: ${res ? res.status : "no answer"}`, "error");
   }
   spawn.templates = ((await res.json()) as { templates: Template[] }).templates;
   if (!spawn.templates.some((t) => t.name === spawn.chosen)) pickTemplate(spawn.templates[0]?.name ?? "");
@@ -365,10 +369,14 @@ async function spawnStep(action: "create" | "dispatch" | "cancel") {
     }
     const created = spawn.created;
     if (!created) return;
-    const res = await call(action, { body: { id: created.id } });
+    const res = await call(action, { body: { id: created.id } }).catch(() => undefined);
+    if (!res)
+      return notify(`No answer from the dashboard: check ${created.names.join(", ")} before trying again`, "error");
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (res.status === 404) {
       spawn.created = undefined;
+      spawn.values.name = `${spawn.chosen}-${randomSuffix()}`;
+      refresh();
       return notify(
         `The start of ${created.names.join(", ")} expired, so it was not ${action === "dispatch" ? "dispatched" : "deleted"}. It is still in Fleet: dispatch or delete it with fleet.`,
         "error",
