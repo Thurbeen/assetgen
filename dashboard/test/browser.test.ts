@@ -244,7 +244,7 @@ const chromium = findChromium();
 const touchViewports = VIEWPORTS.filter((v) => v.touch);
 const phones = VIEWPORTS.filter((v) => v.touch && v.width < v.height);
 const landscapes = VIEWPORTS.filter((v) => v.touch && v.width > v.height);
-const wide = VIEWPORTS.filter((v) => v.width > 1100 && v.height > 500);
+const wide = VIEWPORTS.filter((v) => v.width > 760 && v.height > 500);
 const narrow = VIEWPORTS.filter((v) => !wide.includes(v));
 const desktop = VIEWPORTS[0];
 
@@ -332,7 +332,7 @@ describe("assetsmith dashboard in a browser", {
 
   test("at desktop size every page shows the sidebar with every entry and marks the current one", async () => {
     for (const viewport of wide) {
-      for (const route of NAV_ROUTES) {
+      for (const route of [...NAV_ROUTES, "/settings"]) {
         await at(viewport, route);
         const side = await browser.evaluate<Sidebar>(SIDEBAR);
         assert.ok(side.shown, `${viewport.name} ${route}: the sidebar shows at the left edge`);
@@ -367,6 +367,38 @@ describe("assetsmith dashboard in a browser", {
         assert.deepEqual(after.entries, [], `${viewport.name}: following an entry closes the sidebar`);
       }
     }
+  });
+
+  test("the open sidebar takes focus, and Escape or a tap outside closes it without acting on the page", async () => {
+    const viewport = phones[0];
+    const menu = `[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE})`;
+    const expanded = () => browser.evaluate<string>(`${menu}.getAttribute("aria-expanded")`);
+    const openIt = async () => {
+      await browser.tap('[data-action="menu"]');
+      await browser.until(`${SIDEBAR}.entries.length > 0`, "the sidebar to open");
+      assert.equal(await expanded(), "true", "the menu button says the sidebar is open");
+      assert.ok(await browser.evaluate<boolean>("document.querySelector('#side').contains(document.activeElement)"));
+    };
+    await at(viewport, "/start");
+    await openIt();
+    await browser.key("Escape");
+    assert.deepEqual((await browser.evaluate<Sidebar>(SIDEBAR)).entries, [], "Escape closes it");
+    assert.equal(await expanded(), "false");
+    assert.ok(await browser.evaluate<boolean>(`document.activeElement === ${menu}`), "focus goes back to the menu");
+    await openIt();
+    const point = await browser.evaluate<{ x: number; y: number }>(
+      `(() => { const target = document.querySelector(".start-project a.btn[data-nav]"); target.scrollIntoView({ block: "center" }); const r = target.getBoundingClientRect(); return { x: innerWidth - 12, y: r.top + r.height / 2 }; })()`,
+    );
+    await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await browser.until(`${SIDEBAR}.entries.length === 0`, "a tap outside to close the sidebar");
+    await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+    assert.equal(
+      await browser.evaluate<string>("location.pathname"),
+      "/p/default/start",
+      "the tap acts on nothing else",
+    );
+    assert.equal(await expanded(), "false");
   });
 
   test("there is one navigation: no top-bar links and no bottom tabs at any size", async () => {

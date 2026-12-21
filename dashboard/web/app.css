@@ -45,7 +45,6 @@
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
   --side: 240px;
-  --rail: 64px;
   --gap: 14px;
   --pad: 26px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -272,67 +271,10 @@ main:focus-visible {
   flex: none;
   object-fit: contain;
 }
-.nav ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 2px;
-}
-.nav .group {
-  color: var(--faint);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  margin: 16px 10px 6px;
-}
-.nav a {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  padding: 0 10px;
-  border-radius: 10px;
-  color: var(--muted);
-  text-decoration: none;
-  position: relative;
-  transition:
-    background-color 0.12s,
-    color 0.12s;
-}
-.nav a .ic {
-  width: 20px;
-  height: 20px;
-}
 .nav-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.nav a:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-.nav a[aria-current="page"] {
-  background: linear-gradient(90deg, rgba(255, 107, 44, 0.2), rgba(255, 107, 44, 0.05));
-  color: var(--text);
-  font-weight: 600;
-}
-.nav a[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: -12px;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--ember);
-  box-shadow: 0 0 12px var(--ember);
-}
-.nav a[aria-current="page"] .ic {
-  color: var(--ember-2);
 }
 .side a:focus-visible,
 .seg a:focus-visible {
@@ -2094,9 +2036,6 @@ details.rules ul {
     width: 34px;
     height: 34px;
   }
-  .nav a {
-    min-height: 44px;
-  }
   .dock {
     grid-template-columns: 1fr 1fr;
   }
@@ -3362,10 +3301,6 @@ details.rules ul {
   color: var(--text);
   text-decoration: none;
   font: 700 17px var(--serif);
-}
-.sigil {
-  width: 24px;
-  height: 24px;
 }
 .side .project,
 .side .project-name {

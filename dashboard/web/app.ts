@@ -438,6 +438,7 @@ const state = {
 const app = document.getElementById("app") as HTMLElement;
 const regions = {
   side: document.getElementById("side") as HTMLElement,
+  page: document.querySelector(".page") as HTMLElement,
   bar: document.getElementById("bar") as HTMLElement,
   main: document.getElementById("main") as HTMLElement,
   more: document.getElementById("more") as HTMLDialogElement,
@@ -551,11 +552,20 @@ for (const sheet of [regions.more, regions.machine])
     if (event.target === sheet) sheet.close();
   });
 
+const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
+const menuButton = () => regions.bar.querySelector<HTMLElement>('[data-action="menu"]');
+
 function openSidebar(open: boolean) {
+  if (open === app.classList.contains("side-open")) return;
+  const focusWasInside = regions.side.contains(document.activeElement);
   app.classList.toggle("side-open", open);
-  for (const button of document.querySelectorAll('[data-action="menu"]'))
-    button.setAttribute("aria-expanded", String(open));
+  regions.page.inert = open;
+  menuButton()?.setAttribute("aria-expanded", String(open));
+  if (open) regions.side.querySelector<HTMLElement>("a, select, button")?.focus();
+  else if (focusWasInside) menuButton()?.focus();
 }
+
+narrowWindow.addEventListener("change", () => openSidebar(false));
 
 function navigate(path: string) {
   openSidebar(false);
@@ -793,7 +803,7 @@ function sidebar(): string {
 
 function appBar(): string {
   const open = app.classList.contains("side-open");
-  return `<button class="menu-button" type="button" data-action="menu" aria-controls="side" aria-expanded="${open}" aria-label="Menu">${icon("expand", "sm")}</button>
+  return `<button class="menu-button" type="button" data-action="menu" aria-controls="side" aria-expanded="${open}" aria-label="Menu">${icon("menu", "sm")}</button>
     <span class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "assetsmith")}</span></span>
     <span class="bar-gap"></span>
     ${waitingLink("waiting-pill", "wait for you")}`;
@@ -1892,7 +1902,10 @@ document.addEventListener(
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
-  if (app.classList.contains("side-open") && !target.closest("#side, [data-action='menu']")) openSidebar(false);
+  if (app.classList.contains("side-open") && !regions.side.contains(target)) {
+    event.preventDefault();
+    return openSidebar(false);
+  }
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
@@ -1911,7 +1924,7 @@ document.addEventListener("click", (event) => {
   const box = state.lightbox;
   switch (action) {
     case "menu":
-      return openSidebar(!app.classList.contains("side-open"));
+      return openSidebar(true);
     case "open-more":
       openSidebar(false);
       return regions.more.showModal();
