@@ -74,7 +74,7 @@ describe("the settings pages in a browser", {
         .filter((el) => !el.disabled)
         .map((el) => el.outerHTML.slice(0, 80));
       const mutating = [...editor.querySelectorAll('button[data-action]')]
-        .filter((b) => !['pipeline-select', 'pipeline-copy', 'pipeline-copy-command'].includes(b.dataset.action) && !b.disabled)
+        .filter((b) => !['pipeline-select', 'pipeline-copy', 'pipeline-door'].includes(b.dataset.action) && !b.disabled)
         .map((b) => b.dataset.action);
       return {
         enabled: enabled.concat(mutating),
@@ -95,6 +95,19 @@ describe("the settings pages in a browser", {
       0,
       "nothing can be dragged in a read-only store",
     );
+  });
+
+  test("a read-only store disables every choice on the concern pages", async () => {
+    for (const page of ["step-kinds", "compute", "gates", "storage", "limits"]) {
+      await browser.open(`${base}${READ_ONLY.replace("/pipeline", `/${page}`)}`, `document.querySelector('.pf-row')`);
+      assert.deepEqual(
+        await browser.evaluate<string[]>(
+          `[...document.querySelectorAll('.pf-page :is(input, select, [data-action="pipeline-pick"])')].filter((el) => !el.disabled).map((el) => el.outerHTML.slice(0, 80))`,
+        ),
+        [],
+        page,
+      );
+    }
   });
 
   test("every stage row action has an accessible name, a tooltip and a drawn icon", async () => {
@@ -214,7 +227,7 @@ describe("the settings pages in a browser", {
     await browser.viewport(viewport("desktop"));
     await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
     const sections = await browser.evaluate<string[]>(
-      `[...document.querySelectorAll('.settings-nav a')].map((a) => a.textContent.trim())`,
+      `[...document.querySelectorAll('.settings-nav a b')].map((b) => b.textContent.trim())`,
     );
     assert.deepEqual(sections, [
       "Pipeline",
@@ -237,7 +250,7 @@ describe("the settings pages in a browser", {
     await browser.open(`${base}${EDITABLE}`, ROWS);
     assert.equal(
       await browser.evaluate<string>(
-        `document.querySelector('.settings-nav [aria-current="page"]')?.textContent.trim()`,
+        `document.querySelector('.settings-nav [aria-current="page"] b')?.textContent.trim()`,
       ),
       "Pipeline",
     );

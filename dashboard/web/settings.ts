@@ -57,37 +57,34 @@ const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(b
 const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
   `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
 
-const folderRow = (label: string, path: string, facts: string, button: string) =>
-  `<div class="roots-folder"><dt>${label}</dt><dd><span class="mono roots-path">${esc(path)}</span><span class="muted">${facts}</span>${button}</dd></div>`;
-
-function projectCard(state: SettingsState, r: SettingsState["roots"][number]): string {
-  const store = folderRow(
-    "Synced store",
-    r.store,
-    r.exists ? `${free(r.freeBytes)} free · ${r.assets} asset folders` : "missing",
-    changeButton(state, "store", r.id, r.store),
-  );
-  const bulk = folderRow(
-    "Bulk folder",
-    r.bulk ?? "none: outputs go into the store",
-    r.bulk ? (r.bulkExists ? `${free(r.bulkFreeBytes)} free` : "missing") : "",
-    changeButton(state, "bulk", r.id, r.bulk),
-  );
-  const hint = r.idHint ? `<p class="roots-hint">${esc(r.idHint)}</p>` : "";
-  return `<article class="roots-project"><h3>${esc(r.title)} <span class="mono muted">${esc(r.id)}</span></h3>${hint}<dl>${store}${bulk}</dl></article>`;
-}
-
-export function rootsSection(state: SettingsState): string {
-  const where = state.canChangeRoots
-    ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.`
-    : state.configFile
-      ? `${NEEDS_IDENTITY} The config file is <span class="mono">${esc(state.configFile)}</span>.`
-      : "No config file: the store comes from --store or THURCAST_STORE.";
-  return `<section class="settings-card" id="storage"><h2>Folders</h2>
-  <p class="muted">Where each project keeps its assets. The synced store holds what you review; the bulk folder holds large outputs.</p>
-  ${state.roots.map((r) => projectCard(state, r)).join("")}
-  <dl class="roots-default">${folderRow("Default bulk root", state.bulkRoot ?? "not set", "", changeButton(state, "bulkRoot", state.roots[0]?.id ?? "", state.bulkRoot))}</dl>
-  <p class="muted">${where}</p></section>`;
+export function storageFacts(state: SettingsState, project: string | undefined) {
+  const root = state.roots.find((r) => r.id === project) ?? state.roots[0];
+  if (!root) return [];
+  const folder = (path: string, button: string) => `<span class="roots-path mono">${esc(path)}</span>${button}`;
+  return [
+    {
+      k: "Store",
+      v: folder(root.store, changeButton(state, "store", root.id, root.store)),
+      note: `synced: reviewed and kept files${root.exists ? ` · ${free(root.freeBytes)} free` : " · missing"}`,
+    },
+    {
+      k: "Bulk",
+      v: folder(root.bulk ?? "none", changeButton(state, "bulk", root.id, root.bulk)),
+      note: root.bulk
+        ? `not synced: large tries and intermediates${root.bulkExists ? ` · ${free(root.bulkFreeBytes)} free` : " · missing"}`
+        : "none set: outputs go into the store",
+      ...(root.idHint ? { warn: root.idHint } : {}),
+    },
+    {
+      k: "Changing a folder",
+      v: "moves no file",
+      note: state.canChangeRoots
+        ? `written to <span class="mono">${esc(state.configFile ?? "")}</span>, with a backup`
+        : state.configFile
+          ? esc(NEEDS_IDENTITY)
+          : "No config file: the store comes from --store or THURCAST_STORE.",
+    },
+  ];
 }
 
 function rentalSection(state: SettingsState): string {

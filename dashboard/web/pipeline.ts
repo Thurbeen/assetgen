@@ -197,9 +197,9 @@ type Editor = {
   next: number;
   open: Set<string>;
   fieldError?: { stage: string; field: string; text: string };
+  door: Door;
 };
-const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set() };
-let lastContext: PipelineContext = { storageHref: "", rentalsHref: "" };
+const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set(), door: "file" };
 
 const headers = { "content-type": "application/json" };
 
@@ -575,22 +575,38 @@ function command(draft: Pipeline, state: PipelineState, context: PipelineContext
   return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${saveCommand(state, context)}`;
 }
 
-export type ConcernExtra = { lead: string; configFile: string | null };
+export type Fact = { k: string; v: string; note: string; warn?: string };
+export type ConcernExtra = { facts: Fact[]; configFile: string | null };
+type Door = "file" | "cli" | "api";
+type Doors = Record<Door, string>;
+const DOORS: [Door, string][] = [
+  ["file", "File"],
+  ["cli", "CLI"],
+  ["api", "API"],
+];
 
-function foldersAccess(state: PipelineState, context: PipelineContext, configFile: string | null): string {
-  const project = context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : "";
-  return `<dt>Folders</dt><dd><span class="mono">${esc(configFile ?? "no config file")}</span><span class="mono">${esc(`${state.cli} settings set store|bulk|bulk-root PATH${project}`)}</span><span class="mono">POST ${esc(base)}/api/settings/roots</span><span class="muted">The store and bulk folders live in the dashboard config, not in the pipeline.</span></dd>`;
+const projectFlag = (context: PipelineContext) =>
+  context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : "";
+
+function pipelineDoors(state: PipelineState, context: PipelineContext, field: string, example: string): Doors {
+  const flag = projectFlag(context);
+  const next = state.version + 1;
+  return {
+    file: `# ${state.file}: the newest version wins, a save appends one\n# this page edits ${field} of each stage:\n${example}`,
+    cli: `${state.cli} pipeline show --json${flag}   # ${field} of every stage\n${state.cli} pipeline save pipeline.json${flag}   # saves the edited file as version ${next}`,
+    api: `GET  ${base}/api/pipeline\nPOST ${base}/api/pipeline/check   # problems, saves nothing\nPOST ${base}/api/pipeline         # { "pipeline": … } becomes version ${next}; 409 on a store the runner does not own`,
+  };
 }
 
-function accessPanel(state: PipelineState, context: PipelineContext, extra = ""): string {
-  return `<section class="pf-access" aria-label="File, CLI and API">
-<h2>${ic("terminal")} The same change from a file, the CLI or the API</h2>
-<dl>
-<dt>File</dt><dd><span class="mono">${esc(state.file)}</span><span class="muted">Every version of the pipeline; the last one is in use.</span></dd>
-<dt>CLI</dt><dd><span class="mono">${esc(saveCommand(state, context))}</span><span class="muted">Saves the pipeline in pipeline.json as the next version. The button below copies the whole command, with this page's pipeline written to pipeline.json first.</span></dd>
-<dt>API</dt><dd><span class="mono">GET ${esc(base)}/api/pipeline</span> <span class="mono">POST ${esc(base)}/api/pipeline</span><span class="muted">Reads it; saves <span class="mono">{ "pipeline": … }</span> as the next version. <span class="mono">POST ${esc(base)}/api/pipeline/check</span> checks without saving.</span></dd>
-${extra}</dl>
-<button type="button" class="btn ghost" data-action="pipeline-copy">${ic("copy")} Copy this change as a command</button></section>`;
+let shownDoor = "";
+
+function doorsPanel(doors: Doors): string {
+  shownDoor = doors[editor.door];
+  const tabs = DOORS.map(
+    ([id, label]) =>
+      `<button type="button" class="pf-door" data-action="pipeline-door" data-door="${id}" aria-pressed="${editor.door === id}">${label}</button>`,
+  ).join("");
+  return `<section class="pf-doors" aria-label="The same page for an agent"><div class="pf-doors-bar"><h3>The same page for an agent</h3>${tabs}<button type="button" class="pf-door pf-copy" data-action="pipeline-copy">${ic("copy")} Copy</button></div><pre class="mono">${esc(shownDoor)}</pre></section>`;
 }
 
 function saveBar(state: PipelineState): string {
@@ -608,7 +624,6 @@ function saveBar(state: PipelineState): string {
 }
 
 export function pipelineBody(context: PipelineContext): string {
-  lastContext = context;
   const state = editor.loaded;
   const draft = editor.draft;
   if (!state || !draft) return `<p class="muted" role="status">Loading the pipeline…</p>`;
@@ -635,7 +650,10 @@ ${palette(state, off)}
 </section>
 ${settingsPanel(selectedStage(), state, context)}
 </div>
-${accessPanel(state, context)}
+${doorsPanel({
+  ...pipelineDoors(state, context, "every field", JSON.stringify(draft.stages[0] ?? {}, null, 1)),
+  cli: command(draft, state, context),
+})}
 ${saveBar(state)}
 </div>`;
 }
@@ -774,10 +792,32 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
     case "pipeline-save":
       void save();
       return true;
+    case "pipeline-door": {
+      const door = target.closest<HTMLElement>("[data-door]")?.dataset.door;
+      if (door === "file" || door === "cli" || door === "api") editor.door = door;
+      rerender();
+      return true;
+    }
+    case "pipeline-pick": {
+      const pill = target.closest<HTMLElement>("[data-field]")?.dataset;
+      const key = pill?.field;
+      if (
+        !stage ||
+        !key ||
+        !PICKED.has(key) ||
+        target.closest("[aria-pressed]")?.getAttribute("aria-pressed") === "true"
+      )
+        return true;
+      const record = stage as Record<string, unknown>;
+      if (pill.value) record[key] = pill.value;
+      else delete record[key];
+      if (key === "place" && pill.value !== "local-gpu") delete stage.gpu;
+      changed();
+      return true;
+    }
     case "pipeline-copy": {
-      if (!editor.loaded) return true;
-      void navigator.clipboard?.writeText(command(draft, editor.loaded, lastContext)).then(
-        () => notify("Copied: paste it in a terminal to save this pipeline"),
+      void navigator.clipboard?.writeText(shownDoor).then(
+        () => notify("Copied: paste it in a terminal or a request"),
         () => notify("The clipboard refused the copy", "bad"),
       );
       return true;
@@ -787,6 +827,7 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
 }
 
 const NUMBER_FIELDS = new Set<string>(NUMBERS.map(([key]) => key));
+const PICKED = new Set(["step_kind", "place", "decides", "storage", "on_fail"]);
 const OPTIONAL_TEXT = new Set([
   "step_kind",
   "place",
@@ -919,12 +960,18 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
 
 export type Concern = "step-kinds" | "compute" | "gates" | "storage" | "limits";
 
+type Cells = { info: string; choice: string; note: string; warn?: boolean };
+
 type ConcernPage = {
   label: string;
-  intro: string;
-  columns: string[];
+  hint: string;
+  lead: string;
+  heads: [string, string, string, string];
   shows: (stage: Stage) => boolean;
-  cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext) => string[];
+  sub?: (stage: Stage) => string;
+  facts: (stages: Stage[], state: PipelineState, context: PipelineContext) => Fact[];
+  cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext) => Cells;
+  doors: (state: PipelineState, context: PipelineContext, extra?: ConcernExtra) => Doors;
 };
 
 const select = (
@@ -934,21 +981,27 @@ const select = (
   label: string,
   off: string,
 ) =>
-  `<select data-pipeline-field="${field}" aria-label="${esc(label)}"${off}>${items.map(([value, label]) => option(value, label, current)).join("")}</select>`;
+  `<select data-pipeline-field="${field}" aria-label="${esc(label)}"${off}>${items.map(([value, text]) => option(value, text, current)).join("")}</select>`;
 
 const text = (field: string, value: string | undefined, label: string, off: string) =>
   `<input data-pipeline-field="${field}" value="${esc(value ?? "")}" aria-label="${esc(label)}"${off}>`;
 
-const rentalsOffNote = (stage: Stage, context: PipelineContext) =>
-  stage.place === "rented-gpu" && context.rentals === false
-    ? hint(
-        `Rentals are off, so this stage waits. Turn them on in <a href="${context.rentalsHref}" data-nav>GPU rental</a>.`,
-        "pl-warning",
-      )
-    : "";
-
 const number = (stage: Stage, key: (typeof NUMBERS)[number][0], label: string, min: number, off: string) =>
   `<input type="number" min="${min}" step="${key === "cost_cap" ? "0.5" : "1"}" data-pipeline-field="${key}" value="${esc(stage[key] ?? "")}" aria-label="${esc(`${label} of ${stage.label}`)}"${off}>`;
+
+const pills = (
+  field: string,
+  current: string | undefined,
+  items: readonly (readonly [string, string])[],
+  label: string,
+  off: string,
+) =>
+  `<div class="pf-pills" role="group" aria-label="${esc(label)}">${items
+    .map(
+      ([value, name]) =>
+        `<button type="button" class="pf-pill" data-action="pipeline-pick" data-field="${field}" data-value="${esc(value)}" aria-pressed="${value === (current ?? "")}"${off}>${esc(name)}</button>`,
+    )
+    .join("")}</div>`;
 
 const nextStages = (stage: Stage) =>
   [
@@ -957,104 +1010,256 @@ const nextStages = (stage: Stage) =>
     ...(editor.draft?.stages ?? []).filter((s) => s.id !== stage.id).map((s) => [s.id, `go to ${s.label}`] as const),
   ] as const;
 
-const notApplicable = (why: string) => `<span class="muted">${esc(why)}</span>`;
+const fact = (k: string, v: string, note: string): Fact => ({ k: esc(k), v: esc(v), note });
 
-const stepKindsOf = (stage: Stage) =>
-  (Object.keys(STEP_KIND_LABELS) as StepKind[]).filter((k) => (stage.kind === "gate") === (k === "review"));
+const stagesCount = (count: number) => `${count} ${count === 1 ? "stage" : "stages"}`;
+
+const labelled = (label: string, control: string) => `<label><span>${esc(label)}</span>${control}</label>`;
+
+const names = (stages: Stage[]) => stages.map((stage) => stage.label).join(", ");
+
+const runs = (stage: Stage) => stage.kind !== "gate";
+
+const KIND_PILLS: [StepKind, string][] = [
+  ["image-generator", "Image"],
+  ["3d-generator", "3D"],
+  ["texture-generator", "Texture"],
+  ["cutout", "Cutout"],
+  ["retopology", "Retopology"],
+  ["bake", "Bake"],
+  ["rig", "Rig"],
+];
+
+const PLACE_NOTE: Record<string, string> = {
+  "": "Not set: the runner decides",
+  "local-gpu": "Queues behind other GPU stages",
+  "rented-gpu": "Rents a GPU while rentals are on",
+  "local-cpu": "Runs beside a GPU stage",
+  any: "First free machine",
+};
+
+const DEFAULT_PILL = ["", "Default"] as const;
+
+const ON_FAIL_PILLS = [
+  DEFAULT_PILL,
+  ["retry-once", "Retry once"],
+  ["retry-3", "Retry 3"],
+  ["back", "Back"],
+  ["block", "Block"],
+  ["skip", "Skip"],
+] as const;
+
+const LIMIT_LABELS: Record<(typeof NUMBERS)[number][0], string> = {
+  tries: "Tries",
+  keep: "Keep",
+  parallel: "At once",
+  timeout_min: "Minutes",
+  cost_cap: "Cost cap $",
+};
+
+const folderOf = (stage: Stage, context: PipelineContext) =>
+  stage.storage === "bulk"
+    ? `${context.bulk ?? context.store ?? "the store"}/ASSET/`
+    : stage.storage === "store"
+      ? `${context.store ?? "the store"}/ASSET/`
+      : "The runner picks the folder";
 
 export const CONCERNS: Record<Concern, ConcernPage> = {
   "step-kinds": {
     label: "Step kinds",
-    intro: "What each stage does. The step kind picks the stage's icon and what its column shows.",
-    columns: ["Step kind"],
+    hint: "what each stage is",
+    lead: "The kind of work a stage does. The kind gives the stage its icon on every page.",
+    heads: ["Stage", "Covers the steps", "Step kind", "Effect"],
     shows: () => true,
-    cells: (stage, off) => [
-      select(
-        "step_kind",
-        stage.step_kind,
-        [
-          ...(stage.kind === "gate" && stage.step_kind ? [] : [["", "Not set"] as const]),
-          ...stepKindsOf(stage).map((k) => [k, STEP_KIND_LABELS[k]] as const),
-        ],
-        `Step kind of ${stage.label}`,
-        off,
+    facts: (stages) => [
+      fact("Kinds", String(KIND_PILLS.length + 1), esc(Object.values(STEP_KIND_LABELS).join(", "))),
+      fact("A gate", "is always a review", "its kind cannot change"),
+      fact(
+        "Not set",
+        String(stages.filter((stage) => !stage.step_kind).length),
+        "a stage with no kind shows the plain stage icon",
       ),
     ],
+    cells: (stage, off) =>
+      stage.kind === "gate"
+        ? { info: esc(stage.steps.join(", ")), choice: `<b>Review</b>`, note: "Fixed for a gate" }
+        : {
+            info: esc(stage.steps.join(", ")),
+            choice: pills(
+              "step_kind",
+              stage.step_kind,
+              [["", "Not set"], ...KIND_PILLS],
+              `Step kind of ${stage.label}`,
+              off,
+            ),
+            note: "Icon and label on the board",
+          },
+    doors: (state, context) =>
+      pipelineDoors(state, context, "step_kind", `{ "id": "batch-b", "step_kind": "3d-generator" }`),
   },
   compute: {
     label: "Compute",
-    intro: "Where each stage runs, on which GPU, and which worker runs it. Gates run nothing.",
-    columns: ["Where it runs", "Local GPU name", "Worker"],
-    shows: () => true,
-    cells: (stage, off, state, context) =>
-      stage.kind === "gate"
-        ? [notApplicable("a gate runs nothing"), "", ""]
-        : [
-            select(
-              "place",
-              stage.place,
-              [
-                ["", "Not set"],
-                ...(Object.entries(state.places) as [string, string][]).map(
-                  ([value, label]) =>
-                    [value, value === "rented-gpu" && context.rentals === false ? `${label} (off)` : label] as const,
-                ),
-              ],
-              `Where ${stage.label} runs`,
-              off,
-            ) + rentalsOffNote(stage, context),
-            text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"),
-            text("worker", stage.worker, `Worker of ${stage.label}`, off),
+    hint: "which machine per stage",
+    lead: "The machines this project can use, and which one runs each stage.",
+    heads: ["Stage", "Covers the steps", "Runs on", "Effect"],
+    shows: runs,
+    facts: (stages, _state, context) => [
+      fact(
+        "Local GPU",
+        stagesCount(stages.filter((stage) => stage.place === "local-gpu").length),
+        "one GPU stage runs at a time",
+      ),
+      {
+        k: "Rented GPU",
+        v: context.rentals === undefined ? "unknown" : context.rentals ? "on" : "off",
+        note: `providers and keys are on <a href="${context.rentalsHref}" data-nav>GPU rental</a>`,
+      },
+      fact(
+        "Local CPU",
+        stagesCount(stages.filter((stage) => stage.place === "local-cpu").length),
+        "cut-out, retopology, bake and rig need no GPU",
+      ),
+    ],
+    cells: (stage, off, _state, context) => {
+      const rentedOff = stage.place === "rented-gpu" && context.rentals === false;
+      return {
+        info: esc(stage.steps.join(", ")),
+        choice: pills(
+          "place",
+          stage.place,
+          [
+            DEFAULT_PILL,
+            ["local-gpu", "Local GPU"],
+            ["rented-gpu", context.rentals === false ? "Rented GPU (off)" : "Rented GPU"],
+            ["local-cpu", "Local CPU"],
+            ["any", "Any"],
           ],
+          `Where ${stage.label} runs`,
+          off,
+        ),
+        note: `<span>${
+          rentedOff
+            ? `Rentals are off, so this stage waits. Turn them on in <a href="${context.rentalsHref}" data-nav>GPU rental</a>.`
+            : esc(PLACE_NOTE[stage.place ?? ""])
+        }</span><span class="pf-inline">${labelled("GPU name", text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"))}${labelled("Worker", text("worker", stage.worker, `Worker of ${stage.label}`, off))}</span>`,
+        warn: rentedOff,
+      };
+    },
+    doors: (state, context) =>
+      pipelineDoors(
+        state,
+        context,
+        "place, gpu and worker",
+        `{ "id": "batch-b", "place": "local-gpu", "gpu": "gpu0", "worker": "shape" }`,
+      ),
   },
   gates: {
     label: "Gates",
-    intro: "Who decides at each gate, and what they look at. Add or remove a gate on the Pipeline page.",
-    columns: ["Who decides", "What they review"],
+    hint: "who decides, on what",
+    lead: "The stages where assets stop until someone decides, who that is and what they look at.",
+    heads: ["Gate", "What the decider reviews", "Who decides", "Effect"],
     shows: (stage) => stage.kind === "gate",
-    cells: (stage, off) => [
-      select("decides", stage.decides ?? "owner", DECIDERS, `Who decides at ${stage.label}`, off),
-      text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
-    ],
+    sub: (stage) => `${stage.id} · guards ${stage.steps.join(", ")}`,
+    facts: (stages) => {
+      const agent = stages.filter((stage) => stage.decides === "agent").length;
+      return [
+        fact("Human gates", `${stages.length - agent} of ${stages.length}`, "the others are decided by an agent"),
+        fact("Agent gates", String(agent), "an agent decides; they never show in Review"),
+        fact("A gate", "is a stage", "add, move or remove gates on the Pipeline page"),
+      ];
+    },
+    cells: (stage, off) => ({
+      info: text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
+      choice: pills(
+        "decides",
+        stage.decides ?? "owner",
+        [
+          ["owner", "Owner"],
+          ["editor", "Editor"],
+          ["agent", "Agent"],
+        ],
+        `Who decides at ${stage.label}`,
+        off,
+      ),
+      note:
+        stage.decides === "agent" ? "No person is asked; it never shows in Review" : "Shows in Review until decided",
+      warn: stage.decides === "agent",
+    }),
+    doors: (state, context) =>
+      pipelineDoors(
+        state,
+        context,
+        "decides and reviews",
+        `{ "id": "gate-2", "kind": "gate", "decides": "owner", "reviews": "the views on their cut-outs" }`,
+      ),
   },
   storage: {
     label: "Storage",
-    intro: "The project's folders, and which one each stage writes its outputs to. Gates write nothing.",
-    columns: ["Where outputs go"],
-    shows: () => true,
-    cells: (stage, off, _state, context) => [
-      stage.kind === "gate"
-        ? notApplicable("a gate writes nothing")
-        : select(
-            "storage",
-            stage.storage,
-            [
-              ["", "Runner default"],
-              ["store", `Synced store${context.store ? `: ${context.store}` : ""}`],
-              ["bulk", `Bulk folder${context.bulk ? `: ${context.bulk}` : ": none set, so the store"}`],
-            ],
-            `Where ${stage.label} writes`,
-            off,
-          ),
-    ],
+    hint: "where files are kept",
+    lead: "The two folders of the project, and which one each stage writes its outputs to.",
+    heads: ["Stage", "Hands on", "Outputs go to", "Folder"],
+    shows: runs,
+    facts: () => [],
+    cells: (stage, off, _state, context) => ({
+      info: esc(stage.output ?? "—"),
+      choice: pills(
+        "storage",
+        stage.storage,
+        [DEFAULT_PILL, ["store", "Store"], ["bulk", "Bulk"]],
+        `Where ${stage.label} writes`,
+        off,
+      ),
+      note: stage.storage
+        ? `<span class="mono">${esc(folderOf(stage, context))}</span>`
+        : esc(folderOf(stage, context)),
+    }),
+    doors: (state, context, extra) => {
+      const flag = projectFlag(context);
+      return {
+        file: `# ${extra?.configFile ?? "the dashboard config"}\n{ "projects": [ ${JSON.stringify({ id: context.project ?? "default", store: context.store, ...(context.bulk ? { bulk: context.bulk } : {}) })} ] }\n\n# ${state.file}\n{ "id": "batch-b", "storage": "bulk" }`,
+        cli: `${state.cli} settings get${flag}\n${state.cli} settings set store PATH --check${flag}\n${state.cli} settings set bulk PATH --confirm-empty${flag}\n${state.cli} pipeline save pipeline.json${flag}`,
+        api: `GET  ${base}/api/settings\nPOST ${base}/api/settings/roots   # { "store" | "bulk": PATH, "check"?: true, "confirmEmpty"?: true }\nPOST ${base}/api/pipeline         # version ${state.version + 1}`,
+      };
+    },
   },
   limits: {
     label: "Limits and routing",
-    intro:
-      "How many tries a stage makes and keeps, how long and how much it may take, and where an asset goes after it passes or fails. Empty means the runner's default.",
-    columns: [...NUMBERS.map(([, label]) => label), "When it passes", "When it fails"],
+    hint: "tries, cost, what is next",
+    lead: "How hard each stage tries, what it may cost, and where an asset goes when the stage passes or fails.",
+    heads: ["Stage", "Limits", "When it fails", "When it passes"],
     shows: () => true,
-    cells: (stage, off) => [
-      ...NUMBERS.map(([key, label, min]) =>
+    facts: (stages) => {
+      const capped = stages.filter((stage) => stage.cost_cap !== undefined);
+      const optional = stages.filter((stage) => stage.optional);
+      return [
+        fact(
+          "Cost cap",
+          capped.length ? capped.map((stage) => `$${stage.cost_cap}`).join(", ") : "none",
+          esc(capped.length ? `set on ${names(capped)}` : "no stage has a cost cap"),
+        ),
+        fact("GPU jobs at once", "1", "an 8 GB card runs one GPU stage at a time"),
+        fact(
+          "Optional stages",
+          optional.length ? String(optional.length) : "none",
+          esc(optional.length ? names(optional) : "an optional stage can be skipped per asset"),
+        ),
+      ];
+    },
+    cells: (stage, off) => ({
+      info:
         stage.kind === "gate"
-          ? key === "tries"
-            ? notApplicable("a gate runs nothing")
-            : ""
-          : number(stage, key, label, min, off),
+          ? `<span class="pf-note">A gate makes no tries; it waits for its decider</span>`
+          : `<div class="pf-limits">${NUMBERS.map(([key, , min]) => labelled(LIMIT_LABELS[key], number(stage, key, LIMIT_LABELS[key], min, off))).join("")}</div>`,
+      choice: pills("on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
+      note: select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
+    }),
+    doors: (state, context) =>
+      pipelineDoors(
+        state,
+        context,
+        "the limits",
+        `{ "id": "batch-b", "tries": 4, "keep": 1, "parallel": 1, "timeout_min": 30, "cost_cap": 2, "on_pass": "next", "on_fail": "retry-once" }`,
       ),
-      select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
-      select("on_fail", stage.on_fail, ON_FAIL, `What ${stage.label} does when it fails`, off),
-    ],
   },
 };
 
@@ -1067,38 +1272,61 @@ function hiddenProblems(shown: Stage[]): string {
   return problemList(hidden);
 }
 
+function changeCount(): number {
+  const before = editor.loaded?.pipeline.stages ?? [];
+  const after = editor.draft?.stages ?? [];
+  const old = new Map(before.map((stage) => [stage.id, stage as Record<string, unknown>]));
+  let count = before.map((stage) => stage.id).join() === after.map((stage) => stage.id).join() ? 0 : 1;
+  for (const stage of after as Record<string, unknown>[]) {
+    const was = old.get(stage.id as string);
+    if (!was) continue;
+    for (const key of new Set([...Object.keys(stage), ...Object.keys(was)]))
+      if (JSON.stringify(stage[key]) !== JSON.stringify(was[key])) count += 1;
+  }
+  return count;
+}
+
+function saveStatus(state: PipelineState): string {
+  if (!state.editable) return `<p class="pf-saved">${ic("lock")} Read-only</p>`;
+  const count = changeCount();
+  if (!count)
+    return `<p class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</p>`;
+  const errors = editor.problems.filter((p) => p.level === "error").length;
+  return `<div class="pf-dirty"><span role="status">${count} unsaved ${count === 1 ? "change" : "changes"}${errors ? ` · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : ""}</span>
+<button type="button" class="pf-discard" data-action="pipeline-revert">Discard</button>
+<button type="button" class="pf-save" data-action="pipeline-save"${errors || editor.saving ? " disabled" : ""}>${editor.saving ? "Saving…" : `Save as version ${state.version + 1}`}</button></div>`;
+}
+
 export function concernBody(concern: Concern, context: PipelineContext, extra?: ConcernExtra): string {
-  lastContext = context;
   const page = CONCERNS[concern];
   const state = editor.loaded;
   const draft = editor.draft;
   if (!state || !draft) return `<p class="muted" role="status">Loading the pipeline…</p>`;
   const off = state.editable ? "" : " disabled";
   const stages = draft.stages.filter(page.shows);
+  const facts = extra?.facts.length ? extra.facts : page.facts(stages, state, context);
   const rows = stages
-    .map(
-      (stage) =>
-        `<tr class="pf-row${problemsOf(stage.id).some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}"><th scope="row">${stageIcon(stage)} ${esc(stage.label)} <span class="mono muted">${esc(stage.id)}</span>${problemList(problemsOf(stage.id))}</th>${page
-          .cells(stage, off, state, context)
-          .map((cell) => `<td>${cell}</td>`)
-          .join("")}</tr>`,
-    )
+    .map((stage) => {
+      const cells = page.cells(stage, off, state, context);
+      const errored = problemsOf(stage.id).some((p) => p.level === "error");
+      return `<tr class="pf-row${errored ? " has-error" : ""}" data-stage="${esc(stage.id)}">
+<th scope="row"><b>${stageIcon(stage)} ${esc(stage.label)}</b><small class="mono">${esc(page.sub?.(stage) ?? stage.id)}</small>${problemList(problemsOf(stage.id))}</th>
+<td>${cells.info}</td><td>${cells.choice}</td><td class="pf-note${cells.warn ? " is-warn" : ""}">${cells.note}</td></tr>`;
+    })
     .join("");
-  const version = state.version ? `version ${state.version}, ` : "";
   const lock = state.editable
     ? ""
     : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
-  return `<div class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}">
-<h2>${esc(page.label)}</h2>
-<p class="pl-intro">${esc(page.intro)} Each save is the next pipeline version. <span class="muted">In use: ${version}${SOURCE_TEXT[state.source]}.</span></p>
+  const writes = concern === "storage" && extra?.configFile ? `${extra.configFile} and ${state.file}` : state.file;
+  return `<section class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}" aria-label="${esc(page.label)}">
+<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(writes)}</p><h2>${esc(page.label)}</h2><p class="pf-lead">${esc(page.lead)}</p></div>${saveStatus(state)}</div>
 ${lock}${problemList(problemsOf(undefined))}${hiddenProblems(stages)}
-${extra?.lead ?? ""}
+<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>
 ${
   stages.length
-    ? `<table class="pf-table"><thead><tr><th scope="col">Stage</th>${page.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`
+    ? `<div class="pf-table-wrap"><table class="pf-table"><thead><tr>${page.heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`
     : `<p class="muted">No stage of this pipeline has this setting.</p>`
 }
-${accessPanel(state, context, extra ? foldersAccess(state, context, extra.configFile) : "")}
-${saveBar(state)}
-</div>`;
+${doorsPanel(page.doors(state, context, extra))}
+</section>`;
 }

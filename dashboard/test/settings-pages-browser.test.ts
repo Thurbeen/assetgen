@@ -19,11 +19,23 @@ type Stage = Record<string, unknown> & { id: string };
 type Saved = { version: number; pipeline: { stages: Stage[] } };
 
 const PAGES = [
-  { path: "/settings/step-kinds", label: "Step kinds" },
-  { path: "/settings/compute", label: "Compute" },
-  { path: "/settings/gates", label: "Gates" },
-  { path: "/settings/storage", label: "Storage" },
-  { path: "/settings/limits", label: "Limits and routing" },
+  {
+    path: "/settings/step-kinds",
+    label: "Step kinds",
+    heads: ["Stage", "Covers the steps", "Step kind", "Effect"],
+  },
+  { path: "/settings/compute", label: "Compute", heads: ["Stage", "Covers the steps", "Runs on", "Effect"] },
+  {
+    path: "/settings/gates",
+    label: "Gates",
+    heads: ["Gate", "What the decider reviews", "Who decides", "Effect"],
+  },
+  { path: "/settings/storage", label: "Storage", heads: ["Stage", "Hands on", "Outputs go to", "Folder"] },
+  {
+    path: "/settings/limits",
+    label: "Limits and routing",
+    heads: ["Stage", "Limits", "When it fails", "When it passes"],
+  },
 ];
 
 const SECTIONS = [
@@ -57,10 +69,25 @@ describe("one settings page per pipeline concern, in a browser", {
 
   const setField = (stage: string, field: string, value: string) =>
     browser.evaluate(`(() => {
-      const input = document.querySelector('.pf-row[data-stage="${stage}"] [data-pipeline-field="${field}"]');
+      const row = document.querySelector('.pf-row[data-stage="${stage}"]');
+      const pill = row.querySelector('[data-action="pipeline-pick"][data-field="${field}"][data-value=' + JSON.stringify(${JSON.stringify(value)}) + ']');
+      if (pill) return pill.click();
+      const input = row.querySelector('[data-pipeline-field="${field}"]');
       input.value = ${JSON.stringify(value)};
       input.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
+
+  const picked = (stage: string, field: string) =>
+    browser.evaluate<string>(
+      `document.querySelector('.pf-row[data-stage="${stage}"] [data-action="pipeline-pick"][data-field="${field}"][aria-pressed="true"]')?.dataset.value ?? ""`,
+    );
+
+  const door = async (tab: string) => {
+    await browser.evaluate(
+      `[...document.querySelectorAll('.pf-doors [data-action="pipeline-door"]')].find((b) => b.textContent.trim() === ${JSON.stringify(tab)}).click()`,
+    );
+    return browser.evaluate<string>(`document.querySelector('.pf-doors pre').textContent`);
+  };
 
   const saveAndWait = async (before: number) => {
     await browser.evaluate(`document.querySelector('[data-action="pipeline-save"]').click()`);
@@ -106,28 +133,48 @@ describe("one settings page per pipeline concern, in a browser", {
   for (const page of PAGES)
     test(`${page.path} opens its own page and shows its file, command and route`, async () => {
       await browser.open(`${base}/p/orchard${page.path}`, ROWS);
-      const shown = await browser.evaluate<{ title: string; current: string; heading: string; access: string }>(`({
+      const shown = await browser.evaluate<{
+        title: string;
+        current: string;
+        crumb: string;
+        heading: string;
+        writes: string;
+        facts: number;
+        heads: string[];
+      }>(`({
         title: document.title,
         current: document.querySelector('.settings-nav [aria-current="page"]')?.getAttribute('href') ?? '',
+        crumb: document.querySelector('.settings-crumb')?.textContent ?? '',
         heading: document.querySelector('.pf-page h2')?.textContent ?? '',
-        access: document.querySelector('.pf-access')?.textContent ?? '',
+        writes: document.querySelector('.pf-writes')?.textContent ?? '',
+        facts: document.querySelectorAll('.pf-fact').length,
+        heads: [...document.querySelectorAll('.pf-table thead th')].map((th) => th.textContent.trim()),
       })`);
       assert.match(shown.title, new RegExp(` · ${page.label}$`));
       assert.equal(shown.current, `/p/orchard${page.path}`);
-      assert.match(shown.heading, new RegExp(page.label));
-      assert.ok(shown.access.includes(join(store, "_pipeline", "pipeline.json")), shown.access);
-      assert.match(shown.access, /thurcast pipeline save pipeline\.json --project 'orchard'/);
-      assert.match(shown.access, /POST \/p\/orchard\/api\/pipeline/);
+      assert.match(shown.crumb, new RegExp(`Orchard / settings · ${page.path}$`));
+      assert.equal(shown.heading, page.label);
+      assert.match(shown.writes, /^writes /);
+      assert.ok(shown.writes.includes(join(store, "_pipeline", "pipeline.json")), shown.writes);
+      assert.equal(shown.facts, 3);
+      assert.deepEqual(shown.heads, page.heads);
+      assert.ok((await door("File")).includes(join(store, "_pipeline", "pipeline.json")));
+      assert.match(await door("CLI"), /thurcast pipeline save pipeline\.json --project 'orchard'/);
+      assert.match(await door("API"), /POST \/p\/orchard\/api\/pipeline/);
       const unnamed = await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('.pf-row select, .pf-row input')].filter((el) => !el.getAttribute('aria-label')?.trim()).map((el) => el.dataset.pipelineField)`,
+        `[...document.querySelectorAll('.pf-row select, .pf-row input, .pf-row [role="group"]')].filter((el) => !el.getAttribute('aria-label')?.trim()).map((el) => el.outerHTML.slice(0, 60))`,
       );
       assert.deepEqual(unnamed, [], "every control names its field and its stage");
     });
 
   test("the Settings section list links every concern, each to its own place", async () => {
     await browser.open(`${base}/p/orchard/settings/compute`, ROWS);
-    const links = await browser.evaluate<{ label: string; href: string }[]>(
-      `[...document.querySelectorAll('.settings-nav a')].map((a) => ({ label: a.textContent.trim(), href: a.getAttribute('href') }))`,
+    const links = await browser.evaluate<{ label: string; href: string; hint: string }[]>(
+      `[...document.querySelectorAll('.settings-nav a')].map((a) => ({ label: a.querySelector('b').textContent.trim(), hint: a.querySelector('small')?.textContent ?? '', href: a.getAttribute('href') }))`,
+    );
+    assert.ok(
+      links.every((link) => link.hint),
+      "each page card says what the page holds",
     );
     assert.deepEqual(
       links.map((link) => link.label),
@@ -139,7 +186,7 @@ describe("one settings page per pipeline concern, in a browser", {
     await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
     assert.deepEqual(
       await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('.settings-nav [aria-current="page"]')].map((a) => a.textContent.trim())`,
+        `[...document.querySelectorAll('.settings-nav [aria-current="page"] b')].map((b) => b.textContent.trim())`,
       ),
       ["GPU rental"],
       "/settings holds the rental and project cards, so Storage is not its current entry",
@@ -177,12 +224,99 @@ describe("one settings page per pipeline concern, in a browser", {
     assert.equal(await pipelinePageValue("finish", "place"), "local-cpu");
   });
 
+  test("changing one stage's compute appends a version in which only that field changed", async () => {
+    const before = await saved();
+    await browser.open(`${base}/p/orchard/settings/compute`, ROWS);
+    const pressed = await picked("cutout", "place");
+    const next = pressed === "local-cpu" ? "any" : "local-cpu";
+    await setField("cutout", "place", next);
+    const dirty = await browser.evaluate<{ text: string; save: string }>(`({
+      text: document.querySelector('.pf-dirty')?.textContent ?? '',
+      save: document.querySelector('[data-action="pipeline-save"]')?.textContent.trim() ?? '',
+    })`);
+    assert.match(dirty.text, /1 unsaved change\b/);
+    assert.equal(dirty.save, `Save as version ${before.version + 1}`);
+    await saveAndWait(before.version);
+    const after = await saved();
+    const changes = after.pipeline.stages.flatMap((stage, index) => {
+      const old = before.pipeline.stages[index] ?? {};
+      return [...new Set([...Object.keys(stage), ...Object.keys(old)])]
+        .filter((key) => JSON.stringify(stage[key]) !== JSON.stringify((old as Stage)[key]))
+        .map((key) => `${stage.id}.${key}`);
+    });
+    assert.deepEqual(changes, ["cutout.place"]);
+    assert.equal(after.version, before.version + 1);
+    await browser.until(
+      `(document.querySelector('.pf-saved')?.textContent ?? '').includes('Pipeline version ${after.version} is in use')`,
+      "the saved version line",
+    );
+  });
+
+  test("a choice goes back to its default, and the saved stage no longer has the field", async () => {
+    const before = await saved();
+    await browser.open(`${base}/p/orchard/settings/storage`, ROWS);
+    await setField("cutout", "storage", "bulk");
+    await saveAndWait(before.version);
+    const middle = await saved();
+    assert.equal(middle.pipeline.stages.find((stage) => stage.id === "cutout")?.storage, "bulk");
+    await browser.until(`!document.querySelector('.pf-dirty')`, "the saved page");
+    await setField("cutout", "storage", "");
+    assert.equal(await picked("cutout", "storage"), "");
+    await saveAndWait(middle.version);
+    const after = await saved();
+    assert.equal("storage" in (after.pipeline.stages.find((stage) => stage.id === "cutout") ?? {}), false);
+  });
+
+  test("Limits and routing routes every stage, gates included, and limits only the stages that run", async () => {
+    const stages = (await saved()).pipeline.stages;
+    await browser.open(`${base}/p/orchard/settings/limits`, ROWS);
+    assert.deepEqual(
+      await browser.evaluate<string[]>(`[...document.querySelectorAll('.pf-row')].map((row) => row.dataset.stage)`),
+      stages.map((stage) => stage.id),
+    );
+    const gate = stages.find((stage) => stage.kind === "gate")?.id;
+    assert.equal(
+      await browser.evaluate<number>(
+        `document.querySelectorAll('.pf-row[data-stage="${gate}"] input[type="number"]').length`,
+      ),
+      0,
+    );
+    assert.equal(
+      await browser.evaluate<number>(
+        `document.querySelectorAll('.pf-row[data-stage="${gate}"] [data-field="on_fail"]').length > 0`,
+      ),
+      true,
+    );
+  });
+
+  test("Compute and Storage list the stages that run, not the gates", async () => {
+    const runs = (await saved()).pipeline.stages.filter((stage) => stage.kind !== "gate").map((stage) => stage.id);
+    for (const page of ["compute", "storage"]) {
+      await browser.open(`${base}/p/orchard/settings/${page}`, ROWS);
+      assert.deepEqual(
+        await browser.evaluate<string[]>(`[...document.querySelectorAll('.pf-row')].map((row) => row.dataset.stage)`),
+        runs,
+        page,
+      );
+    }
+  });
+
+  test("Discard drops the page's unsaved changes", async () => {
+    await browser.open(`${base}/p/orchard/settings/step-kinds`, ROWS);
+    const was = await picked("previews", "step_kind");
+    await setField("previews", "step_kind", was === "rig" ? "bake" : "rig");
+    assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 1);
+    await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
+    assert.equal(await picked("previews", "step_kind"), was);
+    assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 0);
+  });
+
   test("Compute says a stage on a rented GPU waits while rentals are off", async () => {
     await browser.open(`${base}/p/orchard/settings/compute`, ROWS);
     const shown = await browser.evaluate<{ option: string; rented: string; local: string }>(`(() => {
       const row = (id) => document.querySelector('.pf-row[data-stage="' + id + '"]');
       return {
-        option: row("batch-b").querySelector('[data-pipeline-field="place"] option[value="rented-gpu"]').textContent,
+        option: row("batch-b").querySelector('[data-action="pipeline-pick"][data-value="rented-gpu"]').textContent,
         rented: row("batch-b").textContent,
         local: row("cutout").textContent,
       };
@@ -192,13 +326,14 @@ describe("one settings page per pipeline concern, in a browser", {
     assert.doesNotMatch(shown.local, /Rentals are off/);
   });
 
-  test("Storage shows the project's folders and saves where each stage writes", async () => {
+  test("Storage shows the project's folders, each with its Change button, and saves where each stage writes", async () => {
     const before = (await saved()).version;
     await browser.open(`${base}/p/orchard/settings/storage`, ROWS);
-    assert.equal(
-      await browser.evaluate<string>(`document.querySelector('.roots-project .roots-path')?.textContent ?? ''`),
-      store,
-    );
+    const facts = await browser.evaluate<{ store: string; buttons: string[] }>(`({
+      store: document.querySelector('.pf-fact .roots-path')?.textContent ?? '',
+      buttons: [...document.querySelectorAll('.pf-fact [data-action="settings-root"]')].map((b) => b.dataset.field),
+    })`);
+    assert.deepEqual(facts, { store, buttons: ["store", "bulk"] });
     await setField("cutout", "storage", "bulk");
     await saveAndWait(before);
     assert.equal((await stageOf("cutout"))?.storage, "bulk");
@@ -222,11 +357,11 @@ describe("one settings page per pipeline concern, in a browser", {
       `[...document.querySelectorAll(".roots-path")].some((path) => path.textContent === ${JSON.stringify(target)})`,
       "the new bulk folder",
     );
-    const kept = await browser.evaluate<{ value: string; bar: string }>(`({
-      value: document.querySelector('.pf-row[data-stage="batch-b"] [data-pipeline-field="storage"]').value,
-      bar: document.querySelector('.pl-savebar-text').textContent,
-    })`);
-    assert.deepEqual(kept, { value: "store", bar: "Unsaved changes" });
+    assert.equal(await picked("batch-b", "storage"), "store");
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('.pf-dirty')?.textContent ?? ''`),
+      /1 unsaved change\b/,
+    );
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
   });
 
@@ -270,7 +405,7 @@ describe("one settings page per pipeline concern, in a browser", {
       for (const page of PAGES) {
         await browser.open(`${base}/p/orchard${page.path}`, ROWS);
         const fit = await browser.evaluate<{ wide: number; lastShown: boolean }>(`(() => {
-          const last = [...document.querySelectorAll('.pf-row td:last-child select, .pf-row td:last-child input')].at(-1);
+          const last = [...document.querySelectorAll('.pf-row td:last-child :is(select, input, button)')].at(-1);
           last?.scrollIntoView({ block: "center", inline: "end" });
           const box = last?.getBoundingClientRect();
           return { wide: document.documentElement.scrollWidth - innerWidth, lastShown: !box || (box.right <= innerWidth && box.left >= 0) };
