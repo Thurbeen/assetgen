@@ -37,7 +37,8 @@ import {
   type Todo,
 } from "./plan.ts";
 import { assertRunnerStore, PIPELINE, readQueue, Refusal, stagesHeldAfter, stoppedAfter, writeEntry } from "./queue.ts";
-import type { BatchState, QueueEntry, RunnerEvent, Worker } from "./schema.ts";
+import type { Batch, BatchState, QueueEntry, RunnerEvent, StorageRoot, Worker } from "./schema.ts";
+import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
   gpuProcessesOf,
@@ -98,13 +99,16 @@ const variantNameOf = (job: PlannedJob): string => {
   return typeof asked === "string" ? asked : DEFAULT_VARIANT;
 };
 
-const workerNameOf = (job: PlannedJob): string =>
-  job.batch.stages.find((stage) => stage.stage === job.stage)?.worker ?? "";
+const definitionOf = (job: PlannedJob) => job.batch.stages.find((stage) => stage.stage === job.stage);
+
+const workerNameOf = (job: PlannedJob): string => definitionOf(job)?.worker ?? "";
+
+const MS_PER_MINUTE = 60_000;
 
 export function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: ReadonlySet<string>): PlannedJob[] {
   if (rentedGroupOf(job.batch, job.stage)) return [job];
   const worker = own(job.batch.workers, workerNameOf(job));
-  const most = worker ? jobsSentTogether(worker) : 1;
+  const most = Math.min(worker ? jobsSentTogether(worker) : 1, definitionOf(job)?.parallel ?? Number.POSITIVE_INFINITY);
   const others = plans
     .filter(
       (plan): plan is PlannedJob =>
@@ -114,7 +118,8 @@ export function jobsToSendWith(job: PlannedJob, plans: StagePlan[], held: Readon
         plan.batch === job.batch &&
         rentedGroupOf(plan.batch, plan.stage) === undefined &&
         workerNameOf(plan) === workerNameOf(job) &&
-        variantNameOf(plan) === variantNameOf(job),
+        variantNameOf(plan) === variantNameOf(job) &&
+        definitionOf(plan)?.placement === definitionOf(job)?.placement,
     )
     .sort((a, b) => a.priority - b.priority);
   return [job, ...others.slice(0, most - 1)];
@@ -204,6 +209,7 @@ export async function adoptOutputs(
   run: string,
   job: Job,
   result: JobResult,
+  storage?: StorageRoot,
 ): Promise<Record<string, string>> {
   if (Object.keys(result.outputs).length === 0) throw new JobFailure("the worker reported ok and named no output");
   for (const [file, named] of Object.entries(result.outputs)) {
@@ -222,7 +228,9 @@ export async function adoptOutputs(
   for (const [file, sha256] of Object.entries(result.outputs)) {
     const path = `${job.stage}/${job.round}/${file}`;
     const written = join(dir, job.output_dir, file);
-    const destination = newFileIn(store, `${job.asset}/${path}`);
+    const destination = storage
+      ? join(writesTo(store, storage), job.asset, path)
+      : newFileIn(store, `${job.asset}/${path}`);
     const stamped = inputs.has(sha256) ? undefined : stampedBytes(written, stamp);
     if (stamped) writeFileAtomic(destination, stamped);
     else copyFileAtomic(written, destination);
@@ -298,7 +306,13 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   const rentals = openRentals({ store, env: options.env ?? process.env, warn, publish });
   options.onRentals?.(rentals);
   const noBatchRuns = () => new Map<string, BatchState>();
-  const queue = readQueue(store);
+  const pipeline = savedPipeline(store);
+  const batchInFile = new Map<QueueEntry, Batch>();
+  const queue = readQueue(store).map((entry) => {
+    const asRun = { ...entry, batch: batchAsRun(entry.batch, pipeline, warn) };
+    batchInFile.set(asRun, entry.batch);
+    return asRun;
+  });
   if (
     rentals.hasOpenRecords() ||
     queue.some((entry) => entry.batch.stages.some((stage) => stage.placement === "rented"))
@@ -322,7 +336,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     entry.state = state;
     if (refusal === undefined) delete entry.refusal;
     else entry.refusal = refusal;
-    writeEntry(store, entry);
+    writeEntry(store, { ...entry, batch: batchInFile.get(entry) ?? entry.batch });
     return true;
   };
 
@@ -431,7 +445,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     if (result.job_key !== job.key) throw new JobFailure(`the result is for job ${result.job_key}, not ${job.key}`);
     if (result.status === "failed")
       throw new JobFailure(result.error ?? "the worker reported a failure and gave no error");
-    const outputs = await adoptOutputs(store, dir, job.batch.name, document, result);
+    const outputs = await adoptOutputs(store, dir, job.batch.name, document, result, definitionOf(job)?.storage);
     const produced = {
       outputs,
       metrics: result.metrics,
@@ -541,9 +555,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
       return worker;
     };
+    const onTheCpu = (job: PlannedJob) => definitionOf(job)?.placement === "cpu";
     const fitOnTheCard = (job: PlannedJob, card: Awaited<ReturnType<GpuProbe>>) => {
+      if (onTheCpu(job)) return;
       const variant = variantOf(workerOf(job), job);
-      const placement = job.batch.stages.find((stage) => stage.stage === job.stage)?.placement;
+      const placement = definitionOf(job)?.placement;
       const elsewhere =
         placement === "auto" ? "; auto does not rent: place the stage rented to send it to a rented GPU" : "";
       if (card.total_vram_mib === null)
@@ -561,7 +577,12 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
 
     let needsGpu = false;
     await forEachOpen(async (job) => {
-      if (variantOf(workerOf(job), job).min_vram_mib === 0) return undefined;
+      const variant = variantOf(workerOf(job), job);
+      if (onTheCpu(job) && variant.min_vram_mib > 0 && workerOf(job).transport.kind === "http")
+        throw new JobFailure(
+          `${job.asset}/${job.stage} is placed on the CPU, and its worker ${job.identity.tool.name} serves over http with variant ${variant.name} needing ${variant.min_vram_mib} MiB of VRAM: the runner cannot keep it off the GPU`,
+        );
+      if (onTheCpu(job) || variant.min_vram_mib === 0) return undefined;
       needsGpu = true;
       fitOnTheCard(job, await gpu());
       return undefined;
@@ -571,7 +592,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       job: documentOf(job),
       holdsGpu: needsGpu,
       workers: job.batch.workers,
+      ...(onTheCpu(job) ? { cpuOnly: true } : {}),
     });
+    const runWithItsTimeout = async (job: PlannedJob, alreadySent: boolean): Promise<JobResult> => {
+      if (!job.timeout_min) return runOnWorker(workerOf(job), runOf(job), alreadySent);
+      const signal = AbortSignal.timeout(job.timeout_min * MS_PER_MINUTE);
+      return runOnWorker(workerOf(job), { ...runOf(job), signal }, alreadySent).catch((error: unknown) => {
+        if (!signal.aborted) throw error;
+        throw new JobFailure(`${job.asset}/${job.stage} ran past its timeout of ${job.timeout_min} min`);
+      });
+    };
     const named = stillOpen().map((job) => `${job.asset}/${job.stage}`);
     const gpuLock: Lock | undefined =
       needsGpu && named.length > 0
@@ -620,7 +650,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           for (const job of prepared) await fail(job, error);
         });
       await forEachOpen(async (job) =>
-        finish(job, dirOf(job), documentOf(job), await runOnWorker(workerOf(job), runOf(job), together), commit),
+        finish(job, dirOf(job), documentOf(job), await runWithItsTimeout(job, together), commit),
       );
     } finally {
       await gpuLock?.release();

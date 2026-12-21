@@ -20,7 +20,8 @@ import {
 import { own } from "./runner/files.ts";
 import { jobsToSendWith } from "./runner/runner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
-import { PIPELINE, readQueue } from "./runner/queue.ts";
+import { PIPELINE } from "./runner/queue.ts";
+import { queueAsRun } from "./runner/stage-settings.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
@@ -371,7 +372,7 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
       assets: [],
       rentals,
     };
-  const entries = readQueue(store);
+  const entries = queueAsRun(store);
   const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
   const manifests = loadManifests(
     store,

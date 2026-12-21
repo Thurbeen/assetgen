@@ -74,7 +74,15 @@ export const Gate = Type.Enum(["checks", "qa", "owner"], {
     "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved",
 });
 
-export const Placement = Type.Enum(["local", "rented", "auto"]);
+export const Placement = Type.Enum(["local", "cpu", "rented", "auto"], {
+  description:
+    "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: the pipeline stage that covers it decides, else local",
+});
+
+export const StorageRoot = Type.Enum(["store", "bulk"], {
+  description:
+    "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set",
+});
 
 const BatchStage = Type.Object(
   {
@@ -83,7 +91,11 @@ const BatchStage = Type.Object(
     needs: Type.Array(Name, { description: "the earlier stages whose outputs are this stage's inputs" }),
     params: FreeForm,
     gate: Gate,
-    placement: Placement,
+    placement: Type.Optional(Placement),
+    gpu: Type.Optional(Type.String({ minLength: 1, description: "the name of the local GPU it runs on" })),
+    storage: Type.Optional(StorageRoot),
+    parallel: Type.Optional(Type.Integer({ minimum: 1, description: "the most of its jobs sent together" })),
+    timeout_min: Type.Optional(Type.Integer({ minimum: 1, description: "minutes a job may run before it fails" })),
   },
   closed,
 );
@@ -218,6 +230,7 @@ export type QueueEntry = Static<typeof QueueEntry>;
 export type RunnerEvent = Static<typeof RunnerEvent>;
 export type Gate = Static<typeof Gate>;
 export type Placement = Static<typeof Placement>;
+export type StorageRoot = Static<typeof StorageRoot>;
 
 const AdapterRound = Type.Object(
   {

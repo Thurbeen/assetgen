@@ -35,7 +35,14 @@ const ZOMBIE = "Z";
 
 export class JobFailure extends Error {}
 
-export type JobRun = { dir: string; job: Job; holdsGpu: boolean; workers: Batch["workers"]; signal?: AbortSignal };
+export type JobRun = {
+  dir: string;
+  job: Job;
+  holdsGpu: boolean;
+  workers: Batch["workers"];
+  signal?: AbortSignal;
+  cpuOnly?: boolean;
+};
 
 function startTimeOf(pid: number): string | undefined {
   try {
@@ -67,11 +74,18 @@ function logTail(dir: string): string {
   return existsSync(path) ? readFileSync(path, "utf8").trim().slice(-ERROR_TAIL_CHARACTERS) : "";
 }
 
-function spawnAndWait(argv: string[], dir: string): Promise<string> {
+const WITHOUT_A_GPU = { CUDA_VISIBLE_DEVICES: "" };
+
+function spawnAndWait(argv: string[], { dir, signal, cpuOnly }: JobRun): Promise<string> {
   return new Promise((resolve, reject) => {
     const log = openSync(join(dir, WORKER_LOG_FILE), "w");
     const [command = "", ...rest] = argv;
-    const child = spawn(command, [...rest, join(dir, JOB_FILE)], { cwd: dir, stdio: ["ignore", log, log] });
+    const child = spawn(command, [...rest, join(dir, JOB_FILE)], {
+      cwd: dir,
+      stdio: ["ignore", log, log],
+      ...(signal ? { signal } : {}),
+      ...(cpuOnly ? { env: { ...process.env, ...WITHOUT_A_GPU } } : {}),
+    });
     closeSync(log);
     child.on("error", (error) => reject(new JobFailure(`cannot start the worker ${command}: ${error.message}`)));
     child.on("spawn", () =>
@@ -81,8 +95,9 @@ function spawnAndWait(argv: string[], dir: string): Promise<string> {
   });
 }
 
-async function runSubprocess(argv: string[], { dir }: JobRun): Promise<JobResult> {
-  const ending = await spawnAndWait(argv, dir);
+async function runSubprocess(argv: string[], run: JobRun): Promise<JobResult> {
+  const { dir } = run;
+  const ending = await spawnAndWait(argv, run);
   const result = readResult(dir);
   if (result) return result;
   throw new JobFailure(`the worker ended with ${ending} and wrote no ${RESULT_FILE}: ${logTail(dir)}`);

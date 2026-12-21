@@ -40,7 +40,25 @@ A project's pipeline is its list of stages, left to right. The board draws one c
 | `on_pass`, `on_fail` | Where an asset goes after it: `next`, `done` or a stage id; and `retry-once`, `retry-3`, `back`, `block` or `skip`. |
 | `board`, `optional` | `false` hides the column (the strips still count it); `true` lets an asset skip it. |
 
-The board, the strips and the counts follow `id`, `label`, `kind`, `steps` and `board` now. The run settings (`place` to `optional`) are recorded with each version for the start dialog and the batches it builds; until those read them, a batch's own file still decides how its jobs run.
+The board, the strips and the counts follow `id`, `label`, `kind`, `steps` and `board`. `tries`, `keep`, `on_pass`, `on_fail`, `cost_cap`, `optional`, `worker` and `model` are recorded with each version and not read by the runner yet.
+
+## The pipeline decides where a batch runs
+
+When the runner plans a batch, each batch stage takes the run settings of the pipeline stage whose `steps` cover it, from the newest version saved in the store (`core/src/runner/stage-settings.ts`):
+
+| Pipeline stage | Batch stage | What the runner does |
+| --- | --- | --- |
+| `place: local-gpu`, `gpu` | `placement: local`, `gpu` | Runs on the local GPU under the GPU lock. |
+| `place: local-cpu` | `placement: cpu` | Runs without the GPU lock and without a VRAM check; a subprocess worker gets an empty `CUDA_VISIBLE_DEVICES`. An http worker whose variant needs VRAM fails the job, since nothing keeps it off the GPU. |
+| `place: rented-gpu` | `placement: rented` | Rents through the worker's `rental`; refused while renting is not set up, so nothing is rented or spent. |
+| `place: any` | `placement: auto` | Runs locally; `auto` does not rent. |
+| `storage: store` or `bulk` | `storage` | Writes new outputs to the store or the bulk folder. `bulk` with no bulk folder set refuses the batch. Without `storage`, outputs go to the bulk folder when one is set, else the store. |
+| `parallel` | `parallel` | The most jobs of the stage sent together. |
+| `timeout_min` | `timeout_min` | A subprocess or http job still running after that many minutes fails, and a subprocess worker is stopped. In-process stages do not time out. |
+
+A setting the batch file writes itself wins, and the run log warns: `batch <name>: stage <stage> keeps its own placement local; the pipeline stage <id> says cpu`. The batches the app builds today write `placement`, so they keep running where they did. None of these settings is part of the job key, so saving a pipeline never makes a produced stage run again. Without a saved pipeline, every batch runs as its file says, and a stage with no `placement` runs locally.
+
+Each runnable job of a plan carries `executor` (`place`, and `gpu` when named) and `writes_to`, the folder its outputs go to; the steps report and `run --dry-run` plan from the same settings.
 
 ## Icons
 

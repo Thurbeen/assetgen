@@ -1,6 +1,7 @@
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../runner/plan.ts";
 import { stagesHeldAfter } from "../runner/queue.ts";
-import { readQueue, Refusal } from "../runner/queue.ts";
+import { Refusal } from "../runner/queue.ts";
+import { queueAsRun } from "../runner/stage-settings.ts";
 import { overCeiling, projectedSeconds, usd } from "./budget.ts";
 import { costOfSeconds, spent } from "./ledger.ts";
 import { plansOfGroup, rentedGroupsOf } from "./provisioner.ts";
@@ -30,7 +31,7 @@ export type DryRun = {
 
 export function dryRun(store: string, only?: string): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
-  const entries = readQueue(store).filter((entry) => only === undefined || entry.batch.name === only);
+  const entries = queueAsRun(store).filter((entry) => only === undefined || entry.batch.name === only);
   if (only !== undefined && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);
   for (const entry of entries) {
     const problems = entryProblems(store, entry.batch, { rentalGate: false });
