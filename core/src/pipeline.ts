@@ -262,9 +262,14 @@ const STATE_OF: Record<AssetPosition["status"], ColumnState> = {
 export function boardOf(report: StepsReport, pipeline: Pipeline): Board {
   const shown = pipeline.stages.filter((stage) => stage.board !== false);
   const positions = positionsOf(report, workflowSpecOf(pipeline));
+  const shownAtOrBefore = (id: string | null): number => {
+    const at = pipeline.stages.findIndex((stage) => stage.id === id);
+    const stage = pipeline.stages.slice(0, at + 1).findLast((candidate) => candidate.board !== false);
+    return stage ? shown.indexOf(stage) : -1;
+  };
   const columnOf = (position: AssetPosition): number => {
     const gate = shown.findIndex((stage) => stage.id === position.gate);
-    return gate >= 0 ? gate : shown.findIndex((stage) => stage.id === position.lane);
+    return gate >= 0 ? gate : shownAtOrBefore(position.lane);
   };
   const columns: BoardColumn[] = shown.map(({ id, label, kind, place }) => ({
     id,

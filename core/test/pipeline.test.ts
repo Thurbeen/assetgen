@@ -214,6 +214,20 @@ describe("the board", () => {
     assert.deepEqual(boardOf(report, DEFAULT_PIPELINE).counts, assetStates(report.assets));
   });
 
+  test("an asset in a hidden stage sits in the nearest shown column before it", () => {
+    const hidden: Pipeline = {
+      ...DEFAULT_PIPELINE,
+      stages: DEFAULT_PIPELINE.stages.map((s) => (s.id === "batch-a" ? { ...s, board: false } : s)),
+    };
+    const board = boardOf(stepsReport(world.store), hidden);
+    const crate = board.assets.find((a) => a.asset === "crate");
+    assert.deepEqual({ stage: crate?.stage, strip: crate?.strip }, {
+      stage: "gate-1",
+      strip: ["done", "failed", null, null, null, null],
+    });
+    assert.equal(board.columns.find((c) => c.id === "gate-1")?.counts.failed, 1);
+  });
+
   test("follows a configured pipeline: its own columns, order and hidden stages", () => {
     const mine: Pipeline = withStages([
       { id: "everything", label: "Everything", kind: "run", steps: ["preview", "concept", "cutout"] },

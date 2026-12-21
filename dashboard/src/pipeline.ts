@@ -59,7 +59,6 @@ export const PIPELINE_TEMPLATES: { id: string; label: string; note: string; pipe
   },
 ];
 
-/** Every step name the editor offers: the default pipeline's and any a batch of this store ran. */
 function knownSteps(config: Config, pipeline: Pipeline): string[] {
   const seen = new Set<string>([...DEFAULT_PIPELINE.stages, ...pipeline.stages].flatMap((stage) => stage.steps));
   for (const asset of reportOf(config).assets)

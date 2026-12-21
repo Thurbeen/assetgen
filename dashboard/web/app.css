@@ -3777,7 +3777,6 @@ dialog.sheet::backdrop {
   background: var(--state-waiting-for-you-fill);
   border-color: var(--state-waiting-for-you-line);
 }
-/* Settings › Pipeline: the stage editor */
 .pipeline-editor {
   display: grid;
   gap: 14px;
