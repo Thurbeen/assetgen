@@ -210,7 +210,7 @@ export async function loadPipeline(force = false) {
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
   const loaded = (await res.json()) as PipelineState;
   editor.loaded = loaded;
-  if (!editor.dirty || force) {
+  if (!editor.dirty) {
     editor.draft = clone(loaded.pipeline);
     editor.problems = loaded.problems;
     editor.dirty = false;
@@ -575,14 +575,21 @@ function command(draft: Pipeline, state: PipelineState, context: PipelineContext
   return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${saveCommand(state, context)}`;
 }
 
-function accessPanel(state: PipelineState, context: PipelineContext): string {
+export type ConcernExtra = { lead: string; configFile: string | null };
+
+function foldersAccess(state: PipelineState, context: PipelineContext, configFile: string | null): string {
+  const project = context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : "";
+  return `<dt>Folders</dt><dd><span class="mono">${esc(configFile ?? "no config file")}</span><span class="mono">${esc(`${state.cli} settings set store|bulk|bulk-root PATH${project}`)}</span><span class="mono">POST ${esc(base)}/api/settings/roots</span><span class="muted">The store and bulk folders live in the dashboard config, not in the pipeline.</span></dd>`;
+}
+
+function accessPanel(state: PipelineState, context: PipelineContext, extra = ""): string {
   return `<section class="pf-access" aria-label="File, CLI and API">
 <h2>${ic("terminal")} The same change from a file, the CLI or the API</h2>
 <dl>
 <dt>File</dt><dd><span class="mono">${esc(state.file)}</span><span class="muted">Every version of the pipeline; the last one is in use.</span></dd>
 <dt>CLI</dt><dd><span class="mono">${esc(saveCommand(state, context))}</span><span class="muted">Saves the pipeline in pipeline.json as the next version. The button below copies the whole command, with this page's pipeline written to pipeline.json first.</span></dd>
 <dt>API</dt><dd><span class="mono">GET ${esc(base)}/api/pipeline</span> <span class="mono">POST ${esc(base)}/api/pipeline</span><span class="muted">Reads it; saves <span class="mono">{ "pipeline": … }</span> as the next version. <span class="mono">POST ${esc(base)}/api/pipeline/check</span> checks without saving.</span></dd>
-</dl>
+${extra}</dl>
 <button type="button" class="btn ghost" data-action="pipeline-copy">${ic("copy")} Copy this change as a command</button></section>`;
 }
 
@@ -910,7 +917,7 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
   return true;
 }
 
-export type Concern = "step-kinds" | "compute" | "gates";
+export type Concern = "step-kinds" | "compute" | "gates" | "storage" | "limits";
 
 type ConcernPage = {
   label: string;
@@ -939,6 +946,16 @@ const rentalsOffNote = (stage: Stage, context: PipelineContext) =>
         "pl-warning",
       )
     : "";
+
+const number = (stage: Stage, key: (typeof NUMBERS)[number][0], label: string, min: number, off: string) =>
+  `<input type="number" min="${min}" step="${key === "cost_cap" ? "0.5" : "1"}" data-pipeline-field="${key}" value="${esc(stage[key] ?? "")}" aria-label="${esc(`${label} of ${stage.label}`)}"${off}>`;
+
+const nextStages = (stage: Stage) =>
+  [
+    ["", "the next stage"],
+    ["done", "done"],
+    ...(editor.draft?.stages ?? []).filter((s) => s.id !== stage.id).map((s) => [s.id, `go to ${s.label}`] as const),
+  ] as const;
 
 const notApplicable = (why: string) => `<span class="muted">${esc(why)}</span>`;
 
@@ -1000,9 +1017,57 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
     ],
   },
+  storage: {
+    label: "Storage",
+    intro: "The project's folders, and which one each stage writes its outputs to. Gates write nothing.",
+    columns: ["Where outputs go"],
+    shows: () => true,
+    cells: (stage, off, _state, context) => [
+      stage.kind === "gate"
+        ? notApplicable("a gate writes nothing")
+        : select(
+            "storage",
+            stage.storage,
+            [
+              ["", "Runner default"],
+              ["store", `Synced store${context.store ? `: ${context.store}` : ""}`],
+              ["bulk", `Bulk folder${context.bulk ? `: ${context.bulk}` : ": none set, so the store"}`],
+            ],
+            `Where ${stage.label} writes`,
+            off,
+          ),
+    ],
+  },
+  limits: {
+    label: "Limits and routing",
+    intro:
+      "How many tries a stage makes and keeps, how long and how much it may take, and where an asset goes after it passes or fails. Empty means the runner's default.",
+    columns: [...NUMBERS.map(([, label]) => label), "When it passes", "When it fails"],
+    shows: () => true,
+    cells: (stage, off) => [
+      ...NUMBERS.map(([key, label, min]) =>
+        stage.kind === "gate"
+          ? key === "tries"
+            ? notApplicable("a gate runs nothing")
+            : ""
+          : number(stage, key, label, min, off),
+      ),
+      select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
+      select("on_fail", stage.on_fail, ON_FAIL, `What ${stage.label} does when it fails`, off),
+    ],
+  },
 };
 
-export function concernBody(concern: Concern, context: PipelineContext): string {
+function hiddenProblems(shown: Stage[]): string {
+  const visible = new Set(shown.map((stage) => stage.id));
+  const label = new Map(editor.draft?.stages.map((stage) => [stage.id, stage.label]));
+  const hidden = editor.problems
+    .filter((p) => p.stage && !visible.has(p.stage))
+    .map((p) => ({ ...p, text: `${label.get(p.stage as string) ?? p.stage}: ${p.text}` }));
+  return problemList(hidden);
+}
+
+export function concernBody(concern: Concern, context: PipelineContext, extra?: ConcernExtra): string {
   lastContext = context;
   const page = CONCERNS[concern];
   const state = editor.loaded;
@@ -1026,13 +1091,14 @@ export function concernBody(concern: Concern, context: PipelineContext): string 
   return `<div class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}">
 <h2>${esc(page.label)}</h2>
 <p class="pl-intro">${esc(page.intro)} Each save is the next pipeline version. <span class="muted">In use: ${version}${SOURCE_TEXT[state.source]}.</span></p>
-${lock}${problemList(problemsOf(undefined))}
+${lock}${problemList(problemsOf(undefined))}${hiddenProblems(stages)}
+${extra?.lead ?? ""}
 ${
   stages.length
     ? `<table class="pf-table"><thead><tr><th scope="col">Stage</th>${page.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`
     : `<p class="muted">No stage of this pipeline has this setting.</p>`
 }
-${accessPanel(state, context)}
+${accessPanel(state, context, extra ? foldersAccess(state, context, extra.configFile) : "")}
 ${saveBar(state)}
 </div>`;
 }

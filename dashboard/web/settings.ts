@@ -77,13 +77,13 @@ function projectCard(state: SettingsState, r: SettingsState["roots"][number]): s
   return `<article class="roots-project"><h3>${esc(r.title)} <span class="mono muted">${esc(r.id)}</span></h3>${hint}<dl>${store}${bulk}</dl></article>`;
 }
 
-function rootsSection(state: SettingsState): string {
+export function rootsSection(state: SettingsState): string {
   const where = state.canChangeRoots
     ? `Changes are written to <span class="mono">${esc(state.configFile)}</span>, with a backup of the previous version.`
     : state.configFile
       ? `${NEEDS_IDENTITY} The config file is <span class="mono">${esc(state.configFile)}</span>.`
       : "No config file: the store comes from --store or THURCAST_STORE.";
-  return `<section class="settings-card" id="storage"><h2>Storage</h2>
+  return `<section class="settings-card" id="storage"><h2>Folders</h2>
   <p class="muted">Where each project keeps its assets. The synced store holds what you review; the bulk folder holds large outputs.</p>
   ${state.roots.map((r) => projectCard(state, r)).join("")}
   <dl class="roots-default">${folderRow("Default bulk root", state.bulkRoot ?? "not set", "", changeButton(state, "bulkRoot", state.roots[0]?.id ?? "", state.bulkRoot))}</dl>
@@ -123,7 +123,7 @@ function projectSection(state: SettingsState, title: string): string {
 }
 
 export const settingsBody = (state: SettingsState, project: { title: string }) =>
-  `${rootsSection(state)}${rentalSection(state)}${projectSection(state, project.title)}`;
+  `${rentalSection(state)}${projectSection(state, project.title)}`;
 
 async function act(path: string, body: unknown, done: string) {
   const res = await controlled(`${base}/api/settings/${path}`, { body });

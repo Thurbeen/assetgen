@@ -22,6 +22,8 @@ const PAGES = [
   { path: "/settings/step-kinds", label: "Step kinds" },
   { path: "/settings/compute", label: "Compute" },
   { path: "/settings/gates", label: "Gates" },
+  { path: "/settings/storage", label: "Storage" },
+  { path: "/settings/limits", label: "Limits and routing" },
 ];
 
 const SECTIONS = [
@@ -38,6 +40,8 @@ const SECTIONS = [
 ];
 
 const ROWS = "document.querySelector('.pf-row')";
+const SECRET = "fixture-secret-for-settings-pages";
+const VISIBLE_DIALOG = `document.querySelector("dialog.fleet-dialog[open]")`;
 
 describe("one settings page per pipeline concern, in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -80,9 +84,11 @@ describe("one settings page per pipeline concern, in a browser", {
     root = mkdtempSync(join(tmpdir(), "thurcast-settings-pages-"));
     store = makeWorld().store;
     const config = join(root, "config", "dashboard.json");
+    writeFileSync(join(root, "secret"), `${SECRET}\n`);
     writeJson(config, {
       title: "Fixture",
       projects: [{ id: "orchard", name: "Orchard", store }],
+      fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
     });
     ({ server, base } = await startDashboard(["--config", config], {
       env: { PATH: process.env.PATH ?? "", XDG_STATE_HOME: join(root, "state") },
@@ -130,6 +136,14 @@ describe("one settings page per pipeline concern, in a browser", {
     for (const page of PAGES)
       assert.equal(links.find((link) => link.label === page.label)?.href, `/p/orchard${page.path}`);
     assert.equal(new Set(links.map((link) => link.href)).size, SECTIONS.length);
+    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
+    assert.deepEqual(
+      await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('.settings-nav [aria-current="page"]')].map((a) => a.textContent.trim())`,
+      ),
+      ["GPU rental"],
+      "/settings holds the rental and project cards, so Storage is not its current entry",
+    );
   });
 
   test("Step kinds saves each stage's step kind as a new version that the Pipeline page shows", async () => {
@@ -176,6 +190,97 @@ describe("one settings page per pipeline concern, in a browser", {
     assert.match(shown.option, /off/i);
     assert.match(shown.rented, /Rentals are off, so this stage waits/);
     assert.doesNotMatch(shown.local, /Rentals are off/);
+  });
+
+  test("Storage shows the project's folders and saves where each stage writes", async () => {
+    const before = (await saved()).version;
+    await browser.open(`${base}/p/orchard/settings/storage`, ROWS);
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector('.roots-project .roots-path')?.textContent ?? ''`),
+      store,
+    );
+    await setField("cutout", "storage", "bulk");
+    await saveAndWait(before);
+    assert.equal((await stageOf("cutout"))?.storage, "bulk");
+    assert.equal(await pipelinePageValue("cutout", "storage"), "bulk");
+  });
+
+  test("changing a folder on Storage keeps the stage edits not saved yet", async () => {
+    await browser.open(`${base}/p/orchard/settings/storage`, ROWS);
+    await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
+    await setField("batch-b", "storage", "store");
+    const target = join(root, "orchard-bulk");
+    await browser.evaluate(`document.querySelector('[data-action="settings-root"][data-field="bulk"]').click()`);
+    await browser.until(`${VISIBLE_DIALOG}?.querySelector('input[name="path"]')`, "the folder dialog");
+    await browser.evaluate(`(() => {
+      ${VISIBLE_DIALOG}.querySelector('input[name="path"]').value = ${JSON.stringify(target)};
+      ${VISIBLE_DIALOG}.querySelector('button[value="ok"]').click();
+    })()`);
+    await browser.until(`${VISIBLE_DIALOG}?.querySelector(".roots-found")`, "the check's result");
+    await browser.evaluate(`${VISIBLE_DIALOG}.querySelector('button[value="ok"]').click()`);
+    await browser.until(
+      `[...document.querySelectorAll(".roots-path")].some((path) => path.textContent === ${JSON.stringify(target)})`,
+      "the new bulk folder",
+    );
+    const kept = await browser.evaluate<{ value: string; bar: string }>(`({
+      value: document.querySelector('.pf-row[data-stage="batch-b"] [data-pipeline-field="storage"]').value,
+      bar: document.querySelector('.pl-savebar-text').textContent,
+    })`);
+    assert.deepEqual(kept, { value: "store", bar: "Unsaved changes" });
+    await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
+  });
+
+  test("Limits and routing saves tries, keep, parallel, timeout, cost cap and where a stage goes next", async () => {
+    const before = (await saved()).version;
+    await browser.open(`${base}/p/orchard/settings/limits`, ROWS);
+    const values: [string, string][] = [
+      ["tries", "4"],
+      ["keep", "2"],
+      ["parallel", "3"],
+      ["timeout_min", "45"],
+      ["cost_cap", "1.5"],
+      ["on_pass", "finish"],
+      ["on_fail", "retry-3"],
+    ];
+    for (const [field, value] of values) await setField("batch-a", field, value);
+    await saveAndWait(before);
+    const stage = await stageOf("batch-a");
+    assert.deepEqual(
+      values.map(([field]) => stage?.[field]),
+      [4, 2, 3, 45, 1.5, "finish", "retry-3"],
+    );
+    assert.equal(await pipelinePageValue("batch-a", "on_fail"), "retry-3");
+  });
+
+  test("a page that hides some stages still names their errors, since they keep Save off", async () => {
+    await browser.open(`${base}/p/orchard/settings/limits`, ROWS);
+    await setField("batch-b", "tries", "1");
+    await setField("batch-b", "keep", "3");
+    await browser.until(`document.querySelector('.pf-row[data-stage="batch-b"].has-error')`, "the check's error");
+    await browser.evaluate(`document.querySelector('.settings-nav a[href$="/settings/gates"]').click()`);
+    await browser.until(`document.querySelector('.pf-page[data-concern="gates"]')`, "the Gates page");
+    const shown = await browser.evaluate<string>(`document.querySelector('.pf-page').textContent`);
+    assert.match(shown, /Batch B: shape and texture: it keeps more tries than it makes/);
+    await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
+  });
+
+  test("on a phone every concern page fits the screen, its last column in view", async () => {
+    await browser.viewport(VIEWPORTS.find((v) => v.name === "phone-390") as Viewport);
+    try {
+      for (const page of PAGES) {
+        await browser.open(`${base}/p/orchard${page.path}`, ROWS);
+        const fit = await browser.evaluate<{ wide: number; lastShown: boolean }>(`(() => {
+          const last = [...document.querySelectorAll('.pf-row td:last-child select, .pf-row td:last-child input')].at(-1);
+          last?.scrollIntoView({ block: "center", inline: "end" });
+          const box = last?.getBoundingClientRect();
+          return { wide: document.documentElement.scrollWidth - innerWidth, lastShown: !box || (box.right <= innerWidth && box.left >= 0) };
+        })()`);
+        assert.ok(fit.wide <= 0, `${page.path} is ${fit.wide}px wider than the screen`);
+        assert.ok(fit.lastShown, `${page.path}: the last column cannot be brought into view`);
+      }
+    } finally {
+      await browser.viewport(VIEWPORTS.find((v) => v.name === "desktop") as Viewport);
+    }
   });
 
   test("Gates lists only the gates and saves who decides and what they review", async () => {

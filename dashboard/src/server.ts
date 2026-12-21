@@ -45,6 +45,8 @@ const PAGES = [
   "/settings/step-kinds",
   "/settings/compute",
   "/settings/gates",
+  "/settings/storage",
+  "/settings/limits",
 ];
 const STATIC: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
