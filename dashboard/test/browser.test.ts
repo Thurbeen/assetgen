@@ -9,7 +9,7 @@ import { startDashboard } from "./dashboard-server.ts";
 
 const READY: Record<string, string> = {
   "/pipeline": "document.querySelector('.workflow-simple')",
-  "/overview": "document.querySelector('.swatch') && document.querySelector('.device-row')",
+  "/overview": "document.querySelector('.device-row')",
   "/monitor": "document.querySelector('.chart')",
   "/monitor/qa": "document.querySelector('.finding')",
   "/review": "document.querySelector('.inbox-item')",
@@ -24,6 +24,9 @@ const READY: Record<string, string> = {
   "/capabilities": "document.querySelector('.cap-row')",
   "/settings": "document.querySelector('.settings-card')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
+  "/settings/projects": "document.querySelector('.pf-row')",
+  "/settings/agents": "document.querySelector('.pf-page')",
+  "/settings/style": "document.querySelector('.swatch')",
 };
 const ROUTES = Object.keys(READY);
 const NAV_ROUTES = ROUTES.filter((path) => !path.startsWith("/settings"));
@@ -490,12 +493,12 @@ describe("thurcast dashboard in a browser", {
   });
 
   test("keyboard focus, a typed value and scroll positions survive a repaint", async () => {
-    await at(desktop, "/overview");
+    await at(VIEWPORTS.find((v) => v.name === "landscape-667") as Viewport, "/overview");
     await browser.evaluate(
-      "(() => { const row = document.querySelector('a.device-row'); row.focus(); scrollTo(0, 240); window.focusedBefore = row; })()",
+      "(() => { const row = document.querySelector('a.device-row'); row.focus(); scrollTo(0, 100); window.focusedBefore = row; })()",
     );
     await browser.until("!window.focusedBefore.isConnected", "a live update to repaint the overview", 20000);
-    assert.deepEqual(await browser.evaluate("[document.activeElement.className, scrollY]"), ["card device-row", 240]);
+    assert.deepEqual(await browser.evaluate("[document.activeElement.className, scrollY]"), ["card device-row", 100]);
 
     await at(phones[0], "/monitor/qa");
     await browser.evaluate(

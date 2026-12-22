@@ -12,7 +12,7 @@ import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
 import { rentalAction } from "./rental.ts";
-import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck } from "./roots.ts";
+import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck, switchFleet } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
 const STATUS_TIMEOUT_MS = 2000;
@@ -41,6 +41,7 @@ function root(project: Config, listsProjects: boolean) {
   return {
     id: project.id,
     title: project.name,
+    profile: project.profile ?? null,
     store: project.store,
     exists,
     ...(exists ? { freeBytes: freeBytesOf(project.store) } : {}),
@@ -66,15 +67,29 @@ export async function settingsState(dashboard: Dashboard, config: Config, env: N
   const control = config.fleet?.control;
   const keychain = await keychainStatus(env);
   const raw = rawConfig(dashboard);
+  const canWriteConfig =
+    control !== undefined &&
+    identityOf(control) !== "none" &&
+    dashboard.configFile !== undefined &&
+    !dashboard.storeFromOutside;
   return {
     configFile: dashboard.configFile ?? null,
     roots: dashboard.projects.map((project) => root(project, Array.isArray(raw.projects))),
     bulkRoot: typeof raw.bulk_root === "string" && raw.bulk_root ? raw.bulk_root : null,
-    canChangeRoots:
-      control !== undefined &&
-      identityOf(control) !== "none" &&
-      dashboard.configFile !== undefined &&
-      !dashboard.storeFromOutside,
+    canChangeRoots: canWriteConfig,
+    access: {
+      configured: control !== undefined,
+      orchestration: control?.orchestration ?? false,
+      terminal_view: control?.terminal ?? false,
+      terminal_input: control?.terminalInput ?? false,
+      templates: Object.keys(control?.templates ?? {}),
+      logins: control?.logins.length ?? 0,
+      secret: control?.secretFile !== undefined,
+      audit: control?.audit ?? null,
+      actionsPerMinute: control?.actionsPerMinute ?? null,
+      agentCap: settings.rentals?.agentCap ?? 0,
+      canSwitch: canWriteConfig,
+    },
     rental: {
       provider: "RunPod",
       keychain,
@@ -171,6 +186,7 @@ export async function settingsAction(
       return done("roots-check", () => rootsCheck(dashboard, config, body).report);
     return done("roots", () => changeRoot(dashboard, config, body, env));
   }
+  if (action === "fleet") return done("fleet", () => switchFleet(dashboard, body, env));
   if (action === "rental-test") return done("rental-test", () => listPods(config, env));
   if (action.startsWith("rental/"))
     return done(`rental-${action.split("/").at(-1)}`, () =>

@@ -203,7 +203,7 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/findings"],
   }),
   entry("review.palette", "review", "See the colour palette and propose a change", {
-    pages: ["/activity"],
+    pages: ["/settings/style"],
     file: "_pipeline/palette-proposals.json",
     routes: ["GET /api/palette", "POST /api/palette/proposals"],
   }),
@@ -247,6 +247,8 @@ export const CAPABILITIES: Capability[] = [
     ],
   }),
   entry("assets.profiles", "assets", "List the style profiles and their params", {
+    pages: ["/settings/style"],
+    file: "PROJECT.project.json in the private profile folder",
     commands: ["profiles"],
   }),
   entry("assets.setup", "assets", "Fetch the model code and weights a local run needs", {
@@ -274,6 +276,13 @@ export const CAPABILITIES: Capability[] = [
     pages: ["/agents"],
     routes: ["GET /api/fleet/terminal?task=TASK", "POST /api/fleet/terminal/input"],
     limit: "needs fleet.control.terminal, and terminal input to type",
+  }),
+  entry("agents.access", "agents", "Switch what the Agents page may do through Fleet, and see who may act", {
+    pages: ["/settings/agents"],
+    file: "the dashboard config: fleet (backed up before each change)",
+    commands: ["settings get"],
+    routes: ["POST /api/settings/fleet"],
+    limit: PERSON,
   }),
   entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
     pages: ["/settings", "/settings/rental"],
@@ -352,7 +361,7 @@ export const CAPABILITIES: Capability[] = [
     core: ["init"],
   }),
   entry("projects.list", "projects", "List the projects", {
-    pages: ["/settings"],
+    pages: ["/settings/projects"],
     file: "the dashboard config: projects",
     commands: ["project list"],
     routes: ["GET /api/projects", "GET /api/start"],
@@ -363,7 +372,7 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/summary"],
   }),
   entry("projects.create", "projects", "Create a project, as the setup wizard does", {
-    pages: ["/settings"],
+    pages: ["/settings/projects"],
     file: "the dashboard config: projects",
     commands: ["project create ID --name NAME --profile PROFILE --store PATH"],
     routes: ["GET /api/onboarding", "POST /api/onboarding/project"],

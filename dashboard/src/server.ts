@@ -56,6 +56,9 @@ export const PAGES = [
   "/settings/storage",
   "/settings/limits",
   "/settings/rental",
+  "/settings/projects",
+  "/settings/agents",
+  "/settings/style",
 ];
 
 function movedTo(projectId: string, page: string, search: URLSearchParams): string {

@@ -128,6 +128,7 @@ describe("the Settings page's server", () => {
       {
         id: "lantern",
         title: "Lantern",
+        profile: null,
         store: join(root, "lantern-store"),
         exists: true,
         freeBytes: "number",
@@ -139,6 +140,7 @@ describe("the Settings page's server", () => {
     assert.deepEqual(roots[1], {
       id: "ghost",
       title: "Ghost",
+      profile: null,
       store: join(root, "no-such-store"),
       exists: false,
       assets: 0,
