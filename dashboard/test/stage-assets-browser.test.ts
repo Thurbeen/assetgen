@@ -47,7 +47,7 @@ describe("a stage with many assets on the Pipeline page", {
     await browser.until(`document.querySelector('.stage-panel .stage-here')`, "the stage panel");
     const here = await browser.evaluate<{ text: string; href: string; top: number }>(`(() => {
       const here = document.querySelector('.stage-panel .stage-here');
-      return { text: here.textContent, href: here.querySelector('a')?.getAttribute('href') ?? '', top: document.querySelector('.stage-panel').getBoundingClientRect().top };
+      return { text: here.textContent, href: here.querySelector('a.btn')?.getAttribute('href') ?? '', top: document.querySelector('.stage-panel').getBoundingClientRect().top };
     })()`);
     assert.match(here.text, /8 here now/);
     assert.match(here.href, /\/assets/);

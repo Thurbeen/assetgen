@@ -3791,20 +3791,25 @@ function pickedStage(pipeline: PipelineState): Stage | undefined {
 
 function pickStage(id: string | undefined) {
   const params = filters();
-  if (id) params.set("stage", id);
+  if (id && params.get("stage") !== id) params.set("stage", id);
   else params.delete("stage");
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   render();
-  if (id && narrowWindow.matches) scrollTo(0, 0);
+  if (params.has("stage") && narrowWindow.matches) scrollTo(0, 0);
 }
 
 const CONCERN_HREFS = () =>
   Object.fromEntries((Object.keys(CONCERNS) as Concern[]).map((c) => [c, ROUTE_PATH[c]])) as Record<Concern, string>;
 
 function hereNow(row: StageRow | undefined): string {
-  const here = row ? assetsAt(row).map((a) => a.asset) : [];
+  const here = row ? assetsAt(row) : [];
   if (!here.length) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
-  return `<div class="stage-here">${shelf(here)}<span class="note">${here.length} here now</span><a class="btn ghost" data-nav href="${ROUTE_PATH.gallery}">See all</a></div>`;
+  const pictures = here
+    .slice(0, PICTURES_SHOWN)
+    .map((a) => `<a data-nav href="${esc(a.url)}" aria-label="${esc(a.asset)}: its run">${pic(a.asset)}</a>`)
+    .join("");
+  const all = routeHref("all", { assets: here.map((a) => a.asset).join(",") });
+  return `<div class="stage-here"><span class="station-pics">${pictures}</span><span class="note">${here.length} here now</span><a class="btn ghost" data-nav href="${esc(all)}">See all</a></div>`;
 }
 
 function stagePanelFor(pipeline: PipelineState, picked: Stage, rows: StageRow[]): string {
@@ -3829,6 +3834,8 @@ function stagePanelFor(pipeline: PipelineState, picked: Stage, rows: StageRow[])
           : "",
   });
 }
+
+const nothingWaits = () => state.inbox !== undefined && !state.inbox.groups.some((g) => g.items.length);
 
 function nextDecision(): string {
   const group = state.inbox?.groups.find((g) => g.items.length);
@@ -4012,7 +4019,7 @@ function workflowView(): string {
       : "";
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
-  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}<button type="button" class="btn ghost start-run" data-action="start-run">Start a run</button>${steps && report.nodes.length ? graphTools() : ""}</div>`;
+  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}<button type="button" class="btn ${nothingWaits() ? "approve" : "ghost"} start-run" data-action="start-run">Start a run</button>${steps && report.nodes.length ? graphTools() : ""}</div>`;
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""

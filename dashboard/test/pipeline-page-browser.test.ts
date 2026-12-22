@@ -48,7 +48,16 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
     assert.equal(addBatch(world, batch(world, "props-1", assets, stages)).code, 0);
     assert.equal(cli(world, "run").code, 0);
     const config = join(tempDir("dashboard-pipeline-page"), "dashboard.json");
-    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+    const quiet = makeWorld();
+    writeFileSync(
+      config,
+      JSON.stringify({
+        projects: [
+          { id: "demo", name: "Demo", store: world.store },
+          { id: "quiet", name: "Quiet", store: quiet.store },
+        ],
+      }),
+    );
     dashboard = await startDashboard(["--config", config]);
     page = `${dashboard.base}/p/demo/pipeline`;
     browser = await Browser.launch(chromium as string);
@@ -88,6 +97,16 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
     }
   });
 
+  test("with nothing waiting, Start a run is the one coral control", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(`${dashboard.base}/p/quiet/pipeline`, "document.querySelector('.next-decision.is-quiet')");
+    const coral = await browser.evaluate<{ control: boolean; card: boolean; text: string }[]>(CORAL);
+    assert.deepEqual(
+      coral.map((c) => [c.control, c.text]),
+      [[true, "Start a run"]],
+    );
+  });
+
   test("Start a run, Show steps and Edit stages stay reachable from the header", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page, STATIONS);
@@ -118,7 +137,7 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
         return {
           top: panel.getBoundingClientRect().top,
           answers: [...panel.querySelectorAll('[data-card] .stage-answer-q')].map((q) => q.textContent.trim()),
-          here: panel.querySelectorAll('.stage-here .pic img').length,
+          here: panel.querySelectorAll('.stage-here a[href*="/activity?run="] .pic img').length,
           folds: [...panel.querySelectorAll('details > summary')].map((s) => s.textContent.trim()),
           save: panel.querySelector('.stage-save button')?.textContent.trim() ?? '',
           url: location.search,

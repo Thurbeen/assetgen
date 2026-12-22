@@ -2137,10 +2137,10 @@ details.rules ul {
 .side-nav .count.s-waiting-for-you {
   animation: breathe 2.2s ease-in-out infinite;
 }
-:is(.asset-tile, .stage-assets a, .inbox-item, .view) img {
+:is(.asset-tile, .inbox-item, .view) img {
   transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-:is(.asset-tile, .stage-assets a, .inbox-item, .view):hover img {
+:is(.asset-tile, .inbox-item, .view):hover img {
   transform: perspective(600px) rotateY(-18deg) scale(1.04);
 }
 .btn.stamped {
@@ -3128,10 +3128,6 @@ div.stage-col {
 .stage-col > * {
   max-width: 100%;
 }
-.stage-n {
-  font-size: 12px;
-  font-weight: 600;
-}
 .stage-col .stage-ic {
   width: 30px;
   height: 30px;
@@ -3142,7 +3138,6 @@ div.stage-col {
   line-height: 1.15;
 }
 .row-meta,
-.row-steps,
 .row-counts {
   font-size: 12px;
   line-height: 1.35;
@@ -3163,10 +3158,9 @@ div.stage-col {
   background: var(--g3);
 }
 .stage-col[aria-pressed="true"],
-.stage-row .stage-col[aria-pressed="true"] :is(.mono, .note, .row-label, .row-estimate, .stage-ic) {
+.stage-row .stage-col[aria-pressed="true"] :is(.mono, .note, .row-label, .stage-ic) {
   color: var(--text);
 }
-.row-estimate,
 .row-reason {
   color: var(--ember-2);
   font-size: 13px;

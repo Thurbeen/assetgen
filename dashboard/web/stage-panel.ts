@@ -108,7 +108,7 @@ function cards(stage: Stage, context: StagePanelContext): Card[] {
 }
 
 const card = (c: Card, context: StagePanelContext) =>
-  `<div class="stage-answer" data-card="${c.id}" data-value="${esc(c.value)}" title="${esc(c.note)}"><span class="stage-answer-q">${ic(c.icon)} ${esc(c.question)}</span>${context.pills[c.concern] ?? `<span class="stage-answer-v">${esc(c.shown)}</span>`}</div>`;
+  `<div class="stage-answer" data-card="${c.id}" data-value="${esc(c.value)}" title="${esc(c.note)}"><span class="stage-answer-q">${ic(c.icon)} ${esc(c.question)}</span>${context.pills[c.concern] ?? `<span class="stage-answer-v">${esc(c.shown)}</span>`}<p class="sr-only">${esc(c.note)}</p></div>`;
 
 const saveRow = (context: StagePanelContext) =>
   `<div class="stage-save">${

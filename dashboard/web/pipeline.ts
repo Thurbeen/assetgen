@@ -336,7 +336,7 @@ function problemList(problems: Problem[]) {
 }
 
 const rowAction = (action: string, key: IconKey, label: string, disabled: boolean) =>
-  `<button type="button" class="btn ghost" role="menuitem" data-action="${action}"${disabled ? " disabled" : ""}>${ic(key)} ${esc(label)}</button>`;
+  `<button type="button" class="btn ghost" data-action="${action}"${disabled ? " disabled" : ""}>${ic(key)} ${esc(label)}</button>`;
 
 function stageRow(stage: Stage, index: number, count: number, editable: boolean): string {
   const gate = stage.kind === "gate";
@@ -352,7 +352,7 @@ function stageRow(stage: Stage, index: number, count: number, editable: boolean)
 <button type="button" class="pl-name" data-action="pipeline-select" aria-pressed="${stage.id === editor.selected}">
 ${stageIcon(stage)}<b>${index + 1}. ${name}</b><span class="muted">${kind}${place ? ` · ${esc(place)}` : ""}${flow}${stage.board === false ? " · hidden on the board" : ""}</span>
 <span class="mono muted">${esc(stage.steps.join(", ") || "no step")}</span>${mine.length ? problemList(mine) : ""}</button>
-<details class="row-menu pl-order"><summary class="btn ghost icon" aria-label="More for ${name}: move, duplicate, remove" title="More for ${name}">⋯</summary><div class="row-menu-list" role="menu">
+<details class="row-menu pl-order"><summary class="btn ghost icon" aria-label="More for ${name}: move, duplicate, remove" title="More for ${name}">⋯</summary><div class="row-menu-list">
 ${rowAction("pipeline-up", "up", `Move ${stage.label} up`, !editable || index === 0)}
 ${rowAction("pipeline-down", "down", `Move ${stage.label} down`, !editable || index === count - 1)}
 ${rowAction("pipeline-duplicate", "copy", `Duplicate ${stage.label}`, !editable)}
@@ -870,7 +870,6 @@ function toggleGate(stage: Stage, on: boolean) {
   changed();
 }
 
-/** Applies a changed field. Returns false when the event is not the editor's. */
 function applyPick(stage: Stage, key: string, value: string | undefined) {
   const record = stage as Record<string, unknown>;
   if (value) record[key] = value;
@@ -879,6 +878,7 @@ function applyPick(stage: Stage, key: string, value: string | undefined) {
   changed();
 }
 
+/** Applies a changed field. Returns false when the event is not the editor's. */
 export function handlePipelineChange(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return false;
   if (target.id === "pipeline-template") {

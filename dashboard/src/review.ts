@@ -164,8 +164,20 @@ export function currentViews(
   return Object.fromEntries(VIEW_ORDER.filter((v) => views[v]).map((v) => [v, views[v]]));
 }
 
+const newestPictures = new Map<string, { mtime: number; picture: string | undefined }>();
+
 export function newestPicture(config: Config, asset: string): string | undefined {
-  const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const manifest = join(config.store, asset, "manifest.json");
+  const mtime = existsSync(manifest) ? statSync(manifest).mtimeMs : -1;
+  const known = newestPictures.get(manifest);
+  if (known?.mtime === mtime) return known.picture;
+  const picture = pictureIn(config, asset, manifest);
+  newestPictures.set(manifest, { mtime, picture });
+  return picture;
+}
+
+function pictureIn(config: Config, asset: string, manifest: string): string | undefined {
+  const rounds = readJson<AssetManifest>(manifest, {}).rounds ?? {};
   for (const [round, entry] of Object.entries(rounds).reverse()) {
     const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map(recordedFiles)) as Record<string, string>;
     const candidates = roundCandidates(config, asset, round, files);
