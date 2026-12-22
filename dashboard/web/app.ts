@@ -730,7 +730,7 @@ async function loadPage(force: boolean) {
       },
       () => undefined,
     );
-  if ((IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery" || r === "inbox") && (force || !state.review))
+  if ((IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
     state.review = await getJson<Review>("/api/review");
   if ((r === "review" || ASSET_ROUTES.includes(r)) && (force || !state.findings))
     state.findings = await getJson<{ items: Finding[] }>("/api/findings").then(
@@ -749,8 +749,9 @@ async function loadPage(force: boolean) {
       loadCapabilities().catch(() => undefined),
     ]);
   if (r === "inbox")
-    [state.inbox, state.steps, state.workflow] = await Promise.all([
+    [state.inbox, state.review, state.steps, state.workflow] = await Promise.all([
       getJson<Inbox>("/api/inbox"),
+      getJson<Review>("/api/review"),
       getJson<StepsReport>("/api/steps"),
       getJson<WorkflowGraph>("/api/workflow/graph"),
     ]);
@@ -2255,6 +2256,7 @@ async function stampThen(decision: (listed: Listed) => unknown) {
 }
 
 function moveOnFrom(decided: string, next: string | undefined) {
+  if (route() !== "inbox") return render();
   const params = filters();
   const stillWaits = waitingItems().some(({ item }) => item.asset === decided);
   if (!stillWaits && params.has("asset")) {
@@ -2400,14 +2402,12 @@ document.addEventListener("click", (event) => {
       state.inboxView = Number(target.closest<HTMLElement>("[data-index]")?.dataset.index ?? 0);
       return render();
     case "inbox-approve-images":
-      return void stampThen((listed) => {
-        const item = imageItem(listed);
-        if (item) decideOn(item);
-      });
     case "inbox-redo-images": {
       const listed = listedInInbox();
       const item = listed && imageItem(listed);
-      if (!item) return;
+      if (state.inboxStamp) return;
+      if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
+      if (action === "inbox-approve-images") return void stampThen(() => decideOn(item));
       state.reviewKey = reviewKey(item);
       return navigate(ROUTE_PATH.review);
     }
@@ -2455,7 +2455,7 @@ document.addEventListener("click", (event) => {
     case "step-redo": {
       const holder = target.closest<HTMLElement>("[data-step]");
       const clicked = target.closest<HTMLElement>("[data-action]") ?? undefined;
-      if (!holder) return;
+      if (!holder || (route() === "inbox" && state.inboxStamp)) return;
       if (route() === "inbox" && action !== "step-pick" && action !== "step-redo")
         return void stampThen(() => reviewStep(holder, action, clicked));
       return void reviewStep(holder, action, clicked);
@@ -2598,7 +2598,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 function inboxKey(event: KeyboardEvent, typing: boolean) {
-  if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (typing || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
   const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail ${selector}`)?.click();
   const keys: Record<string, () => void> = {
     a: () => press("[data-action=step-approve], [data-action=step-qa], [data-action=inbox-approve-images]"),
