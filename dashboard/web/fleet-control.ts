@@ -453,6 +453,7 @@ const waitsOnYou = (tasks: WatchedTask[], task: string) =>
 
 type Docked = { task: string; el: HTMLElement & { terminal?: XTerm }; close: () => void };
 let docked: Docked | undefined;
+let wide = false;
 
 export const dockFocus = () => {
   const active = document.activeElement;
@@ -470,14 +471,24 @@ export function dockTerminal(slot: HTMLElement | null, task: string | undefined,
     docked = openTerminal(task);
   }
   slot.replaceChildren(docked.el);
+  showWidth(slot);
   focus?.focus({ preventScroll: true });
+}
+
+function showWidth(inside: Element) {
+  inside.closest(".agents")?.classList.toggle("terminal-wide", wide);
+  const button = docked?.el.querySelector<HTMLElement>("[data-action=terminal-wide]");
+  if (button) {
+    button.textContent = wide ? "Docked" : "Full width";
+    button.setAttribute("aria-pressed", String(wide));
+  }
 }
 
 function openTerminal(task: string): Docked {
   const el: Docked["el"] = document.createElement("section");
   el.className = "agent-terminal";
   el.setAttribute("aria-label", `Terminal of ${task}`);
-  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
+  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span><button class="btn ghost" type="button" data-action="terminal-type" hidden>Type into this session</button><button class="btn ghost" type="button" data-action="terminal-wide" aria-pressed="false">Full width</button><button class="btn ghost" type="button" data-action="terminal-full">Full screen</button></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
   const alive = { open: true };
   const abort = new AbortController();
   const close = () => {
@@ -536,6 +547,7 @@ async function stream(
     term.loadAddon(webgl);
   } catch {}
   fitter.fit();
+  let allowed = false;
   let typing = false;
   let stopped = false;
   let session = "";
@@ -577,6 +589,7 @@ async function stream(
   const stop = (reason: string) => {
     stopped = true;
     typing = false;
+    switchButton.hidden = true;
     term.options.disableStdin = true;
     term.options.cursorBlink = false;
     status.textContent = `Typing stopped: ${reason} · Reconnect to type again`;
@@ -645,18 +658,66 @@ async function stream(
     schedule();
   };
   term.onData(send);
-  let posted = `${term.cols}x${term.rows}`;
+  const drawn = holder.querySelector<HTMLElement>(".xterm");
+  const scaleToFit = () => {
+    const screen = holder.querySelector<HTMLElement>(".xterm-screen");
+    if (!drawn || !screen?.offsetWidth || !screen.offsetHeight) return;
+    const room = getComputedStyle(holder);
+    const width = holder.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight);
+    const height = holder.clientHeight - parseFloat(room.paddingTop) - parseFloat(room.paddingBottom);
+    const scale = Math.min(1, width / screen.offsetWidth, height / screen.offsetHeight);
+    drawn.style.transformOrigin = "0 0";
+    drawn.style.transform = scale < 1 ? `scale(${scale})` : "";
+  };
+  const takeTheDock = () => {
+    const size = fitter.proposeDimensions();
+    if (!size || !session) return;
+    term.resize(size.cols, size.rows);
+    scaleToFit();
+    resizeWanted = { rows: size.rows, cols: size.cols };
+    schedule();
+  };
   let debounce: ReturnType<typeof setTimeout> | undefined;
   const observer = new ResizeObserver(() => {
     clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      const size = fitter.proposeDimensions();
-      if (!size || !session || `${size.cols}x${size.rows}` === posted) return;
-      fitter.fit();
-      posted = `${size.cols}x${size.rows}`;
-      resizeWanted = { rows: size.rows, cols: size.cols };
-      schedule();
-    }, RESIZE_DEBOUNCE_MS);
+    debounce = setTimeout(() => (typing ? takeTheDock() : scaleToFit()), RESIZE_DEBOUNCE_MS);
+  });
+  const switchButton = head.querySelector<HTMLButtonElement>("[data-action=terminal-type]") as HTMLButtonElement;
+  const showTyping = () => {
+    term.options.disableStdin = !typing;
+    term.options.cursorBlink = typing;
+    mode.textContent = typing ? "typing on · sent through Fleet" : "read-only";
+    mode.classList.toggle("on", typing);
+    switchButton.hidden = !allowed || stopped;
+    switchButton.textContent = typing ? "Stop typing" : "Type into this session";
+    switchButton.setAttribute("aria-pressed", String(typing));
+    if (typing && !el.querySelector(".terminal-line")) el.append(lineField(send));
+    if (!typing) el.querySelector(".terminal-line")?.remove();
+    showStatus();
+  };
+  const toggleTyping = async () => {
+    if (!typing) {
+      const sure = await choose(
+        `<h3>Type into ${esc(task)}?</h3><p>Every key goes straight to the agent's session, as if you sat at its terminal. What you type can wake it and spend tokens. The session takes this terminal's size.</p>`,
+        "Type into it",
+      );
+      if (!sure || !alive.open || stopped) return;
+    }
+    typing = !typing;
+    showTyping();
+    if (typing) {
+      takeTheDock();
+      term.focus();
+    }
+  };
+  switchButton.addEventListener("click", () => void toggleTyping());
+  head.querySelector("[data-action=terminal-wide]")?.addEventListener("click", () => {
+    wide = !wide;
+    showWidth(el);
+  });
+  head.querySelector("[data-action=terminal-full]")?.addEventListener("click", () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void el.requestFullscreen?.().catch(() => notify("This browser keeps the page out of full screen", "error"));
   });
   observer.observe(holder);
   closers.push(() => {
@@ -690,20 +751,19 @@ async function stream(
       const event = /^event: (\w+)$/m.exec(block)?.[1];
       const data = /^data: (.*)$/m.exec(block)?.[1] ?? "";
       if (event === "ready") {
-        const ready = JSON.parse(data) as { id: string; typing: boolean };
+        const ready = JSON.parse(data) as { id: string; typing: boolean; app?: boolean };
         session = ready.id;
-        typing = ready.typing;
-        term.options.disableStdin = !typing;
-        term.options.cursorBlink = typing;
-        mode.textContent = typing ? "typing on · sent through Fleet" : "read-only";
-        mode.classList.toggle("on", typing);
-        if (typing && !el.querySelector(".terminal-line")) el.append(lineField(send));
-        showStatus();
-      } else if (event === "snapshot") writeSnapshot(term, data);
-      else if (event === "output") term.write(bytes(data));
+        allowed = ready.typing;
+        typing = allowed && ready.app === true;
+        showTyping();
+      } else if (event === "snapshot") {
+        writeSnapshot(term, data);
+        scaleToFit();
+      } else if (event === "output") term.write(bytes(data));
       else if (event === "resized") {
         const size = JSON.parse(data) as { cols: number; rows: number };
         term.resize(size.cols, size.rows);
+        scaleToFit();
       } else if (event === "exit") term.write("\r\n[the session ended]\r\n");
       end = pending.indexOf("\n\n");
     }

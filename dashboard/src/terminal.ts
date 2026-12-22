@@ -127,7 +127,7 @@ export async function terminal(
   });
   child.stdin.on("error", ignoreClosedPipe);
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-  res.write(`event: ready\ndata: ${JSON.stringify({ id, typing })}\n\n`);
+  res.write(`event: ready\ndata: ${JSON.stringify({ id, typing, app: who === "app" })}\n\n`);
   const rows = screenSize(url.searchParams.get("rows"), 40);
   const cols = screenSize(url.searchParams.get("cols"), 120);
   child.stdin.write(frame(Up.resize, JSON.stringify({ rows, cols })));

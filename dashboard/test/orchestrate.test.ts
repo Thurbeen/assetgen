@@ -676,6 +676,12 @@ describe("typing into a terminal", () => {
     const { root, base } = await setup({ terminal_input: true });
     const terminal = await open(base, SECRET);
     assert.equal(terminal.ready.typing, true);
+    const withoutTheSecret = await fetch(`${base}/api/fleet/terminal/input`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1" },
+      body: JSON.stringify({ id: terminal.ready.id, input: "rm -rf\r" }),
+    });
+    assert.equal(withoutTheSecret.status, 401);
     assert.equal((await send(base, SECRET, { id: terminal.ready.id, input: "ls\r" })).status, 200);
     const sent = Buffer.concat([frame(0x83, JSON.stringify({ rows: 30, cols: 100 })), frame(0x81, "ls\r")]);
     assert.deepEqual(await recorded(root, sent.length), sent);
