@@ -73,7 +73,7 @@ describe("Settings in five pages, in a browser", {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
 
-  const valueOf = (stage: string, field: string) =>
+  const fieldValue = (stage: string, field: string) =>
     browser.evaluate<string>(
       `document.querySelector('.pf-row[data-stage="${stage}"] :is([data-pick-field="${field}"], [data-pipeline-field="${field}"])')?.value ?? ""`,
     );
@@ -313,17 +313,17 @@ describe("Settings in five pages, in a browser", {
 
   test("Discard drops the unsaved changes", async () => {
     await openFields();
-    const was = await valueOf("previews", "step_kind");
+    const was = await fieldValue("previews", "step_kind");
     await setField("previews", "step_kind", was === "rig" ? "bake" : "rig");
     assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 1);
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
-    assert.equal(await valueOf("previews", "step_kind"), was);
+    assert.equal(await fieldValue("previews", "step_kind"), was);
     assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 0);
   });
 
   test("a save after another editor saved first says it changed elsewhere, and Reload shows the newest", async () => {
     await openFields();
-    const was = await valueOf("previews", "step_kind");
+    const was = await fieldValue("previews", "step_kind");
     const mine = was === "rig" ? "bake" : "rig";
     await setField("previews", "step_kind", mine);
     const newest = await saved();
@@ -353,7 +353,7 @@ describe("Settings in five pages, in a browser", {
       `!document.querySelector('.pf-conflict') && !document.querySelector('.pf-dirty')`,
       "the reload",
     );
-    assert.equal(await valueOf("previews", "step_kind"), theirs);
+    assert.equal(await fieldValue("previews", "step_kind"), theirs);
   });
 
   test("a stage on a rented GPU says it waits while rentals are off", async () => {
