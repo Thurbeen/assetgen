@@ -203,6 +203,8 @@ const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, ope
 
 const headers = { "content-type": "application/json" };
 
+export const editedVersion = () => editor.loaded?.version;
+
 export async function loadPipeline(force = false) {
   if (!force && location.hash === "#limits") editor.open.add("pl-advanced");
   if (editor.loaded && !force) return;
@@ -1276,6 +1278,28 @@ function saveStatus(state: PipelineState): string {
   return `<div class="pf-dirty"><span role="status">${count} unsaved ${count === 1 ? "change" : "changes"}${errors ? ` · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : ""}</span>
 <button type="button" class="pf-discard" data-action="pipeline-revert">Discard</button>
 <button type="button" class="pf-save" data-action="pipeline-save"${errors || editor.saving ? " disabled" : ""}>${editor.saving ? "Saving…" : `Save as version ${state.version + 1}`}</button></div>`;
+}
+
+export type StageEdit = { stage?: Stage; pills: Partial<Record<Concern, string>>; status: string };
+
+const PANEL_CONCERNS: Concern[] = ["step-kinds", "compute", "gates", "storage"];
+const editedOnPanel = (concern: Concern, stage: Stage) =>
+  CONCERNS[concern].shows(stage) && !(concern === "step-kinds" && stage.kind === "gate");
+
+export function stageEdit(id: string, context: PipelineContext): StageEdit | undefined {
+  const state = editor.loaded;
+  const stage = editor.draft?.stages.find((s) => s.id === id);
+  if (!state) return undefined;
+  const status = state.editable && changeCount() ? saveStatus(state) : "";
+  if (!stage) return { pills: {}, status };
+  const off = state.editable ? "" : " disabled";
+  const pills = Object.fromEntries(
+    PANEL_CONCERNS.filter((concern) => editedOnPanel(concern, stage)).map((concern) => [
+      concern,
+      `<div class="pf-row" data-stage="${esc(stage.id)}">${CONCERNS[concern].cells(stage, off, state, context).choice}</div>`,
+    ]),
+  );
+  return { stage, pills, status };
 }
 
 export function concernBody(concern: Concern, context: PipelineContext, extra?: ConcernExtra): string {

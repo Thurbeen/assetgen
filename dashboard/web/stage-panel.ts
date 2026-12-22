@@ -7,6 +7,9 @@ export type StagePanelContext = {
   places: Record<string, string>;
   hrefs: Record<Concern, string>;
   project?: string;
+  pills: Partial<Record<Concern, string>>;
+  status: string;
+  editable: boolean;
 };
 
 type Card = {
@@ -102,8 +105,12 @@ function cards(stage: Stage, context: StagePanelContext): Card[] {
   ];
 }
 
-const card = (c: Card, hrefs: Record<Concern, string>) =>
-  `<div class="stage-answer" data-card="${c.id}" data-value="${esc(c.value)}"><p class="stage-answer-q">${ic(c.icon)} ${esc(c.question)}</p><p class="stage-answer-v">${esc(c.shown)}</p><p class="note">${esc(c.note)}</p><a href="${esc(hrefs[c.concern])}" data-nav>Change in Settings › ${esc(CONCERN_LABELS[c.concern])}</a></div>`;
+const card = (c: Card, context: StagePanelContext) =>
+  `<div class="stage-answer" data-card="${c.id}" data-value="${esc(c.value)}"><p class="stage-answer-q">${ic(c.icon)} ${esc(c.question)}</p><p class="stage-answer-v">${esc(c.shown)}</p><p class="note">${esc(c.note)}</p><a href="${esc(context.hrefs[c.concern])}" data-nav>Change in Settings › ${esc(CONCERN_LABELS[c.concern])}</a>${context.pills[c.concern] ?? ""}</div>`;
+
+const headNote = (context: StagePanelContext) =>
+  context.status ||
+  `<p class="note">${context.editable ? "Pick an answer to change it here, then save it as a new version. Each answer also has its own page in Settings; limits and routing too." : "Read-only: this store is not a runner store. Each answer has its own page in Settings."}</p>`;
 
 function limits(stage: Stage): [string, string][] {
   if (stage.kind === "gate")
@@ -133,9 +140,9 @@ export function stagePanel(stage: Stage, context: StagePanelContext): string {
   });
   return `<section class="stage-panel panel" aria-label="Selected stage" data-stage="${esc(stage.id)}">
 <div class="stage-panel-head"><div><p class="mono stage-panel-n">Stage ${n} of ${context.stages.length} · id ${esc(stage.id)}</p><h2>${esc(stage.label)}</h2></div>
-<p class="note">Read-only here. Each answer has its own page in Settings; limits and routing too.</p></div>
+${headNote(context)}</div>
 <div class="stage-answers">${cards(stage, context)
-    .map((c) => card(c, context.hrefs))
+    .map((c) => card(c, context))
     .join("")}</div>
 <div class="stage-limits">${limits(stage)
     .map(

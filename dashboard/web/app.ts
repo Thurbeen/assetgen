@@ -36,6 +36,8 @@ import {
   type PipelineState,
   pipelineBody,
   type Stage,
+  editedVersion,
+  stageEdit,
 } from "./pipeline.ts";
 import {
   announceTasks,
@@ -578,7 +580,7 @@ const APP_PAGES: Record<AppPage, { path: string; label: string }> = {
 };
 const isAppPage = (r: Route): r is AppPage => Object.hasOwn(APP_PAGES, r);
 const isConcern = (r: Route): r is Concern => Object.hasOwn(CONCERNS, r);
-const editsPipeline = (r: Route) => r === "pipeline" || isConcern(r);
+const editsPipeline = (r: Route) => r === "pipeline" || r === "workflow" || isConcern(r);
 type Place = { label: string; path: string; icon: IconKey };
 const PLACES = {
   pipeline: { label: "Pipeline", path: "/pipeline", icon: "lanes" },
@@ -2675,7 +2677,13 @@ async function refreshWorkflow() {
       opensGate() ? getJson<StepsReport>("/api/steps") : Promise.resolve(state.steps),
       getJson<PipelineState>("/api/pipeline"),
     ]);
-    if (JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])) return;
+    const reloadsDraft = stages.version !== editedVersion();
+    if (reloadsDraft) await loadPipeline(true);
+    if (
+      !reloadsDraft &&
+      JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])
+    )
+      return;
     state.workflow = graph;
     state.steps = report;
     state.stages = stages;
@@ -3729,7 +3737,8 @@ function stageRow(row: StageRow, n: number, picked: string | undefined): string 
 }
 
 const LEGEND_ORDER: ChipState[] = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
-const stageLegend = `<p class="stage-legend note">${LEGEND_ORDER.map((name) => `<span><span class="state-chip stage-asset-mark s-${name}" aria-hidden="true"></span> ${esc(CHIP_LABEL[name])}</span>`).join("")}<span class="stage-legend-gate">Dashed stage = a gate: assets stop until someone decides.</span></p>`;
+const stageLegend = (tools: string) =>
+  `<p class="stage-legend note">${LEGEND_ORDER.map((name) => `<span><span class="state-chip stage-asset-mark s-${name}" aria-hidden="true"></span> ${esc(CHIP_LABEL[name])}</span>`).join("")}<span class="stage-legend-gate">Dashed stage = a gate: assets stop until someone decides.</span>${tools}</p>`;
 
 function pickedStage(pipeline: PipelineState): Stage | undefined {
   const shown = shownStages(pipeline.pipeline.stages);
@@ -3740,15 +3749,20 @@ const CONCERN_HREFS = () =>
   Object.fromEntries((Object.keys(CONCERNS) as Concern[]).map((c) => [c, ROUTE_PATH[c]])) as Record<Concern, string>;
 
 function stagePanelFor(pipeline: PipelineState): string {
-  const stage = pickedStage(pipeline);
-  return stage
-    ? stagePanel(stage, {
-        stages: shownStages(pipeline.pipeline.stages),
-        places: pipeline.places,
-        hrefs: CONCERN_HREFS(),
-        project: pipelineContext().project,
-      })
-    : "";
+  const picked = pickedStage(pipeline);
+  if (!picked) return "";
+  const context = pipelineContext();
+  const edit = stageEdit(picked.id, context);
+  const stage = edit?.stage ?? picked;
+  return stagePanel(stage, {
+    stages: shownStages(pipeline.pipeline.stages).map((s) => (s.id === stage.id ? stage : s)),
+    places: pipeline.places,
+    hrefs: CONCERN_HREFS(),
+    project: context.project,
+    pills: edit?.pills ?? {},
+    status: edit?.status ?? "",
+    editable: pipeline.editable,
+  });
 }
 
 function summaryLine(key: string, title: string, items: HomeItem[] | undefined, none: string): string {
@@ -3893,7 +3907,8 @@ function workflowView(): string {
       : "";
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
-  const tools = `<div class="workflow-tools">${waitingPill(true)}<button type="button" class="btn approve" data-action="start-run">Start a run</button>${report.nodes.length ? toggle : ""}${pipelineLink()}${steps && report.nodes.length ? graphTools() : ""}</div>${pipelineSummary()}`;
+  const tools = `<div class="workflow-tools">${waitingPill(true)}<button type="button" class="btn approve" data-action="start-run">Start a run</button>${steps && report.nodes.length ? graphTools() : ""}</div>${pipelineSummary()}`;
+  const stageTools = `<span class="stage-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}</span>`;
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""
@@ -3904,13 +3919,14 @@ function workflowView(): string {
     pipeline,
   )
     .map((row, i) => stageRow(row, i + 1, picked))
-    .join("")}</ol>${stageLegend}${stagePanelFor(pipeline)}`;
+    .join("")}</ol>${stageLegend(stageTools)}${stagePanelFor(pipeline)}`;
   if (!report.nodes.length)
     return `${intro(tools)}${firstUse}<p class="mono note">No run is in the queue yet.</p>${rows}`;
   if (!steps) return `${intro(tools)}${firstUse}${notice}${rows}`;
   const selected = report.nodes.find((node) => node.id === state.graphNode);
   return `${intro(tools)}${firstUse}${notice}
-    <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
+    <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>
+    <p class="stage-legend note">${stageTools}</p>`;
 }
 
 async function askWithEstimate(
