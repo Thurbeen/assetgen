@@ -84,7 +84,7 @@ An asset's state is the first of failed, waiting for you, running, queued, block
 
 A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). An agent's request is refused with 409 when it would rent and its estimate is over `rentals.agentCap` or unknown ([estimates](rental.md#estimates-and-the-agent-cap)). A person on the page is asked to confirm with the estimate instead.
 
-Start a run on the Pipeline page starts `batch run` detached and answers started only once that run holds the runner lock. A run that has not taken the lock after 10 s (`THURCAST_RUN_LOCK_WAIT_MS` sets another wait) is stopped, and the dialog says it did not start.
+Start a run on the Pipeline page starts `batch run` detached and answers started once that run holds the runner lock or has exited with code 0. A run that exits with another code fails at once; one that has done neither after 10 s is stopped, and the dialog says it did not start. `THURCAST_RUN_LOCK_WAIT_MS` sets another wait, in milliseconds, from 1 to 60000.
 
 ## Fleet actions and terminals
 
