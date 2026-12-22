@@ -197,6 +197,7 @@ export async function settingsAction(
       return { ok: true };
     });
   if (action === "rentals" && typeof body === "object" && body !== null && "ceiling" in body) {
+    if ("enabled" in body) throw new Refused(400, "send enabled or ceiling, not both");
     if (agentTask !== undefined)
       throw new Refused(403, `only a person sets the rental ceiling, on the GPU rental page; refused for ${agentTask}`);
     return done("rentals-ceiling", () => setStoreCeiling(config, body));

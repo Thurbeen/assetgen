@@ -432,7 +432,7 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/settings/rental-key": '{"key":"KEY"}',
   "POST /api/settings/rental-key/remove": "{}",
   "POST /api/settings/rental/order": '{"order":["ID"]}',
-  "POST /api/settings/rentals": '{"enabled?":true,"ceiling?":25}',
+  "POST /api/settings/rentals": '{"enabled|ceiling":"true, false, or USD above 0 (null clears it)"}',
   "POST /api/settings/rental-test": "{}",
   "POST /api/settings/roots": '{"store|bulk|bulkRoot":"PATH","check?":true,"confirmEmpty?":true}',
   "POST /api/stage-reviews":
