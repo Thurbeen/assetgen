@@ -3218,6 +3218,14 @@ div.stage-col {
 .stage-legend-gate {
   margin-left: auto;
 }
+.stage-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.stage-answer .pf-row {
+  margin-top: 10px;
+}
 .pipeline-summary {
   display: flex;
   flex-wrap: wrap;
