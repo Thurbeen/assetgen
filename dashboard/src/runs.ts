@@ -103,6 +103,7 @@ export function runPlan(config: Config): RunPlan {
 
 const CLI = join(import.meta.dirname, "launch.mjs");
 const LOCK_WAIT_MS = 10_000;
+const LOCK_WAIT_MAX_MS = 60_000;
 const LOCK_POLL_MS = 25;
 const LOG_LINES_SHOWN = 3;
 const LOGS_KEPT = 50;
@@ -142,6 +143,11 @@ function stopGroup(pid: number | undefined) {
   } catch {}
 }
 
+export function lockWaitOf(env: NodeJS.ProcessEnv): number {
+  const asked = Number(envVar(env, "RUN_LOCK_WAIT_MS") || Number.NaN);
+  return Number.isInteger(asked) && asked >= 1 && asked <= LOCK_WAIT_MAX_MS ? asked : LOCK_WAIT_MS;
+}
+
 async function startDetached(dashboard: Dashboard, config: Config): Promise<{ log: string }> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const log = runLog(process.env, stamp);
@@ -157,7 +163,7 @@ async function startDetached(dashboard: Dashboard, config: Config): Promise<{ lo
     exit = -1;
   });
   child.unref();
-  const lockWaitMs = Number(envVar(process.env, "RUN_LOCK_WAIT_MS")) || LOCK_WAIT_MS;
+  const lockWaitMs = lockWaitOf(process.env);
   const until = Date.now() + lockWaitMs;
   let held = isHeld(runnerLockName(config.store));
   while (exit === undefined && !held && Date.now() < until) {
