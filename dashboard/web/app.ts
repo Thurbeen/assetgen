@@ -286,7 +286,14 @@ type Timeline = {
   current: { view: string; path: string; round: string }[];
   rounds: { round: string; current: boolean; at: number; images: { view: string; path: string; current: boolean }[] }[];
 };
-type StartProject = Project & { assets: number; neverRun: number; states: Record<ChipState, number>; rentals: boolean };
+type StartProject = Project & {
+  assets: number;
+  neverRun: number;
+  states: Record<ChipState, number>;
+  rentals: boolean;
+  waiting: number;
+  pictures: string[];
+};
 type StartReport = { title: string; projects: StartProject[] };
 type AgentAccess = {
   agentCap: number;
@@ -538,8 +545,9 @@ const icon = (key: IconKey, size = "") =>
 const safeHex = (value: unknown) => (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : "#000000");
 const webLink = (url: string) => (/^https?:\/\//i.test(url) ? url : "#");
 const BASE = location.pathname.match(/^\/p\/[^/]+/)?.[0] ?? "";
-const small = (path: string, width: 160 | 320 | 640) =>
-  `${BASE}/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
+const smallIn = (base: string, path: string, width: 160 | 320 | 640) =>
+  `${base}/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
+const small = (path: string, width: 160 | 320 | 640) => smallIn(BASE, path, width);
 const img = (path: string) => `${BASE}/img/${path.split("/").map(encodeURIComponent).join("/")}`;
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
@@ -860,11 +868,13 @@ const reviewing = () => route() === "review" || openAsset() !== null;
 type NavItem = Place & { route: Route; count?: number; tone?: string; tip?: string };
 const runsTip = ({ failed, running }: Counts["runs"]) =>
   [failed ? `${failed} failed` : "", running ? `${running} running` : ""].filter(Boolean).join(" · ");
+const waitingForYou = () => state.summary?.counts.review ?? 0;
+
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   return [
     { ...PLACES.pipeline, route: "workflow" },
-    { ...PLACES.review, route: "inbox", count: c?.review, tone: "s-waiting-for-you" },
+    { ...PLACES.review, route: "inbox", count: waitingForYou(), tone: "s-waiting-for-you" },
     { ...PLACES.assets, route: "gallery" },
     { ...PLACES.agents, route: "fleet" },
     {
@@ -893,13 +903,34 @@ function projectHue(id: string): number {
 const projectChip = (id: string) =>
   `<span class="project-chip" style="--chip-hue: ${projectHue(id)}" aria-hidden="true"></span>`;
 
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? "")
+    .join("");
+
+const markOf = (project: Project) =>
+  `<span class="project-mark" style="--chip-hue: ${projectHue(project.id)}" aria-hidden="true">${esc(initialsOf(project.name))}</span>`;
+
+function waitingIn(id: string): number | undefined {
+  if (id === state.summary?.project.id) return waitingForYou();
+  return state.start?.projects.find((p) => p.id === id)?.waiting;
+}
+
 function projectCounts(id: string): string {
-  const project = state.start?.projects.find((p) => p.id === id);
-  if (!project) return "…";
-  const waiting = project.states["waiting-for-you"];
-  const running = project.states.running;
-  const parts = [waiting ? `${waiting} waiting` : "", running ? `${running} running` : ""].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "nothing waits";
+  const waiting = waitingIn(id);
+  if (waiting === undefined) return `<span class="switcher-counts">…</span>`;
+  return `<span class="switcher-counts${waiting ? " is-waiting" : ""}">${waiting ? `${waiting} waiting` : "nothing waits"}</span>`;
+}
+
+function projectShelf(id: string): string {
+  const pictures = state.start?.projects.find((p) => p.id === id)?.pictures ?? [];
+  const base = `/p/${encodeURIComponent(id)}`;
+  return `<span class="switcher-shelf" aria-hidden="true">${pictures
+    .map((path) => `<img loading="lazy" decoding="async" src="${smallIn(base, path, 160)}" alt="">`)
+    .join("")}</span>`;
 }
 
 function projectSwitcher(): string {
@@ -909,11 +940,11 @@ function projectSwitcher(): string {
   const projects = summary.projects
     .map(
       (p) =>
-        `<li><a href="/p/${encodeURIComponent(p.id)}${samePage}"${p.id === summary.project.id ? ` aria-current="true"` : ""}>${projectChip(p.id)}<b>${esc(p.name)}</b><span class="switcher-counts mono">${projectCounts(p.id)}</span></a></li>`,
+        `<li><a href="/p/${encodeURIComponent(p.id)}${samePage}"${p.id === summary.project.id ? ` aria-current="true"` : ""}>${markOf(p)}<span class="switcher-name"><b>${esc(p.name)}</b>${projectCounts(p.id)}</span>${projectShelf(p.id)}</a></li>`,
     )
     .join("");
   return `<details class="switcher"${state.switcherOpen ? " open" : ""}><summary id="project-switcher" aria-label="Project: ${esc(summary.project.name)}. Switch project">${projectChip(summary.project.id)}<b>${esc(summary.project.name)}</b><span class="switcher-caret" aria-hidden="true">▾</span></summary>
-    <ul class="switcher-list">${projects}<li><a href="/welcome" data-wizard><b>New project</b><span class="mono note">set up another store</span></a></li></ul></details>`;
+    <ul class="switcher-list">${projects}<li><a href="/welcome" data-wizard><span class="project-mark is-new" aria-hidden="true">+</span><span class="switcher-name"><b>New project</b></span></a></li></ul></details>`;
 }
 
 function toggleSwitcher(open: boolean) {
@@ -932,7 +963,7 @@ function titleCounts(): string {
   const counts = state.summary?.counts;
   const parts = [
     counts?.states.running ? `${counts.states.running} running` : "",
-    counts?.review ? `${counts.review} waiting for you` : "",
+    waitingForYou() ? `${waitingForYou()} waiting for you` : "",
   ].filter(Boolean);
   return parts.length ? `(${parts.join(" · ")}) ` : "";
 }
@@ -956,14 +987,7 @@ function primaryLink(item: NavItem, here: Route): string {
 
 function projectMark(): string {
   const project = state.summary?.project;
-  if (!project) return "";
-  const initials = project.name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]?.toUpperCase() ?? "")
-    .join("");
-  return `<span class="project-mark" aria-hidden="true">${esc(initials)}</span>`;
+  return project ? markOf(project) : "";
 }
 
 function sidebar(): string {
@@ -4128,7 +4152,7 @@ function nextDecision(): string {
   const title = `<h3>Your next decision</h3>`;
   if (!group || !item)
     return `<section class="next-decision panel is-quiet" aria-label="Your next decision">${title}<p class="note">${state.inbox ? "Nothing waits for you. An asset comes here when it reaches a gate." : "Loading…"}</p></section>`;
-  const waiting = state.summary?.counts.review ?? state.inbox?.total ?? 0;
+  const waiting = waitingForYou();
   const views = Object.entries(viewsOf(item.asset));
   const minis = views
     .slice(0, 4)
@@ -4155,7 +4179,7 @@ function restPanels(rows: StageRow[]): string {
 }
 
 function leadLine(rows: StageRow[]): string {
-  const waiting = state.summary?.counts.review ?? 0;
+  const waiting = waitingForYou();
   const running = uniqueAssets(rows, "running").length;
   return `${waiting} ${waiting === 1 ? "asset waits" : "assets wait"} for you. ${running} ${running === 1 ? "is" : "are"} running.`;
 }
