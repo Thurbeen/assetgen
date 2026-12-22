@@ -93,7 +93,8 @@ test("an output that never arrives whole fails the job, adopts nothing, and the 
 test("the retries of a transfer the ceiling cuts short stay on the instance record", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t, { cut_transfers: 100 });
-  const secondsTheCeilingBuys = 1;
+  const secondsTheCeilingBuys = 5;
+  const retryPauseLongerThanTheCeiling = 30_000;
   writeSettings(world, enabled(provider, { ceiling: (PRICE_PER_HOUR * secondsTheCeilingBuys) / 3600 }));
   addBatch(
     world,
@@ -102,7 +103,9 @@ test("the retries of a transfer the ceiling cuts short stay on the instance reco
       ["anvil"],
       {},
       {
-        workers: { gpu: rentedWorker({ startup_seconds: 0, seconds_per_job: 0, poll_ms: 3000 }) },
+        workers: {
+          gpu: rentedWorker({ startup_seconds: 0, seconds_per_job: 0, poll_ms: retryPauseLongerThanTheCeiling }),
+        },
       },
     ),
   );
