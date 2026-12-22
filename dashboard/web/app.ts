@@ -1,3 +1,13 @@
+import {
+  afterCapabilitiesRender,
+  capabilitiesBody,
+  capabilityCount,
+  doorsOf,
+  doorsPanel,
+  handleCapabilityAction,
+  initCapabilities,
+  loadCapabilities,
+} from "./capabilities.ts";
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
 import {
   CONCERNS,
@@ -654,6 +664,7 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
+  if (r === "capabilities" || r === "inbox" || editsPipeline(r)) await loadCapabilities();
   if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
   if (r === "workflow") state.stages = await getJson<PipelineState>("/api/pipeline");
   if (r === "inbox")
@@ -697,6 +708,18 @@ function onRoute() {
 }
 
 const IMAGE_REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
+function pageLink(page: string): { href: string; label: string } {
+  const r = ROUTES.find((candidate) => ROUTE_PATH[candidate] === `${BASE}${page}` && !PAGE[candidate].query);
+  const label = !r
+    ? page
+    : isConcern(r)
+      ? `Settings › ${CONCERNS[r].label}`
+      : r === "pipeline"
+        ? "Settings › Pipeline"
+        : routeLabel(r);
+  return { href: `${BASE}${page}`, label };
+}
+
 const routeLabel = (r: Route) => (isConcern(r) ? CONCERNS[r].label : placeOf(r).label);
 
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
@@ -1012,6 +1035,7 @@ function render() {
     (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
   }
   if (r === "workflow") applyView();
+  if (r === "capabilities") afterCapabilitiesRender();
   showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
@@ -2067,6 +2091,7 @@ document.addEventListener("click", (event) => {
   const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (
     handleFleetAction(action, target) ||
+    handleCapabilityAction(action, target) ||
     handleSettingsAction(action, target, state.settings) ||
     handlePipelineAction(action, target)
   )
@@ -2445,6 +2470,7 @@ initFleetControl({
 });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
+initCapabilities({ base: BASE, toast, render, pageLink });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
   const showsAgents = route() === "fleet" || (route() === "workflow" && state.summary?.fleet);
@@ -3490,7 +3516,14 @@ function inboxDetail(item: InboxItem, label: string): string {
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
   const nextBox = `<div class="inbox-next"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
   const actions = stepActions(item.asset, run, step);
-  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${nextBox}`;
+  const doors = doorsOf(
+    item.stage === PREVIEW_STAGE ? ["review.inbox", "pipeline.estimate", "review.pick"] : ["review.stage"],
+    {
+      project: state.summary?.project.id,
+      fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
+    },
+  );
+  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${nextBox}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
 function waitingPill(linked: boolean): string {
@@ -3542,8 +3575,7 @@ function agentsSetupView(): string {
 }
 
 function capabilitiesView(): string {
-  return `${placeIntro("capabilities", "What the file, the CLI and the API can each do, and which page does the same.")}
-    <div class="empty">${icon("all")}<p>The capabilities table comes with the next release.</p></div>`;
+  return `${placeIntro(`capabilities · ${capabilityCount()}`, "Everything this tool can do, and the four ways to do it. A person uses the page; an agent uses the file, the command or the route.")}${capabilitiesBody()}`;
 }
 
 function workflowView(): string {

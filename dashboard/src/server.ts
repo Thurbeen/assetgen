@@ -1,6 +1,7 @@
 import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
 import { ROUTES, type Scope, summary } from "./api.ts";
+import { AGENT_TASK_HEADER } from "../../core/src/capabilities.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -234,8 +235,6 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
     return false;
   }
 }
-
-const AGENT_TASK_HEADER = "x-thurcast-task";
 
 const OUTSIDE_THE_PAGE = "a request from outside the dashboard page, which counts as an agent's";
 

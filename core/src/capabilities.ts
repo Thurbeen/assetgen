@@ -18,6 +18,24 @@ export type Capability = {
 export type Plumbing = { route: string; serves: string };
 
 export const CORE_CLI = "node core/src/cli.ts";
+export const AGENT_TASK_HEADER = `x-${NAME}-task`;
+
+export type Note = { title: string; text: string };
+
+export const NOTES: Note[] = [
+  {
+    title: "How an agent is told apart",
+    text: `A request is an agent's when it carries the ${AGENT_TASK_HEADER} header or does not come from the page. The command line always counts as an agent.`,
+  },
+  {
+    title: "What stops an agent",
+    text: "Anything that would rent over the agent cap, or has no estimate, answers 409, and a person confirms it in the app with the estimate. Rentals switch on only in the app.",
+  },
+  {
+    title: "What changes live",
+    text: "GET /events streams every update to the page, and the runner appends the same events to _pipeline/events.jsonl.",
+  },
+];
 
 const PIPELINE_FILE = "_pipeline/pipeline.json (a save appends a version)";
 const REVIEWS_FILE = "_pipeline/reviews.json";
@@ -329,7 +347,14 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export function capabilityTable() {
-  return { cli: NAME, coreCli: CORE_CLI, areas: AREAS, capabilities: CAPABILITIES, plumbing: PAGE_PLUMBING };
+  return {
+    cli: NAME,
+    coreCli: CORE_CLI,
+    areas: AREAS,
+    capabilities: CAPABILITIES,
+    notes: NOTES,
+    plumbing: PAGE_PLUMBING,
+  };
 }
 
 export function capabilityLines(cli: string, coreCli: string): string[] {

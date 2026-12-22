@@ -9,6 +9,10 @@ Every command below is `uv run thurcast`, run from the repository root; it is wr
 
 Each command prints JSON on stdout when stdout is not a terminal, or with `--json`. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why) or a `batch run` whose report says `"ok": false`, 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
 
+## Start here
+
+Run `$ capabilities --json` first. It lists everything the tool can do, by area, each with the page a person uses, the file it writes, its command and its route. Pick the command from there.
+
 ## A project
 
 The app commands act on the first project of the dashboard config; `--project ID` picks another, `--config FILE` another config.

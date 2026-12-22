@@ -1,3 +1,4 @@
+import { type Doors, doorsOf, doorsPanel } from "./capabilities.ts";
 import { ICONS, type IconKey, type StepKind, STAGE_ICONS, stageIcon } from "./icons.ts";
 
 export type StageKind = "run" | "gate" | "agent";
@@ -197,9 +198,8 @@ type Editor = {
   next: number;
   open: Set<string>;
   fieldError?: { stage: string; field: string; text: string };
-  door: Door;
 };
-const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set(), door: "file" };
+const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set() };
 
 const headers = { "content-type": "application/json" };
 
@@ -568,46 +568,29 @@ function palette(state: PipelineState, off: string): string {
     .join("")}</select></label></div>`;
 }
 
-const saveCommand = (state: PipelineState, context: PipelineContext) =>
-  `${state.cli} pipeline save pipeline.json${context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : ""}`;
-
-function command(draft: Pipeline, state: PipelineState, context: PipelineContext): string {
-  return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${saveCommand(state, context)}`;
+function command(draft: Pipeline, doors: Doors): string {
+  return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${doors.cli}`;
 }
 
 export type Fact = { k: string; v: string; note: string; warn?: string };
 export type ConcernExtra = { facts: Fact[]; configFile: string | null };
-type Door = "file" | "cli" | "api";
-type Doors = Record<Door, string>;
-const DOORS: [Door, string][] = [
-  ["file", "File"],
-  ["cli", "CLI"],
-  ["api", "API"],
-];
-
-const projectFlag = (context: PipelineContext) =>
-  context.project ? ` --project '${context.project.replaceAll("'", "'\\''")}'` : "";
+const PIPELINE_DOORS = ["pipeline.show", "pipeline.check", "pipeline.save"];
+const FILL = { FILE: "pipeline.json" };
 
 function pipelineDoors(state: PipelineState, context: PipelineContext, field: string, example: string): Doors {
-  const flag = projectFlag(context);
-  const next = state.version + 1;
-  return {
-    file: `# ${state.file}: the newest version wins, a save appends one\n# this page edits ${field} of each stage:\n${example}`,
-    cli: `${state.cli} pipeline show --json${flag}   # ${field} of every stage\n${state.cli} pipeline save pipeline.json${flag}   # saves the edited file as version ${next}`,
-    api: `GET  ${base}/api/pipeline\nPOST ${base}/api/pipeline/check   # problems, saves nothing\nPOST ${base}/api/pipeline         # { "pipeline": … } becomes version ${next}; 409 on a store the runner does not own`,
-  };
+  return doorsOf(PIPELINE_DOORS, {
+    project: context.project,
+    fill: FILL,
+    file: `# ${state.file}: this page edits ${field} of each stage\n${example}`,
+  });
 }
 
-let shownDoor = "";
+const AGENT_HEADING = "The same page for an agent";
 
-function doorsPanel(doors: Doors): string {
-  shownDoor = doors[editor.door];
-  const tabs = DOORS.map(
-    ([id, label]) =>
-      `<button type="button" class="pf-door" data-action="pipeline-door" data-door="${id}" aria-pressed="${editor.door === id}">${label}</button>`,
-  ).join("");
-  return `<section class="pf-doors" aria-label="The same page for an agent"><div class="pf-doors-bar"><h3>The same page for an agent</h3>${tabs}<button type="button" class="pf-door pf-copy" data-action="pipeline-copy">${ic("copy")} Copy</button></div><pre class="mono">${esc(shownDoor)}</pre></section>`;
-}
+const editorDoors = (draft: Pipeline, state: PipelineState, context: PipelineContext): Doors => {
+  const doors = pipelineDoors(state, context, "every field", JSON.stringify(draft.stages[0] ?? {}, null, 1));
+  return { ...doors, cli: command(draft, doors) };
+};
 
 function saveBar(state: PipelineState): string {
   const errors = editor.problems.filter((p) => p.level === "error").length;
@@ -650,10 +633,7 @@ ${palette(state, off)}
 </section>
 ${settingsPanel(selectedStage(), state, context)}
 </div>
-${doorsPanel({
-  ...pipelineDoors(state, context, "every field", JSON.stringify(draft.stages[0] ?? {}, null, 1)),
-  cli: command(draft, state, context),
-})}
+${doorsPanel(editorDoors(draft, state, context), AGENT_HEADING)}
 ${saveBar(state)}
 </div>`;
 }
@@ -792,12 +772,6 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
     case "pipeline-save":
       void save();
       return true;
-    case "pipeline-door": {
-      const door = target.closest<HTMLElement>("[data-door]")?.dataset.door;
-      if (door === "file" || door === "cli" || door === "api") editor.door = door;
-      rerender();
-      return true;
-    }
     case "pipeline-pick": {
       const pill = target.closest<HTMLElement>("[data-field]")?.dataset;
       const key = pill?.field;
@@ -813,13 +787,6 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
       else delete record[key];
       if (key === "place" && pill.value !== "local-gpu") delete stage.gpu;
       changed();
-      return true;
-    }
-    case "pipeline-copy": {
-      void navigator.clipboard?.writeText(shownDoor).then(
-        () => notify("Copied: paste it in a terminal or a request"),
-        () => notify("The clipboard refused the copy", "bad"),
-      );
       return true;
     }
   }
@@ -1213,14 +1180,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         ? `<span class="mono">${esc(folderOf(stage, context))}</span>`
         : esc(folderOf(stage, context)),
     }),
-    doors: (state, context, extra) => {
-      const flag = projectFlag(context);
-      return {
+    doors: (state, context, extra) =>
+      doorsOf(["storage.show", "storage.roots", "pipeline.save"], {
+        project: context.project,
+        fill: FILL,
         file: `# ${extra?.configFile ?? "the dashboard config"}\n{ "projects": [ ${JSON.stringify({ id: context.project ?? "default", store: context.store, ...(context.bulk ? { bulk: context.bulk } : {}) })} ] }\n\n# ${state.file}\n{ "id": "batch-b", "storage": "bulk" }`,
-        cli: `${state.cli} settings get${flag}\n${state.cli} settings set store PATH --check${flag}\n${state.cli} settings set bulk PATH --confirm-empty${flag}\n${state.cli} pipeline save pipeline.json${flag}`,
-        api: `GET  ${base}/api/settings\nPOST ${base}/api/settings/roots   # { "store" | "bulk": PATH, "check"?: true, "confirmEmpty"?: true }\nPOST ${base}/api/pipeline         # version ${state.version + 1}`,
-      };
-    },
+      }),
   },
   limits: {
     label: "Limits and routing",
@@ -1327,6 +1292,6 @@ ${
     ? `<div class="pf-table-wrap"><table class="pf-table"><thead><tr>${page.heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`
     : `<p class="muted">No stage of this pipeline has this setting.</p>`
 }
-${doorsPanel(page.doors(state, context, extra))}
+${doorsPanel(page.doors(state, context, extra), AGENT_HEADING)}
 </section>`;
 }
