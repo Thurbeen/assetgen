@@ -21,7 +21,7 @@ const READY: Record<string, string> = {
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.agent-card')",
-  "/capabilities": "document.querySelector('main .empty')",
+  "/capabilities": "document.querySelector('.cap-row')",
   "/settings": "document.querySelector('.settings-card')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
 };

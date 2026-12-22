@@ -5033,3 +5033,17 @@ details.rules ul {
 .cap-note p {
   margin: 0;
 }
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .cap-copy {
+    width: 44px;
+    height: 44px;
+    margin-top: -14px;
+  }
+  .cap-table td > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    margin-top: -14px;
+  }
+}
