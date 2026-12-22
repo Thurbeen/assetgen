@@ -108,7 +108,8 @@ function standing(state: RentalPageState): string {
 }
 
 function spend(state: RentalPageState): string {
-  const share = state.ceiling ? Math.min(100, (state.spent / state.ceiling) * 100) : 0;
+  const share =
+    state.ceiling === null ? 0 : state.ceiling > 0 ? Math.min(100, (state.spent / state.ceiling) * 100) : 100;
   return `<div class="set-panel rental-spend"><h3 class="set-label">Spent on rentals</h3>
 <p class="rental-money"><span class="money">${usd(state.spent)}</span><span class="dim">${state.ceiling === null ? "no ceiling set" : `of a ${usd(state.ceiling)} ceiling`}</span></p>
 <div class="meter" role="img" aria-label="${Math.round(share)}% of the ceiling spent"><span style="width:${share.toFixed(1)}%"></span></div>

@@ -119,7 +119,7 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
             proposals: "_pipeline/palette-proposals.json",
           },
         },
-        { id: "meadow", name: "Meadow", store: makeWorld().store },
+        { id: "default", name: "Meadow", store: makeWorld().store },
       ],
       fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
     });
@@ -282,6 +282,11 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
           ["M", "Meadow", false],
         ]);
         assert.deepEqual(shown.changes, [], "no folder change at rest");
+        assert.match(
+          (await browser.evaluate<string[]>(SHOWN('.project-row[data-project="default"] .pf-warn'))).join(""),
+          /real project id/,
+          "the placeholder id warning shows at rest",
+        );
         assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["control New project"]);
         assert.equal(await browser.evaluate<string>(HEADING_ROW(".settings-content a[data-wizard]")), "one row");
         assert.ok((await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0);

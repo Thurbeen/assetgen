@@ -1184,6 +1184,7 @@ function render() {
             projectsBody(s, {
               current: pipelineContext().project ?? PROJECT_ID,
               opened: (fold) => state.openFolds.has(fold),
+              mark: (id, name) => markOf({ id, name }),
               picture: projectPicture,
             }),
           ),

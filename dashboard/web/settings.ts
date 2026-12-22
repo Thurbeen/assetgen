@@ -79,8 +79,7 @@ export function projectFolders(state: SettingsState, root: Root): string {
       : "none set: outputs go into the store",
     changeButton(state, "bulk", root.id, root.bulk),
   );
-  const warn = root.idHint ? `<small class="pf-warn" role="note">${esc(root.idHint)}</small>` : "";
-  return `${store}${bulk}${warn}<p class="dim">${changeNote(state)}</p>`;
+  return `${store}${bulk}<p class="dim">${changeNote(state)}</p>`;
 }
 
 export const bulkRootFold = (state: SettingsState, project: string, open: boolean) =>
