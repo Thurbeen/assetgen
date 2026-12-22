@@ -181,7 +181,7 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
       await browser.open(`${base}/p/orchard${from}`, `document.getElementById(${JSON.stringify(section)})`);
       assert.equal((await tabs()).current, tab, from);
       await browser.until(
-        `(() => { const top = document.getElementById(${JSON.stringify(section)}).getBoundingClientRect().top; return top >= 0 && top < innerHeight / 2 && (top < 40 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1); })()`,
+        `(() => { const top = document.getElementById(${JSON.stringify(section)}).getBoundingClientRect().top; const bar = document.getElementById('bar').getBoundingClientRect().bottom; return top >= bar && top < innerHeight / 2 && (Math.abs(top - bar - 12) <= 8 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1); })()`,
         `${from}: the ${section} section scrolled into view`,
       );
     }
