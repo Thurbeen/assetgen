@@ -41,7 +41,10 @@ const THREE_FILES: Record<string, string> = {
 const flatImport = (source: string) =>
   source
     .replaceAll("from 'three';", "from './three.module.js';")
-    .replace(/from '\.\.\/utils\/(\w+)\.js';/g, (_, name: string) => `from './${THREE_FILES[`examples/jsm/utils/${name}.js`]}';`);
+    .replace(
+      /from '\.\.\/utils\/(\w+)\.js';/g,
+      (_, name: string) => `from './${THREE_FILES[`examples/jsm/utils/${name}.js`]}';`,
+    );
 for (const [from, to] of Object.entries(THREE_FILES))
   writeFileSync(join(dist, to), flatImport(readFileSync(join(three, from), "utf8")));
 copyFileSync(join(three, "LICENSE"), join(dist, "three.LICENSE.txt"));

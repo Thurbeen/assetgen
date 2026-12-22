@@ -2,11 +2,7 @@ import type * as Three from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type Modules = [
-  typeof Three,
-  { GLTFLoader: typeof GLTFLoader },
-  { OrbitControls: typeof OrbitControls },
-];
+type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
 type Viewer = { url: string; el: HTMLElement; close(): void };
 

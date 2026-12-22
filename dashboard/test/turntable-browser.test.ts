@@ -42,7 +42,11 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     const front = writePng(folder, "front", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]);
     const model = await writeGlb(folder, "box", [cube()]);
     const assets = [
-      { id: MODELLED, kind: "prop", params: { concept: { copies: { "concept.png": front } }, game: { copies: { "model.glb": model } } } },
+      {
+        id: MODELLED,
+        kind: "prop",
+        params: { concept: { copies: { "concept.png": front } }, game: { copies: { "model.glb": model } } },
+      },
       { id: UNMODELLED, kind: "prop", params: { concept: { copies: { "concept.png": front } }, game: {} } },
     ];
     const stages = [stage("concept"), stage("game", { needs: ["concept"] })];
