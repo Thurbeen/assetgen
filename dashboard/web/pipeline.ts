@@ -1276,7 +1276,7 @@ export function fieldsBody(context: PipelineContext): string {
     : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Projects and storage</a>.</span></p>`;
   const heads = concerns.map(([id, page]) => `<th scope="col" id="${fieldsColumnId(id)}">${esc(page.column)}</th>`);
   return `<section class="pf-page pipeline-editor fields-page${state.editable ? "" : " is-read-only"}" aria-label="All fields">
-<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(state.file)}</p><h2>All fields</h2></div>${saveStatus(state)}</div>
+<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(state.file)}</p></div>${saveStatus(state)}</div>
 ${lock}${problemList(problemsOf(undefined))}
 <div class="pf-table-wrap"><table class="pf-table fields-table"><thead><tr><th scope="col">Stage</th>${heads.join("")}</tr></thead><tbody>${rows}</tbody></table></div>
 ${doorsPanel(pipelineDoors(state, context, "every field", `{ "id": "batch-b", "step_kind": "3d-generator", "place": "local-gpu", "storage": "bulk", "tries": 4, "on_fail": "retry-once" }`), AGENT_HEADING)}
