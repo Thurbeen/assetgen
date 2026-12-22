@@ -78,7 +78,7 @@ The left menu is always shown on a wide window. It holds the project switcher, t
 | --- | --- | --- |
 | Pipeline | `/pipeline` | the stages, their state and what they cost; a project opens here |
 | Review | `/review` | every gate where a person decides, grouped by gate stage |
-| Assets | `/assets` | the asset grid; `?filter=waiting`, `approved` or `all` for the review lists |
+| Assets | `/assets` | one grid of every asset, drawn or only queued, each with a strip of one cell per pipeline stage (`/api/board`); filters by the six state tokens, review status, QA status, kind and name; `?filter=waiting` and `approved` preset the review status. `?asset=ID` opens the asset panel: each stage's steps with their files, provenance, rerun and run only, and Open in Review for a gate |
 | Agents | `/agents` | Fleet Tasks, or how to set Fleet up when it is not configured |
 | Activity | `/activity` | the runs; `?tab=gpu`, `qa` or `overview` for the GPU and queue, QA findings and counters |
 | Capabilities | `/capabilities` | everything the tool can do, with its page, file, command and route |

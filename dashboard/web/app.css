@@ -5047,3 +5047,112 @@ details.rules ul {
     margin-top: -14px;
   }
 }
+.stage-strip {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+}
+.stage-strip .cell {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+}
+.stage-strip .cell.s-queued,
+.stage-pick.s-queued {
+  background: var(--state-queued-fill);
+  border-color: var(--state-queued-line);
+}
+.stage-strip .cell.s-running,
+.stage-pick.s-running {
+  background: var(--state-running-fill);
+  border-color: var(--state-running-line);
+}
+.stage-strip .cell.s-waiting-for-you,
+.stage-pick.s-waiting-for-you {
+  background: var(--state-waiting-for-you-fill);
+  border-color: var(--state-waiting-for-you-line);
+}
+.stage-strip .cell.s-blocked,
+.stage-pick.s-blocked {
+  background: var(--state-blocked-fill);
+  border-color: var(--state-blocked-line);
+}
+.stage-strip .cell.s-done,
+.stage-pick.s-done {
+  background: var(--state-done-fill);
+  border-color: var(--state-done-line);
+}
+.stage-strip .cell.s-failed,
+.stage-pick.s-failed {
+  background: var(--state-failed-fill);
+  border-color: var(--state-failed-line);
+}
+.gallery-tile .tile-blank {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.gallery-tile .asset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.asset-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.stage-pick {
+  display: grid;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+.stage-pick[aria-current="true"] {
+  outline: 2px solid var(--ember-2);
+}
+.asset-stage {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.stage-files {
+  margin: 0;
+  padding-left: 18px;
+}
+.stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assets-lead {
+  margin: 0 0 12px;
+  max-width: 680px;
+  color: var(--muted);
+}
+.assets-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+.assets-grid {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.asset-panel {
+  flex: 2 1 560px;
+  min-width: 0;
+}
