@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
@@ -12,6 +12,7 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 const MODELLED = "lantern-a";
+const [ALT, CTRL, META, SHIFT] = [1, 2, 4, 8];
 const UNMODELLED = "lantern-b";
 const HERO = ".asset-panel .asset-hero [data-turntable]";
 const CANVAS = `document.querySelector('${HERO} canvas')`;
@@ -19,6 +20,7 @@ const STILL = `document.querySelector('${HERO} img')`;
 const VIEW = `document.querySelector('${HERO} .turntable-view')`;
 const TURNING = `${VIEW}?.dataset.turning`;
 const AZIMUTH = `Number(${VIEW}?.dataset.azimuth)`;
+const VIEW_LABELS = `[...document.querySelectorAll('.asset-hero .gallery-views button')].map((b) => b.textContent.trim())`;
 const VIEW_BUTTONS = `[...document.querySelectorAll('.asset-hero .gallery-views button')].map((b) => b.dataset.action)`;
 
 describe("Assets: the inspector turns the finished model on the lit stage", {
@@ -55,8 +57,18 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     const stages = [stage("concept"), stage("game", { needs: ["concept"] })];
     assert.equal(addBatch(world, batch(world, "props-1", assets, stages)).code, 0);
     assert.equal(cli(world, "run").code, 0);
+    mkdirSync(join(world.store, "_pipeline"), { recursive: true });
+    writeFileSync(
+      join(world.store, "_pipeline", "coverage.json"),
+      JSON.stringify({ rows: [{ id: MODELLED, kind: "prop", status: "covered", round: "r1", present: ["front"] }] }),
+    );
     const config = join(tempDir("dashboard-turntable"), "dashboard.json");
-    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+    writeFileSync(
+      config,
+      JSON.stringify({
+        projects: [{ id: "demo", name: "Demo", store: world.store, progress: { coverage: "_pipeline/coverage.json" } }],
+      }),
+    );
     dashboard = await startDashboard(["--config", config]);
     page = `${dashboard.base}/p/demo/assets`;
     browser = await Browser.launch(chromium as string, { webgl: true });
@@ -85,7 +97,9 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await inspect(MODELLED, CANVAS);
     await browser.until(`${TURNING} === "true"`, "the model to turn");
     assert.equal(await browser.evaluate<number>(`${VIEW}.tabIndex`), 0);
-    assert.match(await browser.evaluate<string>(`${VIEW}.getAttribute("aria-label")`), /arrow keys/i);
+    const label = await browser.evaluate<string>(`${VIEW}.getAttribute("aria-label")`);
+    assert.match(label, /arrow keys/i);
+    assert.doesNotMatch(label, /pinch/i);
     await browser.evaluate(`${VIEW}.focus()`);
     await browser.key("ArrowRight");
     await browser.until(`${TURNING} === "false"`, "the auto turn to wait for the keyboard");
@@ -94,6 +108,8 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.key("ArrowRight");
     await browser.until(`${AZIMUTH} !== ${turned}`, "ArrowRight to turn the model");
     const right = await browser.evaluate<number>(AZIMUTH);
+    for (const modifier of [ALT, CTRL, META, SHIFT]) await browser.key("ArrowLeft", modifier);
+    assert.equal(await browser.evaluate<number>(AZIMUTH), right, "an arrow with a modifier is left to the browser");
     await browser.key("ArrowLeft");
     await browser.key("ArrowLeft");
     await browser.until(`${AZIMUTH} !== ${right}`, "ArrowLeft to turn the model back");
@@ -124,16 +140,30 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     assert.equal(await browser.evaluate<number>(AZIMUTH), turned, "a vertical swipe leaves the model still");
   });
 
-  test("the view buttons show as soon as the inspector opens, before the asset's rounds load", async () => {
+  test("the view buttons show before the rounds load, keep their labels, and the focused model keeps focus", async () => {
     await browser.viewport(DESKTOP);
     await reducedMotion(false);
     await browser.open(page, "document.querySelector('.asset-tile')");
     await browser.evaluate(
-      "(() => { const real = window.fetch; window.fetch = (url, init) => String(url).includes('/api/asset?') ? new Promise(() => {}) : real(url, init); })()",
+      "(() => { const real = window.fetch; window.fetch = (url, init) => String(url).includes('/api/asset?') ? new Promise((done) => { window.releaseRounds = () => done(real(url, init)); }) : real(url, init); })()",
     );
     await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${MODELLED}"]').click()`);
     await browser.until(CANVAS, "the model before the rounds load");
+    const before = await browser.evaluate<string[]>(VIEW_LABELS);
     assert.deepEqual(await browser.evaluate<string[]>(VIEW_BUTTONS), ["hero-model", "hero-view"]);
+    await browser.until(`${VIEW}?.dataset.loaded === "true"`, "the model");
+    await browser.evaluate(`${VIEW}.focus()`);
+    await browser.key("ArrowRight");
+    await browser.evaluate("window.releaseRounds()");
+    await browser.until("document.querySelector('.asset-panel .asset-rounds')", "the rounds to load");
+    assert.deepEqual(await browser.evaluate<string[]>(VIEW_LABELS), before, "the view buttons keep their labels");
+    assert.ok(await browser.evaluate<boolean>(`document.activeElement === ${VIEW}`), "the model keeps focus");
+    const turned = await browser.evaluate<number>(AZIMUTH);
+    await browser.key("ArrowRight");
+    await browser.until(`${AZIMUTH} !== ${turned}`, "an arrow to turn the model after the repaint");
+    assert.equal(await browser.evaluate<string>(TURNING), "false");
+    await browser.evaluate("document.activeElement.blur()");
+    await browser.until(`${TURNING} === "true"`, "the auto turn to resume once focus leaves");
   });
 
   test("an asset with no model shows its still view and no model toggle", async () => {

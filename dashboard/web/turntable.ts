@@ -16,7 +16,9 @@ const KEY_TURNS: Record<string, number> = { ArrowLeft: -KEY_TURN_DEGREES, ArrowR
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer | undefined;
 
-export function dockTurntable(slot: HTMLElement | null) {
+export const turntableFocused = () => docked !== undefined && document.activeElement === docked.el;
+
+export function dockTurntable(slot: HTMLElement | null, refocus = false) {
   const url = slot?.dataset.model;
   if (!slot || !url) {
     docked?.close();
@@ -28,6 +30,7 @@ export function dockTurntable(slot: HTMLElement | null) {
     docked = openViewer(url, slot.dataset.label ?? "3D model");
   }
   if (docked.el.parentElement !== slot) slot.replaceChildren(docked.el);
+  if (refocus) docked.el.focus({ preventScroll: true });
 }
 
 function loadThree(): Promise<Modules> {
@@ -42,10 +45,7 @@ function openViewer(url: string, label: string): Viewer {
   const el = document.createElement("div");
   el.className = "turntable-view";
   el.setAttribute("role", "img");
-  el.setAttribute(
-    "aria-label",
-    `${label}. Drag or use the left and right arrow keys to turn, scroll or pinch to zoom, double-click to reset.`,
-  );
+  el.setAttribute("aria-label", `${label}. Drag or use the left and right arrow keys to turn it.`);
   el.tabIndex = 0;
   el.dataset.turning = "false";
   el.dataset.loaded = "false";
@@ -147,7 +147,8 @@ async function show(
   };
   const turnByKey = (event: KeyboardEvent) => {
     const degrees = KEY_TURNS[event.key];
-    if (degrees === undefined || el.dataset.loaded !== "true") return;
+    const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+    if (degrees === undefined || modified || el.dataset.loaded !== "true") return;
     event.preventDefault();
     drivenByKeys = true;
     pace();

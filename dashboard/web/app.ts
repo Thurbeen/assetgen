@@ -56,7 +56,7 @@ import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./e
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
-import { dockTurntable } from "./turntable.ts";
+import { dockTurntable, turntableFocused } from "./turntable.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -1201,9 +1201,10 @@ function render() {
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   const keep = dockFocus();
+  const keepTurntable = turntableFocused();
   patch(regions.main, views[r]());
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
-  dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"));
+  dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"), keepTurntable);
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1996,14 +1997,13 @@ function assetHero(id: string, current: { view: string; path: string; round: str
     : "";
   const viewChip = (view: string, label: string, pressed: boolean) =>
     `<button type="button" class="chip" data-action="hero-view" data-view="${esc(view)}" aria-pressed="${pressed}">${esc(label)}</button>`;
-  const stills = current.length
-    ? current.map((i, n) => viewChip(i.view, i.view, !showsModel && n === index)).join("")
-    : model && path
-      ? viewChip("", "Picture", !showsModel)
-      : "";
-  const choices = (model ? 1 : 0) + (current.length || (model && path ? 1 : 0));
-  const views =
-    choices > 1 ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
+  const stills =
+    current.length > 1
+      ? current.map((i, n) => viewChip(i.view, i.view, !showsModel && n === index)).join("")
+      : model && path
+        ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
+        : "";
+  const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
   return `<div class="asset-hero">${stage}${views}</div>`;
 }
 
