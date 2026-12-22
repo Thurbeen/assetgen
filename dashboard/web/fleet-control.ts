@@ -231,15 +231,15 @@ export function agentControls(control: FleetControl | undefined, task: { name: s
   }`;
 }
 
-export const newAgentButton = (orchestration: boolean | undefined, action = "spawn-new") =>
+export const newAgentButton = (orchestration: boolean | undefined, action = "spawn-new", expanded = "") =>
   orchestration
-    ? `<button type="button" class="btn approve" data-action="${action}">New agent</button>`
-    : `<button type="button" class="btn approve" disabled aria-describedby="new-agent-off">New agent</button><p id="new-agent-off" class="action-reason muted">Turn on Fleet actions in Agents and access to start one.</p>`;
+    ? `<button type="button" class="btn approve" data-action="${action}"${expanded}>New agent</button>`
+    : `<button type="button" class="btn approve main-action" disabled aria-describedby="new-agent-off">New agent</button><p id="new-agent-off" class="action-reason muted">Turn on Fleet actions in Agents and access to start one.</p>`;
 
 export const spawnControl = (control: FleetControl | undefined) =>
   control?.orchestration && spawn.open
-    ? `<button class="btn approve" data-action="spawn-close" aria-expanded="true">Close</button>`
-    : newAgentButton(control?.orchestration, "spawn-open").replace(">New agent<", ` aria-expanded="false">New agent<`);
+    ? `<button class="btn ghost" data-action="spawn-close" aria-expanded="true">Close</button>`
+    : newAgentButton(control?.orchestration, "spawn-open", ` aria-expanded="false"`);
 
 type Spawn = {
   open: boolean;

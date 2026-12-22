@@ -4043,7 +4043,13 @@ div.stage-col {
 .pl-choice:has(input:disabled:checked) {
   opacity: 1;
 }
-.btn.approve:disabled {
+.btn.approve:disabled:not(.main-action) {
+  background: var(--surface-2);
+  border-color: var(--line-2);
+  color: var(--muted);
+  opacity: 1;
+}
+.btn.approve.main-action:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }

@@ -1930,7 +1930,11 @@ function galleryView(): string {
     galleryAsset() !== null
       ? `<aside id="asset-panel" class="asset-panel" aria-label="Asset" tabindex="-1">${galleryAssetView()}</aside>`
       : "";
-  const reviewsFromPanel = panel !== "" && allAssets().some((a) => a.asset === galleryAsset());
+  const reviewsFromPanel =
+    panel !== "" &&
+    state.timelineOf === galleryAsset() &&
+    typeof state.timeline === "object" &&
+    allAssets().some((a) => a.asset === galleryAsset());
   return `${head(`<span class="sr-only" role="status">${tiles.length} of ${total} assets shown</span>${reviewsFromPanel ? "" : startRunButton()}`)}
   ${assetFilters(allAssets(), total)}
   <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
@@ -4404,7 +4408,7 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
   };
 }
 
-const approveWithoutRunner = `<div class="rv-decide"><button type="button" class="btn approve" data-action="step-approve" disabled aria-describedby="runner-away">${icon("approve", "sm")} Approve</button></div><p class="note" id="runner-away">The runner is not reachable, so nothing can be decided now.</p>`;
+const approveWithoutRunner = `<div class="rv-decide"><button type="button" class="btn approve main-action" data-action="step-approve" disabled aria-describedby="runner-away">${icon("approve", "sm")} Approve</button></div><p class="note" id="runner-away">The runner is not reachable, so nothing can be decided now.</p>`;
 
 function inboxDetail(item: InboxItem, label: string): string {
   const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;

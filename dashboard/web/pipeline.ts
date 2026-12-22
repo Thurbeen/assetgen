@@ -640,7 +640,7 @@ export function pipelineHead(): { summary: string; save: string } {
         : "Nothing to save yet";
   return {
     summary: `<p class="pl-summary muted">${version} · ${draft.stages.length} stages</p>`,
-    save: `<div class="pl-save${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline">${status}<button type="button" class="btn approve" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}>${label}</button></div>`,
+    save: `<div class="pl-save${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline">${status}<button type="button" class="btn approve main-action" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}>${label}</button></div>`,
   };
 }
 

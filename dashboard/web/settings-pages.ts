@@ -178,7 +178,7 @@ const styleViews = (style: StylePage) =>
 export function styleBody(style: StylePage): string {
   const propose = style.canPropose
     ? `<button type="button" class="btn approve" data-action="style-propose">Propose a change</button>`
-    : `<button type="button" class="btn approve" disabled aria-describedby="propose-off">Propose a change</button><p id="propose-off" class="action-reason muted">Set <span class="mono">palette.proposals</span> in the dashboard config to propose one.</p>`;
+    : `<button type="button" class="btn approve main-action" disabled aria-describedby="propose-off">Propose a change</button><p id="propose-off" class="action-reason muted">Set <span class="mono">palette.proposals</span> in the dashboard config to propose one.</p>`;
   return `<section class="pf-page set-page style-page" aria-label="Style">
 <div class="set-head"><h2>Style</h2>${propose}</div>
 ${stylePalette(style)}
