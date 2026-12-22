@@ -3681,14 +3681,22 @@ const countsOf = (row: StageRow) =>
     CHIP_ORDER.map((name) => [name, row.nodes.reduce((sum, node) => sum + node.counts[name], 0)]),
   ) as Record<ChipState, number>;
 
+const STAGE_ASSETS_SHOWN = 3;
+
 function stageAssets(row: StageRow): string {
-  const latest = new Map(row.nodes.flatMap((node) => node.assets.map((a) => [a.asset, a] as const)));
-  return [...latest.values()]
+  const latest = [...new Map(row.nodes.flatMap((node) => node.assets.map((a) => [a.asset, a] as const))).values()].sort(
+    (a, b) => CHIP_ORDER.indexOf(a.state) - CHIP_ORDER.indexOf(b.state),
+  );
+  const more = latest.length - STAGE_ASSETS_SHOWN;
+  return `${latest
+    .slice(0, STAGE_ASSETS_SHOWN)
     .map(
       (a) =>
         `<li data-asset="${esc(a.asset)}"><a href="${esc(a.url)}" data-nav class="stage-asset"><span class="state-chip stage-asset-mark s-${a.state}" role="img" aria-label="${esc(CHIP_LABEL[a.state])}"></span><span class="stage-asset-name"><b class="ellipsis">${esc(a.asset)}</b><span class="note ellipsis">${esc(a.detail)}</span></span></a></li>`,
     )
-    .join("");
+    .join(
+      "",
+    )}${more > 0 ? `<li class="stage-assets-more note"><a href="${ROUTE_PATH.gallery}" data-nav>and ${more} more in Assets</a></li>` : ""}`;
 }
 
 function stageRow(row: StageRow, n: number, picked: string | undefined): string {
