@@ -132,22 +132,86 @@ describe("pop-up menus close and the focus stays where the person works", {
     assert.ok(bar.height > 40);
   });
 
-  test("Show more on Capabilities puts the focus on the first row it shows", async () => {
-    await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}/p/demo/capabilities`, "document.querySelector('[data-action=\"capability-more\"]')");
+  const showMore = async (area: string, strip: boolean) => {
+    await browser.open(
+      `${base}/p/demo/capabilities`,
+      `document.querySelector('.cap-group[data-area="${area}"] > summary')`,
+    );
     await browser.evaluate(`(() => {
-      const more = document.querySelector('[data-action="capability-more"]');
-      more.closest('details').open = true;
-      window.hiddenBefore = [...more.closest('details').querySelectorAll('.cap-row[hidden]')].map((r) => r.dataset.capability);
+      const group = document.querySelector('.cap-group[data-area="${area}"]');
+      if (!group.open) group.querySelector(':scope > summary').click();
+    })()`);
+    await browser.until(`document.querySelector('.cap-group[data-area="${area}"]').open`, "the area to open");
+    const first = await browser.evaluate<string>(`(() => {
+      const row = document.querySelector('.cap-group[data-area="${area}"] .cap-row[hidden]');
+      if (${strip}) for (const control of row.querySelectorAll('a, button')) control.replaceWith(control.textContent);
+      const more = document.querySelector('.cap-group[data-area="${area}"] [data-action="capability-more"]');
       more.focus();
       more.click();
+      return row.dataset.capability;
     })()`);
-    await settle();
-    const focus = await browser.evaluate<{ row: string | undefined; first: string }>(
-      `({ row: document.activeElement?.closest('.cap-row')?.dataset.capability, first: window.hiddenBefore[0] })`,
+    await browser.until(
+      `document.activeElement?.closest('.cap-row')?.dataset.capability === ${JSON.stringify(first)}`,
+      `the focus on ${first}, the first row shown`,
     );
-    assert.ok(focus.first, "the area had hidden rows");
-    assert.equal(focus.row, focus.first);
+  };
+
+  test("Show more on Capabilities puts the focus on the first row it shows", async () => {
+    await browser.viewport(viewport("desktop"));
+    await browser.open(`${base}/p/demo/capabilities`, "document.querySelector('.cap-group')");
+    const areas = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll('.cap-group')].filter((g) => g.querySelector('[data-action="capability-more"]')).map((g) => g.dataset.area)`,
+    );
+    assert.ok(areas.length >= 2, `areas with more rows: ${areas.join()}`);
+    await showMore(areas[0] as string, false);
+    await showMore(areas[1] as string, true);
+  });
+
+  test("Escape leaves an open row menu alone while the focus is in a field elsewhere", async () => {
+    await browser.viewport(viewport("desktop"));
+    const menu = '[data-account="second"] details.row-menu';
+    await browser.open(`${base}/p/demo/settings/rental`, `document.querySelector(${JSON.stringify(menu)})`);
+    await browser.evaluate(`(() => {
+      document.querySelector(${JSON.stringify(menu)}).open = true;
+      const field = document.createElement("input");
+      field.id = "elsewhere";
+      document.body.append(field);
+      field.focus();
+    })()`);
+    await browser.key("Escape");
+    await settle();
+    assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(menu)}).open`), true);
+    assert.equal(await browser.evaluate<string>(`document.activeElement.id`), "elsewhere");
+    await browser.evaluate(`document.getElementById("elsewhere").remove()`);
+  });
+
+  test("the asset inspector starts below the top bar, its close button in reach", async () => {
+    await browser.viewport(viewport("desktop"));
+    await browser.open(`${base}/p/demo/assets`, "document.querySelector('.asset-tile')");
+    await browser.evaluate(`document.querySelector('.asset-tile').click()`);
+    await browser.until("document.querySelector('.asset-panel .crumb a')", "the asset inspector");
+    const hit = await browser.evaluate<{ close: boolean; top: boolean }>(`(() => {
+      const at = (e, dy) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, dy === undefined ? r.top + r.height / 2 : r.top + dy); };
+      const panel = document.querySelector('.asset-panel');
+      const close = panel.querySelector('.crumb a');
+      return { close: close.contains(at(close)), top: panel.contains(at(panel, 4)) };
+    })()`);
+    assert.deepEqual(hit, { close: true, top: true });
+  });
+
+  test("on a scrolled Settings page the settings menu stays below the top bar", async () => {
+    await browser.viewport(viewport("desktop"));
+    await browser.open(`${base}/p/demo/settings/pipeline`, "document.querySelector('.settings-nav a')");
+    await browser.evaluate(`document.querySelector('#main').style.minHeight = '3000px'`);
+    await browser.evaluate(`scrollTo(0, 1200)`);
+    await settle();
+    const shown = await browser.evaluate<{ link: number; bar: number; hit: boolean }>(`(() => {
+      const link = document.querySelector('.settings-nav a');
+      const r = link.getBoundingClientRect();
+      return { link: Math.round(r.top), bar: Math.round(document.querySelector('#bar').getBoundingClientRect().bottom), hit: link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+    })()`);
+    assert.ok(shown.link >= shown.bar, `the first link at ${shown.link}px, the bar ends at ${shown.bar}px`);
+    assert.ok(shown.hit, "the first link is not under the bar");
   });
 
   for (const [item, order] of [
@@ -169,15 +233,8 @@ describe("pop-up menus close and the focus stays where the person works", {
         "the new order",
       );
       await browser.until(
-        `!document.querySelector('.rental-page')?.closest('[aria-busy="true"]')`,
-        "the page to settle",
-      );
-      for (let frame = 0; frame < 20; frame++) await settle();
-      assert.equal(
-        await browser.evaluate<string | undefined>(
-          `document.activeElement?.closest('[data-account]')?.dataset.account`,
-        ),
-        "second",
+        `document.activeElement?.closest('[data-account]')?.dataset.account === "second"`,
+        "the focus on the account that moved",
       );
     });
 
