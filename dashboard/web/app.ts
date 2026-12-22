@@ -1874,7 +1874,7 @@ function assetTile(t: Tile): string {
   return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
       <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(path, 160)}" alt="">` : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`}</span>
       <span class="asset-name">${esc(t.asset)}</span>
-      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}</span>
       ${stageStrip(t.asset)}</a>`;
 }
 

@@ -68,7 +68,10 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     writeFileSync(
       join(world.store, "_pipeline", "coverage.json"),
       JSON.stringify({
-        rows: [{ id: TWO_VIEWS, kind: "prop", status: "covered", round: "r1", present: ["front", "back"] }],
+        rows: [
+          { id: TWO_VIEWS, kind: "prop", status: "covered", round: "r1", present: ["front", "back"] },
+          { id: ASSETS[0], kind: "prop", status: "covered", round: "r1", present: ["front"] },
+        ],
       }),
     );
     const config = join(tempDir("dashboard-assets-page"), "dashboard.json");
@@ -97,6 +100,28 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     await browser.until("document.querySelectorAll('.asset-tile').length === 120", "the next 60 tiles");
     await browser.evaluate(`document.querySelector('[data-filter="state"][data-value="waiting-for-you"]').click()`);
     await browser.until("document.querySelectorAll('.asset-tile').length === 60", "a new filter to stop at 60 again");
+  });
+
+  test("a tile carries its picture, its name and one state, and the opened asset carries the rest", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page, TILE);
+    await browser.until(
+      "[...document.querySelectorAll('.asset-tile')].every((t) => t.querySelector('.asset-chips > *'))",
+      "every tile to show its state",
+    );
+    const tiles = await browser.evaluate<{ asset: string; pictures: number; name: string; states: string[] }[]>(
+      `[...document.querySelectorAll('.asset-tile')].map((t) => ({ asset: t.dataset.asset, pictures: t.querySelectorAll('.pic').length, name: t.querySelector('.asset-name')?.textContent.trim(), states: [...t.querySelectorAll('.asset-chips > *')].map((c) => c.textContent.trim()) }))`,
+    );
+    for (const tile of tiles) {
+      assert.equal(tile.pictures, 1, tile.asset);
+      assert.equal(tile.name, tile.asset);
+      assert.equal(tile.states.length, 1, `${tile.asset}: ${tile.states.join(" | ")}`);
+    }
+    await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[0]}"]').click()`);
+    await browser.until(
+      "document.querySelectorAll('.asset-panel .gallery-head .meta > :is(.badge, .chip)').length >= 2",
+      "the opened asset to show its state and its review status",
+    );
   });
 
   test("the state filters start with All, chosen at rest, and All shows every asset again", async () => {
