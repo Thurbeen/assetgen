@@ -494,6 +494,7 @@ const state = {
   reviewView: "front",
   inboxView: 0,
   inboxStamp: undefined as string | undefined,
+  inboxStamped: false,
   findingsShown: FINDINGS_PAGE,
   pending: undefined as Pending | undefined,
   lightbox: undefined as { images: { src: string; label: string }[]; index: number; zoomed: boolean } | undefined,
@@ -2239,14 +2240,16 @@ function stepInboxItem(delta: number) {
   if (next && next !== listed.item) pickInInbox(next.asset);
 }
 
-async function stampThen(decision: (listed: Listed) => unknown) {
+async function stampThen(decision: (listed: Listed) => unknown, stamped = true) {
   const listed = listedInInbox();
   if (!listed || state.inboxStamp) return;
   const queue = gateQueue(listed);
   const after = queue[queue.indexOf(listed.item) + 1] ?? queue[queue.indexOf(listed.item) - 1];
   state.inboxStamp = listed.item.asset;
+  state.inboxStamped = stamped;
   render();
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise((done) => setTimeout(done, STAMP_MS));
+  if (stamped && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    await new Promise((done) => setTimeout(done, STAMP_MS));
   try {
     await decision(listed);
   } finally {
@@ -2456,8 +2459,11 @@ document.addEventListener("click", (event) => {
       const holder = target.closest<HTMLElement>("[data-step]");
       const clicked = target.closest<HTMLElement>("[data-action]") ?? undefined;
       if (!holder || (route() === "inbox" && state.inboxStamp)) return;
-      if (route() === "inbox" && action !== "step-pick" && action !== "step-redo")
-        return void stampThen(() => reviewStep(holder, action, clicked));
+      if (route() === "inbox")
+        return void stampThen(
+          () => reviewStep(holder, action, clicked),
+          action === "step-approve" || action === "step-qa",
+        );
       return void reviewStep(holder, action, clicked);
     }
     case "stage-only": {
@@ -2599,7 +2605,8 @@ document.addEventListener("keydown", (event) => {
 
 function inboxKey(event: KeyboardEvent, typing: boolean) {
   if (typing || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
-  const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail ${selector}`)?.click();
+  if (state.inboxStamp) return;
+  const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail :is(${selector})`)?.click();
   const keys: Record<string, () => void> = {
     a: () => press("[data-action=step-approve], [data-action=step-qa], [data-action=inbox-approve-images]"),
     r: () => {
@@ -4113,7 +4120,7 @@ function gateTabs(listed: Listed): string {
 function inboxStage(item: InboxItem, pictures: Picture[]): string {
   const at = Math.min(state.inboxView, Math.max(pictures.length - 1, 0));
   const shown = pictures[at];
-  const stamp = state.inboxStamp === item.asset ? " show" : "";
+  const stamp = state.inboxStamped && state.inboxStamp === item.asset ? " show" : "";
   const others = pictures
     .map((p, i) =>
       i === at

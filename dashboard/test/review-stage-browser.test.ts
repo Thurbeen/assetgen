@@ -127,6 +127,26 @@ describe("Review shows one decision at a time on a lit stage", {
     assert.ok(!after.groups.flatMap((g) => g.items).some((i) => i.asset === second));
   });
 
+  test("R opens the redo note, and a redo moves on to the next decision of the gate", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
+    const name = () => browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent");
+    await browser.key("ArrowRight");
+    await browser.until("new URLSearchParams(location.search).has('asset')", "a move along the queue");
+    const redone = await name();
+    await browser.key("r");
+    await browser.until("document.activeElement?.matches('.inbox-detail textarea')", "the redo note");
+    await browser.type("Make the handle longer");
+    await browser.evaluate("document.querySelector('.inbox-detail [data-action=step-redo]').click()");
+    await browser.confirm("the redo");
+    await browser.until(
+      `document.querySelector('.inbox-detail h2') && document.querySelector('.inbox-detail h2').textContent !== ${JSON.stringify(redone)}`,
+      "the next decision",
+    );
+    assert.ok(WAITING.includes(await name()));
+    assert.ok(!(await inbox()).groups.flatMap((g) => g.items).some((i) => i.asset === redone));
+  });
+
   test("at 360 wide Approve is on the first screen and the other views are a swipe or a dot away", async () => {
     await browser.viewport(PHONE);
     await browser.open(page("/review"), "document.querySelector('.rv-stage img')");
