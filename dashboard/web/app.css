@@ -6081,7 +6081,7 @@ div.stage-col {
   border: 0;
   background: var(--g2);
 }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (min-height: 501px) {
   .asset-panel {
     inset: calc(56px + var(--safe-top)) 0 calc(66px + var(--safe-bottom)) 0;
     z-index: 44;

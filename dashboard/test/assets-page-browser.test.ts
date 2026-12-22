@@ -94,11 +94,37 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
         return name.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
       })()`);
       if (viewport === PHONE) assert.ok(nameShown, "the project's name stays on screen beside the inspector");
+      assert.ok(
+        await browser.evaluate<boolean>("Boolean(document.activeElement.closest('.asset-panel'))"),
+        "focus moves into the inspector",
+      );
+      if (viewport === PHONE)
+        assert.ok(
+          await browser.evaluate<boolean>("document.querySelector('.assets-grid').inert"),
+          "the covered grid is inert",
+        );
       await browser.key("Escape");
       await browser.until("!document.querySelector('.asset-panel')", "Escape to close the inspector");
       assert.equal(await browser.evaluate<string>("document.activeElement.dataset.asset"), ASSETS[9]);
       assert.deepEqual(await browser.evaluate<string[]>(TILE_BOXES), before);
     });
+
+  test("leaving the inspector for Review starts the Review page at the top", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page, TILE);
+    await browser.evaluate("scrollTo(0, 700)");
+    await browser.until("scrollY > 0", "the grid to scroll");
+    await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[9]}"]').click()`);
+    await browser.until(PANEL, "the asset inspector");
+    await browser.evaluate(`(() => {
+      const tall = document.createElement("style");
+      tall.textContent = "body { min-height: 6000px }";
+      document.head.append(tall);
+      document.querySelector('.asset-panel a[href*="filter=all"]').click();
+    })()`);
+    await browser.until("!document.querySelector('.asset-panel')", "the Review page");
+    assert.equal(await browser.evaluate<number>("scrollY"), 0);
+  });
 
   test("the inspector shows the asset on a lit stage, outputs by stage, and For agents closed", async () => {
     await browser.viewport(DESKTOP);

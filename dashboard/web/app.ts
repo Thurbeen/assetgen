@@ -655,13 +655,18 @@ function showHash() {
 
 const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
 
+const onAssetGrid = () => ASSET_ROUTES.includes(route()) && route() !== "all";
+const sheetWindow = matchMedia("(max-width: 760px) and (min-height: 501px)");
+
 function navigate(path: string) {
-  const sameAssets = ASSET_ROUTES.includes(route()) && new URL(path, location.href).pathname === location.pathname;
+  const fromGrid = onAssetGrid() && new URL(path, location.href).pathname === location.pathname;
   history.pushState(null, "", path);
-  if (!sameAssets) scrollTo(0, 0);
+  const inspecting = fromGrid && onAssetGrid();
+  if (!inspecting) scrollTo(0, 0);
   hashToShow = location.hash.slice(1);
   onRoute();
-  regions.main.focus({ preventScroll: true });
+  const panel = inspecting && galleryAsset() !== null ? document.querySelector<HTMLElement>(".asset-panel") : null;
+  (panel ?? regions.main).focus({ preventScroll: true });
 }
 
 async function getJson<T>(path: string): Promise<T> {
@@ -1848,10 +1853,12 @@ function galleryView(): string {
     ? `<div class="gallery-grid">${shown.map(assetTile).join("")}</div>${more ? `<button type="button" class="btn ghost assets-more" data-action="more-assets">Show ${Math.min(more, ASSET_PAGE)} more of ${more}</button>` : ""}`
     : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
   const panel =
-    galleryAsset() !== null ? `<aside class="asset-panel" aria-label="Asset">${galleryAssetView()}</aside>` : "";
+    galleryAsset() !== null
+      ? `<aside id="asset-panel" class="asset-panel" aria-label="Asset" tabindex="-1">${galleryAssetView()}</aside>`
+      : "";
   return `${head(`<span class="mono" role="status">${tiles.length} of ${total}</span>`)}
   ${assetFilters(allAssets(), total)}
-  <div class="assets-grid">${grid}</div>${panel}`;
+  <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
 }
 
 function stageStepOf(asset: string, stage: string): Step | undefined {
