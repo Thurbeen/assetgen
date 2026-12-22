@@ -22,7 +22,7 @@ const PAGE =
 const PAGES = [
   {
     path: "/settings/projects",
-    label: "Projects",
+    label: "Projects and storage",
     api: /GET {2}\/p\/orchard\/api\/projects/,
     cli: /thurcast project create/,
   },

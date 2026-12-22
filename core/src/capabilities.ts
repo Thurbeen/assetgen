@@ -39,14 +39,7 @@ export const NOTES: Note[] = [
 
 const PIPELINE_FILE = "_pipeline/pipeline.json (a save appends a version)";
 const REVIEWS_FILE = "_pipeline/reviews.json";
-const PIPELINE_PAGES = [
-  "/settings/pipeline",
-  "/settings/step-kinds",
-  "/settings/compute",
-  "/settings/gates",
-  "/settings/limits",
-  "/settings/storage",
-];
+const PIPELINE_PAGES = ["/settings/pipeline"];
 const FLEET = "needs fleet.control in the dashboard config, the page's x-thurcast-fleet header and an allowed login";
 const PERSON = "a person only: the page's x-thurcast-fleet header and an allowed login";
 const AGENT_CAP = "409 for an agent over the rental cap or with no estimate";
@@ -346,12 +339,12 @@ export const CAPABILITIES: Capability[] = [
     core: ["rentals watchdog"],
   }),
   entry("storage.show", "storage", "See the settings: rentals, the ceiling, the key and the folders", {
-    pages: ["/settings/storage", "/settings/rental", "/settings"],
+    pages: ["/settings/projects", "/settings/rental", "/settings"],
     commands: ["settings get"],
     routes: ["GET /api/settings"],
   }),
   entry("storage.roots", "storage", "Move the store, the bulk folder or the default bulk root", {
-    pages: ["/settings/storage"],
+    pages: ["/settings/projects"],
     file: "the dashboard config: store, bulk, bulk_root",
     commands: [
       "settings set store PATH --check",

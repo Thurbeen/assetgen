@@ -251,20 +251,9 @@ describe("the settings pages in a browser", {
     await browser.viewport(viewport("desktop"));
     await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-nav [aria-current="page"]')`);
     const sections = await browser.evaluate<string[]>(
-      `[...document.querySelectorAll('.settings-nav a b')].map((b) => b.textContent.trim())`,
+      `[...document.querySelectorAll('.settings-nav a')].map((a) => a.textContent.trim())`,
     );
-    assert.deepEqual(sections, [
-      "Pipeline",
-      "Step kinds",
-      "Compute",
-      "Gates",
-      "Storage",
-      "Limits and routing",
-      "Style",
-      "GPU rental",
-      "Projects",
-      "Agents and access",
-    ]);
+    assert.deepEqual(sections, ["Pipeline", "Style", "GPU rental", "Projects and storage", "Agents and access"]);
     assert.equal(
       await browser.evaluate<number>(
         `[...document.querySelectorAll('main a, main button')].filter((el) => el.textContent.trim() === 'Settings').length`,
@@ -274,7 +263,7 @@ describe("the settings pages in a browser", {
     await browser.open(`${base}${EDITABLE}`, ROWS);
     assert.equal(
       await browser.evaluate<string>(
-        `document.querySelector('.settings-nav [aria-current="page"] b')?.textContent.trim()`,
+        `document.querySelector('.settings-nav [aria-current="page"]')?.textContent.trim()`,
       ),
       "Pipeline",
     );

@@ -11,7 +11,13 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import { handleSettingsAction, initSettings, type SettingsState, storageError, storageFacts } from "./settings.ts";
+import {
+  handleSettingsAction,
+  initSettings,
+  type SettingsState,
+  storageErrorPanel,
+  storageFactsPanel,
+} from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -23,7 +29,8 @@ import {
 import {
   CONCERNS,
   type Concern,
-  concernBody,
+  fieldsBody,
+  fieldsColumnId,
   handlePipelineAction,
   handlePipelineChange,
   initPipeline,
@@ -572,17 +579,16 @@ type Route =
   | "settings"
   | "pipeline"
   | "rental"
-  | AppPage
-  | Concern;
+  | "fields"
+  | AppPage;
 type AppPage = "projects" | "access" | "style";
 const APP_PAGES: Record<AppPage, { path: string; label: string }> = {
-  projects: { path: "/settings/projects", label: "Projects" },
+  projects: { path: "/settings/projects", label: "Projects and storage" },
   access: { path: "/settings/agents", label: "Agents and access" },
   style: { path: "/settings/style", label: "Style" },
 };
 const isAppPage = (r: Route): r is AppPage => Object.hasOwn(APP_PAGES, r);
-const isConcern = (r: Route): r is Concern => Object.hasOwn(CONCERNS, r);
-const editsPipeline = (r: Route) => r === "pipeline" || r === "workflow" || isConcern(r);
+const editsPipeline = (r: Route) => r === "pipeline" || r === "workflow" || r === "fields";
 type Place = { label: string; path: string; icon: IconKey };
 const PLACES = {
   pipeline: { label: "Pipeline", path: "/pipeline", icon: "lanes" },
@@ -608,23 +614,22 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   capabilities: { place: "agents", query: ["tab", "capabilities"], tab: "What agents can do" },
   settings: { place: "settings" },
   pipeline: { place: "settings" },
+  fields: { place: "settings", query: ["tab", "fields"] },
   rental: { place: "settings" },
   projects: { place: "settings" },
   access: { place: "settings" },
   style: { place: "settings" },
-  ...(Object.fromEntries(Object.keys(CONCERNS).map((c) => [c, { place: "settings" }])) as Record<
-    Concern,
-    { place: PlaceId }
-  >),
 };
 const ROUTES = Object.keys(PAGE) as Route[];
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 const pathOf = (r: Route) =>
   isAppPage(r)
     ? APP_PAGES[r].path
-    : r === "pipeline" || r === "rental" || isConcern(r)
-      ? `/settings/${r}`
-      : PLACES[PAGE[r].place].path;
+    : r === "pipeline" || r === "fields"
+      ? "/settings/pipeline"
+      : r === "rental"
+        ? "/settings/rental"
+        : PLACES[PAGE[r].place].path;
 function route(): Route {
   const path = sectionPath();
   const params = new URLSearchParams(location.search);
@@ -795,7 +800,7 @@ async function loadPage(force: boolean) {
         )
       : undefined,
     editsPipeline(r) ? loadPipeline(force) : undefined,
-    r === "rental" || r === "compute" ? loadRental(force).catch(() => undefined) : undefined,
+    r === "rental" || r === "fields" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
 }
 
@@ -832,7 +837,7 @@ function pageLink(page: string): { href: string; label: string } {
   const r = ROUTES.find((candidate) => ROUTE_PATH[candidate] === `${BASE}${page}`);
   const label = !r
     ? page
-    : isConcern(r) || isAppPage(r) || r === "rental"
+    : isAppPage(r) || r === "rental"
       ? `Settings › ${routeLabel(r)}`
       : r === "pipeline"
         ? "Settings › Pipeline"
@@ -843,13 +848,7 @@ function pageLink(page: string): { href: string; label: string } {
 }
 
 const routeLabel = (r: Route) =>
-  isConcern(r)
-    ? CONCERNS[r].label
-    : isAppPage(r)
-      ? APP_PAGES[r].label
-      : r === "rental"
-        ? "GPU rental"
-        : placeOf(r).label;
+  r === "fields" ? "All fields" : isAppPage(r) ? APP_PAGES[r].label : r === "rental" ? "GPU rental" : placeOf(r).label;
 
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const ASSET_ROUTES: Route[] = ["gallery", "waiting", "approved", "all"];
@@ -1142,15 +1141,14 @@ function render() {
     all: () => (openAsset() !== null ? reviewView() : galleryView()),
     gallery: galleryView,
     fleet: () => (state.summary?.fleet ? agentsView() : agentsSetupView()),
-    settings: () => concernView(FIRST_SETTINGS_PAGE),
+    settings: pipelineView,
     pipeline: pipelineView,
-    "step-kinds": () => concernView("step-kinds"),
-    compute: () => concernView("compute"),
+    fields: () => settingsShell("pipeline", fieldsBody(pipelineContext())),
     rental: () => settingsShell("rental", rentalBody(state.settings?.rental.canAct ?? false)),
-    gates: () => concernView("gates"),
-    storage: () => concernView("storage"),
-    limits: () => concernView("limits"),
-    projects: () => appSettingsView("projects", (s) => projectsBody(s)),
+    projects: () =>
+      !state.settings && state.settingsError
+        ? settingsShell("projects", storageErrorPanel(state.settingsError))
+        : appSettingsView("projects", (s) => projectsBody(s, storageFactsPanel(s, pipelineContext().project))),
     access: () => appSettingsView("access", (s) => accessBody(s, pipelineContext().project)),
     style: styleView,
   };
@@ -1982,50 +1980,50 @@ function galleryAssetView(): string {
 const pipelineLink = () =>
   `<a class="btn ghost" href="${ROUTE_PATH.pipeline}" data-nav>${icon("lanes")} Edit stages</a>`;
 
-const concernSection = (id: Concern) => ({
-  id,
-  label: CONCERNS[id].label,
-  hint: CONCERNS[id].hint,
-  href: () => ROUTE_PATH[id],
-});
-type SettingsSection = { id: string; label: string; hint: string; href: () => string };
+type SettingsSection = { id: Route; label: string };
 const PROJECT_SECTIONS: SettingsSection[] = [
-  { id: "pipeline", label: "Pipeline", hint: "stages and their order", href: () => ROUTE_PATH.pipeline },
-  concernSection("step-kinds"),
-  concernSection("compute"),
-  concernSection("gates"),
-  concernSection("storage"),
-  concernSection("limits"),
-  { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.style },
+  { id: "pipeline", label: "Pipeline" },
+  { id: "style", label: "Style" },
 ];
 const APP_SECTIONS: SettingsSection[] = [
-  { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => ROUTE_PATH.rental },
-  { id: "projects", label: "Projects", hint: "stores this app serves", href: () => ROUTE_PATH.projects },
-  { id: "access", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.access },
+  { id: "rental", label: "GPU rental" },
+  { id: "projects", label: "Projects and storage" },
+  { id: "access", label: "Agents and access" },
 ];
 const SETTINGS_ANCHOR_PAGE: Record<string, Route> = { compute: "rental", project: "projects" };
-const FIRST_SETTINGS_PAGE: Concern = "compute";
+const PIPELINE_TABS: SettingsSection[] = [
+  { id: "pipeline", label: "Stages" },
+  { id: "fields", label: "All fields" },
+];
 
 function openSettingsPage() {
-  const page = SETTINGS_ANCHOR_PAGE[location.hash.slice(1)] ?? FIRST_SETTINGS_PAGE;
-  history.replaceState(null, "", ROUTE_PATH[page]);
+  const anchor = location.hash.slice(1);
+  if (!SETTINGS_ANCHOR_PAGE[anchor] && Object.hasOwn(CONCERNS, anchor)) {
+    hashToShow = fieldsColumnId(anchor as Concern);
+    history.replaceState(null, "", `${ROUTE_PATH.fields}#${hashToShow}`);
+    return;
+  }
+  history.replaceState(null, "", ROUTE_PATH[SETTINGS_ANCHOR_PAGE[anchor] ?? "pipeline"]);
   hashToShow = "";
 }
 
-function settingsShell(here: string, content: string): string {
+function settingsShell(here: Route, content: string): string {
   const project = state.summary?.project.name ?? "";
-  const links = (sections: SettingsSection[]) =>
+  const shown = route();
+  const links = (sections: SettingsSection[], current: Route) =>
     sections
       .map(
-        (s) =>
-          `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}><b>${s.label}</b><small class="mono">${s.hint}</small></a>`,
+        (s) => `<a href="${ROUTE_PATH[s.id]}" data-nav${s.id === current ? ` aria-current="page"` : ""}>${s.label}</a>`,
       )
       .join("");
-  const nav = `<div data-scope="project"><h2 class="mono">This project${project ? ` · ${esc(project)}` : ""}</h2>${links(PROJECT_SECTIONS)}</div>
-    <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS)}</div>`;
-  return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1>
-<p class="settings-lead">One page per concern, each with its own address. Every page says which file it writes and shows the command and the route that do the same.</p></header>
-<div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
+  const nav = `<div data-scope="project"><h2 class="mono">This project${project ? ` · ${esc(project)}` : ""}</h2>${links(PROJECT_SECTIONS, here)}</div>
+    <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS, here)}</div>`;
+  const tabs =
+    here === "pipeline"
+      ? `<nav class="settings-tabs" aria-label="Pipeline views">${links(PIPELINE_TABS, shown === "fields" ? "fields" : "pipeline")}</nav>`
+      : "";
+  return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1></header>
+<div class="settings-shell"><nav class="settings-nav" aria-label="Settings pages">${nav}</nav><div class="settings-content">${tabs}${content}</div></div>`;
 }
 
 function pipelineContext() {
@@ -2036,22 +2034,13 @@ function pipelineContext() {
     rentals: state.settings?.rental.enabled,
     store: root?.store,
     bulk: root?.bulk ?? state.settings?.bulkRoot,
-    storageHref: ROUTE_PATH.storage,
+    storageHref: ROUTE_PATH.projects,
     rentalsHref: ROUTE_PATH.rental,
     accountAsked,
   };
 }
 
-const storageExtra = () =>
-  state.settings
-    ? { facts: storageFacts(state.settings, pipelineContext().project), configFile: state.settings.configFile }
-    : state.settingsError
-      ? { facts: [storageError(state.settingsError)], configFile: null }
-      : undefined;
-
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
-const concernView = (concern: Concern) =>
-  settingsShell(concern, concernBody(concern, pipelineContext(), concern === "storage" ? storageExtra() : undefined));
 
 const selectedAgent = () => {
   if (route() !== "fleet" || !state.fleet) return undefined;
@@ -4062,7 +4051,9 @@ function pickStage(id: string | undefined) {
 }
 
 const CONCERN_HREFS = () =>
-  Object.fromEntries((Object.keys(CONCERNS) as Concern[]).map((c) => [c, ROUTE_PATH[c]])) as Record<Concern, string>;
+  Object.fromEntries(
+    (Object.keys(CONCERNS) as Concern[]).map((c) => [c, `${ROUTE_PATH.fields}#${fieldsColumnId(c)}`]),
+  ) as Record<Concern, string>;
 
 function hereNow(row: StageRow | undefined): string {
   const here = row ? assetsAt(row) : [];
@@ -4592,6 +4583,6 @@ setInterval(() => {
     .catch(() => undefined);
 }, RUNS_REFRESH_MS);
 
-function appSettingsView(here: string, body: (settings: AppSettings) => string): string {
+function appSettingsView(here: Route, body: (settings: AppSettings) => string): string {
   return settingsShell(here, state.settings ? body(state.settings) : waitingFor("settings", "Loading settings…"));
 }

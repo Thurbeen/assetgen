@@ -86,11 +86,11 @@ function accountRow(account: RentalAccountView, index: number, count: number, ca
 <button type="button" class="btn ghost" data-action="rental-test"${account.key === "stored" && canAct ? "" : " disabled"}>Test</button></div></td>
 <td><div class="pf-pills" role="group" aria-label="${esc(account.label)} enabled">${toggle}</div></td>
 <td class="pf-note"><span>${asked}. ${budget}.${account.enabled ? "" : " Rents nothing while off."}</span>
-<div class="rental-row-actions">
-<button type="button" class="btn ghost" data-action="rental-up" aria-label="Ask ${esc(account.label)} earlier"${index === 0 ? " disabled" : off}>Earlier</button>
-<button type="button" class="btn ghost" data-action="rental-down" aria-label="Ask ${esc(account.label)} later"${index === count - 1 ? " disabled" : off}>Later</button>
-<button type="button" class="btn ghost" data-action="rental-ceiling"${off}>Ceiling</button>
-<button type="button" class="btn ghost" data-action="rental-remove"${off}>Remove</button></div></td></tr>`;
+<details class="row-menu rental-row-actions"><summary class="btn ghost icon" aria-label="More for ${esc(account.label)}: order, ceiling, remove" title="More for ${esc(account.label)}">⋯</summary><div class="row-menu-list">
+<button type="button" class="btn ghost" data-action="rental-up" aria-label="Ask ${esc(account.label)} earlier"${index === 0 ? " disabled" : off}>Ask earlier</button>
+<button type="button" class="btn ghost" data-action="rental-down" aria-label="Ask ${esc(account.label)} later"${index === count - 1 ? " disabled" : off}>Ask later</button>
+<button type="button" class="btn ghost" data-action="rental-ceiling"${off}>Change its ceiling</button>
+<button type="button" class="btn ghost" data-action="rental-remove"${off}>Remove ${esc(account.label)}</button></div></details></td></tr>`;
 }
 
 function doors(state: RentalPageState): Doors {

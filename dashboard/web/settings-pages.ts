@@ -88,7 +88,7 @@ ${body}</section>`;
 
 const configName = (state: SettingsState) => state.configFile ?? "the dashboard config";
 
-export function projectsBody(state: AppSettings): string {
+export function projectsBody(state: AppSettings, folders: string): string {
   const rows = state.roots.map((root) =>
     row(root.title, root.id, [
       `<span class="mono">${esc(root.store)}</span>`,
@@ -99,20 +99,21 @@ export function projectsBody(state: AppSettings): string {
   const create = `<p><a class="btn" href="/welcome" data-wizard>New project</a></p>`;
   return page(
     "projects",
-    "Projects",
+    "Projects and storage",
     configName(state),
-    "Every project is one asset store. The project switcher in the menu lists these.",
-    `${facts([
-      ["Projects", String(state.roots.length), "each has its own pipeline and folders"],
-      ["New project", "setup wizard", "refused when folders overlap or are not empty"],
-      [
-        "Config",
-        state.configFile ? "dashboard config" : "none",
-        state.configFile ? `<span class="mono">${esc(state.configFile)}</span>` : "the store comes from --store",
-      ],
-    ])}
+    "Every project is one asset store with an optional bulk folder. The project switcher in the menu lists these.",
+    `${folders}
+${facts([
+  ["Projects", String(state.roots.length), "each has its own pipeline and folders"],
+  ["New project", "setup wizard", "refused when folders overlap or are not empty"],
+  [
+    "Config",
+    state.configFile ? "dashboard config" : "none",
+    state.configFile ? `<span class="mono">${esc(state.configFile)}</span>` : "the store comes from --store",
+  ],
+])}
 ${table(["Project", "Store", "Profile", "Assets"], rows)}
-${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create"]), AGENT_HEADING)}`,
+${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}`,
     create,
   );
 }

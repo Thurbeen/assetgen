@@ -42,6 +42,11 @@ export const MOVED_PAGES: Record<string, string> = {
   "/overview": "/activity?tab=machine#gpu",
   "/fleet": "/agents",
   "/capabilities": "/agents?tab=capabilities",
+  "/settings/step-kinds": "/settings/pipeline?tab=fields#fields-step-kinds",
+  "/settings/compute": "/settings/pipeline?tab=fields#fields-compute",
+  "/settings/gates": "/settings/pipeline?tab=fields#fields-gates",
+  "/settings/storage": "/settings/pipeline?tab=fields#fields-storage",
+  "/settings/limits": "/settings/pipeline?tab=fields#fields-limits",
 };
 export const PAGES = [
   "/pipeline",
@@ -51,11 +56,6 @@ export const PAGES = [
   "/activity",
   "/settings",
   "/settings/pipeline",
-  "/settings/step-kinds",
-  "/settings/compute",
-  "/settings/gates",
-  "/settings/storage",
-  "/settings/limits",
   "/settings/rental",
   "/settings/projects",
   "/settings/agents",

@@ -109,11 +109,12 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
     assert.deepEqual(unnamed, [], "every control names its account");
   });
 
-  test("Compute names the account a rented stage would ask", async () => {
-    await browser.open(`${base}/p/orchard/settings/compute`, "document.querySelector('.pf-row')");
+  test("All fields names the account a rented stage would ask", async () => {
+    await browser.open(`${base}/p/orchard/settings/pipeline?tab=fields`, "document.querySelector('.pf-row')");
     await browser.evaluate(`(() => {
-      const row = document.querySelector('.pf-row');
-      row.querySelector('[data-action="pipeline-pick"][data-field="place"][data-value="rented-gpu"]').click();
+      const place = document.querySelector('.pf-row [data-pick-field="place"]');
+      place.value = "rented-gpu";
+      place.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     await browser.until(
       `document.querySelector('.pf-row')?.textContent.includes('It would ask the account studio')`,
