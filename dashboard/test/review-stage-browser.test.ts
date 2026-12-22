@@ -139,6 +139,9 @@ describe("Review shows one decision at a time on a lit stage", {
     assert.equal(await browser.evaluate<number>("document.querySelectorAll('.rv-dots button').length"), 4);
     assert.match(await browser.evaluate<string>(SHOWN), /front\.png$/);
     const pause = () => new Promise((settled) => setTimeout(settled, GESTURE_GAP_MS));
+    await browser.tap(".rv-dots button:nth-child(2)");
+    await browser.until(`(${SHOWN}).endsWith("back.png")`, "the back view by its dot");
+    await pause();
     await browser.tap(".rv-dots button:nth-child(3)");
     await browser.until(`(${SHOWN}).endsWith("left.png")`, "the left view by its dot");
     const box = await browser.evaluate<{ x: number; y: number; w: number }>(
@@ -152,8 +155,5 @@ describe("Review shows one decision at a time on a lit stage", {
     await browser.until(`(${SHOWN}).endsWith("right.png")`, "the right view by a swipe");
     await swipeLeft();
     await browser.until(`(${SHOWN}).endsWith("front.png")`, "round again to the front");
-    await pause();
-    await browser.tap(".rv-dots button:nth-child(2)");
-    await browser.until(`(${SHOWN}).endsWith("back.png")`, "the back view by its dot");
   });
 });
