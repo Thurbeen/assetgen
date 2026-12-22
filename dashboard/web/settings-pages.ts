@@ -18,11 +18,16 @@ export type Access = {
 
 export type AppSettings = SettingsState & { access?: Access };
 
+export type Swatch = { name: string; hex: string };
+
 export type StylePage = {
   project?: string;
   profile?: string;
-  kinds: string[];
-  accents: number | null;
+  colours: Swatch[] | null;
+  accents: Swatch[];
+  views: { kind: string; shots: string }[];
+  editOpen: boolean;
+  canPropose: boolean;
   palette: string;
 };
 
@@ -182,33 +187,31 @@ ${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADI
   );
 }
 
-export function styleHead(style: StylePage): string {
-  const rows = [
-    row("Views", "per kind", [esc(style.kinds.join(", ") || "none"), "the views stage", "edit in the file"]),
-    row("Palette", style.accents === null ? "not set" : plural(style.accents, "accent"), [
-      style.accents === null ? "no palette in the dashboard config" : "assigned per asset by the generator",
-      "the generator",
-      style.accents === null ? "edit in the file" : "propose one below",
-    ]),
-  ];
-  return page(
-    "style",
-    "Style",
-    "the project config in the private profile folder",
-    "What the project's assets look like: its profile, the views drawn of each asset, and its palette.",
-    `${facts([
-      ["Profile", style.profile ?? "not set", "kept in the private profile folder, never in the repository"],
-      [
-        "Palette",
-        style.accents === null ? "none" : plural(style.accents, "accent"),
-        "a change is proposed here; the generator accepts or rejects it",
-      ],
-      ["Kinds", style.kinds.join(", ") || "none", "each with its own views and pose"],
-    ])}
-${table(["Setting", "Value", "Read by", "Change"], rows)}
-${doorsPanel(doorsOf(["assets.profiles", "review.palette"], { project: style.project }), AGENT_HEADING)}
-<div id="palette">${style.palette}</div>`,
-  );
+const swatches = (items: Swatch[], kind: "colour" | "accent") =>
+  `<div class="pal${kind === "accent" ? " glow" : ""}">${items.map((s) => `<i data-swatch="${kind}" title="${esc(s.name)} ${esc(s.hex)}" style="--swatch:${esc(s.hex)}"></i>`).join("")}</div>`;
+
+function stylePalette(style: StylePage): string {
+  if (!style.colours) return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3><p class="dim">No palette in the dashboard config.</p></div>`;
+  return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3>${swatches(style.colours, "colour")}
+<h3 class="set-label">Glowing accents</h3>${style.accents.length ? swatches(style.accents, "accent") : `<p class="dim">None yet.</p>`}
+<details class="fold style-edit" data-fold="styleEditOpen"${style.editOpen ? " open" : ""}><summary>Edit palette</summary><div id="palette">${style.palette}</div></details></div>`;
+}
+
+const styleViews = (style: StylePage) =>
+  style.views.length
+    ? style.views.map((v) => `<div class="style-kind"><b>${esc(v.kind)}</b><div class="shelf">${v.shots}</div></div>`).join("")
+    : `<span class="dim">No asset has a picture yet.</span>`;
+
+export function styleBody(style: StylePage): string {
+  const propose = style.canPropose
+    ? `<button type="button" class="btn approve" data-action="style-propose">Propose a change</button>`
+    : "";
+  return `<section class="pf-page set-page style-page" aria-label="Style">
+<div class="set-head"><h2>Style</h2>${propose}</div>
+${stylePalette(style)}
+<div class="set-panel style-facts"><div class="answer"><span class="dim">Profile</span><b>${esc(style.profile ?? "not set")}</b></div>
+<div class="answer"><span class="dim">Pictures per kind</span><div class="style-views">${styleViews(style)}</div></div></div>
+${doorsPanel(doorsOf(["assets.profiles", "review.palette"], { project: style.project }), AGENT_HEADING)}</section>`;
 }
 
 async function setSwitch(key: Switch, on: boolean) {

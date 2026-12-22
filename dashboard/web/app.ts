@@ -24,7 +24,7 @@ import {
   handleSettingsPagesAction,
   initSettingsPages,
   projectsBody,
-  styleHead,
+  styleBody,
 } from "./settings-pages.ts";
 import {
   CONCERNS,
@@ -511,6 +511,7 @@ const state = {
   chartPick: undefined as number | undefined,
   doneRowsOpen: false,
   stageCountsOpen: false,
+  styleEditOpen: false,
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
@@ -769,6 +770,14 @@ async function loadPage(force: boolean) {
     state.findings = await getJson<{ items: Finding[] }>("/api/findings").then(
       (found) => found.items,
       () => state.findings,
+    );
+  if (r === "style" && (force || !state.board))
+    void getJson<AssetBoard>("/api/board").then(
+      (board) => {
+        state.board = board;
+        render();
+      },
+      () => undefined,
     );
   if (r === "style" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
@@ -2560,6 +2569,11 @@ document.addEventListener("click", (event) => {
     return;
   const box = state.lightbox;
   switch (action) {
+    case "style-propose":
+      state.styleEditOpen = true;
+      render();
+      document.querySelector(".style-edit")?.scrollIntoView({ block: "start" });
+      return;
     case "inbox-pick":
       if (state.inboxStamp) return;
       return pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
@@ -2869,6 +2883,7 @@ document.addEventListener(
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "doneRowsOpen") state.doneRowsOpen = fold.open;
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "stageCountsOpen")
       state.stageCountsOpen = fold.open;
+    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "styleEditOpen") state.styleEditOpen = fold.open;
   },
   true,
 );
@@ -3118,14 +3133,32 @@ function projectState(p: StartProject): string {
     .join("")}</div>`;
 }
 
+const STYLE_PICTURES_PER_KIND = 4;
+
+function styleViews(): { kind: string; shots: string }[] {
+  const byKind = new Map<string, AssetBoard["assets"]>();
+  for (const a of state.board?.assets ?? [])
+    if (a.picture) byKind.set(a.kind, [...(byKind.get(a.kind) ?? []), a].slice(0, STYLE_PICTURES_PER_KIND));
+  return [...byKind].map(([kind, assets]) => ({
+    kind,
+    shots: assets.map((a) => `<figure>${pic(a.asset, a.picture)}<figcaption>${esc(a.asset)}</figcaption></figure>`).join(""),
+  }));
+}
+
 function styleView(): string {
-  const project = pipelineContext().project;
-  const kinds = Object.keys(state.summary?.kinds ?? {});
-  const profile = state.summary?.project.profile;
-  const accents = state.summary?.palette ? (state.palette?.accents.length ?? 0) : null;
+  const pal = state.summary?.palette ? state.palette : undefined;
   return settingsShell(
     "style",
-    styleHead({ project, profile, kinds, accents, palette: state.summary?.palette ? paletteView() : "" }),
+    styleBody({
+      project: pipelineContext().project,
+      profile: state.summary?.project.profile,
+      colours: state.summary?.palette ? (pal?.colours ?? []) : null,
+      accents: pal?.accents ?? [],
+      views: styleViews(),
+      editOpen: state.styleEditOpen,
+      canPropose: pal?.canPropose ?? false,
+      palette: state.summary?.palette ? paletteView() : "",
+    }),
   );
 }
 
