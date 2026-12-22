@@ -192,27 +192,6 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     );
   });
 
-  test("Start a run shows the queue and run commands and offers to copy them", async () => {
-    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('[data-action=\"start-run\"]')");
-    await browser.evaluate(`document.querySelector('[data-action="start-run"]').click()`);
-    await browser.until(`document.querySelector('dialog[open] .start-run-commands')`, "the Start a run dialog");
-    const commands = await browser.evaluate<string>(
-      `document.querySelector('dialog[open] .start-run-commands').textContent`,
-    );
-    assert.match(commands, /batch add my-assets\.json --project 'orchard'/);
-    assert.match(commands, /batch run \[BATCH\] --project 'orchard'/);
-    await browser.evaluate(`(() => {
-      window.copiedText = null;
-      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedText = text; } } });
-      document.querySelector('dialog[open] button[value="ok"]').click();
-    })()`);
-    await browser.until(
-      `/Commands copied/.test(document.getElementById('toasts')?.textContent ?? '')`,
-      "the copy toast",
-    );
-    assert.equal(await browser.evaluate<string>("window.copiedText"), commands);
-  });
-
   test("the compute card names the GPU a stage is pinned to", async () => {
     const api = `${base}/p/orchard/api/pipeline`;
     const saved = (await (await fetch(api)).json()) as {

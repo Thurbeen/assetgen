@@ -39,6 +39,7 @@ import {
   announceTasks,
   agentControls,
   choose,
+  controlled,
   composing,
   dockFocus,
   dockTerminal,
@@ -2628,6 +2629,8 @@ document.addEventListener("click", (event) => {
       return pickStage(undefined);
     case "start-run":
       return void startRun();
+    case "start-run-copy":
+      return void copyStartCommands(target);
     case "workflow-steps":
     case "workflow-simple":
       localStorage.setItem(WORKFLOW_VIEW_KEY, action === "workflow-steps" ? "steps" : "simple");
@@ -4228,20 +4231,87 @@ function leadLine(rows: StageRow[]): string {
 }
 
 const START_DOORS = ["pipeline.queue", "pipeline.run"];
+const START_ROUTE = "/api/runs/start";
+const ASSETS_NAMED = 8;
+
+type PlannedStage = { stage: string; label: string; assets: string[]; where: string };
+type RunPlan = {
+  batches: number;
+  jobs: number;
+  stages: PlannedStage[];
+  rental: { projected: number; spent: number; ceiling: number | null } | null;
+  problems: string[];
+  refused: string | null;
+};
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function assetNames(assets: string[]): string {
+  const named = assets.slice(0, ASSETS_NAMED).join(", ");
+  return assets.length > ASSETS_NAMED ? `${named} and ${assets.length - ASSETS_NAMED} more` : named;
+}
+
+const plannedRow = (planned: PlannedStage) =>
+  `<li data-run-stage="${esc(planned.stage)}"><b>${esc(planned.label)}</b> <span>${counted(planned.assets.length, "asset", "assets")}: ${esc(assetNames(planned.assets))}</span> <span class="note">${esc(planned.where)}</span></li>`;
+
+function rentalLine(rental: NonNullable<RunPlan["rental"]>): string {
+  const ceiling = rental.ceiling === null ? "no ceiling set" : `ceiling ${usd(rental.ceiling)}`;
+  return `<p class="start-run-estimate">Renting: ${usd(rental.projected)} estimated. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>`;
+}
+
+const unreadPlan = (reason: string): RunPlan => ({
+  batches: 0,
+  jobs: 0,
+  stages: [],
+  rental: null,
+  problems: [],
+  refused: `the plan could not be read: ${reason}`,
+});
+
+const startRunDialog = (plan: RunPlan, read: boolean) =>
+  `<h3>Start a run</h3>
+  <div class="start-run-plan">
+    ${plan.stages.length ? `<p>Next:</p><ul class="start-run-stages">${plan.stages.map(plannedRow).join("")}</ul>` : ""}
+    ${read ? `<p class="start-run-queue">${counted(plan.batches, "batch", "batches")} in the queue, ${counted(plan.jobs, "job", "jobs")} can start now.</p>` : ""}
+    ${plan.rental ? rentalLine(plan.rental) : ""}
+    ${plan.problems.map((problem) => `<p class="note start-run-problem">${esc(problem)}</p>`).join("")}
+    ${plan.refused ? `<p class="start-run-refusal" role="alert">Cannot start: ${esc(plan.refused)}.</p>` : ""}
+  </div>
+  <p><button type="button" class="copy-link" data-action="start-run-copy">Copy commands</button> to run it by hand.</p>`;
+
+async function refusalOf(res: Response | undefined): Promise<string> {
+  const data = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+  return data?.error ?? `refused: ${res?.status ?? "no answer"}`;
+}
 
 async function startRun() {
+  const read = await controlled(`${BASE}${START_ROUTE}`, { body: { dry_run: true } }).catch(() => undefined);
+  const plan = read?.ok ? ((await read.json()) as RunPlan) : unreadPlan(await refusalOf(read));
+  const form = await choose(startRunDialog(plan, Boolean(read?.ok)), "Start the run", {
+    className: "start-run",
+    confirmDisabled: plan.refused !== null,
+  });
+  if (!form) return;
+  const res = await controlled(`${BASE}${START_ROUTE}`, { body: {} }).catch(() => undefined);
+  if (!res?.ok) return toast(`Run not started: ${await refusalOf(res)}`, "error");
+  toast(`Run started: ${counted(plan.jobs, "job", "jobs")}`);
+  void load(true);
+}
+
+async function copyStartCommands(target: HTMLElement) {
   const loaded = await loadCapabilities().then(
     () => true,
     () => false,
   );
   if (!loaded) return toast("Could not load the commands: see Agents › What agents can do", "error");
   const doors = doorsOf(START_DOORS, { project: pipelineContext().project, fill: { FILE: "my-assets.json" } });
-  const copies = Boolean(window.isSecureContext && navigator.clipboard);
-  const form = await choose(
-    `<h3>Start a run</h3><p>List the assets in a batch file, queue it, then run every job that can start. Each command prints JSON.${copies ? "" : " Select the commands to copy them: this page cannot write to the clipboard over plain http."}</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
-    copies ? "Copy the commands" : "Done",
-  );
-  if (!form || !copies) return;
+  const holder = target.closest("p");
+  if (holder && !holder.closest("dialog")?.querySelector(".start-run-commands"))
+    holder.insertAdjacentHTML(
+      "afterend",
+      `<p class="note">List the assets in a batch file, queue it, then run every job that can start.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
+    );
+  if (!window.isSecureContext || !navigator.clipboard) return;
   const copied = await navigator.clipboard.writeText(doors.cli).then(
     () => true,
     () => false,
