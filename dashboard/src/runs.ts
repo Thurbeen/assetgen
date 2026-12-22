@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -105,42 +105,54 @@ const CLI = join(import.meta.dirname, "launch.mjs");
 const LOCK_WAIT_MS = 10_000;
 const LOCK_POLL_MS = 25;
 const LOG_LINES_SHOWN = 3;
+const LOGS_KEPT = 50;
 
-function batchRunArgs(dashboard: Dashboard, config: Config): string[] {
-  return [
+function batchRunArgv(dashboard: Dashboard, config: Config, stamp: string): string[] {
+  const batchRun = [
+    process.execPath,
     CLI,
     "batch",
     "run",
     ...(dashboard.configFile ? ["--config", dashboard.configFile] : []),
     ...(dashboard.storeFromOutside ? ["--store", config.store] : ["--project", config.id]),
   ];
+  const underSystemd = Boolean(process.env.INVOCATION_ID);
+  return underSystemd
+    ? ["systemd-run", "--user", "--scope", "--quiet", "--collect", `--unit=${NAME}-run-${stamp}`, ...batchRun]
+    : batchRun;
 }
 
-function runLog(env: NodeJS.ProcessEnv): string {
+function runLog(env: NodeJS.ProcessEnv, stamp: string): string {
   const folder = join(env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state"), NAME, "runs");
   mkdirSync(folder, { recursive: true });
-  return join(folder, `${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+  const older = readdirSync(folder)
+    .sort()
+    .slice(0, -LOGS_KEPT + 1);
+  for (const file of older) rmSync(join(folder, file), { force: true });
+  return join(folder, `${stamp}.log`);
 }
 
 const lastLines = (file: string) =>
   readFileSync(file, "utf8").trim().split("\n").slice(-LOG_LINES_SHOWN).join(" ") || "the run ended at once";
 
 async function startDetached(dashboard: Dashboard, config: Config): Promise<{ log: string }> {
-  const log = runLog(process.env);
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const log = runLog(process.env, stamp);
   const out = openSync(log, "a");
-  const child = spawn(process.execPath, batchRunArgs(dashboard, config), {
-    detached: true,
-    stdio: ["ignore", out, out],
-    env: process.env,
-  });
+  const [command, ...args] = batchRunArgv(dashboard, config, stamp) as [string, ...string[]];
+  const child = spawn(command, args, { detached: true, stdio: ["ignore", out, out], env: process.env });
   closeSync(out);
   let exit: number | null | undefined;
+  let failedToStart: string | undefined;
   child.once("exit", (code) => (exit = code));
-  child.once("error", () => (exit = -1));
+  child.once("error", (error) => {
+    failedToStart = `${command} could not start: ${error.message}`;
+    exit = -1;
+  });
   child.unref();
   const until = Date.now() + LOCK_WAIT_MS;
   while (exit === undefined && !isHeld(runnerLockName(config.store)) && Date.now() < until) await sleep(LOCK_POLL_MS);
-  if (exit !== undefined && exit !== 0) throw new Refused(409, lastLines(log));
+  if (exit !== undefined && exit !== 0) throw new Refused(409, failedToStart ?? lastLines(log));
   return { log };
 }
 

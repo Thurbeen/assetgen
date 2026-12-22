@@ -4259,11 +4259,20 @@ function rentalLine(rental: NonNullable<RunPlan["rental"]>): string {
   return `<p class="start-run-estimate">Renting: ${usd(rental.projected)} estimated. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>`;
 }
 
-const startRunDialog = (plan: RunPlan) =>
+const unreadPlan = (reason: string): RunPlan => ({
+  batches: 0,
+  jobs: 0,
+  stages: [],
+  rental: null,
+  problems: [],
+  refused: `the plan could not be read: ${reason}`,
+});
+
+const startRunDialog = (plan: RunPlan, read: boolean) =>
   `<h3>Start a run</h3>
   <div class="start-run-plan">
     ${plan.stages.length ? `<p>Next:</p><ul class="start-run-stages">${plan.stages.map(plannedRow).join("")}</ul>` : ""}
-    <p class="start-run-queue">${counted(plan.batches, "batch", "batches")} in the queue, ${counted(plan.jobs, "job", "jobs")} can start now.</p>
+    ${read ? `<p class="start-run-queue">${counted(plan.batches, "batch", "batches")} in the queue, ${counted(plan.jobs, "job", "jobs")} can start now.</p>` : ""}
     ${plan.rental ? rentalLine(plan.rental) : ""}
     ${plan.problems.map((problem) => `<p class="note start-run-problem">${esc(problem)}</p>`).join("")}
     ${plan.refused ? `<p class="start-run-refusal" role="alert">Cannot start: ${esc(plan.refused)}.</p>` : ""}
@@ -4277,9 +4286,8 @@ async function refusalOf(res: Response | undefined): Promise<string> {
 
 async function startRun() {
   const read = await controlled(`${BASE}${START_ROUTE}`, { body: { dry_run: true } }).catch(() => undefined);
-  if (!read?.ok) return toast(`Could not read the plan: ${await refusalOf(read)}`, "error");
-  const plan = (await read.json()) as RunPlan;
-  const form = await choose(startRunDialog(plan), "Start the run", {
+  const plan = read?.ok ? ((await read.json()) as RunPlan) : unreadPlan(await refusalOf(read));
+  const form = await choose(startRunDialog(plan, Boolean(read?.ok)), "Start the run", {
     className: "start-run",
     confirmDisabled: plan.refused !== null,
   });

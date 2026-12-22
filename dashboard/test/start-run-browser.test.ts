@@ -36,7 +36,12 @@ const auditOf = (file: string): AuditEntry[] =>
         .filter((entry) => entry.action === "run-start")
     : [];
 
-async function dashboardOn(world: World): Promise<{ server: ChildProcess; base: string; audit: string }> {
+type DashboardOn = { fleet?: boolean; env?: NodeJS.ProcessEnv };
+
+async function dashboardOn(
+  world: World,
+  { fleet = true, env = {} }: DashboardOn = {},
+): Promise<{ server: ChildProcess; base: string; audit: string }> {
   const root = join(world.store, "..");
   const secretFile = join(root, "secret");
   const audit = join(root, "audit.jsonl");
@@ -46,11 +51,13 @@ async function dashboardOn(world: World): Promise<{ server: ChildProcess; base: 
     config,
     JSON.stringify({
       title: "Fixture",
-      fleet: { command: [join(root, "bin", "fleet")], access: { secret_file: secretFile }, audit },
+      ...(fleet
+        ? { fleet: { command: [join(root, "bin", "fleet")], access: { secret_file: secretFile }, audit } }
+        : {}),
     }),
   );
   const { server, base } = await startDashboard(["--config", config, "--store", world.store], {
-    env: { ...world.env, XDG_STATE_HOME: join(root, "state") },
+    env: { ...world.env, XDG_STATE_HOME: join(root, "state"), ...env },
   });
   return { server, base, audit };
 }
@@ -98,6 +105,9 @@ describe("Start a run", {
   let rented: World;
   let localDashboard: { server: ChildProcess; base: string; audit: string };
   let rentedDashboard: { server: ChildProcess; base: string; audit: string };
+  let scoped: World;
+  let scopedDashboard: { server: ChildProcess; base: string; audit: string };
+  let plainDashboard: { server: ChildProcess; base: string; audit: string };
   let browser: Browser;
 
   before(async () => {
@@ -107,8 +117,18 @@ describe("Start a run", {
       assert.equal(addBatch(world, batch(world, "b1", ["anvil", "barrel"], twoStages())).code, 0);
     rented = makeWorld();
     assert.equal(addBatch(rented, rentedBatch("b2", ["anvil", "barrel", "crate"])).code, 0);
+    scoped = makeWorld();
+    assert.equal(addBatch(scoped, batch(scoped, "b1", ["anvil"], twoStages())).code, 0);
+    const scopes = join(scoped.store, "..", "systemd-run.log");
+    writeFileSync(
+      join(scoped.store, "..", "bin", "systemd-run"),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${scopes}'\nwhile [ "\${1#--}" != "$1" ]; do shift; done\nexec "$@"\n`,
+      { mode: 0o755 },
+    );
     localDashboard = await dashboardOn(local);
     rentedDashboard = await dashboardOn(rented);
+    scopedDashboard = await dashboardOn(scoped, { env: { INVOCATION_ID: "test-invocation" } });
+    plainDashboard = await dashboardOn(twin, { fleet: false });
     browser = await Browser.launch(chromium as string);
     await browser.viewport({ name: "wide", width: 1440, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -118,8 +138,7 @@ describe("Start a run", {
 
   after(async () => {
     await browser?.close();
-    localDashboard?.server.kill();
-    rentedDashboard?.server.kill();
+    for (const running of [localDashboard, rentedDashboard, scopedDashboard, plainDashboard]) running?.server.kill();
   });
 
   test("the dialog says which stage runs, for which assets, where, and how long the queue is", async () => {
@@ -206,6 +225,33 @@ describe("Start a run", {
     await cancel(browser);
     assert.equal((await post(rentedDashboard.base, {})).status, 409);
     assert.deepEqual(started(rented), []);
+  });
+
+  test("without access control the dialog still opens, says why it cannot start, and keeps Copy commands", async () => {
+    await browser.open(`${plainDashboard.base}/pipeline`, "document.querySelector('[data-action=\"start-run\"]')");
+    await browser.evaluate(`document.querySelector('[data-action="start-run"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] input[name="secret"]')`, "the secret prompt");
+    await browser.evaluate(`document.querySelector('dialog[open]').close()`);
+    await browser.until(`document.querySelector('dialog[open].start-run .start-run-plan')`, "the Start a run plan");
+    const dialog = await browser.evaluate<Dialog>(readDialog);
+    assert.equal(dialog.confirm, false);
+    assert.match(dialog.refusal, /the plan could not be read: .*dashboard secret/);
+    assert.doesNotMatch(dialog.text, /in the queue/);
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `Boolean(document.querySelector('dialog[open].start-run [data-action="start-run-copy"]'))`,
+      ),
+      true,
+    );
+    await cancel(browser);
+  });
+
+  test("under systemd the run gets a scope of its own, so restarting the service leaves it running", async () => {
+    assert.equal((await post(scopedDashboard.base, {})).status, 200);
+    await until(() => started(scoped).length >= 2, "both jobs to start");
+    const scopes = readFileSync(join(scoped.store, "..", "systemd-run.log"), "utf8");
+    assert.match(scopes, /^--user --scope --quiet --collect --unit=thurcast-run-\S+ \S+ \S+launch\.mjs batch run /);
+    await until(() => !isHeld(runnerLockName(scoped.store)), "the run to end");
   });
 
   test("confirm starts the same jobs `batch run` starts, audits the start, and the run outlives the dashboard", async () => {
