@@ -110,7 +110,8 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
     rmSync(root, { recursive: true, force: true });
   });
 
-  const subtitle = () => browser.evaluate<string>("document.querySelector('main .head-counts')?.textContent.trim() ?? ''");
+  const subtitle = () =>
+    browser.evaluate<string>("document.querySelector('main .head-counts')?.textContent.trim() ?? ''");
 
   for (const size of SIZES) {
     test(`Findings reads "22 findings are open." and lists compact rows that open their card, ${size}`, async () => {
@@ -121,15 +122,19 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
         `[...document.querySelectorAll('.finding-row')].filter(${ON_FIRST_SCREEN}).length`,
       );
       assert.ok(rows >= (size === "desktop" ? 7 : 4), `${rows} findings on the first screen`);
-      assert.deepEqual(
-        await browser.evaluate<string[]>(SHOWN_TEXT('[role="group"][aria-label="Status"] button')),
-        ["Open 22", "Closed 8", "Accepted 0"],
-      );
+      assert.deepEqual(await browser.evaluate<string[]>(SHOWN_TEXT('[role="group"][aria-label="Status"] button')), [
+        "Open 22",
+        "Closed 8",
+        "Accepted 0",
+      ]);
       assert.deepEqual(await browser.evaluate<string[]>(SHOWN_TEXT('[data-filter="severity"]')), []);
       assert.deepEqual(await browser.evaluate<string[]>(SHOWN_TEXT(".finding-row .kv")), []);
       await browser.evaluate("document.querySelector('.finding-filters > summary').click()");
       assert.equal((await browser.evaluate<string[]>(SHOWN_TEXT('[data-filter="severity"]'))).length, 3);
-      assert.equal((await browser.evaluate<string[]>(SHOWN_TEXT('[data-filter="status"][data-value="all"]'))).length, 1);
+      assert.equal(
+        (await browser.evaluate<string[]>(SHOWN_TEXT('[data-filter="status"][data-value="all"]'))).length,
+        1,
+      );
       await browser.evaluate("document.querySelector('.finding-row > summary').click()");
       assert.match(
         (await browser.evaluate<string[]>(SHOWN_TEXT(".finding-row .kv"))).join(""),
@@ -142,7 +147,9 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
       await browser.open(`${base}/p/orchard/activity?tab=machine`, MACHINE_READY);
       assert.equal(await subtitle(), "The machines and what they cost.");
       assert.deepEqual(
-        await browser.evaluate<string[]>(SHOWN_TEXT("main .machine-summary .label")).then((l) => l.map((x) => x.toLowerCase())),
+        await browser
+          .evaluate<string[]>(SHOWN_TEXT("main .machine-summary .label"))
+          .then((l) => l.map((x) => x.toLowerCase())),
         ["spent on rented gpus", "local gpu", "runner"],
       );
       assert.deepEqual(await browser.evaluate<string[]>(SHOWN_TEXT("main .machine-fold > summary")), [
@@ -187,7 +194,9 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
         assert.equal(row.tone, "rgba(0, 0, 0, 0)", "a row rests without tone");
       }
       assert.deepEqual(await browser.evaluate<string[]>(SHOWN_TEXT(".project-row .project-profile")), []);
-      await browser.evaluate(`document.querySelector('.project-row[data-project="orchard"] details > summary').click()`);
+      await browser.evaluate(
+        `document.querySelector('.project-row[data-project="orchard"] details > summary').click()`,
+      );
       assert.match(
         (await browser.evaluate<string[]>(SHOWN_TEXT(".project-row .project-profile"))).join(""),
         /orchard-look/,
