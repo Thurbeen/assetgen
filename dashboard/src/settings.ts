@@ -186,7 +186,14 @@ export async function settingsAction(
       return done("roots-check", () => rootsCheck(dashboard, config, body).report);
     return done("roots", () => changeRoot(dashboard, config, body, env));
   }
-  if (action === "fleet") return done("fleet", () => switchFleet(dashboard, body, env));
+  if (action === "fleet") {
+    if (agentTask !== undefined)
+      throw new Refused(
+        403,
+        `only a person changes what agents may do, on the Agents and access page; refused for ${agentTask}`,
+      );
+    return done("fleet", () => switchFleet(dashboard, body, env));
+  }
   if (action === "rental-test") return done("rental-test", () => listPods(config, env));
   if (action.startsWith("rental/"))
     return done(`rental-${action.split("/").at(-1)}`, () =>

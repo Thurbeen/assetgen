@@ -171,7 +171,12 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
     try {
       const res = await fetch(`${started.base}/p/grove/api/settings/fleet`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
+        headers: {
+          "content-type": "application/json",
+          "x-thurcast-fleet": "1",
+          "x-thurcast-secret": SECRET,
+          origin: started.base,
+        },
         body: JSON.stringify({ name: "terminal_view", on: true }),
       });
       assert.equal(res.status, 409, await res.text());
@@ -179,6 +184,20 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
     } finally {
       started.server.kill();
     }
+  });
+
+  test("an agent may not change a switch, even with the dashboard secret", async () => {
+    const before = readFileSync(config, "utf8");
+    const agents: Record<string, string>[] = [{ "x-thurcast-task": "fixture-task", origin: base }, {}];
+    for (const agent of agents) {
+      const res = await fetch(`${base}/p/orchard/api/settings/fleet`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET, ...agent },
+        body: JSON.stringify({ name: "terminal_input", on: true }),
+      });
+      assert.equal(res.status, 403, await res.text());
+    }
+    assert.equal(readFileSync(config, "utf8"), before);
   });
 
   test("Style holds the palette and its proposals, and the Overview no longer does", async () => {
