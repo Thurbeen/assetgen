@@ -2557,8 +2557,25 @@ document.addEventListener(
   true,
 );
 
+const openRowMenus = () => [...document.querySelectorAll<HTMLDetailsElement>("details.row-menu[open]")];
+
+function closeRowMenusOutside(target: Node) {
+  for (const menu of openRowMenus()) if (!menu.contains(target)) menu.open = false;
+}
+
+function closeRowMenuOnEscape(): boolean {
+  const menus = openRowMenus();
+  const focusIdle = !document.activeElement || document.activeElement === document.body;
+  const menu = menus.find((m) => m.contains(document.activeElement)) ?? (focusIdle ? menus[0] : undefined);
+  if (!menu) return false;
+  menu.open = false;
+  menu.querySelector<HTMLElement>(":scope > summary")?.focus();
+  return true;
+}
+
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  closeRowMenusOutside(target);
   if (state.switcherOpen && !target.closest(".switcher")) {
     toggleSwitcher(false);
     render();
@@ -2779,6 +2796,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (document.querySelector("dialog[open]")) return;
+  if (event.key === "Escape" && closeRowMenuOnEscape()) {
+    event.preventDefault();
+    return;
+  }
   if (galleryAsset() !== null && event.key === "Escape" && !typing) {
     const open = galleryAsset() ?? "";
     navigate(assetHref(undefined, "gallery"));
@@ -3898,7 +3919,7 @@ function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string 
 
 function runsSection(): string {
   const report = state.steps;
-  const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
+  const tools = `<div class="segmented" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button type="button" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
   const section = (body: string, shown = "") =>
     `<section id="runs" aria-labelledby="runs-title">${sectionHead("runs", "Runs", shown)}${body}</section>`;
   if (!report) return section(waitingFor("queue", "Loading the runs…"));

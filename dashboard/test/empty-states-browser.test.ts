@@ -19,10 +19,24 @@ const EMPTY_STATE = `(() => {
     controls: [...empty.querySelectorAll("a, button")].filter(visible).map((c) => c.textContent.trim()),
     drawn: Boolean(empty.querySelector(".empty-ring svg")),
     counts: [...document.querySelectorAll("#app .count, #app [data-waiting-count]")].filter(visible).map((c) => c.textContent.trim()),
+    offCentre: (() => {
+      const r = empty.getBoundingClientRect();
+      const above = empty.previousElementSibling?.getBoundingClientRect().bottom ?? 0;
+      const bar = document.querySelector("#side").getBoundingClientRect().top;
+      const below = bar > 0 ? bar : innerHeight;
+      return Math.round(Math.abs((r.top + r.bottom) / 2 - (above + below) / 2));
+    })(),
   };
 })()`;
 
-type EmptyState = { title: string; sentences: string[]; controls: string[]; drawn: boolean; counts: string[] };
+type EmptyState = {
+  title: string;
+  sentences: string[];
+  controls: string[];
+  drawn: boolean;
+  counts: string[];
+  offCentre: number;
+};
 
 describe("the three empty states", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -69,6 +83,7 @@ describe("the three empty states", {
         assert.equal(shown.sentences.length, 1, `one sentence: ${shown.sentences.join(" | ")}`);
         assert.match(shown.sentences[0] as string, /^[^.!?]+[.!?]$/, "the text is one sentence");
         assert.equal(shown.controls.length, 1, `one button: ${shown.controls.join(" | ")}`);
+        assert.ok(shown.offCentre <= 40, `the empty state sits mid-screen, ${shown.offCentre}px off centre`);
         if (path === "/review") assert.deepEqual(shown.counts, [], "no badge count at zero");
         await browser.evaluate(`document.querySelector("#main .empty-state :is(a, button)").click()`);
         await browser.until(followed, `${what}: its button leads on`);

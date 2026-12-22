@@ -28,6 +28,7 @@
 }
 
 :root {
+  --bar-h: 58px;
   --g0: #0d0e11;
   --g1: #15171b;
   --g2: #1d2025;
@@ -101,6 +102,7 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+  --bar-total: calc(var(--bar-h) + var(--safe-top));
 }
 *,
 *::before,
@@ -110,6 +112,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scroll-padding-top: var(--bar-total);
 }
 html,
 body {
@@ -217,7 +220,16 @@ main:focus-visible {
 }
 
 .page {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+}
+.main {
+  flex: 1;
+}
+.main:has(> .empty-state) {
+  display: flex;
+  flex-direction: column;
 }
 .appbar,
 .seg {
@@ -437,6 +449,35 @@ span.chip {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
+}
+.segmented {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--g1);
+}
+.segmented button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: 500 13px var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--g3);
+  color: var(--text);
 }
 .cards {
   display: grid;
@@ -1883,6 +1924,7 @@ details.rules ul {
     display: inline-flex;
   }
   .chip:is(button),
+  .segmented button,
   select,
   .link-row,
   .fold > summary,
@@ -3552,10 +3594,14 @@ div.stage-col {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--state-failed-ink) 18%, transparent);
 }
 .appbar {
+  position: sticky;
+  top: 0;
+  z-index: 45;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 58px;
+  min-height: var(--bar-total);
+  background: var(--g0);
   padding: var(--safe-top) calc(var(--pad) + var(--safe-right)) 0 var(--pad);
 }
 .appbar > .project-mark {
@@ -3566,16 +3612,15 @@ div.stage-col {
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: calc(66px + var(--safe-bottom));
   }
-  .appbar {
-    position: sticky;
-    top: 0;
-    z-index: 45;
-    min-height: 56px;
-    padding: var(--safe-top) calc(96px + var(--safe-right)) 0 calc(14px + var(--safe-left));
-    background: var(--g0);
+  :root {
+    --bar-h: 56px;
   }
-  .appbar:has(.switcher[open]) {
-    z-index: 47;
+  .appbar {
+    min-height: var(--bar-total);
+    padding: var(--safe-top) calc(96px + var(--safe-right)) 0 calc(14px + var(--safe-left));
+  }
+  .app:has(.switcher[open]) .side {
+    z-index: 48;
   }
   .switcher summary {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3588,11 +3633,11 @@ div.stage-col {
   }
   .switcher-list {
     position: fixed;
-    inset: auto calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+    inset: auto calc(10px + var(--safe-right)) calc(66px + var(--safe-bottom)) calc(10px + var(--safe-left));
     width: auto;
-    max-height: calc(100dvh - 72px - var(--safe-top));
+    max-height: calc(100dvh - 138px - var(--safe-top) - var(--safe-bottom));
     overflow-y: auto;
-    padding-bottom: calc(20px + var(--safe-bottom));
+    padding-bottom: 20px;
     border-radius: 26px 26px 0 0;
   }
   .appbar > .project-mark {
@@ -3656,8 +3701,11 @@ div.stage-col {
   }
 }
 @media (max-height: 500px) {
+  :root {
+    --bar-h: 48px;
+  }
   .appbar {
-    min-height: 48px;
+    min-height: var(--bar-total);
   }
   .stage {
     height: calc(100dvh - 130px - var(--safe-top));
@@ -3763,7 +3811,7 @@ div.stage-col {
 }
 .settings-nav {
   position: sticky;
-  top: 16px;
+  top: calc(var(--bar-total) + 16px);
   display: grid;
   gap: 4px;
 }
@@ -5726,8 +5774,10 @@ div.stage-col {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  flex: 1;
   gap: 12px;
-  margin: 48px auto;
+  margin: 24px auto;
   max-width: 420px;
   text-align: center;
 }
@@ -6184,7 +6234,7 @@ div.stage-col {
 }
 .asset-panel {
   position: fixed;
-  inset: 0 0 0 auto;
+  inset: var(--bar-total) 0 0 auto;
   z-index: 40;
   width: min(440px, 42vw);
   overflow-y: auto;
@@ -6267,7 +6317,7 @@ div.stage-col {
 }
 @media (max-width: 760px) and (min-height: 501px) {
   .asset-panel {
-    inset: calc(56px + var(--safe-top)) 0 calc(66px + var(--safe-bottom)) 0;
+    inset: var(--bar-total) 0 calc(66px + var(--safe-bottom)) 0;
     z-index: 44;
     width: auto;
     padding: 14px var(--pad) 28px;
