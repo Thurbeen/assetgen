@@ -335,6 +335,24 @@ describe("Fleet orchestration, switched on", () => {
     );
   });
 
+  test("with no fleet.spawn.workspace, a built-in template says what to set and is refused before Fleet", async () => {
+    const res = await fetch(`${base}/api/fleet/templates`, {
+      headers: { "x-thurcast-secret": SECRET, "x-thurcast-fleet": "1" },
+    });
+    const { templates } = (await res.json()) as { templates: { name: string; needs?: string }[] };
+    assert.equal(templates.find((t) => t.name === "asset-generator")?.needs, "fleet.spawn.workspace");
+    assert.equal(templates.find((t) => t.name === "review step")?.needs, undefined);
+    const before = existsSync(join(root, "calls")) ? readFileSync(join(root, "calls"), "utf8") : "";
+    const started = await post("start", {
+      template: "asset-generator",
+      variables: { name: "lamp-maker", stage: "batch-a", assets: "lamp" },
+    });
+    assert.equal(started.status, 400);
+    assert.match(((await started.json()) as { error: string }).error, /fleet\.spawn\.workspace/);
+    const after = existsSync(join(root, "calls")) ? readFileSync(join(root, "calls"), "utf8") : "";
+    assert.equal(after.includes("lamp-maker"), before.includes("lamp-maker"));
+  });
+
   test("a start applies the Tasks undispatched, then dispatch applies them again dispatched", async () => {
     const started = await post("start", { template: "review step", variables: { asset: "lantern" } });
     assert.equal(started.status, 200);

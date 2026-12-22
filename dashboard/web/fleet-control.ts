@@ -18,6 +18,7 @@ type Template = {
   label: string;
   note: string;
   context: string[];
+  needs?: string;
   budget: string;
   variables: string[];
   tasks: Limits[];
@@ -353,8 +354,8 @@ export function spawnPanel(control: FleetControl | undefined, context: SpawnCont
   const actions = spawn.created
     ? `<p class="note spawn-note">Created ${esc(spawn.created.names.join(", "))}, not dispatched: nothing runs until you dispatch it. Dispatch starts the session, which spends tokens. ${esc(NO_CEILING)}</p>
       <div class="spawn-actions"><button class="btn approve" data-action="spawn-dispatch"${busy}>Dispatch</button><button class="btn ghost" data-action="spawn-cancel"${busy}>Cancel, delete it</button></div>`
-    : `<p class="note spawn-note">Creating writes the Task but does not start it.</p>
-      <div class="spawn-actions"><button class="btn approve" data-action="spawn-create"${busy || (waitsForStages ? " disabled" : "")}>${waitsForStages ? "Loading the stages…" : "Create, not dispatched"}</button><button class="btn ghost" data-action="spawn-close"${busy}>Cancel</button></div>`;
+    : `<p class="note spawn-note">${template.needs ? `Set <code class="mono">${esc(template.needs)}</code> in the dashboard config to create this agent.` : "Creating writes the Task but does not start it."}</p>
+      <div class="spawn-actions"><button class="btn approve" data-action="spawn-create"${busy || (waitsForStages || template.needs ? " disabled" : "")}>${waitsForStages ? "Loading the stages…" : "Create, not dispatched"}</button><button class="btn ghost" data-action="spawn-close"${busy}>Cancel</button></div>`;
   return `<section class="spawn panel" aria-label="Spawn an agent">
     <div class="spawn-step"><h2>1 · What should it do?</h2><div class="spawn-templates">${tiles}</div></div>
     <div class="spawn-step"><h2>2 · What it starts with</h2>${starts}${spawnFields(template, context)}</div>

@@ -28,7 +28,7 @@ export type Config = {
   };
   qa: { findings?: string; reviewed?: string };
   review: { decisions?: string; notify: Notify[]; views: Record<string, string[]> };
-  fleet?: { command: string[]; requestLabel?: string; labels: FleetLabels; control: FleetControl };
+  fleet?: { command: string[]; requestLabel?: string; labels: FleetLabels; control: FleetControl; spawn: FleetSpawn };
   palette?: Palette;
   device?: { proc: string; sys: string; nvidiaSmi: string[]; sampleSeconds: number };
   steps: StepLabels;
@@ -74,6 +74,7 @@ type Raw = {
     access?: { secret_file?: string; tailnet_logins?: string[] };
     audit?: string;
     actions_per_minute?: number;
+    spawn?: { harness?: string; workspace?: string[] };
   };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
   steps?: { labels?: Record<string, string>; gates?: Record<string, string>; order?: string[] };
@@ -99,6 +100,16 @@ export type FleetControl = {
   audit?: string;
   actionsPerMinute: number;
 };
+
+export type FleetSpawn = { harness?: string; workspace: string[] };
+
+const texts = (value: unknown) =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
+
+const fleetSpawn = (spawn: NonNullable<Raw["fleet"]>["spawn"]): FleetSpawn => ({
+  harness: typeof spawn?.harness === "string" && spawn.harness ? spawn.harness : undefined,
+  workspace: texts(spawn?.workspace),
+});
 
 export type FleetLabels = { project: string; role: string; step?: string; asset?: string; run?: string };
 
@@ -247,6 +258,7 @@ function loadProject(raw: Raw): Config {
           requestLabel: raw.fleet.request_label,
           labels: { ...DEFAULT_FLEET_LABELS, ...textMap(raw.fleet.labels) },
           control: fleetControl(raw.fleet),
+          spawn: fleetSpawn(raw.fleet.spawn),
         }
       : undefined,
     steps: {
