@@ -5,7 +5,7 @@ import { ensureStoreId, storeIdOf } from "../runner/queue.ts";
 import type { Batch, BatchState } from "../runner/schema.ts";
 import { JobFailure, type Transferred } from "../runner/transport.ts";
 import { overCeiling, projectedSeconds, usd } from "./budget.ts";
-import { accountOfRecord, accountsOf, orderedAccounts } from "./accounts.ts";
+import { accountKey, accountOfRecord, accountsOf, orderedAccounts } from "./accounts.ts";
 import {
   billedSeconds,
   costOf,
@@ -177,6 +177,10 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   };
 
   const accountOf = (record: RentalInstance) => accountOfRecord(record, rentals);
+  const isKeyed = (id: string) => {
+    const account = accountsOf(rentals).find((each) => each.id === id);
+    return account !== undefined && accountKey(account, rentals, env) !== undefined;
+  };
   const providerOfRecord = (record: RentalInstance) => providerIn(accountOf(record));
   const spentBy = (account: string) => spentIn(readInstances(store), accountOf, account, Date.now());
 
@@ -524,7 +528,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     account: string,
     records: RentalInstance[],
     alone: boolean,
-    mustAsk: boolean,
+    mustAsk: () => boolean,
     batchStates: () => ReadonlyMap<string, BatchState>,
   ): Promise<Swept[]> {
     const everyOpen = records.filter((record) => record.deleted_at === null);
@@ -538,10 +542,10 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       if (!(error instanceof RentalRefusal) && !(error instanceof ProviderError)) throw error;
       if (open.length > 0)
         trouble(
-          `${open.length} rented instances have no deletion on record and the provider was not asked about them: ${error.message}`,
+          `${open.length} rented instances of account ${account} have no deletion on record and the provider was not asked about them: ${error.message}`,
         );
-      else if (mustAsk && missingSetting(rentals) === undefined)
-        trouble(`the provider was not asked which instances exist: ${error.message}`);
+      else if (missingSetting(rentals) === undefined && mustAsk())
+        trouble(`the provider of account ${account} was not asked which instances exist: ${error.message}`);
       return [];
     }
     const states = batchStates();
@@ -746,7 +750,15 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         trouble("no account is in rentals.accounts, so no provider was asked which instances exist");
       const swept: Swept[] = [];
       for (const account of asked)
-        swept.push(...(await sweepIn(account, records, alone, mustAsk && account === first?.id, batchStates)));
+        swept.push(
+          ...(await sweepIn(
+            account,
+            records,
+            alone,
+            () => mustAsk && (account === first?.id || isKeyed(account)),
+            batchStates,
+          )),
+        );
       return swept;
     },
   };

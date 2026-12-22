@@ -1,5 +1,16 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import {
+  closeSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
 import { readJson } from "../store.ts";
@@ -23,7 +34,94 @@ export function readSettings(store: string): Settings {
   return existsSync(path) ? parse(Settings, readJson(path), path) : { version: 2 };
 }
 
+const SETTINGS_LOCK_FILE = `${SETTINGS_FILE}.lock`;
+const WAIT_FOR_LOCK_MS = 5;
+const EMPTY_LOCK_STALE_MS = 2000;
+const GIVE_UP_ON_LOCK_MS = 10_000;
+const nap = new Int32Array(new SharedArrayBuffer(4));
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+const holderOf = (path: string): number | undefined => Number.parseInt(readFileSync(path, "utf8"), 10) || undefined;
+
+function isOurs(path: string): boolean {
+  try {
+    return holderOf(path) === process.pid;
+  } catch {
+    return false;
+  }
+}
+
+function isStale(path: string): boolean {
+  try {
+    const holder = holderOf(path);
+    return holder === undefined ? Date.now() - statSync(path).mtimeMs > EMPTY_LOCK_STALE_MS : !isAlive(holder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function breakStaleLock(path: string) {
+  const taken = `${path}.${process.pid}.stale`;
+  try {
+    renameSync(path, taken);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (!isStale(taken))
+    try {
+      linkSync(taken, path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  rmSync(taken, { force: true });
+}
+
+function takeSettingsLock(path: string) {
+  const giveUpAt = Date.now() + GIVE_UP_ON_LOCK_MS;
+  for (;;) {
+    try {
+      const fd = openSync(path, "wx");
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    if (isStale(path)) breakStaleLock(path);
+    else if (Date.now() > giveUpAt)
+      throw new RentalRefusal(
+        `${path} has been held for ${GIVE_UP_ON_LOCK_MS / 1000} s: try again, or delete it if no thurcast process is writing the rental settings`,
+      );
+    else Atomics.wait(nap, 0, 0, WAIT_FOR_LOCK_MS);
+  }
+}
+
+function underSettingsLock<Result>(store: string, write: () => Result): Result {
+  const path = join(store, SETTINGS_LOCK_FILE);
+  mkdirSync(dirname(path), { recursive: true });
+  takeSettingsLock(path);
+  try {
+    return write();
+  } finally {
+    if (isOurs(path)) rmSync(path, { force: true });
+  }
+}
+
 export function changeRentals(store: string, change: (rentals: RentalSettings) => RentalSettings) {
+  underSettingsLock(store, () => changeRentalsNow(store, change));
+}
+
+function changeRentalsNow(store: string, change: (rentals: RentalSettings) => RentalSettings) {
   const current = readSettings(store).rentals;
   const { baseUrl: _baseUrl, ...rest } = current ?? {};
   const path = join(store, SETTINGS_FILE);
@@ -36,8 +134,10 @@ export function changeRentals(store: string, change: (rentals: RentalSettings) =
 }
 
 export function setRentalsEnabled(store: string, enabled: boolean) {
-  const settings = readSettings(store);
-  writeJsonAtomic(join(store, SETTINGS_FILE), { ...settings, rentals: { ...settings.rentals, enabled } });
+  underSettingsLock(store, () => {
+    const settings = readSettings(store);
+    writeJsonAtomic(join(store, SETTINGS_FILE), { ...settings, rentals: { ...settings.rentals, enabled } });
+  });
 }
 
 export function missingSetting(rentals: RentalSettings | undefined): string | undefined {
