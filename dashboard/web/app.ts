@@ -461,6 +461,8 @@ const state = {
   stepsFailed: false,
   inbox: undefined as Inbox | undefined,
   fleet: undefined as FleetTask[] | undefined,
+  otherAgents: [] as FleetTask[],
+  otherAgentsOpen: false,
   agentAccess: undefined as AgentAccess | undefined,
   start: undefined as StartReport | undefined,
   switcherOpen: false,
@@ -680,8 +682,9 @@ async function loadTimeline(force: boolean) {
 const FLEET_REFRESH_MS = 3000;
 
 async function refreshFleet() {
-  const found = await getJson<{ tasks: FleetTask[]; access?: AgentAccess }>("/api/fleet");
+  const found = await getJson<{ tasks: FleetTask[]; others?: FleetTask[]; access?: AgentAccess }>("/api/fleet");
   state.fleet = found.tasks;
+  state.otherAgents = found.others ?? [];
   state.agentAccess = found.access;
   announceTasks(state.fleet);
 }
@@ -1947,10 +1950,18 @@ const concernView = (concern: Concern) =>
   settingsShell(concern, concernBody(concern, pipelineContext(), concern === "storage" ? storageExtra() : undefined));
 
 const selectedAgent = () => {
-  if (route() !== "fleet" || !state.fleet?.length) return undefined;
+  if (route() !== "fleet" || !state.fleet) return undefined;
   const wanted = filters().get("task");
-  return state.fleet.find((t) => t.name === wanted) ?? state.fleet[0];
+  return [...state.fleet, ...state.otherAgents].find((t) => t.name === wanted) ?? state.fleet[0];
 };
+
+function otherAgents(selected: FleetTask | undefined): string {
+  if (!state.otherAgents.length) return "";
+  const open = state.otherAgentsOpen || state.otherAgents.some((t) => t.name === selected?.name);
+  return `<details class="agent-others"${open ? " open" : ""}><summary>Other agents (${state.otherAgents.length})</summary><p class="note">Fleet Tasks with no project label.</p><nav aria-label="Other agents">${state.otherAgents
+    .map((t) => agentCard(t, t.name === selected?.name))
+    .join("")}</nav></details>`;
+}
 
 const AGENT_CHIP: Record<string, [string, string]> = {
   asks: ["asks you", "s-waiting-for-you"],
@@ -2008,6 +2019,7 @@ function agentAccessCards(): string {
 
 function agentDetail(t: FleetTask): string {
   const control = state.summary?.fleetControl;
+  const acts = state.otherAgents.includes(t) ? undefined : control;
   const [chip, tone] = agentChip(t);
   const stage = stageOf(t);
   const links = [
@@ -2022,7 +2034,7 @@ function agentDetail(t: FleetTask): string {
       (
         q,
       ) => `<div class="agent-question" data-question="${esc(q.id)}"><div><b>${icon("question", "sm")} It asks you</b> <span class="mono note">${esc(q.id)}</span><p class="agent-question-text">${esc(q.text)}</p></div>
-      <div class="agent-question-actions">${questionActions(control, t.name, q)}</div></div>`,
+      <div class="agent-question-actions">${questionActions(acts, t.name, q)}</div></div>`,
     )
     .join("");
   const attention =
@@ -2043,7 +2055,7 @@ function agentDetail(t: FleetTask): string {
     : `<p class="note agent-terminal-off">The terminal is off. Set <code class="mono">terminal_view</code> in this project's <code class="mono">fleet</code> entry of the dashboard config to watch the agent here.</p>`;
   return `<section class="agent-detail panel" aria-label="${esc(t.name)}" data-task="${esc(t.name)}">
     <div class="agent-detail-head"><div><p class="mono agent-meta">${esc(t.name)} · <span class="badge ${tone}">${esc(chip)}</span>${meta.length ? ` · ${esc(meta.join(" · "))}` : ""}</p><h2>${esc(t.role || t.name)}</h2></div>
-    <div class="agent-links">${links}${agentControls(control, t)}</div></div>
+    <div class="agent-links">${links}${agentControls(acts, t)}</div></div>
     ${attention}${questions}${agentAccessCards()}
     ${findings ? `<ul class="agent-findings">${findings}</ul>` : ""}${changes ? `<p class="agent-changes">${changes}</p>` : ""}
     ${t.result?.summary ? `<p class="note agent-result">${esc(t.result.summary)}</p>` : ""}
@@ -2069,7 +2081,7 @@ function agentsView(): string {
   const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
   if (!selected && panel) return `${intro}${panel}${audit}`;
   if (!selected)
-    return `${intro}${emptyState(
+    return `${intro}${otherAgents(undefined)}${emptyState(
       "fleet",
       "No agent yet",
       "An agent runs batches, fixes a palette or answers findings for this project while you watch.",
@@ -2079,7 +2091,7 @@ function agentsView(): string {
     )}${audit}`;
   return `${intro}${panel}<div class="agents"><div class="agent-list"><nav aria-label="Agents">${state.fleet
     .map((t) => agentCard(t, t.name === selected.name))
-    .join("")}</nav>${audit}</div>${agentDetail(selected)}</div>`;
+    .join("")}</nav>${otherAgents(selected)}${audit}</div>${agentDetail(selected)}</div>`;
 }
 
 function toast(message: string, tone = "", action?: { label: string; run: () => void }) {
@@ -2303,6 +2315,15 @@ document.addEventListener(
       event.target.open !== state.switcherOpen
     )
       toggleSwitcher(event.target.open);
+  },
+  true,
+);
+
+document.addEventListener(
+  "toggle",
+  (event) => {
+    if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("agent-others"))
+      state.otherAgentsOpen = event.target.open;
   },
   true,
 );

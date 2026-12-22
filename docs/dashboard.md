@@ -48,7 +48,7 @@ The files other tools write or read:
 | `review.notify`, `palette.notify` | Commands run on every comment or proposal, with `intro` and the message as the last argument. |
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. A manifest asset's `accent` records the accent it was drawn with, and wins. |
 | `palette.proposals` | `{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`. The dashboard never edits the palette: it appends a proposal, and the generator records its status (`proposed`, `sampled`, `accepted`, `rejected`). |
-| `fleet.labels`, `fleet.request_label` | `project`, by default `thurcast.dev/project`: the dashboard lists and acts on a Task only when this label holds the project's id; any other Task on the machine is refused with 404; a Task started from a template gets the label. `role` (by default `thurcast.dev/role`) and the top-level `fleet.request_label` name the labels shown as a Task's role and the request it works on. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the pipeline step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
+| `fleet.labels`, `fleet.request_label` | `project`, by default `thurcast.dev/project`: the dashboard lists and acts on a Task when this label holds the project's id. A Task with no such label is listed under a collapsed Other agents group and opens the same way; a Task labelled for another project is refused with 404; a Task started from a template gets the label. `role` (by default `thurcast.dev/role`) and the top-level `fleet.request_label` name the labels shown as a Task's role and the request it works on. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the pipeline step the Task's chip sits on, and comma-separated asset ids and batch names it links to. |
 
 ## Several projects
 
@@ -105,7 +105,7 @@ Who may act:
 
 - A login in `access.tailnet_logins`, read from `Tailscale-User-Login` only on a connection from loopback, which is where `tailscale serve` connects from.
 - A caller sending the content of `access.secret_file` as `X-Thurcast-Secret`. The file is read on every request, so it changes without a restart.
-- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`.
+- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`; then any caller above may, after clicking Type into this session and confirming. A caller that may not type sees the session read-only, at the session's size scaled into the dock, and cannot resize it.
 
 Every Fleet and settings request also needs `X-Thurcast-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
 

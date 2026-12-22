@@ -270,11 +270,18 @@ describe("Fleet orchestration, switched on", () => {
     assert.deepEqual(actions(root).at(-1), ["attach", "--wake", "--json", "lantern-review"]);
   });
 
-  test("only this project's Tasks are listed, and a Task of another project or none is never acted on", async () => {
-    const { tasks } = (await (await fetch(`${base}/api/fleet`)).json()) as { tasks: { name: string }[] };
+  test("this project's Tasks are listed, a Task with no project label is listed apart and only watched, and a Task of another project is never touched", async () => {
+    const { tasks, others } = (await (await fetch(`${base}/api/fleet`)).json()) as {
+      tasks: { name: string }[];
+      others: { name: string }[];
+    };
     assert.deepEqual(
       tasks.map((t) => t.name),
       ["lantern-review"],
+    );
+    assert.deepEqual(
+      others.map((t) => t.name),
+      ["stranger-task"],
     );
     const before = actions(root).length;
     for (const task of ["stranger-task", "neighbour-task"]) {
@@ -284,12 +291,32 @@ describe("Fleet orchestration, switched on", () => {
         ["wake", { task }],
       ] as const)
         assert.equal((await post(action, body)).status, 404, `${action} ${task}`);
-      const terminal = await fetch(`${base}/api/fleet/terminal?task=${task}&cols=80&rows=24`, {
-        headers: { "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
-      });
-      assert.equal(terminal.status, 404, `terminal ${task}`);
     }
-    assert.equal(actions(root).length, before, "Fleet was never asked to act");
+    const controller = new AbortController();
+    const watched = await fetch(`${base}/api/fleet/terminal?task=stranger-task&cols=80&rows=24`, {
+      headers: { "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
+      signal: controller.signal,
+    });
+    const reader = (watched.body as ReadableStream<Uint8Array>).getReader();
+    const ready = Buffer.from((await reader.read()).value ?? []).toString("utf8");
+    controller.abort();
+    const detached = frame(0x84, "");
+    const recordedStdin = () => (existsSync(join(root, "stdin.bin")) ? readFileSync(join(root, "stdin.bin")) : Buffer.alloc(0));
+    for (let i = 0; i < 100 && !recordedStdin().includes(detached); i++)
+      await new Promise((r) => setTimeout(r, 20));
+    rmSync(join(root, "stdin.bin"));
+    assert.match(ready, /^event: ready\ndata: \{"id":"[0-9a-f]{32}","typing":false,"app":false\}/);
+    const neighbour = await fetch(`${base}/api/fleet/terminal?task=neighbour-task&cols=80&rows=24`, {
+      headers: { "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
+    });
+    assert.equal(neighbour.status, 404, "terminal neighbour-task");
+    assert.deepEqual(
+      actions(root)
+        .slice(before)
+        .map((argv) => argv.join(" ")),
+      ["attach --json stranger-task"],
+      "Fleet was only asked to open the watched stream",
+    );
   });
 
   test("a bad Task name or Question id is refused before Fleet is called", async () => {
