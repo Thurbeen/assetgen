@@ -434,13 +434,16 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("the machine panel shows in the rail and in the phone's top bar", async () => {
+  test("the machine panel shows in the rail and in the phone's top bar, with nothing over it", async () => {
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, "/overview");
-      assert.ok(
-        await browser.evaluate<boolean>(`[...document.querySelectorAll("#side .machine-pill")].some(${VISIBLE})`),
-        viewport.name,
-      );
+      const onTop = await browser.evaluate<boolean>(`(() => {
+        const pill = [...document.querySelectorAll("#side .machine-pill")].find(${VISIBLE});
+        if (!pill) return false;
+        const r = pill.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && pill.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })()`);
+      assert.ok(onTop, viewport.name);
     }
   });
 
