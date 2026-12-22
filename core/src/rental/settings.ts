@@ -1,4 +1,15 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
@@ -25,6 +36,8 @@ export function readSettings(store: string): Settings {
 
 const SETTINGS_LOCK_FILE = `${SETTINGS_FILE}.lock`;
 const WAIT_FOR_LOCK_MS = 5;
+const EMPTY_LOCK_STALE_MS = 2000;
+const GIVE_UP_ON_LOCK_MS = 10_000;
 const nap = new Int32Array(new SharedArrayBuffer(4));
 
 function isAlive(pid: number): boolean {
@@ -36,34 +49,61 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function holderOf(path: string): number | undefined {
+const holderOf = (path: string): number | undefined => Number.parseInt(readFileSync(path, "utf8"), 10) || undefined;
+
+function isStale(path: string): boolean {
   try {
-    return Number.parseInt(readFileSync(path, "utf8"), 10) || undefined;
-  } catch {
-    return undefined;
+    const holder = holderOf(path);
+    return holder === undefined ? Date.now() - statSync(path).mtimeMs > EMPTY_LOCK_STALE_MS : !isAlive(holder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function breakStaleLock(path: string) {
+  const taken = `${path}.${process.pid}.stale`;
+  try {
+    renameSync(path, taken);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (!isStale(taken))
+    try {
+      linkSync(taken, path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  rmSync(taken, { force: true });
+}
+
+function takeSettingsLock(path: string) {
+  const giveUpAt = Date.now() + GIVE_UP_ON_LOCK_MS;
+  for (;;) {
+    try {
+      const fd = openSync(path, "wx");
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    if (isStale(path)) breakStaleLock(path);
+    else if (Date.now() > giveUpAt)
+      throw new RentalRefusal(`${SETTINGS_LOCK_FILE} has been held for ${GIVE_UP_ON_LOCK_MS / 1000} s: try again`);
+    else Atomics.wait(nap, 0, 0, WAIT_FOR_LOCK_MS);
   }
 }
 
 function underSettingsLock<Result>(store: string, write: () => Result): Result {
   const path = join(store, SETTINGS_LOCK_FILE);
   mkdirSync(dirname(path), { recursive: true });
-  for (;;) {
-    try {
-      const fd = openSync(path, "wx");
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const holder = holderOf(path);
-      if (holder !== undefined && !isAlive(holder)) unlinkSync(path);
-      else Atomics.wait(nap, 0, 0, WAIT_FOR_LOCK_MS);
-    }
-  }
+  takeSettingsLock(path);
   try {
     return write();
   } finally {
-    unlinkSync(path);
+    rmSync(path, { force: true });
   }
 }
 

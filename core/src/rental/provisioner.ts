@@ -528,7 +528,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     account: string,
     records: RentalInstance[],
     alone: boolean,
-    mustAsk: boolean,
+    mustAsk: () => boolean,
     batchStates: () => ReadonlyMap<string, BatchState>,
   ): Promise<Swept[]> {
     const everyOpen = records.filter((record) => record.deleted_at === null);
@@ -544,7 +544,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         trouble(
           `${open.length} rented instances of account ${account} have no deletion on record and the provider was not asked about them: ${error.message}`,
         );
-      else if (mustAsk && missingSetting(rentals) === undefined)
+      else if (missingSetting(rentals) === undefined && mustAsk())
         trouble(`the provider of account ${account} was not asked which instances exist: ${error.message}`);
       return [];
     }
@@ -755,7 +755,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
             account,
             records,
             alone,
-            mustAsk && (account === first?.id || isKeyed(account)),
+            () => mustAsk && (account === first?.id || isKeyed(account)),
             batchStates,
           )),
         );
