@@ -293,7 +293,7 @@ describe("Fleet orchestration, switched on", () => {
         assert.equal((await post(action, body)).status, 404, `${action} ${task}`);
     }
     const controller = new AbortController();
-    const watched = await fetch(`${base}/api/fleet/terminal?task=stranger-task&cols=80&rows=24`, {
+    const watched = await fetch(`${base}/api/fleet/terminal?task=stranger-task`, {
       headers: { "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       signal: controller.signal,
     });
@@ -307,7 +307,7 @@ describe("Fleet orchestration, switched on", () => {
     assert.ok(recordedStdin().includes(detached), "the watched stream detached");
     rmSync(join(root, "stdin.bin"));
     assert.match(ready, /^event: ready\ndata: \{"id":"[0-9a-f]{32}","typing":false,"app":false\}/);
-    const neighbour = await fetch(`${base}/api/fleet/terminal?task=neighbour-task&cols=80&rows=24`, {
+    const neighbour = await fetch(`${base}/api/fleet/terminal?task=neighbour-task`, {
       headers: { "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
     });
     assert.equal(neighbour.status, 404, "terminal neighbour-task");
@@ -472,7 +472,7 @@ describe("Fleet orchestration, switched on", () => {
 
   test("the terminal relays the session read-only: only a resize and a detach are ever written to the stream", async () => {
     const controller = new AbortController();
-    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review&cols=100&rows=30`, {
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
       headers: { "x-thurcast-secret": SECRET, "x-thurcast-fleet": "1" },
       signal: controller.signal,
     });
@@ -614,7 +614,7 @@ describe("typing into a terminal", () => {
 
   const open = async (base: string, secret: string) => {
     const controller = new AbortController();
-    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review&cols=100&rows=30`, {
+    const res = await fetch(`${base}/api/fleet/terminal?task=lantern-review`, {
       headers: headers(secret),
       signal: controller.signal,
     });
@@ -701,7 +701,7 @@ describe("typing into a terminal", () => {
     const { root, base } = await setup({ terminal_input: true });
     for (const secret of [SECRET, APP_TOKEN]) {
       const controller = new AbortController();
-      const res = await fetch(`${base}/api/fleet/terminal?task=stranger-task&cols=100&rows=30`, {
+      const res = await fetch(`${base}/api/fleet/terminal?task=stranger-task`, {
         headers: headers(secret),
         signal: controller.signal,
       });
@@ -713,10 +713,27 @@ describe("typing into a terminal", () => {
       assert.equal((await send(base, secret, { id, resize: { rows: 20, cols: 90 } })).status, 200);
       controller.abort();
     }
-    const opening = frame(0x83, JSON.stringify({ rows: 0, cols: 0 }));
-    const typed = frame(0x81, "ls\r");
-    const frames = parseFrames(await recorded(root, 2 * (opening.length + typed.length)));
-    assert.equal(frames.filter((f) => f.type === 0x81).length, 2);
+    const framesOf = (type: number) =>
+      existsSync(join(root, "stdin.bin"))
+        ? parseFrames(readFileSync(join(root, "stdin.bin"))).filter((f) => f.type === type)
+        : [];
+    for (let i = 0; i < 200 && (framesOf(0x81).length < 2 || framesOf(0x83).length < 4); i++)
+      await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(
+      framesOf(0x81).map((f) => f.payload),
+      ["ls\r", "ls\r"],
+    );
+    assert.deepEqual(
+      framesOf(0x83)
+        .map((f) => f.payload)
+        .sort(),
+      [
+        JSON.stringify({ rows: 0, cols: 0 }),
+        JSON.stringify({ rows: 0, cols: 0 }),
+        JSON.stringify({ rows: 20, cols: 90 }),
+        JSON.stringify({ rows: 20, cols: 90 }),
+      ].sort(),
+    );
   });
 
   test("with terminal_input set, any allowed caller may type", async () => {
