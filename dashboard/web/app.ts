@@ -657,7 +657,16 @@ const ROUTE_PATH = Object.fromEntries(ROUTES.map((r) => [r, routeHref(r)])) as R
 const placeOf = (r: Route): Place => PLACES[PAGE[r].place];
 const inSettings = (r: Route) => PAGE[r].place === "settings";
 
-let hashToShow = location.hash.slice(1);
+const HASH_FOLDS: Record<string, string> = { rentals: "machine:rentals", gpu: "machine:gpu" };
+
+function takeHash(): string {
+  const hash = location.hash.slice(1);
+  const fold = HASH_FOLDS[hash] ?? (hash.startsWith("finding-") ? `finding:${hash.slice("finding-".length)}` : "");
+  if (fold) state.openFolds.add(fold);
+  return hash;
+}
+
+let hashToShow = takeHash();
 
 function showHash() {
   const target = hashToShow && document.getElementById(hashToShow);
@@ -676,7 +685,7 @@ function navigate(path: string) {
   history.pushState(null, "", path);
   const inspecting = fromGrid && onAssetGrid();
   if (!inspecting) scrollTo(0, 0);
-  hashToShow = location.hash.slice(1);
+  hashToShow = takeHash();
   onRoute();
   const panel = inspecting && galleryAsset() !== null ? document.querySelector<HTMLElement>(".asset-panel") : null;
   (panel ?? regions.main).focus({ preventScroll: true });
@@ -1355,11 +1364,8 @@ function machineSummary(): string {
   return `<div class="cards machine-summary">${spend}${localGpu}${runner}</div>`;
 }
 
-const MACHINE_ANCHORS: Record<string, string> = { rentals: "machine:rentals", gpu: "machine:gpu" };
-
 function machineFold(key: string, title: string, body: string, tools = ""): string {
-  const open = state.openFolds.has(key) || MACHINE_ANCHORS[location.hash.slice(1)] === key;
-  return `<details class="fold machine-fold" data-keep-open="${key}"${open ? " open" : ""}><summary>${esc(title)}</summary>${tools}${body}</details>`;
+  return `<details class="fold machine-fold" data-keep-open="${key}"${state.openFolds.has(key) ? " open" : ""}><summary>${esc(title)}</summary>${tools}${body}</details>`;
 }
 
 function machineView(): string {
@@ -1457,7 +1463,7 @@ function qaView(): string {
     )
       .map(statusButton)
       .join("")}</div>
-    <details class="fold finding-filters" data-keep-open="finding-filters"${state.openFolds.has("finding-filters") || narrowed ? " open" : ""}><summary>Filters${narrowed ? ` · ${narrowed}` : ""}</summary>
+    <details class="fold finding-filters" data-keep-open="finding-filters"${state.openFolds.has("finding-filters") ? " open" : ""}><summary>Filters${narrowed ? ` · ${narrowed}` : ""}</summary>
     <div class="filter-row" data-keep-scroll="severity" role="group" aria-label="Severity and kind">
     <button class="chip" aria-pressed="${status === "all"}" data-filter="status" data-value="all">all ${items.length}</button>
     ${(["major", "medium", "minor"] as const).map((s) => `<button class="chip sev-${s}" aria-pressed="${severity === s}" data-filter="severity" data-value="${s}">${icon(s, "sm")} ${s} ${countBy((x) => x.severity === s && (status === "all" || statusOf(x) === status))}</button>`).join("")}
@@ -1482,7 +1488,7 @@ function findingCard(x: Finding): string {
     ? `<span class="muted">not queued for a redraw yet: no new prompt exists</span>`
     : `${x.redraw.image ? "redrawn in" : "queued for"} <b>${esc(x.redraw.round)}</b>${x.open && x.redraw.image ? ` <span class="muted">· waiting for QA to recheck</span>` : ""}`;
   const picture = before ?? after;
-  const opened = state.openFolds.has(`finding:${x.id}`) || location.hash === `#finding-${x.id}`;
+  const opened = state.openFolds.has(`finding:${x.id}`);
   return `<details class="finding-row" id="finding-${esc(x.id)}" data-keep-open="finding:${esc(x.id)}"${opened ? " open" : ""}>
     <summary>${picture ? `<img class="finding-pic" loading="lazy" src="${img(picture)}" alt="">` : `<span class="finding-pic" aria-hidden="true">${icon("images", "sm")}</span>`}<b>${esc(x.asset)}</b><span class="muted ellipsis finding-what">${esc((x.what ?? "no description in the findings file").replace(/\.$/, ""))}</span><span class="chip sev-${esc(x.severity)}">${esc(x.severity)}</span></summary>
     <article class="finding">

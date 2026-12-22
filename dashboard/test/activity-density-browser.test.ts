@@ -181,6 +181,16 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
     );
   });
 
+  test("a fold the #rentals anchor opened stays closed once closed, after a repaint", async () => {
+    await browser.viewport(viewport("desktop"));
+    await browser.open(`${base}/p/orchard/activity#rentals`, MACHINE_READY);
+    await browser.evaluate(
+      "(() => { const fold = document.querySelector('#rentals details'); fold.open = false; window.before = fold; })()",
+    );
+    await browser.until("!window.before.isConnected", "a live update to repaint the page", 20000);
+    assert.equal(await browser.evaluate<boolean>("document.querySelector('#rentals details').open"), false);
+  });
+
   for (const size of SIZES)
     test(`Projects and storage gives each project one untoned row with its store and size, the profile behind Edit, ${size}`, async () => {
       await browser.viewport(viewport(size));
