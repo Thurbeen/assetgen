@@ -13,7 +13,7 @@ import {
 } from "../../core/src/pipeline.ts";
 import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import type { Config } from "./config.ts";
-import { Refused } from "./review.ts";
+import { newestPicture, Refused } from "./review.ts";
 import { reportOf } from "./steps.ts";
 
 const PLACE_NAMES = {
@@ -132,6 +132,9 @@ export function board(config: Config) {
   return {
     version,
     ...report,
-    assets: report.assets.map((row) => ({ ...row, url: runUrl(row.asset, row.batch) })),
+    assets: report.assets.map((row) => {
+      const picture = newestPicture(config, row.asset);
+      return { ...row, url: runUrl(row.asset, row.batch), ...(picture ? { picture } : {}) };
+    }),
   };
 }

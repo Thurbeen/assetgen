@@ -1215,44 +1215,6 @@ input[type="color"] {
   border-radius: 10px;
   background: var(--surface);
 }
-.gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr));
-  gap: 10px;
-}
-.gallery-tile {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  justify-items: start;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  text-decoration: none;
-  min-width: 0;
-}
-.gallery-tile:hover {
-  border-color: var(--line-2);
-  background: var(--surface-2);
-}
-.gallery-tile img {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-  object-fit: contain;
-  border-radius: 8px;
-  background: #cfd2d6;
-  display: block;
-}
-.gallery-tile .asset-name {
-  font-size: 13px;
-}
-.gallery-tile .chip {
-  padding: 1px 7px;
-  font-size: 11px;
-}
 .gallery-head {
   display: flex;
   gap: 12px;
@@ -1277,13 +1239,6 @@ input[type="color"] {
   padding: 2px 8px;
   font-size: 11px;
 }
-.gallery-views {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: var(--gap);
-  margin-bottom: 20px;
-}
-.gallery-views .thumb img,
 .timeline .thumb img {
   height: auto;
   aspect-ratio: 1;
@@ -5564,19 +5519,6 @@ div.stage-col {
   background: var(--state-failed-fill);
   border-color: var(--state-failed-line);
 }
-.gallery-tile .tile-blank {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-.gallery-tile .asset-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 .asset-stages {
   display: flex;
   flex-wrap: wrap;
@@ -5616,30 +5558,6 @@ div.stage-col {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.assets-lead {
-  margin: 0 0 12px;
-  max-width: 680px;
-  color: var(--muted);
-}
-.assets-split {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-  align-items: flex-start;
-}
-.assets-grid {
-  flex: 1 1 300px;
-  min-width: 0;
-}
-.asset-panel {
-  flex: 2 1 560px;
-  min-width: 0;
-}
-@media (max-width: 760px) {
-  .asset-panel {
-    order: -1;
-  }
 }
 .empty-state {
   display: flex;
@@ -6025,5 +5943,223 @@ div.stage-col {
     position: static;
     min-width: 0;
     margin-top: 4px;
+  }
+}
+
+.assets-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.assets-bar .search {
+  width: 230px;
+}
+.assets-bar > .filter-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.asset-more-filters {
+  flex-basis: 100%;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 18px 14px;
+}
+.gallery-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.gallery-tile .pic {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+}
+.gallery-tile .pic {
+  position: relative;
+}
+.gallery-tile .pic img {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+}
+.gallery-tile:hover .pic {
+  background: radial-gradient(circle at 50% 30%, var(--surface-2), var(--g1) 75%);
+}
+.gallery-tile[aria-current] .pic {
+  box-shadow:
+    0 0 0 2px var(--g0),
+    0 0 0 4px var(--text);
+}
+.gallery-tile .asset-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gallery-tile .asset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.gallery-tile .chip {
+  padding: 1px 7px;
+  font-size: 11px;
+}
+.assets-more {
+  display: flex;
+  margin: 22px auto 0;
+}
+.asset-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 40;
+  width: min(440px, 42vw);
+  overflow-y: auto;
+  padding: 18px 20px 40px;
+  background: var(--g1);
+  box-shadow: -24px 0 48px rgb(0 0 0 / 35%);
+}
+.asset-panel .crumb {
+  display: flex;
+  justify-content: flex-end;
+  margin: 8px 0 0;
+}
+.asset-hero {
+  display: grid;
+  gap: 10px;
+}
+.asset-lit {
+  display: grid;
+  place-items: center;
+  height: 300px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 28%, var(--g3), var(--g1) 72%);
+  cursor: zoom-in;
+}
+.asset-lit img {
+  position: absolute;
+  inset: 8% 12%;
+  width: 76%;
+  height: 84%;
+  object-fit: contain;
+}
+.asset-lit .pic-blank {
+  font-size: 64px;
+}
+.asset-lit .tag {
+  position: absolute;
+}
+.asset-lit {
+  position: relative;
+}
+.asset-lit .tag {
+  left: 10px;
+  bottom: 10px;
+}
+.asset-hero .gallery-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.asset-panel .gallery-head {
+  margin-top: 10px;
+}
+.asset-panel .asset-stage {
+  border: 0;
+  background: var(--g2);
+}
+@media (max-width: 760px) and (min-height: 501px) {
+  .asset-panel {
+    inset: calc(56px + var(--safe-top)) 0 calc(66px + var(--safe-bottom)) 0;
+    z-index: 44;
+    width: auto;
+    padding: 14px var(--pad) 28px;
+    box-shadow: none;
+  }
+  .asset-lit {
+    height: 240px;
+  }
+  .assets-bar .search {
+    width: 100%;
+  }
+  .gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.asset-panel .crumb {
+  position: absolute;
+  top: 26px;
+  right: 28px;
+  z-index: 1;
+  margin: 0;
+}
+.asset-panel .asset-stages {
+  gap: 4px;
+  margin: 14px 0;
+}
+.asset-panel .stage-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--g2);
+  font-size: 12.5px;
+}
+.asset-panel .stage-pick .mono,
+.asset-panel .stage-pick small {
+  display: none;
+}
+.asset-panel .stage-pick::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--g3);
+}
+.asset-panel .stage-pick[aria-current="step"]:not(:focus-visible) {
+  outline: 0;
+  background: var(--g3);
+  font-weight: 600;
+}
+.asset-panel .stage-pick.s-queued::before {
+  background: var(--state-queued-line);
+}
+.asset-panel .stage-pick.s-running::before {
+  background: var(--state-running-line);
+}
+.asset-panel .stage-pick.s-waiting-for-you::before {
+  background: var(--state-waiting-for-you-line);
+}
+.asset-panel .stage-pick.s-blocked::before {
+  background: var(--state-blocked-line);
+}
+.asset-panel .stage-pick.s-done::before {
+  background: var(--state-done-line);
+}
+.asset-panel .stage-pick.s-failed::before {
+  background: var(--state-failed-line);
+}
+.asset-panel .asset-stage h2 {
+  font-size: 15px;
+}
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .asset-panel .stage-pick {
+    min-height: 44px;
   }
 }
