@@ -290,10 +290,13 @@ export function handleCapabilityAction(action: string | undefined, target: HTMLE
       rerender();
       return true;
     }
-    case "capability-more":
+    case "capability-more": {
+      const firstHidden = target.closest(".cap-group")?.querySelector<HTMLElement>(".cap-row[hidden]");
       wholeAreas.add(target.closest<HTMLElement>("[data-area]")?.dataset.area ?? "");
       showMatches();
+      firstHidden?.querySelector<HTMLElement>("a[href], button")?.focus();
       return true;
+    }
     case "capability-copy": {
       const text = target.closest<HTMLElement>("[data-copy]")?.dataset.copy ?? shownDoor;
       void navigator.clipboard?.writeText(text).then(
