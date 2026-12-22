@@ -10,7 +10,7 @@ import { runpod } from "../../core/src/rental/runpod.ts";
 import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src/rental/settings.ts";
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
-import { Refused } from "./review.ts";
+import { newestPicture, Refused } from "./review.ts";
 import { rentalAction } from "./rental.ts";
 import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck, switchFleet } from "./roots.ts";
 
@@ -37,6 +37,19 @@ async function keychainStatus(env: NodeJS.ProcessEnv) {
   return known ?? (await refreshed);
 }
 
+const PICTURES_PER_PROJECT = 3;
+const ASSETS_LOOKED_AT = 24;
+
+function picturesOf(project: Config, assets: string[]): string[] {
+  const pictures: string[] = [];
+  for (const asset of assets.slice(0, ASSETS_LOOKED_AT)) {
+    const picture = newestPicture(project, asset);
+    if (picture) pictures.push(picture);
+    if (pictures.length === PICTURES_PER_PROJECT) break;
+  }
+  return pictures;
+}
+
 const freeBytesOf = (path: string) => {
   const stats = statfsSync(path);
   return stats.bavail * stats.bsize;
@@ -44,6 +57,7 @@ const freeBytesOf = (path: string) => {
 
 function root(project: Config, listsProjects: boolean) {
   const exists = existsSync(project.store);
+  const assets = exists ? listAssets(project.store) : [];
   const bulkExists = project.bulk !== undefined && existsSync(project.bulk);
   return {
     id: project.id,
@@ -52,7 +66,8 @@ function root(project: Config, listsProjects: boolean) {
     store: project.store,
     exists,
     ...(exists ? { freeBytes: freeBytesOf(project.store) } : {}),
-    assets: exists ? listAssets(project.store).length : 0,
+    assets: assets.length,
+    pictures: picturesOf(project, assets),
     bulk: project.bulk ?? null,
     bulkExists,
     ...(bulkExists ? { bulkFreeBytes: freeBytesOf(project.bulk as string) } : {}),

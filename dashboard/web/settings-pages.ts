@@ -1,6 +1,6 @@
 import { doorsOf, doorsPanel } from "./capabilities.ts";
 import { choose, controlled } from "./fleet-control.ts";
-import type { SettingsState } from "./settings.ts";
+import { bulkRootFold, projectFolders, type SettingsState } from "./settings.ts";
 
 export type Access = {
   configured: boolean;
@@ -18,11 +18,16 @@ export type Access = {
 
 export type AppSettings = SettingsState & { access?: Access };
 
+export type Swatch = { name: string; hex: string };
+
 export type StylePage = {
   project?: string;
   profile?: string;
-  kinds: string[];
-  accents: number | null;
+  colours: Swatch[] | null;
+  accents: Swatch[];
+  views: { kind: string; shots: string }[];
+  editOpen: boolean;
+  canPropose: boolean;
   palette: string;
 };
 
@@ -88,34 +93,31 @@ ${body}</section>`;
 
 const configName = (state: SettingsState) => state.configFile ?? "the dashboard config";
 
-export function projectsBody(state: AppSettings, folders: string): string {
-  const rows = state.roots.map((root) =>
-    row(root.title, root.id, [
-      `<span class="mono">${esc(root.store)}</span>`,
-      root.profile ? `<span class="mono">${esc(root.profile)}</span>` : "not set",
-      root.exists ? plural(root.assets, "asset") : "the store is missing",
-    ]),
-  );
-  const create = `<p><a class="btn" href="/welcome" data-wizard>New project</a></p>`;
-  return page(
-    "projects",
-    "Projects and storage",
-    configName(state),
-    "Every project is one asset store with an optional bulk folder. The project switcher in the menu lists these.",
-    `${folders}
-${facts([
-  ["Projects", String(state.roots.length), "each has its own pipeline and folders"],
-  ["New project", "setup wizard", "refused when folders overlap or are not empty"],
-  [
-    "Config",
-    state.configFile ? "dashboard config" : "none",
-    state.configFile ? `<span class="mono">${esc(state.configFile)}</span>` : "the store comes from --store",
-  ],
-])}
-${table(["Project", "Store", "Profile", "Assets"], rows)}
-${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}`,
-    create,
-  );
+export type ProjectsLook = {
+  current: string;
+  opened: (fold: string) => boolean;
+  mark: (id: string, name: string) => string;
+  picture: (project: string, path: string) => string;
+};
+
+function projectRow(state: AppSettings, root: AppSettings["roots"][number], look: ProjectsLook): string {
+  const where = `${root.store}${root.bulk ? ` · bulk ${root.bulk}` : ""}`;
+  const count = root.exists ? plural(root.assets, "asset") : "the store is missing";
+  return `<li class="project-row" data-project="${esc(root.id)}">
+${look.mark(root.id, root.title)}
+<div><b>${esc(root.title)}</b><span class="mono dim">${esc(where)}</span><span class="dim">profile ${esc(root.profile ?? "not set")}</span>${root.idHint ? `<small class="pf-warn" role="note">${esc(root.idHint)}</small>` : ""}</div>
+<span class="shelf">${root.pictures.map((path) => look.picture(root.id, path)).join("")}</span>
+<span class="dim project-count">${count}</span>
+<details class="row-fold project-folders" data-keep-open="project:${esc(root.id)}"${look.opened(`project:${root.id}`) ? " open" : ""}><summary class="btn" aria-label="Edit the folders of ${esc(root.title)}">Edit</summary>
+<div class="folders">${projectFolders(state, root)}</div></details></li>`;
+}
+
+export function projectsBody(state: AppSettings, look: ProjectsLook): string {
+  return `<section class="pf-page set-page projects-page" aria-label="Projects and storage">
+<div class="set-head"><h2>Projects and storage</h2><a class="btn approve" href="/welcome" data-wizard>New project</a></div>
+<ul class="set-list project-list">${state.roots.map((root) => projectRow(state, root, look)).join("")}</ul>
+${bulkRootFold(state, look.current, look.opened("bulk-root"))}
+${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}</section>`;
 }
 
 const onOff = (key: Switch, on: boolean, label: string, off: string) =>
@@ -182,33 +184,34 @@ ${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADI
   );
 }
 
-export function styleHead(style: StylePage): string {
-  const rows = [
-    row("Views", "per kind", [esc(style.kinds.join(", ") || "none"), "the views stage", "edit in the file"]),
-    row("Palette", style.accents === null ? "not set" : plural(style.accents, "accent"), [
-      style.accents === null ? "no palette in the dashboard config" : "assigned per asset by the generator",
-      "the generator",
-      style.accents === null ? "edit in the file" : "propose one below",
-    ]),
-  ];
-  return page(
-    "style",
-    "Style",
-    "the project config in the private profile folder",
-    "What the project's assets look like: its profile, the views drawn of each asset, and its palette.",
-    `${facts([
-      ["Profile", style.profile ?? "not set", "kept in the private profile folder, never in the repository"],
-      [
-        "Palette",
-        style.accents === null ? "none" : plural(style.accents, "accent"),
-        "a change is proposed here; the generator accepts or rejects it",
-      ],
-      ["Kinds", style.kinds.join(", ") || "none", "each with its own views and pose"],
-    ])}
-${table(["Setting", "Value", "Read by", "Change"], rows)}
-${doorsPanel(doorsOf(["assets.profiles", "review.palette"], { project: style.project }), AGENT_HEADING)}
-<div id="palette">${style.palette}</div>`,
-  );
+const swatches = (items: Swatch[], kind: "colour" | "accent") =>
+  `<div class="pal${kind === "accent" ? " pal-glow" : ""}">${items.map((s) => `<i data-swatch="${kind}" title="${esc(s.name)} ${esc(s.hex)}" style="--swatch:${esc(s.hex)}"></i>`).join("")}</div>`;
+
+function stylePalette(style: StylePage): string {
+  if (!style.colours)
+    return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3><p class="dim">No palette in the dashboard config.</p></div>`;
+  return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3>${swatches(style.colours, "colour")}
+<h3 class="set-label">Glowing accents</h3>${style.accents.length ? swatches(style.accents, "accent") : `<p class="dim">None yet.</p>`}
+<details class="fold style-edit" data-fold="styleEditOpen"${style.editOpen ? " open" : ""}><summary class="btn">Edit palette</summary><div id="palette">${style.palette}</div></details></div>`;
+}
+
+const styleViews = (style: StylePage) =>
+  style.views.length
+    ? style.views
+        .map((v) => `<div class="style-kind"><b>${esc(v.kind)}</b><div class="shelf">${v.shots}</div></div>`)
+        .join("")
+    : `<span class="dim">No asset has a picture yet.</span>`;
+
+export function styleBody(style: StylePage): string {
+  const propose = style.canPropose
+    ? `<button type="button" class="btn approve" data-action="style-propose">Propose a change</button>`
+    : "";
+  return `<section class="pf-page set-page style-page" aria-label="Style">
+<div class="set-head"><h2>Style</h2>${propose}</div>
+${stylePalette(style)}
+<div class="set-panel style-facts"><div class="answer"><span class="dim">Profile</span><b>${esc(style.profile ?? "not set")}</b></div>
+<div class="answer"><span class="dim">Pictures per kind</span><div class="style-views">${styleViews(style)}</div></div></div>
+${doorsPanel(doorsOf(["assets.profiles", "review.palette"], { project: style.project }), AGENT_HEADING)}</section>`;
 }
 
 async function setSwitch(key: Switch, on: boolean) {

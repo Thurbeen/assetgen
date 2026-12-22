@@ -133,6 +133,7 @@ describe("the Settings page's server", () => {
         exists: true,
         freeBytes: "number",
         assets: 2,
+        pictures: [],
         bulk: null,
         bulkExists: false,
       },
@@ -144,6 +145,7 @@ describe("the Settings page's server", () => {
       store: join(root, "no-such-store"),
       exists: false,
       assets: 0,
+      pictures: [],
       bulk: null,
       bulkExists: false,
     });

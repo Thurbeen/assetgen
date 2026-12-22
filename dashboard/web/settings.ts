@@ -13,6 +13,7 @@ export type SettingsState = {
     bulk: string | null;
     bulkExists: boolean;
     bulkFreeBytes?: number;
+    pictures: string[];
     idHint?: string;
   }[];
   bulkRoot: string | null;
@@ -51,44 +52,44 @@ const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(b
 const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
   `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}" aria-label="Change the ${FIELD_NAME[field]}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
 
-function storageFacts(state: SettingsState, project: string | undefined): Fact[] {
-  const root = state.roots.find((r) => r.id === project) ?? state.roots[0];
-  if (!root) return [];
-  const folder = (path: string, button: string) => `<span class="roots-path mono">${esc(path)}</span>${button}`;
-  return [
-    {
-      k: "Store",
-      v: folder(root.store, changeButton(state, "store", root.id, root.store)),
-      note: `synced: reviewed and kept files${root.exists ? ` · ${free(root.freeBytes)} free` : " · missing"}`,
-    },
-    {
-      k: "Bulk",
-      v: folder(root.bulk ?? "none", changeButton(state, "bulk", root.id, root.bulk)),
-      note: root.bulk
-        ? `not synced: large tries and intermediates${root.bulkExists ? ` · ${free(root.bulkFreeBytes)} free` : " · missing"}`
-        : "none set: outputs go into the store",
-      more: `<span class="roots-default">default root <span class="roots-path mono">${esc(state.bulkRoot ?? "none")}</span>${changeButton(state, "bulkRoot", root.id, state.bulkRoot)}</span>`,
-      ...(root.idHint ? { warn: root.idHint } : {}),
-    },
-    {
-      k: "Changing a folder",
-      v: "moves no file",
-      note: state.canChangeRoots
-        ? `written to <span class="mono">${esc(state.configFile ?? "")}</span>, with a backup`
-        : state.configFile
-          ? esc(NEEDS_IDENTITY)
-          : "No config file: the store comes from --store or THURCAST_STORE.",
-    },
-  ];
+type Root = SettingsState["roots"][number];
+
+const changeNote = (state: SettingsState) =>
+  state.canChangeRoots
+    ? `Changing a folder moves no file. It is written to <span class="mono">${esc(state.configFile ?? "")}</span>, with a backup.`
+    : state.configFile
+      ? `Changing a folder moves no file. ${esc(NEEDS_IDENTITY)}`
+      : "No config file: the store comes from --store or THURCAST_STORE.";
+
+const folderLine = (name: string, path: string, note: string, button: string) =>
+  `<div class="folder"><span class="dim">${name}</span><div><span class="roots-path mono">${esc(path)}</span><small>${note}</small></div>${button}</div>`;
+
+export function projectFolders(state: SettingsState, root: Root): string {
+  const store = folderLine(
+    "Store",
+    root.store,
+    `synced: reviewed and kept files${root.exists ? ` · ${free(root.freeBytes)} free` : " · missing"}`,
+    changeButton(state, "store", root.id, root.store),
+  );
+  const bulk = folderLine(
+    "Bulk",
+    root.bulk ?? "none",
+    root.bulk
+      ? `not synced: large tries and intermediates${root.bulkExists ? ` · ${free(root.bulkFreeBytes)} free` : " · missing"}`
+      : "none set: outputs go into the store",
+    changeButton(state, "bulk", root.id, root.bulk),
+  );
+  return `${store}${bulk}<p class="dim">${changeNote(state)}</p>`;
 }
 
-type Fact = { k: string; v: string; note: string; more?: string; warn?: string };
+export const bulkRootFold = (state: SettingsState, project: string, open: boolean) =>
+  `<details class="fold bulk-root" data-keep-open="bulk-root"${open ? " open" : ""}><summary>Default bulk root: <span class="mono">${esc(state.bulkRoot ?? "none")}</span></summary>
+${folderLine("Default root", state.bulkRoot ?? "none", "a new project's bulk folder goes under it", changeButton(state, "bulkRoot", project, state.bulkRoot))}</details>`;
+
+type Fact = { k: string; v: string; note: string; warn?: string };
 
 const factsPanel = (facts: Fact[]) =>
-  `<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.more ?? ""}${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>`;
-
-export const storageFactsPanel = (state: SettingsState, project: string | undefined) =>
-  factsPanel(storageFacts(state, project));
+  `<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>`;
 
 export const storageErrorPanel = (message: string) =>
   factsPanel([{ k: "Folders", v: "could not be read", note: "Reload the page to try again.", warn: message }]);
