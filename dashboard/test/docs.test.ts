@@ -52,25 +52,30 @@ const pathOf = (route: string) => route.replace(/^(GET|POST) /, "").split(/[?#]/
 const isPlaceholder = (segment: string) => /^<.+>$/.test(segment) || /^[A-Z][A-Z_]*$/.test(segment);
 const segments = (path: string) => path.split("/").filter((segment) => segment !== "");
 
+const methodOf = (route: string) => /^(GET|POST) /.exec(route)?.[1] ?? "GET";
+
 const REGISTERED = [
   ...CAPABILITIES.flatMap((capability) => [...capability.pages, ...capability.routes]),
   ...PAGE_PLUMBING.map((plumbing) => plumbing.route),
-].map((route) => segments(pathOf(route)));
+].map((route) => ({ method: methodOf(route), segments: segments(pathOf(route)) }));
 
 const ROUTE_ROOTS = new Set(
-  [...REGISTERED.map((route) => route[0]), ...Object.keys(MOVED_PAGES).map((page) => segments(page)[0])].filter(
-    (root) => root !== undefined,
-  ),
+  [
+    ...REGISTERED.map((route) => route.segments[0]),
+    ...Object.keys(MOVED_PAGES).map((page) => segments(page)[0]),
+  ].filter((root) => root !== undefined),
 );
 
-function isRegistered(path: string): boolean {
-  const named = segments(path);
+function isRegistered(route: string): boolean {
+  const method = methodOf(route);
+  const named = segments(pathOf(route));
   if (named[0] === "p") named.splice(0, 2);
   if (named.length === 0) return false;
   return REGISTERED.some(
-    (route) =>
-      route.length === named.length &&
-      route.every(
+    (registered) =>
+      registered.method === method &&
+      registered.segments.length === named.length &&
+      registered.segments.every(
         (segment, index) => segment === named[index] || isPlaceholder(segment) || isPlaceholder(named[index] as string),
       ),
   );
@@ -79,11 +84,11 @@ function isRegistered(path: string): boolean {
 function unlistedRoutes(path: string): string[] {
   const unlisted: string[] = [];
   for (const [, code] of read(path).matchAll(/`([^`\n]+)`/g)) {
-    const route = /^(?:(?:GET|POST) )?(\/[^\s]*)$/.exec(code as string)?.[1];
+    const route = /^(?:(?:GET|POST) )?\/[^\s]*$/.exec(code as string)?.[0];
     if (!route) continue;
     const root = segments(pathOf(route))[0];
     if (root === undefined || !(root === "p" || ROUTE_ROOTS.has(root))) continue;
-    if (!isRegistered(pathOf(route))) unlisted.push(`${path}: ${route}`);
+    if (!isRegistered(route)) unlisted.push(`${path}: ${route}`);
   }
   return unlisted;
 }

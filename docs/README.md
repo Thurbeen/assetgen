@@ -2,7 +2,7 @@
 
 Use:
 
-- [Local pipeline](local-pipeline.md): install, the `thurcast` command, its profiles, VRAM and the model licences. `thurcast capabilities` lists every command, page and route.
+- [Local pipeline](local-pipeline.md): install, the `thurcast` command, its profiles, VRAM and the model licences. `thurcast capabilities --json` lists every command, page and route.
 - [Dashboard](dashboard.md): its config and the files it shares, its access rules, and running it as a service.
 - [Desktop app](desktop-app.md): the Tauri window around the dashboard.
 - [Project config](project-config.md): a project's kinds, views, pose and style.

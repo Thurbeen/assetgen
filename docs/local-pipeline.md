@@ -11,7 +11,7 @@ image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): smooth,
            an image)  back, left, right
 ```
 
-Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale.
+Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale. The asset commands without `asset` (`thurcast new`, `thurcast run <folder>`, and so on) print a line naming the new form and still run until the next release.
 
 `views.sides` picks the views to draw, from `back`, `left`, `right` and `top` (seen from directly above). The default is the three side views; later stages use only those three, so `top` is a reference image for modelling.
 
@@ -48,7 +48,7 @@ uv run thurcast ui                                             # web interface o
 
 ## The app from the command line
 
-The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer. `thurcast capabilities` lists every command with its page, file and route, and `--help` after a noun or a command shows its usage. These commands need Node and `npm ci` in `core/` and `dashboard/`.
+The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer. `thurcast capabilities --json` lists every command with its pages, file and routes, and `--help` after a noun or a command shows its usage. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
 Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr.
 

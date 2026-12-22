@@ -70,7 +70,7 @@ The page sets its titles in Space Grotesk, its text in Inter and its numbers and
 
 ## Places and routes
 
-The menu holds the project switcher, the seven places (Pipeline, Review, Assets, Agents, Activity, Capabilities, Settings) and the machine panel. Settings has one page per concern. The Capabilities page, `GET /api/capabilities` and `thurcast capabilities` list every page, file, command and route, so this page does not.
+The menu holds the project switcher, the seven places (Pipeline, Review, Assets, Agents, Activity, Capabilities, Settings) and the machine panel. Settings has one page per concern. `thurcast capabilities --json` and `GET /api/capabilities` list every page, file, command and route, and the Capabilities page searches them, so this page does not.
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 
@@ -111,7 +111,7 @@ Spawn an agent creates a Task from a template. Three are built in: Asset generat
 
 A template is a JSON file: `budget` (text shown before a start), `variables` (names the page asks for) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). A placeholder with no variable of that name is left as it is.
 
-A Task whose `step` label names a stage shows as a chip on that stage of the Pipeline page. What an agent may do is read from `rentals.agentCap`, `rentals.enabled` and the pipeline's gates, so the page shows what the dashboard enforces, not what the agent was told. With `terminal_view` on, the selected agent's screen is the stream of `fleet attach --json`. The page writes nothing to a session but the input, paste and resize frames, and only a caller allowed to type sends them.
+A Task whose `step` label names a stage shows as a chip on that stage of the Pipeline page. What an agent may do is read from `rentals.agentCap`, `rentals.enabled` and the pipeline's gates, so the page shows what the dashboard enforces, not what the agent was told. With `terminal_view` on, the selected agent's screen is the stream of `fleet attach --json`. The page writes nothing to a session but the input, paste and resize frames: only a caller allowed to type sends input or paste, and any viewer sends resize.
 
 The trust boundary is the machine's user account: any process of that user can already run `fleet` and read the secret file. Another user on the same machine could connect over loopback and forge `Tailscale-User-Login`, so on a shared machine leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback. `GET /api/settings` shows store and config paths to whoever reaches the port.
 
