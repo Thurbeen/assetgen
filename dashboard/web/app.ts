@@ -934,7 +934,7 @@ function machinePulse(): string {
   const rented = forgotten ? `${forgotten} rented GPU forgotten` : state.summary?.rentals ? "rental on" : "rental off";
   const runner = live ? `runner ${running} running` : "runner reconnecting";
   const tone = !live ? "is-down" : forgotten ? "is-hot" : m?.gpu.busy ? "is-busy" : "";
-  return `<a class="machine-pulse ${tone}" href="${ROUTE_PATH.machine}" data-nav aria-label="Machine: GPU ${esc(gpu)}, ${esc(rented)}, ${esc(runner)}" data-tip="GPU ${esc(gpu)} · ${esc(rented)} · ${esc(runner)}"><i aria-hidden="true"></i><span>${forgotten ? `${forgotten} forgotten` : "machine"}</span></a>`;
+  return `<a class="machine-pulse ${tone}${forgotten ? " has-forgotten" : ""}" href="${ROUTE_PATH.machine}" data-nav aria-label="Machine: GPU ${esc(gpu)}, ${esc(rented)}, ${esc(runner)}" data-tip="GPU ${esc(gpu)} · ${esc(rented)} · ${esc(runner)}"><i aria-hidden="true"></i><span>${forgotten ? `${forgotten} forgotten` : "machine"}</span></a>`;
 }
 
 function primaryLink(item: NavItem, here: Route): string {

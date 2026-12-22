@@ -131,6 +131,12 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
 
   test("no counter label appears twice on Machine and spend", async () => {
     await browser.open(`${base}/p/orchard/activity?tab=machine`, MACHINE_READY);
+    assert.deepEqual(
+      await browser.evaluate<string[]>(
+        "[...document.querySelectorAll('main .machine-summary .label')].map((l) => l.textContent.trim().toLowerCase())",
+      ),
+      ["spent on rented gpus", "runner"],
+    );
     const labels = await browser.evaluate<string[]>(
       "[...document.querySelectorAll('main .card .label')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim().toLowerCase())",
     );

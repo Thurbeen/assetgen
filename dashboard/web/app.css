@@ -3535,6 +3535,13 @@ div.stage-col {
   font: 500 10px var(--mono);
   text-decoration: none;
 }
+.machine-pulse span {
+  text-align: center;
+  line-height: 1.2;
+}
+.machine-pulse.has-forgotten span {
+  color: var(--state-failed-ink);
+}
 .machine-pulse:hover {
   background: var(--raise, rgba(255, 255, 255, 0.04));
   color: var(--muted);
@@ -3641,7 +3648,7 @@ div.stage-col {
     padding: 0 6px;
     align-content: center;
   }
-  .machine-pulse:not(.is-hot) span {
+  .machine-pulse:not(.has-forgotten) span {
     display: none;
   }
 }
