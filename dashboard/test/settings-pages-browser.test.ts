@@ -424,7 +424,10 @@ describe("Settings in five pages, in a browser", {
       `document.querySelector('.bulk-root')?.textContent.includes(${JSON.stringify(bulkRoot)})`,
       "the new bulk root on the page",
     );
-    assert.ok(await browser.evaluate<boolean>(`document.querySelector('details.bulk-root').open`), "the fold stays open");
+    assert.ok(
+      await browser.evaluate<boolean>(`document.querySelector('details.bulk-root').open`),
+      "the fold stays open",
+    );
     assert.equal(JSON.parse(readFileSync(config, "utf8")).bulk_root, bulkRoot);
   });
 

@@ -6557,17 +6557,17 @@ div.stage-col {
   display: none;
 }
 .row-fold[open] {
-  display: flex;
   flex: 1 1 100%;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
+}
+.row-fold[open] > summary {
+  width: fit-content;
+  margin-left: auto;
 }
 .folders {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  align-self: stretch;
+  margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--hair);
 }
@@ -6587,6 +6587,9 @@ div.stage-col {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+.folder .btn {
+  min-height: 44px;
 }
 .folder .roots-path {
   overflow-wrap: anywhere;
@@ -6624,4 +6627,8 @@ div.stage-col {
 .set-head > .btn {
   flex: none;
   white-space: nowrap;
+}
+.row-fold:not([open]) > :not(summary),
+.set-page details.fold:not([open]) > :not(summary) {
+  display: none;
 }

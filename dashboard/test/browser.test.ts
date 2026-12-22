@@ -26,7 +26,7 @@ const READY: Record<string, string> = {
   "/settings": "document.querySelector('.settings-nav [aria-current=\"page\"]') && document.querySelector('.pl-row')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
   "/settings/pipeline?tab=fields": "document.querySelector('.pf-row')",
-  "/settings/projects": "document.querySelector('.pf-row')",
+  "/settings/projects": "document.querySelector('.project-row')",
   "/settings/agents": "document.querySelector('.pf-page')",
   "/settings/style": "document.querySelector('.swatch')",
 };
