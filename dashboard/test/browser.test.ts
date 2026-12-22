@@ -513,7 +513,7 @@ describe("thurcast dashboard in a browser", {
   test("keyboard focus, a typed value and scroll positions survive a repaint", async () => {
     await at(VIEWPORTS.find((v) => v.name === "landscape-667") as Viewport, "/overview");
     await browser.until(
-      "Math.abs(document.getElementById('gpu').getBoundingClientRect().top - document.getElementById('bar').getBoundingClientRect().bottom) < 40",
+      "Math.abs(document.getElementById('gpu').getBoundingClientRect().top - document.getElementById('bar').getBoundingClientRect().bottom - 12) <= 8",
       "the redirect to land on the GPU section, below the top bar",
     );
     await browser.evaluate(

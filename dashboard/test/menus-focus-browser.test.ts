@@ -178,41 +178,68 @@ describe("pop-up menus close and the focus stays where the person works", {
       document.body.append(field);
       field.focus();
     })()`);
-    await browser.key("Escape");
-    await settle();
-    assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(menu)}).open`), true);
-    assert.equal(await browser.evaluate<string>(`document.activeElement.id`), "elsewhere");
-    await browser.evaluate(`document.getElementById("elsewhere").remove()`);
+    try {
+      await browser.key("Escape");
+      await settle();
+      assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(menu)}).open`), true);
+      assert.equal(await browser.evaluate<string>(`document.activeElement.id`), "elsewhere");
+    } finally {
+      await browser.evaluate(`document.getElementById("elsewhere")?.remove()`);
+    }
   });
 
-  test("the asset inspector starts below the top bar, its close button in reach", async () => {
-    await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}/p/demo/assets`, "document.querySelector('.asset-tile')");
-    await browser.evaluate(`document.querySelector('.asset-tile').click()`);
-    await browser.until("document.querySelector('.asset-panel .crumb a')", "the asset inspector");
-    const hit = await browser.evaluate<{ close: boolean; top: boolean }>(`(() => {
-      const at = (e, dy) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, dy === undefined ? r.top + r.height / 2 : r.top + dy); };
-      const panel = document.querySelector('.asset-panel');
-      const close = panel.querySelector('.crumb a');
-      return { close: close.contains(at(close)), top: panel.contains(at(panel, 4)) };
-    })()`);
-    assert.deepEqual(hit, { close: true, top: true });
-  });
+  const notch = (safeTop: number) =>
+    browser.evaluate(`document.documentElement.style.setProperty("--safe-top", "${safeTop}px")`);
 
-  test("on a scrolled Settings page the settings menu stays below the top bar", async () => {
-    await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}/p/demo/settings/pipeline`, "document.querySelector('.settings-nav a')");
-    await browser.evaluate(`document.querySelector('#main').style.minHeight = '3000px'`);
-    await browser.evaluate(`scrollTo(0, 1200)`);
-    await settle();
-    const shown = await browser.evaluate<{ link: number; bar: number; hit: boolean }>(`(() => {
-      const link = document.querySelector('.settings-nav a');
-      const r = link.getBoundingClientRect();
-      return { link: Math.round(r.top), bar: Math.round(document.querySelector('#bar').getBoundingClientRect().bottom), hit: link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
-    })()`);
-    assert.ok(shown.link >= shown.bar, `the first link at ${shown.link}px, the bar ends at ${shown.bar}px`);
-    assert.ok(shown.hit, "the first link is not under the bar");
-  });
+  for (const size of ["desktop", "phone-360", "landscape-667"])
+    for (const safeTop of [0, 30])
+      test(`the asset inspector starts at the bottom of the top bar at ${size}, ${safeTop}px notch`, async () => {
+        await browser.viewport(viewport(size));
+        await browser.open(`${base}/p/demo/assets`, "document.querySelector('.asset-tile')");
+        await notch(safeTop);
+        await browser.evaluate(`document.querySelector('.asset-tile').click()`);
+        await browser.until("document.querySelector('.asset-panel .crumb a')", "the asset inspector");
+        const shown = await browser.evaluate<{ gap: number; top: boolean; close: boolean }>(`(() => {
+          const panel = document.querySelector('.asset-panel');
+          const close = panel.querySelector('.crumb a');
+          const p = panel.getBoundingClientRect();
+          const c = close.getBoundingClientRect();
+          const onScreen = c.bottom <= innerHeight;
+          return {
+            gap: Math.round(p.top - document.querySelector('#bar').getBoundingClientRect().bottom),
+            top: panel.contains(document.elementFromPoint(p.left + p.width / 2, p.top + 4)),
+            close: !onScreen || close.contains(document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)),
+          };
+        })()`);
+        assert.deepEqual(shown, { gap: 0, top: true, close: true });
+      });
+
+  for (const safeTop of [0, 30])
+    test(`on a scrolled Settings page the settings menu and a scroll target sit below the top bar, ${safeTop}px notch`, async () => {
+      await browser.viewport(viewport("desktop"));
+      await browser.open(`${base}/p/demo/settings/pipeline`, "document.querySelector('.settings-nav a')");
+      await notch(safeTop);
+      await browser.evaluate(`(() => {
+        document.querySelector('#main').style.minHeight = '3000px';
+        const target = document.createElement('div');
+        target.id = 'scroll-target';
+        target.style.cssText = 'position: absolute; top: 1500px; width: 10px; height: 10px';
+        document.body.append(target);
+        target.scrollIntoView({ block: 'start' });
+      })()`);
+      await settle();
+      const shown = await browser.evaluate<{ link: number; target: number; bar: number; hit: boolean }>(`(() => {
+        const link = document.querySelector('.settings-nav a');
+        const r = link.getBoundingClientRect();
+        const target = document.getElementById('scroll-target');
+        const top = Math.round(target.getBoundingClientRect().top);
+        target.remove();
+        return { link: Math.round(r.top), target: top, bar: Math.round(document.querySelector('#bar').getBoundingClientRect().bottom), hit: link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+      })()`);
+      assert.ok(shown.link >= shown.bar, `the first link at ${shown.link}px, the bar ends at ${shown.bar}px`);
+      assert.ok(shown.hit, "the first link is not under the bar");
+      assert.equal(shown.target, shown.bar, "a scroll target lands at the bar's bottom");
+    });
 
   for (const [item, order] of [
     ["Ask earlier", ["second", "first", "third"]],
