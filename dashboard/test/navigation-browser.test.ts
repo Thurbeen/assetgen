@@ -210,19 +210,28 @@ describe("the left menu, its seven places and the Review inbox", {
   });
 
   test("Review shows each waiting asset once, grouped by gate stage, and deciding removes it", async () => {
-    await browser.open(page("/review"), "document.querySelectorAll('.inbox-item').length === 3");
-    const items = await browser.evaluate<{ asset: string; stage: string }[]>(
-      `[...document.querySelectorAll('.inbox-item')].map((el) => ({ asset: el.dataset.asset, stage: el.closest('[data-gate-stage]').dataset.gateStage }))`,
-    );
+    await browser.open(page("/review"), "document.querySelectorAll('[data-gate-tab]').length === 2");
+    const items: { asset: string; stage: string }[] = [];
+    for (const tab of [1, 2]) {
+      await browser.evaluate(`document.querySelector('[data-gate-tab]:nth-child(${tab})').click()`);
+      await browser.until(
+        `document.querySelector('[data-gate-tab]:nth-child(${tab})').getAttribute('aria-pressed') === 'true'`,
+        `gate ${tab}`,
+      );
+      items.push(
+        ...(await browser.evaluate<{ asset: string; stage: string }[]>(
+          `[...document.querySelectorAll('.inbox-item')].map((el) => ({ asset: el.dataset.asset, stage: el.closest('[data-gate-stage]').dataset.gateStage }))`,
+        )),
+      );
+    }
     assert.deepEqual(items.map((i) => i.asset).sort(), ["anvil", "bucket", "crate"]);
     assert.deepEqual([...new Set(items.map((i) => i.stage))].sort(), ["concept", "shape"]);
     const count = () =>
       browser.evaluate<string>(`document.querySelector('#side [data-entry="Review"] .count')?.textContent`);
     assert.equal(await count(), "3");
-    await browser.evaluate(`document.querySelector('.inbox-item[data-asset="bucket"]').click()`);
-    await browser.until(
+    await browser.open(
+      page("/review?asset=bucket"),
       `document.querySelector('.inbox-detail h2')?.textContent === "bucket"`,
-      "bucket's decision opens",
     );
     await browser.evaluate(`document.querySelector('.inbox-detail [data-action=step-approve]').click()`);
     await browser.until(`!document.querySelector('.inbox-item[data-asset="bucket"]')`, "bucket leaves the inbox");
@@ -302,7 +311,7 @@ describe("the left menu, its seven places and the Review inbox", {
       await browser.evaluate<boolean>(`document.querySelector('main .step a[href$="/review?asset=bucket"]') !== null`),
       false,
     );
-    await browser.open(`${dashboard.base}/p/auto/review?asset=bucket`, "document.querySelector('.inbox')");
+    await browser.open(`${dashboard.base}/p/auto/review?asset=bucket`, "document.querySelector('.inbox-missing')");
     assert.equal(
       await browser.evaluate<string | null>("document.querySelector('.inbox-detail h2')?.textContent ?? null"),
       null,

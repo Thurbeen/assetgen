@@ -494,6 +494,9 @@ const state = {
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
   reviewView: "front",
+  inboxView: 0,
+  inboxStamp: undefined as string | undefined,
+  inboxStamped: false,
   findingsShown: FINDINGS_PAGE,
   pending: undefined as Pending | undefined,
   lightbox: undefined as { images: { src: string; label: string }[]; index: number; zoomed: boolean } | undefined,
@@ -752,8 +755,9 @@ async function loadPage(force: boolean) {
       loadCapabilities().catch(() => undefined),
     ]);
   if (r === "inbox")
-    [state.inbox, state.steps, state.workflow] = await Promise.all([
+    [state.inbox, state.review, state.steps, state.workflow] = await Promise.all([
       getJson<Inbox>("/api/inbox"),
+      getJson<Review>("/api/review"),
       getJson<StepsReport>("/api/steps"),
       getJson<WorkflowGraph>("/api/workflow/graph"),
     ]);
@@ -1294,6 +1298,7 @@ function filters(): URLSearchParams {
 }
 
 function pickInInbox(asset: string) {
+  state.inboxView = 0;
   const params = filters();
   params.set("asset", asset);
   params.delete("batch");
@@ -1482,6 +1487,13 @@ function reviewQueue(): ReviewItem[] {
 
 function showAsset(asset: string, round: string) {
   state.reviewKey = `${asset}|${round}`;
+  if (route() === "inbox" && filters().get("asset") !== asset) {
+    const params = filters();
+    params.set("asset", asset);
+    params.delete("batch");
+    state.inboxView = 0;
+    history.replaceState(null, "", `${location.pathname}?${params}`);
+  }
   const open = openAsset();
   if (open !== null && open !== asset) history.replaceState(null, "", assetHref(asset));
 }
@@ -2140,6 +2152,7 @@ async function commit(pending: Pending) {
   try {
     state.review = await getJson<Review>("/api/review");
     state.summary = await getJson<Summary>("/api/summary");
+    if (route() === "inbox") state.inbox = await getJson<Inbox>("/api/inbox");
   } catch {}
   render();
 }
@@ -2230,6 +2243,66 @@ function stepAsset(delta: number) {
   if (target) showAsset(target.asset, target.round);
   state.reviewView = "front";
   render();
+}
+
+function stepInboxView(delta: number) {
+  const listed = listedInInbox();
+  const count = listed ? inboxPictures(listed.item).length : 0;
+  if (count < 2) return;
+  state.inboxView = (state.inboxView + delta + count) % count;
+  render();
+}
+
+function stepInboxItem(delta: number) {
+  const listed = listedInInbox();
+  if (!listed || state.inboxStamp) return;
+  const queue = gateQueue(listed);
+  const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
+  if (next && next !== listed.item) pickInInbox(next.asset);
+}
+
+async function stampThen(decision: (listed: Listed) => unknown, stamped = true) {
+  const listed = listedInInbox();
+  if (!listed || state.inboxStamp) return;
+  const queue = gateQueue(listed);
+  const after = queue[queue.indexOf(listed.item) + 1] ?? queue[queue.indexOf(listed.item) - 1];
+  state.inboxStamp = listed.item.asset;
+  state.inboxStamped = stamped;
+  render();
+  if (stamped && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    await new Promise((done) => setTimeout(done, STAMP_MS));
+  try {
+    await decision(listed);
+  } finally {
+    state.inboxStamp = undefined;
+    moveOnFrom(listed.item.asset, after?.asset);
+  }
+}
+
+function moveOnFrom(decided: string, next: string | undefined) {
+  if (route() !== "inbox") return render();
+  const params = filters();
+  const stillWaits = waitingItems().some(({ item }) => item.asset === decided);
+  if (!stillWaits) {
+    if (next) params.set("asset", next);
+    else params.delete("asset");
+    params.delete("batch");
+    history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+  }
+  state.inboxView = 0;
+  render();
+}
+
+function imageItem(listed: Listed): ReviewItem | undefined {
+  return reviewQueue().find((i) => i.asset === listed.item.asset && i.round === listed.item.round);
+}
+
+function decideOn(item: ReviewItem) {
+  const key = reviewKey(item);
+  if (route() === "all" || !reviewQueue().some((i) => reviewKey(i) === key))
+    return toast(`Not recorded: ${item.asset} changed while it was being approved.`, "error");
+  state.reviewKey = key;
+  decide("approve");
 }
 
 let lightboxOpener: HTMLElement | undefined;
@@ -2359,10 +2432,21 @@ document.addEventListener("click", (event) => {
   const box = state.lightbox;
   switch (action) {
     case "inbox-pick":
-      pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
-      if (narrowWindow.matches || matchMedia("(max-width: 900px)").matches)
-        document.querySelector(".inbox-detail")?.scrollIntoView({ block: "start" });
-      return;
+      if (state.inboxStamp) return;
+      return pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
+    case "inbox-view":
+      state.inboxView = Number(target.closest<HTMLElement>("[data-index]")?.dataset.index ?? 0);
+      return render();
+    case "inbox-approve-images":
+    case "inbox-redo-images": {
+      const listed = listedInInbox();
+      const item = listed && imageItem(listed);
+      if (state.inboxStamp) return;
+      if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
+      if (action === "inbox-approve-images") return void stampThen(() => decideOn(item));
+      state.reviewKey = reviewKey(item);
+      return navigate(ROUTE_PATH.review);
+    }
     case "prev-asset":
       return stepAsset(-1);
     case "next-asset":
@@ -2406,8 +2490,14 @@ document.addEventListener("click", (event) => {
     case "step-pick":
     case "step-redo": {
       const holder = target.closest<HTMLElement>("[data-step]");
-      if (holder) void reviewStep(holder, action, target.closest<HTMLElement>("[data-action]") ?? undefined);
-      return;
+      const clicked = target.closest<HTMLElement>("[data-action]") ?? undefined;
+      if (!holder || (route() === "inbox" && state.inboxStamp)) return;
+      if (route() === "inbox")
+        return void stampThen(
+          () => reviewStep(holder, action, clicked),
+          action === "step-approve" || action === "step-qa",
+        );
+      return void reviewStep(holder, action, clicked);
     }
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");
@@ -2511,7 +2601,9 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "Tab") trapFocus(event);
     return;
   }
-  if (!reviewing() || document.querySelector("dialog.sheet[open]")) return;
+  if (document.querySelector("dialog[open]")) return;
+  if (route() === "inbox") return inboxKey(event, typing);
+  if (!reviewing()) return;
   if (typing) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -2544,6 +2636,26 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+function inboxKey(event: KeyboardEvent, typing: boolean) {
+  if (typing || event.repeat || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (state.inboxStamp) return;
+  const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail :is(${selector})`)?.click();
+  const keys: Record<string, () => void> = {
+    a: () => press("[data-action=step-approve], [data-action=step-qa], [data-action=inbox-approve-images]"),
+    r: () => {
+      const note = document.querySelector<HTMLElement>(".inbox-detail textarea");
+      if (note) note.focus();
+      else press("[data-action=inbox-redo-images]");
+    },
+    ArrowRight: () => stepInboxItem(1),
+    ArrowLeft: () => stepInboxItem(-1),
+  };
+  const run = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+  if (!run) return;
+  event.preventDefault();
+  run();
+}
+
 const SWIPE_MIN_PX = 50;
 const SWIPE_SIDEWAYS_RATIO = 1.5;
 let swipe: { x: number; y: number; target: string } | undefined;
@@ -2569,7 +2681,8 @@ document.addEventListener(
     if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
     if (target === "lightbox") {
       if (!state.lightbox?.zoomed) stepLightbox(dx < 0 ? 1 : -1);
-    } else stepView(dx < 0 ? 1 : -1);
+    } else if (target === "inbox") stepInboxView(dx < 0 ? 1 : -1);
+    else stepView(dx < 0 ? 1 : -1);
   },
   { passive: true },
 );
@@ -3937,8 +4050,8 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
 
 function inboxDetail(item: InboxItem, label: string): string {
   const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;
-  if (item.stage === "image review")
-    return `${top}<p>Its drawn views wait for your approval or a comment.</p><a class="btn approve" data-nav href="${ROUTE_PATH.review}">${icon("review", "sm")} Open the image review</a>`;
+  if (item.stage === IMAGE_REVIEW_STAGE)
+    return `${top}<p>Its drawn views wait for your approval or a comment.</p><div class="row"><button type="button" class="btn approve" data-action="inbox-approve-images">${icon("approve", "sm")} Approve</button><button type="button" class="btn reject" data-action="inbox-redo-images">${icon("comment", "sm")} Ask for a redo</button></div>`;
   const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
   if (!run || !step) return `${top}${waitingFor("review", "Loading…")}`;
@@ -3958,15 +4071,6 @@ function inboxDetail(item: InboxItem, label: string): string {
   return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${buttonsInNextBox ? "" : nextBox("")}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
-function waitingPill(linked: boolean): string {
-  const n = state.summary?.counts.review ?? 0;
-  if (!n) return "";
-  const text = `<span aria-hidden="true">◆</span> ${n} waiting for you`;
-  return linked
-    ? `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}">${text}</a>`
-    : `<span class="pill-waiting" data-waiting-count="${n}">${text}</span>`;
-}
-
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
   review.waitingQa.length || review.openFindings.length
     ? `Nothing waits for you here, while ${review.waitingQa.length} ${review.waitingQa.length === 1 ? "asset waits" : "assets wait"} for QA and ${review.openFindings.length} ${review.openFindings.length === 1 ? "has" : "have"} open findings.`
@@ -3978,36 +4082,116 @@ const caughtUp = (sentence = "Nothing waits for you: a decision lands here when 
     href: ROUTE_PATH.workflow,
   });
 
-function inboxView(): string {
-  const intro = placeIntro(
-    "review · every gate where a person decides",
-    "One inbox for every decision the pipeline waits on: design picks, view approvals, shape winners, QA passes and redo requests.",
-    waitingPill(false),
+const QUEUE_ROWS = 8;
+const STAMP_MS = 650;
+const IMAGE_REVIEW_STAGE = "image review";
+
+type Picture = { view: string; url: string };
+type Listed = { item: InboxItem; label: string };
+
+function inboxPictures(item: InboxItem): Picture[] {
+  if (item.stage === IMAGE_REVIEW_STAGE) {
+    const drawn = [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
+      (i) => i.asset === item.asset && i.round === item.round,
+    );
+    return Object.entries(drawn?.views ?? {}).map(([view, file]) => ({ view, url: img(file.path) }));
+  }
+  const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
+  const made = run?.steps.find((s) => s.kind === "stage" && s.stage === item.stage);
+  return (made?.outputs ?? [])
+    .filter((file) => file.media === "image" && file.url)
+    .map((file) => ({ view: file.name.replace(/\.[^.]+$/, ""), url: file.url }));
+}
+
+const waitingItems = (): Listed[] =>
+  (state.inbox?.groups ?? []).flatMap((g) =>
+    g.items
+      .filter((item) => !(state.pending?.asset === item.asset && state.pending.round === item.round))
+      .map((item) => ({ item, label: g.label })),
   );
-  if (!state.inbox) return `${intro}${waitingFor("review", "Loading the inbox…")}`;
-  const agentNote = `<p class="inbox-agent-note">Gates an <b>agent</b> decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
-  const items = state.inbox.groups.flatMap((g) => g.items.map((item) => ({ item, label: g.label })));
-  if (!items.length) return `${intro}${caughtUp()}${agentNote}`;
+
+function listedInInbox(): Listed | undefined {
+  const items = waitingItems();
   const asked = filters().get("asset");
-  const listed = items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
-  const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
-  const groups = state.inbox.groups
+  return items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
+}
+
+function gateQueue(listed: Listed): InboxItem[] {
+  return waitingItems()
+    .filter(({ label }) => label === listed.label)
+    .map(({ item }) => item);
+}
+
+function queueWindow(queue: InboxItem[], at: number): InboxItem[] {
+  const first = Math.max(0, Math.min(at - Math.floor(QUEUE_ROWS / 2), queue.length - QUEUE_ROWS));
+  return queue.slice(first, first + QUEUE_ROWS);
+}
+
+const pictureOrMark = (picture: Picture | undefined, alt: string) =>
+  picture ? `<img loading="lazy" src="${esc(picture.url)}" alt="${esc(alt)}">` : icon("review");
+
+function gateTabs(listed: Listed): string {
+  const counts = new Map<string, { asset: string; n: number }>();
+  for (const { item, label } of waitingItems()) {
+    const seen = counts.get(label);
+    counts.set(label, { asset: seen?.asset ?? item.asset, n: (seen?.n ?? 0) + 1 });
+  }
+  return `<div class="rv-gates" role="group" aria-label="Gates">${[...counts]
     .map(
-      (g) =>
-        `<section class="inbox-group" data-gate-stage="${esc(g.stage)}"><h2><span class="stage-tag mono">stage ${g.n}</span> ${esc(g.label)}</h2><ul>${g.items
-          .map(
-            (item) =>
-              `<li><button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed?.item}"><span class="mark" aria-hidden="true">◆</span><b>${esc(item.asset)}</b><span class="note">round ${esc(item.round)}</span></button></li>`,
-          )
-          .join("")}</ul></section>`,
+      ([label, { asset, n }]) =>
+        `<button type="button" data-gate-tab data-action="inbox-pick" data-asset="${esc(asset)}" aria-pressed="${label === listed.label}">${esc(label)} <em>${n}</em></button>`,
+    )
+    .join("")}</div>`;
+}
+
+function inboxStage(item: InboxItem, pictures: Picture[]): string {
+  const at = Math.min(state.inboxView, Math.max(pictures.length - 1, 0));
+  const shown = pictures[at];
+  const stamp = state.inboxStamped && state.inboxStamp === item.asset ? " show" : "";
+  const others = pictures
+    .map((p, i) =>
+      i === at
+        ? ""
+        : `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="Show the ${esc(p.view)} view"><img src="${esc(p.url)}" alt=""><span class="tag mono">${esc(p.view)}</span></button>`,
     )
     .join("");
-  return `${intro}<div class="inbox"><div class="inbox-list">${groups}${agentNote}</div>
-    ${
-      picked
-        ? `<section class="inbox-detail panel" aria-label="Decision" data-batch="${esc(picked.item.batch)}">${inboxDetail(picked.item, picked.label)}</section>`
-        : `<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p></section>`
-    }</div>`;
+  const dots =
+    pictures.length > 1
+      ? `<div class="rv-dots" role="group" aria-label="Views">${pictures.map((p, i) => `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="${esc(p.view)}" aria-pressed="${i === at}"></button>`).join("")}</div>`
+      : "";
+  return `<div class="rv-stage" data-swipe="inbox">${pictureOrMark(shown, `${item.asset} ${shown?.view ?? ""}`)}${shown ? `<span class="tag mono">${esc(shown.view)} · round ${esc(item.round)}</span>` : ""}<span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+    ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
+}
+
+function inboxFilm(listed: Listed, queue: InboxItem[]): string {
+  const at = queue.indexOf(listed.item);
+  const more = queue.length - QUEUE_ROWS;
+  return `<div class="rv-film" data-gate-stage="${esc(listed.item.stage)}">${queueWindow(queue, at)
+    .map(
+      (item) =>
+        `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${pictureOrMark(inboxPictures(item)[0], "")}</button>`,
+    )
+    .join(
+      "",
+    )}<span class="rv-keys note">${more > 0 ? `${more} more in this gate · ` : ""}<kbd>←</kbd> <kbd>→</kbd> to move · <kbd>A</kbd> approve · <kbd>R</kbd> redo</span></div>`;
+}
+
+function inboxView(): string {
+  if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
+  const items = waitingItems();
+  if (!items.length) return `${head()}${caughtUp()}`;
+  const asked = filters().get("asset");
+  const listed = listedInInbox();
+  const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
+  if (!listed || !picked)
+    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p><a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+  const queue = gateQueue(listed);
+  const pictures = inboxPictures(picked.item);
+  return `${head(gateTabs(listed))}<div class="rv">
+    ${inboxStage(picked.item, pictures)}
+    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}</p>${inboxDetail(picked.item, picked.label)}</section>
+  </div>${inboxFilm(listed, queue)}
+  <p class="inbox-agent-note note">Gates an agent decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
 }
 
 function agentsSetupView(): string {
