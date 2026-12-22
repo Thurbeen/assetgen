@@ -11,6 +11,14 @@ import {
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
 import {
+  type AppSettings,
+  accessBody,
+  handleSettingsPagesAction,
+  initSettingsPages,
+  projectsBody,
+  styleHead,
+} from "./settings-pages.ts";
+import {
   CONCERNS,
   type Concern,
   concernBody,
@@ -535,7 +543,15 @@ type Route =
   | "settings"
   | "pipeline"
   | "rental"
+  | AppPage
   | Concern;
+type AppPage = "projects" | "access" | "style";
+const APP_PAGES: Record<AppPage, { path: string; label: string }> = {
+  projects: { path: "/settings/projects", label: "Projects" },
+  access: { path: "/settings/agents", label: "Agents and access" },
+  style: { path: "/settings/style", label: "Style" },
+};
+const isAppPage = (r: Route): r is AppPage => Object.hasOwn(APP_PAGES, r);
 const isConcern = (r: Route): r is Concern => Object.hasOwn(CONCERNS, r);
 const editsPipeline = (r: Route) => r === "pipeline" || isConcern(r);
 type Place = { label: string; path: string; icon: IconKey };
@@ -566,6 +582,9 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   settings: { place: "settings" },
   pipeline: { place: "settings" },
   rental: { place: "settings" },
+  projects: { place: "settings" },
+  access: { place: "settings" },
+  style: { place: "settings" },
   ...(Object.fromEntries(Object.keys(CONCERNS).map((c) => [c, { place: "settings" }])) as Record<
     Concern,
     { place: PlaceId }
@@ -574,7 +593,11 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
 const ROUTES = Object.keys(PAGE) as Route[];
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 const pathOf = (r: Route) =>
-  r === "pipeline" || r === "rental" || isConcern(r) ? `/settings/${r}` : PLACES[PAGE[r].place].path;
+  isAppPage(r)
+    ? APP_PAGES[r].path
+    : r === "pipeline" || r === "rental" || isConcern(r)
+      ? `/settings/${r}`
+      : PLACES[PAGE[r].place].path;
 function route(): Route {
   const path = sectionPath();
   const params = new URLSearchParams(location.search);
@@ -666,10 +689,10 @@ async function load(force = false) {
       (found) => found.items,
       () => state.findings,
     );
-  if (r === "overview" && state.summary?.palette && (force || !state.palette))
+  if (r === "style" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
   if (r === "capabilities") await loadCapabilities();
-  if (r === "inbox" || editsPipeline(r)) await loadCapabilities().catch(() => undefined);
+  if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
   if (r === "workflow") state.stages = await getJson<PipelineState>("/api/pipeline");
   if (r === "inbox")
@@ -718,15 +741,22 @@ function pageLink(page: string): { href: string; label: string } {
   const r = ROUTES.find((candidate) => ROUTE_PATH[candidate] === `${BASE}${page}` && !PAGE[candidate].query);
   const label = !r
     ? page
-    : isConcern(r)
-      ? `Settings › ${CONCERNS[r].label}`
+    : isConcern(r) || isAppPage(r) || r === "rental"
+      ? `Settings › ${routeLabel(r)}`
       : r === "pipeline"
         ? "Settings › Pipeline"
         : routeLabel(r);
   return { href: `${BASE}${page}`, label };
 }
 
-const routeLabel = (r: Route) => (isConcern(r) ? CONCERNS[r].label : r === "rental" ? "GPU rental" : placeOf(r).label);
+const routeLabel = (r: Route) =>
+  isConcern(r)
+    ? CONCERNS[r].label
+    : isAppPage(r)
+      ? APP_PAGES[r].label
+      : r === "rental"
+        ? "GPU rental"
+        : placeOf(r).label;
 
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
@@ -1025,6 +1055,9 @@ function render() {
     gates: () => concernView("gates"),
     storage: () => concernView("storage"),
     limits: () => concernView("limits"),
+    projects: () => appSettingsView("projects", (s) => projectsBody(s)),
+    access: () => appSettingsView("access", (s) => accessBody(s, pipelineContext().project)),
+    style: styleView,
   };
   const r = route();
   app.classList.toggle("review-page", reviewing());
@@ -1664,12 +1697,12 @@ const PROJECT_SECTIONS: SettingsSection[] = [
   concernSection("gates"),
   concernSection("storage"),
   concernSection("limits"),
-  { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.overview },
+  { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.style },
 ];
 const APP_SECTIONS: SettingsSection[] = [
   { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => ROUTE_PATH.rental },
-  { id: "projects", label: "Projects", hint: "stores this app serves", href: () => `${ROUTE_PATH.settings}#project` },
-  { id: "agents", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.fleet },
+  { id: "projects", label: "Projects", hint: "stores this app serves", href: () => ROUTE_PATH.projects },
+  { id: "access", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.access },
 ];
 const SETTINGS_ANCHOR_SECTION: Record<string, string> = { compute: "rental", project: "projects" };
 
@@ -2102,6 +2135,7 @@ document.addEventListener("click", (event) => {
     handleCapabilityAction(action, target) ||
     handleRentalAction(action, target) ||
     handleSettingsAction(action, target, state.settings) ||
+    handleSettingsPagesAction(action, target) ||
     handlePipelineAction(action, target)
   )
     return;
@@ -2404,7 +2438,7 @@ function connect() {
       active instanceof HTMLInputElement ||
       active instanceof HTMLSelectElement;
     if (
-      route() === "overview" &&
+      route() === "style" &&
       state.summary?.palette &&
       !typing &&
       (changed || Date.now() - state.paletteAt > 30_000)
@@ -2479,6 +2513,7 @@ initFleetControl({
 });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initRental({ base: BASE, toast, refresh: render });
+initSettingsPages({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 initCapabilities({ base: BASE, toast, render, pageLink });
 setInterval(refreshAgo, 1000);
@@ -2601,11 +2636,23 @@ function overviewView(): string {
     ${card(ROUTE_PATH.waiting, "waiting", "Waiting on redraw", c?.commented ?? "…", "commented by you")}
     ${card(ROUTE_PATH.qa, "qa", "Open QA findings", c?.openFindings ?? "…", `${c?.waitingQa ?? 0} assets wait for QA`)}
   </div>`;
-  const header = head();
-  const device = deviceView(true);
-  if (!state.summary?.palette) return `${header}${kpis}${device}`;
+  return `${head()}${kpis}${deviceView(true)}`;
+}
+
+function styleView(): string {
+  const project = pipelineContext().project;
+  const kinds = Object.keys(state.summary?.kinds ?? {});
+  const profile = state.summary?.project.profile;
+  const accents = state.summary?.palette ? (state.palette?.accents.length ?? 0) : null;
+  return settingsShell(
+    "style",
+    styleHead({ project, profile, kinds, accents, palette: state.summary?.palette ? paletteView() : "" }),
+  );
+}
+
+function paletteView(): string {
   const pal = state.palette;
-  if (!pal) return `${header}${kpis}${device}${waitingFor("palette", "Loading the palette…")}`;
+  if (!pal) return waitingFor("palette", "Loading the palette…");
   const { preview, accentPreview } = applyChanges(pal.colours, pal.accents, state.draft2.changes);
   const accents = pal.accents
     .map((a) => {
@@ -2656,8 +2703,7 @@ function overviewView(): string {
         )
         .join("")}</ul></div>`
     : "";
-  return `${header}${kpis}${device}
-    ${pal.error ? `<div class="banner" role="alert" style="margin-top:14px">${icon("alert")}<span>${esc(pal.error)}</span></div>` : ""}
+  return `${pal.error ? `<div class="banner" role="alert" style="margin-top:14px">${icon("alert")}<span>${esc(pal.error)}</span></div>` : ""}
     <div class="card"><h2>${icon("palette")} Palette${d.changes.length ? ` <span class="badge wait">preview with ${d.changes.length} change${d.changes.length > 1 ? "s" : ""}</span>` : ""}</h2>${swatchGrid(preview, pal.canPropose)}</div>
     <h2 class="section">${icon("vfx")} Glowing accents</h2><div class="accents">${accents}</div>
     ${editor}${proposals}`;
@@ -3837,3 +3883,7 @@ setInterval(() => {
     })
     .catch(() => undefined);
 }, RUNS_REFRESH_MS);
+
+function appSettingsView(here: string, body: (settings: AppSettings) => string): string {
+  return settingsShell(here, state.settings ? body(state.settings) : waitingFor("settings", "Loading settings…"));
+}

@@ -5,6 +5,7 @@ export type SettingsState = {
   roots: {
     id: string;
     title: string;
+    profile?: string | null;
     store: string;
     exists: boolean;
     freeBytes?: number;
