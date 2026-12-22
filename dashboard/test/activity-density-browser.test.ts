@@ -18,7 +18,7 @@ const ON_FIRST_SCREEN = `(e) => (${VISIBLE})(e) && e.getBoundingClientRect().top
 const SHOWN_TEXT = (selector: string) =>
   `[...document.querySelectorAll(${JSON.stringify(selector)})].filter(${VISIBLE}).map((e) => e.textContent.replace(/\\s+/g, " ").trim())`;
 const FINDINGS_READY = "document.querySelector('.finding-row')";
-const MACHINE_READY = "document.querySelector('#rentals .account-spend li')";
+const MACHINE_READY = "document.querySelector('#rentals .account-spend li') && document.querySelector('#gpu details')";
 const PROJECTS_READY = "document.querySelector('.project-row')";
 
 const writeJson = (path: string, data: unknown) => {
