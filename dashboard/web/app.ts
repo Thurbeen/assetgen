@@ -2945,9 +2945,6 @@ function deviceView(): string {
   const g = d.gpu;
   const memoryPct = share(d.memory.used, d.memory.total);
   const diskUsed = d.disk ? share(d.disk.total - d.disk.free, d.disk.total) : 0;
-  const gpuLine = g.available
-    ? `${g.utilisation ?? "?"} % · ${g.memoryUsed !== undefined && g.memoryTotal ? `${(g.memoryUsed / 1024).toFixed(1)} / ${(g.memoryTotal / 1024).toFixed(1)} GB` : ""}`
-    : `${g.busy ? "in use" : "idle"} · metrics unavailable`;
   const gpuCard = `<div class="card"><div class="label">${icon("gpu", "sm")} GPU ${g.name ? `<span class="mono">${esc(g.name)}</span>` : ""}</div>
     ${
       g.available
