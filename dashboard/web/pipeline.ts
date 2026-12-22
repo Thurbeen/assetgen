@@ -239,8 +239,14 @@ async function check() {
   rerender();
 }
 
+const sortedKeys = (_key: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+    : value;
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
+
 function changed() {
-  editor.dirty = true;
+  editor.dirty = !sameValue(editor.draft, editor.loaded?.pipeline);
   rerender();
   void check();
 }
