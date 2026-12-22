@@ -176,4 +176,76 @@ describe("Review shows one decision at a time on a lit stage", {
     await swipeLeft();
     await browser.until(`(${SHOWN}).endsWith("front.png")`, "round again to the front");
   });
+
+  test("the decision has its own row under the box that says what runs next, Approve first", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page("/review"), "document.querySelector('.inbox-detail [data-action=step-approve]')");
+    const shown = await browser.evaluate<{
+      inNext: number;
+      row: string[];
+      approveFirst: boolean;
+      nextAbove: boolean;
+    }>(`(() => {
+      const approve = document.querySelector('[data-action=step-approve]').getBoundingClientRect();
+      const redo = document.querySelector('[data-action=step-redo]').getBoundingClientRect();
+      return {
+        inNext: document.querySelectorAll('.inbox-next [data-action]').length,
+        row: [...(document.querySelector('[data-action=step-approve]').closest('.rv-decide')?.querySelectorAll('[data-action]') ?? [])].map((b) => b.dataset.action),
+        approveFirst: approve.top < redo.top,
+        nextAbove: document.querySelector('.inbox-next').getBoundingClientRect().bottom <= approve.top,
+      };
+    })()`);
+    assert.equal(shown.inNext, 0);
+    assert.deepEqual(shown.row.toSorted(), ["step-approve", "step-redo"]);
+    assert.ok(shown.approveFirst && shown.nextAbove, JSON.stringify(shown));
+  });
+
+  test("a progress bar counts the gate's decided items out of its total and moves as the user decides", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
+    const progress = () =>
+      browser.evaluate<{ now: string; max: string; label: string }>(`(() => {
+        const bar = document.querySelector('.rv-prog[role=progressbar]');
+        return { now: bar?.getAttribute('aria-valuenow') ?? '', max: bar?.getAttribute('aria-valuemax') ?? '', label: bar?.getAttribute('aria-label') ?? '' };
+      })()`);
+    const waiting = await browser.evaluate<string>(
+      `document.querySelector('[data-gate-tab][aria-pressed="true"] em').textContent`,
+    );
+    assert.deepEqual(await progress(), { now: "0", max: waiting, label: `0 of ${waiting} decided` });
+    await browser.key("a");
+    await browser.until(`document.querySelector('.rv-prog')?.getAttribute('aria-valuenow') === '1'`, "one decided");
+    assert.deepEqual(await progress(), { now: "1", max: waiting, label: `1 of ${waiting} decided` });
+  });
+
+  test("at 360 wide the film strip shows on the first screen under the decision, with the agent doors left to the desktop", async () => {
+    await browser.viewport(PHONE);
+    await browser.open(page("/review"), "document.querySelector('.rv-film .inbox-item img')");
+    const film = await browser.evaluate<{
+      bottom: number;
+      hit: boolean;
+      underDecision: boolean;
+      doors: boolean;
+      progress: boolean;
+    }>(`(() => {
+      const current = document.querySelector('.rv-film .inbox-item[aria-pressed="true"]');
+      const r = current.getBoundingClientRect();
+      const approve = document.querySelector('[data-action=step-approve]').getBoundingClientRect();
+      const visible = (e) => Boolean(e) && e.getBoundingClientRect().height > 0;
+      return {
+        bottom: r.bottom,
+        hit: current.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+        underDecision: r.top >= approve.bottom,
+        doors: visible(document.querySelector('.inbox-detail .agents-fold')),
+        progress: visible(document.querySelector('.rv-prog')),
+      };
+    })()`);
+    assert.ok(film.bottom <= PHONE.height && film.hit && film.underDecision, JSON.stringify(film));
+    assert.equal(film.doors, false);
+    assert.equal(film.progress, true);
+    await browser.tap(".inbox-detail [data-action=step-redo]");
+    await browser.until(
+      "document.activeElement?.matches('.inbox-detail textarea') && document.activeElement.getBoundingClientRect().height > 40",
+      "a redo with no note opens the note",
+    );
+  });
 });

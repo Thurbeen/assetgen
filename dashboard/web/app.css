@@ -4981,6 +4981,29 @@ div.stage-col {
   flex: 1 1 220px;
   gap: 2px;
 }
+.rv-decide {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+.rv-decide .btn {
+  min-height: 50px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.rv-prog {
+  width: 220px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--g3);
+  overflow: hidden;
+}
+.rv-prog i {
+  display: block;
+  height: 100%;
+  background: var(--state-done-line);
+  transition: width 0.3s;
+}
 .agents-setup,
 .first-use {
   max-width: 720px;
@@ -5043,8 +5066,28 @@ div.stage-col {
   .rv-dots button[aria-pressed="true"]::before {
     background: var(--text);
   }
-  .rv-gates {
+  .rv-gates,
+  .rv .inbox-next,
+  .rv .agents-fold {
     display: none;
+  }
+  .rv-prog {
+    width: 110px;
+    margin-left: auto;
+  }
+  .rv-decide {
+    flex-direction: row;
+  }
+  .rv-decide .btn {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .rv .step-actions textarea:placeholder-shown:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
   }
   .rv-film {
     overflow-x: auto;
