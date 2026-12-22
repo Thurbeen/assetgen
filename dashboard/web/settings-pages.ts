@@ -104,14 +104,14 @@ export function projectsBody(state: AppSettings, folders: string): string {
     "Every project is one asset store with an optional bulk folder. The project switcher in the menu lists these.",
     `${folders}
 ${facts([
-      ["Projects", String(state.roots.length), "each has its own pipeline and folders"],
-      ["New project", "setup wizard", "refused when folders overlap or are not empty"],
-      [
-        "Config",
-        state.configFile ? "dashboard config" : "none",
-        state.configFile ? `<span class="mono">${esc(state.configFile)}</span>` : "the store comes from --store",
-      ],
-    ])}
+  ["Projects", String(state.roots.length), "each has its own pipeline and folders"],
+  ["New project", "setup wizard", "refused when folders overlap or are not empty"],
+  [
+    "Config",
+    state.configFile ? "dashboard config" : "none",
+    state.configFile ? `<span class="mono">${esc(state.configFile)}</span>` : "the store comes from --store",
+  ],
+])}
 ${table(["Project", "Store", "Profile", "Assets"], rows)}
 ${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}`,
     create,

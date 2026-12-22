@@ -20,7 +20,13 @@ type Stage = Record<string, unknown> & { id: string };
 type Saved = { version: number; pipeline: { stages: Stage[] } };
 
 const MENU = ["Pipeline", "Style", "GPU rental", "Projects and storage", "Agents and access"];
-const MENU_PATHS = ["/settings/pipeline", "/settings/style", "/settings/rental", "/settings/projects", "/settings/agents"];
+const MENU_PATHS = [
+  "/settings/pipeline",
+  "/settings/style",
+  "/settings/rental",
+  "/settings/projects",
+  "/settings/agents",
+];
 const COLUMNS = [
   { old: "/settings/step-kinds", column: "fields-step-kinds", head: "Kind" },
   { old: "/settings/compute", column: "fields-compute", head: "Runs on" },
@@ -79,10 +85,10 @@ describe("Settings in five pages, in a browser", {
     return browser.evaluate<string>(`document.querySelector('.pf-doors pre').textContent`);
   };
 
-  const saveAndWait = async (before: number) => {
+  const saveAndWait = async (version: number) => {
     await browser.evaluate(`document.querySelector('[data-action="pipeline-save"]').click()`);
     for (let tries = 0; tries < 50; tries++) {
-      if ((await saved()).version > before) return;
+      if ((await saved()).version > version) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.fail("the page did not save a new pipeline version");
@@ -104,7 +110,11 @@ describe("Settings in five pages, in a browser", {
     store = makeWorld().store;
     writeJson(join(store, "_pipeline", "settings.json"), {
       version: 3,
-      rentals: { ceiling: 50, accounts: [{ id: "spare", provider: "runpod", label: "Spare", enabled: false }], order: ["spare"] },
+      rentals: {
+        ceiling: 50,
+        accounts: [{ id: "spare", provider: "runpod", label: "Spare", enabled: false }],
+        order: ["spare"],
+      },
     });
     config = join(root, "config", "dashboard.json");
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
@@ -167,12 +177,15 @@ describe("Settings in five pages, in a browser", {
             `${base}/p/orchard${old}`,
             `location.search === "?tab=fields" && document.getElementById(${JSON.stringify(column)}) && document.querySelector('.pf-row')`,
           );
-          await browser.until(`(() => {
+          await browser.until(
+            `(() => {
             const th = document.getElementById(${JSON.stringify(column)});
             const r = th.getBoundingClientRect();
             const wrap = th.closest('.pf-table-wrap').getBoundingClientRect();
             return r.top >= 0 && r.top < innerHeight && r.left >= Math.max(0, wrap.left) - 1 && r.left < Math.min(innerWidth, wrap.right);
-          })()`, `the ${head} column on screen`);
+          })()`,
+            `the ${head} column on screen`,
+          );
           const shown = await browser.evaluate<{ path: string; hash: string; head: string }>(`({
             path: location.pathname,
             hash: location.hash,
@@ -248,11 +261,7 @@ describe("Settings in five pages, in a browser", {
     const after = await saved();
     assert.equal(after.version, before + 1);
     for (const [stage, field, value] of values)
-      assert.equal(
-        String(after.pipeline.stages.find((s) => s.id === stage)?.[field]),
-        value,
-        `${stage}.${field}`,
-      );
+      assert.equal(String(after.pipeline.stages.find((s) => s.id === stage)?.[field]), value, `${stage}.${field}`);
     assert.equal(await stagesValue("batch-a", "on_fail"), "retry-3");
     assert.equal(await stagesValue("gate-2", "decides"), "agent");
   });
@@ -308,7 +317,10 @@ describe("Settings in five pages, in a browser", {
     );
     assert.equal((await saved()).version, newest.version + 1);
     await browser.evaluate(`document.querySelector('[data-action="pipeline-reload"]').click()`);
-    await browser.until(`!document.querySelector('.pf-conflict') && !document.querySelector('.pf-dirty')`, "the reload");
+    await browser.until(
+      `!document.querySelector('.pf-conflict') && !document.querySelector('.pf-dirty')`,
+      "the reload",
+    );
     assert.equal(await valueOf("previews", "step_kind"), theirs);
   });
 
@@ -446,7 +458,10 @@ describe("Settings in five pages, in a browser", {
     await browser.viewport(viewport("phone-360"));
     try {
       for (const path of ["/settings/pipeline", "/settings/pipeline?tab=fields", "/settings/projects"]) {
-        await browser.open(`${base}/p/orchard${path}`, `document.querySelector('.settings-nav a') && document.querySelector('.settings-content > *')`);
+        await browser.open(
+          `${base}/p/orchard${path}`,
+          `document.querySelector('.settings-nav a') && document.querySelector('.settings-content > *')`,
+        );
         const fit = await browser.evaluate<{ clipped: string[]; menuBottom: number; wide: number }>(`(() => {
           const clipped = (el) => {
             const r = el.getBoundingClientRect();

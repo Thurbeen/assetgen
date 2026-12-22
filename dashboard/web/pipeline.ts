@@ -1139,7 +1139,8 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     label: "Gates",
     column: "Who decides",
     shows: (stage) => stage.kind === "gate",
-    field: (cells) => `${cells.choice}${cells.info}${cells.warn ? `<div class="pf-note is-warn">${cells.note}</div>` : ""}`,
+    field: (cells) =>
+      `${cells.choice}${cells.info}${cells.warn ? `<div class="pf-note is-warn">${cells.note}</div>` : ""}`,
     cells: (stage, off, _state, _context, pick = pills) => ({
       info: text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
       choice: pick(
@@ -1255,7 +1256,9 @@ export function fieldsBody(context: PipelineContext): string {
       const mine = problemsOf(stage.id);
       const cells = concerns
         .map(([, page]) =>
-          page.shows(stage) ? `<td>${page.field(page.cells(stage, off, state, context, pickSelect))}</td>` : "<td></td>",
+          page.shows(stage)
+            ? `<td>${page.field(page.cells(stage, off, state, context, pickSelect))}</td>`
+            : "<td></td>",
         )
         .join("");
       return `<tr class="pf-row${mine.some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}">

@@ -11,7 +11,13 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import { handleSettingsAction, initSettings, type SettingsState, storageErrorPanel, storageFactsPanel } from "./settings.ts";
+import {
+  handleSettingsAction,
+  initSettings,
+  type SettingsState,
+  storageErrorPanel,
+  storageFactsPanel,
+} from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -623,7 +629,7 @@ const pathOf = (r: Route) =>
       ? "/settings/pipeline"
       : r === "rental"
         ? "/settings/rental"
-      : PLACES[PAGE[r].place].path;
+        : PLACES[PAGE[r].place].path;
 function route(): Route {
   const path = sectionPath();
   const params = new URLSearchParams(location.search);
@@ -842,13 +848,7 @@ function pageLink(page: string): { href: string; label: string } {
 }
 
 const routeLabel = (r: Route) =>
-  r === "fields"
-    ? "All fields"
-    : isAppPage(r)
-      ? APP_PAGES[r].label
-      : r === "rental"
-        ? "GPU rental"
-        : placeOf(r).label;
+  r === "fields" ? "All fields" : isAppPage(r) ? APP_PAGES[r].label : r === "rental" ? "GPU rental" : placeOf(r).label;
 
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const ASSET_ROUTES: Route[] = ["gallery", "waiting", "approved", "all"];
@@ -2007,7 +2007,9 @@ function settingsShell(here: Route, content: string): string {
   const shown = route();
   const links = (sections: SettingsSection[], current: Route) =>
     sections
-      .map((s) => `<a href="${ROUTE_PATH[s.id]}" data-nav${s.id === current ? ` aria-current="page"` : ""}>${s.label}</a>`)
+      .map(
+        (s) => `<a href="${ROUTE_PATH[s.id]}" data-nav${s.id === current ? ` aria-current="page"` : ""}>${s.label}</a>`,
+      )
       .join("");
   const nav = `<div data-scope="project"><h2 class="mono">This project${project ? ` · ${esc(project)}` : ""}</h2>${links(PROJECT_SECTIONS, here)}</div>
     <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS, here)}</div>`;
@@ -4044,7 +4046,9 @@ function pickStage(id: string | undefined) {
 }
 
 const CONCERN_HREFS = () =>
-  Object.fromEntries((Object.keys(CONCERNS) as Concern[]).map((c) => [c, `${ROUTE_PATH.fields}#${fieldsColumnId(c)}`])) as Record<Concern, string>;
+  Object.fromEntries(
+    (Object.keys(CONCERNS) as Concern[]).map((c) => [c, `${ROUTE_PATH.fields}#${fieldsColumnId(c)}`]),
+  ) as Record<Concern, string>;
 
 function hereNow(row: StageRow | undefined): string {
   const here = row ? assetsAt(row) : [];
