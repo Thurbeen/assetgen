@@ -361,7 +361,8 @@ describe("picking again at gate 1", () => {
       assert.deepEqual(pinnedOf("jug"), ["preview/r1/design-1.png"]);
       await browser.until(`!document.querySelector('.inbox-item[data-asset="jug"]')`, "jug leaves Review");
 
-      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
+      await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+      await browser.openRunAsset("jug");
       await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
       const design = (round: string, n: number) => designIn(run, round, n);
       await browser.until(`document.querySelector('${design("r1-2", 2)}')`, "the picks on the run");
@@ -461,7 +462,8 @@ describe("picking again after the pick fed a later stage", () => {
     try {
       if (phone) await browser.viewport(phone);
       const run = `.run[data-run="bowl|previews-bowl"]`;
-      await browser.open(`${base}/p/demo/runs`, `document.querySelector('${run} .run-head')`);
+      await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+      await browser.openRunAsset("bowl");
       await browser.evaluate(`document.querySelector('${run} .run-head').click()`);
       await browser.until(`document.querySelector('${run} [data-pick-warning]')`, "the warning on the current pick");
       const seen = await browser.evaluate<{ warning: string; redo: number }>(`(() => ({

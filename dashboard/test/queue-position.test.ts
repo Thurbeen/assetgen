@@ -79,15 +79,18 @@ describe("the queue position and the running count", () => {
         await browser.evaluate<string>(`document.querySelector('[data-row="previews"] .row-counts').textContent`),
         /1 of 1 running/,
       );
-      const counter = await browser.evaluate<string>(`document.querySelector('.machine-pill').textContent`);
+      const counter = await browser.evaluate<string>(
+        `document.querySelector('.machine-pulse').getAttribute('aria-label')`,
+      );
       assert.match(counter, /1 running/);
       assert.match(await browser.evaluate<string>("document.title"), /^\(1 running\) /);
 
       await browser.evaluate(`document.querySelector('#side a[href="/p/demo/activity"]').click()`);
       await browser.until(
-        "location.pathname === '/p/demo/activity' && document.querySelector('[data-run]')",
+        "location.pathname === '/p/demo/activity' && document.querySelector('[data-run-asset]')",
         "Activity",
       );
+      await browser.openRunAsset("crate");
       await browser.evaluate(`document.querySelector('[data-run="crate|b1"] [data-action="toggle-run"]').click()`);
       await browser.until(`document.querySelector('[data-run="crate|b1"] .step .state-chip')`, "the steps of crate");
       assert.equal(

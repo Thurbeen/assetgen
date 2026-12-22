@@ -31,9 +31,9 @@ const MOVED: [string, string][] = [
   ["/review/approved", "/assets?filter=approved"],
   ["/review/all", "/assets?filter=all"],
   ["/runs", "/activity#runs"],
-  ["/monitor", "/activity#gpu"],
+  ["/monitor", "/activity?tab=machine#gpu"],
   ["/monitor/qa", "/activity?tab=qa"],
-  ["/overview", "/activity#gpu"],
+  ["/overview", "/activity?tab=machine#gpu"],
   ["/fleet", "/agents"],
 ];
 
@@ -109,7 +109,7 @@ describe("the left menu, its seven places and the Review inbox", {
       ),
       0,
     );
-    assert.ok(await browser.evaluate<boolean>(`document.querySelector('#side .machine-pill') !== null`));
+    assert.ok(await browser.evaluate<boolean>(`document.querySelector('#side .machine-pulse') !== null`));
     for (const path of ["/more", "/p/demo/more"])
       assert.equal((await fetch(`${dashboard.base}${path}`)).status, 404, `${path} is not a page`);
   });
@@ -188,7 +188,7 @@ describe("the left menu, its seven places and the Review inbox", {
     assert.equal(both.headers.get("location"), "/p/demo/assets?filter=all&asset=anvil");
     for (const [label, path, tab] of [
       ["Assets", "/assets?filter=approved", "/assets?filter=approved"],
-      ["Activity", "/activity#gpu", "/activity"],
+      ["Activity", "/activity#gpu", "/activity?tab=machine"],
       ["Activity", "/activity?tab=qa", "/activity?tab=qa"],
     ]) {
       await browser.open(
@@ -265,7 +265,8 @@ describe("the left menu, its seven places and the Review inbox", {
   });
 
   test("a run row opens Review on its own batch's gate when the asset waits in two batches", async () => {
-    await browser.open(page("/activity"), "document.querySelector('.run')");
+    await browser.open(page("/activity"), "document.querySelector('[data-run-asset]')");
+    await browser.openRunAsset("anvil");
     await browser.evaluate(`document.querySelector('[data-run="anvil|late"] [data-action=toggle-run]').click()`);
     await browser.until(`document.querySelector('[data-run="anvil|late"] .decide-in-review a')`, "anvil's late gate");
     await browser.evaluate(`document.querySelector('[data-run="anvil|late"] .decide-in-review a').click()`);
@@ -284,7 +285,8 @@ describe("the left menu, its seven places and the Review inbox", {
   });
 
   test("run rows link to Review instead of deciding there", async () => {
-    await browser.open(page("/activity"), "document.querySelector('.run')");
+    await browser.open(page("/activity"), "document.querySelector('[data-run-asset]')");
+    await browser.openRunAsset("crate");
     await browser.evaluate(`document.querySelector('[data-run="crate|late"] [data-action=toggle-run]').click()`);
     await browser.until("document.querySelector('.step')", "the steps of crate");
     assert.equal(
@@ -304,7 +306,8 @@ describe("the left menu, its seven places and the Review inbox", {
   });
 
   test("a gate an agent decides keeps no Review link, and a link to an asset that waits on no one says so", async () => {
-    await browser.open(`${dashboard.base}/p/auto/activity`, "document.querySelector('.run')");
+    await browser.open(`${dashboard.base}/p/auto/activity`, "document.querySelector('[data-run-asset]')");
+    await browser.openRunAsset("bucket");
     await browser.evaluate(`document.querySelector('[data-run="bucket|drafts"] [data-action=toggle-run]').click()`);
     await browser.until("document.querySelector('.step')", "the steps of bucket");
     assert.equal(

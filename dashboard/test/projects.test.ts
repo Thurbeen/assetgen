@@ -169,7 +169,7 @@ describe("a dashboard of several projects", () => {
     assert.equal((await fetch(`${base}/p/meadow/img/buoy/concept/r1/concept.png`)).status, 404);
     const moved = await fetch(`${base}/monitor?x=1`, { redirect: "manual" });
     assert.equal(moved.status, 302);
-    assert.equal(moved.headers.get("location"), "/p/meadow/activity?x=1#gpu");
+    assert.equal(moved.headers.get("location"), "/p/meadow/activity?tab=machine&x=1#gpu");
     assert.equal((await fetch(`${base}/`, { redirect: "manual" })).headers.get("location"), "/p/meadow/pipeline");
     assert.equal((await get<Summary>("/api/summary")).project.id, "meadow");
     assert.equal((await fetch(`${base}/p/nowhere/api/summary`)).status, 404);
