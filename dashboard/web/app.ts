@@ -2284,8 +2284,10 @@ function imageItem(listed: Listed): ReviewItem | undefined {
 }
 
 function decideOn(item: ReviewItem) {
-  if (route() !== "inbox") return;
-  state.reviewKey = reviewKey(item);
+  const key = reviewKey(item);
+  if (route() === "all" || !reviewQueue().some((i) => reviewKey(i) === key))
+    return toast(`Not recorded: ${item.asset} changed while it was being approved.`, "error");
+  state.reviewKey = key;
   decide("approve");
 }
 
