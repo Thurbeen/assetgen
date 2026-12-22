@@ -120,12 +120,14 @@ describe("the left menu, its seven places and the Review inbox", {
         page(path),
         `document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(label)}`,
       );
-      assert.equal(await browser.evaluate<string>("location.pathname"), `/p/demo${path}`);
+      const opensOn = path === "/settings" ? "/settings/compute" : path;
+      assert.equal(await browser.evaluate<string>("location.pathname"), `/p/demo${opensOn}`);
       assert.equal(
         await browser.evaluate<string>(`document.querySelector('#side [aria-current="page"]')?.dataset.entry`),
         label,
       );
-      assert.match(await browser.evaluate<string>("document.title"), new RegExp(`\\b${label}\\b`));
+      const titled = path === "/settings" ? "Compute" : label;
+      assert.match(await browser.evaluate<string>("document.title"), new RegExp(`\\b${titled}\\b`));
     }
   });
 

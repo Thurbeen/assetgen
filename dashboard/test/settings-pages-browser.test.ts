@@ -186,15 +186,25 @@ describe("one settings page per pipeline concern, in a browser", {
     for (const page of PAGES)
       assert.equal(links.find((link) => link.label === page.label)?.href, `/p/orchard${page.path}`);
     assert.equal(new Set(links.map((link) => link.href)).size, SECTIONS.length);
-    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
-    assert.deepEqual(
-      await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('.settings-nav [aria-current="page"] b')].map((b) => b.textContent.trim())`,
-      ),
-      ["GPU rental"],
-      "/settings holds the rental and project cards, so Storage is not its current entry",
-    );
   });
+
+  for (const [address, path, label] of [
+    ["/settings", "/settings/compute", "Compute"],
+    ["/settings#compute", "/settings/rental", "GPU rental"],
+    ["/settings#project", "/settings/projects", "Projects"],
+  ] as const)
+    test(`${address} opens the ${label} page at its own address, with the section list beside it`, async () => {
+      await browser.open(
+        `${base}/p/orchard${address}`,
+        `location.pathname === "/p/orchard${path}" && document.querySelector('.settings-nav [aria-current="page"]')`,
+      );
+      assert.deepEqual(
+        await browser.evaluate<{ current: string[]; old: number; hash: string }>(
+          `({ current: [...document.querySelectorAll('.settings-nav [aria-current="page"] b')].map((b) => b.textContent.trim()), old: document.querySelectorAll('.settings-card').length, hash: location.hash })`,
+        ),
+        { current: [label], old: 0, hash: "" },
+      );
+    });
 
   test("Step kinds saves each stage's step kind as a new version that the Pipeline page shows", async () => {
     const before = (await saved()).version;

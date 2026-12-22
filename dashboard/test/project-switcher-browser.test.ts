@@ -133,7 +133,7 @@ describe("the project switcher, and each project's state kept apart", {
       await browser.evaluate<string>(
         `document.querySelector('${switcher} a[href^="/p/harbor/"]').getAttribute('href')`,
       ),
-      "/p/harbor/settings#compute",
+      "/p/harbor/settings/rental",
       "switching keeps the section",
     );
     const groups = await browser.evaluate<[string, string[]][]>(

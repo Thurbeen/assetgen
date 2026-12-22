@@ -118,7 +118,7 @@ describe("the onboarding wizard in a browser", {
         ]);
         await click(".wizard-actions a.btn");
         await browser.until(`location.pathname === "/p/lantern-grove/pipeline"`, "Pipeline of the new project");
-        await browser.open(`${base}/p/lantern-grove/settings`, `document.querySelector("[data-wizard]")`);
+        await browser.open(`${base}/p/lantern-grove/settings#project`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
           `location.pathname === "/welcome" && ${shown("Set up Thurcast")}`,
