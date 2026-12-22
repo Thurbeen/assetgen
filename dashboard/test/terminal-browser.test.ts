@@ -136,6 +136,7 @@ esac
     for (const key of ["h", "e", "l", "l", "o"]) await browser.key(key);
     await browser.key("Enter");
     await browser.until(`${BUFFER}.includes("hello")`, "hello echoed back");
+    await eventually(() => typed().endsWith("\r"), "the Enter key to reach the session");
     assert.equal(typed(), "hello\r");
     assert.equal(recorded()[0].type, 0x83);
   });

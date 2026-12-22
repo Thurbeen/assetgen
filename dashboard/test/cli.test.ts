@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -380,13 +380,16 @@ describe("the agent cap holds on the command line as on the route", () => {
   let base: string;
   let server: ChildProcess | undefined;
   const fleetTask = (env: NodeJS.ProcessEnv) => ({ ...at.world.env, ...env });
-  const runAs = (env: NodeJS.ProcessEnv, ...args: string[]) => {
-    const done = spawnSync(process.execPath, [CLI, ...args, "--config", at.config, "--json"], {
-      env: fleetTask(env),
-      encoding: "utf8",
+  const runAs = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+    new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI, ...args, "--config", at.config, "--json"], { env: fleetTask(env) });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk) => (stdout += chunk));
+      child.stderr.on("data", (chunk) => (stderr += chunk));
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, stdout, stderr }));
     });
-    return { code: done.status, stdout: done.stdout, stderr: done.stderr };
-  };
   const pickRoute = (headers: Record<string, string>) =>
     fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
@@ -437,7 +440,7 @@ describe("the agent cap holds on the command line as on the route", () => {
   after(() => server?.kill());
 
   test("a Fleet Task's pick that would rent is refused with the same error as on the route", async () => {
-    const done = runAs({ FLEET_TASK: "kettle-builder" }, "gate", "pick", "kettle", "r1", "1");
+    const done = await runAs({ FLEET_TASK: "kettle-builder" }, "gate", "pick", "kettle", "r1", "1");
     const route = await pickRoute({ "x-thurcast-task": "kettle-builder" });
     assert.equal(route.status, 409);
     assert.equal(done.code, 1, done.stderr);
@@ -445,28 +448,28 @@ describe("the agent cap holds on the command line as on the route", () => {
     assert.match(done.stderr, /Fleet Task kettle-builder: refused/);
   });
 
-  test("a command line call that names no Task counts as an agent's too", () => {
-    const done = runAs({}, "gate", "pick", "kettle", "r1", "1");
+  test("a command line call that names no Task counts as an agent's too", async () => {
+    const done = await runAs({}, "gate", "pick", "kettle", "r1", "1");
     assert.equal(done.code, 1, done.stderr);
     assert.match((JSON.parse(done.stderr) as { error: string }).error, /agent cap/);
   });
 
-  test("a batch added from the command line that would rent is held under the cap", () => {
+  test("a batch added from the command line that would rent is held under the cap", async () => {
     const file = join(tempDir("cli-cap-batch"), "rented.json");
     const rented = batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })]);
     writeFileSync(file, JSON.stringify(rented));
-    const done = runAs({ FLEET_TASK: "kettle-builder" }, "batch", "add", file);
+    const done = await runAs({ FLEET_TASK: "kettle-builder" }, "batch", "add", file);
     assert.equal(done.code, 1, done.stderr);
     assert.match((JSON.parse(done.stderr) as { error: string }).error, /Fleet Task kettle-builder: refused/);
   });
 
-  test("a batch added with no Task named is held under the cap too", () => {
+  test("a batch added with no Task named is held under the cap too", async () => {
     const file = join(tempDir("cli-cap-batch"), "rented.json");
     writeFileSync(
       file,
       JSON.stringify(batch(at.world, "rented", ["stool"], [stage("shape", { placement: "rented" })])),
     );
-    const done = runAs({}, "batch", "add", file);
+    const done = await runAs({}, "batch", "add", file);
     assert.equal(done.code, 1, done.stderr);
     assert.match((JSON.parse(done.stderr) as { error: string }).error, /from the command line.*agent cap/);
   });
@@ -490,11 +493,11 @@ describe("the agent cap holds on the command line as on the route", () => {
     const queued = coreCli(at.world, "queue", "add", file);
     assert.equal(queued.code, 0, queued.stderr);
 
-    const resumed = runAs({ FLEET_TASK: "kettle-builder" }, "batch", "resume", "by-a-person");
+    const resumed = await runAs({ FLEET_TASK: "kettle-builder" }, "batch", "resume", "by-a-person");
     assert.equal(resumed.code, 1, resumed.stderr);
     assert.match(resumed.stderr, /Fleet Task kettle-builder: refused/);
 
-    const redo = runAs(
+    const redo = await runAs(
       { FLEET_TASK: "kettle-builder" },
       "review",
       "redo",
@@ -516,17 +519,17 @@ describe("the agent cap holds on the command line as on the route", () => {
 
   test("estimate pick and estimate redo answer as the estimate route does", async () => {
     assert.deepEqual(
-      runAsJson("estimate", "pick", "kettle", "r1", "2"),
+      await runAsJson("estimate", "pick", "kettle", "r1", "2"),
       await (await fetch(`${base}/p/demo/api/estimate?asset=kettle&round=r1&design=2`)).json(),
     );
     assert.deepEqual(
-      runAsJson("estimate", "redo", "kettle", "preview"),
+      await runAsJson("estimate", "redo", "kettle", "preview"),
       await (await fetch(`${base}/p/demo/api/estimate?asset=kettle&stage=preview`)).json(),
     );
   });
 
-  const runAsJson = (...args: string[]) => {
-    const done = runAs({}, ...args);
+  const runAsJson = async (...args: string[]) => {
+    const done = await runAs({}, ...args);
     assert.equal(done.code, 0, done.stderr);
     return JSON.parse(done.stdout);
   };

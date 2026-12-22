@@ -18,13 +18,20 @@ const MAX_KEY_LENGTH = 512;
 const STATUS_TIMEOUT_MS = 2000;
 
 let known: "stored" | "absent" | undefined;
+let keyChanges = 0;
+
+const keyChanged = (now: "stored" | "absent") => {
+  keyChanges += 1;
+  known = now;
+};
 
 const nameOf = (status: KeychainLookup["status"]) => (status === "found" ? "stored" : status);
 
 async function keychainStatus(env: NodeJS.ProcessEnv) {
+  const changesBefore = keyChanges;
   const refreshed = lookupRentalKeyAsync(env, STATUS_TIMEOUT_MS).then(({ status }) => {
     const name = nameOf(status);
-    if (name === "stored" || name === "absent") known = name;
+    if ((name === "stored" || name === "absent") && keyChanges === changesBefore) known = name;
     return name;
   });
   return known ?? (await refreshed);
@@ -158,7 +165,7 @@ export async function settingsAction(
       const key = newKey(body);
       try {
         await storeRentalKeyAsync(key, env);
-        known = "stored";
+        keyChanged("stored");
       } catch {
         throw new Refused(502, "secret-tool could not store the key");
       }
@@ -168,7 +175,7 @@ export async function settingsAction(
     return done("rental-key-remove", async () => {
       try {
         await clearRentalKeyAsync(env);
-        known = "absent";
+        keyChanged("absent");
       } catch {
         throw new Refused(502, "secret-tool could not clear the key");
       }
