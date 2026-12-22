@@ -74,12 +74,12 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
     assert.equal(cells, board.columns.length);
   });
 
-  test("the state filters are the six state tokens", async () => {
+  test("the state filters are All and the six state tokens", async () => {
     await browser.open(`${base}/p/demo/assets`, GRID);
     const tokens = await browser.evaluate<string[]>(
       `[...document.querySelectorAll('[data-filter="state"]')].map((b) => b.dataset.value)`,
     );
-    assert.deepEqual(tokens, STATES);
+    assert.deepEqual(tokens, ["", ...STATES]);
   });
 
   test("the old Gallery, All and Approved addresses land on Assets with their filter", async () => {

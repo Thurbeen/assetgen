@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { scratchFolder, writePng } from "../../core/test/mesh/shapes.ts";
@@ -12,6 +12,8 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 const ASSETS = Array.from({ length: 200 }, (_, n) => `crate-${String(n).padStart(3, "0")}`);
+const TWO_VIEWS = "lamp-a";
+const STATE_SEGMENTS = `[...document.querySelectorAll('[data-filter="state"]')].map((b) => [b.textContent.trim(), b.getAttribute("aria-pressed")])`;
 const TILE = "document.querySelector('.asset-tile img')";
 const PANEL = "document.querySelector('.asset-panel .asset-hero img')";
 
@@ -40,7 +42,8 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
 
   before(async () => {
     const world = makeWorld();
-    const front = writePng(scratchFolder(), "front", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]);
+    const folder = scratchFolder();
+    const front = writePng(folder, "front", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]);
     const assets = ASSETS.map((id) => ({
       id,
       kind: "prop",
@@ -49,8 +52,32 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     const stages = [stage("concept", { gate: "owner" }), stage("shape", { needs: ["concept"] })];
     assert.equal(addBatch(world, batch(world, "props-1", assets, stages)).code, 0);
     assert.equal(cli(world, "run").code, 0);
+    const drawn = join(world.store, TWO_VIEWS, "views", "r1");
+    mkdirSync(drawn, { recursive: true });
+    copyFileSync(front, join(drawn, "concept.png"));
+    copyFileSync(
+      writePng(folder, "back", 48, 48, (x, y) => [140, x * 4, y * 4, 255]),
+      join(drawn, "concept_back.png"),
+    );
+    const files = { "views/r1/concept.png": "sha-front", "views/r1/concept_back.png": "sha-back" };
+    writeFileSync(
+      join(world.store, TWO_VIEWS, "manifest.json"),
+      JSON.stringify({ rounds: { r1: { stages: { views: { files } } } } }),
+    );
+    mkdirSync(join(world.store, "_pipeline"), { recursive: true });
+    writeFileSync(
+      join(world.store, "_pipeline", "coverage.json"),
+      JSON.stringify({
+        rows: [{ id: TWO_VIEWS, kind: "prop", status: "covered", round: "r1", present: ["front", "back"] }],
+      }),
+    );
     const config = join(tempDir("dashboard-assets-page"), "dashboard.json");
-    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+    writeFileSync(
+      config,
+      JSON.stringify({
+        projects: [{ id: "demo", name: "Demo", store: world.store, progress: { coverage: "_pipeline/coverage.json" } }],
+      }),
+    );
     dashboard = await startDashboard(["--config", config]);
     page = `${dashboard.base}/p/demo/assets`;
     browser = await Browser.launch(chromium as string);
@@ -70,6 +97,43 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     await browser.until("document.querySelectorAll('.asset-tile').length === 120", "the next 60 tiles");
     await browser.evaluate(`document.querySelector('[data-filter="state"][data-value="waiting-for-you"]').click()`);
     await browser.until("document.querySelectorAll('.asset-tile').length === 60", "a new filter to stop at 60 again");
+  });
+
+  test("the state filters start with All, chosen at rest, and All shows every asset again", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page, TILE);
+    const [all, ...states] = await browser.evaluate<[string, string][]>(STATE_SEGMENTS);
+    assert.deepEqual(all, ["All", "true"]);
+    assert.ok(
+      states.every(([, pressed]) => pressed === "false"),
+      "no state chosen at rest",
+    );
+    await browser.evaluate(`document.querySelector('[data-filter="state"][data-value="done"]').click()`);
+    await browser.until("!document.querySelector('.asset-tile')", "the Done filter to hide every asset");
+    assert.deepEqual((await browser.evaluate<[string, string][]>(STATE_SEGMENTS))[0], ["All", "false"]);
+    await browser.evaluate(`document.querySelector('[data-filter="state"]').click()`);
+    await browser.until("document.querySelectorAll('.asset-tile').length === 60", "All to show every asset");
+    assert.deepEqual((await browser.evaluate<[string, string][]>(STATE_SEGMENTS))[0], ["All", "true"]);
+    assert.equal(await browser.evaluate<string>("location.search"), "");
+  });
+
+  test("the inspector switches the hero between an asset's views", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(`${page}?asset=${TWO_VIEWS}`, PANEL);
+    const views = `[...document.querySelectorAll('.asset-hero [data-action="hero-view"]')].map((b) => [b.dataset.view, b.getAttribute("aria-pressed")])`;
+    await browser.until(`${views}.length === 2`, "a button for each view");
+    assert.deepEqual(await browser.evaluate(views), [
+      ["front", "true"],
+      ["back", "false"],
+    ]);
+    await browser.evaluate(`document.querySelector('.asset-hero [data-view="back"]').click()`);
+    await browser.until(`${PANEL}.src.includes("concept_back")`, "the back view in the hero");
+    assert.deepEqual(await browser.evaluate(views), [
+      ["front", "false"],
+      ["back", "true"],
+    ]);
+    await browser.evaluate(`document.querySelector('.asset-hero [data-view="front"]').click()`);
+    await browser.until(`!${PANEL}.src.includes("concept_back")`, "the front view again");
   });
 
   for (const viewport of [DESKTOP, PHONE])
@@ -169,7 +233,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     await browser.open(page, TILE);
     const filters = await browser.evaluate<Record<string, boolean>>(`({
       search: Boolean(document.querySelector('#asset-search')),
-      state: document.querySelectorAll('[data-filter="state"]').length === 6,
+      state: document.querySelectorAll('[data-filter="state"]').length === 7,
       folded: Boolean(document.querySelector('details.asset-more-filters:not([open])')),
       status: Boolean(document.querySelector('details.asset-more-filters [data-filter="status"]')),
       qa: Boolean(document.querySelector('details.asset-more-filters [data-filter="qa"]')),

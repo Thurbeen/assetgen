@@ -56,7 +56,7 @@ import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./e
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
-import { dockTurntable } from "./turntable.ts";
+import { dockTurntable, turntableFocused } from "./turntable.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -1201,9 +1201,10 @@ function render() {
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   const keep = dockFocus();
+  const keepTurntable = turntableFocused();
   patch(regions.main, views[r]());
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
-  dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"));
+  dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"), keepTurntable);
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1857,7 +1858,7 @@ function stateFilters(): string {
   const count = (token: ChipState) =>
     new Set((state.board?.assets ?? []).filter((row) => boardRow(row.asset)?.state === token).map((row) => row.asset))
       .size;
-  return `<div class="filter-row" data-keep-scroll="asset-state" role="group" aria-label="Pipeline state">${STATE_TOKENS.map(
+  return `<div class="filter-row" data-keep-scroll="asset-state" role="group" aria-label="Pipeline state"><button class="chip state-filter" aria-pressed="${!chosen}" data-filter="state" data-value="">All</button>${STATE_TOKENS.map(
     (token) =>
       `<button class="chip state-filter s-${token}" aria-pressed="${chosen === token}" data-filter="state" data-value="${token}">${CHIP_LABEL[token]} ${count(token)}</button>`,
   ).join("")}</div>`;
@@ -1996,13 +1997,13 @@ function assetHero(id: string, current: { view: string; path: string; round: str
     : "";
   const viewChip = (view: string, label: string, pressed: boolean) =>
     `<button type="button" class="chip" data-action="hero-view" data-view="${esc(view)}" aria-pressed="${pressed}">${esc(label)}</button>`;
-  const stills = current.length
-    ? current.map((i, n) => viewChip(i.view, i.view, !showsModel && n === index)).join("")
-    : model && path
-      ? viewChip("", "Picture", !showsModel)
-      : "";
-  const views =
-    modelChip || stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
+  const stills =
+    current.length > 1
+      ? current.map((i, n) => viewChip(i.view, i.view, !showsModel && n === index)).join("")
+      : model && path
+        ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
+        : "";
+  const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
   return `<div class="asset-hero">${stage}${views}</div>`;
 }
 
@@ -2016,7 +2017,10 @@ function galleryAssetView(): string {
     return boardRow(id)
       ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${assetStages(id)}${assetAgents(id)}</article>`
       : `${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
-  if (!timeline) return `${back}${waitingFor("gallery", "Loading the asset…")}`;
+  if (!timeline)
+    return boardRow(id)
+      ? `<article class="gallery-asset">${assetHero(id, [])}${back}${waitingFor("gallery", "Loading the asset…")}</article>`
+      : `${back}${waitingFor("gallery", "Loading the asset…")}`;
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
