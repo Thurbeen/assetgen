@@ -457,6 +457,7 @@ const state = {
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
   board: undefined as AssetBoard | undefined,
+  boardTried: false,
   stepsFailed: false,
   inbox: undefined as Inbox | undefined,
   fleet: undefined as FleetTask[] | undefined,
@@ -705,8 +706,10 @@ async function loadPage(force: boolean) {
   if (r === "qa" && (force || !state.findings))
     state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if (ASSET_ROUTES.includes(r)) void loadCapabilities().catch(() => undefined);
-  if (ASSET_ROUTES.includes(r) && (force || !state.board))
+  if (ASSET_ROUTES.includes(r) && (force || !state.board)) {
     state.board = await getJson<AssetBoard>("/api/board").catch(() => state.board);
+    state.boardTried = true;
+  }
   if (galleryAsset() !== null && (force || !state.steps || !state.stages))
     await Promise.all([
       getJson<StepsReport>("/api/steps").then(
@@ -1655,7 +1658,7 @@ function reviewView(): string {
       ${provenancePanel(shown.path)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
-        <button class="btn approve block${recording ? " stamped" : ""}" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
+        <button class="btn approve block${recording && state.pending?.body.decision === "approve" ? " stamped" : ""}" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
@@ -1762,7 +1765,7 @@ function galleryView(): string {
   };
   const grid = tiles.length
     ? `<div class="gallery-grid">${tiles.map(tile).join("")}</div>`
-    : total === 0 && state.board
+    : total === 0 && state.boardTried
       ? emptyState(
           "gallery",
           "No assets yet",
@@ -2056,12 +2059,12 @@ const spawnContext = () => ({
 function agentsView(): string {
   const control = state.summary?.fleetControl;
   const selected = selectedAgent();
+  const panel = spawnPanel(control, spawnContext());
   const intro = placeIntro(
     "agents · Fleet Tasks labelled for this project",
     "Spawn an agent that already knows this project, watch what it does, answer it and type into its terminal, without leaving the app.",
-    selected ? spawnControl(control) : "",
+    selected || panel ? spawnControl(control) : "",
   );
-  const panel = spawnPanel(control, spawnContext());
   if (!state.fleet) return `${intro}${panel}${waitingFor("fleet", "Loading Fleet…")}`;
   const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
   if (!selected && panel) return `${intro}${panel}${audit}`;

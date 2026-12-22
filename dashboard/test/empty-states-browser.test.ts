@@ -72,5 +72,12 @@ describe("the three empty states", {
         if (path === "/review") assert.deepEqual(shown.counts, [], "no badge count at zero");
         await browser.evaluate(`document.querySelector("#main .empty-state :is(a, button)").click()`);
         await browser.until(followed, `${what}: its button leads on`);
+        if (path === "/agents") {
+          await browser.evaluate(`document.querySelector('[data-action="spawn-close"]').click()`);
+          await browser.until(
+            "document.querySelector('#main .empty-state')",
+            "closing the spawn panel brings the empty state back",
+          );
+        }
       });
 });
