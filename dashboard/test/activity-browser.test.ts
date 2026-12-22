@@ -116,6 +116,30 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
     );
   });
 
+  test("a link to one run opens it, even past the first 25 assets", async () => {
+    await browser.open(
+      `${base}/p/orchard/activity?run=${encodeURIComponent("prop_39|wave-3")}`,
+      `document.querySelector('[data-run="prop_39|wave-3"] .steps')`,
+    );
+    const shown = await browser.evaluate<{ rows: number; top: number }>(`({
+      rows: document.querySelectorAll('#runs .run-asset').length,
+      top: document.querySelector('[data-run="prop_39|wave-3"]').getBoundingClientRect().top,
+    })`);
+    assert.equal(shown.rows, 40);
+    assert.ok(shown.top >= 0 && shown.top < 900, `the run is ${shown.top} px down`);
+  });
+
+  test("no counter label appears twice on Machine and spend", async () => {
+    await browser.open(`${base}/p/orchard/activity?tab=machine`, MACHINE_READY);
+    const labels = await browser.evaluate<string[]>(
+      "[...document.querySelectorAll('main .card .label')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim().toLowerCase())",
+    );
+    assert.deepEqual(
+      labels.filter((label, i) => labels.indexOf(label) !== i),
+      [],
+    );
+  });
+
   test("?tab=qa opens Findings and ?tab=machine opens Machine and spend", async () => {
     await browser.open(`${base}/p/orchard/activity?tab=qa`, "document.querySelector('main nav a[aria-current]')");
     assert.equal((await tabs()).current, "Findings");

@@ -3641,7 +3641,7 @@ div.stage-col {
     padding: 0 6px;
     align-content: center;
   }
-  .machine-pulse span {
+  .machine-pulse:not(.is-hot) span {
     display: none;
   }
 }

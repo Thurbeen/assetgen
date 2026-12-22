@@ -786,6 +786,7 @@ describe("every step of every run, through the dashboard", () => {
         `${flag}?.getAttribute("aria-label").includes("2 rented GPU forgotten")`,
         "two forgotten GPUs on the pulse",
       );
+      assert.equal(await browser.evaluate<string>(`${flag}.textContent.trim()`), "2 forgotten");
       await browser.evaluate(`${flag}.click()`);
       await browser.until(`document.querySelector('main .rental.forgotten')`, "the forgotten GPU's row");
     } finally {

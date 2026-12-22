@@ -798,7 +798,11 @@ function onRoute() {
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
-  if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
+  if (route() !== shownRoute) {
+    state.findingsShown = FINDINGS_PAGE;
+    state.runAssetsShown = RUN_ASSETS_PAGE;
+    state.runAssetsOpen.clear();
+  }
   shownRoute = route();
   const run = route() === "runs" ? filters().get("run") : null;
   if (run) {
@@ -930,7 +934,7 @@ function machinePulse(): string {
   const rented = forgotten ? `${forgotten} rented GPU forgotten` : state.summary?.rentals ? "rental on" : "rental off";
   const runner = live ? `runner ${running} running` : "runner reconnecting";
   const tone = !live ? "is-down" : forgotten ? "is-hot" : m?.gpu.busy ? "is-busy" : "";
-  return `<a class="machine-pulse ${tone}" href="${ROUTE_PATH.machine}" data-nav aria-label="Machine: GPU ${esc(gpu)}, ${esc(rented)}, ${esc(runner)}" data-tip="GPU ${esc(gpu)} · ${esc(rented)} · ${esc(runner)}"><i aria-hidden="true"></i><span>machine</span></a>`;
+  return `<a class="machine-pulse ${tone}" href="${ROUTE_PATH.machine}" data-nav aria-label="Machine: GPU ${esc(gpu)}, ${esc(rented)}, ${esc(runner)}" data-tip="GPU ${esc(gpu)} · ${esc(rented)} · ${esc(runner)}"><i aria-hidden="true"></i><span>${forgotten ? `${forgotten} forgotten` : "machine"}</span></a>`;
 }
 
 function primaryLink(item: NavItem, here: Route): string {
@@ -1287,16 +1291,14 @@ function activityView(): string {
 
 function machineSummary(): string {
   const rentals = state.steps?.rentals;
-  const m = state.monitor;
   const live = state.live;
   const running = state.summary?.counts.states.running ?? 0;
   const share = rentals?.ceiling ? Math.min(100, (rentals.spent / rentals.ceiling) * 100) : 0;
   const spend = rentals
-    ? `<div class="card machine-card"><div class="label">Spent on rented GPUs</div><div class="row machine-money"><span class="kpi">${money(rentals.spent)}</span>${rentals.ceiling === null ? "" : `<span class="muted">of a ${money(rentals.ceiling)} ceiling</span>`}</div><div class="bar"><i style="width:${share}%;background:var(--state-done-ink)"></i></div><a class="link-row" href="${ROUTE_PATH.rental}" data-nav>GPU rental settings ${icon("next", "sm")}</a></div>`
+    ? `<div class="card machine-card"><div class="label">Spent on rented GPUs</div><div class="row machine-money"><span class="kpi">${money(rentals.spent)}</span>${rentals.ceiling === null ? "" : `<span class="muted">of a ${money(rentals.ceiling)} ceiling</span>`}</div><div class="bar" role="img" aria-label="${Math.round(share)} % of the ceiling spent"><i style="width:${share}%;background:var(--state-done-ink)"></i></div><a class="link-row" href="${ROUTE_PATH.rental}" data-nav>GPU rental settings ${icon("next", "sm")}</a></div>`
     : "";
-  const gpu = `<div class="card machine-card"><div class="label">Local GPU</div><span class="kpi">${m ? (m.gpu.busy ? "in use" : "idle") : "…"}</span><span class="mono note">${m ? `${m.pipeline.remaining} images left in the queue · one GPU stage at a time` : "checking"}</span></div>`;
   const runner = `<div class="card machine-card"><div class="label">Runner</div><span class="kpi">${running} running</span><span class="badge s-${live ? "done" : "failed"}">${live ? "reachable" : "reconnecting"}</span></div>`;
-  return `<div class="cards machine-summary">${spend}${gpu}${runner}</div>`;
+  return `<div class="cards machine-summary">${spend}${runner}</div>`;
 }
 
 function machineView(): string {
