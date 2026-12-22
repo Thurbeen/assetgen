@@ -94,7 +94,7 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     assert.equal(await browser.evaluate<string>(TURNING), "false");
     await reducedMotion(false);
     await browser.until(`${TURNING} === "true"`, "the model to turn once motion is allowed");
-    await browser.evaluate(`document.querySelector('${HERO}').style.transform = "translateY(-200vh)"`);
+    await browser.evaluate(`document.querySelector('${HERO} .turntable-view').style.transform = "translateY(-200vh)"`);
     await browser.until(`${TURNING} === "false"`, "the model to stop off screen");
   });
 

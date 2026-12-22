@@ -45,8 +45,14 @@ const flatImport = (source: string) =>
       /from '\.\.\/utils\/(\w+)\.js';/g,
       (_, name: string) => `from './${THREE_FILES[`examples/jsm/utils/${name}.js`]}';`,
     );
-for (const [from, to] of Object.entries(THREE_FILES))
-  writeFileSync(join(dist, to), flatImport(readFileSync(join(three, from), "utf8")));
+for (const [from, to] of Object.entries(THREE_FILES)) {
+  const flat = flatImport(readFileSync(join(three, from), "utf8"));
+  const unresolved = [...flat.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]/gms)]
+    .map(([, target]) => target as string)
+    .filter((target) => !Object.values(THREE_FILES).includes(target.replace(/^\.\//, "")));
+  if (unresolved.length) throw new Error(`${from} imports ${unresolved.join(", ")}, which the build does not copy`);
+  writeFileSync(join(dist, to), flat);
+}
 copyFileSync(join(three, "LICENSE"), join(dist, "three.LICENSE.txt"));
 for (const [name, file] of [
   ["addon-fit", "xterm-addon-fit"],

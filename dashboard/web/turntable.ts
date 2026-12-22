@@ -59,6 +59,8 @@ function openViewer(url: string, label: string): Viewer {
     .catch(() => {
       if (!open) return;
       el.dataset.failed = "true";
+      el.removeAttribute("role");
+      el.removeAttribute("aria-label");
       el.textContent = "The model could not be shown.";
     });
   return viewer;
@@ -86,14 +88,7 @@ async function show(
   controls.autoRotateSpeed = TURN_SPEED;
   closers.push(() => {
     controls.dispose();
-    scene.traverse((node) => {
-      const mesh = node as Three.Mesh;
-      mesh.geometry?.dispose();
-      for (const material of [mesh.material ?? []].flat()) {
-        for (const value of Object.values(material)) if (value instanceof three.Texture) value.dispose();
-        material.dispose();
-      }
-    });
+    disposeAll(scene, three);
     renderer.dispose();
     renderer.forceContextLoss();
   });
@@ -148,7 +143,7 @@ async function show(
   });
 
   const model = (await new GLTFLoader().loadAsync(url)).scene;
-  if (!isOpen()) return;
+  if (!isOpen()) return disposeAll(model, three);
   scene.add(model);
   const bounds = new three.Box3().setFromObject(model);
   const centre = bounds.getCenter(new three.Vector3());
@@ -165,4 +160,15 @@ async function show(
   el.dataset.loaded = "true";
   fit();
   pace();
+}
+
+function disposeAll(root: Three.Object3D, three: typeof Three) {
+  root.traverse((node) => {
+    const mesh = node as Three.Mesh;
+    mesh.geometry?.dispose();
+    for (const material of [mesh.material ?? []].flat()) {
+      for (const value of Object.values(material)) if (value instanceof three.Texture) value.dispose();
+      material.dispose();
+    }
+  });
 }

@@ -1925,7 +1925,11 @@ function finishedModel(asset: string): StepFile | undefined {
   const finish = state.stages?.pipeline.stages.at(-1)?.steps ?? [];
   return finish
     .toReversed()
-    .map((name) => stageStepOf(asset, name)?.outputs.findLast((file) => file.media === "model"))
+    .map((name) =>
+      stageStepOf(asset, name)?.outputs.findLast(
+        (file) => file.media === "model" && file.place !== "missing" && file.url,
+      ),
+    )
     .find(Boolean);
 }
 
