@@ -124,10 +124,17 @@ function dialog(html: string, className = ""): HTMLDialogElement {
   return el;
 }
 
-export function choose(html: string, confirm: string): Promise<HTMLFormElement | undefined> {
+export type ChooseOptions = { className?: string; confirmDisabled?: boolean };
+
+export function choose(
+  html: string,
+  confirm: string,
+  options: ChooseOptions = {},
+): Promise<HTMLFormElement | undefined> {
   return new Promise((resolve) => {
     const el = dialog(
-      `${html}<div class="fleet-dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn approve" value="ok">${esc(confirm)}</button></div>`,
+      `${html}<div class="fleet-dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn approve" value="ok"${options.confirmDisabled ? " disabled" : ""}>${esc(confirm)}</button></div>`,
+      options.className,
     );
     el.addEventListener("close", () =>
       resolve(el.returnValue === "ok" ? (el.querySelector("form") ?? undefined) : undefined),

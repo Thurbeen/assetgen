@@ -23,6 +23,7 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { defaultPipelineState } from "./pipeline.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
+import { startRun } from "./runs.ts";
 import { thumbnail } from "./thumbnail.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
@@ -310,24 +311,34 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   return send(res, 405, "text/plain", "method not allowed");
 }
 
-async function settingsRoute(
+type PersonAction = (
+  control: FleetControl,
+  who: string,
+  body: unknown,
+  agentTask: string | undefined,
+) => Promise<unknown>;
+
+async function personRoute(what: string, config: Config, req: IncomingMessage, res: ServerResponse, act: PersonAction) {
+  if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
+  if (headerOf(req, "x-thurcast-fleet") !== "1")
+    return sendJson(res, 403, { error: `a ${what} request must come from the dashboard page` });
+  const control = config.fleet?.control;
+  const who = control && caller(req, control);
+  if (!control || !who)
+    return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
+  await postJson(req, res, async (body) => act(control, who, body, agentTaskOf(req)));
+}
+
+const settingsRoute = (
   dashboard: Dashboard,
   config: Config,
   action: string,
   req: IncomingMessage,
   res: ServerResponse,
-) {
-  if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  if (headerOf(req, "x-thurcast-fleet") !== "1")
-    return sendJson(res, 403, { error: "a Settings request must come from the dashboard page" });
-  const control = config.fleet?.control;
-  const who = control && caller(req, control);
-  if (!control || !who)
-    return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
-  await postJson(req, res, (body) =>
-    settingsAction(dashboard, config, control, who, action, body, process.env, agentTaskOf(req)),
+) =>
+  personRoute("Settings", config, req, res, (control, who, body, agentTask) =>
+    settingsAction(dashboard, config, control, who, action, body, process.env, agentTask),
   );
-}
 
 const SHUTDOWN_GRACE_MS = 10_000;
 
@@ -475,6 +486,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await answer(res, () => ROUTES["GET /api/settings/rental"](scope));
       if (path.startsWith("/api/settings/"))
         return await settingsRoute(dashboard, config, path.slice("/api/settings/".length), req, res);
+      if (req.method === "POST" && path === "/api/runs/start")
+        return await personRoute("Start a run", config, req, res, (control, who, body, agentTask) =>
+          startRun(config, control, who, body, agentTask),
+        );
       if (!config.fleet && path === "/api/fleet") return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
