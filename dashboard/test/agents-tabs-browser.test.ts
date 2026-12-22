@@ -29,10 +29,10 @@ const CORAL = `(() => {
 
 const AGENT_FOLDS = `[...document.querySelectorAll(".pf-doors")].map((doors) => {
   const fold = doors.closest("details");
-  return { closed: Boolean(fold) && !fold.open, label: fold?.querySelector(":scope > summary")?.textContent.trim() ?? "", shared: Boolean(fold?.matches(".agents-fold")) };
+  return { closed: Boolean(fold) && !fold.open, label: fold?.querySelector(":scope > summary")?.textContent.trim() ?? "", shared: Boolean(fold?.matches(".agents-fold")), nested: Boolean(fold?.parentElement?.closest("details")) };
 })`;
 
-type Fold = { closed: boolean; label: string; shared: boolean };
+type Fold = { closed: boolean; label: string; shared: boolean; nested: boolean };
 
 function emptyFleet() {
   const command = join(tempDir("dashboard-agents-tabs-fleet"), "fleet");
@@ -154,7 +154,11 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
       const folds = await browser.evaluate<Fold[]>(AGENT_FOLDS);
       assert.ok(folds.length > 0, `${path}: a For agents panel`);
       for (const fold of folds)
-        assert.deepEqual(fold, { closed: true, label: "For agents: file, command, route", shared: true }, path);
+        assert.deepEqual(
+          fold,
+          { closed: true, label: "For agents: file, command, route", shared: true, nested: false },
+          path,
+        );
       const last = `[...document.querySelectorAll(".agents-fold")].at(-1)`;
       await browser.evaluate(`${last}.querySelector(":scope > summary").click()`);
       await browser.until(`${last}.open && (${VISIBLE})(${last}.querySelector("pre"))`, `${path}: opens`);

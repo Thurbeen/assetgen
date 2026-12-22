@@ -1896,7 +1896,13 @@ function assetStages(asset: string): string {
 function assetAgents(asset: string): string {
   const chosen = filters().get("stage") ?? boardRow(asset)?.stage ?? state.board?.columns[0]?.id ?? "";
   const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
-  return `<details class="fold asset-agents"><summary>For agents: file, command, route</summary>${doorsPanel(doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], { project: pipelineContext().project, fill: { ASSET: asset, STAGE: steps[0] ?? chosen } }), "The same asset for an agent")}</details>`;
+  return doorsPanel(
+    doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], {
+      project: pipelineContext().project,
+      fill: { ASSET: asset, STAGE: steps[0] ?? chosen },
+    }),
+    "The same asset for an agent",
+  );
 }
 
 function stepBlock(asset: string, name: string): string {

@@ -140,7 +140,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       return {
         turntable: Boolean(panel.querySelector('.asset-hero [data-turntable]')),
         stages: panel.querySelectorAll('.asset-stages [data-stage]').length,
-        agents: Boolean(panel.querySelector('details.asset-agents:not([open]) .pf-doors')),
+        agents: Boolean(panel.querySelector('details.agents-fold:not([open]) .pf-doors')),
         onScreen: r.top >= 0 && r.bottom <= innerHeight,
       };
     })()`);
