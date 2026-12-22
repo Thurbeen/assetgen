@@ -22,7 +22,7 @@ const chromium = findChromium();
 type Manifest = {
   kind: string;
   metadata: { name: string; labels: Record<string, string> };
-  spec: { brief: string; dispatch: boolean };
+  spec: { brief: string; dispatch: boolean; harness?: string; workspace?: string[] };
 };
 
 describe("spawning an agent from the Agents page", {
@@ -88,7 +88,7 @@ describe("spawning an agent from the Agents page", {
       `#!/bin/sh
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
-  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; cat > '${join(root, "applied")}'/$(date +%s%N).json; echo '{}';;
+  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; manifest='${join(root, "applied")}'/$(date +%s%N).json; cat > "$manifest"; if grep -q refused-asset "$manifest"; then rm "$manifest"; echo "error: Task/refused: spec.harness is missing, and the TaskConfig default gives none" >&2; exit 1; fi; echo '{}';;
   "list "*) echo '[]';;
   *) echo '{}';;
 esac
@@ -104,6 +104,7 @@ esac
           command: [fleet],
           labels: { step: "thurcast.dev/step", asset: "thurcast.dev/asset" },
           orchestration: true,
+          spawn: { harness: "worker-harness", workspace: ["git+https://example.test/tools.git#main"] },
           templates: { broken: join(root, "broken.json") },
           access: { secret_file: join(root, "secret") },
         },
@@ -145,6 +146,8 @@ esac
     const [task] = created.items;
     assert.equal(task.kind, "Task");
     assert.equal(task.spec.dispatch, false);
+    assert.equal(task.spec.harness, "worker-harness");
+    assert.deepEqual(task.spec.workspace, ["git+https://example.test/tools.git#main"]);
     assert.equal(task.metadata.labels["thurcast.dev/project"], "default");
     assert.equal(task.metadata.labels["thurcast.dev/role"], "Asset generator");
     assert.equal(task.metadata.labels["thurcast.dev/step"], "batch-a");
@@ -205,6 +208,20 @@ esac
       "a toast saying the dashboard did not answer",
     );
     await browser.until(`!document.querySelector("[data-action=spawn-dispatch]").disabled`, "the panel to unlock");
+  });
+
+  test("when Fleet refuses the Task, its own reason reaches the page", async () => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    const answer = await browser.evaluate<{
+      status: number;
+      error: string;
+    }>(`fetch(location.pathname.replace(/agents$/, "api/fleet/start"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Thurcast-Fleet": "1", "X-Thurcast-Secret": ${JSON.stringify(SECRET)} },
+      body: JSON.stringify({ template: "asset-generator", variables: { name: "refused-one", stage: "batch-a", assets: "refused-asset" } }),
+    }).then(async (res) => ({ status: res.status, error: (await res.json()).error }))`);
+    assert.equal(answer.status, 502);
+    assert.match(answer.error, /spec\.harness is missing/);
   });
 
   test("assets that are only commas are refused", async () => {

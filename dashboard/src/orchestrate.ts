@@ -78,13 +78,18 @@ export function caller(req: IncomingMessage, control: FleetControl): string | un
 
 export const ignoreClosedPipe = () => {};
 
-export function runFleet(fleet: Fleet, args: string[], stdin?: string): Promise<{ code: number; stdout: string }> {
+export function runFleet(
+  fleet: Fleet,
+  args: string[],
+  stdin?: string,
+): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = execFile(
       fleet.command[0],
       [...fleet.command.slice(1), ...args],
       { timeout: FLEET_TIMEOUT_MS, maxBuffer: 16 << 20 },
-      (error, stdout) => resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout }),
+      (error, stdout, stderr) =>
+        resolve({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr }),
     );
     child.stdin?.on("error", ignoreClosedPipe);
     child.stdin?.end(stdin ?? "");
@@ -153,9 +158,12 @@ const limitsOfStore = (config: Config) => ({
 });
 
 function builtInContext(config: Config) {
-  const { labels } = config.fleet as Fleet;
+  const { labels, spawn } = config.fleet as Fleet;
   const { cap, rentals } = limitsOfStore(config);
   return [
+    spawn.workspace.length
+      ? `Its workspace: ${spawn.workspace.join(", ")}, with ${spawn.harness ? `the ${spawn.harness} harness` : "Fleet's default harness"}`
+      : "No workspace: set fleet.spawn.workspace in the dashboard config to start a built-in agent",
     `The ${NAME} skill: how to run the pipeline, read a stage and tune it`,
     `This project: ${config.id} (${config.name}), its store ${config.store}`,
     `The ${NAME} command line, pointed at the project with --project ${config.id}`,
@@ -173,9 +181,20 @@ const assetList = (value: string) =>
     .filter(Boolean)
     .join(",");
 
+const SPAWN_WORKSPACE_SETTING = "fleet.spawn.workspace";
+
+const fleetReason = (stderr: string) =>
+  stderr
+    .split("\n")
+    .find((line) => line.startsWith("error: "))
+    ?.slice("error: ".length)
+    .trim();
+
 function builtInTemplate(config: Config, id: string): Template {
   const known = BUILT_IN[id];
-  const { labels } = config.fleet as Fleet;
+  const { labels, spawn } = config.fleet as Fleet;
+  if (!spawn.workspace.length)
+    throw new Refused(400, `set ${SPAWN_WORKSPACE_SETTING} in the dashboard config to start a built-in agent`);
   const { cap } = limitsOfStore(config);
   const taskLabels: Record<string, string> = { [labels.role]: known.label };
   if (labels.step) taskLabels[labels.step] = "{{stage}}";
@@ -196,7 +215,7 @@ function builtInTemplate(config: Config, id: string): Template {
         apiVersion: "fleet/v1alpha1",
         kind: "Task",
         metadata: { name: "{{name}}", labels: taskLabels },
-        spec: { brief },
+        spec: { brief, ...(spawn.harness ? { harness: spawn.harness } : {}), workspace: spawn.workspace },
       } as Manifest,
     ],
   };
@@ -226,6 +245,8 @@ const limitsOf = (manifest: Manifest) => {
 export function templates(config: Config) {
   const control = (config.fleet as Fleet).control;
   const context = builtInContext(config);
+  const { spawn } = config.fleet as Fleet;
+  const needs = spawn.workspace.length ? {} : { needs: SPAWN_WORKSPACE_SETTING };
   return {
     templates: [
       ...Object.entries(BUILT_IN).map(([name, known]) => ({
@@ -234,6 +255,7 @@ export function templates(config: Config) {
         label: known.label,
         note: known.note,
         context,
+        ...needs,
         budget: BUILT_IN_BUDGET,
         variables: BUILT_IN_VARIABLES,
         tasks: [],
@@ -315,7 +337,11 @@ export async function fleetAction(config: Config, who: string, action: string, b
       if (created.code !== 0) {
         for (const name of made) await runFleet(fleet, ["delete", "task", name]);
         if (created.code === NAME_TAKEN) throw new Refused(409, `a Task named ${names[i]} already exists`);
-        throw new Refused(502, `fleet apply failed with exit code ${created.code}`);
+        const reason = fleetReason(created.stderr);
+        throw new Refused(
+          502,
+          reason ? `Fleet refused ${names[i]}: ${reason}` : `fleet apply failed with exit code ${created.code}`,
+        );
       }
       made.push(names[i]);
     }
