@@ -293,11 +293,6 @@ main:focus-visible {
   background: var(--surface);
   color: var(--muted);
 }
-.count.zero {
-  background: none;
-  border-color: transparent;
-  color: var(--faint);
-}
 .count.hot {
   color: #1a0e08;
   background: var(--ember);
@@ -3363,8 +3358,8 @@ div.stage-col {
   width: 44px;
   height: 44px;
   border-radius: 13px;
-  background: var(--proj);
-  color: #06221f;
+  background: hsl(var(--chip-hue) 70% 72%);
+  color: #08090b;
   font: 800 16px / 1 var(--display);
 }
 .side-head {
@@ -3372,7 +3367,6 @@ div.stage-col {
 }
 .switcher {
   position: relative;
-  margin: 6px 0 0;
 }
 .switcher summary {
   display: grid;
@@ -3408,7 +3402,8 @@ div.stage-col {
 .switcher-list {
   position: absolute;
   z-index: 30;
-  inset: calc(100% + 6px) 0 auto;
+  inset: calc(100% + 6px) auto auto 0;
+  width: max(100%, min(320px, calc(100vw - 28px)));
   margin: 0;
   padding: 6px;
   list-style: none;
@@ -3582,10 +3577,15 @@ div.stage-col {
   .appbar {
     position: sticky;
     top: 0;
-    z-index: 30;
+    z-index: 45;
     min-height: 56px;
     padding: var(--safe-top) calc(96px + var(--safe-right)) 0 calc(14px + var(--safe-left));
     background: var(--g0);
+  }
+  .switcher-list {
+    position: fixed;
+    inset: calc(56px + var(--safe-top)) calc(14px + var(--safe-right)) auto calc(14px + var(--safe-left));
+    width: auto;
   }
   .appbar .project-mark {
     display: grid;
@@ -3648,7 +3648,8 @@ div.stage-col {
     gap: 8px;
   }
   .machine-pill b,
-  .machine-pill h2 {
+  .machine-pill h2,
+  .machine-pill li.hot a.note {
     display: none;
   }
 }

@@ -53,13 +53,13 @@ describe("the three empty states", {
   });
 
   const cases = [
-    ["Review at zero", "/review"],
-    ["a project with no asset", "/assets"],
-    ["Agents with no agent", "/agents"],
+    ["Review at zero", "/review", "location.pathname === '/p/meadow/pipeline'"],
+    ["a project with no asset", "/assets", "location.pathname === '/p/meadow/pipeline'"],
+    ["Agents with no agent", "/agents", "document.querySelector('#main .spawn')"],
   ] as const;
 
   for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]] as Viewport[])
-    for (const [what, path] of cases)
+    for (const [what, path, followed] of cases)
       test(`${what} draws one sentence and one button at ${viewport.name}`, async () => {
         await browser.viewport(viewport);
         await browser.open(`${dashboard.base}/p/meadow${path}`, "document.querySelector('#main .empty-state')");
@@ -70,5 +70,7 @@ describe("the three empty states", {
         assert.match(shown.sentences[0] as string, /^[^.!?]+[.!?]$/, "the text is one sentence");
         assert.equal(shown.controls.length, 1, `one button: ${shown.controls.join(" | ")}`);
         if (path === "/review") assert.deepEqual(shown.counts, [], "no badge count at zero");
+        await browser.evaluate(`document.querySelector("#main .empty-state :is(a, button)").click()`);
+        await browser.until(followed, `${what}: its button leads on`);
       });
 });

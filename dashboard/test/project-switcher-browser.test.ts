@@ -129,11 +129,8 @@ describe("the project switcher, and each project's state kept apart", {
 
   test("Settings says which sections are this project's and which every project shares", async () => {
     await browser.open(`${dashboard.base}/p/meadow/settings#compute`, "document.querySelector('.settings-nav')");
-    assert.equal(
-      await browser.evaluate<string>(
-        `document.querySelector('${switcher} a[href^="/p/harbor/"]').getAttribute('href')`,
-      ),
-      "/p/harbor/settings/rental",
+    await browser.until(
+      `document.querySelector('${switcher} a[href^="/p/harbor/"]')?.getAttribute('href') === "/p/harbor/settings/rental"`,
       "switching keeps the section",
     );
     const groups = await browser.evaluate<[string, string[]][]>(

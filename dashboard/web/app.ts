@@ -1613,7 +1613,7 @@ function reviewView(): string {
   if (!item && all)
     return `${header}${banner}<div class="empty">${icon("empty")}<p>${esc(openAsset())} is not a drawn asset in this store.</p></div>`;
   if (!item) {
-    return `${header}${banner}${caughtUp()}`;
+    return `${header}${banner}${caughtUp(qaBacklog(state.review))}`;
   }
   const views = Object.keys(item.views);
   if (!views.includes(state.reviewView)) state.reviewView = views[0];
@@ -1655,7 +1655,7 @@ function reviewView(): string {
       ${provenancePanel(shown.path)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
-        <button class="btn approve block${settled ? " stamped" : ""}" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
+        <button class="btn approve block${recording ? " stamped" : ""}" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
@@ -1762,7 +1762,7 @@ function galleryView(): string {
   };
   const grid = tiles.length
     ? `<div class="gallery-grid">${tiles.map(tile).join("")}</div>`
-    : total === 0
+    : total === 0 && state.board
       ? emptyState(
           "gallery",
           "No assets yet",
@@ -2064,8 +2064,9 @@ function agentsView(): string {
   const panel = spawnPanel(control, spawnContext());
   if (!state.fleet) return `${intro}${panel}${waitingFor("fleet", "Loading Fleet…")}`;
   const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
+  if (!selected && panel) return `${intro}${panel}${audit}`;
   if (!selected)
-    return `${intro}${panel}${emptyState(
+    return `${intro}${emptyState(
       "fleet",
       "No agent yet",
       "An agent runs batches, fixes a palette or answers findings for this project while you watch.",
@@ -3846,16 +3847,16 @@ function waitingPill(linked: boolean): string {
     : `<span class="pill-waiting" data-waiting-count="${n}">${text}</span>`;
 }
 
-const caughtUp = () =>
-  emptyState(
-    "approved",
-    "All caught up",
-    "Nothing waits for you: a decision lands here when an asset reaches a gate.",
-    {
-      label: "Watch the pipeline",
-      href: ROUTE_PATH.workflow,
-    },
-  );
+const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
+  review.waitingQa.length || review.openFindings.length
+    ? `Nothing waits for you here, while ${review.waitingQa.length} assets wait for QA and ${review.openFindings.length} have open findings.`
+    : undefined;
+
+const caughtUp = (sentence = "Nothing waits for you: a decision lands here when an asset reaches a gate.") =>
+  emptyState("approved", "All caught up", sentence, {
+    label: "Watch the pipeline",
+    href: ROUTE_PATH.workflow,
+  });
 
 function inboxView(): string {
   const intro = placeIntro(
