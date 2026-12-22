@@ -163,6 +163,12 @@ describe("the Agents page", {
       ),
       false,
     );
+    assert.equal(
+      await browser.evaluate<string>(
+        `getComputedStyle(document.querySelector(".agent-terminal [data-action=terminal-type]")).display`,
+      ),
+      "none",
+    );
   });
 
   test("the agent's stage and assets link to their pages", async () => {

@@ -496,6 +496,14 @@ function openTerminal(task: string): Docked {
   el.className = "agent-terminal";
   el.setAttribute("aria-label", `Terminal of ${task}`);
   el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span><button class="btn ghost" type="button" data-action="terminal-type" hidden>Type into this session</button><button class="btn ghost" type="button" data-action="terminal-wide" aria-pressed="false">Full width</button><button class="btn ghost" type="button" data-action="terminal-full" aria-pressed="false">Full screen</button></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
+  el.querySelector("[data-action=terminal-wide]")?.addEventListener("click", () => {
+    wide = !wide;
+    showWidth(el);
+  });
+  el.querySelector("[data-action=terminal-full]")?.addEventListener("click", () => {
+    full = !full;
+    showWidth(el);
+  });
   const alive = { open: true };
   const abort = new AbortController();
   const close = () => {
@@ -718,14 +726,6 @@ async function stream(
     }
   };
   switchButton.addEventListener("click", () => void toggleTyping());
-  head.querySelector("[data-action=terminal-wide]")?.addEventListener("click", () => {
-    wide = !wide;
-    showWidth(el);
-  });
-  head.querySelector("[data-action=terminal-full]")?.addEventListener("click", () => {
-    full = !full;
-    showWidth(el);
-  });
   observer.observe(holder);
   closers.push(() => {
     clearTimeout(debounce);
