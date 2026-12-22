@@ -217,7 +217,16 @@ main:focus-visible {
 }
 
 .page {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+}
+.main {
+  flex: 1;
+}
+.main:has(> .empty-state) {
+  display: flex;
+  flex-direction: column;
 }
 .appbar,
 .seg {
@@ -5726,8 +5735,10 @@ div.stage-col {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  flex: 1;
   gap: 12px;
-  margin: 48px auto;
+  margin: 24px auto;
   max-width: 420px;
   text-align: center;
 }
