@@ -1,4 +1,10 @@
-import { lookupAccountKey, lookupRentalKey } from "./keychain.ts";
+import {
+  type KeychainLookup,
+  lookupAccountKey,
+  lookupAccountKeyAsync,
+  lookupRentalKey,
+  lookupRentalKeyAsync,
+} from "./keychain.ts";
 import { adapterOf } from "./registry.ts";
 import { RUNPOD_ADAPTER } from "./runpod.ts";
 import type { RentalAccount, RentalInstance, RentalSettings } from "./schema.ts";
@@ -39,6 +45,23 @@ export const accountOfRecord = (record: RentalInstance, rentals: RentalSettings 
 export const keyVariableOf = (account: RentalAccount, rentals: RentalSettings | undefined): string | undefined =>
   isFirstOfItsProvider(account, rentals) ? adapterOf(account.provider)?.keyVariable : undefined;
 
+const readsTheFirstKey = (account: RentalAccount, rentals: RentalSettings | undefined) =>
+  isFirstOfItsProvider(account, rentals) && account.provider === RUNPOD_ADAPTER.id;
+
+export async function accountKeyAsync(
+  account: RentalAccount,
+  rentals: RentalSettings | undefined,
+  env: NodeJS.ProcessEnv,
+  timeoutMs?: number,
+): Promise<KeychainLookup> {
+  const variable = keyVariableOf(account, rentals);
+  const fromEnv = variable === undefined ? undefined : env[variable];
+  if (fromEnv) return { status: "found", key: fromEnv };
+  const own = await lookupAccountKeyAsync(env, account, timeoutMs);
+  if (own.status !== "absent" || !readsTheFirstKey(account, rentals)) return own;
+  return lookupRentalKeyAsync(env, timeoutMs);
+}
+
 export function accountKey(
   account: RentalAccount,
   rentals: RentalSettings | undefined,
@@ -46,6 +69,7 @@ export function accountKey(
 ): string | undefined {
   const variable = keyVariableOf(account, rentals);
   const fromEnv = variable === undefined ? undefined : env[variable];
-  const usesTheFirstKey = isFirstOfItsProvider(account, rentals) && account.provider === RUNPOD_ADAPTER.id;
-  return fromEnv || lookupAccountKey(env, account) || (usesTheFirstKey ? lookupRentalKey(env) : undefined);
+  return (
+    fromEnv || lookupAccountKey(env, account) || (readsTheFirstKey(account, rentals) ? lookupRentalKey(env) : undefined)
+  );
 }

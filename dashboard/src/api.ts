@@ -6,6 +6,7 @@ import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { fleetControlSummary } from "./orchestrate.ts";
 import { assetTimeline, findings, Refused, reviewState } from "./review.ts";
+import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
 import {
   designPick,
@@ -96,6 +97,7 @@ export const ROUTES = {
   "GET /api/steps": ({ config }: Scope) => steps(config),
   "GET /api/asset": timeline,
   "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),
+  "GET /api/settings/rental": ({ config, env }: Scope) => rentalState(config, env),
   "GET /api/estimate": ({ config }: Scope, input: Input) =>
     runEstimate(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
   "POST /api/designs/pick": ({ config, agentTask }: Scope, body: unknown) => designPick(config, body, agentTask),

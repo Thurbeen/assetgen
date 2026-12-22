@@ -33,6 +33,10 @@ export const OPTIONS = {
   seed: { type: "string" },
   try: { type: "string" },
   set: { type: "string", multiple: true },
+  provider: { type: "string" },
+  label: { type: "string" },
+  "base-url": { type: "string" },
+  ceiling: { type: "string" },
   check: { type: "boolean", default: false },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
@@ -56,7 +60,8 @@ type Command = {
 
 const arity = (usage: string) => {
   const words = usage.split(" ").slice(2);
-  return [words.filter((word) => !word.startsWith("[")).length, words.length] as const;
+  const fewest = words.filter((word) => !word.startsWith("[")).length;
+  return [fewest, words.some((word) => word.endsWith("...")) ? Infinity : words.length] as const;
 };
 
 const store = (call: Call) => call.scope().config.store;
@@ -377,6 +382,76 @@ export const COMMANDS: Record<string, Command> = {
       result.ok ? "done" : `refused: ${(result.problems ?? []).join("; ")}`,
     failed: (result: { ok: boolean }) => !result.ok,
   },
+};
+
+const RENTAL_ACCOUNT_VERBS = ["list", "add", "key", "test", "enable", "disable", "remove"];
+
+type RentalState = Awaited<ReturnType<(typeof ROUTES)["GET /api/settings/rental"]>>;
+
+const rentalChange = (call: Call, action: string, body: unknown) => {
+  const { dashboard, config, env, agentTask } = call.scope();
+  return settingsAction(
+    dashboard,
+    config,
+    config.fleet?.control,
+    `cli:${userInfo().username}`,
+    `rental/${action}`,
+    body,
+    env,
+    agentTask,
+  );
+};
+
+const readStdin = (): string => {
+  try {
+    return readFileSync(0, "utf8").trim();
+  } catch {
+    throw new Usage("rental account key reads the key on stdin");
+  }
+};
+
+function rentalAccount(call: Call) {
+  const [verb = "", id] = call.args;
+  if (!RENTAL_ACCOUNT_VERBS.includes(verb)) throw new Usage(`rental account takes ${RENTAL_ACCOUNT_VERBS.join(", ")}`);
+  if (verb === "list") return ROUTES["GET /api/settings/rental"](call.scope());
+  if (!id) throw new Usage(`rental account ${verb} needs an account id`);
+  if (verb === "add") {
+    const ceiling = call.values.ceiling === undefined ? undefined : Number(call.values.ceiling);
+    return rentalChange(call, "accounts", {
+      id,
+      provider: call.values.provider ?? "",
+      ...(call.values.label === undefined ? {} : { label: call.values.label }),
+      ...(call.values["base-url"] === undefined ? {} : { baseUrl: call.values["base-url"] }),
+      ...(ceiling === undefined ? {} : { ceiling }),
+    });
+  }
+  return rentalChange(call, `accounts/${encodeURIComponent(id)}/${verb}`, verb === "key" ? { key: readStdin() } : {});
+}
+
+const accountLine = (account: RentalState["accounts"][number]) =>
+  `${account.id}  ${account.provider}  key ${account.key}  ${account.enabled ? "enabled" : "disabled"}  spent $${account.spent.toFixed(2)}${account.ceiling === null ? "" : ` of $${account.ceiling}`}`;
+
+COMMANDS["rental provider"] = {
+  usage: "rental provider list",
+  help: "the GPU providers this build has an adapter for",
+  run: async (call) => {
+    if (call.args[0] !== "list") throw new Usage("rental provider takes list");
+    return (await ROUTES["GET /api/settings/rental"](call.scope())).providers;
+  },
+  line: (providers: { id: string; label: string }[]) => providers.map((p) => `${p.id}  ${p.label}`).join("\n"),
+};
+COMMANDS["rental account"] = {
+  usage: "rental account list|add|key|test|enable|disable|remove [ID]",
+  help: "the rental accounts: list; add ID --provider P [--label L] [--base-url URL] [--ceiling USD]; key ID reads the key on stdin into the keychain; test ID checks the key and rents nothing; enable, disable or remove ID",
+  run: rentalAccount,
+  line: (result: RentalState | { ok: boolean; message?: string }) =>
+    "accounts" in result ? result.accounts.map(accountLine).join("\n") : (result.message ?? "done"),
+};
+COMMANDS["rental order"] = {
+  usage: "rental order ID...",
+  help: "the order the rental accounts are asked in",
+  run: (call) => rentalChange(call, "order", { order: call.args }),
+  line: (result: { order: string[] }) => result.order.join(" "),
 };
 
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];

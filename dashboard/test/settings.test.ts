@@ -77,7 +77,7 @@ describe("the Settings page's server", () => {
   const post = (path: string, body: unknown, headers: Record<string, string> = { "x-thurcast-secret": SECRET }) =>
     fetch(`${base}/p/lantern/api/settings/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", ...headers },
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", origin: base, ...headers },
       body: JSON.stringify(body),
     });
   const argv = () => (existsSync(join(root, "argv.log")) ? readFileSync(join(root, "argv.log"), "utf8") : "");
@@ -223,7 +223,12 @@ describe("the Settings page's server", () => {
   test("a project of another id does not change this project's store", async () => {
     const res = await fetch(`${base}/p/ghost/api/settings/rentals`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
+      headers: {
+        "content-type": "application/json",
+        "x-thurcast-fleet": "1",
+        "x-thurcast-secret": SECRET,
+        origin: base,
+      },
       body: JSON.stringify({ enabled: true }),
     });
     assert.equal(res.status, 409);

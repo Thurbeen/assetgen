@@ -12,6 +12,7 @@ export type Stage = {
   step_kind?: StepKind;
   place?: Place;
   gpu?: string;
+  account?: string;
   storage?: "store" | "bulk";
   worker?: string;
   model?: string;
@@ -276,6 +277,7 @@ export type PipelineContext = {
   bulk?: string | null;
   storageHref: string;
   rentalsHref: string;
+  accountAsked?: (named: string | undefined) => string | undefined;
 };
 
 const ic = (key: IconKey) => `<svg class="ic sm" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
@@ -1030,6 +1032,13 @@ const folderOf = (stage: Stage, context: PipelineContext) =>
       ? `${context.store ?? "the store"}/ASSET/`
       : "The runner picks the folder";
 
+const askedNote = (stage: Stage, context: PipelineContext) => {
+  const asked = context.accountAsked?.(stage.account);
+  return asked === undefined
+    ? "No enabled rental account has a key."
+    : `It would ask the account <b class="mono">${esc(asked)}</b>.`;
+};
+
 export const CONCERNS: Record<Concern, ConcernPage> = {
   "step-kinds": {
     label: "Step kinds",
@@ -1105,8 +1114,10 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         ),
         note: `<span>${
           rentedOff
-            ? `Rentals are off, so this stage waits. Turn them on in <a href="${context.rentalsHref}" data-nav>GPU rental</a>.`
-            : esc(PLACE_NOTE[stage.place ?? ""])
+            ? `Rentals are off, so this stage waits. Turn them on in <a href="${context.rentalsHref}" data-nav>GPU rental</a>. ${askedNote(stage, context)}`
+            : stage.place === "rented-gpu"
+              ? `${esc(PLACE_NOTE["rented-gpu"])}. ${askedNote(stage, context)}`
+              : esc(PLACE_NOTE[stage.place ?? ""])
         }</span><span class="pf-inline">${labelled("GPU name", text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"))}${labelled("Worker", text("worker", stage.worker, `Worker of ${stage.label}`, off))}</span>`,
         warn: rentedOff,
       };
