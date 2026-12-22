@@ -217,10 +217,13 @@ describe("pop-up menus close and the focus stays where the person works", {
   for (const safeTop of [0, 30])
     test(`on a scrolled Settings page the settings menu and a scroll target sit below the top bar, ${safeTop}px notch`, async () => {
       await browser.viewport(viewport("desktop"));
-      await browser.open(`${base}/p/demo/settings/pipeline`, "document.querySelector('.settings-nav a')");
+      await browser.open(
+        `${base}/p/demo/settings/pipeline`,
+        "document.querySelector('.settings-nav a') && document.querySelector('.pl-row')",
+      );
       await notch(safeTop);
       await browser.evaluate(`(() => {
-        document.querySelector('#main').style.minHeight = '3000px';
+        document.querySelector('.settings-shell').style.minHeight = '3000px';
         const target = document.createElement('div');
         target.id = 'scroll-target';
         target.style.cssText = 'position: absolute; top: 1500px; width: 10px; height: 10px';
