@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -50,7 +59,7 @@ describe("the onboarding wizard in a browser", {
 
   for (const viewport of SIZES)
     test(`walks every step to the new project's Pipeline at ${viewport.name} size`, async () => {
-      const root = mkdtempSync(join(tmpdir(), "thurcast-wizard-"));
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "thurcast-wizard-")));
       const home = join(root, "home");
       const bin = join(root, "bin");
       mkdirSync(join(home, ".config", "thurcast"), { recursive: true });
