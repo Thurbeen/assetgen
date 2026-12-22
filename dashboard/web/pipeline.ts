@@ -1052,11 +1052,12 @@ const ON_FAIL_PILLS = [
 
 function limitsSummary(stage: Stage): string {
   const onFail = ON_FAIL_PILLS.find(([value]) => value === (stage.on_fail ?? ""))?.[1];
+  const next =
+    stage.on_pass === "done" ? "done" : editor.draft?.stages.find((s) => s.id === stage.on_pass)?.label ?? stage.on_pass;
   const parts = [
-    stage.tries === undefined ? "" : `${stage.tries} tries`,
-    stage.cost_cap === undefined ? "" : `$${stage.cost_cap} cap`,
+    ...NUMBERS.flatMap(([key]) => (stage[key] === undefined ? [] : [`${LIMIT_LABELS[key].toLowerCase()} ${stage[key]}`])),
     stage.on_fail ? `fails: ${onFail?.toLowerCase()}` : "",
-    stage.on_pass ? `then ${stage.on_pass}` : "",
+    stage.on_pass ? `then ${next}` : "",
   ].filter(Boolean);
   return parts.join(" · ") || "Defaults";
 }

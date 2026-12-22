@@ -224,8 +224,15 @@ describe("Settings in five pages, in a browser", {
       await browser.evaluate<string>(
         `document.querySelector('.pf-row[data-stage="cutout"] details[data-open-all] summary').textContent`,
       ),
-      /5 tries/,
+      /tries 5/,
     );
+    await setField("cutout", "timeout_min", "40");
+    await setField("cutout", "on_pass", "finish");
+    const summary = await browser.evaluate<string>(
+      `document.querySelector('.pf-row[data-stage="cutout"] details[data-open-all] summary').textContent`,
+    );
+    assert.match(summary, /minutes 40/);
+    assert.match(summary, /then Finish/);
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
   });
 
