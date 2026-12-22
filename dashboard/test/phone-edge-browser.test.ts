@@ -97,6 +97,14 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
             `[...document.querySelectorAll('.rv-film img')].length > 0 && [...document.querySelectorAll('.rv-film img')].every((i) => i.complete)`,
             "the Review thumbnails",
           );
+        if (path === "/review")
+          assert.deepEqual(
+            await browser.evaluate<number[]>(
+              "[...document.querySelectorAll('.rv-film .inbox-item')].map((e) => Math.round(e.getBoundingClientRect().width)).filter((w) => w < 44)",
+            ),
+            [],
+            "every film thumbnail stays a 44 px touch target",
+          );
         if (path === "/pipeline")
           await browser.until("document.querySelectorAll('.next-minis .pic').length > 1", "the next decision's views");
         await browser.until("document.querySelector('.machine-pulse')", "the machine dot");

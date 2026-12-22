@@ -5157,16 +5157,13 @@ div.stage-col {
     pointer-events: none;
   }
   .rv-film {
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 10px 4px 4px;
   }
   .inbox-item {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: 48px;
-    width: auto;
-    height: auto;
-    aspect-ratio: 1;
+    width: 44px;
+    height: 44px;
   }
   .rv .inbox-detail {
     overflow: visible;
