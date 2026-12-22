@@ -74,17 +74,31 @@ function cardsWanted(stage: Stage, places: Record<string, string>, base: string)
   ];
 }
 
+const CONCERN_OF: Record<string, string> = {
+  "step-kind": "step-kinds",
+  compute: "compute",
+  gate: "gates",
+  storage: "storage",
+};
+
+const pickIn = (card: string, value: string) => `(() => {
+  const select = document.querySelector('.stage-panel [data-card="${card}"] select');
+  select.value = ${JSON.stringify(value)};
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+})()`;
+
 const readPanel = `(() => {
   const panel = document.querySelector('.stage-panel');
+  const concernOf = ${JSON.stringify(CONCERN_OF)};
   return {
     stage: panel?.dataset.stage ?? '',
     cards: [...(panel?.querySelectorAll('[data-card]') ?? [])].map((card) => ({
       card: card.dataset.card,
       value: card.dataset.value,
-      shown: card.querySelector('.stage-answer-v')?.textContent ?? '',
-      href: new URL(card.querySelector('a').href).pathname,
+      shown: card.querySelector('.stage-answer-v')?.textContent ?? 'select:' + card.querySelector('select')?.value,
+      href: new URL(panel.querySelector('.stage-settings a[data-concern="' + concernOf[card.dataset.card] + '"]').href).pathname,
     })),
-    limits: new URL(panel?.querySelector('.stage-limits a')?.href ?? location.href).pathname,
+    limits: new URL(panel?.querySelector('.stage-settings a[data-concern="limits"]')?.href ?? location.href).pathname,
     doors: panel?.querySelector('.pf-doors pre')?.textContent ?? '',
   };
 })()`;
@@ -123,18 +137,24 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     const shown = saved.pipeline.stages.filter((stage) => stage.board !== false);
     assert.ok(shown.some((stage) => stage.kind === "gate"));
     assert.ok(shown.some((stage) => stage.kind !== "gate"));
-    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.stage-panel .pf-doors')");
-    await browser.evaluate(
-      `document.querySelector('.stage-panel [data-action="capability-door"][data-door="file"]').click()`,
-    );
-    for (const stage of shown) {
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
+    for (const [n, stage] of shown.entries()) {
       await browser.evaluate(`document.querySelector('[data-row="${stage.id}"] [data-action="stage-pick"]').click()`);
+      if (n === 0) {
+        await browser.until(`document.querySelector('.stage-panel .pf-doors')`, "the agent doors");
+        await browser.evaluate(
+          `document.querySelector('.stage-panel [data-action="capability-door"][data-door="file"]').click()`,
+        );
+      }
       await browser.until(
         `document.querySelector('.stage-panel')?.dataset.stage === ${JSON.stringify(stage.id)} && !document.querySelector('.stage-panel .pf-doors pre').textContent.includes('Loading')`,
         `the panel of ${stage.id}`,
       );
       const panel = await browser.evaluate<Panel>(readPanel);
-      assert.deepEqual(panel.cards, cardsWanted(stage, saved.places, "/p/orchard"), stage.id);
+      const wanted = cardsWanted(stage, saved.places, "/p/orchard").map((c, i) =>
+        panel.cards[i]?.shown.startsWith("select:") ? { ...c, shown: `select:${c.value}` } : c,
+      );
+      assert.deepEqual(panel.cards, wanted, stage.id);
       assert.equal(panel.limits, "/p/orchard/settings/limits", stage.id);
       assert.match(panel.doors, new RegExp(`"id": "${stage.id}"`), stage.id);
     }
@@ -163,23 +183,12 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     assert.equal(colours.label, colours.text);
   });
 
-  test("the header says what runs now and what waits on you, from /api/home", async () => {
-    const home = (await (await fetch(`${base}/p/orchard/api/home`)).json()) as {
-      running: { text: string }[];
-      waiting: { text: string }[];
-    };
-    await browser.open(
-      `${base}/p/orchard/pipeline`,
-      "document.querySelector('.pipeline-summary') && !document.querySelector('.pipeline-summary').textContent.includes('loading')",
+  test("the lead says how many assets wait for you and how many run", async () => {
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('.place-lead').textContent`),
+      /^\d+ (asset waits|assets wait) for you\. \d+ (is|are) running\.$/,
     );
-    const header = await browser.evaluate<{ running: string; waiting: string }>(`({
-      running: document.querySelector('.pipeline-summary [data-summary="running"]')?.textContent ?? '',
-      waiting: document.querySelector('.pipeline-summary [data-summary="waiting"]')?.textContent ?? '',
-    })`);
-    assert.ok(header.running.startsWith("Running now"), header.running);
-    assert.ok(header.running.includes(home.running[0]?.text ?? "nothing"), header.running);
-    assert.ok(header.waiting.startsWith("Waits on you"), header.waiting);
-    assert.ok(header.waiting.includes(home.waiting[0]?.text ?? "nothing"), header.waiting);
   });
 
   test("Start a run shows the queue and run commands and offers to copy them", async () => {
@@ -222,12 +231,12 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     await browser.evaluate(`document.querySelector('[data-row="${pinned.id}"] [data-action="stage-pick"]').click()`);
     await browser.until(`document.querySelector('.stage-panel')?.dataset.stage === "${pinned.id}"`, "the pinned stage");
     const note = await browser.evaluate<string>(
-      `document.querySelector('.stage-panel [data-card="compute"] .note').textContent`,
+      `document.querySelector('.stage-panel [data-card="compute"]').getAttribute('title')`,
     );
     assert.ok(note.startsWith("Pinned to GPU card-a."), note);
   });
 
-  test("a card's pills change the stage in place and Save as version appends the next version", async () => {
+  test("a card's select changes the stage in place and Save as version appends the next version", async () => {
     const api = `${base}/p/orchard/api/pipeline`;
     const before = (await (await fetch(api)).json()) as {
       version: number;
@@ -242,24 +251,21 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
     await browser.evaluate(`document.querySelector('[data-row="${gate.id}"] [data-action="stage-pick"]').click()`);
     await browser.until(
-      `document.querySelector('.stage-panel')?.dataset.stage === "${gate.id}" && document.querySelector('.stage-panel [data-action="pipeline-pick"]')`,
+      `document.querySelector('.stage-panel')?.dataset.stage === "${gate.id}" && document.querySelector('.stage-panel select[data-pick-field]')`,
       "the gate's pills",
     );
     assert.deepEqual(
       await browser.evaluate<string[]>(
-        `[...new Set([...document.querySelectorAll('.stage-panel [data-action="pipeline-pick"]')].map((b) => b.closest('[data-card]').dataset.card + ':' + b.dataset.field))]`,
+        `[...document.querySelectorAll('.stage-panel select[data-pick-field]')].map((b) => b.closest('[data-card]').dataset.card + ':' + b.dataset.pickField)`,
       ),
       ["gate:decides"],
     );
     await browser.evaluate(`document.querySelector('[data-row="${stage.id}"] [data-action="stage-pick"]').click()`);
     await browser.until(`document.querySelector('.stage-panel')?.dataset.stage === "${stage.id}"`, "the run stage");
     assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.stage-panel .pf-dirty').length`), 0);
-    await browser.evaluate(
-      `document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="local-cpu"]').click()`,
-    );
-    const cpu = (before.places["local-cpu"] ?? "").replace(/^./, (c) => c.toUpperCase());
+    await browser.evaluate(pickIn("compute", "local-cpu"));
     await browser.until(
-      `document.querySelector('.stage-panel [data-card="compute"] .stage-answer-v')?.textContent === ${JSON.stringify(cpu)} && /1 unsaved change/.test(document.querySelector('.stage-panel .pf-dirty')?.textContent ?? '')`,
+      `document.querySelector('.stage-panel [data-card="compute"]')?.dataset.value === "local-cpu" && /1 unsaved change/.test(document.querySelector('.stage-panel .pf-dirty')?.textContent ?? '')`,
       "the changed compute card and the save bar",
     );
     assert.equal(
@@ -283,10 +289,7 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     const saved = (await (await fetch(api)).json()) as { version: number; pipeline: { stages: Stage[] } };
     const stage = saved.pipeline.stages.find((s) => s.kind !== "gate" && s.board !== false && s.place !== "any");
     assert.ok(stage);
-    await browser.open(
-      `${base}/p/orchard/pipeline`,
-      "document.querySelector('.stage-panel [data-action=\"pipeline-pick\"]')",
-    );
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
     await browser.evaluate(`document.querySelector('[data-row="${stage.id}"] [data-action="stage-pick"]').click()`);
     await browser.until(`document.querySelector('.stage-panel')?.dataset.stage === "${stage.id}"`, "the stage");
     Object.assign(stage, { place: "any", gpu: undefined });
@@ -312,12 +315,10 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     const mine = stage.place === "local-cpu" ? "any" : "local-cpu";
     const theirs = mine === "any" ? "local-gpu" : "any";
     await browser.until(
-      `document.querySelector('.stage-panel')?.dataset.stage === "${stage.id}" && document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="${mine}"]')`,
+      `document.querySelector('.stage-panel')?.dataset.stage === "${stage.id}" && document.querySelector('.stage-panel [data-card="compute"] select option[value="${mine}"]')`,
       "the stage's compute pills",
     );
-    await browser.evaluate(
-      `document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="${mine}"]').click()`,
-    );
+    await browser.evaluate(pickIn("compute", mine));
     await browser.until("document.querySelector('.stage-panel .pf-dirty')", "the unsaved change");
     Object.assign(stage, { place: theirs, gpu: undefined });
     const elsewhere = await fetch(api, {
@@ -349,12 +350,10 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     const mine = stage.place === "local-cpu" ? "any" : "local-cpu";
     const theirs = mine === "any" ? "local-gpu" : "any";
     await browser.until(
-      `document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="${mine}"]')`,
+      `document.querySelector('.stage-panel [data-card="compute"] select option[value="${mine}"]')`,
       "the stage's compute pills",
     );
-    await browser.evaluate(
-      `document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="${mine}"]').click()`,
-    );
+    await browser.evaluate(pickIn("compute", mine));
     await browser.until("document.querySelector('.stage-panel .pf-dirty')", "the unsaved change");
     Object.assign(stage, { place: theirs, gpu: undefined });
     const elsewhere = await fetch(api, {
@@ -407,10 +406,11 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     );
   });
 
-  test("the header holds the waiting count and Start a run; Edit stages sits under the stages", async () => {
+  test("the header holds Show steps, Edit stages and a quiet Start a run", async () => {
     await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
     const tools = await browser.evaluate<string>(`document.querySelector('.workflow-tools').textContent`);
-    assert.doesNotMatch(tools, /Edit stages|Show steps/);
-    assert.match(await browser.evaluate<string>(`document.querySelector('.stage-legend').textContent`), /Edit stages/);
+    assert.match(tools, /Show steps/);
+    assert.match(tools, /Edit stages/);
+    assert.match(tools, /Start a run/);
   });
 });

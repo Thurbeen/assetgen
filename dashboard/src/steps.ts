@@ -37,7 +37,7 @@ import {
 } from "../../core/src/workflow-graph.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
-import { Refused } from "./review.ts";
+import { newestPicture, Refused } from "./review.ts";
 
 const FILE_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -226,6 +226,11 @@ export async function workflowGraph(config: Config) {
     asset.state === "waiting-for-you" && !agentGates.has(node.id)
       ? `${base}/review?asset=${encodeURIComponent(asset.asset)}&batch=${encodeURIComponent(asset.batch)}`
       : runUrl(asset.asset, asset.batch);
+  const pictures = new Map<string, string | undefined>();
+  const pictureOf = (asset: string) => {
+    if (!pictures.has(asset)) pictures.set(asset, newestPicture(config, asset));
+    return pictures.get(asset);
+  };
   const named = (node: GraphNode) => {
     const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));
     return tasks.filter((task) => wanted.has(task.step));
@@ -245,7 +250,10 @@ export async function workflowGraph(config: Config) {
         ...node,
         label,
         ...nodeEstimate(report, history, node),
-        assets: node.assets.map((asset) => ({ ...asset, url: runUrl(asset.asset, asset.batch) })),
+        assets: node.assets.map((asset) => {
+          const picture = pictureOf(asset.asset);
+          return { ...asset, url: runUrl(asset.asset, asset.batch), ...(picture ? { picture } : {}) };
+        }),
         agents: named({ ...node, label }).map(({ name, role, agentState, phase }) => ({
           name,
           role,

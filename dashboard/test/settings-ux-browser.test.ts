@@ -110,10 +110,10 @@ describe("the settings pages in a browser", {
     }
   });
 
-  test("every stage row action has an accessible name, a tooltip and a drawn icon", async () => {
+  test("every stage row action sits in a menu named after its stage, with its own words and a drawn icon", async () => {
     await browser.open(`${base}${EDITABLE}`, ROWS);
     const bad = await browser.evaluate<string[]>(`[...document.querySelectorAll('.pl-row .pl-order button')]
-      .filter((b) => !b.getAttribute('aria-label')?.trim() || !b.title.trim() || !b.querySelector('svg.ic use'))
+      .filter((b) => !b.textContent.trim() || !b.closest('details.row-menu') || !b.querySelector('svg.ic use'))
       .map((b) => b.outerHTML.slice(0, 120))`);
     assert.deepEqual(bad, []);
     assert.ok(await browser.evaluate<number>(`document.querySelectorAll('.pl-row .pl-order button').length`));
@@ -192,9 +192,10 @@ describe("the settings pages in a browser", {
     await browser.open(`${base}${EDITABLE}`, ROWS);
     const start = await browser.evaluate<string[]>(STAGE_IDS);
     const first = start[2] as string;
-    await browser.evaluate(
-      `document.querySelector('.pl-row[data-stage="${first}"] [data-action="pipeline-down"]').focus()`,
-    );
+    await browser.evaluate(`(() => {
+      document.querySelector('.pl-row[data-stage="${first}"] details.row-menu').open = true;
+      document.querySelector('.pl-row[data-stage="${first}"] [data-action="pipeline-down"]').focus();
+    })()`);
     await browser.key("Enter");
     await browser.evaluate(`document.querySelector('[data-action="pipeline-save"]').click()`);
     await browser.until(`!document.querySelector('.pl-unsaved')`, "the keyboard move to save");

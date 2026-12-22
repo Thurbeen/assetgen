@@ -164,6 +164,17 @@ export function currentViews(
   return Object.fromEntries(VIEW_ORDER.filter((v) => views[v]).map((v) => [v, views[v]]));
 }
 
+export function newestPicture(config: Config, asset: string): string | undefined {
+  const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  for (const [round, entry] of Object.entries(rounds).reverse()) {
+    const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map(recordedFiles)) as Record<string, string>;
+    const candidates = roundCandidates(config, asset, round, files);
+    const view = VIEW_ORDER.find((v) => candidates.has(v));
+    if (view) return candidates.get(view)?.path;
+  }
+  return undefined;
+}
+
 export function assetTimeline(config: Config, asset: string) {
   const row = coverageRows(config).find((r) => r.id === asset);
   if (!row) return undefined;
