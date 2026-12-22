@@ -733,7 +733,7 @@ async function stream(
     term.dispose();
   });
   const open = () =>
-    fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}&cols=${term.cols}&rows=${term.rows}`, {
+    fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}`, {
       headers: headers(false),
       signal: abort.signal,
     });
@@ -763,6 +763,7 @@ async function stream(
         allowed = ready.typing;
         typing = allowed && ready.app === true;
         showTyping();
+        if (typing) takeTheDock();
       } else if (event === "snapshot") {
         writeSnapshot(term, data);
         scaleToFit();

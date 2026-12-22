@@ -302,7 +302,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
     const kind = await agentTaskKind(config, task);
     if (!kind) return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
     if (!opensStream(res)) return;
-    return await terminal(config, task, who, kind === "project" && mayType(who, control), url, req, res);
+    return await terminal(config, task, who, mayType(who, control), req, res);
   }
   if (req.method === "POST" && action === "terminal/input")
     return await postJson(req, res, (body) => terminalInput(body, who), MAX_TERMINAL_INPUT_BYTES);

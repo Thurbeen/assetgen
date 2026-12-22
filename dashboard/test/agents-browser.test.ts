@@ -131,9 +131,9 @@ describe("the Agents page", {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const switchTypingOn = async (base: string) => {
+  const switchTypingOn = async (base: string, task = "views-fixer") => {
     await browser.open(
-      `${base}/agents?task=views-fixer`,
+      `${base}/agents?task=${task}`,
       "document.querySelector('[data-action=terminal-type]:not([hidden])')",
     );
     await browser.evaluate(`document.querySelector("[data-action=terminal-type]").click()`);
@@ -190,6 +190,27 @@ describe("the Agents page", {
     await browser.until(`document.querySelector(".agent-terminal")?.terminal`, "the docked terminal");
     await browser.until(`${BUFFER}.includes("thinking about lanterns")`, "the agent's screen");
     assert.match(log(join(root, "read-only")), /^attach --json loose-helper$/m);
+  });
+
+  test("another agent takes typing behind the same switch and confirm, and offers no message, pause or wake", async () => {
+    await switchTypingOn(typing.base, "loose-helper");
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll(".agent-detail [data-action^=fleet-]").length`),
+      0,
+    );
+    await browser.evaluate(`(() => {
+      const input = document.querySelector(".agent-terminal .terminal-line input");
+      input.value = "hello there";
+      input.form.requestSubmit();
+    })()`);
+    const typed = () =>
+      existsSync(join(root, "typing", "stdin.bin"))
+        ? parseFrames(readFileSync(join(root, "typing", "stdin.bin")))
+            .filter((f) => f.type === 0x81)
+            .map((f) => f.payload)
+            .join("")
+        : "";
+    await eventually(() => typed().includes("hello there\r"), "the typed line");
   });
 
   test("with terminal_input off there is no input field and the terminal says it is read-only", async () => {
@@ -307,7 +328,11 @@ describe("the Agents page", {
       };
     })()`);
     assert.deepEqual(drawn, { alternate: true, coloured: true, inside: true, typingOn: false });
-    assert.equal(sent(0x83).length, 1, "only the opening resize, which Fleet needs to send its first screen");
+    assert.deepEqual(
+      sent(0x83).map((f) => JSON.parse(f.payload)),
+      [{ rows: 0, cols: 0 }],
+      "only the opening frame, which asks Fleet for its first screen at the session's own size",
+    );
   });
 
   test("typing waits for the switch and its confirm, then keys, paste and the dock's size reach the session", async () => {
