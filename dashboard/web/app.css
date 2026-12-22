@@ -5132,3 +5132,8 @@ details.rules ul {
   flex: 2 1 560px;
   min-width: 0;
 }
+@media (max-width: 760px) {
+  .asset-panel {
+    order: -1;
+  }
+}

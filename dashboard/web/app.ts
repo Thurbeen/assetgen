@@ -1595,7 +1595,9 @@ function reviewView(): string {
 function assetFilters(every: Asset[]): string {
   const f = filters();
   const count = (pred: (a: Asset) => boolean) => every.filter(pred).length;
-  const kinds = [...new Set(every.map((a) => a.kind).filter(Boolean))].sort() as string[];
+  const kinds = [
+    ...new Set([...every.map((a) => a.kind), ...(state.board?.assets ?? []).map((row) => row.kind)].filter(Boolean)),
+  ].sort() as string[];
   return `<div class="filters">
     <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search by name" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
@@ -1608,7 +1610,17 @@ function assetFilters(every: Asset[]): string {
 
 const STATE_TOKENS: ChipState[] = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
 
-const boardRow = (asset: string) => state.board?.assets.findLast((row) => row.asset === asset);
+const boardRows = new WeakMap<AssetBoard, Map<string, AssetBoard["assets"][number]>>();
+function boardRow(asset: string) {
+  const board = state.board;
+  if (!board) return undefined;
+  let rows = boardRows.get(board);
+  if (!rows) {
+    rows = new Map(board.assets.map((row) => [row.asset, row]));
+    boardRows.set(board, rows);
+  }
+  return rows.get(asset);
+}
 
 type Tile = { asset: string; kind?: string; image?: string; status?: AssetStatus; qa?: QaStatus };
 
@@ -1665,7 +1677,7 @@ function galleryView(): string {
   const tile = (t: Tile) => {
     const row = boardRow(t.asset);
     return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}">
-      ${t.image ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(t.image, 160)}" alt="">` : `<span class="tile-blank">${kindIcon(t.kind)}</span>`}
+      ${t.image ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(t.image, 160)}" alt="">` : `<span class="tile-blank" aria-hidden="true"></span>`}
       <span class="asset-name">${kindIcon(t.kind)}<span>${esc(t.asset)}</span></span>
       <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? `<span class="chip st-${t.status}">${STATUS_LABEL[t.status]}</span>` : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>`;
@@ -1713,6 +1725,7 @@ function assetStages(asset: string): string {
 }
 
 function stepBlock(asset: string, name: string): string {
+  if (!state.steps) return `<p class="muted" role="status">Loading the steps…</p>`;
   const step = stageStepOf(asset, name);
   const files = step?.outputs.length
     ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a></li>`).join("")}</ul>`

@@ -140,6 +140,19 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
     assert.ok(shown.provenance && shown.rerun && shown.only, JSON.stringify(shown));
   });
 
+  test("on a phone the asset panel comes before the grid", async () => {
+    await browser.viewport(VIEWPORTS.find((v) => v.name === "phone-360") as (typeof VIEWPORTS)[number]);
+    try {
+      await browser.open(`${base}/p/demo/assets?asset=lantern`, "document.querySelector('.asset-panel h2')");
+      const above = await browser.evaluate<boolean>(
+        "document.querySelector('.asset-panel').getBoundingClientRect().top < document.querySelector('.asset-tile').getBoundingClientRect().top",
+      );
+      assert.ok(above);
+    } finally {
+      await browser.viewport(VIEWPORTS[0]);
+    }
+  });
+
   test("rerun from the panel queues the same job as batch rerun", async () => {
     const rerun = `.asset-step[data-step="concept"] [data-action="rerun"]`;
     await browser.open(`${base}/p/demo/assets?asset=lantern&stage=batch-a`, `document.querySelector('${rerun}')`);
