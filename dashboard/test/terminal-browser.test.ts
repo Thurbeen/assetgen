@@ -44,7 +44,8 @@ describe("the interactive terminal in a browser", {
   const sizes = () =>
     recorded()
       .filter((f) => f.type === 0x83)
-      .map((f) => JSON.parse(f.payload) as { rows: number; cols: number });
+      .map((f) => JSON.parse(f.payload) as { rows: number; cols: number })
+      .filter((size) => size.cols > 0);
   const eventually = async (condition: () => boolean, what: string, ms = 8000) => {
     const end = Date.now() + ms;
     while (!condition()) {

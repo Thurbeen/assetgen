@@ -492,7 +492,7 @@ describe("Fleet orchestration, switched on", () => {
     for (let i = 0; i < 50 && readFileSync(stdin).length < 30; i++) await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(
       readFileSync(stdin),
-      Buffer.concat([frame(0x83, JSON.stringify({ rows: 30, cols: 100 })), frame(0x84, "")]),
+      Buffer.concat([frame(0x83, JSON.stringify({ rows: 0, cols: 0 })), frame(0x84, "")]),
     );
     assert.deepEqual(actions(root).at(-1), ["attach", "--json", "lantern-review"]);
   });
@@ -660,7 +660,7 @@ describe("typing into a terminal", () => {
     assert.ok(terminal.first.startsWith("event: ready\n"));
     assert.match(terminal.ready.id, /^[0-9a-f]{32}$/);
     assert.equal(terminal.ready.typing, true);
-    const resize = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
+    const resize = frame(0x83, JSON.stringify({ rows: 0, cols: 0 }));
     const input = frame(0x81, "hello\r");
     assert.equal((await send(base, APP_TOKEN, { id: terminal.ready.id, input: "hello\r" })).status, 200);
     assert.deepEqual(await recorded(root, resize.length + input.length), Buffer.concat([resize, input]));
@@ -676,7 +676,7 @@ describe("typing into a terminal", () => {
     assert.equal((await send(base, APP_TOKEN, { id, paste: "multi\nline" })).status, 200);
     assert.equal((await send(base, APP_TOKEN, { id, resize: { rows: 20, cols: 90 } })).status, 200);
     const expected = Buffer.concat([
-      frame(0x83, JSON.stringify({ rows: 30, cols: 100 })),
+      frame(0x83, JSON.stringify({ rows: 0, cols: 0 })),
       frame(0x82, "multi\nline"),
       frame(0x83, JSON.stringify({ rows: 20, cols: 90 })),
     ]);
@@ -692,12 +692,12 @@ describe("typing into a terminal", () => {
     assert.equal((await send(base, SECRET, { id, input: "rm -rf" })).status, 403);
     assert.equal((await send(base, SECRET, { id, paste: "rm -rf" })).status, 403);
     assert.equal((await send(base, SECRET, { id, resize: { rows: 25, cols: 99 } })).status, 403);
-    const opening = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
+    const opening = frame(0x83, JSON.stringify({ rows: 0, cols: 0 }));
     assert.deepEqual(await recorded(root, opening.length), opening);
     terminal.close();
   });
 
-  test("a Task with no project label is only watched: even a caller who may type cannot send it a key or a size", async () => {
+  test("a Task with no project label takes keys and a size like any agent, once terminal_input lets the caller type", async () => {
     const { root, base } = await setup({ terminal_input: true });
     for (const secret of [SECRET, APP_TOKEN]) {
       const controller = new AbortController();
@@ -708,13 +708,15 @@ describe("typing into a terminal", () => {
       const reader = (res.body as ReadableStream<Uint8Array>).getReader();
       const ready = Buffer.from((await reader.read()).value ?? []).toString("utf8");
       const id = /"id":"([0-9a-f]{32})"/.exec(ready)?.[1];
-      assert.match(ready, /"typing":false/);
-      assert.equal((await send(base, secret, { id, input: "rm -rf\r" })).status, 403);
-      assert.equal((await send(base, secret, { id, resize: { rows: 20, cols: 90 } })).status, 403);
+      assert.match(ready, /"typing":true/);
+      assert.equal((await send(base, secret, { id, input: "ls\r" })).status, 200);
+      assert.equal((await send(base, secret, { id, resize: { rows: 20, cols: 90 } })).status, 200);
       controller.abort();
     }
-    const opening = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
-    assert.ok(!parseFrames(await recorded(root, opening.length)).some((f) => f.type === 0x81));
+    const opening = frame(0x83, JSON.stringify({ rows: 0, cols: 0 }));
+    const typed = frame(0x81, "ls\r");
+    const frames = parseFrames(await recorded(root, 2 * (opening.length + typed.length)));
+    assert.equal(frames.filter((f) => f.type === 0x81).length, 2);
   });
 
   test("with terminal_input set, any allowed caller may type", async () => {
@@ -728,7 +730,7 @@ describe("typing into a terminal", () => {
     });
     assert.equal(withoutTheSecret.status, 401);
     assert.equal((await send(base, SECRET, { id: terminal.ready.id, input: "ls\r" })).status, 200);
-    const sent = Buffer.concat([frame(0x83, JSON.stringify({ rows: 30, cols: 100 })), frame(0x81, "ls\r")]);
+    const sent = Buffer.concat([frame(0x83, JSON.stringify({ rows: 0, cols: 0 })), frame(0x81, "ls\r")]);
     assert.deepEqual(await recorded(root, sent.length), sent);
     terminal.close();
   });

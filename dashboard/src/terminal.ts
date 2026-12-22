@@ -33,10 +33,7 @@ function frame(type: number, payload: string | Buffer): Buffer {
   return Buffer.concat([head, body]);
 }
 
-const screenSize = (value: string | null, fallback: number) => {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 10 && n <= 500 ? n : fallback;
-};
+const FIRST_SCREEN_AT_THE_SESSION_SIZE = JSON.stringify({ rows: 0, cols: 0 });
 
 function relay(res: ServerResponse, type: number, payload: Buffer): boolean {
   const event = (name: string, data: string) => res.write(`event: ${name}\ndata: ${data}\n\n`);
@@ -79,7 +76,6 @@ export async function terminal(
   task: string,
   who: string,
   typing: boolean,
-  url: URL,
   req: IncomingMessage,
   res: ServerResponse,
 ) {
@@ -127,9 +123,7 @@ export async function terminal(
   child.stdin.on("error", ignoreClosedPipe);
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   res.write(`event: ready\ndata: ${JSON.stringify({ id, typing, app: who === "app" })}\n\n`);
-  const rows = screenSize(url.searchParams.get("rows"), 40);
-  const cols = screenSize(url.searchParams.get("cols"), 120);
-  child.stdin.write(frame(Up.resize, JSON.stringify({ rows, cols })));
+  child.stdin.write(frame(Up.resize, FIRST_SCREEN_AT_THE_SESSION_SIZE));
 
   let pending = Buffer.alloc(0);
   child.stdout.on("data", (chunk: Buffer) => {

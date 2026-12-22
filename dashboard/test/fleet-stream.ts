@@ -75,6 +75,7 @@ export function tuiStream(root: string): string {
     `import { appendFileSync } from "node:fs";
 const record = process.argv[2];
 const frame = (type, payload) => { const body = Buffer.from(payload); const head = Buffer.alloc(5); head.writeUInt8(type, 0); head.writeUInt32BE(body.length, 1); return Buffer.concat([head, body]); };
+let size = { cols: 132, rows: 40 };
 const screen = "\\x1b[?1049h\\x1b[2J\\x1b[H\\x1b[38;5;208m* Welcome to the agent\\x1b[0m\\r\\n\\x1b[48;5;236m\\x1b[32m> \\x1b[0m\\x1b[?25h";
 let opened = false;
 let pending = Buffer.alloc(0);
@@ -87,8 +88,11 @@ process.stdin.on("data", (chunk) => {
     const payload = pending.subarray(5, 5 + length);
     pending = pending.subarray(5 + length);
     if (type === 0x83) {
-      const size = JSON.parse(payload.toString());
-      process.stdout.write(frame(4, JSON.stringify({ rows: size.rows, cols: size.cols })));
+      const asked = JSON.parse(payload.toString());
+      if (asked.rows > 0 && asked.cols > 0) {
+        size = { cols: asked.cols, rows: asked.rows };
+        process.stdout.write(frame(4, JSON.stringify({ rows: size.rows, cols: size.cols })));
+      }
       if (!opened) {
         opened = true;
         process.stdout.write(frame(1, JSON.stringify({ version: 1, capabilities: ["viewers", "resize", "snapshot"] })));
