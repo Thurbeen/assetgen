@@ -2269,7 +2269,7 @@ function moveOnFrom(decided: string, next: string | undefined) {
   if (route() !== "inbox") return render();
   const params = filters();
   const stillWaits = waitingItems().some(({ item }) => item.asset === decided);
-  if (!stillWaits && params.has("asset")) {
+  if (!stillWaits) {
     if (next) params.set("asset", next);
     else params.delete("asset");
     params.delete("batch");
@@ -2284,6 +2284,7 @@ function imageItem(listed: Listed): ReviewItem | undefined {
 }
 
 function decideOn(item: ReviewItem) {
+  if (route() !== "inbox") return;
   state.reviewKey = reviewKey(item);
   decide("approve");
 }
@@ -2611,7 +2612,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 function inboxKey(event: KeyboardEvent, typing: boolean) {
-  if (typing || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (typing || event.repeat || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
   if (state.inboxStamp) return;
   const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail :is(${selector})`)?.click();
   const keys: Record<string, () => void> = {
