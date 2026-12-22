@@ -4159,6 +4159,7 @@ div.stage-col {
 .pf-table select,
 .pf-table input {
   width: 100%;
+  min-width: 44px;
   min-height: 36px;
 }
 .pf-row.has-error th b {

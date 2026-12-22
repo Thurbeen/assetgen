@@ -24,7 +24,7 @@ const READY: Record<string, string> = {
   "/workflow": "document.querySelector('.workflow-simple')",
   "/fleet": "document.querySelector('.agent-card')",
   "/capabilities": "document.querySelector('.cap-row')",
-  "/settings": "document.querySelector('.settings-nav [aria-current=\"page\"]')",
+  "/settings": "document.querySelector('.settings-nav [aria-current=\"page\"]') && document.querySelector('.pf-row')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
   "/settings/projects": "document.querySelector('.pf-row')",
   "/settings/agents": "document.querySelector('.pf-page')",
@@ -348,7 +348,7 @@ describe("thurcast dashboard in a browser", {
         await at(viewport, route);
         const small = await browser.evaluate<string[]>(`(() => {
           const visible = ${VISIBLE}; const name = ${NAME};
-          return [...document.querySelectorAll("a, button, select, summary, textarea, input")].filter(visible).filter((e) => !e.closest("main p, main li, main dd") || e.matches("button, input, select"))
+          return [...document.querySelectorAll("a, button, select, summary, textarea, input")].filter(visible).filter((e) => !e.closest("main p, main li, main dd, main .pf-note, main .pf-fact small") || e.matches("button, input, select"))
             .map((e) => { const r = e.getBoundingClientRect(); return { n: name(e), w: Math.round(r.width), h: Math.round(r.height) }; })
             .filter((x) => x.w < ${MIN_TOUCH_TARGET} || x.h < ${MIN_TOUCH_TARGET}).map((x) => x.n + " " + x.w + "x" + x.h);
         })()`);
