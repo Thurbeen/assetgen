@@ -176,7 +176,6 @@ describe("the shell, its navigation and its states", {
       );
       for (const part of ["GPU", "Rented GPU", "Runner"])
         assert.ok(await browser.evaluate<boolean>(shows("#side .machine-pill", part)), `the machine shows ${part}`);
-      if (viewport.width < 760) await browser.evaluate(`document.querySelector('[data-action="menu"]').click()`);
       await snapshot(viewport, "menu");
     });
 
@@ -207,7 +206,6 @@ describe("the shell, its navigation and its states", {
     test(`the Review badge opens the inbox at ${viewport.name} size`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${busy.base}/p/demo/assets`, "document.querySelector('#side [data-entry=\"Review\"]')");
-      if (viewport.width < 760) await browser.evaluate(`document.querySelector('[data-action="menu"]').click()`);
       await browser.evaluate(`document.querySelector('#side [data-entry="Review"]').click()`);
       await browser.until(
         "location.pathname === '/p/demo/review' && document.querySelector('.inbox-item[data-asset=\"drum\"]')",

@@ -140,27 +140,27 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     }
   });
 
-  test("a selected gate column fills with the action colour and its label takes the action ink", async () => {
+  test("a selected gate column takes the quiet tone, not the coral, and its label the text colour", async () => {
     await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple .is-gate')");
     await browser.evaluate(`document.querySelector('.workflow-simple .is-gate [data-action="stage-pick"]').click()`);
-    const colours = await browser.evaluate<{ fill: string; label: string; action: string; ink: string }>(`(() => {
+    const colours = await browser.evaluate<{ fill: string; label: string; tone: string; text: string }>(`(() => {
       const column = document.querySelector('.workflow-simple .is-gate .stage-col');
       const probe = document.createElement('span');
       document.body.append(probe);
-      probe.style.color = 'var(--action)';
-      const action = getComputedStyle(probe).color;
-      probe.style.color = 'var(--action-ink)';
-      const ink = getComputedStyle(probe).color;
+      probe.style.color = 'var(--g3)';
+      const tone = getComputedStyle(probe).color;
+      probe.style.color = 'var(--text)';
+      const text = getComputedStyle(probe).color;
       probe.remove();
       return {
         fill: getComputedStyle(column).backgroundColor,
         label: getComputedStyle(column.querySelector('.row-label')).color,
-        action,
-        ink,
+        tone,
+        text,
       };
     })()`);
-    assert.equal(colours.fill, colours.action);
-    assert.equal(colours.label, colours.ink);
+    assert.equal(colours.fill, colours.tone);
+    assert.equal(colours.label, colours.text);
   });
 
   test("the header says what runs now and what waits on you, from /api/home", async () => {

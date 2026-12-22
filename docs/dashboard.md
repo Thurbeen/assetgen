@@ -66,11 +66,15 @@ A `projects` list makes one dashboard for several stores. Each entry takes the k
 
 ## Fonts
 
-The page sets its titles in Space Grotesk, its text in Inter and its numbers and paths in JetBrains Mono. The dashboard serves all three itself, so the browser and the desktop app draw the same type without a network. They are in `dashboard/web/fonts/`, each with its SIL Open Font License, and the build copies them to `dist/`: Inter 4.1 and Space Grotesk 2.0.0 as variable fonts, and JetBrains Mono 2.304 in regular and bold. To update one, take the woff2 and the licence from the font's latest release and keep the file names.
+The page sets its titles in Bricolage Grotesque, its text in Inter and its numbers and paths in JetBrains Mono. The dashboard serves all three itself, so the browser and the desktop app draw the same type without a network. They are in `dashboard/web/fonts/`, each with its SIL Open Font License, and the build copies them to `dist/`: Inter 4.1 and Bricolage Grotesque 1.001 as variable fonts, and JetBrains Mono 2.304 in regular and bold. Bricolage Grotesque has no tagged release upstream, so its woff2 is converted from the file in the Google Fonts repository (`ofl/bricolagegrotesque`). To update one, take the woff2 and the licence from the font's latest release and keep the file names.
+
+## Look
+
+The ground is graphite in four tones (`--g0` to `--g3`). Surfaces differ by tone, not by outline. Coral (`--coral`) marks the one main action of a page and nothing else: a page holds at most one coral control at rest, and a disabled one turns grey. The current place is a quiet tone with a marker in the project's colour. Four motions, all stopped under `prefers-reduced-motion`: the line flows where work runs, what waits for you breathes, an asset turns under the pointer and a decision stamps. Review at zero, a project with no asset and Agents with no agent each draw one sentence and one button (`dashboard/web/empty-state.ts`).
 
 ## Places and routes
 
-The menu holds the project switcher, the seven places (Pipeline, Review, Assets, Agents, Activity, Capabilities, Settings) and the machine panel. Settings has one page per concern. `thurcast capabilities --json` and `GET /api/capabilities` list every page, file, command and route, and the Capabilities page searches them, so this page does not.
+The menu is an icon rail with the project's mark, the seven places (Pipeline, Review, Assets, Agents, Activity, Capabilities, Settings) and the machine panel; the project switcher sits at the top of the page. On a phone in portrait the places are a bottom bar, Capabilities and Settings as icons, and the top bar holds the mark, the switcher and the machine. Settings has one page per concern. `thurcast capabilities --json` and `GET /api/capabilities` list every page, file, command and route, and the Capabilities page searches them, so this page does not.
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 

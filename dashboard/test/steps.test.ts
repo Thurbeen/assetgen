@@ -476,7 +476,7 @@ describe("every step of every run, through the dashboard", () => {
     assert.deepEqual(counts.counts.runs, { failed: 0, running: 0 });
   });
 
-  test("in a browser, Activity sits in the sidebar at every size, flagged when a run failed or is running", {
+  test("in a browser, Activity sits in the menu at every size, flagged when a run failed or is running", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
@@ -488,17 +488,11 @@ describe("every step of every run, through the dashboard", () => {
         VIEWPORTS.find((v) => v.name === "desktop"),
         VIEWPORTS.find((v) => v.name === "phone-390"),
       ]) {
-        const reveal = () =>
-          viewport?.name === "desktop"
-            ? undefined
-            : browser.evaluate(`document.querySelector('[data-action="menu"]').click()`);
         await browser.viewport(viewport as (typeof VIEWPORTS)[number]);
         await browser.open(`${base}/p/demo/assets`, "document.querySelector('.count')");
-        await reveal();
         await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the failed run on Activity`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "warn", current: null });
         await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
-        await reveal();
         await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the running run on Activity`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "live", current: "page" });
         const layout = await browser.evaluate<{ head: number; wrapped: string[] }>(

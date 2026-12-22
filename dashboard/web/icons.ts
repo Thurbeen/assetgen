@@ -21,7 +21,6 @@ export const ICONS = {
   back: "arrow-left",
   fleet: "radar",
   settings: "settings",
-  menu: "menu",
   gpu: "microchip",
   live: "radio",
   queue: "list-ordered",

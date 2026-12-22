@@ -271,8 +271,8 @@ const chromium = findChromium();
 const touchViewports = VIEWPORTS.filter((v) => v.touch);
 const phones = VIEWPORTS.filter((v) => v.touch && v.width < v.height);
 const landscapes = VIEWPORTS.filter((v) => v.touch && v.width > v.height);
-const wide = VIEWPORTS.filter((v) => v.width > 760 && v.height > 500);
-const narrow = VIEWPORTS.filter((v) => !wide.includes(v));
+const barred = VIEWPORTS.filter((v) => v.width <= 760 && v.height > 500);
+const railed = VIEWPORTS.filter((v) => !barred.includes(v));
 const desktop = VIEWPORTS[0];
 
 const VISIBLE = `(e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[hidden]") && !e.closest(".sr-only"); }`;
@@ -282,7 +282,7 @@ const SIDEBAR = `(() => {
   const entries = [...side.querySelectorAll("[data-entry]")];
   return {
     shown: side !== null && visible(side) && side.getBoundingClientRect().left === 0,
-    top: [...side.querySelector(".side-head").children].map((e) => e.matches(".brand") ? "brand " + e.querySelector("img.sigil").getAttribute("src") : e.matches(".switcher") ? "switcher" : e.tagName),
+    top: [...side.querySelector(".side-head").children].map((e) => e.matches(".project-mark") ? "mark" : e.matches(".switcher") ? "switcher" : e.tagName),
     entries: entries.filter(visible).map((e) => e.dataset.entry),
     inView: entries.filter(visible).every((e) => { const r = e.getBoundingClientRect(); const scrolls = side.scrollHeight > side.clientHeight; return r.left >= 0 && r.right <= innerWidth + 1 && (scrolls || (r.top >= 0 && r.bottom <= innerHeight + 1)); }),
     current: entries.filter((e) => e.matches("[aria-current]")).map((e) => e.dataset.entry),
@@ -357,13 +357,13 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("at desktop size every page shows the sidebar with every entry and marks the current one", async () => {
-    for (const viewport of wide) {
+  test("on a wide screen every page shows the icon rail with every entry and marks the current one", async () => {
+    for (const viewport of railed) {
       for (const route of [...NAV_ROUTES, "/settings"]) {
         await at(viewport, route);
         const side = await browser.evaluate<Sidebar>(SIDEBAR);
-        assert.ok(side.shown, `${viewport.name} ${route}: the sidebar shows at the left edge`);
-        assert.deepEqual(side.top, ["brand /icon-small.svg", "switcher"], `${viewport.name} ${route}: its top`);
+        assert.ok(side.shown, `${viewport.name} ${route}: the rail shows at the left edge`);
+        assert.deepEqual(side.top, ["mark"], `${viewport.name} ${route}: its top`);
         assert.deepEqual(side.entries, SIDEBAR_ENTRIES, `${viewport.name} ${route}: its entries`);
         assert.ok(side.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
         assert.deepEqual(side.current, [placeOf(route)], `${viewport.name} ${route}: the current page is marked`);
@@ -372,94 +372,60 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("on a narrow screen one tap on the menu button shows every sidebar entry", async () => {
-    for (const viewport of narrow) {
-      for (const route of ["/pipeline", "/monitor/qa"]) {
+  test("on a phone the five places and Settings are one tap away, with no menu button", async () => {
+    for (const viewport of barred) {
+      for (const route of ["/pipeline", "/monitor/qa", "/settings"]) {
         await at(viewport, route);
-        const closed = await browser.evaluate<Sidebar>(SIDEBAR);
-        assert.deepEqual(closed.entries, [], `${viewport.name} ${route}: the sidebar starts closed`);
-        const buttons = await browser.evaluate<number>(
-          `[...document.querySelectorAll('[data-action="menu"]')].filter(${VISIBLE}).length`,
-        );
-        assert.equal(buttons, 1, `${viewport.name} ${route}: one menu button`);
-        await browser.evaluate(`[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE}).click()`);
-        const open = await browser.evaluate<Sidebar>(SIDEBAR);
-        assert.deepEqual(open.entries, SIDEBAR_ENTRIES, `${viewport.name} ${route}: one tap shows every entry`);
-        assert.ok(open.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
-        assert.deepEqual(open.top, ["brand /icon-small.svg", "switcher"], `${viewport.name} ${route}: its top`);
-        await browser.evaluate(`document.querySelector('#side [data-entry="Activity"]').click()`);
-        await browser.until("location.pathname === '/p/default/activity'", "the Activity page");
-        const after = await browser.evaluate<Sidebar>(SIDEBAR);
-        assert.deepEqual(after.entries, [], `${viewport.name}: following an entry closes the sidebar`);
+        const bar = await browser.evaluate<Sidebar & { menus: number; small: string[] }>(`(() => {
+          const visible = ${VISIBLE};
+          const found = ${SIDEBAR};
+          const shown = [...document.querySelectorAll("#side [data-entry]")].filter(visible);
+          return { ...found, menus: [...document.querySelectorAll('[data-action="menu"]')].filter(visible).length,
+            small: shown.map((e) => [e.dataset.entry, e.getBoundingClientRect()]).filter(([, r]) => r.width < ${MIN_TOUCH_TARGET} || r.height < ${MIN_TOUCH_TARGET}).map(([n]) => n) };
+        })()`);
+        assert.equal(bar.menus, 0, `${viewport.name} ${route}: no menu button`);
+        for (const place of ["Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"])
+          assert.ok(bar.entries.includes(place), `${viewport.name} ${route}: ${place} shows`);
+        assert.ok(bar.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
+        assert.deepEqual(bar.small, [], `${viewport.name} ${route}: every entry is a full touch target`);
+        assert.deepEqual(bar.current, [placeOf(route)], `${viewport.name} ${route}: the current page is marked`);
+      }
+      await browser.tap('#side [data-entry="Activity"]');
+      await browser.until("location.pathname === '/p/default/activity'", `${viewport.name}: one tap reaches Activity`);
+      await browser.tap('#side [data-entry="Settings"]');
+      await browser.until(
+        "location.pathname.startsWith('/p/default/settings')",
+        `${viewport.name}: one tap reaches Settings`,
+      );
+    }
+  });
+
+  test("every page shows the project's mark, and its name at 360 wide", async () => {
+    for (const viewport of [desktop, phones[0]]) {
+      for (const route of PAGES) {
+        await at(viewport, route);
+        const shown = await browser.evaluate<{ mark: string; name: boolean }>(`(() => {
+          const visible = ${VISIBLE};
+          const inView = (e) => { const r = e.getBoundingClientRect(); return visible(e) && r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1; };
+          const mark = [...document.querySelectorAll(".project-mark")].find(inView);
+          const name = [...document.querySelectorAll(".switcher summary b")].find(inView);
+          return { mark: mark ? mark.textContent.trim() : "", name: name ? name.textContent.trim() === "Fixture Store" : false };
+        })()`);
+        assert.equal(shown.mark, "FS", `${viewport.name} ${route}: the project's mark`);
+        if (viewport === phones[0]) assert.ok(shown.name, `${viewport.name} ${route}: the project's name is on screen`);
       }
     }
   });
 
-  test("the open sidebar takes focus, and Escape or a tap outside closes it without acting on the page", async () => {
-    const viewport = phones[0];
-    const menu = `[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE})`;
-    const expanded = () => browser.evaluate<string>(`${menu}.getAttribute("aria-expanded")`);
-    const openIt = async () => {
-      await browser.tap('[data-action="menu"]');
-      await browser.until(`${SIDEBAR}.entries.length > 0`, "the sidebar to open");
-      assert.equal(await expanded(), "true", "the menu button says the sidebar is open");
-      assert.ok(await browser.evaluate<boolean>("document.querySelector('#side').contains(document.activeElement)"));
-    };
-    await at(viewport, "/pipeline");
-    await openIt();
-    await browser.key("Escape");
-    assert.deepEqual((await browser.evaluate<Sidebar>(SIDEBAR)).entries, [], "Escape closes it");
-    assert.equal(await expanded(), "false");
-    assert.ok(await browser.evaluate<boolean>(`document.activeElement === ${menu}`), "focus goes back to the menu");
-    await openIt();
-    const point = await browser.evaluate<{ x: number; y: number }>(
-      `(() => { const target = document.querySelector("#main h1"); target.scrollIntoView({ block: "center" }); const r = target.getBoundingClientRect(); return { x: innerWidth - 12, y: r.top + r.height / 2 }; })()`,
-    );
-    await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await browser.until(`${SIDEBAR}.entries.length === 0`, "a tap outside to close the sidebar");
-    await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
-    assert.equal(
-      await browser.evaluate<string>("location.pathname"),
-      "/p/default/pipeline",
-      "the tap acts on nothing else",
-    );
-    assert.equal(await expanded(), "false");
-  });
-
-  test("no review shortcut acts on the page behind the open sidebar", async () => {
-    for (const viewport of [phones[0], landscapes[0]]) {
-      await at(viewport, "/review?gate=images");
-      const page = "document.querySelector('#main').textContent";
-      const settled = async () => {
-        let last = "";
-        for (;;) {
-          const now = await browser.evaluate<string>(page);
-          if (now === last) return now;
-          last = now;
-          await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
-        }
-      };
-      const before = await settled();
-      await browser.tap('[data-action="menu"]');
-      await browser.until(`${SIDEBAR}.entries.length > 0`, "the sidebar to open");
-      for (const key of ["j", "ArrowRight", "2"]) await browser.key(key);
-      await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
-      assert.equal(await browser.evaluate<string>(page), before, `${viewport.name}: a key acted behind the sidebar`);
-    }
-  });
-
-  test("there is one navigation: no top-bar links and no bottom tabs at any size", async () => {
+  test("there is one navigation: no top-bar links and no second menu at any size", async () => {
     for (const viewport of VIEWPORTS) {
       await at(viewport, "/monitor");
-      if (narrow.includes(viewport))
-        await browser.evaluate(`[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE}).click()`);
       const outside = await browser.evaluate<string[]>(`(() => {
         const visible = ${VISIBLE};
         return [...document.querySelectorAll("nav, #tabs, .primary-nav")].filter(visible).filter((e) => !e.closest("#side, #main")).map((e) => e.id || e.className)
           .concat([...document.querySelectorAll("a[data-nav]")].filter(visible).filter((a) => !a.closest("#side, #main, dialog, .waiting-pill") && !a.matches(".waiting-pill")).map((a) => a.getAttribute("href")));
       })()`);
-      assert.deepEqual(outside, [], `${viewport.name}: navigation outside the sidebar`);
+      assert.deepEqual(outside, [], `${viewport.name}: navigation outside the menu`);
       assert.equal(
         await browser.evaluate<number>(`document.querySelectorAll('nav[aria-label="Places"]').length`),
         1,
@@ -468,12 +434,41 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("the machine panel sits under the places, as on the Main board", async () => {
-    await at(desktop, "/overview");
-    const gap = await browser.evaluate<number>(
-      `document.querySelector("#side .machine-pill").getBoundingClientRect().top - document.querySelector("#side .side-nav").getBoundingClientRect().bottom`,
-    );
-    assert.ok(gap >= 0 && gap <= 32, `the machine panel is ${gap}px under the places`);
+  test("the machine panel shows in the rail and in the phone's top bar, with nothing over it", async () => {
+    for (const viewport of [desktop, phones[0]]) {
+      await at(viewport, "/overview");
+      const onTop = await browser.evaluate<boolean>(`(() => {
+        const pill = [...document.querySelectorAll("#side .machine-pill")].find(${VISIBLE});
+        if (!pill) return false;
+        const r = pill.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight && pill.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })()`);
+      assert.ok(onTop, viewport.name);
+    }
+  });
+
+  test("each page holds at most one coral control at rest, and nothing else is coral", async () => {
+    for (const viewport of [desktop, phones[0]]) {
+      for (const route of PAGES) {
+        await at(viewport, route);
+        const coral = await browser.evaluate<string[]>(`(() => {
+          const visible = ${VISIBLE}; const name = ${NAME};
+          const probe = document.createElement("i");
+          probe.style.color = "var(--coral)";
+          document.body.append(probe);
+          const tone = getComputedStyle(probe).color;
+          probe.remove();
+          const ownText = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+          const wears = (e) => { const s = getComputedStyle(e); return s.backgroundColor === tone || (s.color === tone && ownText(e)) || (s.borderTopColor === tone && parseFloat(s.borderTopWidth) > 0); };
+          const coral = [...document.querySelectorAll("body *")].filter(visible).filter(wears);
+          return coral.filter((e) => !coral.some((outer) => outer !== e && outer.contains(e)))
+            .map((e) => (e.matches("a, button, summary, input") ? "control " : "") + name(e));
+        })()`);
+        assert.ok(coral.length <= 1, `${viewport.name} ${route}: ${coral.join(" | ")}`);
+        for (const thing of coral)
+          assert.match(thing, /^control /, `${viewport.name} ${route}: only a control is coral`);
+      }
+    }
   });
 
   test("a review status chip wears one of the six state tokens", async () => {
@@ -487,12 +482,10 @@ describe("thurcast dashboard in a browser", {
     for (const chip of chips) assert.ok(states.includes(chip.state), `${chip.status} wears ${chip.state}`);
   });
 
-  test("Settings is one full-size entry in the sidebar, marked on its own page", async () => {
+  test("Settings is one full-size entry in the menu, marked on its own page", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ["/overview", "/settings"]) {
         await at(viewport, route);
-        if (narrow.includes(viewport))
-          await browser.evaluate(`[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE}).click()`);
         await browser.until(
           `[...document.querySelectorAll('#side a[data-entry="Settings"]')].some(${VISIBLE})`,
           `${viewport.name} ${route}: the Settings link to show`,
@@ -640,20 +633,19 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("the sidebar, and the bar on a phone, show the app icon", async () => {
-    for (const viewport of [desktop, phones[0]]) {
-      await at(viewport, "/pipeline");
-      const marks = await browser.evaluate<{ tag: string; path: string; drawn: boolean }[]>(
-        `[...document.querySelectorAll('.sigil')].filter((m) => m.getClientRects().length).map((m) => ({
-          tag: m.tagName,
-          path: m.src ? new URL(m.src).pathname : '',
-          drawn: m.complete && m.naturalWidth > 0,
-        }))`,
-      );
-      assert.ok(marks.length > 0, `${viewport.name} shows no brand mark`);
-      for (const mark of marks)
-        assert.deepEqual(mark, { tag: "IMG", path: "/icon-small.svg", drawn: true }, viewport.name);
-    }
+  test("the display face is Bricolage Grotesque", async () => {
+    await at(desktop, "/pipeline");
+    assert.match(
+      await browser.evaluate<string>("getComputedStyle(document.querySelector('#main h1')).fontFamily"),
+      /^"?Bricolage Grotesque/,
+    );
+    assert.deepEqual(
+      await browser.evaluate<string[]>(
+        "[...new Set([...document.querySelectorAll('#app *')].map((e) => getComputedStyle(e).fontFamily).filter((f) => !/Bricolage Grotesque|Inter|JetBrains Mono|inherit/.test(f)))]",
+      ),
+      [],
+      "every element uses one of the bundled faces",
+    );
   });
 
   test("the fullscreen viewer is a dialog that traps focus and gives it back", async () => {
@@ -797,16 +789,27 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("motion stops for people who ask for less of it", async () => {
-    await at(desktop, "/monitor");
+  test("what waits for you breathes, and no animation runs for people who ask for less motion", async () => {
+    const running =
+      "document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName ?? a.constructor.name)";
+    await at(desktop, "/pipeline");
+    const moving = await browser.evaluate<string[]>(running);
+    assert.ok(moving.includes("breathe"), `the waiting count breathes: ${moving.join(", ")}`);
     await browser.send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-motion", value: "reduce" }],
     });
-    const moving = await browser.evaluate<string[]>(
-      "[...document.querySelectorAll('#app *')].filter((e) => { const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01) || parseFloat(s.transitionDuration) > 0.01; }).map((e) => e.className).slice(0, 5)",
-    );
-    await browser.send("Emulation.setEmulatedMedia", { features: [] });
-    assert.deepEqual(moving, []);
+    try {
+      for (const route of ["/pipeline", "/monitor", "/review?gate=images", "/gallery"]) {
+        await at(desktop, route);
+        assert.deepEqual(await browser.evaluate<string[]>(running), [], route);
+        const still = await browser.evaluate<string[]>(
+          "[...document.querySelectorAll('#app *')].filter((e) => { const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01) || parseFloat(s.transitionDuration) > 0.01; }).map((e) => e.className).slice(0, 5)",
+        );
+        assert.deepEqual(still, [], route);
+      }
+    } finally {
+      await browser.send("Emulation.setEmulatedMedia", { features: [] });
+    }
   });
 
   const cards = "[...document.querySelectorAll('.asset-tile')].map((c) => c.dataset.asset)";

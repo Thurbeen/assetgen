@@ -23,7 +23,7 @@ describe("the project switcher, and each project's state kept apart", {
 }, () => {
   let browser: Browser;
   let dashboard: { server: ChildProcess; base: string };
-  const switcher = "#side .switcher";
+  const switcher = "#bar .switcher";
   const rows = () =>
     browser.evaluate<{ name: string; counts: string; href: string; chip: boolean }[]>(
       `[...document.querySelectorAll('${switcher} .switcher-list a')].map((a) => ({ name: a.querySelector('b')?.textContent ?? '', counts: a.querySelector('.switcher-counts')?.textContent ?? '', href: a.getAttribute('href'), chip: !!a.querySelector('.project-chip') }))`,
@@ -50,12 +50,12 @@ describe("the project switcher, and each project's state kept apart", {
     dashboard?.server.kill();
   });
 
-  test("the switcher sits under the brand at the top of the menu with the project's name and colour, and opens from the keyboard", async () => {
+  test("the switcher sits at the top of the page beside the project's mark, with its name and colour, and opens from the keyboard", async () => {
     await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.inbox')");
     const top = await browser.evaluate<{ first: string; name: string; chip: string }>(
-      `({ first: document.querySelector('#side .side-head').lastElementChild.className, name: document.querySelector('${switcher} summary b').textContent, chip: getComputedStyle(document.querySelector('${switcher} summary .project-chip')).backgroundColor })`,
+      `({ first: [...document.querySelector('#bar').children].map((e) => e.className).join(" "), name: document.querySelector('${switcher} summary b').textContent, chip: getComputedStyle(document.querySelector('${switcher} summary .project-chip')).backgroundColor })`,
     );
-    assert.match(top.first, /\bswitcher\b/);
+    assert.match(top.first, /^project-mark switcher$/);
     assert.equal(top.name, "Meadow");
     assert.notEqual(top.chip, "rgba(0, 0, 0, 0)");
     await browser.evaluate(`document.querySelector('${switcher} summary').focus()`);
@@ -101,10 +101,10 @@ describe("the project switcher, and each project's state kept apart", {
     assert.match(await browser.evaluate<string>("document.title"), /^Review · Harbor · /);
     assert.equal(
       await browser.evaluate<string>(
-        `document.querySelector('#side .side-nav a[href$="/review"] .count')?.textContent`,
+        `document.querySelector('#side .side-nav a[href$="/review"] .count')?.textContent ?? "no badge"`,
       ),
-      "0",
-      "Harbor's own Review count, not Meadow's 3",
+      "no badge",
+      "Harbor's own Review count, none at zero, not Meadow's 3",
     );
   });
 
@@ -129,11 +129,8 @@ describe("the project switcher, and each project's state kept apart", {
 
   test("Settings says which sections are this project's and which every project shares", async () => {
     await browser.open(`${dashboard.base}/p/meadow/settings#compute`, "document.querySelector('.settings-nav')");
-    assert.equal(
-      await browser.evaluate<string>(
-        `document.querySelector('${switcher} a[href^="/p/harbor/"]').getAttribute('href')`,
-      ),
-      "/p/harbor/settings/rental",
+    await browser.until(
+      `document.querySelector('${switcher} a[href^="/p/harbor/"]')?.getAttribute('href') === "/p/harbor/settings/rental"`,
       "switching keeps the section",
     );
     const groups = await browser.evaluate<[string, string[]][]>(
