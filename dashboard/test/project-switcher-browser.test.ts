@@ -50,7 +50,7 @@ describe("the project switcher, and each project's state kept apart", {
     dashboard?.server.kill();
   });
 
-  test("the switcher tops the menu with the project's name and colour, and opens from the keyboard", async () => {
+  test("the switcher sits under the brand at the top of the menu with the project's name and colour, and opens from the keyboard", async () => {
     await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.inbox')");
     const top = await browser.evaluate<{ first: string; name: string; chip: string }>(
       `({ first: document.querySelector('#side .side-head').lastElementChild.className, name: document.querySelector('${switcher} summary b').textContent, chip: getComputedStyle(document.querySelector('${switcher} summary .project-chip')).backgroundColor })`,
@@ -74,6 +74,16 @@ describe("the project switcher, and each project's state kept apart", {
         ["New project", "/welcome", false],
       ],
     );
+    const hues = await browser.evaluate<number[]>(
+      `[...document.querySelectorAll('${switcher} .switcher-list .project-chip')].map((c) => Number(c.style.getPropertyValue('--chip-hue')))`,
+    );
+    const apart = Math.abs((hues[0] ?? 0) - (hues[1] ?? 0)) % 360;
+    assert.ok(Math.min(apart, 360 - apart) >= 30, `each project has its own colour: ${hues.join(", ")}`);
+    assert.equal(
+      await browser.evaluate<boolean>(`document.activeElement === document.querySelector('${switcher} summary')`),
+      true,
+      "focus stays on the switcher once its counts arrive",
+    );
     assert.match(listed[0]?.counts ?? "", /3 waiting/);
     assert.match(listed[1]?.counts ?? "", /nothing waits/);
     await browser.key("Escape");
@@ -84,6 +94,7 @@ describe("the project switcher, and each project's state kept apart", {
     await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.inbox')");
     assert.match(await browser.evaluate<string>("document.title"), /^\(3 waiting for you\) Review · Meadow · /);
     await browser.evaluate(`document.querySelector('${switcher} summary').click()`);
+    await browser.until(`document.querySelector('${switcher}').open`, "the switcher opens on a click");
     await browser.evaluate(`document.querySelector('${switcher} a[href="/p/harbor/review"]').click()`);
     await browser.until(`location.pathname === "/p/harbor/review"`, "Harbor's Review");
     await browser.until(`document.querySelector('${switcher} summary b')?.textContent === "Harbor"`, "Harbor named");
@@ -99,6 +110,11 @@ describe("the project switcher, and each project's state kept apart", {
 
   test("a view chosen in one project does not follow you to another", async () => {
     const toggle = "document.querySelector('#workflow-toggle')";
+    await browser.open(`${dashboard.base}/p/harbor/pipeline`, toggle);
+    await browser.evaluate(`localStorage.clear(); localStorage.setItem("workflow-view", "steps")`);
+    await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('.graph-node')");
+    assert.equal(await browser.evaluate<string | null>(`localStorage.getItem("workflow-view")`), null);
+    await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]').click()`);
     await browser.open(`${dashboard.base}/p/meadow/pipeline`, toggle);
     await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
     await browser.until("document.querySelector('.graph-node')", "Meadow shows its steps");
@@ -112,7 +128,14 @@ describe("the project switcher, and each project's state kept apart", {
   });
 
   test("Settings says which sections are this project's and which every project shares", async () => {
-    await browser.open(`${dashboard.base}/p/meadow/settings`, "document.querySelector('.settings-nav')");
+    await browser.open(`${dashboard.base}/p/meadow/settings#compute`, "document.querySelector('.settings-nav')");
+    assert.equal(
+      await browser.evaluate<string>(
+        `document.querySelector('${switcher} a[href^="/p/harbor/"]').getAttribute('href')`,
+      ),
+      "/p/harbor/settings#compute",
+      "switching keeps the section",
+    );
     const groups = await browser.evaluate<[string, string[]][]>(
       `[...document.querySelectorAll('.settings-nav [data-scope]')].map((g) => [g.querySelector('h2').textContent, [...g.querySelectorAll('a b')].map((b) => b.textContent)])`,
     );

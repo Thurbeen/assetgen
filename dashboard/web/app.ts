@@ -731,10 +731,11 @@ const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
 const PROJECT_ID = decodeURIComponent(BASE.slice("/p/".length));
 
+const PROJECT_HUES = [190, 30, 130, 280, 350, 75, 230, 320];
+
 function projectHue(id: string): number {
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 360;
-  return hash;
+  const at = state.summary?.projects.findIndex((p) => p.id === id) ?? -1;
+  return PROJECT_HUES[Math.max(at, 0) % PROJECT_HUES.length] as number;
 }
 
 const projectChip = (id: string) =>
@@ -752,14 +753,14 @@ function projectCounts(id: string): string {
 function projectSwitcher(): string {
   const summary = state.summary;
   if (!summary) return "";
-  const samePage = routeHref(route()).slice(BASE.length);
+  const samePage = `${routeHref(route()).slice(BASE.length)}${location.hash}`;
   const projects = summary.projects
     .map(
       (p) =>
         `<li><a href="/p/${encodeURIComponent(p.id)}${samePage}"${p.id === summary.project.id ? ` aria-current="true"` : ""}>${projectChip(p.id)}<b>${esc(p.name)}</b><span class="switcher-counts mono">${projectCounts(p.id)}</span></a></li>`,
     )
     .join("");
-  return `<details class="switcher"${state.switcherOpen ? " open" : ""}><summary aria-label="Project: ${esc(summary.project.name)}. Switch project">${projectChip(summary.project.id)}<b>${esc(summary.project.name)}</b><span class="switcher-caret" aria-hidden="true">▾</span></summary>
+  return `<details class="switcher"${state.switcherOpen ? " open" : ""}><summary id="project-switcher" aria-label="Project: ${esc(summary.project.name)}. Switch project">${projectChip(summary.project.id)}<b>${esc(summary.project.name)}</b><span class="switcher-caret" aria-hidden="true">▾</span></summary>
     <ul class="switcher-list">${projects}<li><a href="/welcome" data-wizard><b>New project</b><span class="mono note">set up another store</span></a></li></ul></details>`;
 }
 
@@ -2362,6 +2363,7 @@ function connect() {
       load((r === "all" && !composing) || r === "gallery").catch(() => undefined);
     }
     refreshWorkflow().catch(() => undefined);
+    if (state.switcherOpen && changed) toggleSwitcher(true);
     const active = document.activeElement;
     const typing =
       active instanceof HTMLTextAreaElement ||
@@ -3377,6 +3379,12 @@ type WorkflowNode = WorkflowGraph["nodes"][number];
 type StageRow = { stage: Stage; nodes: WorkflowNode[] };
 
 const WORKFLOW_VIEW_KEY = `workflow-view:${PROJECT_ID}`;
+const SHARED_WORKFLOW_VIEW_KEY = "workflow-view";
+const shared = localStorage.getItem(SHARED_WORKFLOW_VIEW_KEY);
+if (shared !== null) {
+  if (localStorage.getItem(WORKFLOW_VIEW_KEY) === null) localStorage.setItem(WORKFLOW_VIEW_KEY, shared);
+  localStorage.removeItem(SHARED_WORKFLOW_VIEW_KEY);
+}
 const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
 
 const PLACE_OF_LANE = { home: "local-gpu", rented: "rented-gpu", cpu: "local-cpu" } as const;
