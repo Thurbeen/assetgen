@@ -275,6 +275,8 @@ describe("the Agents page", {
       "document.querySelector('[data-action=terminal-type]:not([hidden])')",
     );
     await browser.until(`${BUFFER}.includes("Welcome to the agent")`, "the agent's screen");
+    await browser.until(`${TERM}.cols === 150 && ${TERM}.rows === 20`, "the size another client gave the session");
+    const resizesBefore = sent(0x83).length;
     assert.equal(
       await browser.evaluate<string>(`document.querySelector("[data-action=terminal-type]").textContent`),
       "Type into this session",
@@ -284,7 +286,7 @@ describe("the Agents page", {
     await browser.evaluate(`document.querySelector("[data-action=terminal-type]").click()`);
     await browser.confirm("typing");
     await browser.until(`!${TERM}.options.disableStdin`, "typing on");
-    await eventually(() => sent(0x83).length >= 3, "the dock's size");
+    await eventually(() => sent(0x83).length > resizesBefore, "the dock's size");
     const size = await browser.evaluate<{ cols: number; rows: number }>(`({ cols: ${TERM}.cols, rows: ${TERM}.rows })`);
     assert.notDeepEqual(size, { cols: 150, rows: 20 });
     assert.deepEqual(JSON.parse(sent(0x83).at(-1)?.payload ?? "{}"), { rows: size.rows, cols: size.cols });
