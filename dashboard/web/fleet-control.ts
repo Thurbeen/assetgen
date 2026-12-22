@@ -465,10 +465,12 @@ export function dockTerminal(slot: HTMLElement | null, task: string | undefined,
   if (!slot || !task) {
     docked?.close();
     docked = undefined;
+    full = false;
     return;
   }
   if (docked?.task !== task) {
     docked?.close();
+    full = false;
     docked = openTerminal(task);
   }
   if (docked.el.parentElement !== slot) slot.replaceChildren(docked.el);

@@ -322,6 +322,14 @@ describe("the Agents page", {
     await browser.until(fills, "full screen");
     await new Promise((r) => setTimeout(r, 3500));
     assert.equal(await browser.evaluate<boolean>(fills), true);
+    await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
+    await browser.until(
+      `document.querySelector(".agent-terminal")?.getAttribute("aria-label")?.includes("qa-pass")`,
+      "the next agent",
+    );
+    assert.equal(await browser.evaluate<boolean>(fills), false, "another agent opens docked");
+    await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
+    await browser.until(fills, "full screen again");
     await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
     await browser.until(`!${fills}`, "docked again");
   });
