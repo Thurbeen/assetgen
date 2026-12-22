@@ -358,8 +358,8 @@ function stageRow(stage: Stage, index: number, count: number, editable: boolean)
     ? `<span class="pl-grip" title="Drag to reorder"><svg class="grip-ic" aria-hidden="true"><use href="#${ICONS.grip}"/></svg></span>`
     : "";
   return `<li class="pl-row${stage.id === editor.selected ? " is-selected" : ""}${gate ? " is-gate" : ""}${stage.board === false ? " is-hidden" : ""}${mine.some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}">${grip}
-<span class="pl-number mono">${index + 1}</span>${stageIcon(stage)}<div class="pl-name"><b>${name}</b><span class="muted">${esc(detail)}${stage.board === false ? " · hidden on the board" : ""}</span>${mine.length ? problemList(mine) : ""}</div>
-<button type="button" class="btn pl-edit" data-action="pipeline-select" aria-pressed="${stage.id === editor.selected}" aria-label="Edit ${name}">Edit</button>
+<span class="pl-number mono">${index + 1}</span>${stageIcon(stage)}<div class="pl-name"><b>${name}</b><span class="muted pl-detail">${esc(detail)}</span>${stage.board === false ? `<span class="muted">hidden on the board</span>` : ""}${mine.length ? problemList(mine) : ""}</div>
+<button type="button" class="btn pl-edit" data-action="pipeline-select" aria-expanded="${stage.id === editor.selected}" aria-label="Edit ${name}">Edit</button>
 <details class="row-menu pl-order"><summary class="btn ghost icon" aria-label="More for ${name}: move, duplicate, remove" title="More for ${name}">⋯</summary><div class="row-menu-list">
 ${rowAction("pipeline-up", "up", `Move ${stage.label} up`, !editable || index === 0)}
 ${rowAction("pipeline-down", "down", `Move ${stage.label} down`, !editable || index === count - 1)}
@@ -736,11 +736,16 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
   const index = draft.stages.findIndex((stage) => stage.id === (id ?? editor.selected));
   const stage = draft.stages[index];
   switch (action) {
-    case "pipeline-close":
+    case "pipeline-close": {
+      const closed = editor.selected;
       editor.selected = undefined;
       editor.fieldError = undefined;
       rerender();
+      document
+        .querySelector<HTMLElement>(`.pl-row[data-stage="${CSS.escape(closed ?? "")}"] [data-action="pipeline-select"]`)
+        ?.focus();
       return true;
+    }
     case "pipeline-select":
       editor.selected = id;
       editor.fieldError = undefined;

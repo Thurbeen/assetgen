@@ -4666,7 +4666,7 @@ div.stage-col {
   .pl-grid.three {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pl-name > .muted {
+  .pl-name > .pl-detail {
     display: none;
   }
 }

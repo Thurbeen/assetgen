@@ -148,6 +148,13 @@ describe("Settings Pipeline and Agents and access, as dense as the mock-up, in a
     );
     await browser.evaluate(`document.querySelector('.pl-panel [data-action="pipeline-close"]').click()`);
     await browser.until(`!document.querySelector('.pl-panel')`, "the panel to close");
+    assert.equal(
+      await browser.evaluate<string>(
+        `document.activeElement?.closest('.pl-row')?.dataset.stage + ' ' + document.activeElement?.dataset.action`,
+      ),
+      `${stage} pipeline-select`,
+      "focus goes back to the row's Edit",
+    );
   });
 
   test("Add a stage opens a list of step kinds, and a new stage opens in its panel", async () => {
