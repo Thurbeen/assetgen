@@ -5,7 +5,7 @@ import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { fleetControlSummary } from "./orchestrate.ts";
-import { assetTimeline, findings, Refused, reviewState } from "./review.ts";
+import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
 import {
@@ -70,10 +70,44 @@ export function summary(dashboard: Dashboard, config: Config) {
   };
 }
 
+const SHELF_PICTURES = 3;
+
+function shelf(config: Config, assets: string[]): string[] {
+  const pictures: string[] = [];
+  for (const asset of new Set(assets)) {
+    const picture = newestPicture(config, asset);
+    if (picture) pictures.push(picture);
+    if (pictures.length === SHELF_PICTURES) break;
+  }
+  return pictures;
+}
+
+function queueOf(config: Config): { waiting: number; pictures: string[] } {
+  try {
+    const queue = inbox(config);
+    const waiting = queue.groups.flatMap((group) => group.items.map((item) => item.asset));
+    const pictures = shelf(config, waiting);
+    if (pictures.length < SHELF_PICTURES)
+      pictures.push(
+        ...shelf(
+          config,
+          steps(config).assets.map((asset) => asset.id),
+        ).filter((p) => !pictures.includes(p)),
+      );
+    return { waiting: queue.total, pictures: pictures.slice(0, SHELF_PICTURES) };
+  } catch {
+    return { waiting: 0, pictures: [] };
+  }
+}
+
 export function start(dashboard: Dashboard) {
   return {
     title: dashboard.title,
-    projects: dashboard.projects.map((config) => ({ ...projectOf(config), ...projectStates(config) })),
+    projects: dashboard.projects.map((config) => ({
+      ...projectOf(config),
+      ...projectStates(config),
+      ...queueOf(config),
+    })),
   };
 }
 
