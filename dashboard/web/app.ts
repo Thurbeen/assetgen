@@ -9,7 +9,14 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageError, storageFacts } from "./settings.ts";
+import {
+  handleSettingsAction,
+  initSettings,
+  type SettingsState,
+  settingsBody,
+  storageError,
+  storageFacts,
+} from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -1918,14 +1925,7 @@ const storageExtra = () =>
 
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
 const concernView = (concern: Concern) =>
-  settingsShell(
-    concern,
-    concernBody(
-      concern,
-      pipelineContext(),
-      concern === "storage" ? storageExtra() : undefined,
-    ),
-  );
+  settingsShell(concern, concernBody(concern, pipelineContext(), concern === "storage" ? storageExtra() : undefined));
 
 const selectedAgent = () => {
   if (route() !== "fleet" || !state.fleet?.length) return undefined;
@@ -3354,7 +3354,12 @@ const decideInReview = (asset: string, batch: string) =>
 const stepDecision = (asset: string, run: Run, step: Step) =>
   awaitsReview(run.steps, step) ? decideInReview(asset, run.batch) : stepActions(asset, run, step);
 
-function stepActions(asset: string, run: Run, step: Step, around = (buttons: string) => `<div class="row">${buttons}</div>`): string {
+function stepActions(
+  asset: string,
+  run: Run,
+  step: Step,
+  around = (buttons: string) => `<div class="row">${buttons}</div>`,
+): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
   if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";

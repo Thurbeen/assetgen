@@ -457,13 +457,21 @@ describe("one settings page per pipeline concern, in a browser", {
 
   test("Storage changes the default bulk root", async () => {
     const bulkRoot = join(root, "bulk-root");
-    await browser.open(`${base}/p/orchard/settings/storage`, `${ROWS} && document.querySelector('[data-field="bulkRoot"]')`);
+    await browser.open(
+      `${base}/p/orchard/settings/storage`,
+      `${ROWS} && document.querySelector('[data-field="bulkRoot"]')`,
+    );
     await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
     await browser.evaluate(`document.querySelector('[data-action="settings-root"][data-field="bulkRoot"]').click()`);
     await browser.until(`document.querySelector('dialog[open] input[name="path"]')`, "the folder dialog");
-    await browser.evaluate(`document.querySelector('dialog[open] input[name="path"]').value = ${JSON.stringify(bulkRoot)}`);
+    await browser.evaluate(
+      `document.querySelector('dialog[open] input[name="path"]').value = ${JSON.stringify(bulkRoot)}`,
+    );
     await browser.confirm("the folder check");
-    await browser.until(`document.querySelector('dialog[open]')?.textContent.includes("Save the default bulk root")`, "the save dialog");
+    await browser.until(
+      `document.querySelector('dialog[open]')?.textContent.includes("Save the default bulk root")`,
+      "the save dialog",
+    );
     await browser.confirm("the save");
     await browser.until(
       `document.querySelector('.pf-facts')?.textContent.includes(${JSON.stringify(bulkRoot)})`,

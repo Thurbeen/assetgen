@@ -171,7 +171,9 @@ describe("the capabilities registry covers the tool", () => {
   });
 
   test("every POST route an entry names shows the body it takes, as JSON", () => {
-    const posts = new Set(named((entry) => entry.routes).flatMap(({ value }) => (value.startsWith("POST ") ? [value] : [])));
+    const posts = new Set(
+      named((entry) => entry.routes).flatMap(({ value }) => (value.startsWith("POST ") ? [value] : [])),
+    );
     assert.deepEqual(
       [...posts].filter((route) => !(route in POST_BODIES)),
       [],

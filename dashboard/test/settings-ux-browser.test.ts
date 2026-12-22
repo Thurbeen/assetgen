@@ -168,7 +168,9 @@ describe("the settings pages in a browser", {
     await browser.viewport(viewport("desktop"));
     await browser.open(`${base}${EDITABLE}`, ROWS);
     const [stage] = await browser.evaluate<string[]>(STAGE_IDS);
-    await browser.evaluate(`document.querySelector('.pl-row[data-stage="${stage}"] [data-action="pipeline-select"]').click()`);
+    await browser.evaluate(
+      `document.querySelector('.pl-row[data-stage="${stage}"] [data-action="pipeline-select"]').click()`,
+    );
     const setLabel = (value: string) =>
       browser.evaluate(`(() => {
         const input = document.querySelector('.pl-panel [data-pipeline-field="label"]');
@@ -176,7 +178,9 @@ describe("the settings pages in a browser", {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
       })()`);
-    const original = await browser.evaluate<string>(`document.querySelector('.pl-panel [data-pipeline-field="label"]').value`);
+    const original = await browser.evaluate<string>(
+      `document.querySelector('.pl-panel [data-pipeline-field="label"]').value`,
+    );
     await setLabel(`${original} again`);
     await browser.until(`document.querySelector('.pl-unsaved')`, "the change to show as unsaved");
     await setLabel(original);
