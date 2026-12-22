@@ -140,6 +140,29 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     }
   });
 
+  test("a selected gate column fills with the action colour and its label takes the action ink", async () => {
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple .is-gate')");
+    await browser.evaluate(`document.querySelector('.workflow-simple .is-gate [data-action="stage-pick"]').click()`);
+    const colours = await browser.evaluate<{ fill: string; label: string; action: string; ink: string }>(`(() => {
+      const column = document.querySelector('.workflow-simple .is-gate .stage-col');
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      probe.style.color = 'var(--action)';
+      const action = getComputedStyle(probe).color;
+      probe.style.color = 'var(--action-ink)';
+      const ink = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        fill: getComputedStyle(column).backgroundColor,
+        label: getComputedStyle(column.querySelector('.row-label')).color,
+        action,
+        ink,
+      };
+    })()`);
+    assert.equal(colours.fill, colours.action);
+    assert.equal(colours.label, colours.ink);
+  });
+
   test("the header says what runs now and what waits on you, from /api/home", async () => {
     const home = (await (await fetch(`${base}/p/orchard/api/home`)).json()) as {
       running: { text: string }[];
@@ -178,5 +201,26 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
       "the copy toast",
     );
     assert.equal(await browser.evaluate<string>("window.copiedText"), commands);
+  });
+
+  test("the compute card names the GPU a stage is pinned to", async () => {
+    const api = `${base}/p/orchard/api/pipeline`;
+    const saved = (await (await fetch(api)).json()) as { pipeline: { stages: (Stage & { gpu?: string })[] } };
+    const pinned = saved.pipeline.stages.find((stage) => stage.place === "local-gpu");
+    assert.ok(pinned);
+    pinned.gpu = "card-a";
+    const res = await fetch(api, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ pipeline: saved.pipeline }),
+    });
+    assert.equal(res.status, 200, await res.text());
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
+    await browser.evaluate(`document.querySelector('[data-row="${pinned.id}"] [data-action="stage-pick"]').click()`);
+    await browser.until(`document.querySelector('.stage-panel')?.dataset.stage === "${pinned.id}"`, "the pinned stage");
+    const note = await browser.evaluate<string>(
+      `document.querySelector('.stage-panel [data-card="compute"] .note').textContent`,
+    );
+    assert.ok(note.startsWith("Pinned to GPU card-a."), note);
   });
 });

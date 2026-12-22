@@ -1,6 +1,6 @@
 import { doorsOf, doorsPanel } from "./capabilities.ts";
 import { ICONS, type IconKey } from "./icons.ts";
-import { type Concern, type Stage, STEP_KIND_LABELS } from "./pipeline.ts";
+import { type Concern, type Place, type Stage, STEP_KIND_LABELS } from "./pipeline.ts";
 
 export type StagePanelContext = {
   stages: Stage[];
@@ -28,7 +28,7 @@ const STORAGE: Record<string, [string, string]> = {
   store: ["Project store", "The synced store: small files that are reviewed and kept."],
   bulk: ["Bulk folder", "Large tries and intermediates, kept out of the synced store."],
 };
-const PLACE_NOTES: Record<string, string> = {
+const PLACE_NOTES: Record<Place, string> = {
   "local-gpu": "Only one GPU stage runs at a time on the local card, so jobs queue.",
   "rented-gpu": "A rented GPU, started for the batch and deleted after. Nothing is rented while rentals are off.",
   "local-cpu": "This machine, no GPU. Runs beside a GPU stage.",
@@ -75,9 +75,7 @@ function cards(stage: Stage, context: StagePanelContext): Card[] {
       shown: gate ? "No compute" : capitalised(context.places[place] ?? "Any machine"),
       note: gate
         ? "A gate runs nothing. Assets wait here until the decision is recorded."
-        : place
-          ? (PLACE_NOTES[place] ?? "")
-          : "Wherever a worker is free first.",
+        : `${stage.gpu ? `Pinned to GPU ${stage.gpu}. ` : ""}${PLACE_NOTES[stage.place ?? "any"]}`,
     },
     {
       id: "gate",

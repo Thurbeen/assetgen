@@ -3120,6 +3120,9 @@ section[id] {
   text-align: left;
   cursor: pointer;
 }
+div.stage-col {
+  cursor: default;
+}
 .stage-col > * {
   max-width: 100%;
 }
