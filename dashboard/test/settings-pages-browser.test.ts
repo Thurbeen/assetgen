@@ -397,10 +397,10 @@ describe("Settings in five pages, in a browser", {
   });
 
   test("Projects and storage shows the project's folders, each with its Change button", async () => {
-    await browser.open(`${base}/p/orchard/settings/projects`, `document.querySelector('.pf-fact .roots-path')`);
+    await browser.open(`${base}/p/orchard/settings/projects`, `document.querySelector('.project-folders .roots-path')`);
     const facts = await browser.evaluate<{ store: string; buttons: string[]; heading: string }>(`({
-      store: document.querySelector('.pf-fact .roots-path')?.textContent ?? '',
-      buttons: [...document.querySelectorAll('.pf-fact [data-action="settings-root"]')].map((b) => b.dataset.field),
+      store: document.querySelector('.project-folders .roots-path')?.textContent ?? '',
+      buttons: [...document.querySelectorAll('[data-action="settings-root"]')].map((b) => b.dataset.field),
       heading: document.querySelector('.pf-page h2')?.textContent ?? '',
     })`);
     assert.deepEqual(facts, { store, buttons: ["store", "bulk", "bulkRoot"], heading: "Projects and storage" });
@@ -420,7 +420,7 @@ describe("Settings in five pages, in a browser", {
     );
     await browser.confirm("the save");
     await browser.until(
-      `document.querySelector('.pf-facts')?.textContent.includes(${JSON.stringify(bulkRoot)})`,
+      `document.querySelector('.bulk-root')?.textContent.includes(${JSON.stringify(bulkRoot)})`,
       "the new bulk root on the page",
     );
     assert.equal(JSON.parse(readFileSync(config, "utf8")).bulk_root, bulkRoot);
@@ -470,9 +470,9 @@ describe("Settings in five pages, in a browser", {
   });
 
   test("removing a rental account goes through its named row menu", async () => {
-    await browser.open(`${base}/p/orchard/settings/rental`, `document.querySelector('.pf-row[data-account="spare"]')`);
+    await browser.open(`${base}/p/orchard/settings/rental`, `document.querySelector('.rental-account[data-account="spare"]')`);
     const menu = await browser.evaluate<{ label: string; actions: string[]; loose: string[] }>(`(() => {
-      const row = document.querySelector('.pf-row[data-account="spare"]');
+      const row = document.querySelector('.rental-account[data-account="spare"]');
       const details = row.querySelector('[data-action="rental-remove"]').closest('details.row-menu');
       return {
         label: details?.querySelector('summary').getAttribute('aria-label') ?? '',
@@ -484,7 +484,7 @@ describe("Settings in five pages, in a browser", {
     assert.ok(menu.actions.includes("rental-remove"), JSON.stringify(menu));
     assert.deepEqual(menu.loose, []);
     const open = await browser.evaluate<string[]>(`(() => {
-      const details = document.querySelector('.pf-row[data-account="spare"] details.row-menu');
+      const details = document.querySelector('.rental-account[data-account="spare"] details.row-menu');
       details.open = true;
       return [...details.querySelectorAll('.row-menu-list button')].filter((b) => {
         const r = b.getBoundingClientRect();

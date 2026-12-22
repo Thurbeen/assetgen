@@ -11,13 +11,7 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import {
-  handleSettingsAction,
-  initSettings,
-  type SettingsState,
-  storageErrorPanel,
-  storageFactsPanel,
-} from "./settings.ts";
+import { handleSettingsAction, initSettings, type SettingsState, storageErrorPanel } from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -999,6 +993,9 @@ function projectMark(): string {
   return project ? markOf(project) : "";
 }
 
+const projectPicture = (project: string, path: string) =>
+  `<span class="pic"><img loading="lazy" decoding="async" alt="" src="${smallIn(`/p/${encodeURIComponent(project)}`, path, 160)}"></span>`;
+
 function sidebar(): string {
   const here = route();
   return `<div class="side-head">${projectMark()}</div>
@@ -1182,7 +1179,13 @@ function render() {
     projects: () =>
       !state.settings && state.settingsError
         ? settingsShell("projects", storageErrorPanel(state.settingsError))
-        : appSettingsView("projects", (s) => projectsBody(s, storageFactsPanel(s, pipelineContext().project))),
+        : appSettingsView("projects", (s) =>
+            projectsBody(s, {
+              current: pipelineContext().project ?? PROJECT_ID,
+              mark: (id, name) => markOf({ id, name }),
+              picture: projectPicture,
+            }),
+          ),
     access: () => appSettingsView("access", (s) => accessBody(s, pipelineContext().project)),
     style: styleView,
   };
@@ -3141,7 +3144,9 @@ function styleViews(): { kind: string; shots: string }[] {
     if (a.picture) byKind.set(a.kind, [...(byKind.get(a.kind) ?? []), a].slice(0, STYLE_PICTURES_PER_KIND));
   return [...byKind].map(([kind, assets]) => ({
     kind,
-    shots: assets.map((a) => `<figure>${pic(a.asset, a.picture)}<figcaption>${esc(a.asset)}</figcaption></figure>`).join(""),
+    shots: assets
+      .map((a) => `<figure>${pic(a.asset, a.picture)}<figcaption>${esc(a.asset)}</figcaption></figure>`)
+      .join(""),
   }));
 }
 

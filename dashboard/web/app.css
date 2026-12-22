@@ -6524,3 +6524,88 @@ div.stage-col {
     gap: 4px;
   }
 }
+.project-list > .project-row {
+  flex-wrap: wrap;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--g1);
+}
+.project-row .project-mark {
+  width: 44px;
+  height: 44px;
+  background: hsl(var(--chip-hue) 58% 56%);
+}
+.project-row > div {
+  flex: 1 1 200px;
+}
+.project-row .shelf {
+  flex-wrap: nowrap;
+}
+.project-row .shelf .pic {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+.project-count {
+  min-width: 80px;
+  text-align: right;
+}
+.row-fold > summary {
+  list-style: none;
+}
+.row-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.row-fold[open] {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.folders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-self: stretch;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair);
+}
+.folders > p {
+  margin: 0;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.folder {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.folder > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.folder .roots-path {
+  overflow-wrap: anywhere;
+}
+.folder small {
+  color: var(--muted);
+}
+.bulk-root .folder {
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  .project-row .shelf,
+  .project-count {
+    display: none;
+  }
+  .folder {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .folder > .dim {
+    grid-column: 1 / -1;
+  }
+}

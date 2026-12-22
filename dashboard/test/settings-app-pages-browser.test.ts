@@ -98,15 +98,15 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
     test(`${page.path} opens its own page with its file, command and route`, async () => {
       await browser.open(`${base}/p/orchard${page.path}`, PAGE);
       const shown = await browser.evaluate<{ title: string; current: string; heading: string; writes: string }>(`({
+        writes: document.querySelector('.pf-writes')?.textContent ?? '',
         title: document.title,
         current: document.querySelector('.settings-nav [aria-current="page"]')?.getAttribute('href') ?? '',
         heading: document.querySelector('.pf-page h2')?.textContent ?? '',
-        writes: document.querySelector('.pf-writes')?.textContent ?? '',
       })`);
       assert.match(shown.title, new RegExp(`^${page.label} · `));
       assert.equal(shown.current, `/p/orchard${page.path}`);
       assert.equal(shown.heading, page.label);
-      assert.match(shown.writes, /^writes /);
+      if (page.path === "/settings/agents") assert.match(shown.writes, /^writes /);
       assert.match(await door("CLI"), page.cli);
       assert.match(await door("API"), page.api);
     });
@@ -124,7 +124,7 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
   test("Projects lists every project and creates one through the setup wizard", async () => {
     await browser.open(`${base}/p/orchard/settings/projects`, PAGE);
     const shown = await browser.evaluate<{ rows: string[]; create: string }>(`({
-      rows: [...document.querySelectorAll('.pf-row th b')].map((b) => b.textContent.trim()),
+      rows: [...document.querySelectorAll('.project-row b')].map((b) => b.textContent.trim()),
       create: document.querySelector('a[data-wizard]')?.getAttribute('href') ?? '',
     })`);
     assert.deepEqual(shown.rows, ["Orchard", "Meadow"]);

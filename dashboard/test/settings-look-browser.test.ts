@@ -238,7 +238,10 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
       await browser.viewport(viewport(size));
       try {
         await open("style");
-        await browser.until(`document.querySelector('.style-views img')`, "the pictures of the views");
+        await browser.until(
+          `document.querySelector('.style-views img') && document.querySelector('[data-action="style-propose"]')`,
+          "the pictures and Propose a change",
+        );
         const shown = await browser.evaluate<{ colours: number; accents: number; pickers: number; kinds: string }>(`({
           colours: document.querySelectorAll('.style-palette [data-swatch="colour"]').length,
           accents: document.querySelectorAll('.style-palette [data-swatch="accent"]').length,
@@ -256,6 +259,7 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
 
   test("Edit palette shows the pickers, and Propose a change opens them", async () => {
     await open("style");
+    await browser.until(`document.querySelector('[data-action="style-propose"]')`, "Propose a change");
     await browser.evaluate(`document.querySelector('[data-action="style-propose"]').click()`);
     await browser.until(`${SHOWN('input[type="color"]')}.length > 0`, "the pickers");
   });
@@ -276,7 +280,7 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
         ]);
         assert.deepEqual(shown.changes, [], "no folder change at rest");
         assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["control New project"]);
-        assert.equal(await browser.evaluate<string>(HEADING_ROW("a[data-wizard]")), "one row");
+        assert.equal(await browser.evaluate<string>(HEADING_ROW(".settings-content a[data-wizard]")), "one row");
         assert.ok(await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth") <= 0);
         await browser.evaluate(`document.querySelector('.project-row[data-project="orchard"] details > summary').click()`);
         assert.deepEqual(

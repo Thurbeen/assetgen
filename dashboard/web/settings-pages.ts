@@ -1,6 +1,6 @@
 import { doorsOf, doorsPanel } from "./capabilities.ts";
 import { choose, controlled } from "./fleet-control.ts";
-import type { SettingsState } from "./settings.ts";
+import { bulkRootFold, projectFolders, type SettingsState } from "./settings.ts";
 
 export type Access = {
   configured: boolean;
@@ -93,34 +93,30 @@ ${body}</section>`;
 
 const configName = (state: SettingsState) => state.configFile ?? "the dashboard config";
 
-export function projectsBody(state: AppSettings, folders: string): string {
-  const rows = state.roots.map((root) =>
-    row(root.title, root.id, [
-      `<span class="mono">${esc(root.store)}</span>`,
-      root.profile ? `<span class="mono">${esc(root.profile)}</span>` : "not set",
-      root.exists ? plural(root.assets, "asset") : "the store is missing",
-    ]),
-  );
-  const create = `<p><a class="btn" href="/welcome" data-wizard>New project</a></p>`;
-  return page(
-    "projects",
-    "Projects and storage",
-    configName(state),
-    "Every project is one asset store with an optional bulk folder. The project switcher in the menu lists these.",
-    `${folders}
-${facts([
-  ["Projects", String(state.roots.length), "each has its own pipeline and folders"],
-  ["New project", "setup wizard", "refused when folders overlap or are not empty"],
-  [
-    "Config",
-    state.configFile ? "dashboard config" : "none",
-    state.configFile ? `<span class="mono">${esc(state.configFile)}</span>` : "the store comes from --store",
-  ],
-])}
-${table(["Project", "Store", "Profile", "Assets"], rows)}
-${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}`,
-    create,
-  );
+export type ProjectsLook = {
+  current: string;
+  mark: (id: string, name: string) => string;
+  picture: (project: string, path: string) => string;
+};
+
+function projectRow(state: AppSettings, root: AppSettings["roots"][number], look: ProjectsLook): string {
+  const where = `${root.store}${root.bulk ? ` · bulk ${root.bulk}` : ""}`;
+  const count = root.exists ? plural(root.assets, "asset") : "the store is missing";
+  return `<li class="project-row" data-project="${esc(root.id)}">
+${look.mark(root.id, root.title)}
+<div><b>${esc(root.title)}</b><span class="mono dim">${esc(where)}</span></div>
+<span class="shelf">${root.pictures.map((path) => look.picture(root.id, path)).join("")}</span>
+<span class="dim project-count">${count}</span>
+<details class="row-fold project-folders"><summary class="btn" aria-label="Edit the folders of ${esc(root.title)}">Edit</summary>
+<div class="folders">${projectFolders(state, root)}</div></details></li>`;
+}
+
+export function projectsBody(state: AppSettings, look: ProjectsLook): string {
+  return `<section class="pf-page set-page projects-page" aria-label="Projects and storage">
+<div class="set-head"><h2>Projects and storage</h2><a class="btn approve" href="/welcome" data-wizard>New project</a></div>
+<ul class="set-list project-list">${state.roots.map((root) => projectRow(state, root, look)).join("")}</ul>
+${bulkRootFold(state, look.current)}
+${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}</section>`;
 }
 
 const onOff = (key: Switch, on: boolean, label: string, off: string) =>
@@ -191,7 +187,8 @@ const swatches = (items: Swatch[], kind: "colour" | "accent") =>
   `<div class="pal${kind === "accent" ? " glow" : ""}">${items.map((s) => `<i data-swatch="${kind}" title="${esc(s.name)} ${esc(s.hex)}" style="--swatch:${esc(s.hex)}"></i>`).join("")}</div>`;
 
 function stylePalette(style: StylePage): string {
-  if (!style.colours) return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3><p class="dim">No palette in the dashboard config.</p></div>`;
+  if (!style.colours)
+    return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3><p class="dim">No palette in the dashboard config.</p></div>`;
   return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3>${swatches(style.colours, "colour")}
 <h3 class="set-label">Glowing accents</h3>${style.accents.length ? swatches(style.accents, "accent") : `<p class="dim">None yet.</p>`}
 <details class="fold style-edit" data-fold="styleEditOpen"${style.editOpen ? " open" : ""}><summary>Edit palette</summary><div id="palette">${style.palette}</div></details></div>`;
@@ -199,7 +196,9 @@ function stylePalette(style: StylePage): string {
 
 const styleViews = (style: StylePage) =>
   style.views.length
-    ? style.views.map((v) => `<div class="style-kind"><b>${esc(v.kind)}</b><div class="shelf">${v.shots}</div></div>`).join("")
+    ? style.views
+        .map((v) => `<div class="style-kind"><b>${esc(v.kind)}</b><div class="shelf">${v.shots}</div></div>`)
+        .join("")
     : `<span class="dim">No asset has a picture yet.</span>`;
 
 export function styleBody(style: StylePage): string {

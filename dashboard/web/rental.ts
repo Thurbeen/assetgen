@@ -181,7 +181,9 @@ async function removeAccount(account: RentalAccountView) {
 }
 
 async function addAccount() {
-  const providers = (loaded?.providers ?? []).map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
+  const providers = (loaded?.providers ?? [])
+    .map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`)
+    .join("");
   const form = await choose(
     `<h3>Add an account</h3><p>One key at a provider. Several accounts of the same provider are fine.</p>
 <label>Id <input name="id" class="mono" required autocomplete="off"></label>
