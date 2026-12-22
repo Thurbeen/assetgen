@@ -4171,11 +4171,6 @@ div.stage-col {
   font-size: 34px;
   line-height: 1.1;
 }
-.pf-lead {
-  margin: 8px 0 0;
-  max-width: 620px;
-  color: var(--muted);
-}
 .pf-saved {
   margin: 0;
   font-size: 13px;

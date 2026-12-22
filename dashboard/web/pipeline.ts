@@ -206,6 +206,7 @@ type Editor = {
   fieldError?: { stage: string; field: string; text: string };
   changedElsewhere?: number;
   base?: number;
+  savedVersion?: number;
 };
 const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set() };
 
@@ -259,6 +260,7 @@ const sortedKeys = (_key: string, value: unknown) =>
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
 
 function changed() {
+  editor.savedVersion = undefined;
   editor.dirty = !sameValue(editor.draft, editor.loaded?.pipeline);
   rerender();
   void check();
@@ -356,7 +358,7 @@ function stageRow(stage: Stage, index: number, count: number, editable: boolean)
     ? `<span class="pl-grip" title="Drag to reorder"><svg class="grip-ic" aria-hidden="true"><use href="#${ICONS.grip}"/></svg></span>`
     : "";
   return `<li class="pl-row${stage.id === editor.selected ? " is-selected" : ""}${gate ? " is-gate" : ""}${stage.board === false ? " is-hidden" : ""}${mine.some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}">${grip}
-<span class="pl-number mono">${index + 1}</span>${stageIcon(stage)}<span class="pl-name"><b>${name}</b><span class="muted">${esc(detail)}${stage.board === false ? " · hidden on the board" : ""}</span>${mine.length ? problemList(mine) : ""}</span>
+<span class="pl-number mono">${index + 1}</span>${stageIcon(stage)}<div class="pl-name"><b>${name}</b><span class="muted">${esc(detail)}${stage.board === false ? " · hidden on the board" : ""}</span>${mine.length ? problemList(mine) : ""}</div>
 <button type="button" class="btn pl-edit" data-action="pipeline-select" aria-pressed="${stage.id === editor.selected}" aria-label="Edit ${name}">Edit</button>
 <details class="row-menu pl-order"><summary class="btn ghost icon" aria-label="More for ${name}: move, duplicate, remove" title="More for ${name}">⋯</summary><div class="row-menu-list">
 ${rowAction("pipeline-up", "up", `Move ${stage.label} up`, !editable || index === 0)}
@@ -617,10 +619,18 @@ export function pipelineHead(): { summary: string; save: string } {
   const errors = editor.problems.filter((p) => p.level === "error").length;
   const source = SOURCE_TEXT[state.source];
   const version = state.version ? `Version ${state.version}` : `${source[0]?.toUpperCase()}${source.slice(1)}`;
-  const status = editor.dirty
-    ? `<span class="pl-savebar-text" role="status">${errors ? `Unsaved changes · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : "Unsaved changes"}</span>
-<button type="button" class="btn ghost" data-action="pipeline-revert"${state.editable ? "" : " disabled"}>${ic("undo")} Undo changes</button>`
-    : "";
+  const text = editor.dirty
+    ? errors
+      ? `Unsaved changes · ${errors} ${errors === 1 ? "error" : "errors"} to fix`
+      : "Unsaved changes"
+    : editor.savedVersion
+      ? `Saved as version ${editor.savedVersion}`
+      : "";
+  const status = `<span class="pl-savebar-text" role="status">${text}</span>${
+    editor.dirty
+      ? `<button type="button" class="btn ghost" data-action="pipeline-revert"${state.editable ? "" : " disabled"}>${ic("undo")} Undo changes</button>`
+      : ""
+  }`;
   const label = !state.editable
     ? "Read-only"
     : editor.saving
@@ -694,6 +704,7 @@ async function save() {
       return;
     }
     editor.dirty = false;
+    editor.savedVersion = body.version;
     notify(`Pipeline version ${body.version} saved: the board follows it now`);
     await loadPipeline(true);
   } catch {
