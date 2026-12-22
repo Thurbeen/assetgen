@@ -108,9 +108,14 @@ export function initPipeline(options: {
     (event) => {
       const details = event.target;
       if (!(details instanceof HTMLDetailsElement)) return;
-      if (!details.classList.contains("pl-advanced")) return;
-      if (details.open) editor.open.add("pl-advanced");
-      else editor.open.delete("pl-advanced");
+      const key = details.classList.contains("pl-advanced") ? "pl-advanced" : details.dataset.openKey;
+      if (!key) return;
+      if (details.open) return void editor.open.add(key);
+      editor.open.delete(key);
+      const all = details.dataset.openAll;
+      if (!all || !editor.open.delete(all)) return;
+      for (const other of document.querySelectorAll<HTMLDetailsElement>(`details[data-open-all="${all}"][open]`))
+        if (other.dataset.openKey) editor.open.add(other.dataset.openKey);
     },
     true,
   );
@@ -209,6 +214,7 @@ export const editedVersion = () => editor.loaded?.version;
 
 export async function loadPipeline(force = false) {
   if (!force && location.hash === "#limits") editor.open.add("pl-advanced");
+  if (!force && location.hash === "#fields-limits") editor.open.add(ALL_LIMITS);
   if (editor.loaded && !force) return;
   const res = await fetch(`${base}/api/pipeline`);
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
@@ -966,7 +972,7 @@ type ConcernPage = {
   column: string;
   shows: (stage: Stage) => boolean;
   cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext) => Cells;
-  field: (cells: Cells) => string;
+  field: (cells: Cells, stage: Stage) => string;
 };
 
 const select = (
@@ -1006,6 +1012,15 @@ const labelled = (label: string, control: string) => `<label><span>${esc(label)}
 
 const runs = (stage: Stage) => stage.kind !== "gate";
 
+const ALL_LIMITS = "fields-limits:all";
+
+const more = (stage: Stage, kind: "compute" | "limits", summary: string, body: string) => {
+  const key = `fields-${kind}:${stage.id}`;
+  const all = kind === "limits" ? ALL_LIMITS : "";
+  const open = editor.open.has(key) || (all && editor.open.has(all));
+  return `<details class="fields-more" data-open-key="${esc(key)}"${all ? ` data-open-all="${all}"` : ""}${open ? " open" : ""}><summary>${esc(summary)}</summary>${body}</details>`;
+};
+
 const KIND_PILLS: [StepKind, string][] = [
   ["image-generator", "Image"],
   ["3d-generator", "3D"],
@@ -1034,6 +1049,17 @@ const ON_FAIL_PILLS = [
   ["block", "Block"],
   ["skip", "Skip"],
 ] as const;
+
+function limitsSummary(stage: Stage): string {
+  const onFail = ON_FAIL_PILLS.find(([value]) => value === (stage.on_fail ?? ""))?.[1];
+  const parts = [
+    stage.tries === undefined ? "" : `${stage.tries} tries`,
+    stage.cost_cap === undefined ? "" : `$${stage.cost_cap} cap`,
+    stage.on_fail ? `fails: ${onFail?.toLowerCase()}` : "",
+    stage.on_pass ? `then ${stage.on_pass}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ") || "Defaults";
+}
 
 const LIMIT_LABELS: Record<(typeof NUMBERS)[number][0], string> = {
   tries: "Tries",
@@ -1080,11 +1106,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
   compute: {
     column: "Runs on",
     shows: runs,
-    field: (cells) => `${cells.choice}<div class="pf-note${cells.warn ? " is-warn" : ""}">${cells.note}</div>`,
+    field: (cells, stage) =>
+      `${cells.choice}${cells.warn ? `<div class="pf-note is-warn">${cells.note}</div>` : ""}${more(stage, "compute", stage.gpu || stage.worker ? [stage.gpu, stage.worker].filter(Boolean).join(" · ") : "GPU name, worker", cells.info)}`,
     cells: (stage, off, _state, context) => {
       const rentedOff = stage.place === "rented-gpu" && context.rentals === false;
       return {
-        info: esc(stage.steps.join(", ")),
+        info: `<span class="pf-inline">${labelled("GPU name", text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"))}${labelled("Worker", text("worker", stage.worker, `Worker of ${stage.label}`, off))}</span>`,
         choice: pick(
           "place",
           stage.place,
@@ -1104,7 +1131,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
             : stage.place === "rented-gpu"
               ? `${esc(PLACE_NOTE["rented-gpu"])}. ${askedNote(stage, context)}`
               : esc(PLACE_NOTE[stage.place ?? ""])
-        }</span><span class="pf-inline">${labelled("GPU name", text("gpu", stage.gpu, `Local GPU name of ${stage.label}`, stage.place === "local-gpu" ? off : " disabled"))}${labelled("Worker", text("worker", stage.worker, `Worker of ${stage.label}`, off))}</span>`,
+        }</span>`,
         warn: rentedOff,
       };
     },
@@ -1135,7 +1162,7 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
   storage: {
     column: "Storage",
     shows: runs,
-    field: (cells) => `${cells.choice}<div class="pf-note">${cells.note}</div>`,
+    field: (cells) => cells.choice,
     cells: (stage, off, _state, context) => ({
       info: esc(stage.output ?? "—"),
       choice: pick(
@@ -1153,8 +1180,13 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
   limits: {
     column: "Limits and routing",
     shows: () => true,
-    field: (cells) =>
-      `${cells.info}${labelled("When it fails", cells.choice)}${labelled("When it passes", cells.note)}`,
+    field: (cells, stage) =>
+      more(
+        stage,
+        "limits",
+        limitsSummary(stage),
+        `${cells.info}${labelled("When it fails", cells.choice)}${labelled("When it passes", cells.note)}`,
+      ),
     cells: (stage, off, _state, _context) => ({
       info:
         stage.kind === "gate"
@@ -1227,7 +1259,7 @@ export function fieldsBody(context: PipelineContext): string {
       const mine = problemsOf(stage.id);
       const cells = concerns
         .map(([, page]) =>
-          page.shows(stage) ? `<td>${page.field(page.cells(stage, off, state, context))}</td>` : "<td></td>",
+          page.shows(stage) ? `<td>${page.field(page.cells(stage, off, state, context), stage)}</td>` : "<td></td>",
         )
         .join("");
       return `<tr class="pf-row${mine.some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}">

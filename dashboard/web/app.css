@@ -4334,7 +4334,27 @@ div.stage-col {
   min-width: 150px;
 }
 .fields-table td:last-child {
-  min-width: 260px;
+  min-width: 220px;
+}
+.fields-table tbody th {
+  min-width: 170px;
+}
+.fields-table tbody th b {
+  overflow-wrap: normal;
+}
+.fields-more {
+  margin-top: 6px;
+}
+.fields-more > summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.fields-more[open] > summary {
+  color: var(--text);
 }
 .fields-table .pf-note {
   margin-top: 6px;
@@ -4352,6 +4372,7 @@ div.stage-col {
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .fields-table select,
   .fields-table input,
+  .fields-more > summary,
   .settings-nav a,
   .settings-tabs a {
     min-height: 44px;

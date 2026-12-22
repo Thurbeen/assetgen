@@ -197,6 +197,38 @@ describe("Settings in five pages, in a browser", {
         }
       });
 
+  test("the limits of every stage are folded at rest, open when the old address lands on them, and stay open while edited", async () => {
+    await openFields();
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll('.pf-row details.fields-more[open]').length`),
+      0,
+    );
+    await browser.open(`${base}/p/orchard/settings/limits`, ROWS);
+    const rows = await browser.evaluate<number>(`document.querySelectorAll('.pf-row').length`);
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll('.pf-row details[data-open-all][open]').length`),
+      rows,
+    );
+    await openFields();
+    await browser.evaluate(
+      `document.querySelector('.pf-row[data-stage="cutout"] details[data-open-all]').querySelector('summary').click()`,
+    );
+    await setField("cutout", "tries", "5");
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `document.querySelector('.pf-row[data-stage="cutout"] details[data-open-all]').open`,
+      ),
+      true,
+    );
+    assert.match(
+      await browser.evaluate<string>(
+        `document.querySelector('.pf-row[data-stage="cutout"] details[data-open-all] summary').textContent`,
+      ),
+      /5 tries/,
+    );
+    await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
+  });
+
   test("All fields shows every stage with its five columns, its file, command and route", async () => {
     await openFields();
     const shown = await browser.evaluate<{ heads: string[]; rows: string[]; writes: string; title: string }>(`({
