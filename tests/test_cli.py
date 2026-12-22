@@ -97,3 +97,7 @@ def test_every_command_the_skill_names_exists():
 @pytest.mark.parametrize("words", [["gate", "fly"], ["asset", "fly"]])
 def test_an_unknown_command_is_wrong_usage(words):
     assert thurcast(*words, "--help").returncode == 2
+
+
+def test_capabilities_is_the_app_command_an_agent_runs_first():
+    assert cli.app_command(["capabilities", "--json"])

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 import { projectsConfigFile } from "../../core/src/bulk.ts";
+import { capabilityLines, CORE_CLI } from "../../core/src/capabilities.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
@@ -121,6 +122,12 @@ const picked = (result: { batch: string | null; waiting?: string }) =>
   result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`;
 
 export const COMMANDS: Record<string, Command> = {
+  capabilities: {
+    usage: "capabilities",
+    help: "everything the tool can do, by area: each capability's page, file, command and route; run it with --json first",
+    ...onRoute("GET /api/capabilities", (operation) => operation()),
+    line: () => capabilityLines(NAME, CORE_CLI).join("\n"),
+  },
   "project list": {
     usage: "project list",
     help: "the projects of the dashboard config",
@@ -422,8 +429,10 @@ export async function main(argv: string[]): Promise<number> {
   }
   const { values, positionals } = parsed;
   const asJson = values.json || !process.stdout.isTTY;
-  const [noun = "", verb = "", ...args] = positionals;
-  const command = COMMANDS[`${noun} ${verb}`];
+  const [noun = "", verb = ""] = positionals;
+  const name = Object.hasOwn(COMMANDS, noun) ? noun : `${noun} ${verb}`;
+  const command = COMMANDS[name];
+  const args = positionals.slice(name.split(" ").length);
   if (values.help) {
     const shown = command ? [command] : Object.values(COMMANDS).filter((c) => c.usage.startsWith(`${noun} `));
     if ((noun && !shown.length) || (verb && !command))

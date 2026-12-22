@@ -40,7 +40,7 @@ const MOVED_PAGES: Record<string, string> = {
   "/overview": "/activity?tab=overview",
   "/fleet": "/agents",
 };
-const PAGES = [
+export const PAGES = [
   "/pipeline",
   "/review",
   "/assets",
@@ -493,6 +493,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/manifest.webmanifest")
         return send(res, 200, "application/manifest+json; charset=utf-8", JSON.stringify(webManifest(dashboard)));
       if (path === "/api/settings") return await answer(res, () => ROUTES["GET /api/settings"](scope));
+      if (path === "/api/capabilities") return await answer(res, () => ROUTES["GET /api/capabilities"]());
       if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
       if (path === "/api/inbox") return await answer(res, () => ROUTES["GET /api/inbox"](scope));

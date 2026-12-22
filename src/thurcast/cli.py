@@ -50,7 +50,7 @@ def legacy_main() -> None:
     main()
 
 
-APP_NOUNS = ("project", "batch", "gate", "review", "estimate", "settings", "pipeline", "board")
+APP_NOUNS = ("project", "batch", "gate", "review", "estimate", "settings", "pipeline", "board", "capabilities")
 APP_RUN_VERBS = ("list", "show")
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
