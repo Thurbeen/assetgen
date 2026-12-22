@@ -121,6 +121,32 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
     assert.equal(saved.rentals.ceiling, 75);
   });
 
+  test("a ceiling that is not an amount above 0 is refused in the dialog and the saved one stays", async () => {
+    const saved = () => JSON.parse(readFileSync(join(store, "_pipeline", "settings.json"), "utf8")).rentals.ceiling;
+    const before = saved();
+    for (const typed of ["1e", "0"]) {
+      await browser.open(`${base}/p/orchard/settings/rental`, ROWS);
+      await browser.evaluate(`document.querySelector('.rental-spend [data-action="rental-store-ceiling"]').click()`);
+      await browser.until(`document.querySelector('dialog[open] input[name="ceiling"]')`, "the ceiling field");
+      await browser.evaluate(`(() => {
+        const input = document.querySelector('dialog[open] input[name="ceiling"]');
+        input.value = "";
+        input.focus();
+      })()`);
+      await browser.type(typed);
+      await browser.confirm("the store ceiling");
+      assert.equal(
+        await browser.evaluate<boolean>(
+          `Boolean(document.querySelector('dialog[open] input[name="ceiling"]:invalid'))`,
+        ),
+        true,
+        `${typed} is refused in the dialog`,
+      );
+      await browser.evaluate(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
+      assert.equal(saved(), before, typed);
+    }
+  });
+
   test("All fields names the account a rented stage would ask", async () => {
     await browser.open(`${base}/p/orchard/settings/pipeline?tab=fields`, "document.querySelector('.pf-row')");
     await browser.evaluate(`(() => {

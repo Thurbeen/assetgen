@@ -97,7 +97,7 @@ function doors(state: RentalPageState): Doors {
   return {
     file: `# ${state.file}, version 3\n{ "rentals": {\n    "enabled": ${state.enabled}, "ceiling": ${state.ceiling ?? "null"}, "agentCap": ${state.agentCap},\n    "order": ${JSON.stringify(state.order)},\n    "accounts": [\n${accounts}\n    ] } }\n\n# keys are never in a file: one OS keychain entry per account\n#   service ${state.keychainService} kind rental-account provider <provider> account <id>`,
     cli: `${cli} rental provider list\n${cli} rental account list\n${cli} rental account add spare --provider runpod --label Spare\n${cli} rental account key spare      # reads the key on stdin\n${cli} rental account test spare     # checks the key; rents nothing\n${cli} rental account enable|disable|remove ${first}\n${cli} rental order ${state.order.join(" ")}\n${cli} settings set rentals off      # an agent may switch off, never on`,
-    api: `GET  ${base}/api/settings/rental\nPOST ${base}/api/settings/rental/accounts        { id, provider, label?, baseUrl?, ceiling? }\nPOST ${base}/api/settings/rental/accounts/ID/key | test | enable | disable | remove | ceiling\nPOST ${base}/api/settings/rental/order           { "order": [ids] }\nPOST ${base}/api/settings/rentals                { enabled?, ceiling? }    # on, and the ceiling: a person on this page only`,
+    api: `GET  ${base}/api/settings/rental\nPOST ${base}/api/settings/rental/accounts        { id, provider, label?, baseUrl?, ceiling? }\nPOST ${base}/api/settings/rental/accounts/ID/key | test | enable | disable | remove | ceiling\nPOST ${base}/api/settings/rental/order           { "order": [ids] }\nPOST ${base}/api/settings/rentals                { enabled } or { ceiling }  # on, and the ceiling: a person on this page only`,
   };
 }
 
@@ -163,26 +163,36 @@ async function saveKey(account: RentalAccountView) {
 
 async function setCeiling(account: RentalAccountView) {
   const asked = await choose(
-    `<h3>Ceiling of ${esc(account.label)}</h3><p>The most this account may spend, in USD. Leave it empty for only the store ceiling.</p><label>USD <input name="ceiling" type="number" min="0" step="any" value="${account.ceiling ?? ""}"></label>`,
+    `<h3>Ceiling of ${esc(account.label)}</h3><p>The most this account may spend, in USD. Leave it empty for only the store ceiling.</p>${CEILING_FIELD(account.ceiling)}`,
     "Save",
   );
-  if (!asked) return;
-  const value = (asked.elements.namedItem("ceiling") as HTMLInputElement | null)?.value.trim() ?? "";
-  void act(
-    `accounts/${encodeURIComponent(account.id)}/ceiling`,
-    { ceiling: value ? Number(value) : null },
-    "Ceiling saved",
-  );
+  if (asked) sendCeiling(`${base}/api/settings/rental/accounts/${encodeURIComponent(account.id)}/ceiling`, asked);
+}
+
+const CEILING_FIELD = (value: number | null) =>
+  `<label>USD <input name="ceiling" type="number" min="0.01" step="0.01" value="${value ?? ""}"></label>`;
+
+function ceilingOf(form: HTMLFormElement): { ceiling: number | null } | undefined {
+  const input = form.elements.namedItem("ceiling") as HTMLInputElement | null;
+  const value = input?.value.trim() ?? "";
+  if (!input || input.validity.badInput || !input.checkValidity()) return undefined;
+  if (!value) return { ceiling: null };
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? { ceiling: amount } : undefined;
+}
+
+function sendCeiling(url: string, form: HTMLFormElement) {
+  const body = ceilingOf(form);
+  if (!body) return notify("A ceiling is an amount in USD above 0, or empty for none.", "error");
+  void send(url, body, "Ceiling saved");
 }
 
 async function setStoreCeiling() {
   const asked = await choose(
-    `<h3>Ceiling over every account</h3><p>The most all accounts together may spend, in USD. Nothing is rented while it is empty. An account may have a lower one, from its menu.</p><label>USD <input name="ceiling" type="number" min="0" step="any" value="${loaded?.ceiling ?? ""}"></label>`,
+    `<h3>Ceiling over every account</h3><p>The most all accounts together may spend, in USD. Nothing is rented while it is empty. An account may have a lower one, from its menu.</p>${CEILING_FIELD(loaded?.ceiling ?? null)}`,
     "Save",
   );
-  if (!asked) return;
-  const value = (asked.elements.namedItem("ceiling") as HTMLInputElement | null)?.value.trim() ?? "";
-  void send(`${base}/api/settings/rentals`, { ceiling: value ? Number(value) : null }, "Ceiling saved");
+  if (asked) sendCeiling(`${base}/api/settings/rentals`, asked);
 }
 
 async function removeAccount(account: RentalAccountView) {
