@@ -51,6 +51,14 @@ function isAlive(pid: number): boolean {
 
 const holderOf = (path: string): number | undefined => Number.parseInt(readFileSync(path, "utf8"), 10) || undefined;
 
+function isOurs(path: string): boolean {
+  try {
+    return holderOf(path) === process.pid;
+  } catch {
+    return false;
+  }
+}
+
 function isStale(path: string): boolean {
   try {
     const holder = holderOf(path);
@@ -91,7 +99,9 @@ function takeSettingsLock(path: string) {
     }
     if (isStale(path)) breakStaleLock(path);
     else if (Date.now() > giveUpAt)
-      throw new RentalRefusal(`${SETTINGS_LOCK_FILE} has been held for ${GIVE_UP_ON_LOCK_MS / 1000} s: try again`);
+      throw new RentalRefusal(
+        `${path} has been held for ${GIVE_UP_ON_LOCK_MS / 1000} s: try again, or delete it if no thurcast process is writing the rental settings`,
+      );
     else Atomics.wait(nap, 0, 0, WAIT_FOR_LOCK_MS);
   }
 }
@@ -103,7 +113,7 @@ function underSettingsLock<Result>(store: string, write: () => Result): Result {
   try {
     return write();
   } finally {
-    rmSync(path, { force: true });
+    if (isOurs(path)) rmSync(path, { force: true });
   }
 }
 

@@ -6,7 +6,7 @@ The money risk is an instance left running, not the price per hour. Every rule b
 
 ## Settings
 
-A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.schema.json`). A missing file means every default. The CLI and the dashboard change the `rentals` block under a lock file, `_pipeline/settings.json.lock`, so two processes writing at once both keep their change; a lock whose process died is broken.
+A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.schema.json`). A missing file means every default. Every writer of the `rentals` block (the dashboard's settings and rental routes) takes a lock file first, `_pipeline/settings.json.lock`, so two processes writing at once both keep their change. A lock whose process died, or an empty one older than 2 s, is broken; a writer gives up after 10 s and names the lock file.
 
 ```json
 {
