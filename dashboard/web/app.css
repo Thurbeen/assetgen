@@ -3137,7 +3137,7 @@ div.stage-col {
   height: 30px;
 }
 .row-label {
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--display);
   font-size: 17px;
   line-height: 1.15;
 }
@@ -3271,7 +3271,7 @@ div.stage-col {
 }
 .stage-panel-head h2 {
   margin: 2px 0 0;
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--display);
   font-size: 34px;
   line-height: 1.1;
 }
@@ -3309,7 +3309,7 @@ div.stage-col {
   font-size: 13px;
 }
 .stage-answer-v {
-  font-family: "Space Grotesk", sans-serif;
+  font-family: var(--display);
   font-size: 24px;
   font-weight: 700;
   line-height: 1.15;

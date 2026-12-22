@@ -3852,7 +3852,7 @@ function waitingPill(linked: boolean): string {
 
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
   review.waitingQa.length || review.openFindings.length
-    ? `Nothing waits for you here, while ${review.waitingQa.length} assets wait for QA and ${review.openFindings.length} have open findings.`
+    ? `Nothing waits for you here, while ${review.waitingQa.length} ${review.waitingQa.length === 1 ? "asset waits" : "assets wait"} for QA and ${review.openFindings.length} ${review.openFindings.length === 1 ? "has" : "have"} open findings.`
     : undefined;
 
 const caughtUp = (sentence = "Nothing waits for you: a decision lands here when an asset reaches a gate.") =>

@@ -639,6 +639,13 @@ describe("thurcast dashboard in a browser", {
       await browser.evaluate<string>("getComputedStyle(document.querySelector('#main h1')).fontFamily"),
       /^"?Bricolage Grotesque/,
     );
+    assert.deepEqual(
+      await browser.evaluate<string[]>(
+        "[...new Set([...document.querySelectorAll('#app *')].map((e) => getComputedStyle(e).fontFamily).filter((f) => !/Bricolage Grotesque|Inter|JetBrains Mono|inherit/.test(f)))]",
+      ),
+      [],
+      "every element uses one of the bundled faces",
+    );
   });
 
   test("the fullscreen viewer is a dialog that traps focus and gives it back", async () => {
