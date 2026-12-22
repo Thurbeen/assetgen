@@ -609,6 +609,9 @@ describe("thurcast dashboard in a browser", {
       "drawn views on the stage",
     );
     const shown = "document.querySelector('.inbox-detail h2').textContent";
+    const top = await browser.evaluate<string>(shown);
+    await browser.key("ArrowRight");
+    await browser.until(`${shown} !== ${JSON.stringify(top)}`, "a move along the queue");
     const first = await browser.evaluate<string>(shown);
     await browser.key("a");
     await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");

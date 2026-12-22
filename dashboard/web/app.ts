@@ -1482,6 +1482,13 @@ function reviewQueue(): ReviewItem[] {
 
 function showAsset(asset: string, round: string) {
   state.reviewKey = `${asset}|${round}`;
+  if (route() === "inbox" && filters().has("asset") && filters().get("asset") !== asset) {
+    const params = filters();
+    params.set("asset", asset);
+    params.delete("batch");
+    state.inboxView = 0;
+    history.replaceState(null, "", `${location.pathname}?${params}`);
+  }
   const open = openAsset();
   if (open !== null && open !== asset) history.replaceState(null, "", assetHref(asset));
 }
