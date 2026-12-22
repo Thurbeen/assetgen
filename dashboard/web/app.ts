@@ -2557,8 +2557,24 @@ document.addEventListener(
   true,
 );
 
+const openRowMenus = () => [...document.querySelectorAll<HTMLDetailsElement>("details.row-menu[open]")];
+
+function closeRowMenusOutside(target: Node) {
+  for (const menu of openRowMenus()) if (!menu.contains(target)) menu.open = false;
+}
+
+function closeRowMenuOnEscape(): boolean {
+  const menus = openRowMenus();
+  const menu = menus.find((m) => m.contains(document.activeElement)) ?? menus[0];
+  if (!menu) return false;
+  menu.open = false;
+  menu.querySelector<HTMLElement>(":scope > summary")?.focus();
+  return true;
+}
+
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  closeRowMenusOutside(target);
   if (state.switcherOpen && !target.closest(".switcher")) {
     toggleSwitcher(false);
     render();
@@ -2779,6 +2795,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (document.querySelector("dialog[open]")) return;
+  if (event.key === "Escape" && closeRowMenuOnEscape()) {
+    event.preventDefault();
+    return;
+  }
   if (galleryAsset() !== null && event.key === "Escape" && !typing) {
     const open = galleryAsset() ?? "";
     navigate(assetHref(undefined, "gallery"));
