@@ -212,6 +212,19 @@ describe("the project switcher, and each project's state kept apart", {
       ),
       `${shown.badge} waiting`,
     );
+    await browser.open(`${dashboard.base}/p/harbor/review`, `document.querySelector('${switcher} summary')`);
+    await browser.evaluate(`document.querySelector('${switcher} summary').click()`);
+    await browser.until(
+      `document.querySelector('${switcher} a[href^="/p/meadow/"] .switcher-counts')?.textContent !== "…"`,
+      "Meadow's count from another project",
+    );
+    assert.equal(
+      await browser.evaluate<string>(
+        `document.querySelector('${switcher} a[href^="/p/meadow/"] .switcher-counts').textContent`,
+      ),
+      "4 waiting",
+      "the server's count for another project is the Review queue's",
+    );
   });
 
   test("switching keeps the place on every page", async () => {

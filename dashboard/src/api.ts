@@ -82,22 +82,32 @@ function shelf(config: Config, assets: string[]): string[] {
   return pictures;
 }
 
+function queueOf(config: Config): { waiting: number; pictures: string[] } {
+  try {
+    const queue = inbox(config);
+    const waiting = queue.groups.flatMap((group) => group.items.map((item) => item.asset));
+    const pictures = shelf(config, waiting);
+    if (pictures.length < SHELF_PICTURES)
+      pictures.push(
+        ...shelf(
+          config,
+          steps(config).assets.map((asset) => asset.id),
+        ).filter((p) => !pictures.includes(p)),
+      );
+    return { waiting: queue.total, pictures: pictures.slice(0, SHELF_PICTURES) };
+  } catch {
+    return { waiting: 0, pictures: [] };
+  }
+}
+
 export function start(dashboard: Dashboard) {
   return {
     title: dashboard.title,
-    projects: dashboard.projects.map((config) => {
-      const queue = inbox(config);
-      const waitingFirst = [
-        ...queue.groups.flatMap((group) => group.items.map((item) => item.asset)),
-        ...steps(config).assets.map((asset) => asset.id),
-      ];
-      return {
-        ...projectOf(config),
-        ...projectStates(config),
-        waiting: queue.total,
-        pictures: shelf(config, waitingFirst),
-      };
-    }),
+    projects: dashboard.projects.map((config) => ({
+      ...projectOf(config),
+      ...projectStates(config),
+      ...queueOf(config),
+    })),
   };
 }
 
