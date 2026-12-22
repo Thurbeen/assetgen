@@ -3925,10 +3925,6 @@ div.stage-col {
   display: grid;
   gap: 14px;
 }
-.pl-intro {
-  margin: 0;
-  max-width: 75ch;
-}
 .pl-lock {
   margin: 0;
   display: flex;
@@ -3949,11 +3945,11 @@ div.stage-col {
   color: var(--ember-2);
 }
 .pipeline-editor.is-read-only .pl-panel :is(input, select),
-.pipeline-editor.is-read-only .pl-palette :is(input, select) {
+.pipeline-editor.is-read-only .pl-template select {
   cursor: not-allowed;
 }
 .pl-panel :is(input, select):disabled,
-.pl-palette select:disabled,
+.pl-template select:disabled,
 .pl-add-step input:disabled {
   background: transparent;
   border-style: dashed;
@@ -3973,65 +3969,17 @@ div.stage-col {
   color: var(--muted);
   opacity: 1;
 }
-.pl-preview {
-  display: flex;
-  gap: 0;
-  list-style: none;
-  margin: 0;
-  padding: 0 0 4px;
-  overflow-x: auto;
-  counter-reset: stage;
-}
-.pl-preview li {
-  flex: 1 0 120px;
-  min-width: 0;
-  position: relative;
-}
-.pl-preview li + li::before {
-  content: "";
-  position: absolute;
-  left: -4px;
-  top: 50%;
-  width: 8px;
-  border-top: 1px solid var(--line-2);
-}
-.pl-preview button {
-  width: calc(100% - 8px);
-  margin: 0 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  border: 1px solid transparent;
-  color: var(--text);
-  font: 12px var(--sans);
-  cursor: pointer;
-}
-.pl-preview button span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pl-preview li.is-gate button {
-  border-color: var(--gold);
-  color: var(--gold);
-}
-.pl-preview li.is-selected button {
-  outline: 2px solid var(--arcane);
-  outline-offset: -1px;
-}
 .pl-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pl-layout.is-editing {
   grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
   gap: 16px;
   align-items: start;
 }
 @media (max-width: 1100px) {
-  .pl-layout {
+  .pl-layout.is-editing {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -4065,20 +4013,22 @@ div.stage-col {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  overflow: hidden;
 }
 .pl-row {
   display: flex;
-  gap: 4px;
+  gap: 10px;
   align-items: center;
+  min-height: 60px;
   padding: 4px 8px 4px 4px;
-  border-bottom: 1px solid var(--line);
+  border-radius: 10px;
   position: relative;
 }
-.pl-row:last-child {
-  border-bottom: 0;
+.pl-number {
+  width: 14px;
+  flex: none;
+  text-align: right;
+  color: var(--faint);
+  font-size: 12px;
 }
 .pl-row.is-selected {
   background: var(--surface-2);
@@ -4093,8 +4043,7 @@ div.stage-col {
 .pl-row.is-hidden .pl-name {
   opacity: 0.7;
 }
-.pl-row.is-dragging,
-.pl-preview li.is-dragging {
+.pl-row.is-dragging {
   opacity: 0.45;
 }
 .pl-row.is-drop-before {
@@ -4102,12 +4051,6 @@ div.stage-col {
 }
 .pl-row.is-drop-after {
   box-shadow: inset 0 -3px 0 var(--arcane);
-}
-.pl-preview li.is-drop-before button {
-  box-shadow: -3px 0 0 var(--arcane);
-}
-.pl-preview li.is-drop-after button {
-  box-shadow: 3px 0 0 var(--arcane);
 }
 .pl-grip {
   display: grid;
@@ -4133,29 +4076,45 @@ div.stage-col {
 .pl-name {
   flex: 1;
   min-width: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
   row-gap: 2px;
-  text-align: left;
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  padding: 6px 4px;
-  cursor: pointer;
-  min-height: 44px;
 }
-.pl-name > :not(.stage-ic) {
-  grid-column: 2;
+.pl-name > .muted {
+  font-size: 15px;
 }
-.pl-name .stage-ic {
-  grid-row: 1 / span 3;
-  align-self: start;
+.pl-adders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: start;
 }
-.pl-name span {
-  font-size: 12px;
-  overflow-wrap: anywhere;
+.pl-adders .row-menu-list {
+  right: auto;
+  left: 0;
+}
+.pl-adders .row-menu-list .btn.is-gate {
+  color: var(--gold);
+}
+.settings-page-title {
+  display: grid;
+  gap: 4px;
+  margin-right: auto;
+}
+.pl-summary {
+  margin: 0;
+}
+.pl-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pl-save.pl-unsaved .pl-savebar-text {
+  color: var(--gold);
+  font-weight: 600;
 }
 .pl-order {
   display: flex;
@@ -4169,32 +4128,6 @@ div.stage-col {
 .pl-order .btn.icon:hover:not(:disabled),
 .pl-steps .btn.icon:hover:not(:disabled) {
   border-color: var(--line-2);
-}
-.pl-palette {
-  display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px dashed var(--line-2);
-  border-radius: var(--radius);
-}
-.pl-palette h3 {
-  margin: 0;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-.pl-palette-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pl-palette-items .btn {
-  font-size: 13px;
-  padding: 8px 12px;
-}
-.pl-palette-items .btn.is-gate {
-  color: var(--gold);
 }
 .pl-advanced summary {
   display: flex;
@@ -4237,11 +4170,6 @@ div.stage-col {
   font-weight: 700;
   font-size: 34px;
   line-height: 1.1;
-}
-.pf-lead {
-  margin: 8px 0 0;
-  max-width: 620px;
-  color: var(--muted);
 }
 .pf-saved {
   margin: 0;
@@ -4403,31 +4331,6 @@ div.stage-col {
   display: grid;
   gap: 6px;
   margin-top: 8px;
-}
-.pf-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pf-pill {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid var(--field-line);
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.pf-pill[aria-pressed="true"] {
-  background: var(--g3);
-  border-color: var(--g3);
-  color: var(--text);
-}
-.pf-pill:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
 }
 .pf-table th:first-child {
   width: 22%;
@@ -4758,53 +4661,13 @@ div.stage-col {
 .pl-problems .pl-warning {
   color: var(--arcane);
 }
-.pl-savebar {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  background: var(--bg-2);
-  box-shadow: var(--shadow);
-}
-.pl-savebar-text {
-  margin-right: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-}
-.pl-savebar.pl-unsaved {
-  border-color: var(--gold);
-}
-.pl-savebar.pl-unsaved .pl-savebar-text {
-  color: var(--gold);
-  font-weight: 600;
-}
 @media (max-width: 700px) {
   .pl-grid,
   .pl-grid.three {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pl-row {
-    flex-wrap: wrap;
-  }
-  .pl-name {
-    flex: 1 1 calc(100% - 40px);
-  }
-  .pl-order {
-    margin-left: 32px;
-  }
-  .pl-savebar-text {
-    flex: 1 1 100%;
-  }
-  .pl-savebar .btn {
-    flex: 1;
+  .pl-name > .pl-detail {
+    display: none;
   }
 }
 .stage-ic {
@@ -4812,19 +4675,12 @@ div.stage-col {
   color: var(--text);
 }
 .stage-cell .stage-ic,
-.pl-name .stage-ic {
+.pl-row > .stage-ic {
   width: 22px;
   height: 22px;
 }
 .stage-cell.is-gate .stage-ic,
 .pl-row.is-gate .stage-ic {
-  color: var(--gold);
-}
-.pl-preview .stage-ic {
-  width: 16px;
-  height: 16px;
-}
-.pl-preview li.is-gate .stage-ic {
   color: var(--gold);
 }
 .row-meta {
@@ -6553,6 +6409,28 @@ div.stage-col {
 .set-head .toggle[aria-checked="true"]::after {
   transform: translateX(28px);
 }
+.access-list {
+  gap: 4px;
+}
+.set-page .access-list .toggle,
+.set-page .access-list .toggle[aria-checked] {
+  box-sizing: content-box;
+  border: 10px solid transparent;
+  background-clip: padding-box;
+}
+.access-facts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.access-facts dt {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.access-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .set-page .dash {
   min-height: 44px;
   border: 1px dashed var(--g3);
@@ -6768,7 +6646,8 @@ div.stage-col {
   white-space: nowrap;
 }
 .row-fold:not([open]) > :not(summary),
-.set-page details.fold:not([open]) > :not(summary) {
+.set-page details.fold:not([open]) > :not(summary),
+.pipeline-editor details.fold:not([open]) > :not(summary) {
   display: none;
 }
 

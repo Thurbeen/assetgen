@@ -56,6 +56,11 @@ const DECIDERS = [
   ["editor", "Any editor"],
   ["agent", "An agent"],
 ] as const;
+const GATE_DETAIL: Record<string, string> = {
+  owner: "you decide",
+  editor: "an editor decides",
+  agent: "an agent decides",
+};
 export const STEP_KIND_LABELS: Record<StepKind, string> = {
   "image-generator": "image generator",
   "3d-generator": "3D generator",
@@ -127,7 +132,6 @@ export function initPipeline(options: {
 
 type Drag = {
   id: string;
-  axis: "x" | "y";
   x: number;
   y: number;
   moved: boolean;
@@ -139,11 +143,9 @@ const DRAG_THRESHOLD_PX = 6;
 
 function startDrag(event: PointerEvent) {
   if (!editor.loaded?.editable || !(event.target instanceof Element)) return;
-  const grip = event.target.closest(".pl-grip");
-  const chip = event.pointerType === "mouse" ? event.target.closest(".pl-preview li[data-stage]") : null;
-  const id = (grip ?? chip)?.closest<HTMLElement>("[data-stage]")?.dataset.stage;
+  const id = event.target.closest(".pl-grip")?.closest<HTMLElement>("[data-stage]")?.dataset.stage;
   if (!id) return;
-  drag = { id, axis: grip ? "y" : "x", x: event.clientX, y: event.clientY, moved: false };
+  drag = { id, x: event.clientX, y: event.clientY, moved: false };
   event.preventDefault();
 }
 
@@ -157,14 +159,14 @@ function moveDrag(event: PointerEvent) {
   if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DRAG_THRESHOLD_PX) return;
   drag.moved = true;
   clearDropMarks();
-  const list = drag.axis === "y" ? ".pl-row[data-stage]" : ".pl-preview li[data-stage]";
+  const list = ".pl-row[data-stage]";
   document.querySelectorAll<HTMLElement>(list).forEach((el) => {
     if (el.dataset.stage === drag?.id) el.classList.add("is-dragging");
   });
   const over = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(list);
   if (!over?.dataset.stage) return;
   const box = over.getBoundingClientRect();
-  const after = drag.axis === "y" ? event.clientY > box.top + box.height / 2 : event.clientX > box.left + box.width / 2;
+  const after = event.clientY > box.top + box.height / 2;
   drag.drop = { id: over.dataset.stage, after };
   over.classList.add(after ? "is-drop-after" : "is-drop-before");
 }
@@ -184,7 +186,6 @@ function endDrag() {
   const [moving] = stages.splice(from, 1);
   const target = stages.findIndex((stage) => stage.id === done.drop?.id);
   stages.splice(target + (done.drop.after ? 1 : 0), 0, moving as Stage);
-  editor.selected = done.id;
   changed();
 }
 
@@ -205,6 +206,7 @@ type Editor = {
   fieldError?: { stage: string; field: string; text: string };
   changedElsewhere?: number;
   base?: number;
+  savedVersion?: number;
 };
 const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set() };
 
@@ -227,8 +229,7 @@ export async function loadPipeline(force = false) {
     editor.draft = clone(loaded.pipeline);
     editor.problems = loaded.problems;
     editor.dirty = false;
-    if (!editor.draft.stages.some((stage) => stage.id === editor.selected))
-      editor.selected = editor.draft.stages[0]?.id;
+    if (!editor.draft.stages.some((stage) => stage.id === editor.selected)) editor.selected = undefined;
   }
 }
 
@@ -259,6 +260,7 @@ const sortedKeys = (_key: string, value: unknown) =>
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
 
 function changed() {
+  editor.savedVersion = undefined;
   editor.dirty = !sameValue(editor.draft, editor.loaded?.pipeline);
   rerender();
   void check();
@@ -346,18 +348,18 @@ const rowAction = (action: string, key: IconKey, label: string, disabled: boolea
 
 function stageRow(stage: Stage, index: number, count: number, editable: boolean): string {
   const gate = stage.kind === "gate";
-  const kind = gate ? `gate · ${stage.decides ?? "owner"}` : stage.kind === "agent" ? "agent task" : "run";
   const place = !gate && stage.place ? (editor.loaded?.places[stage.place] ?? stage.place) : "";
-  const flow = stage.input || stage.output ? ` · ${esc(stage.input ?? "?")} → ${esc(stage.output ?? "?")}` : "";
+  const detail = gate
+    ? (GATE_DETAIL[stage.decides ?? "owner"] ?? "you decide")
+    : place || (stage.kind === "agent" ? "agent task" : "run");
   const mine = problemsOf(stage.id);
   const name = esc(stage.label);
   const grip = editable
     ? `<span class="pl-grip" title="Drag to reorder"><svg class="grip-ic" aria-hidden="true"><use href="#${ICONS.grip}"/></svg></span>`
     : "";
   return `<li class="pl-row${stage.id === editor.selected ? " is-selected" : ""}${gate ? " is-gate" : ""}${stage.board === false ? " is-hidden" : ""}${mine.some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}">${grip}
-<button type="button" class="pl-name" data-action="pipeline-select" aria-pressed="${stage.id === editor.selected}">
-${stageIcon(stage)}<b>${index + 1}. ${name}</b><span class="muted">${kind}${place ? ` · ${esc(place)}` : ""}${flow}${stage.board === false ? " · hidden on the board" : ""}</span>
-<span class="mono muted">${esc(stage.steps.join(", ") || "no step")}</span>${mine.length ? problemList(mine) : ""}</button>
+<span class="pl-number mono">${index + 1}</span>${stageIcon(stage)}<div class="pl-name"><b>${name}</b><span class="muted pl-detail">${esc(detail)}</span>${stage.board === false ? `<span class="muted">hidden on the board</span>` : ""}${mine.length ? problemList(mine) : ""}</div>
+<button type="button" class="btn pl-edit" data-action="pipeline-select" aria-expanded="${stage.id === editor.selected}" aria-label="Edit ${name}">Edit</button>
 <details class="row-menu pl-order"><summary class="btn ghost icon" aria-label="More for ${name}: move, duplicate, remove" title="More for ${name}">⋯</summary><div class="row-menu-list">
 ${rowAction("pipeline-up", "up", `Move ${stage.label} up`, !editable || index === 0)}
 ${rowAction("pipeline-down", "down", `Move ${stage.label} down`, !editable || index === count - 1)}
@@ -558,10 +560,10 @@ ${field("When it fails", `<select data-pipeline-field="on_fail"${off}>${ON_FAIL.
 }
 
 function settingsPanel(stage: Stage | undefined, state: PipelineState, context: PipelineContext): string {
-  if (!stage || !editor.draft) return `<aside class="pl-panel"><p class="muted">Pick a stage to set it up.</p></aside>`;
+  if (!stage || !editor.draft) return "";
   const off = state.editable ? "" : " disabled";
   return `<aside class="pl-panel" aria-label="Stage settings">
-<h2>${stageIcon(stage)} ${esc(stage.label)} <span class="muted">stage ${editor.draft.stages.indexOf(stage) + 1} of ${editor.draft.stages.length}</span></h2>
+<h2>${stageIcon(stage)} ${esc(stage.label)} <span class="muted">stage ${editor.draft.stages.indexOf(stage) + 1} of ${editor.draft.stages.length}</span><button type="button" class="btn ghost" data-action="pipeline-close">Close</button></h2>
 ${problemList(problemsOf(stage.id))}
 ${whatGroup(stage, off)}
 ${stage.kind === "gate" ? "" : whereGroup(stage, off, context)}
@@ -571,21 +573,21 @@ ${advancedGroup(stage, off)}
 </aside>`;
 }
 
-function palette(state: PipelineState, off: string): string {
+function adders(state: PipelineState, off: string): string {
   const kinds = (Object.keys(STAGE_ICONS) as (keyof typeof STAGE_ICONS)[]).filter(
     (k): k is StepKind => k !== "gate" && k !== "review",
   );
-  return `<div class="pl-palette"><h3>Add a stage</h3><div class="pl-palette-items">${kinds
+  return `<div class="pl-adders"><details class="pl-add row-menu"><summary class="btn">Add a stage</summary><div class="row-menu-list">${kinds
     .map(
       (k) =>
         `<button type="button" class="btn ghost" data-action="pipeline-add-run" data-step-kind="${k}"${off}><svg class="ic sm" aria-hidden="true"><use href="#${STAGE_ICONS[k]}"/></svg> ${esc(STEP_KIND_LABELS[k])}</button>`,
     )
     .join("")}
 <button type="button" class="btn ghost is-gate" data-action="pipeline-add-gate"${off}><svg class="ic sm" aria-hidden="true"><use href="#${STAGE_ICONS.gate}"/></svg> Gate: you decide</button>
-<button type="button" class="btn ghost is-gate" data-action="pipeline-add-agent-gate"${off}>${ic("agent")} Gate: an agent decides</button></div>
-<label class="pl-field"><span>Or start over from a template</span><select id="pipeline-template"${off}><option value="">Choose a template</option>${state.templates
+<button type="button" class="btn ghost is-gate" data-action="pipeline-add-agent-gate"${off}>${ic("agent")} Gate: an agent decides</button></div></details>
+<details class="pl-template row-menu"><summary class="btn ghost">Start over from a template</summary><div class="row-menu-list"><label class="pl-field"><span>Template</span><select id="pipeline-template"${off}><option value="">Choose a template</option>${state.templates
     .map((t) => `<option value="${esc(t.id)}" title="${esc(t.note)}">${esc(t.label)}</option>`)
-    .join("")}</select></label></div>`;
+    .join("")}</select></label></div></details></div>`;
 }
 
 function command(draft: Pipeline, doors: Doors): string {
@@ -610,18 +612,36 @@ const editorDoors = (draft: Pipeline, state: PipelineState, context: PipelineCon
   return { ...doors, cli: command(draft, doors) };
 };
 
-function saveBar(state: PipelineState): string {
+export function pipelineHead(): { summary: string; save: string } {
+  const state = editor.loaded;
+  const draft = editor.draft;
+  if (!state || !draft) return { summary: "", save: "" };
   const errors = editor.problems.filter((p) => p.level === "error").length;
-  const text = !state.editable
-    ? `${ic("lock")} Read-only`
-    : editor.dirty
-      ? errors
-        ? `Unsaved changes · ${errors} ${errors === 1 ? "error" : "errors"} to fix`
-        : "Unsaved changes"
-      : "All changes saved";
-  return `${changedElsewhereNote()}<div class="pl-savebar${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline"><span class="pl-savebar-text" role="status">${text}</span>
-<button type="button" class="btn ghost" data-action="pipeline-revert"${state.editable && editor.dirty ? "" : " disabled"}>${ic("undo")} Undo changes</button>
-<button type="button" class="btn approve" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}>${editor.saving ? "Saving…" : "Save pipeline"}</button></div>`;
+  const source = SOURCE_TEXT[state.source];
+  const version = state.version ? `Version ${state.version}` : `${source[0]?.toUpperCase()}${source.slice(1)}`;
+  const text = editor.dirty
+    ? errors
+      ? `Unsaved changes · ${errors} ${errors === 1 ? "error" : "errors"} to fix`
+      : "Unsaved changes"
+    : editor.savedVersion
+      ? `Saved as version ${editor.savedVersion}`
+      : "";
+  const status = `<span class="pl-savebar-text" role="status">${text}</span>${
+    editor.dirty
+      ? `<button type="button" class="btn ghost" data-action="pipeline-revert"${state.editable ? "" : " disabled"}>${ic("undo")} Undo changes</button>`
+      : ""
+  }`;
+  const label = !state.editable
+    ? "Read-only"
+    : editor.saving
+      ? "Saving…"
+      : editor.dirty
+        ? "Save pipeline"
+        : "Nothing to save yet";
+  return {
+    summary: `<p class="pl-summary muted">${version} · ${draft.stages.length} stages</p>`,
+    save: `<div class="pl-save${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline">${status}<button type="button" class="btn approve" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}>${label}</button></div>`,
+  };
 }
 
 export function pipelineBody(context: PipelineContext): string {
@@ -629,30 +649,19 @@ export function pipelineBody(context: PipelineContext): string {
   const draft = editor.draft;
   if (!state || !draft) return `<p class="muted" role="status">Loading the pipeline…</p>`;
   const off = state.editable ? "" : " disabled";
-  const preview = draft.stages
-    .filter((stage) => stage.board !== false)
-    .map(
-      (stage) =>
-        `<li class="${stage.kind === "gate" ? "is-gate" : ""}${stage.id === editor.selected ? " is-selected" : ""}" data-stage="${esc(stage.id)}"><button type="button" data-action="pipeline-select">${stageIcon(stage)}<span>${esc(stage.label)}</span></button></li>`,
-    )
-    .join("");
-  const version = state.version ? `version ${state.version}, ` : "";
   const lock = state.editable
     ? ""
     : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. To edit the pipeline here, set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
+  const panel = settingsPanel(selectedStage(), state, context);
   return `<div class="pipeline-editor${state.editable ? "" : " is-read-only"}">
-<p class="pl-intro">The board shows every stage, in this order. Each save is a new version, and assets keep the results they have. <span class="muted">In use: ${version}${SOURCE_TEXT[state.source]}.</span></p>
-${lock}${problemList(problemsOf(undefined))}
-<ol class="pl-preview" aria-label="Board preview">${preview}</ol>
-<div class="pl-layout">
+${changedElsewhereNote()}${lock}${problemList(problemsOf(undefined))}
+<div class="pl-layout${panel ? " is-editing" : ""}">
 <section class="pl-stages" aria-label="Stages"><ol class="pl-list">${draft.stages.map((s, i) => stageRow(s, i, draft.stages.length, state.editable)).join("")}</ol>
-${state.editable ? hint("Drag a stage by its handle, or use its arrow buttons.") : ""}
-${palette(state, off)}
+${adders(state, off)}
 </section>
-${settingsPanel(selectedStage(), state, context)}
+${panel}
 </div>
 ${doorsPanel(editorDoors(draft, state, context), AGENT_HEADING)}
-${saveBar(state)}
 </div>`;
 }
 
@@ -695,6 +704,7 @@ async function save() {
       return;
     }
     editor.dirty = false;
+    editor.savedVersion = body.version;
     notify(`Pipeline version ${body.version} saved: the board follows it now`);
     await loadPipeline(true);
   } catch {
@@ -726,6 +736,16 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
   const index = draft.stages.findIndex((stage) => stage.id === (id ?? editor.selected));
   const stage = draft.stages[index];
   switch (action) {
+    case "pipeline-close": {
+      const closed = editor.selected;
+      editor.selected = undefined;
+      editor.fieldError = undefined;
+      rerender();
+      document
+        .querySelector<HTMLElement>(`.pl-row[data-stage="${CSS.escape(closed ?? "")}"] [data-action="pipeline-select"]`)
+        ?.focus();
+      return true;
+    }
     case "pipeline-select":
       editor.selected = id;
       editor.fieldError = undefined;
@@ -734,7 +754,6 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
     case "pipeline-up":
     case "pipeline-down":
       move(draft.stages, index, index + (action === "pipeline-up" ? -1 : 1));
-      editor.selected = stage?.id;
       changed();
       refocus(stage?.id, action);
       return true;
@@ -744,7 +763,7 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
     case "pipeline-remove":
       if (!stage) return true;
       draft.stages.splice(index, 1);
-      editor.selected = draft.stages[Math.max(0, index - 1)]?.id;
+      if (editor.selected === stage.id) editor.selected = undefined;
       changed();
       return true;
     case "pipeline-add-run": {
@@ -805,7 +824,7 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
         editor.draft = clone(editor.loaded.pipeline);
         editor.problems = editor.loaded.problems;
         editor.dirty = false;
-        if (!editor.draft.stages.some((s) => s.id === editor.selected)) editor.selected = editor.draft.stages[0]?.id;
+        if (!editor.draft.stages.some((s) => s.id === editor.selected)) editor.selected = undefined;
         rerender();
       }
       return true;
@@ -876,7 +895,7 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
     const template = editor.loaded?.templates.find((t) => t.id === target.value);
     if (template && editor.draft) {
       editor.draft = clone(template.pipeline);
-      editor.selected = editor.draft.stages[0]?.id;
+      editor.selected = undefined;
       changed();
     }
     return true;

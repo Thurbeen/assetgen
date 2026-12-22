@@ -31,6 +31,7 @@ import {
   loadPipeline,
   type PipelineState,
   pipelineBody,
+  pipelineHead,
   type Stage,
   editedVersion,
   stageEdit,
@@ -2089,9 +2090,10 @@ function settingsShell(here: Route, content: string): string {
       .join("");
   const nav = `<div data-scope="project"><h2 class="mono">This project${project ? ` · ${esc(project)}` : ""}</h2>${links(PROJECT_SECTIONS, here)}</div>
     <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS, here)}</div>`;
+  const head = shown === "fields" ? { summary: "", save: "" } : pipelineHead();
   const tabs =
     here === "pipeline"
-      ? `<div class="settings-page-head"><h2>Pipeline</h2><nav class="settings-tabs" aria-label="Pipeline views">${links(PIPELINE_TABS, shown === "fields" ? "fields" : "pipeline")}</nav></div>`
+      ? `<div class="settings-page-head"><div class="settings-page-title"><h2>Pipeline</h2>${head.summary}</div><nav class="settings-tabs" aria-label="Pipeline views">${links(PIPELINE_TABS, shown === "fields" ? "fields" : "pipeline")}</nav>${head.save}</div>`
       : "";
   return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1></header>
 <div class="settings-shell"><nav class="settings-nav" aria-label="Settings pages">${nav}</nav><div class="settings-content">${tabs}${content}</div></div>`;

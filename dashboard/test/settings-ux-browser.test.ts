@@ -232,6 +232,7 @@ describe("the settings pages in a browser", {
   test("at 390x844 the editor and its form sit in one column with nothing wider than the screen", async () => {
     await browser.viewport(viewport("phone-390"));
     await browser.open(`${base}${EDITABLE}`, ROWS);
+    await browser.evaluate(selectRow("cutout"));
     const layout = await browser.evaluate<{ overflow: number; list: number; panel: number; below: boolean }>(`(() => {
       const list = document.querySelector('.pl-list').getBoundingClientRect();
       const panel = document.querySelector('.pl-panel').getBoundingClientRect();
