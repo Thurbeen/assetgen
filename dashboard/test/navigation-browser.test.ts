@@ -203,6 +203,8 @@ describe("the left menu, its seven places and the Review inbox", {
       labels: Record<string, string>;
     };
     for (const group of inbox.groups) assert.equal(inbox.labels[group.stage], group.label);
+    assert.ok(!inbox.groups.some((g) => g.stage === "views"), "nothing waits at views");
+    assert.equal(inbox.labels.views, inbox.labels.concept, "views shares concept's gate and so its heading");
   });
 
   test("a gate an agent decides never reaches Review", async () => {
