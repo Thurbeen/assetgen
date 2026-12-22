@@ -38,13 +38,13 @@ To show more once it is done, put it in the result's `metrics`: a scalar shows a
 
 A project of the dashboard config can rename and reorder steps: `"steps": { "labels": { "train": "Style training" }, "gates": { "owner": "Owner verdict" }, "order": ["concept", "views"] }`.
 
-## Workflow
+## Stages
 
-The board's columns and the Pipeline page's rows and step graph come from the project's [pipeline](pipeline.md): a saved pipeline, else the config's `pipeline`, else one made from the config's `workflow`, else the default. The dashboard adds the adapter-training lane of `DEFAULT_WORKFLOW` to the graph, because training runs outside the asset pipeline.
+The board's stages and the Pipeline page's rows and step graph come from the project's [pipeline](pipeline.md): a saved pipeline, else the config's `pipeline`, else one made from the config's `workflow`, else the default. The dashboard adds the adapter-training stage of `DEFAULT_WORKFLOW` to the graph, because training runs outside the asset pipeline.
 
-`workflowReport` in `core/src/workflow.ts` places each asset in a lane of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces the lanes or the gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
+`workflowReport` in `core/src/workflow.ts` places each asset in a stage of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces its stages or its gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
 
-`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in lane order. That is why an empty store still shows every stage and gate in order.
+`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in pipeline order. That is why an empty store still shows every stage and gate in order.
 
 ## Gate 2
 
