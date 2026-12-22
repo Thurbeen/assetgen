@@ -180,7 +180,7 @@ describe("a dashboard of several projects", () => {
     skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(chromium as string);
-    const visibleSwitcher = `[...document.querySelectorAll("select[data-project]")].some((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).display !== "none" && !e.closest("[hidden]"); })`;
+    const visibleSwitcher = `[...document.querySelectorAll(".switcher summary")].some((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).display !== "none" && !e.closest("[hidden]"); })`;
     try {
       for (const viewport of VIEWPORTS) {
         await browser.viewport(viewport);
@@ -192,7 +192,7 @@ describe("a dashboard of several projects", () => {
         );
         assert.match(await browser.evaluate<string>("document.title"), /^Assets · Meadow · Thurcast$/);
         await browser.evaluate(
-          `(() => { const s = [...document.querySelectorAll("select[data-project]")].find((e) => e.getBoundingClientRect().width > 1); s.value = "harbor"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+          `(() => { document.querySelector(".switcher summary").click(); document.querySelector('.switcher a[href^="/p/harbor/"]').click(); })()`,
         );
         await browser.until(
           "location.pathname === '/p/harbor/assets' && location.search === '?filter=all' && document.querySelector('.asset-card')",
