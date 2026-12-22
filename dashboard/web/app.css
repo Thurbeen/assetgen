@@ -3583,8 +3583,8 @@ div.stage-col {
     padding: var(--safe-top) calc(96px + var(--safe-right)) 0 calc(14px + var(--safe-left));
     background: var(--g0);
   }
-  .appbar:has(.switcher[open]) {
-    z-index: 47;
+  .app:has(.switcher[open]) .side {
+    z-index: 48;
   }
   .switcher summary {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3597,11 +3597,11 @@ div.stage-col {
   }
   .switcher-list {
     position: fixed;
-    inset: auto calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+    inset: auto calc(10px + var(--safe-right)) calc(66px + var(--safe-bottom)) calc(10px + var(--safe-left));
     width: auto;
-    max-height: calc(100dvh - 72px - var(--safe-top));
+    max-height: calc(100dvh - 138px - var(--safe-top) - var(--safe-bottom));
     overflow-y: auto;
-    padding-bottom: calc(20px + var(--safe-bottom));
+    padding-bottom: 20px;
     border-radius: 26px 26px 0 0;
   }
   .appbar > .project-mark {
