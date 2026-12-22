@@ -474,7 +474,7 @@ const state = {
   stages: undefined as PipelineState | undefined,
   graphNode: undefined as string | undefined,
   pickedStage: undefined as string | undefined,
-  home: undefined as HomeReport | undefined,
+  home: undefined as HomeReport | null | undefined,
   runFilter: "all" as RunFilter,
   runOpen: undefined as string | undefined,
   scrollToRun: undefined as string | undefined,
@@ -756,7 +756,7 @@ async function loadPage(force: boolean) {
   if (r === "workflow")
     [state.stages, state.home] = await Promise.all([
       getJson<PipelineState>("/api/pipeline"),
-      getJson<HomeReport>("/api/home").catch(() => state.home),
+      getJson<HomeReport>("/api/home").catch(() => state.home ?? null),
       loadCapabilities().catch(() => undefined),
     ]);
   if (r === "inbox")
@@ -2347,7 +2347,7 @@ document.addEventListener("click", (event) => {
       return render();
     }
     case "stage-pick":
-      state.pickedStage = target.closest<HTMLElement>("[data-row]")?.dataset.row;
+      state.pickedStage = target.closest<HTMLElement>("[data-row]")?.dataset.row ?? state.pickedStage;
       return render();
     case "start-run":
       return void startRun();
@@ -3702,15 +3702,17 @@ function stageRow(row: StageRow, n: number, picked: string | undefined): string 
     )
     .join("");
   const assets = stageAssets(row);
+  const pickable = !stage.id.startsWith("outside:");
+  const tag = pickable ? "button" : "div";
   return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${gate ? " is-gate" : ""}" id="stage-${esc(stage.id)}" data-row="${esc(stage.id)}">
-    <button type="button" class="stage-col" data-action="stage-pick" aria-pressed="${picked === stage.id}">
-    <span class="mono stage-n">${n} · ${gate ? "gate" : stage.kind}</span>${stageIcon(stage)}<b class="row-label">${esc(stage.label)}</b>
+    <${tag} class="stage-col"${pickable ? ` type="button" data-action="stage-pick" aria-pressed="${picked === stage.id}"` : ""}>
+    <span class="mono stage-n">${n} · ${gate ? "gate" : esc(stage.kind)}</span>${stageIcon(stage)}<b class="row-label">${esc(stage.label)}</b>
     <span class="note row-meta">${esc(stageDoes(stage, state.stages?.places ?? {}))}</span>
     <span class="mono note row-steps">${esc(stage.steps.join(" · "))}</span>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
     ${estimate ? `<span class="mono note row-estimate" data-estimate>${esc(estimateText(estimate))}</span>` : ""}
-    </button>
+    </${tag}>
     ${reasons.length ? `<span class="row-reason">${icon("alert", "sm")} Blocked: ${esc(reasons.join("; "))}</span>` : ""}
     ${agents ? `<span class="row-agents">${agents}</span>` : ""}
     ${assets ? `<ul class="stage-assets" aria-label="Assets at ${esc(stage.label)}">${assets}</ul>` : ""}
@@ -3744,7 +3746,7 @@ function summaryLine(key: string, title: string, items: HomeItem[] | undefined, 
   const first = items?.[0];
   const more = items && items.length > 1 ? ` <span class="note">and ${items.length - 1} more</span>` : "";
   const action = first?.action ? ` <a data-nav href="${esc(first.action.href)}">${esc(first.action.label)}</a>` : "";
-  return `<p data-summary="${key}"><b>${title}</b> ${first ? `${esc(first.text)}${more}${action}` : `<span class="note">${items ? none : "loading…"}</span>`}</p>`;
+  return `<p data-summary="${key}"><b>${title}</b> ${first ? `${esc(first.text)}${more}${action}` : `<span class="note">${items ? none : state.home === null ? "could not load" : "loading…"}</span>`}</p>`;
 }
 
 const pipelineSummary = () =>

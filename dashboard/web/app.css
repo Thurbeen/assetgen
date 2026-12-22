@@ -2734,7 +2734,7 @@ section[id] {
 .graph-node.greyed .node-label {
   opacity: 0.55;
 }
-.stage-row.greyed .row-name,
+.stage-row.greyed .stage-col,
 .lane-assets li.greyed .lane-asset {
   opacity: 0.55;
 }
@@ -3151,16 +3151,14 @@ section[id] {
 .stage-row.is-gate .stage-ic {
   color: var(--gold);
 }
-.stage-col[aria-pressed="true"] {
+.stage-col[aria-pressed="true"],
+.stage-row.is-gate .stage-col[aria-pressed="true"] {
   border-style: solid;
   border-color: var(--action);
   background: var(--action);
 }
 .stage-col[aria-pressed="true"],
-.stage-col[aria-pressed="true"] .note,
-.stage-col[aria-pressed="true"] .row-estimate,
-.stage-row.is-gate .stage-col[aria-pressed="true"] .row-label,
-.stage-row.is-gate .stage-col[aria-pressed="true"] .stage-ic {
+.stage-row .stage-col[aria-pressed="true"] :is(.mono, .note, .row-label, .row-estimate, .stage-ic) {
   color: var(--action-ink);
 }
 .row-estimate,

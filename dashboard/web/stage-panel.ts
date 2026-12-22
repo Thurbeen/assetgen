@@ -28,6 +28,12 @@ const STORAGE: Record<string, [string, string]> = {
   store: ["Project store", "The synced store: small files that are reviewed and kept."],
   bulk: ["Bulk folder", "Large tries and intermediates, kept out of the synced store."],
 };
+const PLACE_NOTES: Record<string, string> = {
+  "local-gpu": "Only one GPU stage runs at a time on the local card, so jobs queue.",
+  "rented-gpu": "A rented GPU, started for the batch and deleted after. Nothing is rented while rentals are off.",
+  "local-cpu": "This machine, no GPU. Runs beside a GPU stage.",
+  any: "Wherever a worker is free first.",
+};
 const CONCERN_LABELS: Record<Concern, string> = {
   "step-kinds": "Step kinds",
   compute: "Compute",
@@ -70,7 +76,7 @@ function cards(stage: Stage, context: StagePanelContext): Card[] {
       note: gate
         ? "A gate runs nothing. Assets wait here until the decision is recorded."
         : place
-          ? `${stage.gpu ? `GPU ${stage.gpu}. ` : ""}Only one GPU stage runs at a time on an 8 GB card, so jobs queue.`
+          ? (PLACE_NOTES[place] ?? "")
           : "Wherever a worker is free first.",
     },
     {
