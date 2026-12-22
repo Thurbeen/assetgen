@@ -301,9 +301,9 @@ describe("Fleet orchestration, switched on", () => {
     const ready = Buffer.from((await reader.read()).value ?? []).toString("utf8");
     controller.abort();
     const detached = frame(0x84, "");
-    const recordedStdin = () => (existsSync(join(root, "stdin.bin")) ? readFileSync(join(root, "stdin.bin")) : Buffer.alloc(0));
-    for (let i = 0; i < 100 && !recordedStdin().includes(detached); i++)
-      await new Promise((r) => setTimeout(r, 20));
+    const recordedStdin = () =>
+      existsSync(join(root, "stdin.bin")) ? readFileSync(join(root, "stdin.bin")) : Buffer.alloc(0);
+    for (let i = 0; i < 100 && !recordedStdin().includes(detached); i++) await new Promise((r) => setTimeout(r, 20));
     rmSync(join(root, "stdin.bin"));
     assert.match(ready, /^event: ready\ndata: \{"id":"[0-9a-f]{32}","typing":false,"app":false\}/);
     const neighbour = await fetch(`${base}/api/fleet/terminal?task=neighbour-task&cols=80&rows=24`, {
