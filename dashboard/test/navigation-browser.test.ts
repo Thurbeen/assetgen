@@ -159,12 +159,11 @@ describe("the left menu, its seven places and the Review inbox", {
         page(path),
         `document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(label)}`,
       );
-      assert.ok(
-        await browser.evaluate<boolean>(
-          `document.querySelector('main [aria-current="page"][href*="${path.split("?")[1]}"]') !== null`,
-        ),
-        `${path} marks its tab`,
-      );
+      const marked =
+        label === "Assets"
+          ? `document.querySelector('[data-filter="status"][data-value="approved"][aria-pressed="true"]') !== null`
+          : `document.querySelector('main [aria-current="page"][href*="${path.split("?")[1]}"]') !== null`;
+      await browser.until(marked, `${path} to mark its tab or filter`);
     }
   });
 

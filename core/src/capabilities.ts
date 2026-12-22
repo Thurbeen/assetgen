@@ -85,7 +85,7 @@ export const CAPABILITIES: Capability[] = [
     },
   ),
   entry("pipeline.board", "pipeline", "See every stage with its counts and where each asset is", {
-    pages: ["/pipeline"],
+    pages: ["/pipeline", "/assets"],
     commands: ["board show"],
     routes: ["GET /api/board", "GET /api/workflow/graph"],
   }),

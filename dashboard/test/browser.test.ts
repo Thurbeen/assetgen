@@ -14,9 +14,9 @@ const READY: Record<string, string> = {
   "/monitor/qa": "document.querySelector('.finding')",
   "/review": "document.querySelector('.inbox-item')",
   "/review?gate=images": "document.querySelector('.stage img')",
-  "/review/waiting": "document.querySelector('.tile')",
-  "/review/approved": "document.querySelector('.tile')",
-  "/review/all": "document.querySelector('.asset-card')",
+  "/review/waiting": "document.querySelector('.asset-tile')",
+  "/review/approved": "document.querySelector('.asset-tile')",
+  "/review/all": "document.querySelector('.asset-tile')",
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.workflow-simple')",
@@ -780,7 +780,7 @@ describe("thurcast dashboard in a browser", {
     assert.deepEqual(moving, []);
   });
 
-  const cards = "[...document.querySelectorAll('.asset-card')].map((c) => c.dataset.asset)";
+  const cards = "[...document.querySelectorAll('.asset-tile')].map((c) => c.dataset.asset)";
   const shownAsset = "document.querySelector('.panel h2').textContent.trim()";
   const press = (selector: string) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
 
@@ -794,7 +794,7 @@ describe("thurcast dashboard in a browser", {
         await browser.evaluate(
           "[document.querySelector('[data-filter=status][data-value=approved]').getAttribute('aria-pressed'), location.search]",
         ),
-        ["true", "?filter=all&status=approved"],
+        ["true", "?status=approved"],
       );
       await press("[data-filter=status][data-value=approved]");
       await press("[data-filter=status][data-value=not-ready]");
@@ -820,7 +820,9 @@ describe("thurcast dashboard in a browser", {
   test("any asset opens from All with its views, history and QA findings, and J and K walk the filtered list", async () => {
     await at(desktop, "/review/all");
     await press("[data-filter=status][data-value=to-review]");
-    await press(".asset-card");
+    await press(".asset-tile");
+    await browser.until("document.querySelector('.to-review')", "the asset panel");
+    await press(".to-review");
     await browser.until(ASSET_READY, "the asset to open");
     assert.equal(await browser.evaluate(shownAsset), DRAWN_ASSETS[0]);
     assert.match(await browser.evaluate<string>("document.querySelector('.stepper span').textContent"), /^1 of 3/);
@@ -882,18 +884,11 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("the gallery shows every asset by kind with light thumbnails, and filters like All", async () => {
+  test("the gallery shows every asset with light thumbnails, and filters like All", async () => {
     const tiles = "[...document.querySelectorAll('.gallery-tile')].map((t) => t.dataset.asset)";
     for (const viewport of VIEWPORTS) {
       await at(viewport, "/gallery");
       assert.deepEqual((await browser.evaluate<string[]>(tiles)).sort(), DRAWN_ASSETS, viewport.name);
-      assert.deepEqual(
-        await browser.evaluate(
-          "[...document.querySelectorAll('.kind-group h2')].map((h) => h.textContent.trim().replace(/\\s+/g, ' '))",
-        ),
-        ["prop 6", "weapon 1"],
-        viewport.name,
-      );
       const images = await browser.evaluate<{ lazy: boolean; thumb: boolean; sized: boolean }>(
         "(() => { const all = [...document.querySelectorAll('.gallery-tile img')]; return { lazy: all.every((i) => i.loading === 'lazy'), thumb: all.every((i) => new URL(i.src).pathname.startsWith('/p/default/thumb/') && i.src.endsWith('w=160')), sized: all.every((i) => i.getAttribute('width') && i.getAttribute('height')) }; })()",
       );

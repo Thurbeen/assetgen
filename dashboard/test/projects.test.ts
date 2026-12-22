@@ -184,7 +184,7 @@ describe("a dashboard of several projects", () => {
     try {
       for (const viewport of VIEWPORTS) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/meadow/review/all`, "document.querySelector('.asset-card')");
+        await browser.open(`${base}/p/meadow/review/all`, "document.querySelector('.asset-tile')");
         assert.ok(await browser.evaluate<boolean>(visibleSwitcher), `${viewport.name}: no visible project switcher`);
         assert.ok(
           await browser.evaluate<boolean>("document.scrollingElement.scrollWidth <= innerWidth"),
@@ -195,7 +195,7 @@ describe("a dashboard of several projects", () => {
           `(() => { document.querySelector(".switcher summary").click(); document.querySelector('.switcher a[href^="/p/harbor/"]').click(); })()`,
         );
         await browser.until(
-          "location.pathname === '/p/harbor/assets' && location.search === '?filter=all' && document.querySelector('.asset-card')",
+          "location.pathname === '/p/harbor/assets' && location.search === '?filter=all' && document.querySelector('.asset-tile')",
           `${viewport.name}: the second project`,
         );
         assert.ok(
