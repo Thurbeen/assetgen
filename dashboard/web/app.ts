@@ -1395,6 +1395,15 @@ const STATUS_LABEL: Record<AssetStatus, string> = {
   approved: "Approved",
   "not-ready": "Not through QA",
 };
+const STATUS_STATE: Record<AssetStatus, ChipState> = {
+  "to-review": "waiting-for-you",
+  partly: "waiting-for-you",
+  waiting: "queued",
+  approved: "done",
+  "not-ready": "blocked",
+};
+const statusChip = (status: AssetStatus) =>
+  `<span class="badge state-chip s-${STATUS_STATE[status]}" data-state="${STATUS_STATE[status]}" data-review-status="${status}">${STATUS_LABEL[status]}</span>`;
 const QA_LABEL: Record<QaStatus, string> = { open: "Open findings", closed: "Findings closed", none: "No findings" };
 
 function allAssets(): Asset[] {
@@ -1650,7 +1659,7 @@ function reviewView(): string {
     <div class="panel">
       <h2>${kindIcon(item.kind)}${esc(item.asset)}${rigPose ? ` <span class="chip">rig pose</span>` : ""}</h2>
       <div class="meta">${esc(item.kind ?? "")} · round ${esc(item.round)} · ${views.length} views · drawn ${time(item.newest)}</div>
-      ${asset ? `<div class="meta"><span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
+      ${asset ? `<div class="meta">${statusChip(asset.status)}${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
       ${rigPose ? "" : qaSummary(item, asset)}
       ${besidePanel(item)}
       ${rigPose ? rigPoseRulesPanel(item.rules) : rulesPanel(item.rules)}
@@ -1759,7 +1768,7 @@ function galleryView(): string {
     return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}">
       ${t.image ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(t.image, 160)}" alt="">` : `<span class="tile-blank" aria-hidden="true"></span>`}
       <span class="asset-name">${kindIcon(t.kind)}<span>${esc(t.asset)}</span></span>
-      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? `<span class="chip st-${t.status}">${STATUS_LABEL[t.status]}</span>` : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>`;
   };
   const grid = tiles.length
@@ -1846,7 +1855,7 @@ function galleryAssetView(): string {
   <article class="gallery-asset">
     <div class="gallery-head">
       <div><h2>${kindIcon(timeline.kind)}${esc(id)}</h2>
-      <div class="meta">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")} · ${current.length} ${current.length === 1 ? "view" : "views"}${asset ? ` <span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""}</div></div>
+      <div class="meta">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")} · ${current.length} ${current.length === 1 ? "view" : "views"}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""}</div></div>
       ${asset ? `<a class="btn to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} Review this asset</a>` : ""}
     </div>
     <div class="gallery-views">${current

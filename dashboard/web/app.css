@@ -1294,22 +1294,6 @@ input[type="color"] {
   padding: 2px 8px;
   font-size: 11px;
 }
-.st-to-review {
-  color: var(--ember-2);
-  border-color: var(--ember);
-}
-.st-partly {
-  color: #e8c37a;
-  border-color: #8a6d2f;
-}
-.st-waiting {
-  color: #c9a3ff;
-  border-color: #6b4a99;
-}
-.st-approved {
-  color: #8fe0a6;
-  border-color: rgba(95, 191, 122, 0.5);
-}
 .chip.ok {
   padding: 1px 5px;
   color: #8fe0a6;

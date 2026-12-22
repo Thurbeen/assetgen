@@ -476,6 +476,17 @@ describe("thurcast dashboard in a browser", {
     assert.ok(gap >= 0 && gap <= 32, `the machine panel is ${gap}px under the places`);
   });
 
+  test("a review status chip wears one of the six state tokens", async () => {
+    await browser.viewport(desktop);
+    await browser.open(`${base}/assets`, "document.querySelector('.asset-tile')");
+    const chips = await browser.evaluate<{ status: string; state: string }[]>(
+      `[...document.querySelectorAll('.asset-chips [data-review-status]')].map((c) => ({ status: c.dataset.reviewStatus, state: c.dataset.state }))`,
+    );
+    assert.ok(chips.length > 0, "no review status chip on the grid");
+    const states = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
+    for (const chip of chips) assert.ok(states.includes(chip.state), `${chip.status} wears ${chip.state}`);
+  });
+
   test("Settings is one full-size entry in the sidebar, marked on its own page", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ["/overview", "/settings"]) {
