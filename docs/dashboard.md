@@ -84,6 +84,8 @@ An asset's state is the first of failed, waiting for you, running, queued, block
 
 A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). An agent's request is refused with 409 when it would rent and its estimate is over `rentals.agentCap` or unknown ([estimates](rental.md#estimates-and-the-agent-cap)). A person on the page is asked to confirm with the estimate instead.
 
+Start a run on the Pipeline page starts `batch run` detached and answers started only once that run holds the runner lock. A run that has not taken the lock after 10 s (`THURCAST_RUN_LOCK_WAIT_MS` sets another wait) is stopped, and the dialog says it did not start.
+
 ## Fleet actions and terminals
 
 The Agents page only reads (`fleet list task --json`, `fleet list changerequest --json`) unless the config switches more on. The dashboard never writes Fleet's store: every action is a `fleet` command, with its arguments passed separately, never through a shell.
@@ -131,7 +133,7 @@ Style, GPU rental and Projects and storage show what is set first and open an ed
 
 A folder change writes `store`, `bulk` or `bulk_root` in the config and never moves, copies or deletes a file: a synced store loses its server copy of any file moved out of it, so moving is left to the person. The previous config is first copied to `$XDG_STATE_HOME/<config folder name>/config-backups/`, never beside it. A change is refused while a run of the project holds the runner lock or one of its batches runs or waits. A switch on Settings › Agents and access is a person's only, and copies the config to the same folder before it writes `fleet.orchestration`, `fleet.terminal_view` or `fleet.terminal_input`.
 
-Renting is switched on, and the store ceiling set, only by a person on the page: `POST /api/settings/rentals` with `enabled: true` or a `ceiling` is refused with 403 when it names a Fleet Task or does not come from the dashboard page. Test on an account asks the provider to check the key and rents nothing. An account cannot be switched on without a key, and one with an instance not deleted on record cannot be removed.
+Renting is switched on, and the store ceiling set, only by a person on the page: `POST /api/settings/rentals` with `enabled: true` or a `ceiling` is refused with 403 when it names a Fleet Task or does not come from the dashboard page, and a body with both is refused with 400. Test on an account asks the provider to check the key and rents nothing. An account cannot be switched on without a key, and one with an instance not deleted on record cannot be removed.
 
 Each account's key is its own keychain entry; the older single key lives under `service thurcast kind rental provider runpod` and still serves the first RunPod account. `thurcast run` reads the same entry when `RUNPOD_API_KEY` is unset ([rental](rental.md#settings)). The key goes to `secret-tool` on stdin, never in an argument, file or log; `THURCAST_SECRET_TOOL` names another program. The settings actions need `fleet.access` like the Fleet actions, but not `fleet.orchestration`.
 
