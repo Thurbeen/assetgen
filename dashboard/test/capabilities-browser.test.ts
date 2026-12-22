@@ -78,7 +78,9 @@ describe("the Capabilities page in a browser", {
   test("each area is a fold, the first open with three rows and a button for the rest", async () => {
     const pipeline = CAPABILITIES.filter((entry) => entry.area === AREAS[0]);
     assert.deepEqual(
-      await browser.evaluate<string[]>(`[...document.querySelectorAll('.cap-group')].filter((g) => g.open).map((g) => g.dataset.area)`),
+      await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('.cap-group')].filter((g) => g.open).map((g) => g.dataset.area)`,
+      ),
       [AREAS[0]],
     );
     assert.deepEqual(
@@ -86,7 +88,9 @@ describe("the Capabilities page in a browser", {
       pipeline.slice(0, 3).map((entry) => entry.id),
     );
     assert.equal(
-      await browser.evaluate<string>(`document.querySelector('.cap-group[open] [data-action="capability-more"]').textContent.trim()`),
+      await browser.evaluate<string>(
+        `document.querySelector('.cap-group[open] [data-action="capability-more"]').textContent.trim()`,
+      ),
       `Show ${pipeline.length - 3} more in Pipeline`,
     );
     assert.match(
@@ -94,8 +98,14 @@ describe("the Capabilities page in a browser", {
       new RegExp(`^${CAPABILITIES.length} things an agent can do`),
     );
     await browser.evaluate(`document.querySelector('.cap-group[open] [data-action="capability-more"]').click()`);
-    await browser.until(`!document.querySelector('.cap-group[open] [data-action="capability-more"]:not([hidden])')`, "the rest shows");
-    assert.deepEqual(await browser.evaluate<string[]>(SHOWN), pipeline.map((entry) => entry.id));
+    await browser.until(
+      `!document.querySelector('.cap-group[open] [data-action="capability-more"]:not([hidden])')`,
+      "the rest shows",
+    );
+    assert.deepEqual(
+      await browser.evaluate<string[]>(SHOWN),
+      pipeline.map((entry) => entry.id),
+    );
     await browser.evaluate(`document.querySelector('.cap-group[data-area="agents"] > summary').click()`);
     await browser.until(`document.querySelector('.cap-group[data-area="agents"]').open`, "the Agents area opens");
   });
@@ -118,7 +128,10 @@ describe("the Capabilities page in a browser", {
     })()`);
     const shown = await browser.evaluate<string[]>(SHOWN);
     assert.ok(shown.length > 3, shown.join(" "));
-    assert.ok(shown.some((id) => id.startsWith("agents.")), shown.join(" "));
+    assert.ok(
+      shown.some((id) => id.startsWith("agents.")),
+      shown.join(" "),
+    );
     await browser.evaluate(`(() => {
       const input = document.querySelector('#capability-search');
       input.value = "";

@@ -93,13 +93,20 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
   test("/capabilities lands on the What agents can do tab of Agents, with every capability", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(`${project}/capabilities`, "document.querySelector('.cap-row')");
-    assert.equal(await browser.evaluate<string>("location.pathname + location.search"), "/p/meadow/agents?tab=capabilities");
     assert.equal(
-      await browser.evaluate<string>(`document.querySelector('#main nav[aria-label="Agents views"] [aria-current="page"]')?.textContent.trim()`),
+      await browser.evaluate<string>("location.pathname + location.search"),
+      "/p/meadow/agents?tab=capabilities",
+    );
+    assert.equal(
+      await browser.evaluate<string>(
+        `document.querySelector('#main nav[aria-label="Agents views"] [aria-current="page"]')?.textContent.trim()`,
+      ),
       "What agents can do",
     );
     assert.equal(
-      await browser.evaluate<string>(`document.querySelector('nav[aria-label="Places"] [aria-current="page"]')?.dataset.entry`),
+      await browser.evaluate<string>(
+        `document.querySelector('nav[aria-label="Places"] [aria-current="page"]')?.dataset.entry`,
+      ),
       "Agents",
     );
     assert.ok((await browser.evaluate<number>("document.querySelectorAll('.cap-row').length")) > 20);
@@ -123,7 +130,11 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
   const panels: [string, string, string?][] = [
     ["/review", "document.querySelector('.inbox-detail .pf-doors')"],
     ["/assets?asset=anvil", "document.querySelector('.pf-doors')"],
-    ["/pipeline", "document.querySelector('.stage-panel .pf-doors')", "document.querySelector('.workflow-simple [data-row] [data-action=stage-pick]').click()"],
+    [
+      "/pipeline",
+      "document.querySelector('.stage-panel .pf-doors')",
+      "document.querySelector('.workflow-simple [data-row] [data-action=stage-pick]').click()",
+    ],
     ["/settings/pipeline", "document.querySelector('.pf-doors')"],
     ["/settings/compute", "document.querySelector('.pf-doors')"],
     ["/settings/rental", "document.querySelector('.pf-doors')"],
@@ -145,8 +156,14 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
       for (const fold of folds)
         assert.deepEqual(fold, { closed: true, label: "For agents: file, command, route", shared: true }, path);
       await browser.evaluate(`document.querySelector(".agents-fold > summary").click()`);
-      await browser.until(`document.querySelector(".agents-fold")?.open && (${VISIBLE})(document.querySelector(".agents-fold pre"))`, `${path}: opens`);
+      await browser.until(
+        `document.querySelector(".agents-fold")?.open && (${VISIBLE})(document.querySelector(".agents-fold pre"))`,
+        `${path}: opens`,
+      );
       await browser.evaluate(`document.querySelector('.agents-fold [data-door="cli"]').click()`);
-      await browser.until(`document.querySelector(".agents-fold")?.open && document.querySelector('.agents-fold [data-door="cli"][aria-pressed="true"]')`, `${path}: stays open while a door is picked`);
+      await browser.until(
+        `document.querySelector(".agents-fold")?.open && document.querySelector('.agents-fold [data-door="cli"][aria-pressed="true"]')`,
+        `${path}: stays open while a door is picked`,
+      );
     });
 });
