@@ -16,7 +16,10 @@ const UNMODELLED = "lantern-b";
 const HERO = ".asset-panel .asset-hero [data-turntable]";
 const CANVAS = `document.querySelector('${HERO} canvas')`;
 const STILL = `document.querySelector('${HERO} img')`;
-const TURNING = `document.querySelector('${HERO} .turntable-view')?.dataset.turning`;
+const VIEW = `document.querySelector('${HERO} .turntable-view')`;
+const TURNING = `${VIEW}?.dataset.turning`;
+const AZIMUTH = `Number(${VIEW}?.dataset.azimuth)`;
+const VIEW_BUTTONS = `[...document.querySelectorAll('.asset-hero .gallery-views button')].map((b) => b.dataset.action)`;
 
 describe("Assets: the inspector turns the finished model on the lit stage", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -76,6 +79,63 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
       await browser.until(CANVAS, "the model again");
     });
 
+  test("keyboard users turn the model with the arrow keys, and the auto turn waits while they drive", async () => {
+    await browser.viewport(DESKTOP);
+    await reducedMotion(false);
+    await inspect(MODELLED, CANVAS);
+    await browser.until(`${TURNING} === "true"`, "the model to turn");
+    assert.equal(await browser.evaluate<number>(`${VIEW}.tabIndex`), 0);
+    assert.match(await browser.evaluate<string>(`${VIEW}.getAttribute("aria-label")`), /arrow keys/i);
+    await browser.evaluate(`${VIEW}.focus()`);
+    await browser.key("ArrowRight");
+    await browser.until(`${TURNING} === "false"`, "the auto turn to wait for the keyboard");
+    const turned = await browser.evaluate<number>(AZIMUTH);
+    assert.ok(Number.isFinite(turned), "the stage tells how far the model is turned");
+    await browser.key("ArrowRight");
+    await browser.until(`${AZIMUTH} !== ${turned}`, "ArrowRight to turn the model");
+    const right = await browser.evaluate<number>(AZIMUTH);
+    await browser.key("ArrowLeft");
+    await browser.key("ArrowLeft");
+    await browser.until(`${AZIMUTH} !== ${right}`, "ArrowLeft to turn the model back");
+    const turn = (from: number, to: number) => ((to - from + 540) % 360) - 180;
+    const left = await browser.evaluate<number>(AZIMUTH);
+    assert.equal(turn(right, left), -2 * turn(turned, right), "ArrowLeft turns the other way");
+    await browser.evaluate("document.activeElement.blur()");
+    await browser.until(`${TURNING} === "true"`, "the auto turn to resume once focus leaves");
+  });
+
+  test("on a phone a vertical swipe on the model scrolls the page, a horizontal drag turns it", async () => {
+    await browser.viewport(PHONE);
+    await reducedMotion(true);
+    await inspect(MODELLED, CANVAS);
+    await browser.until(`${VIEW}?.dataset.loaded === "true"`, "the model");
+    assert.equal(await browser.evaluate<string>(`getComputedStyle(${CANVAS}).touchAction`), "pan-y");
+    const scroller = `(() => { let e = ${CANVAS}; while (e && !(e.scrollHeight > e.clientHeight && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e ?? document.scrollingElement; })()`;
+    const centre = await browser.evaluate<{ x: number; y: number }>(
+      `(() => { const r = ${CANVAS}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+    );
+    const azimuth = await browser.evaluate<number>(AZIMUTH);
+    await browser.drag({ x: centre.x - 80, y: centre.y }, { x: centre.x + 80, y: centre.y });
+    await browser.until(`${AZIMUTH} !== ${azimuth}`, "a horizontal drag to turn the model");
+    const turned = await browser.evaluate<number>(AZIMUTH);
+    const top = await browser.evaluate<number>(`${scroller}.scrollTop`);
+    await browser.drag(centre, { x: centre.x, y: centre.y - 150 });
+    await browser.until(`${scroller}.scrollTop > ${top}`, "the vertical swipe to scroll");
+    assert.equal(await browser.evaluate<number>(AZIMUTH), turned, "a vertical swipe leaves the model still");
+  });
+
+  test("the view buttons show as soon as the inspector opens, before the asset's rounds load", async () => {
+    await browser.viewport(DESKTOP);
+    await reducedMotion(false);
+    await browser.open(page, "document.querySelector('.asset-tile')");
+    await browser.evaluate(
+      "(() => { const real = window.fetch; window.fetch = (url, init) => String(url).includes('/api/asset?') ? new Promise(() => {}) : real(url, init); })()",
+    );
+    await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${MODELLED}"]').click()`);
+    await browser.until(CANVAS, "the model before the rounds load");
+    assert.deepEqual(await browser.evaluate<string[]>(VIEW_BUTTONS), ["hero-model", "hero-view"]);
+  });
+
   test("an asset with no model shows its still view and no model toggle", async () => {
     await browser.viewport(DESKTOP);
     await inspect(UNMODELLED, STILL);
@@ -84,6 +144,7 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
       await browser.evaluate<boolean>(`Boolean(document.querySelector('.asset-hero [data-action="hero-model"]'))`),
       false,
     );
+    assert.deepEqual(await browser.evaluate<string[]>(VIEW_BUTTONS), [], "one view needs no view button");
   });
 
   test("the model stops turning under reduced motion and when the stage is off screen", async () => {

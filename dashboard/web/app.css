@@ -6235,6 +6235,9 @@ div.stage-col {
   width: 100%;
   height: 100%;
 }
+.turntable-view:focus-visible {
+  outline-offset: -2px;
+}
 .turntable-view[data-failed] {
   display: grid;
   place-items: center;

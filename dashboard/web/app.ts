@@ -2001,8 +2001,9 @@ function assetHero(id: string, current: { view: string; path: string; round: str
     : model && path
       ? viewChip("", "Picture", !showsModel)
       : "";
+  const choices = (model ? 1 : 0) + (current.length || (model && path ? 1 : 0));
   const views =
-    modelChip || stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
+    choices > 1 ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
   return `<div class="asset-hero">${stage}${views}</div>`;
 }
 
@@ -2016,7 +2017,10 @@ function galleryAssetView(): string {
     return boardRow(id)
       ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${assetStages(id)}${assetAgents(id)}</article>`
       : `${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
-  if (!timeline) return `${back}${waitingFor("gallery", "Loading the asset…")}`;
+  if (!timeline)
+    return boardRow(id)
+      ? `<article class="gallery-asset">${assetHero(id, [])}${back}${waitingFor("gallery", "Loading the asset…")}</article>`
+      : `${back}${waitingFor("gallery", "Loading the asset…")}`;
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));

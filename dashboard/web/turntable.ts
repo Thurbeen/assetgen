@@ -10,6 +10,8 @@ const TURN_SPEED = 1.2;
 const FIELD_OF_VIEW = 32;
 const FRAMING_MARGIN = 1.25;
 const MAX_PIXEL_RATIO = 2;
+const KEY_TURN_DEGREES = 15;
+const KEY_TURNS: Record<string, number> = { ArrowLeft: -KEY_TURN_DEGREES, ArrowRight: KEY_TURN_DEGREES };
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer | undefined;
@@ -40,7 +42,11 @@ function openViewer(url: string, label: string): Viewer {
   const el = document.createElement("div");
   el.className = "turntable-view";
   el.setAttribute("role", "img");
-  el.setAttribute("aria-label", `${label}. Drag to turn, scroll or pinch to zoom, double-click to reset.`);
+  el.setAttribute(
+    "aria-label",
+    `${label}. Drag or use the left and right arrow keys to turn, scroll or pinch to zoom, double-click to reset.`,
+  );
+  el.tabIndex = 0;
   el.dataset.turning = "false";
   el.dataset.loaded = "false";
   const closers: (() => void)[] = [];
@@ -85,6 +91,7 @@ async function show(
   const camera = new three.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.01, 1000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
+  renderer.domElement.style.touchAction = "pan-y";
   controls.autoRotateSpeed = TURN_SPEED;
   closers.push(() => {
     controls.dispose();
@@ -107,6 +114,7 @@ async function show(
   closers.push(() => resized.disconnect());
 
   let onScreen = false;
+  let drivenByKeys = false;
   let frame = 0;
   const tick = () => {
     controls.update();
@@ -114,7 +122,7 @@ async function show(
     frame = requestAnimationFrame(tick);
   };
   const pace = () => {
-    const turning = onScreen && !reducedMotion.matches && el.dataset.loaded === "true";
+    const turning = onScreen && !drivenByKeys && !reducedMotion.matches && el.dataset.loaded === "true";
     controls.autoRotate = turning;
     el.dataset.turning = String(turning);
     if (turning && !frame) frame = requestAnimationFrame(tick);
@@ -133,11 +141,37 @@ async function show(
     controls.reset();
     draw();
   };
+  const showAzimuth = () => {
+    const degrees = Math.round(three.MathUtils.radToDeg(controls.getAzimuthalAngle()));
+    el.dataset.azimuth = String(three.MathUtils.euclideanModulo(degrees, 360));
+  };
+  const turnByKey = (event: KeyboardEvent) => {
+    const degrees = KEY_TURNS[event.key];
+    if (degrees === undefined || el.dataset.loaded !== "true") return;
+    event.preventDefault();
+    drivenByKeys = true;
+    pace();
+    const offset = camera.position.clone().sub(controls.target);
+    offset.applyAxisAngle(camera.up, three.MathUtils.degToRad(degrees));
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+    showAzimuth();
+    draw();
+  };
+  const handBackToAutoTurn = () => {
+    drivenByKeys = false;
+    pace();
+  };
+  el.addEventListener("keydown", turnByKey);
+  el.addEventListener("blur", handBackToAutoTurn);
   controls.addEventListener("change", draw);
+  controls.addEventListener("end", showAzimuth);
   renderer.domElement.addEventListener("dblclick", reset);
   closers.push(() => {
     seen.disconnect();
     reducedMotion.removeEventListener("change", pace);
+    el.removeEventListener("keydown", turnByKey);
+    el.removeEventListener("blur", handBackToAutoTurn);
     cancelAnimationFrame(frame);
     frame = 0;
   });
@@ -158,6 +192,7 @@ async function show(
   controls.update();
   controls.saveState();
   el.dataset.loaded = "true";
+  showAzimuth();
   fit();
   pace();
 }
