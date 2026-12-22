@@ -183,11 +183,13 @@ const assetList = (value: string) =>
 
 const SPAWN_WORKSPACE_SETTING = "fleet.spawn.workspace";
 
+const FLEET_REASON_MAX = 200;
+
 const fleetReason = (stderr: string) =>
   stderr
     .split("\n")
     .find((line) => line.startsWith("error: "))
-    ?.slice("error: ".length)
+    ?.slice("error: ".length, "error: ".length + FLEET_REASON_MAX)
     .trim();
 
 function builtInTemplate(config: Config, id: string): Template {

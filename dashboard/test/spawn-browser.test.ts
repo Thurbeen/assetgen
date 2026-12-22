@@ -88,7 +88,7 @@ describe("spawning an agent from the Agents page", {
       `#!/bin/sh
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
-  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; manifest='${join(root, "applied")}'/$(date +%s%N).json; cat > "$manifest"; if grep -q refused-asset "$manifest"; then rm "$manifest"; echo "error: Task/refused: spec.harness is missing, and the TaskConfig default gives none" >&2; exit 1; fi; echo '{}';;
+  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; manifest='${join(root, "applied")}'/$(date +%s%N).json; cat > "$manifest"; if grep -q refused-asset "$manifest"; then rm "$manifest"; echo "error: Task/refused: spec.harness is missing, and the TaskConfig default gives none $(printf '%0400d' 0)" >&2; exit 1; fi; echo '{}';;
   "list "*) echo '[]';;
   *) echo '{}';;
 esac
@@ -210,6 +210,28 @@ esac
     await browser.until(`!document.querySelector("[data-action=spawn-dispatch]").disabled`, "the panel to unlock");
   });
 
+  test("a template that needs a setting says which one and keeps Create off", async () => {
+    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = (url, init) => String(url).endsWith("/api/fleet/templates")
+        ? real(url, init).then((res) => res.json()).then((data) => new Response(JSON.stringify({
+            templates: data.templates.map((t) => (t.builtIn ? { ...t, needs: "fleet.spawn.workspace" } : t)),
+          })))
+        : real(url, init);
+    })()`);
+    await browser.evaluate(`document.querySelector("[data-action=spawn-open]").click()`);
+    await browser.until(`document.querySelector("[data-action=spawn-create]")`, "the Create button");
+    assert.equal(
+      await browser.evaluate<boolean>(`document.querySelector("[data-action=spawn-create]").disabled`),
+      true,
+    );
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector(".spawn-note").textContent`),
+      /fleet\.spawn\.workspace/,
+    );
+  });
+
   test("when Fleet refuses the Task, its own reason reaches the page", async () => {
     await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
     const answer = await browser.evaluate<{
@@ -222,6 +244,7 @@ esac
     }).then(async (res) => ({ status: res.status, error: (await res.json()).error }))`);
     assert.equal(answer.status, 502);
     assert.match(answer.error, /spec\.harness is missing/);
+    assert.ok(answer.error.length < 300, `a reason of ${answer.error.length} characters`);
   });
 
   test("assets that are only commas are refused", async () => {
