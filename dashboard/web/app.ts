@@ -36,6 +36,7 @@ import {
   type PipelineState,
   pipelineBody,
   type Stage,
+  editedVersion,
   stageEdit,
 } from "./pipeline.ts";
 import {
@@ -2676,8 +2677,13 @@ async function refreshWorkflow() {
       opensGate() ? getJson<StepsReport>("/api/steps") : Promise.resolve(state.steps),
       getJson<PipelineState>("/api/pipeline"),
     ]);
-    if (JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])) return;
-    if (stages.version !== state.stages?.version) await loadPipeline(true);
+    const reloadsDraft = stages.version !== editedVersion();
+    if (reloadsDraft) await loadPipeline(true);
+    if (
+      !reloadsDraft &&
+      JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])
+    )
+      return;
     state.workflow = graph;
     state.steps = report;
     state.stages = stages;

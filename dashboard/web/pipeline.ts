@@ -203,6 +203,8 @@ const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, ope
 
 const headers = { "content-type": "application/json" };
 
+export const editedVersion = () => editor.loaded?.version;
+
 export async function loadPipeline(force = false) {
   if (!force && location.hash === "#limits") editor.open.add("pl-advanced");
   if (editor.loaded && !force) return;

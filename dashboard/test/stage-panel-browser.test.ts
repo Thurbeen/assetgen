@@ -299,6 +299,31 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     );
   });
 
+  test("a version saved while Settings was open reaches the panel after moving to the Pipeline page", async () => {
+    const api = `${base}/p/orchard/api/pipeline`;
+    const saved = (await (await fetch(api)).json()) as { pipeline: { stages: Stage[] } };
+    const stage = saved.pipeline.stages.find((s) => s.kind !== "gate" && s.board !== false);
+    assert.ok(stage);
+    await browser.open(
+      `${base}/p/orchard/settings/compute`,
+      "document.querySelector('.pf-row [data-action=\"pipeline-pick\"]')",
+    );
+    Object.assign(stage, { place: stage.place === "local-cpu" ? "any" : "local-cpu", gpu: undefined });
+    const res = await fetch(api, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ pipeline: saved.pipeline }),
+    });
+    assert.equal(res.status, 200, await res.text());
+    await browser.evaluate(`document.querySelector('#side a[data-entry="Pipeline"]').click()`);
+    await browser.until("document.querySelector('.workflow-simple [data-row]')", "the Pipeline page");
+    await browser.evaluate(`document.querySelector('[data-row="${stage.id}"] [data-action="stage-pick"]').click()`);
+    await browser.until(
+      `document.querySelector('.stage-panel')?.dataset.stage === "${stage.id}" && document.querySelector('.stage-panel [data-card="compute"]')?.dataset.value === "${stage.place}"`,
+      "the version saved elsewhere in the panel",
+    );
+  });
+
   test("the header holds the waiting count and Start a run; Edit stages sits under the stages", async () => {
     await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
     const tools = await browser.evaluate<string>(`document.querySelector('.workflow-tools').textContent`);
