@@ -11,7 +11,7 @@ import { parseArgs } from "node:util";
 import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
 import { envVar } from "../../core/src/compat.ts";
 import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
-import { agentAccess, fleetTasks } from "./fleet.ts";
+import { agentAccess, agentTaskKind, fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
 import { caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
 import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
@@ -299,18 +299,13 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
   if (req.method === "GET" && action === "terminal") {
     const task = url.searchParams.get("task");
     if (!isTaskName(task)) return sendJson(res, 400, { error: "task is not a valid name" });
-    if (!(await fleetTasks(config)).tasks.some((t) => t.name === task))
-      return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
+    const kind = await agentTaskKind(config, task);
+    if (!kind) return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
     if (!opensStream(res)) return;
-    return await terminal(config, task, who, mayType(who, control), url, req, res);
+    return await terminal(config, task, who, kind === "project" && mayType(who, control), url, req, res);
   }
   if (req.method === "POST" && action === "terminal/input")
-    return await postJson(
-      req,
-      res,
-      (body) => terminalInput(body, who, mayType(who, control)),
-      MAX_TERMINAL_INPUT_BYTES,
-    );
+    return await postJson(req, res, (body) => terminalInput(body, who), MAX_TERMINAL_INPUT_BYTES);
   if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
   return send(res, 405, "text/plain", "method not allowed");
 }

@@ -10,7 +10,7 @@ export type HomeInput = {
   rentalsEnabled: boolean;
   gates: { id: string; label: string; waiting: unknown[] }[];
   positions: { status: string; gate?: string }[];
-  fleet: Awaited<ReturnType<typeof fleetTasks>>;
+  fleet: Pick<Awaited<ReturnType<typeof fleetTasks>>, "configured" | "tasks">;
 };
 
 type Located = { asset: string; run: Run; step: Step };

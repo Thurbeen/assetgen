@@ -28,6 +28,14 @@ const TASKS = [
     status: { phase: "Running", agentState: "idle" },
   },
   {
+    metadata: { name: "loose-helper", labels: { "thurstack.dev/playbook": "feature" } },
+    status: { phase: "Running", agentState: "working" },
+  },
+  {
+    metadata: { name: "elsewhere-agent", labels: { [PROJECT]: "another-project" } },
+    status: { phase: "Running", agentState: "working" },
+  },
+  {
     metadata: {
       name: "qa-pass",
       labels: { [PROJECT]: "default", "thurcast.dev/role": "QA reviewer", "thurcast.dev/asset": "lantern,rook" },
@@ -136,7 +144,7 @@ describe("the Agents page", {
   test("the list shows each agent with its role, and selecting one streams its screen in the page", async () => {
     await browser.open(`${readOnly.base}/agents`, "document.querySelector('.agent-card')");
     const names = await browser.evaluate<string[]>(
-      `[...document.querySelectorAll(".agent-card")].map((card) => card.querySelector(".agent-name").textContent.trim())`,
+      `[...document.querySelectorAll("nav[aria-label=Agents] .agent-card")].map((card) => card.querySelector(".agent-name").textContent.trim())`,
     );
     assert.deepEqual(names, ["views-fixer", "gone-agent", "qa-pass"]);
     await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
@@ -149,6 +157,39 @@ describe("the Agents page", {
     await browser.until(`document.querySelector(".agent-terminal")?.terminal`, "the docked terminal");
     await browser.until(`${BUFFER}.includes("thinking about lanterns")`, "the agent's screen");
     assert.match(log(join(root, "read-only")), /^attach --json qa-pass$/m);
+  });
+
+  test("Tasks with no project label wait in a collapsed Other agents group, and one opens like any agent", async () => {
+    await browser.open(`${readOnly.base}/agents`, "document.querySelector('.agent-others')");
+    const group = await browser.evaluate<{ open: boolean; summary: string; names: string[] }>(`(() => {
+      const group = document.querySelector(".agent-others");
+      return {
+        open: group.open,
+        summary: group.querySelector("summary").textContent.trim(),
+        names: [...group.querySelectorAll(".agent-card .agent-name")].map((n) => n.textContent.trim()),
+      };
+    })()`);
+    assert.deepEqual(group, { open: false, summary: "Other agents (1)", names: ["loose-helper"] });
+    assert.equal(await browser.evaluate<boolean>(`document.body.textContent.includes("elsewhere-agent")`), false);
+    assert.doesNotMatch(log(join(root, "read-only")), /^attach --json loose-helper$/m);
+    await browser.evaluate(`document.querySelector(".agent-others summary").click()`);
+    const tasks = TASKS.map((t) =>
+      t.metadata.name === "loose-helper" ? { ...t, status: { ...t.status, agentState: "idle" } } : t,
+    );
+    writeJson(join(root, "read-only", "tasks.json"), tasks);
+    await browser.until(
+      `/idle/.test(document.querySelector('.agent-card[data-task="loose-helper"]').textContent)`,
+      "the refresh",
+      10_000,
+    );
+    assert.equal(await browser.evaluate<boolean>(`document.querySelector(".agent-others").open`), true);
+    writeJson(join(root, "read-only", "tasks.json"), TASKS);
+    await browser.evaluate(`document.querySelector('.agent-others .agent-card[data-task="loose-helper"]').click()`);
+    await browser.until(`location.search === "?task=loose-helper"`, "the URL to name the agent");
+    await browser.until(`document.querySelector(".agent-others").open`, "the group to stay open on its selected agent");
+    await browser.until(`document.querySelector(".agent-terminal")?.terminal`, "the docked terminal");
+    await browser.until(`${BUFFER}.includes("thinking about lanterns")`, "the agent's screen");
+    assert.match(log(join(root, "read-only")), /^attach --json loose-helper$/m);
   });
 
   test("with terminal_input off there is no input field and the terminal says it is read-only", async () => {
@@ -275,6 +316,8 @@ describe("the Agents page", {
       "document.querySelector('[data-action=terminal-type]:not([hidden])')",
     );
     await browser.until(`${BUFFER}.includes("Welcome to the agent")`, "the agent's screen");
+    await browser.until(`${TERM}.cols === 150 && ${TERM}.rows === 20`, "the size another client gave the session");
+    const resizesBefore = sent(0x83).length;
     assert.equal(
       await browser.evaluate<string>(`document.querySelector("[data-action=terminal-type]").textContent`),
       "Type into this session",
@@ -284,7 +327,7 @@ describe("the Agents page", {
     await browser.evaluate(`document.querySelector("[data-action=terminal-type]").click()`);
     await browser.confirm("typing");
     await browser.until(`!${TERM}.options.disableStdin`, "typing on");
-    await eventually(() => sent(0x83).length >= 3, "the dock's size");
+    await eventually(() => sent(0x83).length > resizesBefore, "the dock's size");
     const size = await browser.evaluate<{ cols: number; rows: number }>(`({ cols: ${TERM}.cols, rows: ${TERM}.rows })`);
     assert.notDeepEqual(size, { cols: 150, rows: 20 });
     assert.deepEqual(JSON.parse(sent(0x83).at(-1)?.payload ?? "{}"), { rows: size.rows, cols: size.cols });

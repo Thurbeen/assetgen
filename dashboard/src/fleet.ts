@@ -80,61 +80,65 @@ function accessOf(config: Config) {
 }
 
 export async function fleetTasks(config: Config) {
-  if (!config.fleet) return { configured: false, tasks: [] };
+  if (!config.fleet) return { configured: false, tasks: [], others: [] };
   const [tasks, changes] = await Promise.all([
     list<Task>(config.fleet.command, "task"),
     list<{ metadata: { name: string }; status?: { conditions?: Condition[] } }>(config.fleet.command, "changerequest"),
   ]);
   const open = new Set(changes.filter((c) => !holds(c.status?.conditions, "Settled")).map((c) => c.metadata.name));
   const { requestLabel, labels } = config.fleet;
+  const describe = (task: Task) => {
+    const status = task.status ?? {};
+    const declared = status.declared ?? [];
+    const answered = status.answered ?? {};
+    const label = (key: string | undefined) => (key ? (labelOf(task, key) ?? "") : "");
+    const labelList = (key: string | undefined) =>
+      label(key)
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+    return {
+      name: task.metadata.name,
+      phase: status.phase ?? "",
+      agentState: status.agentState ?? "",
+      sessionState: status.sessionState ?? "",
+      request: label(requestLabel),
+      role: label(labels.role),
+      step: label(labels.step) || latestStep(declared),
+      assets: labelList(labels.asset),
+      runs: labelList(labels.run),
+      questions: declared
+        .filter((d) => d.kind === "Question" && d.id && !(d.id in answered))
+        .map((d) => ({ id: d.id as string, text: d.text ?? "" })),
+      findings: declared
+        .filter((d) => d.kind === "Finding" && d.id)
+        .map((d) => ({ id: d.id as string, title: d.title ?? "", severity: d.severity ?? "" })),
+      paused: holds(status.conditions, "Paused"),
+      needsAttention: holds(status.conditions, "NeedsAttention"),
+      result: status.result
+        ? {
+            outcome: status.result.outcome ?? "",
+            generation: status.result.generation ?? 0,
+            summary: status.result.summary ?? "",
+          }
+        : undefined,
+      changes: declared.filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name)).map((d) => d.url ?? ""),
+    };
+  };
   return {
     configured: true,
-    tasks: tasks
-      .filter((task) => labelOf(task, labels.project) === config.id)
-      .map((task) => {
-        const status = task.status ?? {};
-        const declared = status.declared ?? [];
-        const answered = status.answered ?? {};
-        const label = (key: string | undefined) => (key ? (labelOf(task, key) ?? "") : "");
-        const labelList = (key: string | undefined) =>
-          label(key)
-            .split(",")
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-        return {
-          name: task.metadata.name,
-          phase: status.phase ?? "",
-          agentState: status.agentState ?? "",
-          sessionState: status.sessionState ?? "",
-          request: label(requestLabel),
-          role: label(labels.role),
-          step: label(labels.step) || latestStep(declared),
-          assets: labelList(labels.asset),
-          runs: labelList(labels.run),
-          questions: declared
-            .filter((d) => d.kind === "Question" && d.id && !(d.id in answered))
-            .map((d) => ({ id: d.id as string, text: d.text ?? "" })),
-          findings: declared
-            .filter((d) => d.kind === "Finding" && d.id)
-            .map((d) => ({ id: d.id as string, title: d.title ?? "", severity: d.severity ?? "" })),
-          paused: holds(status.conditions, "Paused"),
-          needsAttention: holds(status.conditions, "NeedsAttention"),
-          result: status.result
-            ? {
-                outcome: status.result.outcome ?? "",
-                generation: status.result.generation ?? 0,
-                summary: status.result.summary ?? "",
-              }
-            : undefined,
-          changes: declared
-            .filter((d) => d.kind === "ChangeRequest" && d.name && open.has(d.name))
-            .map((d) => d.url ?? ""),
-        };
-      }),
+    tasks: tasks.filter((task) => labelOf(task, labels.project) === config.id).map(describe),
+    others: tasks.filter((task) => !labelOf(task, labels.project)).map(describe),
   };
 }
 
+export async function agentTaskKind(config: Config, name: string) {
+  const { tasks, others } = await fleetTasks(config);
+  if (tasks.some((task) => task.name === name)) return "project";
+  return others.some((task) => task.name === name) ? "other" : undefined;
+}
+
 export async function assertProjectTask(config: Config, name: string) {
-  const { tasks } = await fleetTasks(config);
-  if (!tasks.some((task) => task.name === name)) throw new Refused(404, `${name} is not one of this project's Tasks`);
+  if ((await agentTaskKind(config, name)) !== "project")
+    throw new Refused(404, `${name} is not one of this project's Tasks`);
 }
