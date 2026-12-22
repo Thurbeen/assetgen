@@ -1278,7 +1278,7 @@ function saveStatus(state: PipelineState): string {
 <button type="button" class="pf-save" data-action="pipeline-save"${errors || editor.saving ? " disabled" : ""}>${editor.saving ? "Saving…" : `Save as version ${state.version + 1}`}</button></div>`;
 }
 
-export type StageEdit = { stage: Stage; pills: Partial<Record<Concern, string>>; status: string };
+export type StageEdit = { stage?: Stage; pills: Partial<Record<Concern, string>>; status: string };
 
 const PANEL_CONCERNS: Concern[] = ["step-kinds", "compute", "gates", "storage"];
 const editedOnPanel = (concern: Concern, stage: Stage) =>
@@ -1287,7 +1287,9 @@ const editedOnPanel = (concern: Concern, stage: Stage) =>
 export function stageEdit(id: string, context: PipelineContext): StageEdit | undefined {
   const state = editor.loaded;
   const stage = editor.draft?.stages.find((s) => s.id === id);
-  if (!state || !stage) return undefined;
+  if (!state) return undefined;
+  const status = state.editable && changeCount() ? saveStatus(state) : "";
+  if (!stage) return { pills: {}, status };
   const off = state.editable ? "" : " disabled";
   const pills = Object.fromEntries(
     PANEL_CONCERNS.filter((concern) => editedOnPanel(concern, stage)).map((concern) => [
@@ -1295,7 +1297,7 @@ export function stageEdit(id: string, context: PipelineContext): StageEdit | und
       `<div class="pf-row" data-stage="${esc(stage.id)}">${CONCERNS[concern].cells(stage, off, state, context).choice}</div>`,
     ]),
   );
-  return { stage, pills, status: state.editable && changeCount() ? saveStatus(state) : "" };
+  return { stage, pills, status };
 }
 
 export function concernBody(concern: Concern, context: PipelineContext, extra?: ConcernExtra): string {

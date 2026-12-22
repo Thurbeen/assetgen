@@ -2677,6 +2677,7 @@ async function refreshWorkflow() {
       getJson<PipelineState>("/api/pipeline"),
     ]);
     if (JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])) return;
+    if (stages.version !== state.stages?.version) await loadPipeline(true);
     state.workflow = graph;
     state.steps = report;
     state.stages = stages;

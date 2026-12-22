@@ -275,6 +275,30 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     assert.equal(after.pipeline.stages.find((s) => s.id === stage.id)?.place, "local-cpu");
   });
 
+  test("a version saved elsewhere reaches the open panel, so its next save does not undo it", async () => {
+    const api = `${base}/p/orchard/api/pipeline`;
+    const saved = (await (await fetch(api)).json()) as { version: number; pipeline: { stages: Stage[] } };
+    const stage = saved.pipeline.stages.find((s) => s.kind !== "gate" && s.board !== false && s.place !== "any");
+    assert.ok(stage);
+    await browser.open(
+      `${base}/p/orchard/pipeline`,
+      "document.querySelector('.stage-panel [data-action=\"pipeline-pick\"]')",
+    );
+    await browser.evaluate(`document.querySelector('[data-row="${stage.id}"] [data-action="stage-pick"]').click()`);
+    await browser.until(`document.querySelector('.stage-panel')?.dataset.stage === "${stage.id}"`, "the stage");
+    Object.assign(stage, { place: "any", gpu: undefined });
+    const res = await fetch(api, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ pipeline: saved.pipeline }),
+    });
+    assert.equal(res.status, 200, await res.text());
+    await browser.until(
+      `document.querySelector('.stage-panel [data-card="compute"]')?.dataset.value === "any"`,
+      "the version saved elsewhere in the panel",
+    );
+  });
+
   test("the header holds the waiting count and Start a run; Edit stages sits under the stages", async () => {
     await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
     const tools = await browser.evaluate<string>(`document.querySelector('.workflow-tools').textContent`);
