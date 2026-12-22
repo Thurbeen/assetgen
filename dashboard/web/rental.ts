@@ -170,7 +170,7 @@ async function setCeiling(account: RentalAccountView) {
 }
 
 const CEILING_FIELD = (value: number | null) =>
-  `<label>USD <input name="ceiling" type="number" min="0.01" step="0.01" value="${value ?? ""}"></label>`;
+  `<label>USD <input name="ceiling" type="number" min="0.01" step="any" value="${value ?? ""}"></label>`;
 
 function ceilingOf(form: HTMLFormElement): { ceiling: number | null } | undefined {
   const input = form.elements.namedItem("ceiling") as HTMLInputElement | null;

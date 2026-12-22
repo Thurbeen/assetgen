@@ -121,6 +121,18 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
     assert.equal(saved.rentals.ceiling, 75);
   });
 
+  test("a ceiling with more than two decimals, set outside the page, saves unchanged from the dialog", async () => {
+    const file = join(store, "_pipeline", "settings.json");
+    const settings = JSON.parse(readFileSync(file, "utf8"));
+    writeJson(file, { ...settings, rentals: { ...settings.rentals, ceiling: 12.345 } });
+    await browser.open(`${base}/p/orchard/settings/rental`, ROWS);
+    await browser.evaluate(`document.querySelector('.rental-spend [data-action="rental-store-ceiling"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] input[name="ceiling"]')`, "the ceiling field");
+    await browser.confirm("the store ceiling");
+    await browser.until(`/Ceiling saved/.test(document.getElementById('toasts').textContent)`, "the saved toast");
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).rentals.ceiling, 12.345);
+  });
+
   test("a ceiling that is not an amount above 0 is refused in the dialog and the saved one stays", async () => {
     const saved = () => JSON.parse(readFileSync(join(store, "_pipeline", "settings.json"), "utf8")).rentals.ceiling;
     const before = saved();
