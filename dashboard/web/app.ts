@@ -1364,8 +1364,8 @@ function machineSummary(): string {
   return `<div class="cards machine-summary">${spend}${localGpu}${runner}</div>`;
 }
 
-function machineFold(key: string, title: string, body: string, tools = ""): string {
-  return `<details class="fold machine-fold" data-keep-open="${key}"${state.openFolds.has(key) ? " open" : ""}><summary>${esc(title)}</summary>${tools}${body}</details>`;
+function machineFold(key: string, title: string, body: string): string {
+  return `<details class="fold machine-fold" data-keep-open="${key}"${state.openFolds.has(key) ? " open" : ""}><summary>${esc(title)}</summary>${body}</details>`;
 }
 
 function machineView(): string {
@@ -1451,7 +1451,7 @@ function qaView(): string {
     `<button aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred)}</button>`;
   const narrowed = [severity, kind, redrawn ? "1" : "", status === "all" ? "all" : ""].filter(Boolean).length;
   return `
-  ${head(`<p class="head-counts muted" role="status">${lead}</p>`)}
+  ${head(`<p class="head-counts muted">${lead}</p><span class="sr-only" role="status">${matches.length} of ${items.length} findings shown</span>`)}
   <div class="filters finding-tools">
     <label class="search">${icon("search", "sm")}<input type="search" id="finding-search" aria-label="Search findings" placeholder="Search asset or text" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     <div class="segmented" role="group" aria-label="Status">${(
