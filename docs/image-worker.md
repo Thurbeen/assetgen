@@ -36,7 +36,7 @@ A batch loads each model once: the text encoder encodes every prompt alone and l
 
 On a card no variant fits, the job fails before the worker is asked.
 
-A job's `params.model` picks one of two pinned models, both Apache-2.0: `klein-4b` (distilled, 4 steps, guidance 1.0; home previews) and `klein-base-4b` (guidance 4.0; rented batch A, any job that names no model, and the [turn adapter](turn-adapter.md)). The repositories and revisions are in `thurcast_klein/flux.py`. The project config's `workflow.models` changes the model of the `previews` and `batch-a` lanes. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either.
+A job's `params.model` picks one of two pinned models, both Apache-2.0: `klein-4b` (distilled, 4 steps, guidance 1.0; home previews) and `klein-base-4b` (guidance 4.0; rented batch A, any job that names no model, and the [turn adapter](turn-adapter.md)). The repositories and revisions are in `thurcast_klein/flux.py`. The project config's `workflow.models` changes the model of the `previews` and `batch-a` stages. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either.
 
 The params schema is `core/schemas/klein-params.schema.json`.
 

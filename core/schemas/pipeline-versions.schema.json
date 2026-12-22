@@ -39,7 +39,7 @@
                     "id": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                      "description": "unique in the pipeline; the board's column id"
+                      "description": "unique in the pipeline; the board's stage id"
                     },
                     "label": {
                       "type": "string",

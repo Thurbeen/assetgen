@@ -3612,7 +3612,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
   ].join("");
   return `<aside class="card graph-panel" aria-label="Details of ${esc(node.label)}" data-panel="${esc(node.id)}">
     <div class="lane-head"><h2>${esc(node.label)}</h2><button class="btn ghost" data-action="graph-close" aria-label="Close the details of ${esc(node.label)}">Close</button></div>
-    <p class="mono note">${KIND_TITLE[node.kind]} · ${node.runs === "rental" ? "runs on a rental" : "runs here"}${node.lane ? ` · lane ${esc(node.lane.label)}` : ""}</p>
+    <p class="mono note">${KIND_TITLE[node.kind]} · ${node.runs === "rental" ? "runs on a rental" : "runs here"}${node.lane ? ` · stage ${esc(node.lane.label)}` : ""}</p>
     <p>${counts || `<span class="mono note">Nothing has reached this step yet.</span>`}</p>
     ${node.blocked.length ? `<ul class="blocked-reasons" aria-label="Why it is blocked">${node.blocked.map((reason) => `<li>${icon("alert", "sm")} ${esc(reason)}</li>`).join("")}</ul>` : ""}
     ${agents ? `<ul class="lane-pods" aria-label="Agents">${agents}</ul>` : ""}

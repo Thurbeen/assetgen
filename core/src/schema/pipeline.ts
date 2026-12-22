@@ -23,7 +23,7 @@ export const ON_FAIL = ["retry-once", "retry-3", "back", "block", "skip"] as con
 
 export const PipelineStage = Type.Object(
   {
-    id: Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$", description: "unique in the pipeline; the board's column id" }),
+    id: Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$", description: "unique in the pipeline; the board's stage id" }),
     label: Type.String({ minLength: 1, description: "the name every surface shows" }),
     kind: Type.Enum(STAGE_KINDS, {
       description: "run: a worker does it; gate: someone decides before assets go on; agent: an agent does it",

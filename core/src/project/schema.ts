@@ -144,7 +144,7 @@ export const ProjectConfig = Type.Object(
                 },
                 closed,
               ),
-              { description: "replaces the default lanes; a lane no batch uses shows as planned" },
+              { description: "replaces the default stages; a stage no batch uses shows as planned" },
             ),
           ),
           models: Type.Optional(
@@ -153,7 +153,7 @@ export const ProjectConfig = Type.Object(
               {
                 ...closed,
                 description:
-                  "the image model each drawing lane uses; previews default to klein-4b, batch A to klein-base-4b",
+                  "the image model each drawing stage uses; previews default to klein-4b, batch A to klein-base-4b",
               },
             ),
           ),
@@ -173,7 +173,7 @@ export const ProjectConfig = Type.Object(
             ),
           ),
         },
-        { ...closed, description: "the lanes and user gates the dashboard's workflow view shows" },
+        { ...closed, description: "the stages and user gates the dashboard's Pipeline page shows" },
       ),
     ),
   },

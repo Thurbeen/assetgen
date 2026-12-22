@@ -240,7 +240,7 @@
               "id": {
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                "description": "unique in the pipeline; the board's column id"
+                "description": "unique in the pipeline; the board's stage id"
               },
               "label": {
                 "type": "string",
@@ -396,7 +396,7 @@
             },
             "additionalProperties": false
           },
-          "description": "replaces the default lanes; a lane no batch uses shows as planned"
+          "description": "replaces the default stages; a stage no batch uses shows as planned"
         },
         "models": {
           "type": "object",
@@ -411,7 +411,7 @@
             }
           },
           "additionalProperties": false,
-          "description": "the image model each drawing lane uses; previews default to klein-4b, batch A to klein-base-4b"
+          "description": "the image model each drawing stage uses; previews default to klein-4b, batch A to klein-base-4b"
         },
         "gates": {
           "type": "array",
@@ -441,7 +441,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "the lanes and user gates the dashboard's workflow view shows"
+      "description": "the stages and user gates the dashboard's Pipeline page shows"
     }
   },
   "additionalProperties": false,

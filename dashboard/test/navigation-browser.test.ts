@@ -145,16 +145,21 @@ describe("the left menu, its seven places and the Review inbox", {
     const paths = [...PLACES.map(([, path]) => path), ...settings.map((name) => `/settings/${name}`)];
     const words = `(() => [document.title, document.body.innerText, ...[...document.querySelectorAll('[aria-label], [title], [placeholder]')].flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder')])].filter(Boolean).join("\\n").split("\\n").filter((line) => /\\b(lanes?|workflows?|columns?)\\b/i.test(line) && !/\\b(GET|POST) /.test(line)))()`;
     for (const path of paths) {
-      await browser.open(page(path), "document.querySelector('main h1')");
+      await browser.open(
+        page(path),
+        "document.querySelector('main h1') && !/Loading/.test(document.querySelector('main').innerText)",
+      );
       assert.deepEqual(await browser.evaluate<string[]>(words), [], path);
-      if (
-        path === "/pipeline" &&
-        (await browser.evaluate<boolean>(`!!document.querySelector('[data-action="workflow-steps"]')`))
-      ) {
-        await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
-        await browser.until("document.querySelector('.workflow-graph, [role=application]')", "the step view");
-        assert.deepEqual(await browser.evaluate<string[]>(words), [], `${path}, steps shown`);
-      }
+      if (path !== "/pipeline") continue;
+      assert.ok(await browser.evaluate<boolean>(`!!document.querySelector('[data-action="workflow-steps"]')`));
+      await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
+      await browser.until("document.querySelector('.graph-node')", "the step view");
+      await browser.evaluate(
+        `document.querySelector('.graph-node').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      await browser.until("document.querySelector('.graph-panel')", "a step's details");
+      assert.deepEqual(await browser.evaluate<string[]>(words), [], `${path}, a step's details`);
+      await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]').click()`);
     }
   });
 
