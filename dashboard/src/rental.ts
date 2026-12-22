@@ -171,7 +171,7 @@ async function servesTheKeyFromBefore(
   const variable = keyVariableOf(account, rentals);
   if (variable === undefined) return false;
   if (env[variable]) return true;
-  return account.provider === RUNPOD_ADAPTER.id && (await lookupRentalKeyAsync(env)).status === "found";
+  return account.provider === RUNPOD_ADAPTER.id && (await lookupRentalKeyAsync(env)).status !== "absent";
 }
 
 async function removeAccount(config: Config, account: RentalAccount, env: NodeJS.ProcessEnv) {
@@ -180,7 +180,7 @@ async function removeAccount(config: Config, account: RentalAccount, env: NodeJS
   if (await servesTheKeyFromBefore(account, rentals, env))
     throw new Refused(
       409,
-      `account ${account.id} serves ${RUNPOD_API_KEY_VARIABLE} or the key saved before accounts, which the next account of its provider would inherit: switch it off instead`,
+      `account ${account.id} serves ${RUNPOD_API_KEY_VARIABLE} or the key saved before accounts, or the keychain cannot say whether it holds that key; the next account of its provider would inherit it: switch the account off instead`,
     );
   const open = readInstances(store).filter(
     (record) => record.deleted_at === null && accountOfRecord(record, rentals) === account.id,

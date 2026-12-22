@@ -25,10 +25,11 @@ type Rental = {
   accounts: { id: string; provider: string; label: string; enabled: boolean; key: string; spent: number }[];
 };
 
-async function world(t: TestContext) {
+async function world(t: TestContext, { keychainAnswers = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "thurcast-rental-settings-"));
   const env: NodeJS.ProcessEnv = { PATH: process.env["PATH"] ?? "" };
   const keychain = fakeKeychain(t, env);
+  if (!keychainAnswers) env["THURCAST_SECRET_TOOL"] = join(tmpdir(), "no-such-secret-tool");
   const first = await startProvider(t);
   const spare = await startProvider(t, {}, SPARE_KEY);
   const store = join(root, "lantern-store");
@@ -235,4 +236,12 @@ test("an account's API URL must be https, or http on this machine, and its ceili
     (await rental()).accounts.map(({ id }) => id),
     ["runpod", "near"],
   );
+});
+
+test("the account that may serve the key from before accounts cannot be removed while the keychain does not answer", async (t) => {
+  const { post } = await world(t, { keychainAnswers: false });
+
+  const removed = await post("rental/accounts/runpod/remove", {});
+
+  assert.equal(removed.status, 409, await removed.text());
 });
