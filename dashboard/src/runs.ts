@@ -135,6 +135,13 @@ function runLog(env: NodeJS.ProcessEnv, stamp: string): string {
 const lastLines = (file: string) =>
   readFileSync(file, "utf8").trim().split("\n").slice(-LOG_LINES_SHOWN).join(" ") || "the run ended at once";
 
+function stopGroup(pid: number | undefined) {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {}
+}
+
 async function startDetached(dashboard: Dashboard, config: Config): Promise<{ log: string }> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const log = runLog(process.env, stamp);
@@ -151,8 +158,13 @@ async function startDetached(dashboard: Dashboard, config: Config): Promise<{ lo
   });
   child.unref();
   const until = Date.now() + LOCK_WAIT_MS;
-  while (exit === undefined && !isHeld(runnerLockName(config.store)) && Date.now() < until) await sleep(LOCK_POLL_MS);
+  const lockTaken = () => isHeld(runnerLockName(config.store));
+  while (exit === undefined && !lockTaken() && Date.now() < until) await sleep(LOCK_POLL_MS);
   if (exit !== undefined && exit !== 0) throw new Refused(409, failedToStart ?? lastLines(log));
+  if (exit === undefined && !lockTaken()) {
+    stopGroup(child.pid);
+    throw new Refused(504, `the run did not take the runner lock within ${LOCK_WAIT_MS / 1000} s and was stopped`);
+  }
   return { log };
 }
 
