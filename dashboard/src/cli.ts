@@ -417,6 +417,7 @@ function rentalAccount(call: Call) {
   if (!id) throw new Usage(`rental account ${verb} needs an account id`);
   if (verb === "add") {
     const ceiling = call.values.ceiling === undefined ? undefined : Number(call.values.ceiling);
+    if (ceiling !== undefined && !Number.isFinite(ceiling)) throw new Usage("--ceiling takes a number of USD");
     return rentalChange(call, "accounts", {
       id,
       provider: call.values.provider ?? "",

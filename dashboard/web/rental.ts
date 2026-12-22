@@ -184,7 +184,7 @@ async function setCeiling(account: RentalAccountView) {
 
 async function removeAccount(account: RentalAccountView) {
   const sure = await choose(
-    `<h3>Remove ${esc(account.label)}?</h3><p>Its key is cleared from the keychain. An account with an instance not deleted on record cannot be removed.</p>`,
+    `<h3>Remove ${esc(account.label)}?</h3><p>Its own key is cleared from the keychain. An account with an instance not deleted on record, or one that serves the key from before accounts, cannot be removed.</p>`,
     "Remove",
   );
   if (sure) void act(`accounts/${encodeURIComponent(account.id)}/remove`, {}, "Account removed");

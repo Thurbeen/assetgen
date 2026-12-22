@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { envVar, NAME } from "../../core/src/compat.ts";
-import { accountKeyAsync, accountOfRecord, orderedAccounts } from "../../core/src/rental/accounts.ts";
-import { clearAccountKeyAsync, storeAccountKeyAsync } from "../../core/src/rental/keychain.ts";
+import { accountKeyAsync, accountOfRecord, keyVariableOf, orderedAccounts } from "../../core/src/rental/accounts.ts";
+import { clearAccountKeyAsync, lookupRentalKeyAsync, storeAccountKeyAsync } from "../../core/src/rental/keychain.ts";
 import { readInstances } from "../../core/src/rental/ledger.ts";
 import { ProviderError } from "../../core/src/rental/provider.ts";
 import { rentalStatus } from "../../core/src/rental/provisioner.ts";
 import { adapterOf, adapters } from "../../core/src/rental/registry.ts";
+import { RUNPOD_ADAPTER, RUNPOD_API_KEY_VARIABLE } from "../../core/src/rental/runpod.ts";
 import type { RentalAccount, RentalSettings } from "../../core/src/rental/schema.ts";
 import { changeRentals, readSettings, SETTINGS_FILE } from "../../core/src/rental/settings.ts";
 import { NAME_PATTERN } from "../../core/src/schema/common.ts";
@@ -69,9 +70,22 @@ function textField(body: unknown, field: string, required: boolean): string | un
 function ceilingField(body: unknown): number | undefined {
   const value = fieldOf(body, "ceiling");
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== "number" || !(value > 0))
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     throw new Refused(400, "ceiling must be a number of USD above 0, or null");
   return value;
+}
+
+const THIS_MACHINE = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+function checkBaseUrl(baseUrl: string) {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Refused(400, "baseUrl must be a URL");
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && THIS_MACHINE.has(url.hostname)))
+    throw new Refused(400, "baseUrl must be https, or http on this machine: the account's key is sent there");
 }
 
 function newKey(body: unknown): string {
@@ -102,6 +116,7 @@ function addAccount(config: Config, body: unknown) {
   if (orderedAccounts(rentalsOf(config)).some((account) => account.id === id))
     throw new Refused(409, `an account ${id} exists already`);
   const baseUrl = textField(body, "baseUrl", false);
+  if (baseUrl !== undefined) checkBaseUrl(baseUrl);
   const ceiling = ceilingField(body);
   const account: RentalAccount = {
     id,
@@ -148,9 +163,25 @@ async function saveKey(account: RentalAccount, body: unknown, env: NodeJS.Proces
   return { ok: true };
 }
 
+async function servesTheKeyFromBefore(
+  account: RentalAccount,
+  rentals: RentalSettings | undefined,
+  env: NodeJS.ProcessEnv,
+): Promise<boolean> {
+  const variable = keyVariableOf(account, rentals);
+  if (variable === undefined) return false;
+  if (env[variable]) return true;
+  return account.provider === RUNPOD_ADAPTER.id && (await lookupRentalKeyAsync(env)).status === "found";
+}
+
 async function removeAccount(config: Config, account: RentalAccount, env: NodeJS.ProcessEnv) {
   const store = storeOf(config);
   const rentals = rentalsOf(config);
+  if (await servesTheKeyFromBefore(account, rentals, env))
+    throw new Refused(
+      409,
+      `account ${account.id} serves ${RUNPOD_API_KEY_VARIABLE} or the key saved before accounts, which the next account of its provider would inherit: switch it off instead`,
+    );
   const open = readInstances(store).filter(
     (record) => record.deleted_at === null && accountOfRecord(record, rentals) === account.id,
   );
@@ -159,16 +190,16 @@ async function removeAccount(config: Config, account: RentalAccount, env: NodeJS
       409,
       `account ${account.id} has ${open.length} instances not deleted on record: run the watchdog first`,
     );
-  try {
-    await clearAccountKeyAsync(env, account);
-  } catch {
-    throw new Refused(502, "secret-tool could not clear the account's key");
-  }
   changeRentals(store, (current) => ({
     ...current,
     accounts: (current.accounts ?? []).filter((each) => each.id !== account.id),
     order: (current.order ?? []).filter((id) => id !== account.id),
   }));
+  try {
+    await clearAccountKeyAsync(env, account);
+  } catch {
+    throw new Refused(502, `account ${account.id} is removed, but secret-tool could not clear its key`);
+  }
   return { ok: true };
 }
 
@@ -183,6 +214,14 @@ function setOrder(config: Config, body: unknown) {
   return { ok: true, order };
 }
 
+function decodedId(id: string): string {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    throw new Refused(404, "no such account");
+  }
+}
+
 const ACCOUNT_ACTION = /^accounts\/([^/]+)\/(key|test|enable|disable|remove|ceiling)$/;
 
 export async function rentalAction(config: Config, action: string, body: unknown, env: NodeJS.ProcessEnv) {
@@ -191,7 +230,7 @@ export async function rentalAction(config: Config, action: string, body: unknown
   const matched = ACCOUNT_ACTION.exec(action);
   if (!matched) throw new Refused(404, "no such action");
   const [, id = "", verb] = matched;
-  const account = accountIn(config, decodeURIComponent(id));
+  const account = accountIn(config, decodedId(id));
   if (verb === "key") return saveKey(account, body, env);
   if (verb === "test") return testAccount(config, account, env);
   if (verb === "remove") return removeAccount(config, account, env);

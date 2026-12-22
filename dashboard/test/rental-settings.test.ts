@@ -201,3 +201,38 @@ test("the commands list providers and accounts, add one, store its key from stdi
   assert.equal(cli("rental", "order", "spare", "runpod").status, 0);
   assert.deepEqual((JSON.parse(cli("rental", "account", "list").stdout) as Rental).order, ["spare", "runpod"]);
 });
+
+test("the account that serves the key from before accounts cannot be removed while that key exists, so no other account inherits it", async (t) => {
+  const { keychain, spare, post, rental } = await world(t);
+  keychain.seed(["service", "thurcast", "kind", "rental", "provider", "runpod"], "key-from-before-accounts");
+  await post("rental/accounts", { id: "spare", provider: "runpod", label: "Spare", baseUrl: spare.url });
+
+  const removed = await post("rental/accounts/runpod/remove", {});
+
+  assert.equal(removed.status, 409, await removed.text());
+  assert.deepEqual(
+    (await rental()).accounts.map(({ id, key }) => [id, key]),
+    [
+      ["runpod", "stored"],
+      ["spare", "absent"],
+    ],
+  );
+});
+
+test("an account's API URL must be https, or http on this machine, and its ceiling a finite amount", async (t) => {
+  const { post, rental, cli } = await world(t);
+  assert.equal(
+    (await post("rental/accounts", { id: "far", provider: "runpod", baseUrl: "http://elsewhere.test/v2" })).status,
+    400,
+  );
+  assert.equal(cli("rental", "account", "add", "huge", "--provider", "runpod", "--ceiling", "Infinity").status, 2);
+  assert.equal(
+    (await post("rental/accounts", { id: "near", provider: "runpod", baseUrl: "https://api.example.test/v2" })).status,
+    200,
+  );
+  assert.equal((await post("rental/accounts/%E0/test", {})).status, 404);
+  assert.deepEqual(
+    (await rental()).accounts.map(({ id }) => id),
+    ["runpod", "near"],
+  );
+});
