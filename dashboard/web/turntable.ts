@@ -159,10 +159,12 @@ async function show(
     showAzimuth();
     draw();
   };
-  const handBackToAutoTurn = () => {
-    drivenByKeys = false;
-    pace();
-  };
+  const handBackToAutoTurn = () =>
+    queueMicrotask(() => {
+      if (document.activeElement === el || !el.isConnected) return;
+      drivenByKeys = false;
+      pace();
+    });
   el.addEventListener("keydown", turnByKey);
   el.addEventListener("blur", handBackToAutoTurn);
   controls.addEventListener("change", draw);

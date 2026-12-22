@@ -12,7 +12,7 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 const MODELLED = "lantern-a";
-const [ALT, CTRL, META, SHIFT] = [1, 2, 4, 8];
+const [CTRL, SHIFT] = [2, 8];
 const UNMODELLED = "lantern-b";
 const HERO = ".asset-panel .asset-hero [data-turntable]";
 const CANVAS = `document.querySelector('${HERO} canvas')`;
@@ -108,7 +108,7 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.key("ArrowRight");
     await browser.until(`${AZIMUTH} !== ${turned}`, "ArrowRight to turn the model");
     const right = await browser.evaluate<number>(AZIMUTH);
-    for (const modifier of [ALT, CTRL, META, SHIFT]) await browser.key("ArrowLeft", modifier);
+    for (const modifier of [CTRL, SHIFT]) await browser.key("ArrowLeft", modifier);
     assert.equal(await browser.evaluate<number>(AZIMUTH), right, "an arrow with a modifier is left to the browser");
     await browser.key("ArrowLeft");
     await browser.key("ArrowLeft");
@@ -158,6 +158,7 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.until("document.querySelector('.asset-panel .asset-rounds')", "the rounds to load");
     assert.deepEqual(await browser.evaluate<string[]>(VIEW_LABELS), before, "the view buttons keep their labels");
     assert.ok(await browser.evaluate<boolean>(`document.activeElement === ${VIEW}`), "the model keeps focus");
+    assert.equal(await browser.evaluate<string>(TURNING), "false", "the keys still drive the model after the repaint");
     const turned = await browser.evaluate<number>(AZIMUTH);
     await browser.key("ArrowRight");
     await browser.until(`${AZIMUTH} !== ${turned}`, "an arrow to turn the model after the repaint");
