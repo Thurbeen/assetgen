@@ -6412,7 +6412,8 @@ div.stage-col {
 .access-list {
   gap: 4px;
 }
-.access-list .toggle {
+.set-page .access-list .toggle,
+.set-page .access-list .toggle[aria-checked] {
   box-sizing: content-box;
   border: 10px solid transparent;
   background-clip: padding-box;
