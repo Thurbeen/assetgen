@@ -112,7 +112,7 @@ function spend(state: RentalPageState): string {
   return `<div class="set-panel rental-spend"><h3 class="set-label">Spent on rentals</h3>
 <p class="rental-money"><span class="money">${usd(state.spent)}</span><span class="dim">${state.ceiling === null ? "no ceiling set" : `of a ${usd(state.ceiling)} ceiling`}</span></p>
 <div class="meter" role="img" aria-label="${Math.round(share)}% of the ceiling spent"><span style="width:${share.toFixed(1)}%"></span></div>
-<details class="fold rental-ceiling"><summary>Change the ceiling</summary><p>The ceiling is <span class="mono">rentals.ceiling</span> in <span class="mono">${esc(state.file)}</span>, in USD over every account. Only a person changes it; an account may have a lower one, from its menu.</p></details></div>`;
+<details class="fold rental-ceiling"><summary class="btn">Change the ceiling</summary><p>The ceiling is <span class="mono">rentals.ceiling</span> in <span class="mono">${esc(state.file)}</span>, in USD over every account. Only a person changes it; an account may have a lower one, from its menu.</p></details></div>`;
 }
 
 export function rentalBody(canAct: boolean): string {

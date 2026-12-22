@@ -6479,7 +6479,7 @@ div.stage-col {
   border-radius: 8px;
   background: var(--swatch);
 }
-.pal.glow > i {
+.pal-glow > i {
   box-shadow: 0 0 14px color-mix(in srgb, var(--swatch) 60%, transparent);
 }
 .answer {
@@ -6608,4 +6608,20 @@ div.stage-col {
   .folder > .dim {
     grid-column: 1 / -1;
   }
+}
+.set-page a.btn {
+  text-decoration: none;
+}
+.set-page .fold > summary.btn {
+  align-self: flex-start;
+  width: fit-content;
+  color: var(--text);
+  list-style: none;
+}
+.set-page .fold > summary.btn::-webkit-details-marker {
+  display: none;
+}
+.set-head > .btn {
+  flex: none;
+  white-space: nowrap;
 }

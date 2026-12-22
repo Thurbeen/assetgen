@@ -184,14 +184,14 @@ ${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADI
 }
 
 const swatches = (items: Swatch[], kind: "colour" | "accent") =>
-  `<div class="pal${kind === "accent" ? " glow" : ""}">${items.map((s) => `<i data-swatch="${kind}" title="${esc(s.name)} ${esc(s.hex)}" style="--swatch:${esc(s.hex)}"></i>`).join("")}</div>`;
+  `<div class="pal${kind === "accent" ? " pal-glow" : ""}">${items.map((s) => `<i data-swatch="${kind}" title="${esc(s.name)} ${esc(s.hex)}" style="--swatch:${esc(s.hex)}"></i>`).join("")}</div>`;
 
 function stylePalette(style: StylePage): string {
   if (!style.colours)
     return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3><p class="dim">No palette in the dashboard config.</p></div>`;
   return `<div class="set-panel style-palette"><h3 class="set-label">Palette</h3>${swatches(style.colours, "colour")}
 <h3 class="set-label">Glowing accents</h3>${style.accents.length ? swatches(style.accents, "accent") : `<p class="dim">None yet.</p>`}
-<details class="fold style-edit" data-fold="styleEditOpen"${style.editOpen ? " open" : ""}><summary>Edit palette</summary><div id="palette">${style.palette}</div></details></div>`;
+<details class="fold style-edit" data-fold="styleEditOpen"${style.editOpen ? " open" : ""}><summary class="btn">Edit palette</summary><div id="palette">${style.palette}</div></details></div>`;
 }
 
 const styleViews = (style: StylePage) =>

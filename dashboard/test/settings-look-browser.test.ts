@@ -248,10 +248,13 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
           pickers: ${SHOWN('input[type="color"]')}.length,
           kinds: document.querySelector('.style-views')?.textContent ?? "",
         })`);
-        assert.deepEqual({ ...shown, kinds: /prop/.test(shown.kinds) }, { colours: 2, accents: 1, pickers: 0, kinds: true });
+        assert.deepEqual(
+          { ...shown, kinds: /prop/.test(shown.kinds) },
+          { colours: 2, accents: 1, pickers: 0, kinds: true },
+        );
         assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["control Propose a change"]);
         assert.equal(await browser.evaluate<string>(HEADING_ROW('[data-action="style-propose"]')), "one row");
-        assert.ok(await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth") <= 0);
+        assert.ok((await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0);
       } finally {
         await browser.viewport(viewport("desktop"));
       }
@@ -281,8 +284,10 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
         assert.deepEqual(shown.changes, [], "no folder change at rest");
         assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["control New project"]);
         assert.equal(await browser.evaluate<string>(HEADING_ROW(".settings-content a[data-wizard]")), "one row");
-        assert.ok(await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth") <= 0);
-        await browser.evaluate(`document.querySelector('.project-row[data-project="orchard"] details > summary').click()`);
+        assert.ok((await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0);
+        await browser.evaluate(
+          `document.querySelector('.project-row[data-project="orchard"] details > summary').click()`,
+        );
         assert.deepEqual(
           await browser.evaluate<string[]>(
             `[...document.querySelectorAll('[data-action="settings-root"]')].filter(${VISIBLE}).map((b) => b.dataset.field)`,

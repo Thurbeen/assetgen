@@ -470,7 +470,10 @@ describe("Settings in five pages, in a browser", {
   });
 
   test("removing a rental account goes through its named row menu", async () => {
-    await browser.open(`${base}/p/orchard/settings/rental`, `document.querySelector('.rental-account[data-account="spare"]')`);
+    await browser.open(
+      `${base}/p/orchard/settings/rental`,
+      `document.querySelector('.rental-account[data-account="spare"]')`,
+    );
     const menu = await browser.evaluate<{ label: string; actions: string[]; loose: string[] }>(`(() => {
       const row = document.querySelector('.rental-account[data-account="spare"]');
       const details = row.querySelector('[data-action="rental-remove"]').closest('details.row-menu');
