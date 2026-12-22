@@ -1817,7 +1817,7 @@ function boardRow(asset: string) {
   return rows.get(asset);
 }
 
-type Tile = { asset: string; kind?: string; image?: string; status?: AssetStatus; qa?: QaStatus };
+type Tile = { asset: string; kind?: string; image?: string; status?: AssetStatus };
 
 function assetTiles(): Tile[] {
   const reviewed: Tile[] = filteredAssets().map((a) => ({
@@ -1825,7 +1825,6 @@ function assetTiles(): Tile[] {
     kind: a.kind,
     image: a.views[Object.keys(a.views)[0] ?? ""]?.path,
     status: a.status,
-    qa: a.qa,
   }));
   const f = filters();
   if (f.get("status") || PRESET_STATUS[route()] || f.get("qa") || f.get("assets")) return reviewed;
