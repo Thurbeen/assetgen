@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { AREAS, CAPABILITIES, type Capability, PAGE_PLUMBING } from "../../core/src/capabilities.ts";
+import { AREAS, CAPABILITIES, type Capability, PAGE_PLUMBING, POST_BODIES } from "../../core/src/capabilities.ts";
 import { ROUTES } from "../src/api.ts";
 import { COMMANDS, OPTIONS } from "../src/cli.ts";
 import { PAGES } from "../src/server.ts";
@@ -168,6 +168,21 @@ describe("the capabilities registry covers the tool", () => {
         CAPABILITIES.some((entry) => entry.area === area),
         `area ${area} has no capability`,
       );
+  });
+
+  test("every POST route an entry names shows the body it takes, as JSON", () => {
+    const posts = new Set(named((entry) => entry.routes).flatMap(({ value }) => (value.startsWith("POST ") ? [value] : [])));
+    assert.deepEqual(
+      [...posts].filter((route) => !(route in POST_BODIES)),
+      [],
+      "these POST routes have no body shape",
+    );
+    assert.deepEqual(
+      Object.keys(POST_BODIES).filter((route) => !posts.has(route)),
+      [],
+      "these body shapes name no listed route",
+    );
+    for (const [route, body] of Object.entries(POST_BODIES)) assert.doesNotThrow(() => JSON.parse(body), route);
   });
 
   test("the checks catch an unlisted route and a made-up verb", () => {

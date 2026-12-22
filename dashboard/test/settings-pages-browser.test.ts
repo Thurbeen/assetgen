@@ -160,6 +160,8 @@ describe("one settings page per pipeline concern, in a browser", {
       assert.equal(shown.facts, 3);
       assert.deepEqual(shown.heads, page.heads);
       assert.ok((await door("File")).includes(join(store, "_pipeline", "pipeline.json")));
+      const api = await door("API");
+      assert.match(api, /POST .*\/api\/pipeline .*\n +\{"pipeline":/, api);
       assert.match(await door("CLI"), /thurcast pipeline save pipeline\.json --project 'orchard'/);
       assert.match(await door("API"), /POST \/p\/orchard\/api\/pipeline/);
       const unnamed = await browser.evaluate<string[]>(
