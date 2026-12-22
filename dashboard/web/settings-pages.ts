@@ -77,20 +77,6 @@ export function initSettingsPages(options: {
   refresh = options.refresh;
 }
 
-const facts = (items: Fact[]) =>
-  `<div class="pf-facts">${items.map(([k, v, note]) => `<div class="pf-fact"><span>${esc(k)}</span><b>${esc(v)}</b><small>${note}</small></div>`).join("")}</div>`;
-
-const table = (heads: string[], rows: string[]) =>
-  `<div class="pf-table-wrap"><table class="pf-table"><thead><tr>${heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
-
-const row = (name: string, sub: string, cells: string[], attrs = "") =>
-  `<tr class="pf-row"${attrs}><th scope="row"><b>${esc(name)}</b><small class="mono">${esc(sub)}</small></th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`;
-
-const page = (id: string, label: string, writes: string, lead: string, body: string, head = "") =>
-  `<section class="pf-page" data-settings-page="${id}" aria-label="${esc(label)}">
-<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(writes)}</p><h2>${esc(label)}</h2><p class="pf-lead">${esc(lead)}</p></div>${head}</div>
-${body}</section>`;
-
 const configName = (state: SettingsState) => state.configFile ?? "the dashboard config";
 
 export type ProjectsLook = {
@@ -120,68 +106,52 @@ ${bulkRootFold(state, look.current, look.opened("bulk-root"))}
 ${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}</section>`;
 }
 
-const onOff = (key: Switch, on: boolean, label: string, off: string) =>
-  `<div class="pf-pills" role="group" aria-label="${esc(label)}">${[true, false]
-    .map(
-      (value) =>
-        `<button type="button" class="pf-pill" data-action="settings-fleet" data-switch="${key}" data-value="${value}" aria-pressed="${value === on}"${off}>${value ? "On" : "Off"}</button>`,
-    )
-    .join("")}</div>`;
+const accessPage = (body: string) =>
+  `<section class="pf-page set-page access-page" data-settings-page="agents" aria-label="Agents and access">
+<div class="set-head"><h2>Agents and access</h2></div>
+${body}</section>`;
+
+const accessSwitch = (s: (typeof SWITCHES)[number], on: boolean, off: string) =>
+  `<li class="access-row"><div><b>${esc(s.label)}</b><span class="dim">${esc(s.allows)}</span></div><button type="button" class="toggle" role="switch" aria-checked="${on}" aria-label="${esc(s.label)}" data-action="settings-fleet" data-switch="${s.key}" data-value="${!on}"${off}></button></li>`;
+
+function whoMayAct(state: AppSettings, access: Access): string {
+  const who = [access.logins ? plural(access.logins, "tailnet login") : "", access.secret ? "the dashboard secret" : ""]
+    .filter(Boolean)
+    .join(" or ");
+  const facts: Fact[] = [
+    ["Who may act", who || "nobody yet", "the desktop app uses its launch token"],
+    [
+      "Agent cap",
+      access.agentCap ? `$${access.agentCap} per asset` : "none",
+      "over it, or with no estimate, an agent gets 409",
+    ],
+    [
+      "Audit",
+      `${access.actionsPerMinute ?? "—"} actions a minute`,
+      access.audit
+        ? `each written to <span class="mono">${esc(access.audit)}</span>, without its text`
+        : "no audit file set",
+    ],
+    ...SWITCHES.map((s): Fact => [s.label, `fleet.${s.key}`, esc(s.effect)]),
+  ];
+  return `<details class="fold access-who"><summary class="btn ghost">Who may act: logins, the dashboard secret, the audit file, the rate limit</summary>
+<dl class="access-facts">${facts.map(([k, v, note]) => `<div><dt>${esc(k)}</dt><dd><b>${esc(v)}</b> <span class="dim">${note}</span></dd></div>`).join("")}</dl>
+<p class="pf-writes mono">writes ${esc(configName(state))}</p><p class="dim">The config is backed up before each change.</p></details>`;
+}
 
 export function accessBody(state: AppSettings, project: string | undefined): string {
   const access = state.access;
   if (!access?.configured)
-    return page(
-      "agents",
-      "Agents and access",
-      configName(state),
-      "What the Agents page may do through Fleet, who may act, and where agents are stopped.",
+    return accessPage(
       `<p class="muted">Fleet is not set up for this project: add <span class="mono">fleet</span> to the dashboard config.</p>`,
     );
   const off = access.canSwitch ? "" : " disabled";
-  const who = [access.logins ? plural(access.logins, "tailnet login") : "", access.secret ? "the dashboard secret" : ""]
-    .filter(Boolean)
-    .join(" or ");
-  const rows = [
-    ...SWITCHES.map((s) =>
-      row(
-        s.label,
-        s.allows,
-        [esc(s.effect), onOff(s.key, access[s.key], s.label, off), `<span class="mono">fleet.${s.key}</span>`],
-        ` data-switch="${s.key}"`,
-      ),
-    ),
-    row("Spawn templates", plural(access.templates.length, "template"), [
-      esc(access.templates.join(", ") || "only the built-in templates"),
-      "edit in the file",
-      `<span class="mono">fleet.templates</span>`,
-    ]),
-  ];
-  return page(
-    "agents",
-    "Agents and access",
-    configName(state),
-    "What the Agents page may do through Fleet, who may act, and where agents are stopped.",
-    `${facts([
-      [
-        "Agent cap",
-        access.agentCap ? `$${access.agentCap} per asset` : "none",
-        "over it, or with no estimate, an agent gets 409",
-      ],
-      ["Who may act", who || "nobody yet", "the desktop app uses its launch token"],
-      [
-        "Audit",
-        `${access.actionsPerMinute ?? "—"} actions a minute`,
-        access.audit
-          ? `each written to <span class="mono">${esc(access.audit)}</span>, without its text`
-          : "no audit file set",
-      ],
-    ])}
-${access.canSwitch ? "" : `<p class="muted" role="note">${NEEDS_IDENTITY}</p>`}
-${table(["Switch", "What it allows", "State", "Config key"], rows)}
-${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADING)}`,
-    `<p class="pf-saved">The config is backed up before each change.</p>`,
-  );
+  const templates = access.templates.length ? `: ${access.templates.join(", ")}` : ", only the built-in ones";
+  return accessPage(`${access.canSwitch ? "" : `<p class="muted" role="note">${NEEDS_IDENTITY}</p>`}
+<div class="set-panel"><ul class="set-list access-list">${SWITCHES.map((s) => accessSwitch(s, access[s.key], off)).join("")}</ul></div>
+<div class="set-panel"><ul class="set-list"><li class="access-templates"><div><b>Spawn templates</b><span class="dim">${plural(access.templates.length, "template")}${esc(templates)} · edit <span class="mono">fleet.templates</span> in the file</span></div></li></ul></div>
+${whoMayAct(state, access)}
+${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADING)}`);
 }
 
 const swatches = (items: Swatch[], kind: "colour" | "accent") =>

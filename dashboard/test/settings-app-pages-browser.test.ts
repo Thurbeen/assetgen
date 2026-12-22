@@ -134,13 +134,11 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
   test("a switch changed on Agents and access writes the config after backing it up", async () => {
     await browser.open(`${base}/p/orchard/settings/agents`, PAGE);
     await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
-    await browser.evaluate(
-      `document.querySelector('.pf-row[data-switch="terminal_view"] [data-action="settings-fleet"][data-value="true"]').click()`,
-    );
+    await browser.evaluate(`document.querySelector('[role="switch"][data-switch="terminal_view"]').click()`);
     await browser.until(`document.querySelector("dialog.fleet-dialog[open]")`, "the confirmation");
     await browser.evaluate(`document.querySelector('dialog.fleet-dialog[open] [value="ok"]').click()`);
     await browser.until(
-      `document.querySelector('.pf-row[data-switch="terminal_view"] [data-value="true"][aria-pressed="true"]')`,
+      `document.querySelector('[role="switch"][data-switch="terminal_view"][aria-checked="true"]')`,
       "the switch to show on",
     );
     const written = JSON.parse(readFileSync(config, "utf8")) as { fleet: { terminal_view?: boolean } };
