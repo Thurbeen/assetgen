@@ -140,7 +140,7 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     }
   });
 
-  test("the header says what runs now and what waits on you, from the start report", async () => {
+  test("the header says what runs now and what waits on you, from /api/home", async () => {
     const home = (await (await fetch(`${base}/p/orchard/api/home`)).json()) as {
       running: { text: string }[];
       waiting: { text: string }[];
@@ -168,10 +168,15 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     );
     assert.match(commands, /batch add my-assets\.json --project 'orchard'/);
     assert.match(commands, /batch run \[BATCH\] --project 'orchard'/);
-    await browser.evaluate(`document.querySelector('dialog[open] button[value="ok"]').click()`);
+    await browser.evaluate(`(() => {
+      window.copiedText = null;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copiedText = text; } } });
+      document.querySelector('dialog[open] button[value="ok"]').click();
+    })()`);
     await browser.until(
-      `/Commands copied|Could not copy/.test(document.getElementById('toasts')?.textContent ?? '')`,
+      `/Commands copied/.test(document.getElementById('toasts')?.textContent ?? '')`,
       "the copy toast",
     );
+    assert.equal(await browser.evaluate<string>("window.copiedText"), commands);
   });
 });

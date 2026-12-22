@@ -3703,7 +3703,7 @@ function stageRow(row: StageRow, n: number, picked: string | undefined): string 
     .join("");
   const assets = stageAssets(row);
   return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${gate ? " is-gate" : ""}" id="stage-${esc(stage.id)}" data-row="${esc(stage.id)}">
-    <button type="button" class="stage-pick" data-action="stage-pick" aria-pressed="${picked === stage.id}">
+    <button type="button" class="stage-col" data-action="stage-pick" aria-pressed="${picked === stage.id}">
     <span class="mono stage-n">${n} · ${gate ? "gate" : stage.kind}</span>${stageIcon(stage)}<b class="row-label">${esc(stage.label)}</b>
     <span class="note row-meta">${esc(stageDoes(stage, state.stages?.places ?? {}))}</span>
     <span class="mono note row-steps">${esc(stage.steps.join(" · "))}</span>
@@ -3732,7 +3732,7 @@ function stagePanelFor(pipeline: PipelineState): string {
   const stage = pickedStage(pipeline);
   return stage
     ? stagePanel(stage, {
-        stages: pipeline.pipeline.stages,
+        stages: shownStages(pipeline.pipeline.stages),
         places: pipeline.places,
         hrefs: CONCERN_HREFS(),
         project: pipelineContext().project,
@@ -3759,16 +3759,17 @@ async function startRun() {
   );
   if (!loaded) return toast("Could not load the commands: see Capabilities", "error");
   const doors = doorsOf(START_DOORS, { project: pipelineContext().project, fill: { FILE: "my-assets.json" } });
+  const copies = Boolean(window.isSecureContext && navigator.clipboard);
   const form = await choose(
-    `<h3>Start a run</h3><p>List the assets in a batch file, queue it, then run every job that can start. Each command prints JSON.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
-    "Copy the commands",
+    `<h3>Start a run</h3><p>List the assets in a batch file, queue it, then run every job that can start. Each command prints JSON.${copies ? "" : " Select the commands to copy them: this page cannot write to the clipboard over plain http."}</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
+    copies ? "Copy the commands" : "Done",
   );
-  if (!form) return;
-  const copied = await (navigator.clipboard?.writeText(doors.cli) ?? Promise.reject()).then(
+  if (!form || !copies) return;
+  const copied = await navigator.clipboard.writeText(doors.cli).then(
     () => true,
     () => false,
   );
-  toast(copied ? "Commands copied" : "Could not copy: select the commands instead", copied ? undefined : "error");
+  toast(copied ? "Commands copied" : "Could not copy the commands", copied ? undefined : "error");
 }
 
 const placeIntro = (line: string, lead: string, tools = "") =>

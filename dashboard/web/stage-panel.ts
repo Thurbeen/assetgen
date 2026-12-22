@@ -125,7 +125,7 @@ export function stagePanel(stage: Stage, context: StagePanelContext): string {
   const n = context.stages.indexOf(stage) + 1;
   const doors = doorsOf(["pipeline.show", "pipeline.save", "pipeline.board"], {
     project: context.project,
-    file: `# stage ${n} of the newest version\n${JSON.stringify(stage, null, 2)}`,
+    file: `# stage ${stage.id} of the newest version\n${JSON.stringify(stage, null, 2)}`,
   });
   return `<section class="stage-panel panel" aria-label="Selected stage" data-stage="${esc(stage.id)}">
 <div class="stage-panel-head"><div><p class="mono stage-panel-n">Stage ${n} of ${context.stages.length} · id ${esc(stage.id)}</p><h2>${esc(stage.label)}</h2></div>
