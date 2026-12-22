@@ -3748,21 +3748,27 @@ function summaryLine(key: string, title: string, items: HomeItem[] | undefined, 
 }
 
 const pipelineSummary = () =>
-  `<div class="pipeline-summary" role="status">${summaryLine("running", "Running now", state.home?.running, "nothing")}${summaryLine("waiting", "Waits on you", state.home?.waiting, "nothing")}</div>`;
+  `<div class="pipeline-summary">${summaryLine("running", "Running now", state.home?.running, "nothing")}${summaryLine("waiting", "Waits on you", state.home?.waiting, "nothing")}</div>`;
 
 const START_DOORS = ["pipeline.queue", "pipeline.run"];
 
 async function startRun() {
+  const loaded = await loadCapabilities().then(
+    () => true,
+    () => false,
+  );
+  if (!loaded) return toast("Could not load the commands: see Capabilities", "error");
   const doors = doorsOf(START_DOORS, { project: pipelineContext().project, fill: { FILE: "my-assets.json" } });
   const form = await choose(
-    `<h3>Start a run</h3><p>List the assets in a batch file, queue it, then run every job that can start. Each command prints JSON.</p><pre class="mono">${esc(doors.cli)}</pre>`,
+    `<h3>Start a run</h3><p>List the assets in a batch file, queue it, then run every job that can start. Each command prints JSON.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
     "Copy the commands",
   );
   if (!form) return;
-  await navigator.clipboard.writeText(doors.cli).then(
-    () => toast("Commands copied"),
-    () => toast("Could not copy: select the commands instead", "error"),
+  const copied = await (navigator.clipboard?.writeText(doors.cli) ?? Promise.reject()).then(
+    () => true,
+    () => false,
   );
+  toast(copied ? "Commands copied" : "Could not copy: select the commands instead", copied ? undefined : "error");
 }
 
 const placeIntro = (line: string, lead: string, tools = "") =>

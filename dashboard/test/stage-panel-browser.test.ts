@@ -26,15 +26,53 @@ type Stage = {
   tries?: number;
   board?: boolean;
 };
-type Card = { card: string; value: string; href: string };
+type Card = { card: string; value: string; shown: string; href: string };
 type Panel = { stage: string; cards: Card[]; limits: string; doors: string };
 
-const cardsWanted = (stage: Stage, base: string): Card[] => [
-  { card: "step-kind", value: stage.step_kind ?? "", href: `${base}/settings/step-kinds` },
-  { card: "compute", value: stage.kind === "gate" ? "" : (stage.place ?? ""), href: `${base}/settings/compute` },
-  { card: "gate", value: stage.kind === "gate" ? (stage.decides ?? "owner") : "", href: `${base}/settings/gates` },
-  { card: "storage", value: stage.kind === "gate" ? "" : (stage.storage ?? ""), href: `${base}/settings/storage` },
-];
+const KIND_SHOWN: Record<string, string> = {
+  "image-generator": "Image generator",
+  "3d-generator": "3D generator",
+  "texture-generator": "Texture generator",
+  cutout: "Cut-out",
+  retopology: "Retopology",
+  bake: "Bake",
+  rig: "Rig",
+  review: "Review",
+};
+const DECIDER_SHOWN: Record<string, string> = { owner: "Owner", editor: "Editor", agent: "Agent" };
+const STORAGE_SHOWN: Record<string, string> = { store: "Project store", bulk: "Bulk folder" };
+const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function cardsWanted(stage: Stage, places: Record<string, string>, base: string): Card[] {
+  const gate = stage.kind === "gate";
+  const where = stage.place ? places[stage.place] : undefined;
+  return [
+    {
+      card: "step-kind",
+      value: stage.step_kind ?? "",
+      shown: stage.step_kind ? (KIND_SHOWN[stage.step_kind] ?? "") : gate ? "Gate" : "Any step",
+      href: `${base}/settings/step-kinds`,
+    },
+    {
+      card: "compute",
+      value: gate ? "" : (stage.place ?? ""),
+      shown: gate ? "No compute" : where ? capitalised(where) : "Any machine",
+      href: `${base}/settings/compute`,
+    },
+    {
+      card: "gate",
+      value: gate ? (stage.decides ?? "owner") : "",
+      shown: gate ? (DECIDER_SHOWN[stage.decides ?? "owner"] ?? "") : "Nobody stops it",
+      href: `${base}/settings/gates`,
+    },
+    {
+      card: "storage",
+      value: gate ? "" : (stage.storage ?? ""),
+      shown: gate ? "Its decisions" : (STORAGE_SHOWN[stage.storage ?? "store"] ?? ""),
+      href: `${base}/settings/storage`,
+    },
+  ];
+}
 
 const readPanel = `(() => {
   const panel = document.querySelector('.stage-panel');
@@ -43,6 +81,7 @@ const readPanel = `(() => {
     cards: [...(panel?.querySelectorAll('[data-card]') ?? [])].map((card) => ({
       card: card.dataset.card,
       value: card.dataset.value,
+      shown: card.querySelector('.stage-answer-v')?.textContent ?? '',
       href: new URL(card.querySelector('a').href).pathname,
     })),
     limits: new URL(panel?.querySelector('.stage-limits a')?.href ?? location.href).pathname,
@@ -77,7 +116,10 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
   });
 
   test("each card of a selected stage shows the saved value and links to its settings page", async () => {
-    const saved = (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as { pipeline: { stages: Stage[] } };
+    const saved = (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as {
+      pipeline: { stages: Stage[] };
+      places: Record<string, string>;
+    };
     const shown = saved.pipeline.stages.filter((stage) => stage.board !== false);
     assert.ok(shown.some((stage) => stage.kind === "gate"));
     assert.ok(shown.some((stage) => stage.kind !== "gate"));
@@ -92,21 +134,44 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
         `the panel of ${stage.id}`,
       );
       const panel = await browser.evaluate<Panel>(readPanel);
-      assert.deepEqual(panel.cards, cardsWanted(stage, "/p/orchard"), stage.id);
+      assert.deepEqual(panel.cards, cardsWanted(stage, saved.places, "/p/orchard"), stage.id);
       assert.equal(panel.limits, "/p/orchard/settings/limits", stage.id);
       assert.match(panel.doors, new RegExp(`"id": "${stage.id}"`), stage.id);
     }
   });
 
-  test("the header offers a run and says what runs now and what waits on you", async () => {
-    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.pipeline-summary')");
-    const header = await browser.evaluate<{ start: string; running: string; waiting: string }>(`({
-      start: document.querySelector('[data-action="start-run"]')?.textContent.trim() ?? '',
+  test("the header says what runs now and what waits on you, from the start report", async () => {
+    const home = (await (await fetch(`${base}/p/orchard/api/home`)).json()) as {
+      running: { text: string }[];
+      waiting: { text: string }[];
+    };
+    await browser.open(
+      `${base}/p/orchard/pipeline`,
+      "document.querySelector('.pipeline-summary') && !document.querySelector('.pipeline-summary').textContent.includes('loading')",
+    );
+    const header = await browser.evaluate<{ running: string; waiting: string }>(`({
       running: document.querySelector('.pipeline-summary [data-summary="running"]')?.textContent ?? '',
       waiting: document.querySelector('.pipeline-summary [data-summary="waiting"]')?.textContent ?? '',
     })`);
-    assert.equal(header.start, "Start a run");
-    assert.match(header.running, /Running now/);
-    assert.match(header.waiting, /Waits on you/);
+    assert.ok(header.running.startsWith("Running now"), header.running);
+    assert.ok(header.running.includes(home.running[0]?.text ?? "nothing"), header.running);
+    assert.ok(header.waiting.startsWith("Waits on you"), header.waiting);
+    assert.ok(header.waiting.includes(home.waiting[0]?.text ?? "nothing"), header.waiting);
+  });
+
+  test("Start a run shows the queue and run commands and offers to copy them", async () => {
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('[data-action=\"start-run\"]')");
+    await browser.evaluate(`document.querySelector('[data-action="start-run"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] .start-run-commands')`, "the Start a run dialog");
+    const commands = await browser.evaluate<string>(
+      `document.querySelector('dialog[open] .start-run-commands').textContent`,
+    );
+    assert.match(commands, /batch add my-assets\.json --project 'orchard'/);
+    assert.match(commands, /batch run \[BATCH\] --project 'orchard'/);
+    await browser.evaluate(`document.querySelector('dialog[open] button[value="ok"]').click()`);
+    await browser.until(
+      `/Commands copied|Could not copy/.test(document.getElementById('toasts')?.textContent ?? '')`,
+      "the copy toast",
+    );
   });
 });

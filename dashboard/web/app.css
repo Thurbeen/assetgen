@@ -3269,12 +3269,12 @@ section[id] {
   color: var(--action);
   font-size: 13px;
 }
-.stage-cards {
+.stage-answers {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
 }
-.stage-card {
+.stage-answer {
   flex: 1 1 230px;
   min-width: 0;
   display: flex;
@@ -3284,26 +3284,26 @@ section[id] {
   border-radius: 14px;
   background: var(--surface-2);
 }
-.stage-card p {
+.stage-answer p {
   margin: 0;
 }
-.stage-card .note {
+.stage-answer .note {
   flex: 1;
 }
-.stage-card-q {
+.stage-answer-q {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--muted);
   font-size: 13px;
 }
-.stage-card-v {
+.stage-answer-v {
   font-family: "Space Grotesk", sans-serif;
   font-size: 24px;
   font-weight: 700;
   line-height: 1.15;
 }
-.stage-card a,
+.stage-answer a,
 .stage-limits a {
   display: inline-flex;
   align-items: center;
