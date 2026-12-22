@@ -4306,7 +4306,7 @@ async function copyStartCommands(target: HTMLElement) {
   if (!loaded) return toast("Could not load the commands: see Agents › What agents can do", "error");
   const doors = doorsOf(START_DOORS, { project: pipelineContext().project, fill: { FILE: "my-assets.json" } });
   const holder = target.closest("p");
-  if (holder && !holder.nextElementSibling?.classList.contains("start-run-commands"))
+  if (holder && !holder.closest("dialog")?.querySelector(".start-run-commands"))
     holder.insertAdjacentHTML(
       "afterend",
       `<p class="note">List the assets in a batch file, queue it, then run every job that can start.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,

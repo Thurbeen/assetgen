@@ -160,6 +160,12 @@ describe("Start a run", {
       `document.querySelector('dialog[open].start-run .start-run-commands').textContent`,
     );
     assert.match(commands, /batch run \[BATCH\]/);
+    await browser.evaluate(`document.querySelector('dialog[open].start-run [data-action="start-run-copy"]').click()`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(
+      await browser.evaluate<number>(`document.querySelectorAll('dialog[open].start-run .start-run-commands').length`),
+      1,
+    );
     await cancel(browser);
   });
 
