@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
+import { Browser, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+
+const chromium = findChromium();
+const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
+const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
+const WAITING = Array.from({ length: 60 }, (_, i) => `widget_${String(i + 1).padStart(2, "0")}`);
+const LATER = ["kettle", "ladder"];
+const VIEWS = ["front", "back", "left", "right"];
+
+const CORAL = `(() => {
+  const visible = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none"; };
+  const probe = document.createElement("i");
+  probe.style.color = "var(--coral)";
+  document.body.append(probe);
+  const tone = getComputedStyle(probe).color;
+  probe.remove();
+  const ownText = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  const wears = (e) => { const s = getComputedStyle(e); return s.backgroundColor === tone || (s.color === tone && ownText(e)) || (s.borderTopColor === tone && parseFloat(s.borderTopWidth) > 0); };
+  const coral = [...document.querySelectorAll("body *")].filter(visible).filter(wears);
+  return coral.filter((e) => !coral.some((outer) => outer !== e && outer.contains(e))).map((e) => e.dataset.action ?? e.tagName);
+})()`;
+
+const SHOWN = "document.querySelector('.rv-stage img')?.getAttribute('src') ?? ''";
+
+describe("Review shows one decision at a time on a lit stage", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let dashboard: { server: ChildProcess; base: string };
+  const page = (path: string) => `${dashboard.base}/p/demo${path}`;
+  const inbox = async () =>
+    (await (await fetch(page("/api/inbox"))).json()) as { total: number; groups: { items: { asset: string }[] }[] };
+
+  before(async () => {
+    const world = makeWorld();
+    const pictures = tempDir("review-stage-pictures");
+    const copies = Object.fromEntries(
+      VIEWS.map((view, i) => {
+        const file = join(pictures, `${view}.png`);
+        writeFileSync(file, markedPng(48 + i * 8, 48 + i * 8));
+        return [`${view}.png`, file];
+      }),
+    );
+    const drawn = (name: string) => stage(name, { gate: "owner", params: { files: [], copies } });
+    assert.equal(addBatch(world, batch(world, "drafts", WAITING, [drawn("concept")])).code, 0);
+    assert.equal(addBatch(world, batch(world, "late", LATER, [drawn("shape")])).code, 0);
+    assert.equal(cli(world, "run").code, 0);
+    const config = join(tempDir("dashboard-review-stage"), "dashboard.json");
+    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+    dashboard = await startDashboard(["--config", config]);
+    browser = await Browser.launch(chromium as string);
+  });
+
+  after(async () => {
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  test("at 1440x900 the first gate lists 8 pictured items and the stage takes a third of the screen", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page("/review"), "document.querySelector('.rv-stage img')?.complete");
+    await browser.until(
+      `[...document.querySelectorAll('.inbox-item img')].every((i) => i.complete && i.naturalWidth > 0)`,
+      "every queue picture loads",
+    );
+    const shown = await browser.evaluate<{ items: number; pictured: number; gates: string[]; pressed: string }>(`({
+      items: document.querySelectorAll('.inbox-item').length,
+      pictured: document.querySelectorAll('.inbox-item img').length,
+      gates: [...document.querySelectorAll('[data-gate-tab]')].map((b) => b.textContent.trim()),
+      pressed: document.querySelector('[data-gate-tab][aria-pressed="true"]')?.textContent.trim() ?? "",
+    })`);
+    assert.equal(shown.items, 8);
+    assert.equal(shown.pictured, 8);
+    assert.equal(shown.gates.length, 2, JSON.stringify(shown.gates));
+    assert.match(shown.pressed, /60$/);
+    const area = await browser.evaluate<number>(
+      `(() => { const r = document.querySelector('.rv-stage').getBoundingClientRect(); return r.width * r.height; })()`,
+    );
+    assert.ok(area >= (DESKTOP.width * DESKTOP.height) / 3, `the stage covers ${area}px²`);
+    assert.equal(await browser.evaluate<number>("document.querySelectorAll('.rv-others img').length"), 3);
+  });
+
+  test("Approve is the one coral control, with Redo beside it", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page("/review"), "document.querySelector('.rv-stage img')");
+    assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["step-approve"]);
+    const pair = await browser.evaluate<string[]>(
+      `[...document.querySelector('[data-action=step-approve]').parentElement.querySelectorAll('[data-action]')].map((b) => b.dataset.action)`,
+    );
+    assert.ok(pair.includes("step-redo"), JSON.stringify(pair));
+  });
+
+  test("the arrows move along the queue and A approves with a stamp", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
+    const name = () => browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent");
+    const first = await name();
+    await browser.key("ArrowRight");
+    await browser.until(`document.querySelector('.inbox-detail h2').textContent !== ${JSON.stringify(first)}`, "next");
+    const second = await name();
+    await browser.key("ArrowLeft");
+    await browser.until(`document.querySelector('.inbox-detail h2').textContent === ${JSON.stringify(first)}`, "back");
+    await browser.key("ArrowRight");
+    await browser.until(`document.querySelector('.inbox-detail h2').textContent === ${JSON.stringify(second)}`, "again");
+    await browser.key("a");
+    await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
+    await browser.until(`!document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]')`, "it leaves");
+    const after = await inbox();
+    assert.equal(after.total, WAITING.length + LATER.length - 1);
+    assert.ok(!after.groups.flatMap((g) => g.items).some((i) => i.asset === second));
+  });
+
+  test("at 360 wide Approve is on the first screen and the other views are a swipe or a dot away", async () => {
+    await browser.viewport(PHONE);
+    await browser.open(page("/review"), "document.querySelector('.rv-stage img')");
+    const approve = await browser.evaluate<{ top: number; bottom: number; hit: boolean }>(`(() => {
+      const b = document.querySelector('[data-action=step-approve]');
+      const r = b.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
+    })()`);
+    assert.ok(approve.top >= 0 && approve.bottom <= PHONE.height && approve.hit, JSON.stringify(approve));
+    assert.equal(await browser.evaluate<number>("document.querySelectorAll('.rv-dots button').length"), 4);
+    assert.match(await browser.evaluate<string>(SHOWN), /front\.png$/);
+    await browser.tap(".rv-dots button:nth-child(3)");
+    await browser.until(`(${SHOWN}).endsWith("left.png")`, "the left view by its dot");
+    const box = await browser.evaluate<{ x: number; y: number; w: number }>(
+      `(() => { const r = document.querySelector('.rv-stage').getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, w: r.width }; })()`,
+    );
+    await browser.drag({ x: box.x + box.w * 0.8, y: box.y }, { x: box.x + box.w * 0.2, y: box.y });
+    await browser.until(`(${SHOWN}).endsWith("right.png")`, "the right view by a swipe");
+    await browser.drag({ x: box.x + box.w * 0.8, y: box.y }, { x: box.x + box.w * 0.2, y: box.y });
+    await browser.until(`(${SHOWN}).endsWith("front.png")`, "round again to the front");
+    await browser.tap(".rv-dots button:nth-child(2)");
+    await browser.until(`(${SHOWN}).endsWith("back.png")`, "the back view by its dot");
+  });
+});
