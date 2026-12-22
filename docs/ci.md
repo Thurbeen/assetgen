@@ -62,7 +62,7 @@ A new TypeScript package is one word in three places: `typescript_packages` in t
 
 ## uv audit
 
-`orjson`, which `gradio` pulls in, has advisories with no fixed version. `orjson_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`, so the recipe fails again as soon as a fixed version is published. Once `uv.lock` holds it, empty that list.
+Some Python dependencies have advisories with no fixed version: `orjson`, which `gradio` pulls in, and Pillow's `ImageMath`, which no code here uses. `python_advisories_with_no_fixed_version` in the justfile lists them, and `python-audit` passes them to `--ignore-until-fixed`, so the recipe fails again as soon as a fixed version is published. Once `uv.lock` holds it, drop the advisory from that list.
 
 ## Former names
 
