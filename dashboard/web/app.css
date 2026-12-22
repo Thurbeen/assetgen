@@ -4001,6 +4001,7 @@ div.stage-col {
   min-height: 44px;
   color: var(--faint);
   cursor: grab;
+  touch-action: none;
   flex: none;
 }
 .pl-grip:hover {
