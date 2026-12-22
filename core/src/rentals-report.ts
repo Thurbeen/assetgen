@@ -1,5 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { legacyAccountId, orderedAccounts } from "./rental/accounts.ts";
+import { readSettings as readRentalSettings } from "./rental/settings.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
 import { readJson } from "./store.ts";
@@ -9,6 +11,7 @@ export type RentalState = "starting" | "running" | "deleted";
 export type RentalInstance = {
   name: string;
   provider: string;
+  account: string | null;
   id: string | null;
   batch: string;
   worker: string;
@@ -27,6 +30,15 @@ export type RentalInstance = {
   transfers: { files: number; bytes: number; retries: number };
 };
 
+export type AccountSpend = {
+  id: string;
+  provider: string;
+  label: string;
+  enabled: boolean;
+  ceiling: number | null;
+  spent: number;
+};
+
 export type RentalsReport = {
   enabled: boolean;
   ceiling: number | null;
@@ -34,6 +46,7 @@ export type RentalsReport = {
   remaining: number | null;
   instances: RentalInstance[];
   unreadable: string[];
+  accounts: AccountSpend[];
 };
 
 const SECONDS_PER_HOUR = 3600;
@@ -77,6 +90,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
   return {
     name,
     provider: text(raw.provider) ?? "",
+    account: text(raw.account) ?? null,
     id: textOrNull(raw.id) ?? null,
     batch,
     worker: text(raw.worker) ?? "",
@@ -94,6 +108,26 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     forgotten: state !== "deleted" && !runningBatches.has(batch),
     transfers: transfersOf(raw.transfers),
   };
+}
+
+function spendPerAccount(store: string, instances: RentalInstance[]): AccountSpend[] {
+  let rentals: ReturnType<typeof readRentalSettings>["rentals"];
+  try {
+    rentals = readRentalSettings(store).rentals;
+  } catch {
+    return [];
+  }
+  const legacy = legacyAccountId(rentals);
+  return orderedAccounts(rentals).map((account) => ({
+    id: account.id,
+    provider: account.provider,
+    label: account.label,
+    enabled: account.enabled,
+    ceiling: account.ceiling ?? null,
+    spent: instances
+      .filter((instance) => (instance.account ?? legacy) === account.id)
+      .reduce((sum, instance) => sum + instance.cost, 0),
+  }));
 }
 
 export function rentalsReport(store: string, now = Date.now()): RentalsReport {
@@ -129,5 +163,6 @@ export function rentalsReport(store: string, now = Date.now()): RentalsReport {
     remaining: settings.ceiling === null ? null : settings.ceiling - spent,
     instances,
     unreadable,
+    accounts: spendPerAccount(store, instances),
   };
 }

@@ -66,7 +66,7 @@ Exactly one texture job runs per asset. `approveWinner` writes the mesh pin befo
 
 ## Rented GPUs
 
-`core/src/rentals-report.ts` reads `_pipeline/rentals/instances/<name>.json` and only reads: it calls no provider. An instance is `forgotten` when it is not deleted while no runner holds the store or its batch is not running. Whether a runner holds the store is read from `/proc/net/unix`, so the dashboard must run in the runner's network namespace: in a container of its own it would see every pod as forgotten. A record that cannot be read counts as forgotten, since it may be a pod still billing.
+`core/src/rentals-report.ts` reads `_pipeline/rentals/instances/<name>.json` and only reads: it calls no provider. An instance is `forgotten` when it is not deleted while no runner holds the store or its batch is not running. Whether a runner holds the store is read from `/proc/net/unix`, so the dashboard must run in the runner's network namespace: in a container of its own it would see every pod as forgotten. A record that cannot be read counts as forgotten, since it may be a pod still billing. Its `accounts` list each rental account of the store settings in order, with what its instances cost; an instance with no `account` counts for the first RunPod account. The Activity page shows that list when there are two accounts or more; reading it touches no keychain.
 
 ## Live stores
 

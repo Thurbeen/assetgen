@@ -35,10 +35,10 @@ const MOVED_PAGES: Record<string, string> = {
   "/review/waiting": "/assets?filter=waiting",
   "/review/approved": "/assets?filter=approved",
   "/review/all": "/assets?filter=all",
-  "/runs": "/activity",
-  "/monitor": "/activity?tab=gpu",
+  "/runs": "/activity#runs",
+  "/monitor": "/activity#gpu",
   "/monitor/qa": "/activity?tab=qa",
-  "/overview": "/activity?tab=overview",
+  "/overview": "/activity#gpu",
   "/fleet": "/agents",
 };
 export const PAGES = [
@@ -62,11 +62,12 @@ export const PAGES = [
 ];
 
 function movedTo(projectId: string, page: string, search: URLSearchParams): string {
-  const [path, query] = page.split("?");
+  const [address, section] = page.split("#");
+  const [path, query] = (address as string).split("?");
   const params = new URLSearchParams(query);
   const fixed = new Set(params.keys());
   for (const [key, value] of search) if (!fixed.has(key)) params.append(key, value);
-  return `/p/${projectId}${path}${params.size ? `?${params}` : ""}`;
+  return `/p/${projectId}${path}${params.size ? `?${params}` : ""}${section ? `#${section}` : ""}`;
 }
 
 const STATIC: Record<string, string> = {

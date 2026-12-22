@@ -52,3 +52,49 @@ test("a pod whose batch is marked running is forgotten once no runner holds the 
     await runner.release();
   }
 });
+
+test("spend per account follows each record's account, and a record with none counts for the first RunPod account", () => {
+  const world = makeWorld();
+  const pipeline = join(world.store, "_pipeline");
+  writeFileSync(
+    join(pipeline, "settings.json"),
+    JSON.stringify({
+      version: 3,
+      rentals: {
+        accounts: [
+          { id: "studio", provider: "runpod", label: "Studio", enabled: true, ceiling: 20 },
+          { id: "spare", provider: "runpod", label: "Spare", enabled: false },
+        ],
+        order: ["spare", "studio"],
+      },
+    }),
+  );
+  const instances = join(pipeline, "rentals", "instances");
+  mkdirSync(instances, { recursive: true });
+  const hourAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const billedOneHour = { created_at: hourAgo(2), running_at: hourAgo(2), deleted_at: hourAgo(1) };
+  writeFileSync(join(instances, "a.json"), JSON.stringify(instance("a", { ...billedOneHour, account: "studio" })));
+  writeFileSync(join(instances, "b.json"), JSON.stringify(instance("b", { ...billedOneHour, account: "spare" })));
+  writeFileSync(join(instances, "c.json"), JSON.stringify(instance("c", billedOneHour)));
+  const spend = rentalsReport(world.store).accounts.map(({ id, spent, ceiling, enabled }) => ({
+    id,
+    spent: Math.round(spent * 100) / 100,
+    ceiling,
+    enabled,
+  }));
+  assert.deepEqual(spend, [
+    { id: "spare", spent: 0.6, ceiling: null, enabled: false },
+    { id: "studio", spent: 1.2, ceiling: 20, enabled: true },
+  ]);
+});
+
+test("settings that do not parse leave the spend per account empty and the rest of the report whole", () => {
+  const world = makeWorld();
+  writeFileSync(
+    join(world.store, "_pipeline", "settings.json"),
+    JSON.stringify({ version: 3, rentals: { accounts: "none" } }),
+  );
+  const report = rentalsReport(world.store);
+  assert.deepEqual(report.accounts, []);
+  assert.deepEqual(report.unreadable, []);
+});

@@ -30,10 +30,10 @@ const MOVED: [string, string][] = [
   ["/review/waiting", "/assets?filter=waiting"],
   ["/review/approved", "/assets?filter=approved"],
   ["/review/all", "/assets?filter=all"],
-  ["/runs", "/activity"],
-  ["/monitor", "/activity?tab=gpu"],
+  ["/runs", "/activity#runs"],
+  ["/monitor", "/activity#gpu"],
   ["/monitor/qa", "/activity?tab=qa"],
-  ["/overview", "/activity?tab=overview"],
+  ["/overview", "/activity#gpu"],
   ["/fleet", "/agents"],
 ];
 
@@ -143,17 +143,17 @@ describe("the left menu, its seven places and the Review inbox", {
       }
     }
     const kept = await fetch(page("/runs?run=anvil%7Cdrafts"), { redirect: "manual" });
-    assert.equal(kept.headers.get("location"), "/p/demo/activity?run=anvil%7Cdrafts");
+    assert.equal(kept.headers.get("location"), "/p/demo/activity?run=anvil%7Cdrafts#runs");
     const many = await fetch(page("/runs?run=a&run=b"), { redirect: "manual" });
-    assert.equal(many.headers.get("location"), "/p/demo/activity?run=a&run=b");
-    const once = await fetch(page("/monitor?tab=qa"), { redirect: "manual" });
-    assert.equal(once.headers.get("location"), "/p/demo/activity?tab=gpu");
+    assert.equal(many.headers.get("location"), "/p/demo/activity?run=a&run=b#runs");
+    const fixed = await fetch(page("/monitor/qa?tab=gpu"), { redirect: "manual" });
+    assert.equal(fixed.headers.get("location"), "/p/demo/activity?tab=qa");
     const both = await fetch(page("/review/all?asset=anvil"), { redirect: "manual" });
     assert.equal(both.headers.get("location"), "/p/demo/assets?filter=all&asset=anvil");
-    for (const [label, path] of [
-      ["Assets", "/assets?filter=approved"],
-      ["Activity", "/activity?tab=gpu"],
-      ["Activity", "/activity?tab=qa"],
+    for (const [label, path, tab] of [
+      ["Assets", "/assets?filter=approved", "/assets?filter=approved"],
+      ["Activity", "/activity#gpu", "/activity"],
+      ["Activity", "/activity?tab=qa", "/activity?tab=qa"],
     ]) {
       await browser.open(
         page(path),
@@ -162,7 +162,7 @@ describe("the left menu, its seven places and the Review inbox", {
       const marked =
         label === "Assets"
           ? `document.querySelector('[data-filter="status"][data-value="approved"][aria-pressed="true"]') !== null`
-          : `document.querySelector('main [aria-current="page"][href*="${path.split("?")[1]}"]') !== null`;
+          : `document.querySelector('main [aria-current="page"][href$="${tab}"]') !== null`;
       await browser.until(marked, `${path} to mark its tab or filter`);
     }
   });
