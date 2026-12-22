@@ -1482,7 +1482,7 @@ function reviewQueue(): ReviewItem[] {
 
 function showAsset(asset: string, round: string) {
   state.reviewKey = `${asset}|${round}`;
-  if (route() === "inbox" && filters().has("asset") && filters().get("asset") !== asset) {
+  if (route() === "inbox" && filters().get("asset") !== asset) {
     const params = filters();
     params.set("asset", asset);
     params.delete("batch");
