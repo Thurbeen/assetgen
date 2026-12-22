@@ -56,7 +56,7 @@ const DECIDERS = [
   ["editor", "Any editor"],
   ["agent", "An agent"],
 ] as const;
-const STEP_KIND_LABELS: Record<StepKind, string> = {
+export const STEP_KIND_LABELS: Record<StepKind, string> = {
   "image-generator": "image generator",
   "3d-generator": "3D generator",
   "texture-generator": "texture generator",
