@@ -33,7 +33,7 @@ const ROUTES = Object.keys(READY);
 const NAV_ROUTES = ROUTES.filter((path) => !path.startsWith("/settings"));
 const ASSET_READY = "document.querySelector('.stage img')";
 const ONE_ASSET = "/review/all?asset=cracked_vase";
-const GALLERY_READY = "document.querySelector('.gallery-views img') && document.querySelector('.timeline li')";
+const GALLERY_READY = "document.querySelector('.asset-hero img') && document.querySelector('.timeline li')";
 const GALLERY_ASSET = "/gallery?asset=round_table";
 const PAGES = [...ROUTES, ONE_ASSET, GALLERY_ASSET];
 const DRAWN_ASSETS = [
@@ -959,10 +959,14 @@ describe("thurcast dashboard in a browser", {
       await browser.until(GALLERY_READY, "the asset page");
       assert.deepEqual(
         await browser.evaluate(
-          "[...document.querySelectorAll('.gallery-views [data-lightbox]')].map((b) => b.dataset.view)",
+          "[...document.querySelectorAll('.gallery-views [data-action=hero-view]')].map((b) => b.dataset.view)",
         ),
         ["front", ...SIDE_VIEWS],
         viewport.name,
+      );
+      assert.ok(
+        await browser.evaluate("Boolean(document.querySelector('details.asset-rounds:not([open]) .timeline li'))"),
+        `${viewport.name}: rounds wait behind a closed fold`,
       );
       assert.deepEqual(
         await browser.evaluate(
@@ -974,7 +978,7 @@ describe("thurcast dashboard in a browser", {
         ],
         viewport.name,
       );
-      await press(".gallery-views [data-lightbox]");
+      await press(".asset-hero [data-lightbox]");
       await browser.until("!document.querySelector('#lightbox').hidden", "the viewer");
       assert.match(
         await browser.evaluate<string>("new URL(document.querySelector('#lightbox img').src).pathname"),

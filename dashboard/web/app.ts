@@ -267,6 +267,7 @@ type AssetBoard = {
     stage: string | null;
     state: ChipState;
     strip: (ChipState | null)[];
+    picture?: string;
   }[];
 };
 type Timeline = {
@@ -1734,13 +1735,17 @@ function assetFilters(every: Asset[]): string {
   const kinds = [
     ...new Set([...every.map((a) => a.kind), ...(state.board?.assets ?? []).map((row) => row.kind)].filter(Boolean)),
   ].sort() as string[];
-  return `<div class="filters">
-    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search by name" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
+  const chosen = ["status", "qa", "kind"].filter((key) => f.get(key)).length + (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0);
+  return `<div class="filters assets-bar">
+    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${every.length || ""} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
+    ${stateFilters()}
+    <details class="fold asset-more-filters"${chosen ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
     ${(Object.keys(STATUS_LABEL) as AssetStatus[]).map((key) => `<button class="chip" aria-pressed="${(f.get("status") ?? PRESET_STATUS[route()]) === key}" data-filter="status" data-value="${key}">${STATUS_LABEL[key]} ${count((a) => a.status === key)}</button>`).join("")}</div>
     <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status and kind">
     ${(Object.keys(QA_LABEL) as QaStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("qa") === key}" data-filter="qa" data-value="${key}">${QA_LABEL[key]} ${count((a) => a.qa === key)}</button>`).join("")}
     <select id="asset-kind" aria-label="Kind"><option value="">all kinds</option>${kinds.map((k) => `<option ${k === f.get("kind") ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+    </details>
   </div>`;
 }
 
@@ -1805,38 +1810,42 @@ function stateFilters(): string {
   ).join("")}</div>`;
 }
 
+const ASSET_PAGE = 60;
+let assetsShown = ASSET_PAGE;
+
+function assetTile(t: Tile): string {
+  const row = boardRow(t.asset);
+  const path = t.image ?? row?.picture;
+  const open = galleryAsset() === t.asset;
+  return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
+      <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(path, 160)}" alt="">` : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`}</span>
+      <span class="asset-name">${esc(t.asset)}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
+      ${stageStrip(t.asset)}</a>`;
+}
+
 function galleryView(): string {
   if (!state.review) return `${head()}${waitingFor("gallery", "Loading every asset…")}`;
-  const tiles = assetTiles();
   const total = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)])
     .size;
-  const tile = (t: Tile) => {
-    const row = boardRow(t.asset);
-    return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}">
-      ${t.image ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(t.image, 160)}" alt="">` : `<span class="tile-blank" aria-hidden="true"></span>`}
-      <span class="asset-name">${kindIcon(t.kind)}<span>${esc(t.asset)}</span></span>
-      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
-      ${stageStrip(t.asset)}</a>`;
-  };
+  if (total === 0 && state.boardTried)
+    return `${head()}${emptyState(
+      "gallery",
+      "No assets yet",
+      "This project has no asset: list the ones you want in a batch and start a run.",
+      { label: "Start a run", href: ROUTE_PATH.workflow },
+    )}`;
+  const tiles = assetTiles();
+  const shown = tiles.slice(0, assetsShown);
+  const more = tiles.length - shown.length;
   const grid = tiles.length
-    ? `<div class="gallery-grid">${tiles.map(tile).join("")}</div>`
-    : total === 0 && state.boardTried
-      ? emptyState(
-          "gallery",
-          "No assets yet",
-          "This project has no asset: list the ones you want in a batch and start a run.",
-          {
-            label: "Start a run",
-            href: ROUTE_PATH.workflow,
-          },
-        )
-      : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
+    ? `<div class="gallery-grid">${shown.map(assetTile).join("")}</div>${more ? `<button type="button" class="btn ghost assets-more" data-action="more-assets">Show ${Math.min(more, ASSET_PAGE)} more of ${more}</button>` : ""}`
+    : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
   const panel =
     galleryAsset() !== null ? `<aside class="asset-panel" aria-label="Asset">${galleryAssetView()}</aside>` : "";
   return `${head(`<span class="mono" role="status">${tiles.length} of ${total}</span>`)}
-  <p class="assets-lead">One library: each asset carries a strip with one cell per pipeline stage, so you read where it is at a glance.</p>
-  ${stateFilters()}${assetFilters(allAssets())}
-  ${panel ? `<div class="assets-split"><div class="assets-grid">${grid}</div>${panel}</div>` : grid}`;
+  ${assetFilters(allAssets())}
+  <div class="assets-grid">${grid}</div>${panel}`;
 }
 
 function stageStepOf(asset: string, stage: string): Step | undefined {
@@ -1866,8 +1875,13 @@ function assetStages(asset: string): string {
   <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(column?.label ?? chosen)}">
     <h2>Stage ${columns.findIndex((c) => c.id === chosen) + 1} · ${esc(column?.label ?? chosen)}</h2>
     ${body}
-  </section>
-  ${doorsPanel(doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], { project: pipelineContext().project, fill: { ASSET: asset, STAGE: steps[0] ?? chosen } }), "The same asset for an agent")}`;
+  </section>`;
+}
+
+function assetAgents(asset: string): string {
+  const chosen = filters().get("stage") ?? boardRow(asset)?.stage ?? state.board?.columns[0]?.id ?? "";
+  const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
+  return `<details class="fold asset-agents"><summary>For agents: file, command, route</summary>${doorsPanel(doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], { project: pipelineContext().project, fill: { ASSET: asset, STAGE: steps[0] ?? chosen } }), "The same asset for an agent")}</details>`;
 }
 
 function stepBlock(asset: string, name: string): string {
@@ -1884,6 +1898,27 @@ function stepBlock(asset: string, name: string): string {
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
 }
 
+let heroView: string | undefined;
+
+function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
+  const index = Math.max(
+    0,
+    current.findIndex((i) => i.view === heroView),
+  );
+  const shown = current[index];
+  const path = shown?.path ?? boardRow(id)?.picture;
+  const picture = path
+    ? `<img decoding="async" width="640" height="640" src="${small(path, 640)}" srcset="${small(path, 320)} 320w, ${small(path, 640)} 640w" sizes="(max-width: 760px) 92vw, 400px" alt="">`
+    : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
+  const stage = shown
+    ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(shown.view)}, round ${esc(shown.round)}, larger">${picture}<span class="tag">${esc(shown.view)} · ${esc(shown.round)}</span></button>`
+    : `<span class="asset-lit" data-turntable>${picture}</span>`;
+  const views = current.length
+    ? `<div class="gallery-views" role="group" aria-label="Views">${current.map((i, n) => `<button type="button" class="chip" data-action="hero-view" data-view="${esc(i.view)}" aria-pressed="${n === index}">${esc(i.view)}</button>`).join("")}</div>`
+    : "";
+  return `<div class="asset-hero">${stage}${views}</div>`;
+}
+
 function galleryAssetView(): string {
   const id = galleryAsset() ?? "";
   const back = `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}">${icon("close")} Close</a></div>`;
@@ -1892,7 +1927,7 @@ function galleryAssetView(): string {
     return `${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
   if (timeline === "missing")
     return boardRow(id)
-      ? `${back}<article class="gallery-asset"><div class="gallery-head"><div><h2>${kindIcon(boardRow(id)?.kind)}${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")} · no image yet</div></div></div>${assetStages(id)}</article>`
+      ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${assetStages(id)}${assetAgents(id)}</article>`
       : `${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
   if (!timeline) return `${back}${waitingFor("gallery", "Loading the asset…")}`;
   const asset = allAssets().find((a) => a.asset === id);
@@ -1908,22 +1943,18 @@ function galleryAssetView(): string {
         <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
-  return `${back}
-  <article class="gallery-asset">
+  const row = boardRow(id);
+  const waiting = asset?.status === "to-review" || asset?.status === "partly";
+  return `<article class="gallery-asset">
+    ${assetHero(id, current)}${back}
     <div class="gallery-head">
-      <div><h2>${kindIcon(timeline.kind)}${esc(id)}</h2>
-      <div class="meta">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")} · ${current.length} ${current.length === 1 ? "view" : "views"}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""}</div></div>
-      ${asset ? `<a class="btn to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} Review this asset</a>` : ""}
+      <div><h2>${esc(id)}</h2>
+      <div class="meta">${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span></div></div>
+      ${asset ? `<a class="btn ${waiting ? "approve" : "ghost"} to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
     </div>
-    <div class="gallery-views">${current
-      .map(
-        (i, n) =>
-          `<button class="thumb" data-lightbox="gallery" data-index="${n}" data-view="${esc(i.view)}" aria-label="${esc(id)}, ${esc(i.view)}, round ${esc(i.round)}"><img loading="${n ? "lazy" : "eager"}" decoding="async" width="640" height="640" src="${small(i.path, 640)}" srcset="${small(i.path, 320)} 320w, ${small(i.path, 640)} 640w" sizes="(max-width: 760px) 92vw, 380px" alt=""><span class="tag">${esc(i.view)} · ${esc(i.round)}</span></button>`,
-      )
-      .join("")}</div>
     ${assetStages(id)}
-    <h2 class="label">${icon("history", "sm")} Rounds, newest first</h2>
-    <ol class="timeline">${rounds}</ol>
+    <details class="fold asset-rounds"><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
+    ${assetAgents(id)}
   </article>`;
 }
 
@@ -2544,6 +2575,12 @@ document.addEventListener("click", (event) => {
         );
       return void reviewStep(holder, action, clicked);
     }
+    case "more-assets":
+      assetsShown += ASSET_PAGE;
+      return render();
+    case "hero-view":
+      heroView = target.closest<HTMLElement>("[data-view]")?.dataset.view;
+      return render();
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");
       if (button) void runStageOnly(button);
