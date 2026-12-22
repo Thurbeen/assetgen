@@ -4,12 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { makeWorld } from "../../core/test/runner/support.ts";
+import { addBatch, batch, makeWorld, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const chromium = findChromium();
-const ACTIVITY_READY = "document.querySelector('#rentals .account-spend li')";
+const MACHINE_READY = "document.querySelector('#rentals .account-spend li')";
+const RUNS_READY = "document.querySelectorAll('#runs .run-asset').length > 0";
+const ASSETS = Array.from({ length: 40 }, (_, i) => `prop_${String(i).padStart(2, "0")}`);
+const CONTROLS = "main a, main button, main input, main select, main summary, main textarea";
 const HOUR_MS = 3_600_000;
 
 const writeJson = (path: string, data: unknown) => {
@@ -48,7 +51,13 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "thurcast-activity-"));
-    ({ store } = makeWorld());
+    const world = makeWorld();
+    ({ store } = world);
+    for (let n = 0; n < 8; n++)
+      assert.equal(
+        addBatch(world, batch(world, `wave-${n}`, n < 7 ? ASSETS : ASSETS.slice(0, 20), [stage("shape")])).code,
+        0,
+      );
     writeJson(join(store, "_pipeline", "settings.json"), {
       version: 3,
       rentals: {
@@ -80,54 +89,89 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("one page holds the runs, the GPU and queue, and the rented GPUs with spend per account", async () => {
-    await browser.open(`${base}/p/orchard/activity`, ACTIVITY_READY);
-    const shown = await browser.evaluate<{ title: string; sections: string[]; spend: string[]; style: boolean }>(`({
+  const tabs = () =>
+    browser.evaluate<{ names: string[]; current: string }>(`({
+      names: [...document.querySelectorAll('main nav[aria-label="Activity views"] a')].map((a) => a.textContent.trim()),
+      current: document.querySelector('main nav[aria-label="Activity views"] a[aria-current="page"]')?.textContent.trim(),
+    })`);
+
+  test("Runs holds 25 assets of 300 runs, each with its picture, and 25 more on demand", async () => {
+    await browser.open(`${base}/p/orchard/activity`, RUNS_READY);
+    assert.deepEqual(await tabs(), { names: ["Runs", "Findings", "Machine and spend"], current: "Runs" });
+    const first = await browser.evaluate<{ rows: number; pictures: number; runs: number; controls: number }>(`({
+      rows: document.querySelectorAll('#runs .run-asset').length,
+      pictures: document.querySelectorAll('#runs .run-asset .pic').length,
+      runs: document.querySelectorAll('#runs li.run').length,
+      controls: document.querySelectorAll(${JSON.stringify(CONTROLS)}).length,
+    })`);
+    assert.deepEqual(first, { ...first, rows: 25, pictures: 25, runs: 0 });
+    assert.ok(first.controls < 60, `${first.controls} controls on the Runs tab`);
+    assert.match(await browser.evaluate<string>("document.querySelector('#runs .run-asset').textContent"), /8 runs/);
+    await browser.evaluate("document.querySelector('#runs [data-action=\"more-run-assets\"]').click()");
+    await browser.until("document.querySelectorAll('#runs .run-asset').length === 40", "the other 15 assets");
+    await browser.evaluate("document.querySelector('#runs .run-asset [data-action=\"toggle-run-asset\"]').click()");
+    await browser.until(
+      "document.querySelectorAll('#runs .run-asset li.run').length === 8",
+      "the first asset's 8 runs",
+    );
+  });
+
+  test("?tab=qa opens Findings and ?tab=machine opens Machine and spend", async () => {
+    await browser.open(`${base}/p/orchard/activity?tab=qa`, "document.querySelector('main nav a[aria-current]')");
+    assert.equal((await tabs()).current, "Findings");
+    await browser.open(`${base}/p/orchard/activity?tab=machine`, MACHINE_READY);
+    assert.equal((await tabs()).current, "Machine and spend");
+  });
+
+  test("Machine and spend holds the GPU and queue, the rented GPUs and the spend per account", async () => {
+    await browser.open(`${base}/p/orchard/activity?tab=machine`, MACHINE_READY);
+    const shown = await browser.evaluate<{ title: string; sections: string[]; spend: string[]; runs: boolean }>(`({
       title: document.querySelector('main h1').textContent.trim(),
       sections: [...document.querySelectorAll('main section[id]')].map((s) => s.id),
       spend: [...document.querySelectorAll('#rentals .account-spend li')].map((li) => li.textContent.replace(/\\s+/g, ' ').trim()),
-      style: !!document.querySelector('main a[href$="/settings/style"]'),
+      runs: !!document.querySelector('#runs'),
     })`);
     assert.equal(shown.title, "Activity");
-    assert.deepEqual(shown.sections, ["runs", "gpu", "rentals"]);
+    assert.deepEqual(shown.sections, ["rentals", "gpu"]);
+    assert.equal(shown.runs, false);
     assert.equal(shown.spend.length, 2);
     assert.match(shown.spend[0] as string, /Studio.*\$36\.00 spent of \$40\.00/);
     assert.match(shown.spend[1] as string, /Spare.*\$0\.00 spent · off/);
-    assert.ok(shown.style, "the style and palette proposals are a link to their settings page");
   });
 
-  test("no counter label appears twice on the page", async () => {
-    await browser.open(`${base}/p/orchard/activity`, ACTIVITY_READY);
-    const labels = await browser.evaluate<string[]>(
-      "[...document.querySelectorAll('main .card .label')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim())",
-    );
-    assert.deepEqual(
-      labels.filter((label, i) => labels.indexOf(label) !== i),
-      [],
-    );
-    for (const gone of ["Human review", "To review", "Runs"]) assert.ok(!labels.includes(gone), gone);
-  });
-
-  test("/runs, /monitor and /overview land on their section of Activity", async () => {
-    for (const [from, section] of [
-      ["/runs", "runs"],
-      ["/monitor", "gpu"],
-      ["/overview", "gpu"],
+  test("old addresses and anchors land on their tab", async () => {
+    for (const [from, tab, section] of [
+      ["/runs", "Runs", "runs"],
+      ["/activity#runs", "Runs", "runs"],
+      ["/monitor", "Machine and spend", "gpu"],
+      ["/overview", "Machine and spend", "gpu"],
+      ["/activity#gpu", "Machine and spend", "gpu"],
+      ["/activity#rentals", "Machine and spend", "rentals"],
     ] as const) {
-      await browser.open(`${base}/p/orchard${from}`, ACTIVITY_READY);
-      assert.deepEqual(await browser.evaluate<string[]>("[location.pathname, location.hash]"), [
-        "/p/orchard/activity",
-        `#${section}`,
-      ]);
+      await browser.open(`${base}/p/orchard${from}`, `document.getElementById(${JSON.stringify(section)})`);
+      assert.equal((await tabs()).current, tab, from);
       await browser.until(
-        `Math.abs(document.getElementById(${JSON.stringify(section)}).getBoundingClientRect().top) < 40`,
-        `${from}: the ${section} section at the top of the window`,
+        `(() => { const top = document.getElementById(${JSON.stringify(section)}).getBoundingClientRect().top; return top >= 0 && top < innerHeight / 2 && (top < 40 || scrollY + innerHeight >= document.documentElement.scrollHeight - 1); })()`,
+        `${from}: the ${section} section scrolled into view`,
       );
     }
   });
 
+  test("the rail's machine panel is one pulse that opens Machine and spend", async () => {
+    await browser.open(`${base}/p/orchard/assets`, "document.querySelector('#side .machine-pulse')");
+    const pulse = await browser.evaluate<{ controls: number; label: string }>(`({
+      controls: document.querySelectorAll('#side .side-foot a, #side .side-foot button').length,
+      label: document.querySelector('#side .machine-pulse').getAttribute('aria-label'),
+    })`);
+    assert.equal(pulse.controls, 1);
+    assert.match(pulse.label, /GPU .*rent.*runner/i);
+    await browser.evaluate("document.querySelector('#side .machine-pulse').click()");
+    await browser.until("document.querySelector('#rentals .account-spend li')", "Machine and spend");
+    assert.equal((await tabs()).current, "Machine and spend");
+  });
+
   test("a GPU rented while the page is open shows in Rentals and in its account's spend, with the ceiling warning", async () => {
-    await browser.open(`${base}/p/orchard/activity`, ACTIVITY_READY);
+    await browser.open(`${base}/p/orchard/activity?tab=machine`, MACHINE_READY);
     rentedPod(store, "b", "studio");
     await browser.until(
       "document.querySelector('#rentals .account-spend li')?.textContent.includes('$72.00') && document.querySelectorAll('#rentals .rental').length === 2",

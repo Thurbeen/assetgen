@@ -29,8 +29,8 @@ const PRE_REDESIGN_PAGES = [
 ];
 const MOVED: Record<string, string> = {
   "/home": "/pipeline",
-  "/overview": "/activity#gpu",
-  "/monitor": "/activity#gpu",
+  "/overview": "/activity?tab=machine#gpu",
+  "/monitor": "/activity?tab=machine#gpu",
   "/monitor/qa": "/activity?tab=qa",
   "/review/waiting": "/assets?filter=waiting",
   "/review/approved": "/assets?filter=approved",
@@ -47,6 +47,8 @@ type StartReport = { projects: { id: string; states: StateCounts }[] };
 
 const shows = (selector: string, text: string) =>
   `document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`;
+const pulseSays = (text: string) =>
+  `document.querySelector("#side .machine-pulse")?.getAttribute("aria-label").includes(${JSON.stringify(text)})`;
 
 function busyProject() {
   const world = makeWorld();
@@ -174,8 +176,8 @@ describe("the shell, its navigation and its states", {
         linked,
         PLACES.map((place) => `/p/demo${place}`),
       );
-      for (const part of ["GPU", "Rented GPU", "Runner"])
-        assert.ok(await browser.evaluate<boolean>(shows("#side .machine-pill", part)), `the machine shows ${part}`);
+      for (const part of ["GPU", "rental", "runner"])
+        assert.ok(await browser.evaluate<boolean>(pulseSays(part)), `the machine pulse names ${part}`);
       await snapshot(viewport, "menu");
     });
 
@@ -196,11 +198,11 @@ describe("the shell, its navigation and its states", {
       await snapshot(viewport, "first-use");
     });
 
-    test(`the machine panel counts the runner's jobs and shows rentals on at ${viewport.name} size`, async () => {
+    test(`the machine pulse counts the runner's jobs and says rentals are on at ${viewport.name} size`, async () => {
       await browser.viewport(viewport);
-      await browser.open(`${busy.base}/p/demo/assets`, "document.querySelector('.machine-pill')");
-      await browser.until(shows(".machine-pill", "1 running"), "the runner's count");
-      assert.ok(await browser.evaluate<boolean>(shows(".machine-pill", "Rented GPUon")));
+      await browser.open(`${busy.base}/p/demo/assets`, "document.querySelector('.machine-pulse')");
+      await browser.until(pulseSays("runner 1 running"), "the runner's count");
+      assert.ok(await browser.evaluate<boolean>(pulseSays("rental on")));
     });
 
     test(`the Review badge opens the inbox at ${viewport.name} size`, async () => {

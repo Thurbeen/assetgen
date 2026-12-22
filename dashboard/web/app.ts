@@ -434,6 +434,7 @@ type Pending = { asset: string; round: string; body: Record<string, unknown>; ti
 
 const UNDO_MS = 10_000;
 const FINDINGS_PAGE = 40;
+const RUN_ASSETS_PAGE = 25;
 const KIND_STYLES = [
   "character",
   "creature",
@@ -472,6 +473,8 @@ const state = {
   graphNode: undefined as string | undefined,
   runFilter: "all" as RunFilter,
   runOpen: undefined as string | undefined,
+  runAssetsOpen: new Set<string>(),
+  runAssetsShown: RUN_ASSETS_PAGE,
   scrollToRun: undefined as string | undefined,
   stepNotes: {} as Record<string, string>,
   stepSeeds: {} as Record<string, number>,
@@ -490,6 +493,7 @@ const state = {
   chartRange: 24,
   chartPick: undefined as number | undefined,
   doneRowsOpen: false,
+  stageCountsOpen: false,
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
@@ -561,6 +565,7 @@ type Route =
   | "fleet"
   | "runs"
   | "qa"
+  | "machine"
   | "capabilities"
   | "settings"
   | "pipeline"
@@ -596,8 +601,9 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   approved: { place: "assets", query: ["filter", "approved"] },
   all: { place: "assets", query: ["filter", "all"] },
   fleet: { place: "agents" },
-  runs: { place: "activity", tab: "Runs, GPU and rentals" },
-  qa: { place: "activity", query: ["tab", "qa"], tab: "QA findings" },
+  runs: { place: "activity", tab: "Runs" },
+  qa: { place: "activity", query: ["tab", "qa"], tab: "Findings" },
+  machine: { place: "activity", query: ["tab", "machine"], tab: "Machine and spend" },
   capabilities: { place: "capabilities" },
   settings: { place: "settings" },
   pipeline: { place: "settings" },
@@ -763,7 +769,7 @@ async function loadPage(force: boolean) {
     ]);
   if (r === "workflow" && (force || !state.workflow))
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
-  if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
+  if (STEPS_ROUTES.includes(r) && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
   if (r === "workflow" && state.summary?.fleet && (force || !state.fleet))
     void refreshFleet().then(render, () => undefined);
@@ -787,13 +793,17 @@ async function loadPage(force: boolean) {
 }
 
 let shownRoute: Route | undefined;
+const MACHINE_SECTIONS = ["gpu", "rentals"];
 function onRoute() {
+  if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
+    history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
   if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
   shownRoute = route();
   const run = route() === "runs" ? filters().get("run") : null;
   if (run) {
     state.runOpen = run;
+    state.runAssetsOpen.add(run.split("|")[0] ?? "");
     state.runFilter = "all";
     state.scrollToRun = run;
     hashToShow = "";
@@ -911,21 +921,16 @@ function titleCounts(): string {
   return parts.length ? `(${parts.join(" · ")}) ` : "";
 }
 
-function machinePanel(): string {
+function machinePulse(): string {
   const m = state.monitor;
   const live = state.live;
   const running = state.summary?.counts.states.running ?? 0;
-  const rentals = state.summary?.rentals;
   const forgotten = state.summary?.counts.forgottenRentals ?? 0;
-  const row = (mark: string, title: string, detail: string) =>
-    `<li><span class="machine-mark" aria-hidden="true">${mark}</span><b>${esc(title)}</b><span class="note">${esc(detail)}</span></li>`;
-  const rented = forgotten
-    ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.runs}#rentals">${forgotten} forgotten</a></li>`
-    : row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off");
-  return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2>Machine</h2><ul>
-    ${row(m?.gpu.busy ? "●" : "○", "GPU", m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking…")}
-    ${rented}
-    ${row(live ? "✓" : "!", "Runner", live ? `${running} running` : "reconnecting")}</ul></section>`;
+  const gpu = m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking";
+  const rented = forgotten ? `${forgotten} rented GPU forgotten` : state.summary?.rentals ? "rental on" : "rental off";
+  const runner = live ? `runner ${running} running` : "runner reconnecting";
+  const tone = !live ? "is-down" : forgotten ? "is-hot" : m?.gpu.busy ? "is-busy" : "";
+  return `<a class="machine-pulse ${tone}" href="${ROUTE_PATH.machine}" data-nav aria-label="Machine: GPU ${esc(gpu)}, ${esc(rented)}, ${esc(runner)}" data-tip="GPU ${esc(gpu)} · ${esc(rented)} · ${esc(runner)}"><i aria-hidden="true"></i><span>machine</span></a>`;
 }
 
 function primaryLink(item: NavItem, here: Route): string {
@@ -951,16 +956,18 @@ function sidebar(): string {
     <nav class="side-nav" aria-label="Places">${navItems()
       .map((i) => primaryLink(i, here))
       .join("")}</nav>
-    <div class="side-foot">${machinePanel()}</div>`;
+    <div class="side-foot">${machinePulse()}</div>`;
 }
 
 const appBar = () => `${projectMark()}${projectSwitcher()}`;
 
+const TABS_AT_EVERY_SIZE: PlaceId[] = ["activity"];
 function placeTabs(): string {
   const here = route();
   const tabs = ROUTES.filter((r) => PAGE[r].tab && PAGE[r].place === PAGE[here].place);
   if (!tabs.length) return "";
-  return `<nav class="seg" aria-label="${esc(placeOf(here).label)} views">${tabs
+  const wide = TABS_AT_EVERY_SIZE.includes(PAGE[here].place) ? " place-tabs" : "";
+  return `<nav class="seg${wide}" aria-label="${esc(placeOf(here).label)} views">${tabs
     .map((r) => `<a href="${ROUTE_PATH[r]}" data-nav${current(r === here)}><span>${esc(PAGE[r].tab)}</span></a>`)
     .join("")}</nav>`;
 }
@@ -1109,6 +1116,7 @@ function render() {
   const views: Record<Route, () => string> = {
     qa: qaView,
     runs: activityView,
+    machine: machineView,
     workflow: workflowView,
     review: reviewView,
     inbox: inboxView,
@@ -1264,9 +1272,35 @@ function gpuSection(): string {
 const sectionHead = (id: string, title: string, tools = "") =>
   `<div class="section-head"><h2 class="section" id="${id}-title">${esc(title)}</h2>${tools}</div>`;
 
+function runCounts(): string {
+  const chips = (state.steps?.assets ?? []).flatMap((asset) => asset.runs.map((run) => runChip(run).chip));
+  const parts = (["running", "queued", "failed"] as const)
+    .map((chip) => [chip, chips.filter((c) => c === chip).length] as const)
+    .filter(([, n]) => n)
+    .map(([chip, n]) => `${n} ${chip}`);
+  return parts.length ? `<p class="head-counts muted">${parts.join(" · ")}</p>` : "";
+}
+
 function activityView(): string {
-  const style = `<a class="link-row" href="${ROUTE_PATH.style}" data-nav>Style and palette proposals ${icon("next", "sm")}</a>`;
-  return `${head(style)}${runsSection()}${gpuSection()}${rentalsSection()}`;
+  return `${head(runCounts())}${runsSection()}`;
+}
+
+function machineSummary(): string {
+  const rentals = state.steps?.rentals;
+  const m = state.monitor;
+  const live = state.live;
+  const running = state.summary?.counts.states.running ?? 0;
+  const share = rentals?.ceiling ? Math.min(100, (rentals.spent / rentals.ceiling) * 100) : 0;
+  const spend = rentals
+    ? `<div class="card machine-card"><div class="label">Spent on rented GPUs</div><div class="row machine-money"><span class="kpi">${money(rentals.spent)}</span>${rentals.ceiling === null ? "" : `<span class="muted">of a ${money(rentals.ceiling)} ceiling</span>`}</div><div class="bar"><i style="width:${share}%;background:var(--state-done-ink)"></i></div><a class="link-row" href="${ROUTE_PATH.rental}" data-nav>GPU rental settings ${icon("next", "sm")}</a></div>`
+    : "";
+  const gpu = `<div class="card machine-card"><div class="label">Local GPU</div><span class="kpi">${m ? (m.gpu.busy ? "in use" : "idle") : "…"}</span><span class="mono note">${m ? `${m.pipeline.remaining} images left in the queue · one GPU stage at a time` : "checking"}</span></div>`;
+  const runner = `<div class="card machine-card"><div class="label">Runner</div><span class="kpi">${running} running</span><span class="badge s-${live ? "done" : "failed"}">${live ? "reachable" : "reconnecting"}</span></div>`;
+  return `<div class="cards machine-summary">${spend}${gpu}${runner}</div>`;
+}
+
+function machineView(): string {
+  return `${head()}${machineSummary()}${rentalsSection()}${gpuSection()}`;
 }
 
 function accountSpend(accounts: Rentals["accounts"]): string {
@@ -2461,6 +2495,14 @@ document.addEventListener("click", (event) => {
       return stepView(-1);
     case "next-view":
       return stepView(1);
+    case "toggle-run-asset": {
+      const asset = target.closest<HTMLElement>("[data-run-asset]")?.dataset.runAsset ?? "";
+      if (!state.runAssetsOpen.delete(asset)) state.runAssetsOpen.add(asset);
+      return render();
+    }
+    case "more-run-assets":
+      state.runAssetsShown += RUN_ASSETS_PAGE;
+      return render();
     case "toggle-run": {
       const key = target.closest<HTMLElement>("[data-run]")?.dataset.run;
       state.runOpen = state.runOpen === key ? undefined : key;
@@ -2484,6 +2526,7 @@ document.addEventListener("click", (event) => {
     }
     case "run-filter":
       state.runFilter = (target.closest<HTMLElement>("[data-filter]")?.dataset.filter ?? "all") as RunFilter;
+      state.runAssetsShown = RUN_ASSETS_PAGE;
       return render();
     case "step-approve":
     case "step-qa":
@@ -2712,6 +2755,8 @@ document.addEventListener(
   (event) => {
     const fold = event.target;
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "doneRowsOpen") state.doneRowsOpen = fold.open;
+    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "stageCountsOpen")
+      state.stageCountsOpen = fold.open;
   },
   true,
 );
@@ -3654,6 +3699,37 @@ function runMatches(run: Run): boolean {
   }
 }
 
+function runRow(asset: StepsReport["assets"][number], run: Run): string {
+  const key = `${asset.id}|${run.batch}`;
+  const open = state.runOpen === key;
+  const strip = run.steps
+    .map(
+      (step) =>
+        `<span class="dot s-${step.chip} kind-${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${CHIP_LABEL[step.chip]}`)}"></span>`,
+    )
+    .join("");
+  const { chip, step: now } = runChip(run);
+  const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
+  return `<li class="run" data-run="${esc(key)}">
+    <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead, startsIn: now?.startsIn })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
+    ${runActions(run)}
+    ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
+  </li>`;
+}
+
+function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string {
+  const open = state.runAssetsOpen.has(asset.id);
+  const chips = runs.map((run) => runChip(run).chip);
+  const count = (chip: ChipState) => chips.filter((c) => c === chip).length;
+  const lead = CHIP_ORDER.find((chip) => chip !== "failed" && count(chip) > 0);
+  const latest = runs.at(-1);
+  const last = latest && (runChip(latest).step?.stage ?? latest.state);
+  return `<li class="run-asset" data-run-asset="${esc(asset.id)}">
+    <button class="run-asset-head" data-action="toggle-run-asset" aria-expanded="${open}">${pic(asset.id)}<b class="ellipsis">${esc(asset.id)}</b><span class="mono note ellipsis">${runs.length} ${runs.length === 1 ? "run" : "runs"}${last ? ` · last ${esc(last)}` : ""}</span><span class="sp"></span>${count("failed") ? stateChip("failed", { count: count("failed") }) : ""}${lead ? stateChip(lead, { count: count(lead) }) : ""}<span class="run-asset-caret" aria-hidden="true">▸</span></button>
+    ${open ? `<ul class="runs" aria-label="Runs of ${esc(asset.id)}">${runs.map((run) => runRow(asset, run)).join("")}</ul>` : ""}
+  </li>`;
+}
+
 function runsSection(): string {
   const report = state.steps;
   const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
@@ -3667,31 +3743,16 @@ function runsSection(): string {
         "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.",
       ),
     );
-  const runs = report.assets
-    .flatMap((asset) => asset.runs.map((run) => ({ asset, run })))
-    .filter(({ run }) => runMatches(run));
-  const rows = runs
-    .map(({ asset, run }) => {
-      const key = `${asset.id}|${run.batch}`;
-      const open = state.runOpen === key;
-      const strip = run.steps
-        .map(
-          (step) =>
-            `<span class="dot s-${step.chip} kind-${step.kind}" title="${esc(`${step.stage} ${step.kind === "gate" ? step.label : ""}: ${CHIP_LABEL[step.chip]}`)}"></span>`,
-        )
-        .join("");
-      const { chip, step: now } = runChip(run);
-      const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
-      return `<li class="run" data-run="${esc(key)}">
-        <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead, startsIn: now?.startsIn })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
-        ${runActions(run)}
-        ${open ? `${run.refusal ? `<p class="alert">${icon("alert", "sm")} ${esc(run.refusal)}</p>` : ""}<ol class="steps">${run.steps.map((step, i) => stepItem(asset.id, run, step, i)).join("")}</ol>` : ""}
-      </li>`;
-    })
-    .join("");
+  const groups = report.assets
+    .map((asset) => ({ asset, runs: asset.runs.filter(runMatches) }))
+    .filter(({ runs }) => runs.length);
+  const lastOpen = groups.findLastIndex((g) => state.runAssetsOpen.has(g.asset.id));
+  const shown = groups.slice(0, Math.max(state.runAssetsShown, lastOpen + 1));
+  const rows = shown.map(({ asset, runs }) => runAssetRow(asset, runs)).join("");
+  const more = groups.length - shown.length;
   return section(
-    `${stageTable(report)}
-    ${rows ? `<ul class="runs" aria-label="Runs">${rows}</ul>` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`,
+    `<details class="fold stage-counts" data-fold="stageCountsOpen"${state.stageCountsOpen ? " open" : ""}><summary>Counts by stage</summary>${stageTable(report)}</details>
+    ${rows ? `<ul class="run-assets" aria-label="Runs by asset">${rows}</ul>${more ? `<div class="more"><button class="btn ghost" data-action="more-run-assets">Show ${Math.min(RUN_ASSETS_PAGE, more)} more assets</button></div>` : ""}` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`,
     tools,
   );
 }
@@ -4450,9 +4511,10 @@ document.addEventListener("input", (event) => {
 });
 
 const RUNS_REFRESH_MS = 5000;
+const STEPS_ROUTES: Route[] = ["runs", "machine"];
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
-  if (route() !== "runs" || typing || state.stepSending || document.hidden) return;
+  if (!STEPS_ROUTES.includes(route()) || typing || state.stepSending || document.hidden) return;
   getJson<StepsReport>("/api/steps")
     .then((report) => {
       if (JSON.stringify(report) === JSON.stringify(state.steps)) return;

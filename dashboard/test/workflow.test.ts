@@ -349,7 +349,8 @@ describe("the workflow view", () => {
         "the graph is remembered",
       );
 
-      await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run]')");
+      await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+      await browser.openRunAsset("kettle");
       assert.deepEqual(await browser.evaluate(chipOf('[data-run="kettle|b1"]')), [
         "waiting-for-you",
         "waiting for you",

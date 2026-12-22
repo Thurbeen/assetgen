@@ -7,8 +7,7 @@ import { after, before, describe, test } from "node:test";
 import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
-const ACTIVITY_READY =
-  "document.querySelector('#gpu .chart') && !document.querySelector('#runs').textContent.includes('Loading')";
+const ACTIVITY_READY = "document.querySelector('#gpu .chart') && !document.querySelector('#rentals .empty')";
 const READY: Record<string, string> = {
   "/pipeline": "document.querySelector('.workflow-simple')",
   "/overview": ACTIVITY_READY,
@@ -434,11 +433,11 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("the machine panel shows in the rail and in the phone's top bar, with nothing over it", async () => {
+  test("the machine pulse shows in the rail and in the phone's top bar, with nothing over it", async () => {
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, "/overview");
       const onTop = await browser.evaluate<boolean>(`(() => {
-        const pill = [...document.querySelectorAll("#side .machine-pill")].find(${VISIBLE});
+        const pill = [...document.querySelectorAll("#side .machine-pulse")].find(${VISIBLE});
         if (!pill) return false;
         const r = pill.getBoundingClientRect();
         return r.top >= 0 && r.bottom <= innerHeight && pill.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));

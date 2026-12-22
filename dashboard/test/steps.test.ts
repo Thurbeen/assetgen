@@ -436,7 +436,8 @@ describe("every step of every run, through the dashboard", () => {
     try {
       for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/live/runs`, "document.querySelector('.run')");
+        await browser.open(`${base}/p/live/runs`, "document.querySelector('[data-run-asset]')");
+        await browser.openRunAsset("lantern");
         await browser.evaluate(`document.querySelector('[data-run="lantern|first"] [data-action=toggle-run]').click()`);
         await browser.until(
           "document.querySelectorAll('.step').length === 4",
@@ -492,11 +493,12 @@ describe("every step of every run, through the dashboard", () => {
         await browser.open(`${base}/p/demo/assets`, "document.querySelector('.count')");
         await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the failed run on Activity`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "warn", current: null });
-        await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
+        await browser.open(`${base}/p/train/runs`, "document.querySelector('[data-run-asset]')");
+        await browser.evaluate("document.querySelector('.stage-counts').open = true");
         await browser.until(`${runsLink(region)}?.count === "1"`, `${viewport?.name}: the running run on Activity`);
         assert.deepEqual(await browser.evaluate(runsLink(region)), { count: "1", tone: "live", current: "page" });
         const layout = await browser.evaluate<{ head: number; wrapped: string[] }>(
-          `(() => ({ head: Math.round(document.querySelector(".run-head").getBoundingClientRect().height), wrapped: [...document.querySelectorAll(".stage-table th")].filter((th) => th.getClientRects().length > 1 || th.scrollWidth > th.clientWidth + 1 || th.getBoundingClientRect().height > 40).map((th) => th.textContent) }))()`,
+          `(() => ({ head: Math.round(document.querySelector(".run-asset-head").getBoundingClientRect().height), wrapped: [...document.querySelectorAll(".stage-table th")].filter((th) => th.getClientRects().length > 1 || th.scrollWidth > th.clientWidth + 1 || th.getBoundingClientRect().height > 40).map((th) => th.textContent) }))()`,
         );
         assert.ok(layout.head <= 120, `${viewport?.name}: a closed run is a row, not a ${layout.head} px block`);
         assert.deepEqual(layout.wrapped, [], `${viewport?.name}: stage table headers break mid-word`);
@@ -513,12 +515,7 @@ describe("every step of every run, through the dashboard", () => {
     try {
       for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/demo/runs`, "document.querySelector('.run')");
-        assert.equal(
-          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
-          true,
-          `${viewport.name}: the runs page scrolls sideways`,
-        );
+        await browser.open(`${base}/p/demo/activity?tab=machine`, "document.querySelector('.rentals')");
         assert.match(
           await browser.evaluate<string>("document.querySelector('.rentals [role=alert]')?.textContent ?? ''"),
           /1 rented GPU is still running/,
@@ -527,6 +524,14 @@ describe("every step of every run, through the dashboard", () => {
           await browser.evaluate<string>("document.querySelector('.rentals')?.textContent ?? ''"),
           /outputs back: 2 files, 1\.5 kB, 1 retry/,
         );
+        await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+        assert.equal(
+          await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+          true,
+          `${viewport.name}: the runs page scrolls sideways`,
+        );
+        await browser.openRunAsset("anvil");
+        await browser.openRunAsset("crate");
         await browser.evaluate(`document.querySelector('[data-run="anvil|b1"] [data-action=toggle-run]').click()`);
         await browser.until(
           "[...document.querySelectorAll('.step')].some((s) => s.textContent.includes('outputs back: 2 files, 1.5 kB, 1 retry'))",
@@ -546,7 +551,8 @@ describe("every step of every run, through the dashboard", () => {
           `${viewport.name}: an open run scrolls sideways`,
         );
       }
-      await browser.open(`${base}/p/train/runs`, "document.querySelector('.run')");
+      await browser.open(`${base}/p/train/runs`, "document.querySelector('[data-run-asset]')");
+      await browser.openRunAsset("style");
       await browser.evaluate(`document.querySelector('[data-run="style|t1"] [data-action=toggle-run]').click()`);
       await browser.until(
         "document.querySelector('.progress-block [role=progressbar]') && document.querySelector('.progress-block .series') && document.querySelector('.progress-block img')",
@@ -768,15 +774,18 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(shape.rental?.gpu_type, "NVIDIA GeForce RTX 4090");
   });
 
-  test("in a browser, a forgotten rented GPU is flagged in the machine panel and opens the page that lists it", {
+  test("in a browser, a forgotten rented GPU is flagged on the machine pulse and opens the tab that lists it", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       await browser.viewport(VIEWPORTS.find((v) => v.name === "desktop") as (typeof VIEWPORTS)[number]);
       await browser.open(`${base}/p/demo/assets`, "document.querySelector('#side .count')");
-      const flag = `document.querySelector('.machine-pill li.hot a')`;
-      await browser.until(`${flag}?.textContent === "2 forgotten"`, "two forgotten GPUs in the machine panel");
+      const flag = `document.querySelector('#side .machine-pulse.is-hot')`;
+      await browser.until(
+        `${flag}?.getAttribute("aria-label").includes("2 rented GPU forgotten")`,
+        "two forgotten GPUs on the pulse",
+      );
       await browser.evaluate(`${flag}.click()`);
       await browser.until(`document.querySelector('main .rental.forgotten')`, "the forgotten GPU's row");
     } finally {

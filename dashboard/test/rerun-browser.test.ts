@@ -64,7 +64,8 @@ describe("rerun from here in the browser", {
   });
 
   test("the provenance panel of an output offers a rerun, and its dialog shows the estimate", async () => {
-    await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run]')");
+    await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+    await browser.openRunAsset("lantern");
     await browser.evaluate(`document.querySelector('[data-run="lantern|props-1"] .run-head').click()`);
     await browser.until(`document.querySelector('[data-run="lantern|props-1"] [data-lightbox]')`, "the output thumb");
     await browser.evaluate(`document.querySelector('[data-run="lantern|props-1"] [data-lightbox]').click()`);
@@ -88,7 +89,8 @@ describe("rerun from here in the browser", {
 
   test("rerun from here on a stage row asks with the estimate and the params, and queues the edited seed", async () => {
     await browser.key("Escape");
-    await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run]')");
+    await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+    await browser.openRunAsset("lantern");
     if (!(await browser.evaluate<boolean>(`Boolean(document.querySelector('[data-run="lantern|props-1"] .steps'))`)))
       await browser.evaluate(`document.querySelector('[data-run="lantern|props-1"] .run-head').click()`);
     const button = `[data-run="lantern|props-1"] [data-action="rerun"][data-stage="concept"]`;

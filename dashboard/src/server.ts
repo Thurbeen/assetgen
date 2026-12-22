@@ -37,9 +37,9 @@ export const MOVED_PAGES: Record<string, string> = {
   "/review/approved": "/assets?filter=approved",
   "/review/all": "/assets?filter=all",
   "/runs": "/activity#runs",
-  "/monitor": "/activity#gpu",
+  "/monitor": "/activity?tab=machine#gpu",
   "/monitor/qa": "/activity?tab=qa",
-  "/overview": "/activity#gpu",
+  "/overview": "/activity?tab=machine#gpu",
   "/fleet": "/agents",
 };
 export const PAGES = [

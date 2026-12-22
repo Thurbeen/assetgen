@@ -120,7 +120,9 @@ describe("run only this stage, stop after shape and greyed stages in the browser
   });
 
   test("the Runs page stops a batch after shape and releases a held one", async () => {
-    await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run]')");
+    await browser.open(`${base}/p/demo/runs`, "document.querySelector('[data-run-asset]')");
+    await browser.openRunAsset("kettle");
+    await browser.openRunAsset("lantern");
     const stopAfter = `[data-run="kettle|props-2"] [data-action="run-stop-after"]`;
     await browser.until(`document.querySelector('${stopAfter}')`, "the stop-after-shape button");
     await browser.evaluate(`document.querySelector('${stopAfter}').click()`);

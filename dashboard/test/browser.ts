@@ -205,6 +205,13 @@ export class Browser {
     await this.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
 
+  async openRunAsset(asset: string) {
+    const head = `document.querySelector('[data-run-asset="${asset}"] .run-asset-head')`;
+    await this.until(head, `${asset} on the Runs tab`);
+    await this.evaluate(`${head}.getAttribute("aria-expanded") === "true" || ${head}.click()`);
+    await this.until(`document.querySelector('[data-run-asset="${asset}"] li.run')`, `the runs of ${asset}`);
+  }
+
   async close() {
     this.socket.close();
     this.chromium.kill();
