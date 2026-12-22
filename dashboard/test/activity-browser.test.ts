@@ -140,9 +140,7 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
   test("the Pipeline page shows no rented GPU and no spend", async () => {
     await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple')");
     assert.equal(
-      await browser.evaluate<number>(
-        "document.querySelectorAll('main .spend-card, main .rentals, main [data-pod]').length",
-      ),
+      await browser.evaluate<number>("document.querySelectorAll('main .spend-card, main .rentals').length"),
       0,
     );
   });

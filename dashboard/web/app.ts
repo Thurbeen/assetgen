@@ -1250,9 +1250,14 @@ function accountSpend(accounts: Rentals["accounts"]): string {
 }
 
 function rentalsSection(): string {
-  const rentals = state.steps ? rentalsCard(state.steps.rentals) : "";
-  const accounts = state.steps ? accountSpend(state.steps.rentals.accounts) : "";
-  const empty = rentals || accounts ? "" : `<p class="mono note">No GPU rented yet.</p>`;
+  const report = state.steps;
+  const rentals = report ? rentalsCard(report.rentals) : "";
+  const accounts = report ? accountSpend(report.rentals.accounts) : "";
+  const empty = !report
+    ? waitingFor("queue", "Loading the rented GPUs…")
+    : rentals || accounts
+      ? ""
+      : `<p class="mono note">No GPU rented yet.</p>`;
   return `<section id="rentals" aria-labelledby="rentals-title">${sectionHead("rentals", "Rentals")}<div class="grid-2">${rentals}${accounts}</div>${empty}</section>`;
 }
 

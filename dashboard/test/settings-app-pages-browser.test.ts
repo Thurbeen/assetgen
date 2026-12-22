@@ -203,7 +203,7 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
   test("Style holds the palette and its proposals, and the Overview no longer does", async () => {
     await browser.open(`${base}/p/orchard/settings/style`, `document.querySelector('.swatch')`);
     assert.ok(await browser.evaluate<boolean>(`Boolean(document.querySelector('.pf-page .accents'))`));
-    await browser.open(`${base}/p/orchard/activity?tab=overview`, `document.querySelector('.cards')`);
+    await browser.open(`${base}/p/orchard/activity#gpu`, `document.querySelector('.cards')`);
     assert.equal(await browser.evaluate<boolean>(`Boolean(document.querySelector('.swatch'))`), false);
   });
 });
