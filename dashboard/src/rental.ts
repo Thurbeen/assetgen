@@ -222,7 +222,14 @@ function decodedId(id: string): string {
   }
 }
 
-const ACCOUNT_ACTION = /^accounts\/([^/]+)\/(key|test|enable|disable|remove|ceiling)$/;
+const ACCOUNT_VERBS = ["key", "test", "enable", "disable", "remove", "ceiling"] as const;
+const ACCOUNT_ACTION = new RegExp(`^accounts/([^/]+)/(${ACCOUNT_VERBS.join("|")})$`);
+
+export const RENTAL_ROUTES = [
+  "POST /api/settings/rental/accounts",
+  "POST /api/settings/rental/order",
+  ...ACCOUNT_VERBS.map((verb) => `POST /api/settings/rental/accounts/ID/${verb}`),
+];
 
 export async function rentalAction(config: Config, action: string, body: unknown, env: NodeJS.ProcessEnv) {
   if (action === "accounts") return addAccount(config, body);

@@ -8,6 +8,7 @@ import { AREAS, CAPABILITIES, type Capability, PAGE_PLUMBING } from "../../core/
 import { ROUTES } from "../src/api.ts";
 import { COMMANDS, OPTIONS } from "../src/cli.ts";
 import { PAGES } from "../src/server.ts";
+import { RENTAL_ROUTES } from "../src/rental.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -32,6 +33,7 @@ function servedRoutes(): Set<string> {
     routes.add(`POST /api/fleet/${action}`);
   for (const [, action] of source("dashboard/src/settings.ts").matchAll(/\baction === "([^"]+)"/g))
     routes.add(`POST /api/settings/${action}`);
+  for (const route of RENTAL_ROUTES) routes.add(route);
   return routes;
 }
 
