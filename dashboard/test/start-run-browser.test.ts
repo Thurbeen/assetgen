@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { runnerLockName, tryLock } from "../../core/src/runner/lock.ts";
+import { isHeld, runnerLockName, tryLock } from "../../core/src/runner/lock.ts";
 import { addBatch, batch, cli, makeWorld, stage, started, until, type World } from "../../core/test/runner/support.ts";
 import { PRICE_PER_HOUR, RTX_4090, rentedBatch } from "../../core/test/rental/support.ts";
 import { Browser, findChromium } from "./browser.ts";
@@ -13,7 +13,28 @@ const chromium = findChromium();
 const SECRET = "secret-for-start-run-tests";
 const ROUTE = "/api/runs/start";
 
-const twoStages = () => [stage("concept"), stage("views", { needs: ["concept"] })];
+const JOB_MS = 400;
+const twoStages = () => [
+  stage("concept", { params: { sleep_ms: JOB_MS } }),
+  stage("views", { needs: ["concept"], params: { sleep_ms: JOB_MS } }),
+];
+
+const rentals = (more: Record<string, unknown>) =>
+  JSON.stringify({
+    version: 2,
+    rentals: { baseUrl: "http://127.0.0.1:9", prices: { [RTX_4090]: PRICE_PER_HOUR }, ...more },
+  });
+
+type AuditEntry = { who: string; action: string; code: number };
+
+const auditOf = (file: string): AuditEntry[] =>
+  existsSync(file)
+    ? readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as AuditEntry)
+        .filter((entry) => entry.action === "run-start")
+    : [];
 
 async function dashboardOn(world: World): Promise<{ server: ChildProcess; base: string; audit: string }> {
   const root = join(world.store, "..");
@@ -85,18 +106,6 @@ describe("Start a run", {
     for (const world of [local, twin])
       assert.equal(addBatch(world, batch(world, "b1", ["anvil", "barrel"], twoStages())).code, 0);
     rented = makeWorld();
-    writeFileSync(
-      join(rented.store, "_pipeline", "settings.json"),
-      JSON.stringify({
-        version: 2,
-        rentals: {
-          enabled: true,
-          ceiling: 0.05,
-          baseUrl: "http://127.0.0.1:9",
-          prices: { [RTX_4090]: PRICE_PER_HOUR },
-        },
-      }),
-    );
     assert.equal(addBatch(rented, rentedBatch("b2", ["anvil", "barrel", "crate"])).code, 0);
     localDashboard = await dashboardOn(local);
     rentedDashboard = await dashboardOn(rented);
@@ -165,12 +174,20 @@ describe("Start a run", {
   });
 
   test("with renting on, the dialog shows the estimate and the ceiling, and a run past the ceiling is refused", async () => {
-    const dialog = await openDialog(browser, rentedDashboard.base);
-    assert.deepEqual(dialog.stages, [`shape 3 assets: anvil, barrel, crate on a rented ${RTX_4090}`]);
-    assert.match(dialog.estimate, /\$0\.24 estimated/);
-    assert.match(dialog.estimate, /ceiling \$0\.05/);
-    assert.equal(dialog.confirm, false);
-    assert.match(dialog.refusal, /ceiling/);
+    const settings = join(rented.store, "_pipeline", "settings.json");
+    writeFileSync(settings, rentals({ enabled: true, ceiling: 5 }));
+    const under = await openDialog(browser, rentedDashboard.base);
+    assert.deepEqual(under.stages, [`shape 3 assets: anvil, barrel, crate on a rented ${RTX_4090}`]);
+    assert.match(under.estimate, /\$0\.24 estimated/);
+    assert.match(under.estimate, /ceiling \$5\.00/);
+    assert.equal(under.confirm, true);
+    await cancel(browser);
+
+    writeFileSync(settings, rentals({ enabled: true, ceiling: 0.05 }));
+    const over = await openDialog(browser, rentedDashboard.base);
+    assert.match(over.estimate, /ceiling \$0\.05/);
+    assert.equal(over.confirm, false);
+    assert.match(over.refusal, /ceiling/);
     await cancel(browser);
     const res = await post(rentedDashboard.base, {});
     assert.equal(res.status, 409);
@@ -179,28 +196,40 @@ describe("Start a run", {
     assert.deepEqual(started(rented), []);
   });
 
-  test("confirm starts the same jobs `batch run` starts, and the start is in the audit log", async () => {
+  test("with renting off, a batch placed on a rented GPU is named as refused and nothing can start", async () => {
+    writeFileSync(join(rented.store, "_pipeline", "settings.json"), rentals({ enabled: false, ceiling: 5 }));
+    const dialog = await openDialog(browser, rentedDashboard.base);
+    assert.deepEqual(dialog.stages, []);
+    assert.equal(dialog.estimate, "");
+    assert.equal(dialog.confirm, false);
+    assert.match(dialog.refusal, /batch b2 is refused: .*rentals\.enabled is not true/);
+    await cancel(browser);
+    assert.equal((await post(rentedDashboard.base, {})).status, 409);
+    assert.deepEqual(started(rented), []);
+  });
+
+  test("confirm starts the same jobs `batch run` starts, audits the start, and the run outlives the dashboard", async () => {
     assert.equal(cli(twin, "run").code, 0);
     const byTheCli = sorted(started(twin));
     assert.equal(byTheCli.length, 4);
+    const auditedBefore = auditOf(localDashboard.audit).length;
 
     await openDialog(browser, localDashboard.base);
     await browser.evaluate(`document.querySelector('dialog[open].start-run button[value="ok"]').click()`);
     await browser.until(`/Run started/.test(document.getElementById('toasts')?.textContent ?? '')`, "the start toast");
-    await until(() => started(local).length >= byTheCli.length, "every job to start");
-    assert.deepEqual(sorted(started(local)), byTheCli);
-
-    const entries = readFileSync(localDashboard.audit, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as { who: string; action: string; code: number });
     assert.deepEqual(
-      entries.filter((entry) => entry.action === "run-start").map(({ who, code }) => ({ who, code })),
-      [
-        { who: "secret", code: 1 },
-        { who: "secret", code: 1 },
-        { who: "secret", code: 0 },
-      ],
+      auditOf(localDashboard.audit)
+        .slice(auditedBefore)
+        .map(({ who, code }) => ({ who, code })),
+      [{ who: "secret", code: 0 }],
     );
+
+    const { server } = localDashboard;
+    const stopped = new Promise<number | null>((resolve) => server.once("exit", (code) => resolve(code)));
+    server.kill("SIGTERM");
+    assert.equal(await stopped, 0);
+    await until(() => started(local).length >= byTheCli.length, "every job to start after the dashboard stopped");
+    assert.deepEqual(sorted(started(local)), byTheCli);
+    await until(() => !isHeld(runnerLockName(local.store)), "the run to end");
   });
 });

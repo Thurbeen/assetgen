@@ -488,7 +488,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await settingsRoute(dashboard, config, path.slice("/api/settings/".length), req, res);
       if (req.method === "POST" && path === "/api/runs/start")
         return await personRoute("Start a run", config, req, res, (control, who, body, agentTask) =>
-          startRun(config, control, who, body, agentTask),
+          startRun(dashboard, config, control, who, body, agentTask),
         );
       if (!config.fleet && path === "/api/fleet") return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")

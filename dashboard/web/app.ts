@@ -4240,6 +4240,7 @@ type RunPlan = {
   jobs: number;
   stages: PlannedStage[];
   rental: { projected: number; spent: number; ceiling: number | null } | null;
+  problems: string[];
   refused: string | null;
 };
 
@@ -4264,6 +4265,7 @@ const startRunDialog = (plan: RunPlan) =>
     ${plan.stages.length ? `<p>Next:</p><ul class="start-run-stages">${plan.stages.map(plannedRow).join("")}</ul>` : ""}
     <p class="start-run-queue">${counted(plan.batches, "batch", "batches")} in the queue, ${counted(plan.jobs, "job", "jobs")} can start now.</p>
     ${plan.rental ? rentalLine(plan.rental) : ""}
+    ${plan.problems.map((problem) => `<p class="note start-run-problem">${esc(problem)}</p>`).join("")}
     ${plan.refused ? `<p class="start-run-refusal" role="alert">Cannot start: ${esc(plan.refused)}.</p>` : ""}
   </div>
   <p><button type="button" class="copy-link" data-action="start-run-copy">Copy commands</button> to run it by hand.</p>`;

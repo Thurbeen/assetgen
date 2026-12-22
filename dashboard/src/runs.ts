@@ -1,14 +1,18 @@
-import { envVar } from "../../core/src/compat.ts";
+import { spawn } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { envVar, NAME } from "../../core/src/compat.ts";
 import { dryRun } from "../../core/src/rental/dry-run.ts";
 import { rentedGroupOf } from "../../core/src/rental/provisioner.ts";
 import { readSettings } from "../../core/src/rental/settings.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
-import { runLocally } from "../../core/src/runner/local.ts";
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../../core/src/runner/plan.ts";
 import { Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
 import type { Batch } from "../../core/src/runner/schema.ts";
 import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
-import type { Config, FleetControl } from "./config.ts";
+import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
 
@@ -21,6 +25,7 @@ export type RunPlan = {
   jobs: number;
   stages: PlannedStage[];
   rental: RentalEstimate | null;
+  problems: string[];
   refused: string | null;
 };
 
@@ -33,13 +38,16 @@ function whereItRuns(batch: Batch, stage: string): string {
   return "on this machine's GPU";
 }
 
-function stagesThatStart(store: string, labels: Record<string, string>): { batches: number; stages: PlannedStage[] } {
-  const entries = queueAsRun(store).filter(
-    (entry) =>
-      entry.state !== "stopped" &&
-      entry.state !== "done" &&
-      entryProblems(store, entry.batch, { rentalGate: false }).length === 0,
-  );
+type Queued = { batches: number; stages: PlannedStage[]; problems: string[] };
+
+function stagesThatStart(store: string, labels: Record<string, string>): Queued {
+  const problems: string[] = [];
+  const entries = queueAsRun(store).filter((entry) => {
+    if (entry.state === "stopped" || entry.state === "done") return false;
+    const found = entryProblems(store, entry.batch);
+    if (found.length) problems.push(`batch ${entry.batch.name} is refused: ${found.join("; ")}`);
+    return found.length === 0;
+  });
   const manifests = loadManifests(store, entries);
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const byStage = new Map<string, PlannedStage>();
@@ -57,7 +65,7 @@ function stagesThatStart(store: string, labels: Record<string, string>): { batch
       byStage.set(plan.stage, planned);
     }
   }
-  return { batches: entries.length, stages: [...byStage.values()] };
+  return { batches: entries.length, stages: [...byStage.values()], problems };
 }
 
 function rentalEstimate(store: string): { estimate: RentalEstimate; refused: string | null } | null {
@@ -85,32 +93,79 @@ function lockRefusal(store: string): string | null {
 
 export function runPlan(config: Config): RunPlan {
   const { store } = config;
-  const { batches, stages } = stagesThatStart(store, config.steps.labels);
+  const { batches, stages, problems } = stagesThatStart(store, config.steps.labels);
   const jobs = stages.reduce((sum, planned) => sum + planned.assets.length, 0);
   const rental = rentalEstimate(store);
-  const refused = lockRefusal(store) ?? rental?.refused ?? (jobs === 0 ? "no job in the queue can start now" : null);
-  return { batches, jobs, stages, rental: rental?.estimate ?? null, refused };
+  const refused =
+    lockRefusal(store) ?? rental?.refused ?? (jobs === 0 ? (problems[0] ?? "no job in the queue can start now") : null);
+  return { batches, jobs, stages, rental: rental?.estimate ?? null, problems, refused };
+}
+
+const CLI = join(import.meta.dirname, "launch.mjs");
+const LOCK_WAIT_MS = 10_000;
+const LOCK_POLL_MS = 25;
+const LOG_LINES_SHOWN = 3;
+
+function batchRunArgs(dashboard: Dashboard, config: Config): string[] {
+  return [
+    CLI,
+    "batch",
+    "run",
+    ...(dashboard.configFile ? ["--config", dashboard.configFile] : []),
+    ...(dashboard.storeFromOutside ? ["--store", config.store] : ["--project", config.id]),
+  ];
+}
+
+function runLog(env: NodeJS.ProcessEnv): string {
+  const folder = join(env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state"), NAME, "runs");
+  mkdirSync(folder, { recursive: true });
+  return join(folder, `${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+}
+
+const lastLines = (file: string) =>
+  readFileSync(file, "utf8").trim().split("\n").slice(-LOG_LINES_SHOWN).join(" ") || "the run ended at once";
+
+async function startDetached(dashboard: Dashboard, config: Config): Promise<{ log: string }> {
+  const log = runLog(process.env);
+  const out = openSync(log, "a");
+  const child = spawn(process.execPath, batchRunArgs(dashboard, config), {
+    detached: true,
+    stdio: ["ignore", out, out],
+    env: process.env,
+  });
+  closeSync(out);
+  let exit: number | null | undefined;
+  child.once("exit", (code) => (exit = code));
+  child.once("error", () => (exit = -1));
+  child.unref();
+  const until = Date.now() + LOCK_WAIT_MS;
+  while (exit === undefined && !isHeld(runnerLockName(config.store)) && Date.now() < until) await sleep(LOCK_POLL_MS);
+  if (exit !== undefined && exit !== 0) throw new Refused(409, lastLines(log));
+  return { log };
 }
 
 export async function startRun(
+  dashboard: Dashboard,
   config: Config,
   control: FleetControl,
   who: string,
   body: unknown,
   agentTask: string | undefined,
 ) {
-  if (agentTask !== undefined)
+  if (agentTask !== undefined) {
+    audit(control, who, "run-start", [], 1);
     throw new Refused(403, `only a person starts a run, on the Pipeline page; refused for ${agentTask}`);
+  }
   const plan = runPlan(config);
   if ((body as { dry_run?: unknown } | null)?.dry_run === true) return plan;
   throttle(control.actionsPerMinute);
-  if (plan.refused) {
+  try {
+    if (plan.refused) throw new Refused(409, plan.refused);
+    const { log } = await startDetached(dashboard, config);
+    audit(control, who, "run-start", [], 0);
+    return { ...plan, started: true, log };
+  } catch (error) {
     audit(control, who, "run-start", [], 1);
-    throw new Refused(409, plan.refused);
+    throw error;
   }
-  audit(control, who, "run-start", [], 0);
-  runLocally(config.store, undefined, (message) => console.error(`run: ${message}`)).catch((error: unknown) =>
-    console.error(`run: ${(error as Error).message}`),
-  );
-  return { ...plan, started: true };
 }
