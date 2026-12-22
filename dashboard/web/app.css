@@ -4940,12 +4940,15 @@ div.stage-col {
 .agent-terminal-slot {
   min-width: 0;
 }
-@media (pointer: fine) {
+@media not (pointer: coarse) {
   .agent-terminal-head .btn {
     min-height: 0;
     padding: 2px 10px;
     font-size: 12px;
   }
+}
+.agent-terminal-head .btn[hidden] {
+  display: none;
 }
 .agent-terminal-head {
   flex-wrap: wrap;
