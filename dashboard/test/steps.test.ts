@@ -81,7 +81,7 @@ const writeJson = (path: string, data: unknown) => {
   writeFileSync(path, JSON.stringify(data));
 };
 
-const SLOW_RUN_DELAY_MS = 60_000;
+const FIXTURE_AGE_MS = 60_000;
 
 describe("every step of every run, through the dashboard", () => {
   let world: World;
@@ -123,7 +123,7 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(addBatch(world, spec).code, 0);
     cli(world, "run");
 
-    rentalsWrittenAt = Date.now() - SLOW_RUN_DELAY_MS;
+    rentalsWrittenAt = Date.now() - FIXTURE_AGE_MS;
     const iso = (secondsAgo: number) => new Date(rentalsWrittenAt - secondsAgo * 1000).toISOString();
     const instance = (name: string, more: object) => ({
       version: 2,
