@@ -21,7 +21,7 @@ const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
 const EXIT_CRASHED = 3;
 
-const OPTIONS = {
+export const OPTIONS = {
   config: { type: "string" },
   store: { type: "string" },
   project: { type: "string" },

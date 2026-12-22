@@ -43,7 +43,6 @@ export type PipelineState = {
   templates: { id: string; label: string; note: string; pipeline: Pipeline }[];
   steps: string[];
   places: Record<Place, string>;
-  cli: string;
 };
 
 const KINDS: [StageKind, string][] = [

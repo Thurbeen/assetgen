@@ -664,7 +664,8 @@ async function load(force = false) {
     );
   if (r === "overview" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
-  if (r === "capabilities" || r === "inbox" || editsPipeline(r)) await loadCapabilities();
+  if (r === "capabilities") await loadCapabilities();
+  if (r === "inbox" || editsPipeline(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
   if (r === "workflow") state.stages = await getJson<PipelineState>("/api/pipeline");
   if (r === "inbox")
@@ -3516,13 +3517,10 @@ function inboxDetail(item: InboxItem, label: string): string {
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
   const nextBox = `<div class="inbox-next"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
   const actions = stepActions(item.asset, run, step);
-  const doors = doorsOf(
-    item.stage === PREVIEW_STAGE ? ["review.inbox", "pipeline.estimate", "review.pick"] : ["review.stage"],
-    {
-      project: state.summary?.project.id,
-      fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
-    },
-  );
+  const doors = doorsOf(item.stage === PREVIEW_STAGE ? ["review.inbox", "review.pick"] : ["review.stage"], {
+    project: state.summary?.project.id,
+    fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
+  });
   return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${nextBox}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 

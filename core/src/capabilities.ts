@@ -135,9 +135,9 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/stages/rerun", "POST /api/stages/rerun"],
     limit: AGENT_CAP,
   }),
-  entry("pipeline.estimate", "pipeline", "Know where a run would go and what it would cost before starting it", {
-    pages: ["/review"],
-    commands: ["estimate pick ASSET ROUND DESIGN", "estimate redo ASSET STAGE", "estimate only ASSET STAGE"],
+  entry("pipeline.estimate", "pipeline", "Know where a redo or a stage run alone would go and what it would cost", {
+    pages: ["/assets"],
+    commands: ["estimate redo ASSET STAGE", "estimate only ASSET STAGE"],
     routes: ["GET /api/estimate"],
   }),
   entry("pipeline.runs", "pipeline", "List every run of every asset and the state of its steps", {
@@ -165,8 +165,13 @@ export const CAPABILITIES: Capability[] = [
   entry("review.pick", "review", "Pick a design at gate 1, pick again or restore an earlier pick", {
     pages: ["/review"],
     file: REVIEWS_FILE,
-    commands: ["gate pick ASSET ROUND DESIGN", "gate repick ASSET ROUND DESIGN", "gate restore ASSET ROUND DESIGN"],
-    routes: ["POST /api/designs/pick"],
+    commands: [
+      "estimate pick ASSET ROUND DESIGN",
+      "gate pick ASSET ROUND DESIGN",
+      "gate repick ASSET ROUND DESIGN",
+      "gate restore ASSET ROUND DESIGN",
+    ],
+    routes: ["GET /api/estimate?asset=ASSET&round=ROUND&design=DESIGN", "POST /api/designs/pick"],
     limit: AGENT_CAP,
   }),
   entry("review.stage", "review", "Approve a stage, ask for a redo with a note, or pass QA", {

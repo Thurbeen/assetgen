@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { AREAS, CAPABILITIES, type Capability, PAGE_PLUMBING } from "../../core/src/capabilities.ts";
 import { ROUTES } from "../src/api.ts";
-import { COMMANDS } from "../src/cli.ts";
+import { COMMANDS, OPTIONS } from "../src/cli.ts";
 import { PAGES } from "../src/server.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -72,6 +72,25 @@ function verbOf(command: string, known: Set<string>): string | undefined {
   return undefined;
 }
 
+function fitsUsage(command: string, verb: string, usage: string): boolean {
+  const wanted = usage.split(" ").slice(verb.split(" ").length);
+  const fewest = wanted.filter((word) => !word.startsWith("[")).length;
+  const tokens = command.split(" ").slice(verb.split(" ").length);
+  let given = 0;
+  let optional = 0;
+  for (let at = 0; at < tokens.length; at++) {
+    const token = tokens[at] as string;
+    const flag = /^\[?--([a-z-]+)/.exec(token)?.[1];
+    if (flag) {
+      if (!Object.hasOwn(OPTIONS, flag)) return false;
+      while (token.startsWith("[") && !tokens[at]?.endsWith("]")) at++;
+      if (!token.startsWith("[") && OPTIONS[flag as keyof typeof OPTIONS].type === "string") at++;
+    } else if (token.startsWith("[")) optional++;
+    else given++;
+  }
+  return given >= fewest && given + optional <= wanted.length;
+}
+
 const named = (pick: (entry: Capability) => string[]) =>
   CAPABILITIES.flatMap((entry) => pick(entry).map((value) => ({ id: entry.id, value })));
 
@@ -117,6 +136,18 @@ describe("the capabilities registry covers the tool", () => {
       );
     });
   }
+
+  test("every thurcast command an entry names fits that command's usage and flags", () => {
+    const known = new Set(Object.keys(COMMANDS));
+    const wrong = named((entry) => entry.commands).filter(({ value }) => {
+      const verb = verbOf(value, known);
+      const command = verb ? COMMANDS[verb] : undefined;
+      return verb && command && !fitsUsage(value, verb, command.usage);
+    });
+    assert.deepEqual(wrong, [], "these entries do not fit their command's usage");
+    assert.equal(fitsUsage("gate pick ASSET", "gate pick", "gate pick ASSET ROUND DESIGN"), false);
+    assert.equal(fitsUsage("batch stop BATCH --why TEXT", "batch stop", "batch stop BATCH"), false);
+  });
 
   test("every page an entry links to exists", () => {
     const unknown = named((entry) => entry.pages).filter(({ value }) => !PAGES.includes(value));
