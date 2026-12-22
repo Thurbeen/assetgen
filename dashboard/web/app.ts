@@ -1735,7 +1735,8 @@ function assetFilters(every: Asset[]): string {
   const kinds = [
     ...new Set([...every.map((a) => a.kind), ...(state.board?.assets ?? []).map((row) => row.kind)].filter(Boolean)),
   ].sort() as string[];
-  const chosen = ["status", "qa", "kind"].filter((key) => f.get(key)).length + (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0);
+  const chosen =
+    ["status", "qa", "kind"].filter((key) => f.get(key)).length + (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0);
   return `<div class="filters assets-bar">
     <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${every.length || ""} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     ${stateFilters()}

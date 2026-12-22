@@ -41,7 +41,11 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
   before(async () => {
     const world = makeWorld();
     const front = writePng(scratchFolder(), "front", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]);
-    const assets = ASSETS.map((id) => ({ id, kind: "prop", params: { concept: { copies: { "concept.png": front } } } }));
+    const assets = ASSETS.map((id) => ({
+      id,
+      kind: "prop",
+      params: { concept: { copies: { "concept.png": front } } },
+    }));
     const stages = [stage("concept", { gate: "owner" }), stage("shape", { needs: ["concept"] })];
     assert.equal(addBatch(world, batch(world, "props-1", assets, stages)).code, 0);
     assert.equal(cli(world, "run").code, 0);
@@ -79,7 +83,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
         await browser.evaluate<string>(`document.querySelector('.asset-tile[aria-current="true"]')?.dataset.asset`),
         ASSETS[1],
       );
-         const nameShown = await browser.evaluate<boolean>(`(() => {
+      const nameShown = await browser.evaluate<boolean>(`(() => {
         const name = [...document.querySelectorAll('#bar *, #side *')].find((e) => e.textContent.trim() === "Demo" && e.getBoundingClientRect().width > 0);
         if (!name) return false;
         const r = name.getBoundingClientRect();

@@ -5989,7 +5989,9 @@ div.stage-col {
   background: radial-gradient(circle at 50% 30%, var(--surface-2), var(--g1) 75%);
 }
 .gallery-tile[aria-current] .pic {
-  box-shadow: 0 0 0 2px var(--g0), 0 0 0 4px var(--text);
+  box-shadow:
+    0 0 0 2px var(--g0),
+    0 0 0 4px var(--text);
 }
 .gallery-tile .asset-name {
   overflow: hidden;
@@ -6127,12 +6129,24 @@ div.stage-col {
   background: var(--g3);
   font-weight: 600;
 }
-.asset-panel .stage-pick.s-queued::before { background: var(--state-queued-line); }
-.asset-panel .stage-pick.s-running::before { background: var(--state-running-line); }
-.asset-panel .stage-pick.s-waiting-for-you::before { background: var(--state-waiting-for-you-line); }
-.asset-panel .stage-pick.s-blocked::before { background: var(--state-blocked-line); }
-.asset-panel .stage-pick.s-done::before { background: var(--state-done-line); }
-.asset-panel .stage-pick.s-failed::before { background: var(--state-failed-line); }
+.asset-panel .stage-pick.s-queued::before {
+  background: var(--state-queued-line);
+}
+.asset-panel .stage-pick.s-running::before {
+  background: var(--state-running-line);
+}
+.asset-panel .stage-pick.s-waiting-for-you::before {
+  background: var(--state-waiting-for-you-line);
+}
+.asset-panel .stage-pick.s-blocked::before {
+  background: var(--state-blocked-line);
+}
+.asset-panel .stage-pick.s-done::before {
+  background: var(--state-done-line);
+}
+.asset-panel .stage-pick.s-failed::before {
+  background: var(--state-failed-line);
+}
 .asset-panel .asset-stage h2 {
   font-size: 15px;
 }
