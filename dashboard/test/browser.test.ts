@@ -468,6 +468,14 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
+  test("the machine panel sits under the places, as on the Main board", async () => {
+    await at(desktop, "/overview");
+    const gap = await browser.evaluate<number>(
+      `document.querySelector("#side .machine-pill").getBoundingClientRect().top - document.querySelector("#side .side-nav").getBoundingClientRect().bottom`,
+    );
+    assert.ok(gap >= 0 && gap <= 32, `the machine panel is ${gap}px under the places`);
+  });
+
   test("Settings is one full-size entry in the sidebar, marked on its own page", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ["/overview", "/settings"]) {

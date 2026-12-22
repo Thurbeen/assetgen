@@ -3354,7 +3354,7 @@ const decideInReview = (asset: string, batch: string) =>
 const stepDecision = (asset: string, run: Run, step: Step) =>
   awaitsReview(run.steps, step) ? decideInReview(asset, run.batch) : stepActions(asset, run, step);
 
-function stepActions(asset: string, run: Run, step: Step): string {
+function stepActions(asset: string, run: Run, step: Step, around = (buttons: string) => `<div class="row">${buttons}</div>`): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
   if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";
@@ -3368,8 +3368,8 @@ function stepActions(asset: string, run: Run, step: Step): string {
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    <div class="row"><button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
-    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
+    ${around(`<button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>
+    <button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>`)}</div>`;
 }
 
 const isPoint = (point: unknown): point is [number, number] =>
@@ -3706,13 +3706,18 @@ function inboxDetail(item: InboxItem, label: string): string {
   if (!run || !step) return `${top}${waitingFor("review", "Loading…")}`;
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
-  const nextBox = `<div class="inbox-next"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
-  const actions = stepActions(item.asset, run, step);
+  const nextText = `<div class="inbox-next-text"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
+  let buttonsInNextBox = false;
+  const nextBox = (buttons: string) => {
+    buttonsInNextBox = buttons !== "";
+    return `<div class="inbox-next">${nextText}${buttons}</div>`;
+  };
+  const actions = stepActions(item.asset, run, step, nextBox);
   const doors = doorsOf(item.stage === PREVIEW_STAGE ? ["review.inbox", "review.pick"] : ["review.stage"], {
     project: state.summary?.project.id,
     fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
   });
-  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${nextBox}${doorsPanel(doors, "The same decision for an agent")}`;
+  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${buttonsInNextBox ? "" : nextBox("")}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
 function waitingPill(linked: boolean): string {
