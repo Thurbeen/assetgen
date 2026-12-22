@@ -13,6 +13,7 @@ const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 const WAITING = Array.from({ length: 60 }, (_, i) => `widget_${String(i + 1).padStart(2, "0")}`);
 const LATER = ["kettle", "ladder"];
 const VIEWS = ["front", "back", "left", "right"];
+const GESTURE_GAP_MS = 400;
 
 const CORAL = `(() => {
   const visible = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none"; };
@@ -108,7 +109,10 @@ describe("Review shows one decision at a time on a lit stage", {
     await browser.key("ArrowLeft");
     await browser.until(`document.querySelector('.inbox-detail h2').textContent === ${JSON.stringify(first)}`, "back");
     await browser.key("ArrowRight");
-    await browser.until(`document.querySelector('.inbox-detail h2').textContent === ${JSON.stringify(second)}`, "again");
+    await browser.until(
+      `document.querySelector('.inbox-detail h2').textContent === ${JSON.stringify(second)}`,
+      "again",
+    );
     await browser.key("a");
     await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
     await browser.until(`!document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]')`, "it leaves");
@@ -128,15 +132,21 @@ describe("Review shows one decision at a time on a lit stage", {
     assert.ok(approve.top >= 0 && approve.bottom <= PHONE.height && approve.hit, JSON.stringify(approve));
     assert.equal(await browser.evaluate<number>("document.querySelectorAll('.rv-dots button').length"), 4);
     assert.match(await browser.evaluate<string>(SHOWN), /front\.png$/);
+    const pause = () => new Promise((settled) => setTimeout(settled, GESTURE_GAP_MS));
     await browser.tap(".rv-dots button:nth-child(3)");
     await browser.until(`(${SHOWN}).endsWith("left.png")`, "the left view by its dot");
     const box = await browser.evaluate<{ x: number; y: number; w: number }>(
       `(() => { const r = document.querySelector('.rv-stage').getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2, w: r.width }; })()`,
     );
-    await browser.drag({ x: box.x + box.w * 0.8, y: box.y }, { x: box.x + box.w * 0.2, y: box.y });
+    const swipeLeft = async () => {
+      await pause();
+      await browser.drag({ x: box.x + box.w * 0.8, y: box.y }, { x: box.x + box.w * 0.2, y: box.y });
+    };
+    await swipeLeft();
     await browser.until(`(${SHOWN}).endsWith("right.png")`, "the right view by a swipe");
-    await browser.drag({ x: box.x + box.w * 0.8, y: box.y }, { x: box.x + box.w * 0.2, y: box.y });
+    await swipeLeft();
     await browser.until(`(${SHOWN}).endsWith("front.png")`, "round again to the front");
+    await pause();
     await browser.tap(".rv-dots button:nth-child(2)");
     await browser.until(`(${SHOWN}).endsWith("back.png")`, "the back view by its dot");
   });

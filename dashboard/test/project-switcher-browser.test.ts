@@ -51,7 +51,7 @@ describe("the project switcher, and each project's state kept apart", {
   });
 
   test("the switcher sits at the top of the page beside the project's mark, with its name and colour, and opens from the keyboard", async () => {
-    await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.inbox')");
+    await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.rv')");
     const top = await browser.evaluate<{ first: string; name: string; chip: string }>(
       `({ first: [...document.querySelector('#bar').children].map((e) => e.className).join(" "), name: document.querySelector('${switcher} summary b').textContent, chip: getComputedStyle(document.querySelector('${switcher} summary .project-chip')).backgroundColor })`,
     );
@@ -91,7 +91,7 @@ describe("the project switcher, and each project's state kept apart", {
   });
 
   test("switching keeps the kind of page, and the tab names the project", async () => {
-    await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.inbox')");
+    await browser.open(`${dashboard.base}/p/meadow/review`, "document.querySelector('.rv')");
     assert.match(await browser.evaluate<string>("document.title"), /^\(3 waiting for you\) Review · Meadow · /);
     await browser.evaluate(`document.querySelector('${switcher} summary').click()`);
     await browser.until(`document.querySelector('${switcher}').open`, "the switcher opens on a click");

@@ -602,6 +602,21 @@ describe("thurcast dashboard in a browser", {
     await browser.until("document.querySelector('.stepper span').textContent.startsWith('1 of 3')", "the undo");
   });
 
+  test("Review approves drawn views on its stage with a stamp, and the same undo as the image review", async () => {
+    await at(desktop, "/review");
+    await browser.until(
+      "document.querySelector('.rv-stage img') && document.querySelector('[data-action=inbox-approve-images]')",
+      "drawn views on the stage",
+    );
+    const shown = "document.querySelector('.inbox-detail h2').textContent";
+    const first = await browser.evaluate<string>(shown);
+    await browser.key("a");
+    await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
+    await browser.until(`${shown} !== ${JSON.stringify(first)}`, "the next asset");
+    await browser.evaluate("document.querySelector('.toast .btn').click()");
+    await browser.until(`${shown} === ${JSON.stringify(first)}`, "the undo brings it back");
+  });
+
   test("the comment box and the view tags stay above a phone keyboard", async () => {
     for (const viewport of phones) {
       await at(viewport, "/review?gate=images");
