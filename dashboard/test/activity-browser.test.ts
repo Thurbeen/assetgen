@@ -44,10 +44,11 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
   let base: string;
   let server: ChildProcess;
   let browser: Browser;
+  let store: string;
 
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "thurcast-activity-"));
-    const { store } = makeWorld();
+    ({ store } = makeWorld());
     writeJson(join(store, "_pipeline", "settings.json"), {
       version: 3,
       rentals: {
@@ -118,7 +119,22 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
         "/p/orchard/activity",
         `#${section}`,
       ]);
+      await browser.until(
+        `Math.abs(document.getElementById(${JSON.stringify(section)}).getBoundingClientRect().top) < 40`,
+        `${from}: the ${section} section at the top of the window`,
+      );
     }
+  });
+
+  test("a GPU rented while the page is open shows in Rentals and in its account's spend, with the ceiling warning", async () => {
+    await browser.open(`${base}/p/orchard/activity`, ACTIVITY_READY);
+    rentedPod(store, "b", "studio");
+    await browser.until(
+      "document.querySelector('#rentals .account-spend li')?.textContent.includes('$72.00') && document.querySelectorAll('#rentals .rental').length === 2",
+      "the second pod and its spend",
+      15000,
+    );
+    assert.ok(await browser.evaluate<boolean>("!!document.querySelector('#rentals .ceiling-warning')"));
   });
 
   test("the Pipeline page shows no rented GPU and no spend", async () => {

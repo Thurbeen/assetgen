@@ -1889,15 +1889,6 @@ details.rules ul {
   border-radius: 3px;
   background: linear-gradient(to top, var(--arcane) var(--load), var(--surface-2) var(--load));
 }
-.device-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  align-items: center;
-}
-.device-row b {
-  margin-right: 4px;
-}
 
 @media (max-width: 1100px) {
   :root {

@@ -626,12 +626,12 @@ const ROUTE_PATH = Object.fromEntries(ROUTES.map((r) => [r, routeHref(r)])) as R
 const placeOf = (r: Route): Place => PLACES[PAGE[r].place];
 const inSettings = (r: Route) => PAGE[r].place === "settings";
 
-let hashToShow = "";
+let hashToShow = location.hash.slice(1);
 
 function showHash() {
   const target = hashToShow && document.getElementById(hashToShow);
   if (!target) return;
-  hashToShow = "";
+  if (!pageLoading) hashToShow = "";
   target.scrollIntoView({ block: "start" });
 }
 
@@ -686,7 +686,19 @@ async function refreshFleet() {
   announceTasks(state.fleet);
 }
 
+let pageLoading = true;
+
 async function load(force = false) {
+  pageLoading = true;
+  try {
+    await loadPage(force);
+  } finally {
+    pageLoading = false;
+    render();
+  }
+}
+
+async function loadPage(force: boolean) {
   const r = route();
   void loadTimeline(force);
   if (r === "qa" && (force || !state.findings))
@@ -746,7 +758,6 @@ async function load(force = false) {
     editsPipeline(r) ? loadPipeline(force) : undefined,
     r === "rental" || r === "compute" || r === "runs" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
-  render();
 }
 
 let shownRoute: Route | undefined;
@@ -3965,9 +3976,10 @@ const RUNS_REFRESH_MS = 5000;
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
   if (route() !== "runs" || typing || state.stepSending || document.hidden) return;
-  getJson<StepsReport>("/api/steps")
-    .then((report) => {
-      if (JSON.stringify(report) === JSON.stringify(state.steps)) return;
+  const spend = accountSpend();
+  Promise.all([getJson<StepsReport>("/api/steps"), loadRental(true)])
+    .then(([report]) => {
+      if (JSON.stringify(report) === JSON.stringify(state.steps) && accountSpend() === spend) return;
       state.steps = report;
       render();
     })

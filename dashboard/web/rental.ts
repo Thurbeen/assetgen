@@ -118,7 +118,7 @@ function doors(state: RentalPageState): Record<Door, string> {
 }
 
 export function accountSpend(): string {
-  if (!loaded?.accounts.length) return "";
+  if (!loaded || loaded.accounts.length < 2) return "";
   const row = (account: RentalAccountView) =>
     `<li data-account="${esc(account.id)}"><span class="ellipsis"><b>${esc(account.label)}</b> <span class="mono">${esc(account.provider)}</span></span><span class="mono">${usd(account.spent)} spent${account.ceiling === null ? "" : ` of ${usd(account.ceiling)}`}${account.enabled ? "" : " · off"}</span></li>`;
   return `<section class="card account-spend" aria-label="Spend per account">
