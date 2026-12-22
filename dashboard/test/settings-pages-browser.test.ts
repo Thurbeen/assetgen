@@ -42,13 +42,13 @@ const SECTIONS = [
   "Pipeline",
   "Step kinds",
   "Compute",
-  "GPU rental",
   "Gates",
   "Storage",
   "Limits and routing",
+  "Style",
+  "GPU rental",
   "Projects",
   "Agents and access",
-  "Style",
 ];
 
 const ROWS = "document.querySelector('.pf-row')";

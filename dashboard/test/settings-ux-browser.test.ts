@@ -233,13 +233,13 @@ describe("the settings pages in a browser", {
       "Pipeline",
       "Step kinds",
       "Compute",
-      "GPU rental",
       "Gates",
       "Storage",
       "Limits and routing",
+      "Style",
+      "GPU rental",
       "Projects",
       "Agents and access",
-      "Style",
     ]);
     assert.equal(
       await browser.evaluate<number>(

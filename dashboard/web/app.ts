@@ -423,6 +423,7 @@ const state = {
   fleet: undefined as FleetTask[] | undefined,
   agentAccess: undefined as AgentAccess | undefined,
   start: undefined as StartReport | undefined,
+  switcherOpen: false,
   settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
@@ -728,14 +729,50 @@ const countBadge = (item: NavItem) =>
   item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
+const PROJECT_ID = decodeURIComponent(BASE.slice("/p/".length));
+
+function projectHue(id: string): number {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 360;
+  return hash;
+}
+
+const projectChip = (id: string) =>
+  `<span class="project-chip" style="--chip-hue: ${projectHue(id)}" aria-hidden="true"></span>`;
+
+function projectCounts(id: string): string {
+  const project = state.start?.projects.find((p) => p.id === id);
+  if (!project) return "…";
+  const waiting = project.states["waiting-for-you"];
+  const running = project.states.running;
+  const parts = [waiting ? `${waiting} waiting` : "", running ? `${running} running` : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "nothing waits";
+}
+
 function projectSwitcher(): string {
   const summary = state.summary;
   if (!summary) return "";
-  if (summary.projects.length < 2) return `<div class="project-name ellipsis">${esc(summary.project.name)}</div>`;
-  const options = summary.projects
-    .map((p) => `<option value="${esc(p.id)}"${p.id === summary.project.id ? " selected" : ""}>${esc(p.name)}</option>`)
+  const samePage = routeHref(route()).slice(BASE.length);
+  const projects = summary.projects
+    .map(
+      (p) =>
+        `<li><a href="/p/${encodeURIComponent(p.id)}${samePage}"${p.id === summary.project.id ? ` aria-current="true"` : ""}>${projectChip(p.id)}<b>${esc(p.name)}</b><span class="switcher-counts mono">${projectCounts(p.id)}</span></a></li>`,
+    )
     .join("");
-  return `<label class="project"><span class="sr-only">Project</span><select data-project>${options}</select></label>`;
+  return `<details class="switcher"${state.switcherOpen ? " open" : ""}><summary aria-label="Project: ${esc(summary.project.name)}. Switch project">${projectChip(summary.project.id)}<b>${esc(summary.project.name)}</b><span class="switcher-caret" aria-hidden="true">▾</span></summary>
+    <ul class="switcher-list">${projects}<li><a href="/welcome" data-wizard><b>New project</b><span class="mono note">set up another store</span></a></li></ul></details>`;
+}
+
+function toggleSwitcher(open: boolean) {
+  state.switcherOpen = open;
+  if (open)
+    getJson<StartReport>("/api/start").then(
+      (start) => {
+        state.start = start;
+        render();
+      },
+      () => undefined,
+    );
 }
 
 function titleCounts(): string {
@@ -977,7 +1014,7 @@ function render() {
   showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${titleCounts()}${[routeLabel(r), state.summary?.projects.length && state.summary.projects.length > 1 ? state.summary.project.name : "", state.summary?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
+  document.title = `${titleCounts()}${[routeLabel(r), state.summary?.project.name ?? "", state.summary?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -1587,26 +1624,34 @@ const concernSection = (id: Concern) => ({
   hint: CONCERNS[id].hint,
   href: () => ROUTE_PATH[id],
 });
-const SETTINGS_SECTIONS: { id: string; label: string; hint: string; href: () => string }[] = [
+type SettingsSection = { id: string; label: string; hint: string; href: () => string };
+const PROJECT_SECTIONS: SettingsSection[] = [
   { id: "pipeline", label: "Pipeline", hint: "stages and their order", href: () => ROUTE_PATH.pipeline },
   concernSection("step-kinds"),
   concernSection("compute"),
-  { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => `${ROUTE_PATH.settings}#compute` },
   concernSection("gates"),
   concernSection("storage"),
   concernSection("limits"),
+  { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.overview },
+];
+const APP_SECTIONS: SettingsSection[] = [
+  { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => `${ROUTE_PATH.settings}#compute` },
   { id: "projects", label: "Projects", hint: "stores this app serves", href: () => `${ROUTE_PATH.settings}#project` },
   { id: "agents", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.fleet },
-  { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.overview },
 ];
 const SETTINGS_ANCHOR_SECTION: Record<string, string> = { compute: "rental", project: "projects" };
 
 function settingsShell(here: string, content: string): string {
-  const nav = SETTINGS_SECTIONS.map(
-    (s) =>
-      `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}><b>${s.label}</b><small class="mono">${s.hint}</small></a>`,
-  ).join("");
   const project = state.summary?.project.name ?? "";
+  const links = (sections: SettingsSection[]) =>
+    sections
+      .map(
+        (s) =>
+          `<a href="${s.href()}" data-nav${s.id === here ? ` aria-current="page"` : ""}><b>${s.label}</b><small class="mono">${s.hint}</small></a>`,
+      )
+      .join("");
+  const nav = `<div data-scope="project"><h2 class="mono">This project${project ? ` · ${esc(project)}` : ""}</h2>${links(PROJECT_SECTIONS)}</div>
+    <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS)}</div>`;
   return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1>
 <p class="settings-lead">One page per concern, each with its own address. Every page says which file it writes and shows the command and the route that do the same.</p></header>
 <div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
@@ -1990,12 +2035,22 @@ document.addEventListener(
   (event) => {
     if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("provenance"))
       state.provenanceOpen = event.target.open;
+    if (
+      event.target instanceof HTMLDetailsElement &&
+      event.target.classList.contains("switcher") &&
+      event.target.open !== state.switcherOpen
+    )
+      toggleSwitcher(event.target.open);
   },
   true,
 );
 
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
+  if (state.switcherOpen && !target.closest(".switcher")) {
+    toggleSwitcher(false);
+    render();
+  }
   if (app.classList.contains("side-open") && !regions.side.contains(target)) {
     event.preventDefault();
     return openSidebar(false);
@@ -2147,10 +2202,6 @@ document.addEventListener("change", (event) => {
   if (editsPipeline(route()) && handlePipelineChange(target)) return;
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
-  if (target.matches("select[data-project]"))
-    location.assign(
-      `/p/${encodeURIComponent((target as HTMLSelectElement).value)}${routeHref(route()).slice(BASE.length)}`,
-    );
 });
 
 document.addEventListener("keydown", (event) => {
@@ -2158,6 +2209,12 @@ document.addEventListener("keydown", (event) => {
     event.target instanceof HTMLTextAreaElement ||
     event.target instanceof HTMLInputElement ||
     event.target instanceof HTMLSelectElement;
+  if (state.switcherOpen && event.key === "Escape") {
+    toggleSwitcher(false);
+    render();
+    document.querySelector<HTMLElement>("#side .switcher summary")?.focus();
+    return;
+  }
   if (app.classList.contains("side-open")) {
     if (event.key === "Escape") openSidebar(false);
     return;
@@ -3319,7 +3376,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
 type WorkflowNode = WorkflowGraph["nodes"][number];
 type StageRow = { stage: Stage; nodes: WorkflowNode[] };
 
-const WORKFLOW_VIEW_KEY = "workflow-view";
+const WORKFLOW_VIEW_KEY = `workflow-view:${PROJECT_ID}`;
 const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
 
 const PLACE_OF_LANE = { home: "local-gpu", rented: "rented-gpu", cpu: "local-cpu" } as const;

@@ -84,7 +84,9 @@ The left menu is always shown on a wide window. It holds the project switcher, t
 | Capabilities | `/capabilities` | what the file, the CLI and the API can each do |
 | Settings | `/settings` | one page per concern |
 
-Each place's title is its menu label, and a Settings page's title is its entry in the Settings list. On a window 760 px wide or 500 px tall or less, a menu button opens the menu, and following an entry closes it.
+Each place's title is its menu label, and a Settings page's title is its entry in the Settings list. The browser tab reads the page, then the project, then the app's title, with what runs and waits first.
+
+The project switcher tops the menu: the project's name and its colour chip, a colour taken from the project id. Opening it, by click or by Enter or Space on the button, lists every project with what waits and what runs in it (`/api/start`), then New project, which opens the setup wizard. Picking a project opens the same kind of page in it, so Review leads to that project's Review; Escape or a click outside closes the list. Every page and its data live under `/p/<project id>/`, so switching loads the other project afresh and nothing from the first shows; what the page remembers in the browser (the Pipeline view: stages or steps) is kept per project. Settings lists this project's sections (Pipeline, its concerns and Style) under the project's name, and the sections every project shares (GPU rental, Projects, Agents and access) under All projects. On a window 760 px wide or 500 px tall or less, a menu button opens the menu, and following an entry closes it.
 
 Every earlier URL answers 302 with its new place, keeping its query except the keys the new place sets itself: `/`, `/start`, `/home` and `/workflow` go to `/pipeline`; `/gallery` to `/assets`; `/review/waiting`, `/review/approved` and `/review/all` to `/assets?filter=…`; `/runs` to `/activity`; `/monitor`, `/monitor/qa` and `/overview` to `/activity?tab=gpu|qa|overview`; `/fleet` to `/agents`. Without a project in the path they go to the first project.
 

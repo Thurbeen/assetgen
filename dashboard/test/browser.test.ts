@@ -277,7 +277,7 @@ const SIDEBAR = `(() => {
   const entries = [...side.querySelectorAll("[data-entry]")];
   return {
     shown: side !== null && visible(side) && side.getBoundingClientRect().left === 0,
-    top: [...side.querySelector(".side-head").children].map((e) => e.matches(".brand") ? "brand " + e.querySelector("img.sigil").getAttribute("src") : e.matches(".project, .project-name") ? "project" : e.tagName),
+    top: [...side.querySelector(".side-head").children].map((e) => e.matches(".brand") ? "brand " + e.querySelector("img.sigil").getAttribute("src") : e.matches(".switcher") ? "switcher" : e.tagName),
     entries: entries.filter(visible).map((e) => e.dataset.entry),
     inView: entries.filter(visible).every((e) => { const r = e.getBoundingClientRect(); const scrolls = side.scrollHeight > side.clientHeight; return r.left >= 0 && r.right <= innerWidth + 1 && (scrolls || (r.top >= 0 && r.bottom <= innerHeight + 1)); }),
     current: entries.filter((e) => e.matches("[aria-current]")).map((e) => e.dataset.entry),
@@ -358,7 +358,7 @@ describe("thurcast dashboard in a browser", {
         await at(viewport, route);
         const side = await browser.evaluate<Sidebar>(SIDEBAR);
         assert.ok(side.shown, `${viewport.name} ${route}: the sidebar shows at the left edge`);
-        assert.deepEqual(side.top, ["brand /icon-small.svg", "project"], `${viewport.name} ${route}: its top`);
+        assert.deepEqual(side.top, ["brand /icon-small.svg", "switcher"], `${viewport.name} ${route}: its top`);
         assert.deepEqual(side.entries, SIDEBAR_ENTRIES, `${viewport.name} ${route}: its entries`);
         assert.ok(side.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
         assert.deepEqual(side.current, [placeOf(route)], `${viewport.name} ${route}: the current page is marked`);
@@ -381,7 +381,7 @@ describe("thurcast dashboard in a browser", {
         const open = await browser.evaluate<Sidebar>(SIDEBAR);
         assert.deepEqual(open.entries, SIDEBAR_ENTRIES, `${viewport.name} ${route}: one tap shows every entry`);
         assert.ok(open.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
-        assert.deepEqual(open.top, ["brand /icon-small.svg", "project"], `${viewport.name} ${route}: its top`);
+        assert.deepEqual(open.top, ["brand /icon-small.svg", "switcher"], `${viewport.name} ${route}: its top`);
         await browser.evaluate(`document.querySelector('#side [data-entry="Activity"]').click()`);
         await browser.until("location.pathname === '/p/default/activity'", "the Activity page");
         const after = await browser.evaluate<Sidebar>(SIDEBAR);
