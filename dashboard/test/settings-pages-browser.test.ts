@@ -163,7 +163,7 @@ describe("one settings page per pipeline concern, in a browser", {
       const api = await door("API");
       assert.match(api, /POST .*\/api\/pipeline .*\n +\{"pipeline":/, api);
       assert.match(await door("CLI"), /thurcast pipeline save pipeline\.json --project 'orchard'/);
-      assert.match(await door("API"), /POST \/p\/orchard\/api\/pipeline/);
+      assert.match(api, /POST \/p\/orchard\/api\/pipeline/);
       const unnamed = await browser.evaluate<string[]>(
         `[...document.querySelectorAll('.pf-row select, .pf-row input, .pf-row [role="group"]')].filter((el) => !el.getAttribute('aria-label')?.trim()).map((el) => el.outerHTML.slice(0, 60))`,
       );
@@ -478,5 +478,6 @@ describe("one settings page per pipeline concern, in a browser", {
       "the new bulk root on the page",
     );
     assert.equal(JSON.parse(readFileSync(config, "utf8")).bulk_root, bulkRoot);
+    assert.match(await door("CLI"), /settings set bulk-root /);
   });
 });

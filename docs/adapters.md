@@ -23,7 +23,7 @@ The template is the round's batch without `round` and `assets`. Its stage that w
 ## Rounds
 
 - Only approvals made after the loop exists count, once per asset, stage and round: approving the same record again adds nothing. An approval that later turns void still counts.
-- With `every` at 50, the 50th new approval queues the next round. The round is a batch named `adapters-<loop>-N` for one asset `<loop>-N`, so it shows on the Activity page like any run, and the workflow view's adapter lane lists it.
+- With `every` at 50, the 50th new approval queues the next round. The round is a batch named `adapters-<loop>-N` for one asset `<loop>-N`, so it shows on the Activity page like any run, and the Pipeline page's adapter-training stage lists it.
 - A round stays `training` until its training record passes its stage's gate. Then it settles once: `keep` when the verdict starts with `keep` and the metrics hold an evaluation against the baseline, `drop` otherwise. A settled round never changes, so a redo of its training cannot swap the kept adapter.
 
 ## Image jobs

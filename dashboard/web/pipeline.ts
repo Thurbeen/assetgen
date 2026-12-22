@@ -77,7 +77,7 @@ const ON_FAIL = [
 const SOURCE_TEXT = {
   store: "saved in this store",
   project: "from the project config",
-  workflow: "made from the project config's workflow",
+  workflow: "made from the project config's stages",
   default: "the default: nothing saved yet",
 };
 const NUMBERS = [
@@ -539,7 +539,7 @@ ${field(
 )}
 ${field("When it fails", `<select data-pipeline-field="on_fail"${off}>${ON_FAIL.map(([v, l]) => option(v, l, stage.on_fail)).join("")}</select>`)}
 </div>
-<label class="pl-check"><input type="checkbox" data-pipeline-field="board"${stage.board === false ? "" : " checked"}${off}> Show as a column on the board</label>
+<label class="pl-check"><input type="checkbox" data-pipeline-field="board"${stage.board === false ? "" : " checked"}${off}> Show this stage on the board</label>
 <label class="pl-check"><input type="checkbox" data-pipeline-field="optional"${stage.optional ? " checked" : ""}${off}> Assets may skip this stage</label>
 </details>`;
 }
@@ -630,7 +630,7 @@ export function pipelineBody(context: PipelineContext): string {
     ? ""
     : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. To edit the pipeline here, set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
   return `<div class="pipeline-editor${state.editable ? "" : " is-read-only"}">
-<p class="pl-intro">The board draws one column per stage, in this order. Each save is a new version, and assets keep the results they have. <span class="muted">In use: ${version}${SOURCE_TEXT[state.source]}.</span></p>
+<p class="pl-intro">The board shows every stage, in this order. Each save is a new version, and assets keep the results they have. <span class="muted">In use: ${version}${SOURCE_TEXT[state.source]}.</span></p>
 ${lock}${problemList(problemsOf(undefined))}
 <ol class="pl-preview" aria-label="Board preview">${preview}</ol>
 <div class="pl-layout">

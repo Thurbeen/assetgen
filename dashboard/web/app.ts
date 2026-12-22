@@ -1395,6 +1395,15 @@ const STATUS_LABEL: Record<AssetStatus, string> = {
   approved: "Approved",
   "not-ready": "Not through QA",
 };
+const STATUS_STATE: Record<AssetStatus, ChipState> = {
+  "to-review": "waiting-for-you",
+  partly: "waiting-for-you",
+  waiting: "queued",
+  approved: "done",
+  "not-ready": "blocked",
+};
+const statusChip = (status: AssetStatus) =>
+  `<span class="badge state-chip s-${STATUS_STATE[status]}" data-state="${STATUS_STATE[status]}" data-review-status="${status}">${STATUS_LABEL[status]}</span>`;
 const QA_LABEL: Record<QaStatus, string> = { open: "Open findings", closed: "Findings closed", none: "No findings" };
 
 function allAssets(): Asset[] {
@@ -1650,7 +1659,7 @@ function reviewView(): string {
     <div class="panel">
       <h2>${kindIcon(item.kind)}${esc(item.asset)}${rigPose ? ` <span class="chip">rig pose</span>` : ""}</h2>
       <div class="meta">${esc(item.kind ?? "")} · round ${esc(item.round)} · ${views.length} views · drawn ${time(item.newest)}</div>
-      ${asset ? `<div class="meta"><span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
+      ${asset ? `<div class="meta">${statusChip(asset.status)}${approvedViews.length && !settled ? ` ${approvedViews.length} of ${views.length} views approved` : ""}</div>` : ""}
       ${rigPose ? "" : qaSummary(item, asset)}
       ${besidePanel(item)}
       ${rigPose ? rigPoseRulesPanel(item.rules) : rulesPanel(item.rules)}
@@ -1759,7 +1768,7 @@ function galleryView(): string {
     return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}">
       ${t.image ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(t.image, 160)}" alt="">` : `<span class="tile-blank" aria-hidden="true"></span>`}
       <span class="asset-name">${kindIcon(t.kind)}<span>${esc(t.asset)}</span></span>
-      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? `<span class="chip st-${t.status}">${STATUS_LABEL[t.status]}</span>` : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>`;
   };
   const grid = tiles.length
@@ -1846,7 +1855,7 @@ function galleryAssetView(): string {
   <article class="gallery-asset">
     <div class="gallery-head">
       <div><h2>${kindIcon(timeline.kind)}${esc(id)}</h2>
-      <div class="meta">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")} · ${current.length} ${current.length === 1 ? "view" : "views"}${asset ? ` <span class="chip st-${asset.status}">${STATUS_LABEL[asset.status]}</span>${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""}</div></div>
+      <div class="meta">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")} · ${current.length} ${current.length === 1 ? "view" : "views"}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""}</div></div>
       ${asset ? `<a class="btn to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} Review this asset</a>` : ""}
     </div>
     <div class="gallery-views">${current
@@ -3603,7 +3612,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
   ].join("");
   return `<aside class="card graph-panel" aria-label="Details of ${esc(node.label)}" data-panel="${esc(node.id)}">
     <div class="lane-head"><h2>${esc(node.label)}</h2><button class="btn ghost" data-action="graph-close" aria-label="Close the details of ${esc(node.label)}">Close</button></div>
-    <p class="mono note">${KIND_TITLE[node.kind]} · ${node.runs === "rental" ? "runs on a rental" : "runs here"}${node.lane ? ` · lane ${esc(node.lane.label)}` : ""}</p>
+    <p class="mono note">${KIND_TITLE[node.kind]} · ${node.runs === "rental" ? "runs on a rental" : "runs here"}${node.lane ? ` · stage ${esc(node.lane.label)}` : ""}</p>
     <p>${counts || `<span class="mono note">Nothing has reached this step yet.</span>`}</p>
     ${node.blocked.length ? `<ul class="blocked-reasons" aria-label="Why it is blocked">${node.blocked.map((reason) => `<li>${icon("alert", "sm")} ${esc(reason)}</li>`).join("")}</ul>` : ""}
     ${agents ? `<ul class="lane-pods" aria-label="Agents">${agents}</ul>` : ""}
@@ -3720,7 +3729,7 @@ function stageRow(row: StageRow, n: number, picked: string | undefined): string 
 }
 
 const LEGEND_ORDER: ChipState[] = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
-const stageLegend = `<p class="stage-legend note">${LEGEND_ORDER.map((name) => `<span><span class="state-chip stage-asset-mark s-${name}" aria-hidden="true"></span> ${esc(CHIP_LABEL[name])}</span>`).join("")}<span class="stage-legend-gate">Dashed column = a gate: assets stop until someone decides.</span></p>`;
+const stageLegend = `<p class="stage-legend note">${LEGEND_ORDER.map((name) => `<span><span class="state-chip stage-asset-mark s-${name}" aria-hidden="true"></span> ${esc(CHIP_LABEL[name])}</span>`).join("")}<span class="stage-legend-gate">Dashed stage = a gate: assets stop until someone decides.</span></p>`;
 
 function pickedStage(pipeline: PipelineState): Stage | undefined {
   const shown = shownStages(pipeline.pipeline.stages);
@@ -3874,7 +3883,7 @@ function workflowView(): string {
   const intro = (tools = "") =>
     placeIntro(
       `pipeline${pipeline ? ` version ${pipeline.version} · ${stageCount} stages` : ""}${current ? ` · ${current.assets} ${current.assets === 1 ? "asset" : "assets"}` : ""}`,
-      "One list of stages is the board, the workflow and the settings. A column is a stage: each says what it does, where it runs, who decides and where its files land.",
+      "One list of stages is the board, the pipeline and the settings. Each stage says what it does, where it runs, who decides and where its files land.",
       tools,
     );
   if (!report || !pipeline) return `${intro()}${waitingFor("queue", "Loading the pipeline…")}`;

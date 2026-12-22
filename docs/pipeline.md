@@ -1,6 +1,6 @@
 # Pipeline
 
-A project's pipeline is its list of stages, left to right. The board draws one column per stage, every asset row gets a strip with one cell per stage, and the counts on every surface are counted per stage from the same list. Nothing about a stage is fixed: its name, its kind, the batch stages it covers, where they run, its limits and where an asset goes next are all settings.
+A project's pipeline is its list of stages, left to right. The board shows every stage left to right, every asset row gets a strip with one cell per stage, and the counts on every surface are counted per stage from the same list. Nothing about a stage is fixed: its name, its kind, the batch stages it covers, where they run, its limits and where an asset goes next are all settings.
 
 | What | Where |
 | --- | --- |
@@ -30,7 +30,7 @@ A project's pipeline is its list of stages, left to right. The board draws one c
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `label` | The column's id and the name every surface shows. |
+| `id`, `label` | The stage's id and the name every surface shows. |
 | `kind` | `run`: a worker does it. `gate`: someone decides before assets go on. `agent`: an agent does it. |
 | `steps` | The batch stages it covers, in order. A gate lists the stages whose owner approval it is. A batch stage belongs to one run or agent stage only. |
 | `step_kind` | What kind of step it is: `image-generator`, `3d-generator`, `texture-generator`, `cutout`, `retopology`, `bake`, `rig` or `review`. A gate is a `review`. Each kind has its own icon on every surface that shows the stage. |
@@ -40,7 +40,7 @@ A project's pipeline is its list of stages, left to right. The board draws one c
 | `input`, `output` | What it takes in and hands on. `asset list` is what the first stage gets. |
 | `tries`, `keep`, `parallel`, `timeout_min`, `cost_cap` | Tries per asset, how many it keeps, jobs at once, minutes per job, dollars per asset. |
 | `on_pass`, `on_fail` | Where an asset goes after it: `next`, `done` or a stage id; and `retry-once`, `retry-3`, `back`, `block` or `skip`. |
-| `board`, `optional` | `false` hides the column (the strips still count it); `true` lets an asset skip it. |
+| `board`, `optional` | `false` hides the stage on the board (the strips still count it); `true` lets an asset skip it. |
 
 The board, the strips and the counts follow `id`, `label`, `kind`, `steps` and `board`. `tries`, `keep`, `on_pass`, `on_fail`, `cost_cap`, `optional`, `worker` and `model` are recorded with each version and not read by the runner yet.
 
@@ -70,7 +70,7 @@ The step kinds and the gate map to their icons in one table, `STAGE_ICONS` in `d
 
 1. The newest version saved in the store, `_pipeline/pipeline.json`.
 2. Else the project config's `pipeline`.
-3. Else one made from the project config's `workflow`: each lane becomes a run stage, and each gate follows the last lane it guards.
+3. Else one made from the project config's `workflow`: each of its run groups becomes a run stage, and each gate follows the last stage it guards.
 4. Else the default: Previews, Gate 1: pick a design, Batch A: concept and views, Cutout, Gate 2: approve views, Batch B: shape and texture, Finish: retopology, bake, rig. Adapter training is not a stage.
 
 ## Checks
@@ -79,7 +79,7 @@ A pipeline is refused when it has no stage, an id is used twice, a stage runs no
 
 ## Versions
 
-Each save appends a version to `_pipeline/pipeline.json` and never edits an earlier one. Assets keep the results they already have; the board places them on the new columns at once. Only a runner store is written: a store the runner does not own is read-only here, and its pipeline comes from the project config.
+Each save appends a version to `_pipeline/pipeline.json` and never edits an earlier one. Assets keep the results they already have; the board places them on the new stages at once. Only a runner store is written: a store the runner does not own is read-only here, and its pipeline comes from the project config.
 
 ## From the command line and the API
 
@@ -95,4 +95,4 @@ node core/src/cli.ts pipeline check pipeline.json
 | `GET /p/<project>/api/pipeline` | The pipeline in use, where it comes from, its versions, its problems, the templates and every known batch stage. |
 | `POST /p/<project>/api/pipeline` | `{ "pipeline": {...} }` saves the next version; 400 with the errors when refused, 409 on a store the runner does not own. |
 | `POST /p/<project>/api/pipeline/check` | The problems of a pipeline, without saving it. |
-| `GET /p/<project>/api/board` | Each column's counts per state, each asset's column, state and strip. |
+| `GET /p/<project>/api/board` | Each stage's counts per state, each asset's stage, state and strip. |

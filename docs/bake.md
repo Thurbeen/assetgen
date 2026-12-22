@@ -1,6 +1,6 @@
 # Bake
 
-The `bake` stage moves the look of the dense textured mesh onto the game mesh. Blender's Cycles bakes it, on the CPU, onto the UVs of the low mesh. It places in the `cpu` lane of the [workflow](steps.md#workflow). `bakeStage` and `bakeWorker` in [core/src/workers/blender/index.ts](../core/src/workers/blender/index.ts) add it to a batch.
+The `bake` stage moves the look of the dense textured mesh onto the game mesh. Blender's Cycles bakes it, on the CPU, onto the UVs of the low mesh. It runs in the `cpu` stage of the [pipeline](steps.md#stages). `bakeStage` and `bakeWorker` in [core/src/workers/blender/index.ts](../core/src/workers/blender/index.ts) add it to a batch.
 
 The low mesh is the `retopo` output after the `uvs` stage: QuadWild writes no UVs. A low mesh with no UV set fails the job.
 
