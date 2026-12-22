@@ -28,6 +28,7 @@
 }
 
 :root {
+  --bar-h: 58px;
   --g0: #0d0e11;
   --g1: #15171b;
   --g2: #1d2025;
@@ -110,6 +111,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scroll-padding-top: var(--bar-h);
 }
 html,
 body {
@@ -3597,7 +3599,7 @@ div.stage-col {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 58px;
+  min-height: var(--bar-h);
   background: var(--g0);
   padding: var(--safe-top) calc(var(--pad) + var(--safe-right)) 0 var(--pad);
 }
@@ -3609,8 +3611,11 @@ div.stage-col {
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: calc(66px + var(--safe-bottom));
   }
+  :root {
+    --bar-h: 56px;
+  }
   .appbar {
-    min-height: 56px;
+    min-height: var(--bar-h);
     padding: var(--safe-top) calc(96px + var(--safe-right)) 0 calc(14px + var(--safe-left));
   }
   .app:has(.switcher[open]) .side {
@@ -3695,8 +3700,11 @@ div.stage-col {
   }
 }
 @media (max-height: 500px) {
+  :root {
+    --bar-h: 48px;
+  }
   .appbar {
-    min-height: 48px;
+    min-height: var(--bar-h);
   }
   .stage {
     height: calc(100dvh - 130px - var(--safe-top));
@@ -3802,7 +3810,7 @@ div.stage-col {
 }
 .settings-nav {
   position: sticky;
-  top: 16px;
+  top: calc(var(--bar-h) + 16px);
   display: grid;
   gap: 4px;
 }
@@ -6225,7 +6233,7 @@ div.stage-col {
 }
 .asset-panel {
   position: fixed;
-  inset: 0 0 0 auto;
+  inset: var(--bar-h) 0 0 auto;
   z-index: 40;
   width: min(440px, 42vw);
   overflow-y: auto;
@@ -6308,7 +6316,7 @@ div.stage-col {
 }
 @media (max-width: 760px) and (min-height: 501px) {
   .asset-panel {
-    inset: calc(56px + var(--safe-top)) 0 calc(66px + var(--safe-bottom)) 0;
+    inset: calc(var(--bar-h) + var(--safe-top)) 0 calc(66px + var(--safe-bottom)) 0;
     z-index: 44;
     width: auto;
     padding: 14px var(--pad) 28px;
