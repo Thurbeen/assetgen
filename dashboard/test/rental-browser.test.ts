@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -66,6 +66,9 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
     }));
     browser = await Browser.launch(chromium as string);
     await browser.viewport(VIEWPORTS.find((v) => v.name === "desktop") as Viewport);
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`,
+    });
   });
 
   after(async () => {
@@ -94,6 +97,25 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
       `[...document.querySelectorAll('[data-account] [role="switch"], [data-account] summary')].filter((el) => !el.getAttribute('aria-label')?.trim()).map((el) => el.outerHTML.slice(0, 60))`,
     );
     assert.deepEqual(unnamed, [], "every control names its account");
+  });
+
+  test("the store ceiling shows what is set and is changed on the page", async () => {
+    await browser.open(`${base}/p/orchard/settings/rental`, ROWS);
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('.rental-spend').textContent`),
+      /of a \$50\.00 ceiling/,
+    );
+    await browser.evaluate(`document.querySelector('.rental-spend [data-action="rental-store-ceiling"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] input[name="ceiling"]')`, "the ceiling field");
+    assert.equal(await browser.evaluate<string>(`document.querySelector('dialog[open] input[name="ceiling"]').value`), "50");
+    await browser.evaluate(`document.querySelector('dialog[open] input[name="ceiling"]').value = "75"`);
+    await browser.confirm("the store ceiling");
+    await browser.until(
+      `document.querySelector('.rental-spend')?.textContent.includes('of a $75.00 ceiling')`,
+      "the new ceiling on the page",
+    );
+    const saved = JSON.parse(readFileSync(join(store, "_pipeline", "settings.json"), "utf8"));
+    assert.equal(saved.rentals.ceiling, 75);
   });
 
   test("All fields names the account a rented stage would ask", async () => {

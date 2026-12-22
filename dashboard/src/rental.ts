@@ -75,6 +75,12 @@ function ceilingField(body: unknown): number | undefined {
   return value;
 }
 
+export function setStoreCeiling(config: Config, body: unknown) {
+  const ceiling = ceilingField(body);
+  changeRentals(storeOf(config), ({ ceiling: _, ...rest }) => (ceiling === undefined ? rest : { ...rest, ceiling }));
+  return { ok: true, ceiling: ceiling ?? null };
+}
+
 const THIS_MACHINE = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 function checkBaseUrl(baseUrl: string) {

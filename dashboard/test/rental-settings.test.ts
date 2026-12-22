@@ -139,6 +139,23 @@ test("an agent's request to turn renting on is refused and changes nothing", asy
   assert.deepEqual(settings(), before);
 });
 
+test("a person sets or clears the store ceiling; an agent may not, and the amount must be above 0", async (t) => {
+  const { post, settings, rental } = await world(t);
+
+  assert.equal((await post("rentals", { ceiling: 40 })).status, 200);
+  assert.equal(settings().rentals.ceiling, 40);
+  assert.equal((await rental()).ceiling, 40);
+
+  assert.equal((await post("rentals", { ceiling: 60 }, { "x-thurcast-task": "some-task" })).status, 403);
+  for (const bad of [0, -5, "12"])
+    assert.equal((await post("rentals", { ceiling: bad })).status, 400, String(bad));
+  assert.equal(settings().rentals.ceiling, 40);
+
+  assert.equal((await post("rentals", { ceiling: null })).status, 200);
+  assert.equal("ceiling" in settings().rentals, false);
+  assert.equal((await rental()).ceiling, null);
+});
+
 test("the order, an account's ceiling, disabling and removing are saved; an account with no key cannot be enabled", async (t) => {
   const { spare, post, rental } = await world(t);
   await post("rental/accounts", { id: "spare", provider: "runpod", label: "Spare", baseUrl: spare.url });

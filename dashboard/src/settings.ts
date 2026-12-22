@@ -11,7 +11,7 @@ import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { newestPicture, Refused } from "./review.ts";
-import { rentalAction } from "./rental.ts";
+import { rentalAction, setStoreCeiling } from "./rental.ts";
 import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck, switchFleet } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
@@ -196,6 +196,11 @@ export async function settingsAction(
       }
       return { ok: true };
     });
+  if (action === "rentals" && typeof body === "object" && body !== null && "ceiling" in body) {
+    if (agentTask !== undefined)
+      throw new Refused(403, `only a person sets the rental ceiling, on the GPU rental page; refused for ${agentTask}`);
+    return done("rentals-ceiling", () => setStoreCeiling(config, body));
+  }
   if (action === "rentals") {
     const enabled = (body as { enabled?: unknown } | null)?.enabled;
     if (typeof enabled !== "boolean") throw new Refused(400, "enabled must be true or false");
