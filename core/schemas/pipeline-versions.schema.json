@@ -82,8 +82,8 @@
                     },
                     "account": {
                       "type": "string",
-                      "minLength": 1,
-                      "description": "the rental account a rented-gpu stage asks; any when absent"
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                      "description": "the rental account a rented-gpu stage asks, or any; any when absent"
                     },
                     "storage": {
                       "enum": ["store", "bulk"],

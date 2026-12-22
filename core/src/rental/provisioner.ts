@@ -442,7 +442,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       version: 2,
       name: `${instancePrefix(ensureStoreId(store))}${group.batch.name}-${group.worker.replace(NOT_A_NAME_CHARACTER, "-")}-${Date.now().toString(36)}`,
       provider: provider.name,
-      account: account.id,
+      ...(rentals.accounts === undefined ? {} : { account: account.id }),
       id: null,
       batch: group.batch.name,
       round: group.batch.round,
@@ -741,11 +741,12 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const records = readInstances(store);
       const open = records.filter((record) => record.deleted_at === null);
       const [first] = orderedAccounts(rentals);
-      const asked = new Set([...(first ? [first.id] : []), ...open.map(accountOf)]);
+      const asked = new Set([...orderedAccounts(rentals).map((account) => account.id), ...open.map(accountOf)]);
       if (asked.size === 0 && mustAsk && missingSetting(rentals) === undefined)
         trouble("no account is in rentals.accounts, so no provider was asked which instances exist");
       const swept: Swept[] = [];
-      for (const account of asked) swept.push(...(await sweepIn(account, records, alone, mustAsk, batchStates)));
+      for (const account of asked)
+        swept.push(...(await sweepIn(account, records, alone, mustAsk && account === first?.id, batchStates)));
       return swept;
     },
   };
