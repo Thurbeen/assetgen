@@ -346,7 +346,7 @@ export const CAPABILITIES: Capability[] = [
     core: ["rentals watchdog"],
   }),
   entry("storage.show", "storage", "See the settings: rentals, the ceiling, the key and the folders", {
-    pages: ["/settings/storage", "/settings/rental"],
+    pages: ["/settings/storage", "/settings/rental", "/settings"],
     commands: ["settings get"],
     routes: ["GET /api/settings"],
   }),
