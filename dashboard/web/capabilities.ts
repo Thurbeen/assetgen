@@ -265,7 +265,7 @@ export function capabilitiesBody(): string {
       const more = entries.length - FIRST_ROWS;
       return `<details class="fold cap-group" data-area="${esc(name)}"${openAreas?.has(name) ? " open" : ""}><summary><b>${esc(capitalised(name))}</b> <span class="note">${entries.length}</span></summary>
         <div class="cap-table-wrap"><table class="cap-table">
-          <thead><tr><th scope="col">Capability</th><th scope="col">In the app</th><th scope="col">File</th><th scope="col">Command</th><th scope="col">Route</th></tr></thead>
+          <thead><tr><th scope="col">Capability</th><th scope="col">In the app</th><th scope="col">File</th><th scope="col">Command: ${esc(found.cli)} …</th><th scope="col">Route: ${esc(base)}/api/…</th></tr></thead>
           <tbody>${entries.map((entry) => row(entry, found)).join("")}</tbody>
         </table>${more > 0 ? `<button type="button" class="btn ghost cap-more" data-action="capability-more" data-area="${esc(name)}">Show ${more} more in ${esc(capitalised(name))}</button>` : ""}</div></details>`;
     })

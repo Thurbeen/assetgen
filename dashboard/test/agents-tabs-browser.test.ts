@@ -155,15 +155,24 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
       assert.ok(folds.length > 0, `${path}: a For agents panel`);
       for (const fold of folds)
         assert.deepEqual(fold, { closed: true, label: "For agents: file, command, route", shared: true }, path);
-      await browser.evaluate(`document.querySelector(".agents-fold > summary").click()`);
+      const last = `[...document.querySelectorAll(".agents-fold")].at(-1)`;
+      await browser.evaluate(`${last}.querySelector(":scope > summary").click()`);
+      await browser.until(`${last}.open && (${VISIBLE})(${last}.querySelector("pre"))`, `${path}: opens`);
+      await browser.evaluate(`${last}.querySelector('[data-door="api"]').click()`);
       await browser.until(
-        `document.querySelector(".agents-fold")?.open && (${VISIBLE})(document.querySelector(".agents-fold pre"))`,
-        `${path}: opens`,
-      );
-      await browser.evaluate(`document.querySelector('.agents-fold [data-door="cli"]').click()`);
-      await browser.until(
-        `document.querySelector(".agents-fold")?.open && document.querySelector('.agents-fold [data-door="cli"][aria-pressed="true"]')`,
+        `${last}.open && ${last}.querySelector('[data-door="api"][aria-pressed="true"]')`,
         `${path}: stays open while a door is picked`,
+      );
+      assert.equal(
+        await browser.evaluate<number>(`document.querySelectorAll(".agents-fold[open]").length`),
+        1,
+        `${path}: opening one panel leaves the others closed`,
+      );
+      assert.equal(
+        await browser.evaluate<string>(
+          `${last}.querySelector('[data-action="capability-copy"]').closest(".pf-doors").querySelector("pre").textContent`,
+        ),
+        await browser.evaluate<string>(`${last}.querySelector("pre").textContent`),
       );
     });
 });
