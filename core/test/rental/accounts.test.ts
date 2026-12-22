@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
-import { addBatch, cliJson, stage, type World } from "../runner/support.ts";
+import { addBatch, cliJson, cliStart, stage, until, type World } from "../runner/support.ts";
 import {
   type Account,
   creations,
@@ -168,4 +168,39 @@ test("a version 2 settings file reads as one RunPod account and rents through it
     [{ id: "runpod", provider: "runpod", enabled: true, ceiling: null }],
   );
   assert.equal(status.accounts[0]?.spent, status.spent);
+});
+
+test("while a batch runs, the watchdog does not delete its instance through another account that reaches the same provider", async (t) => {
+  const world = rentalWorld();
+  const keychain = fakeKeychain(t, world.env);
+  keychain.seed(
+    ["service", "thurcast-test", "kind", "rental-account", "provider", "runpod", "account", "spare"],
+    "test-key",
+  );
+  const shared = await startProvider(t);
+  writeAccountSettings(world, {
+    ...SETTINGS,
+    accounts: [account("main", shared), account("spare", shared)],
+    order: ["main", "spare"],
+  });
+  addBatch(
+    world,
+    rentedBatch(
+      "b1",
+      ["anvil", "barrel"],
+      { sleep_ms: 3000 },
+      {
+        stages: [stage("shape", { worker: "gpu", placement: "rented", account: "spare", params: { sleep_ms: 3000 } })],
+      },
+    ),
+  );
+  const runner = cliStart(world, "run");
+  t.after(() => runner.child.kill("SIGKILL"));
+  await until(async () => (await shared.state()).posts.length === 1, "the first job to reach the instance");
+
+  const watchdog = cliJson<{ deleted: unknown[] }>(world, "rentals", "watchdog");
+
+  assert.equal(watchdog.code, 0, watchdog.stderr);
+  assert.deepEqual(watchdog.report.deleted, []);
+  assert.equal((await shared.state()).pods.length, 1);
 });

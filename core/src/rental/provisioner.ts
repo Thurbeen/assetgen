@@ -406,7 +406,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const tried = await rentIn(account, group, jobs, probePath);
       if ("url" in tried) return tried;
       if ("stop" in tried) return refused(group, `no instance was created: ${tried.stop}; ${jobs} jobs remain`, last);
-      last = tried.record ?? last;
+      last = tried.record;
       if ("held" in tried) return refused(group, tried.held, tried.record);
       passedOver.push(because(account, tried.passed));
     }
@@ -527,7 +527,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     mustAsk: boolean,
     batchStates: () => ReadonlyMap<string, BatchState>,
   ): Promise<Swept[]> {
-    const open = records.filter((record) => record.deleted_at === null);
+    const everyOpen = records.filter((record) => record.deleted_at === null);
+    const open = everyOpen.filter((record) => accountOf(record) === account);
     let provider: Provider;
     let all: Instance[];
     try {
@@ -547,7 +548,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     const storeId = storeIdOf(store);
     const ours = (name: string) =>
       (storeId !== undefined && name.startsWith(instancePrefix(storeId))) ||
-      open.some((record) => record.name === name);
+      everyOpen.some((record) => record.name === name);
     const swept: Swept[] = [];
     const maxSeconds = rentals.maxInstanceSeconds;
     for (const instance of all.filter(({ name }) => ours(name))) {
@@ -741,17 +742,10 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const open = records.filter((record) => record.deleted_at === null);
       const [first] = orderedAccounts(rentals);
       const asked = new Set([...(first ? [first.id] : []), ...open.map(accountOf)]);
+      if (asked.size === 0 && mustAsk && missingSetting(rentals) === undefined)
+        trouble("no account is in rentals.accounts, so no provider was asked which instances exist");
       const swept: Swept[] = [];
-      for (const account of asked)
-        swept.push(
-          ...(await sweepIn(
-            account,
-            records.filter((record) => accountOf(record) === account),
-            alone,
-            mustAsk,
-            batchStates,
-          )),
-        );
+      for (const account of asked) swept.push(...(await sweepIn(account, records, alone, mustAsk, batchStates)));
       return swept;
     },
   };
