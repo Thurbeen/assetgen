@@ -406,6 +406,14 @@ describe("Settings in five pages, in a browser", {
     }
   });
 
+  test("an old /settings#<concern> address lands on its All fields column", async () => {
+    await browser.open(`${base}/p/orchard/settings#limits`, ROWS);
+    assert.equal(
+      await browser.evaluate<string>("location.pathname + location.search + location.hash"),
+      "/p/orchard/settings/pipeline?tab=fields#fields-limits",
+    );
+  });
+
   test("removing a stage goes through its named row menu", async () => {
     await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
     const shown = await browser.evaluate<{ bare: string[]; menu: string; inside: boolean }>(`(() => {
@@ -436,6 +444,16 @@ describe("Settings in five pages, in a browser", {
     assert.match(menu.label, /^More for Spare: .*remove/);
     assert.ok(menu.actions.includes("rental-remove"), JSON.stringify(menu));
     assert.deepEqual(menu.loose, []);
+    const open = await browser.evaluate<string[]>(`(() => {
+      const details = document.querySelector('.pf-row[data-account="spare"] details.row-menu');
+      details.open = true;
+      return [...details.querySelectorAll('.row-menu-list button')].filter((b) => {
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !(r.bottom <= innerHeight && b.contains(hit));
+      }).map((b) => b.textContent.trim());
+    })()`);
+    assert.deepEqual(open, [], "every action of the open menu can be clicked");
   });
 
   test("each settings page holds at most one coral control at rest", async () => {

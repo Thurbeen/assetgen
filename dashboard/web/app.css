@@ -4323,6 +4323,10 @@ div.stage-col {
 .pf-table th:nth-child(3) {
   width: 34%;
 }
+.pf-table .row-menu-list {
+  position: static;
+  margin-top: 6px;
+}
 .fields-table th:nth-child(n) {
   width: auto;
 }

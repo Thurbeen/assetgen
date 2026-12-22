@@ -388,8 +388,8 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     const stage = saved.pipeline.stages.find((s) => s.kind !== "gate" && s.board !== false);
     assert.ok(stage);
     await browser.open(
-      `${base}/p/orchard/settings/compute`,
-      "document.querySelector('.pf-row [data-action=\"pipeline-pick\"]')",
+      `${base}/p/orchard/settings/pipeline?tab=fields`,
+      "document.querySelector('.pf-row [data-pick-field=\"place\"]')",
     );
     Object.assign(stage, { place: stage.place === "local-cpu" ? "any" : "local-cpu", gpu: undefined });
     const res = await fetch(api, {

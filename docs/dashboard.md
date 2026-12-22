@@ -125,7 +125,7 @@ With no config, no `--store` and no `THURCAST_STORE`, the server starts anyway a
 
 ## Settings
 
-Settings has five pages: Pipeline (tabs Stages and All fields) and Style for the project, then GPU rental, Projects and storage, and Agents and access for every project. The project's store and bulk folders are on Projects and storage. The old one-concern addresses `/settings/step-kinds`, `/settings/compute`, `/settings/gates`, `/settings/storage` and `/settings/limits` redirect to `/settings/pipeline?tab=fields` with the concern's column in view.
+Settings has five pages: Pipeline (tabs Stages and All fields) and Style for the project, then GPU rental, Projects and storage, and Agents and access for every project. The project's store and bulk folders are on Projects and storage. The five old one-concern pages (step kinds, compute, gates, storage, limits) keep their addresses as redirects to `/settings/pipeline?tab=fields`, with the concern's column in view.
 
 A folder change writes `store`, `bulk` or `bulk_root` in the config and never moves, copies or deletes a file: a synced store loses its server copy of any file moved out of it, so moving is left to the person. The previous config is first copied to `$XDG_STATE_HOME/<config folder name>/config-backups/`, never beside it. A change is refused while a run of the project holds the runner lock or one of its batches runs or waits. A switch on Settings › Agents and access is a person's only, and copies the config to the same folder before it writes `fleet.orchestration`, `fleet.terminal_view` or `fleet.terminal_input`.
 

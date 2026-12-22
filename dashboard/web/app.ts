@@ -1997,8 +1997,13 @@ const PIPELINE_TABS: SettingsSection[] = [
 ];
 
 function openSettingsPage() {
-  const page = SETTINGS_ANCHOR_PAGE[location.hash.slice(1)] ?? "pipeline";
-  history.replaceState(null, "", ROUTE_PATH[page]);
+  const anchor = location.hash.slice(1);
+  if (!SETTINGS_ANCHOR_PAGE[anchor] && Object.hasOwn(CONCERNS, anchor)) {
+    hashToShow = fieldsColumnId(anchor as Concern);
+    history.replaceState(null, "", `${ROUTE_PATH.fields}#${hashToShow}`);
+    return;
+  }
+  history.replaceState(null, "", ROUTE_PATH[SETTINGS_ANCHOR_PAGE[anchor] ?? "pipeline"]);
   hashToShow = "";
 }
 
