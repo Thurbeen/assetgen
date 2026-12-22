@@ -276,7 +276,7 @@ export const CAPABILITIES: Capability[] = [
     limit: "needs fleet.control.terminal, and terminal input to type",
   }),
   entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
-    pages: ["/settings"],
+    pages: ["/settings", "/settings/rental"],
     file: "_pipeline/settings.json: rentals.enabled, rentals.ceiling",
     commands: ["settings set rentals off"],
     routes: ["POST /api/settings/rentals"],
@@ -288,6 +288,46 @@ export const CAPABILITIES: Capability[] = [
     routes: ["POST /api/settings/rental-key", "POST /api/settings/rental-key/remove", "POST /api/settings/rental-test"],
     limit: PERSON,
   }),
+  entry(
+    "rental.accounts",
+    "rental",
+    "List the providers and accounts, add or remove an account, and set the order and each account's ceiling",
+    {
+      pages: ["/settings/rental"],
+      file: "_pipeline/settings.json: rentals.accounts, rentals.order",
+      commands: [
+        "rental provider list",
+        "rental account list",
+        "rental account add",
+        "rental account remove",
+        "rental order ID...",
+      ],
+      routes: [
+        "GET /api/settings/rental",
+        "POST /api/settings/rental/accounts",
+        "POST /api/settings/rental/accounts/ID/remove",
+        "POST /api/settings/rental/accounts/ID/ceiling",
+        "POST /api/settings/rental/order",
+      ],
+    },
+  ),
+  entry(
+    "rental.account-key",
+    "rental",
+    "Save an account's key, test it without renting, and switch the account on or off",
+    {
+      pages: ["/settings/rental"],
+      file: "the OS keychain, one entry per account",
+      commands: ["rental account key", "rental account test", "rental account enable", "rental account disable"],
+      routes: [
+        "POST /api/settings/rental/accounts/ID/key",
+        "POST /api/settings/rental/accounts/ID/test",
+        "POST /api/settings/rental/accounts/ID/enable",
+        "POST /api/settings/rental/accounts/ID/disable",
+      ],
+      limit: "an account switches on only with a key",
+    },
+  ),
   entry("rental.spend", "rental", "See what rented GPUs cost and which are still alive", {
     pages: ["/activity"],
     file: "_pipeline/rentals/",

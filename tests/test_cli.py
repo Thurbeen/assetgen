@@ -101,3 +101,12 @@ def test_an_unknown_command_is_wrong_usage(words):
 
 def test_capabilities_is_the_app_command_an_agent_runs_first():
     assert cli.app_command(["capabilities", "--json"])
+
+
+def test_every_noun_of_the_app_command_line_is_forwarded_to_it():
+    source = (Path(__file__).parent.parent / "dashboard" / "src" / "cli.ts").read_text()
+    nouns = set(
+        re.findall(r'^  "?([a-z]+)(?: [a-z-]+)?"?: \{', source[source.index("export const COMMANDS") :], re.MULTILINE)
+    )
+    nouns |= set(re.findall(r'^COMMANDS\["([a-z]+) ', source, re.MULTILINE))
+    assert {noun for noun in nouns if noun != "run"} <= set(cli.APP_NOUNS)

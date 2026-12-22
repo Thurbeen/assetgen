@@ -55,6 +55,7 @@ export const PAGES = [
   "/settings/gates",
   "/settings/storage",
   "/settings/limits",
+  "/settings/rental",
 ];
 
 function movedTo(projectId: string, page: string, search: URLSearchParams): string {
@@ -318,7 +319,9 @@ async function settingsRoute(
   const who = control && caller(req, control);
   if (!control || !who)
     return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
-  await postJson(req, res, (body) => settingsAction(dashboard, config, control, who, action, body, process.env));
+  await postJson(req, res, (body) =>
+    settingsAction(dashboard, config, control, who, action, body, process.env, agentTaskOf(req)),
+  );
 }
 
 const SHUTDOWN_GRACE_MS = 10_000;
@@ -463,6 +466,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return send(res, 302, "text/plain", "moved", { Location: movedTo(config.id, moved ?? path, url.searchParams) });
       if (path.startsWith("/api/fleet/"))
         return await fleetRoute(config, path.slice("/api/fleet/".length), url, req, res);
+      if (req.method === "GET" && path === "/api/settings/rental")
+        return await answer(res, () => ROUTES["GET /api/settings/rental"](scope));
       if (path.startsWith("/api/settings/"))
         return await settingsRoute(dashboard, config, path.slice("/api/settings/".length), req, res);
       if (!config.fleet && path === "/api/fleet") return send(res, 404, "text/plain", "not found");

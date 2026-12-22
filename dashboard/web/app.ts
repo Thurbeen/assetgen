@@ -8,6 +8,7 @@ import {
   initCapabilities,
   loadCapabilities,
 } from "./capabilities.ts";
+import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
 import {
   CONCERNS,
@@ -533,6 +534,7 @@ type Route =
   | "capabilities"
   | "settings"
   | "pipeline"
+  | "rental"
   | Concern;
 const isConcern = (r: Route): r is Concern => Object.hasOwn(CONCERNS, r);
 const editsPipeline = (r: Route) => r === "pipeline" || isConcern(r);
@@ -563,6 +565,7 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   capabilities: { place: "capabilities" },
   settings: { place: "settings" },
   pipeline: { place: "settings" },
+  rental: { place: "settings" },
   ...(Object.fromEntries(Object.keys(CONCERNS).map((c) => [c, { place: "settings" }])) as Record<
     Concern,
     { place: PlaceId }
@@ -570,7 +573,8 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
 };
 const ROUTES = Object.keys(PAGE) as Route[];
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
-const pathOf = (r: Route) => (r === "pipeline" || isConcern(r) ? `/settings/${r}` : PLACES[PAGE[r].place].path);
+const pathOf = (r: Route) =>
+  r === "pipeline" || r === "rental" || isConcern(r) ? `/settings/${r}` : PLACES[PAGE[r].place].path;
 function route(): Route {
   const path = sectionPath();
   const params = new URLSearchParams(location.search);
@@ -689,6 +693,7 @@ async function load(force = false) {
         )
       : undefined,
     editsPipeline(r) ? loadPipeline(force) : undefined,
+    r === "rental" || r === "compute" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
   render();
 }
@@ -721,7 +726,7 @@ function pageLink(page: string): { href: string; label: string } {
   return { href: `${BASE}${page}`, label };
 }
 
-const routeLabel = (r: Route) => (isConcern(r) ? CONCERNS[r].label : placeOf(r).label);
+const routeLabel = (r: Route) => (isConcern(r) ? CONCERNS[r].label : r === "rental" ? "GPU rental" : placeOf(r).label);
 
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const galleryAsset = () => (route() === "gallery" ? filters().get("asset") : null);
@@ -1016,6 +1021,7 @@ function render() {
     pipeline: pipelineView,
     "step-kinds": () => concernView("step-kinds"),
     compute: () => concernView("compute"),
+    rental: () => settingsShell("rental", rentalBody(state.settings?.rental.canAct ?? false)),
     gates: () => concernView("gates"),
     storage: () => concernView("storage"),
     limits: () => concernView("limits"),
@@ -1661,7 +1667,7 @@ const PROJECT_SECTIONS: SettingsSection[] = [
   { id: "style", label: "Style", hint: "profile, views, palette", href: () => ROUTE_PATH.overview },
 ];
 const APP_SECTIONS: SettingsSection[] = [
-  { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => `${ROUTE_PATH.settings}#compute` },
+  { id: "rental", label: "GPU rental", hint: "providers and accounts", href: () => ROUTE_PATH.rental },
   { id: "projects", label: "Projects", hint: "stores this app serves", href: () => `${ROUTE_PATH.settings}#project` },
   { id: "agents", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.fleet },
 ];
@@ -1701,7 +1707,8 @@ function pipelineContext() {
     store: root?.store,
     bulk: root?.bulk ?? state.settings?.bulkRoot,
     storageHref: ROUTE_PATH.storage,
-    rentalsHref: `${ROUTE_PATH.settings}#compute`,
+    rentalsHref: ROUTE_PATH.rental,
+    accountAsked,
   };
 }
 
@@ -2093,6 +2100,7 @@ document.addEventListener("click", (event) => {
   if (
     handleFleetAction(action, target) ||
     handleCapabilityAction(action, target) ||
+    handleRentalAction(action, target) ||
     handleSettingsAction(action, target, state.settings) ||
     handlePipelineAction(action, target)
   )
@@ -2470,6 +2478,7 @@ initFleetControl({
   showAgent: (task) => navigate(routeHref("fleet", { task })),
 });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
+initRental({ base: BASE, toast, refresh: render });
 initPipeline({ base: BASE, toast, render });
 initCapabilities({ base: BASE, toast, render, pageLink });
 setInterval(refreshAgo, 1000);

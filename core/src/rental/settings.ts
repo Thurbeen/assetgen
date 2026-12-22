@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
 import { readJson } from "../store.ts";
-import { accountKey, keyVariableOf, orderedAccounts } from "./accounts.ts";
+import { accountKey, accountsOf, keyVariableOf, orderedAccounts } from "./accounts.ts";
 import type { Provider } from "./provider.ts";
 import { adapterOf } from "./registry.ts";
 import { RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL } from "./runpod.ts";
@@ -21,6 +21,18 @@ export class RentalRefusal extends Error {}
 export function readSettings(store: string): Settings {
   const path = join(store, SETTINGS_FILE);
   return existsSync(path) ? parse(Settings, readJson(path), path) : { version: 2 };
+}
+
+export function changeRentals(store: string, change: (rentals: RentalSettings) => RentalSettings) {
+  const current = readSettings(store).rentals;
+  const { baseUrl: _baseUrl, ...rest } = current ?? {};
+  const path = join(store, SETTINGS_FILE);
+  const rentals = change({
+    ...rest,
+    accounts: accountsOf(current),
+    order: orderedAccounts(current).map((account) => account.id),
+  });
+  writeJsonAtomic(path, parse(Settings, { version: 3, rentals }, path));
 }
 
 export function setRentalsEnabled(store: string, enabled: boolean) {

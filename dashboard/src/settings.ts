@@ -11,6 +11,7 @@ import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, identityOf, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
+import { rentalAction } from "./rental.ts";
 import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
@@ -123,6 +124,7 @@ export async function settingsAction(
   action: string,
   body: unknown,
   env: NodeJS.ProcessEnv,
+  agentTask?: string,
 ) {
   if (control) throttle(control.actionsPerMinute);
   const record = (name: string, code: number) => control && audit(control, who, name, [], code);
@@ -160,6 +162,8 @@ export async function settingsAction(
   if (action === "rentals") {
     const enabled = (body as { enabled?: unknown } | null)?.enabled;
     if (typeof enabled !== "boolean") throw new Refused(400, "enabled must be true or false");
+    if (enabled && agentTask !== undefined)
+      throw new Refused(403, `only a person turns renting on, on the GPU rental page; refused for ${agentTask}`);
     return done("rentals", () => switchRentals(config, enabled));
   }
   if (action === "roots") {
@@ -168,5 +172,9 @@ export async function settingsAction(
     return done("roots", () => changeRoot(dashboard, config, body, env));
   }
   if (action === "rental-test") return done("rental-test", () => listPods(config, env));
+  if (action.startsWith("rental/"))
+    return done(`rental-${action.split("/").at(-1)}`, () =>
+      rentalAction(config, action.slice("rental/".length), body, env),
+    );
   throw new Refused(404, "no such action");
 }

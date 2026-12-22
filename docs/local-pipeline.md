@@ -61,13 +61,16 @@ uv run thurcast review approve|redo|pass
 uv run thurcast estimate pick|redo|only
 uv run thurcast run list|show
 uv run thurcast settings get|set
+uv run thurcast rental provider list
+uv run thurcast rental account list|add|key|test|enable|disable|remove
+uv run thurcast rental order
 uv run thurcast pipeline show|save
 uv run thurcast board show
 ```
 
 `--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
-Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a pick, a redo, a batch added or resumed, or a stage run alone, that would rent is refused at `rentals.agentCap`, exactly as the route refuses it. `estimate pick|redo|only` gives the estimate the app shows before a run. Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` switches them off. `settings set store|bulk|bulk-root FOLDER` moves a storage root: Settings › Storage does the same for the store and bulk folders, and `bulk-root` is set only here; `--check` only reports, and exits 1 when it finds a problem. A dashboard that is already running picks up the new root at its next start. With Fleet control configured, both go through the settings route's own action, so they are throttled and audited. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
+Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a pick, a redo, a batch added or resumed, or a stage run alone, that would rent is refused at `rentals.agentCap`, exactly as the route refuses it. `estimate pick|redo|only` gives the estimate the app shows before a run. Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` switches them off. `rental account add ID --provider runpod [--label L] [--base-url URL] [--ceiling USD]` adds an account, `rental account key ID` reads its key on stdin into the keychain, `rental account test ID` checks the key and rents nothing, and `rental order ID...` sets the order the accounts are asked in. `settings set store|bulk|bulk-root FOLDER` moves a storage root: Settings › Storage does the same for the store and bulk folders, and `bulk-root` is set only here; `--check` only reports, and exits 1 when it finds a problem. A dashboard that is already running picks up the new root at its next start. With Fleet control configured, both go through the settings route's own action, so they are throttled and audited. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
 
 Every command prints JSON. `thurcast --help` lists them all.
 
