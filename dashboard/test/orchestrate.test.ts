@@ -656,19 +656,16 @@ describe("typing into a terminal", () => {
     terminal.close();
   });
 
-  test("a caller who is not the app is read-only unless terminal_input is set, yet may still resize", async () => {
+  test("a caller who is not the app is read-only unless terminal_input is set, and may not resize the session", async () => {
     const { root, base } = await setup({});
     const terminal = await open(base, SECRET);
     assert.equal(terminal.ready.typing, false);
     const id = terminal.ready.id;
     assert.equal((await send(base, SECRET, { id, input: "rm -rf" })).status, 403);
     assert.equal((await send(base, SECRET, { id, paste: "rm -rf" })).status, 403);
-    assert.equal((await send(base, SECRET, { id, resize: { rows: 25, cols: 99 } })).status, 200);
-    const expected = Buffer.concat([
-      frame(0x83, JSON.stringify({ rows: 30, cols: 100 })),
-      frame(0x83, JSON.stringify({ rows: 25, cols: 99 })),
-    ]);
-    assert.deepEqual(await recorded(root, expected.length), expected);
+    assert.equal((await send(base, SECRET, { id, resize: { rows: 25, cols: 99 } })).status, 403);
+    const opening = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
+    assert.deepEqual(await recorded(root, opening.length), opening);
     terminal.close();
   });
 
@@ -676,6 +673,12 @@ describe("typing into a terminal", () => {
     const { root, base } = await setup({ terminal_input: true });
     const terminal = await open(base, SECRET);
     assert.equal(terminal.ready.typing, true);
+    const withoutTheSecret = await fetch(`${base}/api/fleet/terminal/input`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-thurcast-fleet": "1" },
+      body: JSON.stringify({ id: terminal.ready.id, input: "rm -rf\r" }),
+    });
+    assert.equal(withoutTheSecret.status, 401);
     assert.equal((await send(base, SECRET, { id: terminal.ready.id, input: "ls\r" })).status, 200);
     const sent = Buffer.concat([frame(0x83, JSON.stringify({ rows: 30, cols: 100 })), frame(0x81, "ls\r")]);
     assert.deepEqual(await recorded(root, sent.length), sent);

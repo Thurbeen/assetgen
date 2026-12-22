@@ -167,7 +167,7 @@ export class Browser {
   }
 
   async key(key: string, modifiers = 0) {
-    const code: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 };
+    const code: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39 };
     const text = key.length === 1 ? key : key === "Enter" ? "\r" : undefined;
     const base = {
       key,

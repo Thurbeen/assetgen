@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { Browser, findChromium } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { fakeStream, parseFrames } from "./fleet-stream.ts";
+import { fakeStream, parseFrames, tuiStream } from "./fleet-stream.ts";
 
 const SECRET = "secret-for-agents-tests";
 const PROJECT = "thurcast.dev/project";
@@ -46,12 +46,12 @@ const TASKS = [
   },
 ];
 
-async function fixture(root: string, typing: boolean) {
+async function fixture(root: string, typing: boolean, stream = fakeStream) {
   const store = join(root, "store");
   mkdirSync(store, { recursive: true });
   writeJson(join(root, "tasks.json"), TASKS);
   writeJson(join(root, "attach.json"), {
-    stream: { argv: [process.execPath, fakeStream(root), join(root, "stdin.bin")] },
+    stream: { argv: [process.execPath, stream(root), join(root, "stdin.bin")] },
   });
   writeJson(join(root, "gone.json"), { stream: { argv: [process.execPath, "-e", "process.exit(0)"] } });
   writeFileSync(join(root, "secret"), SECRET);
@@ -92,6 +92,7 @@ describe("the Agents page", {
   let root: string;
   let readOnly: { server: ChildProcess; base: string };
   let typing: { server: ChildProcess; base: string };
+  let tui: { server: ChildProcess; base: string };
   let browser: Browser;
   const log = (dir: string) => (existsSync(join(dir, "fleet.log")) ? readFileSync(join(dir, "fleet.log"), "utf8") : "");
   const eventually = async (condition: () => boolean, what: string, ms = 8000) => {
@@ -106,6 +107,7 @@ describe("the Agents page", {
     root = mkdtempSync(join(tmpdir(), "thurcast-agents-browser-"));
     readOnly = await fixture(join(root, "read-only"), false);
     typing = await fixture(join(root, "typing"), true);
+    tui = await fixture(join(root, "tui"), true, tuiStream);
     browser = await Browser.launch(chromium as string, { webgl: true });
     await browser.viewport({ name: "wide", width: 1440, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -117,8 +119,19 @@ describe("the Agents page", {
     await browser?.close();
     readOnly?.server.kill();
     typing?.server.kill();
+    tui?.server.kill();
     rmSync(root, { recursive: true, force: true });
   });
+
+  const switchTypingOn = async (base: string) => {
+    await browser.open(
+      `${base}/agents?task=views-fixer`,
+      "document.querySelector('[data-action=terminal-type]:not([hidden])')",
+    );
+    await browser.evaluate(`document.querySelector("[data-action=terminal-type]").click()`);
+    await browser.confirm("typing");
+    await browser.until(`document.querySelector('.agent-terminal .terminal-line input')`, "the line field");
+  };
 
   test("the list shows each agent with its role, and selecting one streams its screen in the page", async () => {
     await browser.open(`${readOnly.base}/agents`, "document.querySelector('.agent-card')");
@@ -202,10 +215,7 @@ describe("the Agents page", {
   });
 
   test("with terminal_input on, a line typed in the field reaches the session", async () => {
-    await browser.open(
-      `${typing.base}/agents?task=views-fixer`,
-      "document.querySelector('.agent-terminal .terminal-line input')",
-    );
+    await switchTypingOn(typing.base);
     await browser.evaluate(`(() => {
       const input = document.querySelector(".agent-terminal .terminal-line input");
       input.value = "status";
@@ -219,6 +229,109 @@ describe("the Agents page", {
             .join("")
         : "";
     await eventually(() => typed().includes("status\r"), "the typed line");
+  });
+
+  const sent = (type: number) =>
+    existsSync(join(root, "tui", "stdin.bin"))
+      ? parseFrames(readFileSync(join(root, "tui", "stdin.bin"))).filter((f) => f.type === type)
+      : [];
+  const TERM = `document.querySelector(".agent-terminal").terminal`;
+
+  test("a look draws the session's whole TUI at the session's size inside the dock, and never resizes the session back", async () => {
+    await browser.open(`${tui.base}/agents?task=views-fixer`, "document.querySelector('.agent-terminal')?.terminal");
+    await browser.until(`${BUFFER}.includes("Welcome to the agent")`, "the agent's screen");
+    await browser.until(`${TERM}.cols === 150 && ${TERM}.rows === 20`, "the size another client gave the session");
+    await new Promise((r) => setTimeout(r, 1500));
+    const drawn = await browser.evaluate<{
+      alternate: boolean;
+      coloured: boolean;
+      inside: boolean;
+      typingOn: boolean;
+    }>(`(() => {
+      const term = ${TERM};
+      const line = term.buffer.active.getLine(0);
+      const dock = document.querySelector(".agent-terminal .fleet-terminal").getBoundingClientRect();
+      const screen = document.querySelector(".agent-terminal .xterm-screen").getBoundingClientRect();
+      return {
+        alternate: term.buffer.active.type === "alternate",
+        coloured: Boolean(line.getCell(0).getFgColorMode()),
+        inside: screen.right <= dock.right + 1 && screen.bottom <= dock.bottom + 1 && dock.right <= innerWidth,
+        typingOn: !term.options.disableStdin,
+      };
+    })()`);
+    assert.deepEqual(drawn, { alternate: true, coloured: true, inside: true, typingOn: false });
+    assert.equal(sent(0x83).length, 1, "only the opening resize, which Fleet needs to send its first screen");
+  });
+
+  test("typing waits for the switch and its confirm, then keys, paste and the dock's size reach the session", async () => {
+    await browser.open(
+      `${tui.base}/agents?task=views-fixer`,
+      "document.querySelector('[data-action=terminal-type]:not([hidden])')",
+    );
+    await browser.until(`${BUFFER}.includes("Welcome to the agent")`, "the agent's screen");
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector("[data-action=terminal-type]").textContent`),
+      "Type into this session",
+    );
+    await browser.evaluate(`document.querySelector(".agent-terminal .xterm-helper-textarea").focus()`);
+    await browser.key("x");
+    await browser.evaluate(`document.querySelector("[data-action=terminal-type]").click()`);
+    await browser.confirm("typing");
+    await browser.until(`!${TERM}.options.disableStdin`, "typing on");
+    await eventually(() => sent(0x83).length >= 3, "the dock's size");
+    const size = await browser.evaluate<{ cols: number; rows: number }>(`({ cols: ${TERM}.cols, rows: ${TERM}.rows })`);
+    assert.notDeepEqual(size, { cols: 150, rows: 20 });
+    assert.deepEqual(JSON.parse(sent(0x83).at(-1)?.payload ?? "{}"), { rows: size.rows, cols: size.cols });
+    await browser.evaluate(`document.querySelector(".agent-terminal .xterm-helper-textarea").focus()`);
+    await browser.key("Escape");
+    await browser.key("ArrowUp");
+    await browser.key("c", 2);
+    await browser.evaluate(`${TERM}.paste("pasted text")`);
+    const typed = () =>
+      sent(0x81)
+        .map((f) => f.payload)
+        .join("");
+    await eventually(() => typed().includes("pasted text"), "the paste");
+    assert.ok(!typed().startsWith("x"), "a key pressed before the switch never reaches the session");
+    assert.ok(typed().includes("\x1b"), "Escape");
+    assert.ok(typed().includes("\x1b[A") || typed().includes("\x1bOA"), "the up arrow");
+    assert.ok(typed().includes("\x03"), "Ctrl-C");
+  });
+
+  test("the terminal goes full width beside a hidden list, and back", async () => {
+    await browser.open(`${tui.base}/agents?task=views-fixer`, "document.querySelector('[data-action=terminal-wide]')");
+    const width = () =>
+      browser.evaluate<number>(`document.querySelector(".agent-terminal").getBoundingClientRect().width`);
+    const docked = await width();
+    await browser.evaluate(`document.querySelector("[data-action=terminal-wide]").click()`);
+    await browser.until(
+      `document.querySelector(".agent-terminal").getBoundingClientRect().width > ${docked} + 200`,
+      "full width",
+    );
+    await browser.evaluate(`document.querySelector("[data-action=terminal-wide]").click()`);
+    await browser.until(
+      `document.querySelector(".agent-terminal").getBoundingClientRect().width < ${docked} + 2`,
+      "docked again",
+    );
+  });
+
+  test("full screen fills the window and stays there across the list's refreshes", async () => {
+    await browser.open(`${tui.base}/agents?task=views-fixer`, "document.querySelector('[data-action=terminal-full]')");
+    await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
+    const fills = `(() => { const r = document.querySelector(".agent-terminal").getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; })()`;
+    await browser.until(fills, "full screen");
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.equal(await browser.evaluate<boolean>(fills), true);
+    await browser.evaluate(`document.querySelector('.agent-card[data-task="qa-pass"]').click()`);
+    await browser.until(
+      `document.querySelector(".agent-terminal")?.getAttribute("aria-label")?.includes("qa-pass")`,
+      "the next agent",
+    );
+    assert.equal(await browser.evaluate<boolean>(fills), false, "another agent opens docked");
+    await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
+    await browser.until(fills, "full screen again");
+    await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
+    await browser.until(`!${fills}`, "docked again");
   });
 
   test("a stream that ends says so, and Reconnect opens it again", async () => {
@@ -262,10 +375,7 @@ describe("the Agents page", {
   });
 
   test("a re-render keeps the line field's focus and text", async () => {
-    await browser.open(
-      `${typing.base}/agents?task=views-fixer`,
-      "document.querySelector('.agent-terminal .terminal-line input')",
-    );
+    await switchTypingOn(typing.base);
     await browser.evaluate(
       `(() => { const input = document.querySelector(".terminal-line input"); input.focus(); input.value = "half a line"; })()`,
     );

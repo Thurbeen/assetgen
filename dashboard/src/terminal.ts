@@ -68,8 +68,7 @@ export async function terminalInput(body: unknown, who: string, typing: boolean)
     frames.push(frame(Up.resize, JSON.stringify({ rows: resize.rows, cols: resize.cols })));
   }
   if (!frames.length) throw new Refused(400, "send input, paste or resize");
-  if (!typing && (input !== undefined || paste !== undefined))
-    throw new Refused(403, "this terminal is read-only for you");
+  if (!typing) throw new Refused(403, "this terminal is read-only for you");
   if ((child.stdin?.writableLength ?? 0) > MAX_QUEUED_BYTES) throw new Refused(429, "the session is not reading yet");
   child.stdin?.write(Buffer.concat(frames));
   return { ok: true };
@@ -127,7 +126,7 @@ export async function terminal(
   });
   child.stdin.on("error", ignoreClosedPipe);
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-  res.write(`event: ready\ndata: ${JSON.stringify({ id, typing })}\n\n`);
+  res.write(`event: ready\ndata: ${JSON.stringify({ id, typing, app: who === "app" })}\n\n`);
   const rows = screenSize(url.searchParams.get("rows"), 40);
   const cols = screenSize(url.searchParams.get("cols"), 120);
   child.stdin.write(frame(Up.resize, JSON.stringify({ rows, cols })));
