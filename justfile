@@ -3,7 +3,7 @@ largest_tracked_file_kib := "1024"
 former_names := "assetgen|assetsmith"
 former_name_files := "justfile docs/deprecations.md core/schemas/event.schema.json core/src/compat.ts src/thurcast/compat.py workers/klein/thurcast_klein/compat.py app/src-tauri/src/compat.rs workers/quadwild/retopo.sh scripts/private_content.py dashboard/web/fleet-control.ts core/test/compat.test.ts core/test/runner/journal.test.ts core/test/rental/keychain.test.ts core/test/quadwild-env.test.ts core/test-klein/turns.test.ts dashboard/test/home.test.ts dashboard/test/migration.test.ts dashboard/test/orchestrate.test.ts dashboard/test/terminal-browser.test.ts tests/test_compat.py tests/test_private_content.py"
 former_name_tokens := 'assetgen_commit|assetsmith = "thurcast\.cli:legacy_main"|"assetsmith": "src/legacy-cli\.ts\"'
-orjson_advisories_with_no_fixed_version := "PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406"
+python_advisories_with_no_fixed_version := "PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406 GHSA-rr9w-vmjp-9cg9"
 
 # Show the recipes.
 default:
@@ -57,7 +57,7 @@ python-audit:
     #!/usr/bin/env bash
     set -euo pipefail
     ignored=()
-    for advisory in {{ orjson_advisories_with_no_fixed_version }}; do
+    for advisory in {{ python_advisories_with_no_fixed_version }}; do
         ignored+=(--ignore-until-fixed "$advisory")
     done
     uv audit --locked "${ignored[@]}"
