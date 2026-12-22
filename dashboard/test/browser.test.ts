@@ -577,7 +577,7 @@ describe("thurcast dashboard in a browser", {
     );
     assert.equal(await browser.evaluate(view), "front");
     await browser.drag({ x: stage.x + 100, y: stage.y }, { x: stage.x - 100, y: stage.y });
-    assert.equal(await browser.evaluate(view), "back");
+    await browser.until(`${view} === "back"`, "the swipe to show the back view");
     await browser.drag({ x: stage.x + 40, y: stage.y + 100 }, { x: stage.x - 30, y: stage.y - 100 });
     assert.equal(await browser.evaluate(view), "back");
     const asset = "document.querySelector('.panel h2').textContent.trim()";
