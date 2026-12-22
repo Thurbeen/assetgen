@@ -94,6 +94,17 @@ async function openDialog(browser: Browser, base: string): Promise<Dialog> {
   return browser.evaluate<Dialog>(readDialog);
 }
 
+const COPY_TOASTS = `[...document.querySelectorAll('#toasts .toast')].filter((t) => /copy the commands|Commands copied/.test(t.textContent)).length`;
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const cancel = (browser: Browser) =>
   browser.evaluate(`document.querySelector('dialog[open].start-run button[value="cancel"]').click()`);
 
@@ -108,6 +119,9 @@ describe("Start a run", {
   let scoped: World;
   let scopedDashboard: { server: ChildProcess; base: string; audit: string };
   let plainDashboard: { server: ChildProcess; base: string; audit: string };
+  let stalled: World;
+  let stalledPid: string;
+  let stalledDashboard: { server: ChildProcess; base: string; audit: string };
   let browser: Browser;
 
   before(async () => {
@@ -129,6 +143,17 @@ describe("Start a run", {
     rentedDashboard = await dashboardOn(rented);
     scopedDashboard = await dashboardOn(scoped, { env: { INVOCATION_ID: "test-invocation" } });
     plainDashboard = await dashboardOn(twin, { fleet: false });
+    stalled = makeWorld();
+    stalledPid = join(stalled.store, "..", "stalled.pid");
+    assert.equal(addBatch(stalled, batch(stalled, "b1", ["anvil"], twoStages())).code, 0);
+    writeFileSync(
+      join(stalled.store, "..", "bin", "systemd-run"),
+      `#!/bin/sh\necho $$ > '${stalledPid}'\nexec node -e "setTimeout(() => {}, 60000)"\n`,
+      { mode: 0o755 },
+    );
+    stalledDashboard = await dashboardOn(stalled, {
+      env: { INVOCATION_ID: "test-invocation", THURCAST_RUN_LOCK_WAIT_MS: "500" },
+    });
     browser = await Browser.launch(chromium as string);
     await browser.viewport({ name: "wide", width: 1440, height: 900, touch: false });
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
@@ -138,7 +163,8 @@ describe("Start a run", {
 
   after(async () => {
     await browser?.close();
-    for (const running of [localDashboard, rentedDashboard, scopedDashboard, plainDashboard]) running?.server.kill();
+    for (const running of [localDashboard, rentedDashboard, scopedDashboard, plainDashboard, stalledDashboard])
+      running?.server.kill();
   });
 
   test("the dialog says which stage runs, for which assets, where, and how long the queue is", async () => {
@@ -154,14 +180,16 @@ describe("Start a run", {
 
   test("Copy commands still shows the batch commands for people who run it by hand", async () => {
     await openDialog(browser, localDashboard.base);
+    const toastsBefore = await browser.evaluate<number>(COPY_TOASTS);
     await browser.evaluate(`document.querySelector('dialog[open].start-run [data-action="start-run-copy"]').click()`);
     await browser.until(`document.querySelector('dialog[open].start-run .start-run-commands')`, "the commands");
     const commands = await browser.evaluate<string>(
       `document.querySelector('dialog[open].start-run .start-run-commands').textContent`,
     );
     assert.match(commands, /batch run \[BATCH\]/);
+    await browser.until(`${COPY_TOASTS} >= ${toastsBefore + 1}`, "the first copy's toast");
     await browser.evaluate(`document.querySelector('dialog[open].start-run [data-action="start-run-copy"]').click()`);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await browser.until(`${COPY_TOASTS} >= ${toastsBefore + 2}`, "the second copy's toast");
     assert.equal(
       await browser.evaluate<number>(`document.querySelectorAll('dialog[open].start-run .start-run-commands').length`),
       1,
@@ -250,6 +278,21 @@ describe("Start a run", {
       true,
     );
     await cancel(browser);
+  });
+
+  test("a run that never takes the lock is reported as not started, in the dialog's toast", async () => {
+    await openDialog(browser, stalledDashboard.base);
+    await browser.evaluate(`document.querySelector('dialog[open].start-run button[value="ok"]').click()`);
+    await browser.until(
+      `/Run not started/.test(document.getElementById('toasts')?.textContent ?? '')`,
+      "the refusal toast",
+    );
+    const toasts = await browser.evaluate<string>(`document.getElementById('toasts').textContent`);
+    assert.match(toasts, /did not take the runner lock/);
+    assert.doesNotMatch(toasts, /Run started/);
+    assert.equal(isHeld(runnerLockName(stalled.store)), false);
+    const pid = Number(readFileSync(stalledPid, "utf8"));
+    await until(() => !alive(pid), "the stalled run to be stopped", 3000);
   });
 
   test("under systemd the run gets a scope of its own, so restarting the service leaves it running", async () => {

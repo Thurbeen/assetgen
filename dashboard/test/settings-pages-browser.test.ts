@@ -168,6 +168,32 @@ describe("Settings in five pages, in a browser", {
     }
   });
 
+  test("the Pipeline heading and its tabs share one row on a desktop, and no tab is clipped on a phone", async () => {
+    for (const size of ["desktop", "phone-360"])
+      for (const path of ["/p/orchard/settings/pipeline", FIELDS]) {
+        await browser.viewport(viewport(size));
+        try {
+          await browser.open(`${base}${path}`, `document.querySelector('.settings-tabs [aria-current="page"]')`);
+          const shown = await browser.evaluate<{ heading: string; oneRow: boolean; clipped: string[] }>(`(() => {
+            const h2 = document.querySelector('.settings-content h2');
+            const tabs = document.querySelector('.settings-tabs');
+            const a = h2?.getBoundingClientRect();
+            const b = tabs.getBoundingClientRect();
+            return {
+              heading: h2?.textContent.trim() ?? '',
+              oneRow: Boolean(a) && b.top < a.bottom && b.bottom > a.top && b.left > a.right,
+              clipped: [...tabs.querySelectorAll('a')].filter((t) => { const r = t.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || t.scrollWidth > t.clientWidth; }).map((t) => t.textContent.trim()),
+            };
+          })()`);
+          assert.equal(shown.heading, "Pipeline", `${size} ${path}`);
+          if (size === "desktop") assert.ok(shown.oneRow, path);
+          assert.deepEqual(shown.clipped, [], `${size} ${path}`);
+        } finally {
+          await browser.viewport(viewport("desktop"));
+        }
+      }
+  });
+
   for (const { old, column, head } of COLUMNS)
     for (const size of ["desktop", "phone-360"])
       test(`${old} lands on All fields with the ${head} column in view, ${size}`, async () => {

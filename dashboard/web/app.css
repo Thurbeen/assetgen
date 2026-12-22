@@ -3818,6 +3818,24 @@ div.stage-col {
 .settings-tabs a {
   min-height: 36px;
 }
+.settings-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.settings-page-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 34px;
+  line-height: 1.1;
+}
+.settings-page-head .settings-tabs {
+  margin: 0;
+}
 .settings-tabs a[aria-current="page"] {
   background: var(--g3);
   color: var(--text);

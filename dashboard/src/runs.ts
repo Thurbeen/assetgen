@@ -103,6 +103,7 @@ export function runPlan(config: Config): RunPlan {
 
 const CLI = join(import.meta.dirname, "launch.mjs");
 const LOCK_WAIT_MS = 10_000;
+const LOCK_WAIT_MAX_MS = 60_000;
 const LOCK_POLL_MS = 25;
 const LOG_LINES_SHOWN = 3;
 const LOGS_KEPT = 50;
@@ -135,6 +136,18 @@ function runLog(env: NodeJS.ProcessEnv, stamp: string): string {
 const lastLines = (file: string) =>
   readFileSync(file, "utf8").trim().split("\n").slice(-LOG_LINES_SHOWN).join(" ") || "the run ended at once";
 
+function stopGroup(pid: number | undefined) {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {}
+}
+
+export function lockWaitOf(env: NodeJS.ProcessEnv): number {
+  const asked = Number(envVar(env, "RUN_LOCK_WAIT_MS") || Number.NaN);
+  return Number.isInteger(asked) && asked >= 1 && asked <= LOCK_WAIT_MAX_MS ? asked : LOCK_WAIT_MS;
+}
+
 async function startDetached(dashboard: Dashboard, config: Config): Promise<{ log: string }> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const log = runLog(process.env, stamp);
@@ -150,9 +163,18 @@ async function startDetached(dashboard: Dashboard, config: Config): Promise<{ lo
     exit = -1;
   });
   child.unref();
-  const until = Date.now() + LOCK_WAIT_MS;
-  while (exit === undefined && !isHeld(runnerLockName(config.store)) && Date.now() < until) await sleep(LOCK_POLL_MS);
+  const lockWaitMs = lockWaitOf(process.env);
+  const until = Date.now() + lockWaitMs;
+  let held = isHeld(runnerLockName(config.store));
+  while (exit === undefined && !held && Date.now() < until) {
+    await sleep(LOCK_POLL_MS);
+    held = isHeld(runnerLockName(config.store));
+  }
   if (exit !== undefined && exit !== 0) throw new Refused(409, failedToStart ?? lastLines(log));
+  if (exit === undefined && !held) {
+    stopGroup(child.pid);
+    throw new Refused(504, `the run did not take the runner lock within ${lockWaitMs / 1000} s and was stopped`);
+  }
   return { log };
 }
 

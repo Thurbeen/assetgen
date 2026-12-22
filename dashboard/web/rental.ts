@@ -97,7 +97,7 @@ function doors(state: RentalPageState): Doors {
   return {
     file: `# ${state.file}, version 3\n{ "rentals": {\n    "enabled": ${state.enabled}, "ceiling": ${state.ceiling ?? "null"}, "agentCap": ${state.agentCap},\n    "order": ${JSON.stringify(state.order)},\n    "accounts": [\n${accounts}\n    ] } }\n\n# keys are never in a file: one OS keychain entry per account\n#   service ${state.keychainService} kind rental-account provider <provider> account <id>`,
     cli: `${cli} rental provider list\n${cli} rental account list\n${cli} rental account add spare --provider runpod --label Spare\n${cli} rental account key spare      # reads the key on stdin\n${cli} rental account test spare     # checks the key; rents nothing\n${cli} rental account enable|disable|remove ${first}\n${cli} rental order ${state.order.join(" ")}\n${cli} settings set rentals off      # an agent may switch off, never on`,
-    api: `GET  ${base}/api/settings/rental\nPOST ${base}/api/settings/rental/accounts        { id, provider, label?, baseUrl?, ceiling? }\nPOST ${base}/api/settings/rental/accounts/ID/key | test | enable | disable | remove | ceiling\nPOST ${base}/api/settings/rental/order           { "order": [ids] }\nPOST ${base}/api/settings/rentals                # the switch; a person on this page only`,
+    api: `GET  ${base}/api/settings/rental\nPOST ${base}/api/settings/rental/accounts        { id, provider, label?, baseUrl?, ceiling? }\nPOST ${base}/api/settings/rental/accounts/ID/key | test | enable | disable | remove | ceiling\nPOST ${base}/api/settings/rental/order           { "order": [ids] }\nPOST ${base}/api/settings/rentals                { enabled } or { ceiling }  # on, and the ceiling: a person on this page only`,
   };
 }
 
@@ -107,13 +107,13 @@ function standing(state: RentalPageState): string {
   return `Renting is on, up to ${usd(state.ceiling)} over every account.`;
 }
 
-function spend(state: RentalPageState): string {
+function spend(state: RentalPageState, off: string): string {
   const share =
     state.ceiling === null ? 0 : state.ceiling > 0 ? Math.min(100, (state.spent / state.ceiling) * 100) : 100;
   return `<div class="set-panel rental-spend"><h3 class="set-label">Spent on rentals</h3>
 <p class="rental-money"><span class="money">${usd(state.spent)}</span><span class="dim">${state.ceiling === null ? "no ceiling set" : `of a ${usd(state.ceiling)} ceiling`}</span></p>
 <div class="meter" role="img" aria-label="${Math.round(share)}% of the ceiling spent"><span style="width:${share.toFixed(1)}%"></span></div>
-<details class="fold rental-ceiling"><summary class="btn">Change the ceiling</summary><p>The ceiling is <span class="mono">rentals.ceiling</span> in <span class="mono">${esc(state.file)}</span>, in USD over every account. Only a person changes it; an account may have a lower one, from its menu.</p></details></div>`;
+<button type="button" class="btn rental-ceiling" data-action="rental-store-ceiling"${off}>Change the ceiling</button></div>`;
 }
 
 export function rentalBody(canAct: boolean): string {
@@ -123,15 +123,17 @@ export function rentalBody(canAct: boolean): string {
   return `<section class="pf-page set-page rental-page" aria-label="GPU rental">
 <div class="set-head"><div><h2>GPU rental</h2><p class="dim">${standing(state)}</p></div>
 ${toggle(state.enabled, "Renting", "settings-rentals", ` data-enabled="${!state.enabled}"${off}`)}</div>
-<div class="set-cards">${spend(state)}
+<div class="set-cards">${spend(state, off)}
 <div class="set-panel rental-accounts"><h3 class="set-label">Accounts, asked in this order</h3>
 <ul class="set-list">${state.accounts.map((a, i) => accountRow(a, i, state.accounts.length, canAct)).join("")}</ul>
 <button type="button" class="dash" data-action="rental-add"${off}>Add an account</button></div></div>
 ${doorsPanel(doors(state), "The same page for an agent")}</section>`;
 }
 
-async function act(path: string, body: unknown, done: string) {
-  const res = await controlled(`${base}/api/settings/rental/${path}`, { body });
+const act = (path: string, body: unknown, done: string) => send(`${base}/api/settings/rental/${path}`, body, done);
+
+async function send(url: string, body: unknown, done: string) {
+  const res = await controlled(url, { body });
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
   if (!res.ok) return notify(data.error ?? `Refused: ${res.status}`, "error");
   notify(data.message ?? done);
@@ -161,16 +163,36 @@ async function saveKey(account: RentalAccountView) {
 
 async function setCeiling(account: RentalAccountView) {
   const asked = await choose(
-    `<h3>Ceiling of ${esc(account.label)}</h3><p>The most this account may spend, in USD. Leave it empty for only the store ceiling.</p><label>USD <input name="ceiling" type="number" min="0" step="any" value="${account.ceiling ?? ""}"></label>`,
+    `<h3>Ceiling of ${esc(account.label)}</h3><p>The most this account may spend, in USD. Leave it empty for only the store ceiling.</p>${CEILING_FIELD(account.ceiling)}`,
     "Save",
   );
-  if (!asked) return;
-  const value = (asked.elements.namedItem("ceiling") as HTMLInputElement | null)?.value.trim() ?? "";
-  void act(
-    `accounts/${encodeURIComponent(account.id)}/ceiling`,
-    { ceiling: value ? Number(value) : null },
-    "Ceiling saved",
+  if (asked) sendCeiling(`${base}/api/settings/rental/accounts/${encodeURIComponent(account.id)}/ceiling`, asked);
+}
+
+const CEILING_FIELD = (value: number | null) =>
+  `<label>USD <input name="ceiling" type="number" min="0.01" step="any" value="${value ?? ""}"></label>`;
+
+function ceilingOf(form: HTMLFormElement): { ceiling: number | null } | undefined {
+  const input = form.elements.namedItem("ceiling") as HTMLInputElement | null;
+  const value = input?.value.trim() ?? "";
+  if (!input || input.validity.badInput || !input.checkValidity()) return undefined;
+  if (!value) return { ceiling: null };
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? { ceiling: amount } : undefined;
+}
+
+function sendCeiling(url: string, form: HTMLFormElement) {
+  const body = ceilingOf(form);
+  if (!body) return notify("A ceiling is an amount in USD above 0, or empty for none.", "error");
+  void send(url, body, "Ceiling saved");
+}
+
+async function setStoreCeiling() {
+  const asked = await choose(
+    `<h3>Ceiling over every account</h3><p>The most all accounts together may spend, in USD. Nothing is rented while it is empty. An account may have a lower one, from its menu.</p>${CEILING_FIELD(loaded?.ceiling ?? null)}`,
+    "Save",
   );
+  if (asked) sendCeiling(`${base}/api/settings/rentals`, asked);
 }
 
 async function removeAccount(account: RentalAccountView) {
@@ -216,6 +238,10 @@ export function handleRentalAction(action: string | undefined, target: HTMLEleme
   if (!action?.startsWith("rental-")) return false;
   if (action === "rental-add") {
     void addAccount();
+    return true;
+  }
+  if (action === "rental-store-ceiling") {
+    void setStoreCeiling();
     return true;
   }
   const row = target.closest<HTMLElement>("[data-account]");

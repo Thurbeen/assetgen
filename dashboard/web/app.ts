@@ -2088,7 +2088,7 @@ function settingsShell(here: Route, content: string): string {
     <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS, here)}</div>`;
   const tabs =
     here === "pipeline"
-      ? `<nav class="settings-tabs" aria-label="Pipeline views">${links(PIPELINE_TABS, shown === "fields" ? "fields" : "pipeline")}</nav>`
+      ? `<div class="settings-page-head"><h2>Pipeline</h2><nav class="settings-tabs" aria-label="Pipeline views">${links(PIPELINE_TABS, shown === "fields" ? "fields" : "pipeline")}</nav></div>`
       : "";
   return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1></header>
 <div class="settings-shell"><nav class="settings-nav" aria-label="Settings pages">${nav}</nav><div class="settings-content">${tabs}${content}</div></div>`;
