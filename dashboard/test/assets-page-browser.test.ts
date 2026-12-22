@@ -249,22 +249,52 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
         await browser.viewport(viewport);
         await browser.open(`${page}${url}`, ready);
         const coral = await browser.evaluate<string[]>(CORAL);
-        assert.ok(coral.length <= 1, coral.join(" | "));
-        for (const thing of coral) assert.match(thing, /^control /);
+        assert.equal(coral.length, 1, coral.join(" | "));
+        assert.match(coral[0], /^control /);
       });
+
+  test("the filter bar is one row at 1440: search, six segments and Filters, with no count line", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page, TILE);
+    const bar = await browser.evaluate<{ rows: number; segments: string[]; countLine: boolean }>(`(() => {
+      const bar = document.querySelector('.assets-bar');
+      const parts = [...bar.children].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect());
+      const below = parts.filter((r) => r.top >= parts[0].bottom).length;
+      const shown = (e) => e.getBoundingClientRect().height > 1 && getComputedStyle(e).clip !== "rect(0px, 0px, 0px, 0px)";
+      return {
+        rows: below + 1,
+        segments: [...bar.querySelectorAll(':scope > .segmented button')].map((b) => b.textContent.trim().split(" ")[0]),
+        countLine: [...document.querySelectorAll('#main [role=status]')].filter(shown).some((e) => / of /.test(e.textContent)),
+      };
+    })()`);
+    assert.deepEqual(bar, {
+      rows: 1,
+      segments: ["All", "Waiting", "Running", "Blocked", "Failed", "Done"],
+      countLine: false,
+    });
+  });
 
   test("every Assets feature stays reachable: search, state, review status, QA, kind, files, rerun and run only", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page, TILE);
     const filters = await browser.evaluate<Record<string, boolean>>(`({
       search: Boolean(document.querySelector('#asset-search')),
-      state: document.querySelectorAll('[data-filter="state"]').length === 7,
+      state: document.querySelectorAll('.assets-bar > .segmented [data-filter="state"]').length === 6,
+      queued: Boolean(document.querySelector('details.asset-more-filters [data-filter="state"][data-value="queued"]')),
       folded: Boolean(document.querySelector('details.asset-more-filters:not([open])')),
       status: Boolean(document.querySelector('details.asset-more-filters [data-filter="status"]')),
       qa: Boolean(document.querySelector('details.asset-more-filters [data-filter="qa"]')),
       kind: Boolean(document.querySelector('details.asset-more-filters #asset-kind')),
     })`);
-    assert.deepEqual(filters, { search: true, state: true, folded: true, status: true, qa: true, kind: true });
+    assert.deepEqual(filters, {
+      search: true,
+      state: true,
+      queued: true,
+      folded: true,
+      status: true,
+      qa: true,
+      kind: true,
+    });
     await browser.open(`${page}?asset=${ASSETS[4]}&stage=batch-a`, PANEL);
     await browser.until(
       "document.querySelector('.asset-panel .asset-step[data-step=\"concept\"] .stage-file')",

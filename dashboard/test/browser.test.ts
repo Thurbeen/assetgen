@@ -447,11 +447,12 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("each page holds at most one coral control at rest, and nothing else is coral", async () => {
+  test("each page holds exactly one coral control at rest, and nothing else is coral", async () => {
+    const wrong: string[] = [];
     for (const viewport of [desktop, phones[0]]) {
       for (const route of PAGES) {
         await at(viewport, route);
-        const coral = await browser.evaluate<string[]>(`(() => {
+        const coralOf = `(() => {
           const visible = ${VISIBLE}; const name = ${NAME};
           const probe = document.createElement("i");
           probe.style.color = "var(--coral)";
@@ -463,12 +464,14 @@ describe("thurcast dashboard in a browser", {
           const coral = [...document.querySelectorAll("body *")].filter(visible).filter(wears);
           return coral.filter((e) => !coral.some((outer) => outer !== e && outer.contains(e)))
             .map((e) => (e.matches("a, button, summary, input") ? "control " : "") + name(e));
-        })()`);
-        assert.ok(coral.length <= 1, `${viewport.name} ${route}: ${coral.join(" | ")}`);
-        for (const thing of coral)
-          assert.match(thing, /^control /, `${viewport.name} ${route}: only a control is coral`);
+        })()`;
+        await browser.until(`${coralOf}.length === 1`, `${route} to settle`, 3000).catch(() => undefined);
+        const coral = await browser.evaluate<string[]>(coralOf);
+        if (coral.length !== 1 || !coral[0].startsWith("control "))
+          wrong.push(`${viewport.name} ${route}: [${coral.join(" | ")}]`);
       }
     }
+    assert.deepEqual(wrong, []);
   });
 
   test("a review status chip wears one of the six state tokens", async () => {

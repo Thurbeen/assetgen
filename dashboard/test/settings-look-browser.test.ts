@@ -164,7 +164,11 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
         assert.match(shown.ceiling, /\$50\.00/);
         assert.deepEqual(shown.fields, [], "no account form at rest");
         assert.ok(shown.wide <= 0, `the page is ${shown.wide}px wider than the screen`);
-        assert.deepEqual(await browser.evaluate<string[]>(CORAL), [], "GPU rental holds no coral control");
+        assert.deepEqual(
+          await browser.evaluate<string[]>(CORAL),
+          ["control Change the ceiling"],
+          "Change the ceiling is the one coral control",
+        );
         assert.equal(await browser.evaluate<string>(HEADING_ROW('[role="switch"][aria-label="Renting"]')), "one row");
       } finally {
         await browser.viewport(viewport("desktop"));

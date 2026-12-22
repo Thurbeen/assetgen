@@ -47,6 +47,7 @@ import {
   terminalOpen,
   type FleetControl,
   handleFleetAction,
+  newAgentButton,
   initFleetControl,
   questionActions,
   spawnControl,
@@ -1346,7 +1347,7 @@ function runCounts(): string {
 }
 
 function activityView(): string {
-  return `${head(runCounts())}${runsSection()}`;
+  return `${head(runCounts() + startRunButton())}${runsSection()}`;
 }
 
 function machineSummary(): string {
@@ -1369,7 +1370,7 @@ function machineFold(key: string, title: string, body: string): string {
 }
 
 function machineView(): string {
-  return `${head(`<p class="head-counts muted">The machines and what they cost.</p>`)}${machineSummary()}${rentalsSection()}${gpuSection()}`;
+  return `${head(`<p class="head-counts muted">The machines and what they cost.</p>${startRunButton()}`)}${machineSummary()}${rentalsSection()}${gpuSection()}`;
 }
 
 function accountSpend(accounts: Rentals["accounts"]): string {
@@ -1451,7 +1452,7 @@ function qaView(): string {
     `<button aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred)}</button>`;
   const narrowed = [severity, kind, redrawn ? "1" : "", status === "all" ? "all" : ""].filter(Boolean).length;
   return `
-  ${head(`<p class="head-counts muted">${lead}</p><span class="sr-only" role="status">${matches.length} of ${items.length} findings shown</span>`)}
+  ${head(`<p class="head-counts muted">${lead}</p><span class="sr-only" role="status">${matches.length} of ${items.length} findings shown</span>${startRunButton()}`)}
   <div class="filters finding-tools">
     <label class="search">${icon("search", "sm")}<input type="search" id="finding-search" aria-label="Search findings" placeholder="Search asset or text" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     <div class="segmented" role="group" aria-label="Status">${(
@@ -1811,11 +1812,14 @@ function assetFilters(every: Asset[], total: number): string {
     ...new Set([...every.map((a) => a.kind), ...(state.board?.assets ?? []).map((row) => row.kind)].filter(Boolean)),
   ].sort() as string[];
   const chosen =
-    ["status", "qa", "kind"].filter((key) => f.get(key)).length + (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0);
+    ["status", "qa", "kind"].filter((key) => f.get(key)).length +
+    (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0) +
+    (f.get("state") === FOLDED_STATE ? 1 : 0);
   return `<div class="filters assets-bar">
     <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${total} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
-    ${stateFilters()}
+    ${stateSegments()}
     <details class="fold asset-more-filters"${chosen ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
+    <div class="filter-row" role="group" aria-label="Pipeline state">${stateButton(FOLDED_STATE, CHIP_LABEL[FOLDED_STATE], "chip")}</div>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
     ${(Object.keys(STATUS_LABEL) as AssetStatus[]).map((key) => `<button class="chip" aria-pressed="${(f.get("status") ?? PRESET_STATUS[route()]) === key}" data-filter="status" data-value="${key}">${STATUS_LABEL[key]} ${count((a) => a.status === key)}</button>`).join("")}</div>
     <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status and kind">
@@ -1825,7 +1829,14 @@ function assetFilters(every: Asset[], total: number): string {
   </div>`;
 }
 
-const STATE_TOKENS: ChipState[] = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
+const STATE_SEGMENTS: [ChipState, string][] = [
+  ["waiting-for-you", "Waiting"],
+  ["running", "Running"],
+  ["blocked", "Blocked"],
+  ["failed", "Failed"],
+  ["done", "Done"],
+];
+const FOLDED_STATE: ChipState = "queued";
 
 const boardRows = new WeakMap<AssetBoard, Map<string, AssetBoard["assets"][number]>>();
 function boardRow(asset: string) {
@@ -1874,16 +1885,15 @@ function stageStrip(asset: string): string {
   )}">${columns.map((column, n) => `<span class="cell s-${cells[n] ?? "none"}" title="${esc(column.label)}"></span>`).join("")}</span>`;
 }
 
-function stateFilters(): string {
-  const chosen = filters().get("state");
-  const count = (token: ChipState) =>
-    new Set((state.board?.assets ?? []).filter((row) => boardRow(row.asset)?.state === token).map((row) => row.asset))
-      .size;
-  return `<div class="filter-row" data-keep-scroll="asset-state" role="group" aria-label="Pipeline state"><button class="chip state-filter" aria-pressed="${!chosen}" data-filter="state" data-value="">All</button>${STATE_TOKENS.map(
-    (token) =>
-      `<button class="chip state-filter s-${token}" aria-pressed="${chosen === token}" data-filter="state" data-value="${token}">${CHIP_LABEL[token]} ${count(token)}</button>`,
-  ).join("")}</div>`;
-}
+const assetsIn = (token: ChipState) =>
+  new Set((state.board?.assets ?? []).filter((row) => boardRow(row.asset)?.state === token).map((row) => row.asset))
+    .size;
+
+const stateButton = (token: ChipState, label: string, className = "") =>
+  `<button type="button"${className ? ` class="${className}"` : ""} aria-pressed="${filters().get("state") === token}" data-filter="state" data-value="${token}">${label} <span class="count">${assetsIn(token)}</span></button>`;
+
+const stateSegments = () =>
+  `<div class="segmented" data-keep-scroll="asset-state" role="group" aria-label="Pipeline state"><button type="button" aria-pressed="${!filters().get("state")}" data-filter="state" data-value="">All</button>${STATE_SEGMENTS.map(([token, label]) => stateButton(token, label)).join("")}</div>`;
 
 const ASSET_PAGE = 60;
 let assetsShown = ASSET_PAGE;
@@ -1920,7 +1930,8 @@ function galleryView(): string {
     galleryAsset() !== null
       ? `<aside id="asset-panel" class="asset-panel" aria-label="Asset" tabindex="-1">${galleryAssetView()}</aside>`
       : "";
-  return `${head(`<span class="mono" role="status">${tiles.length} of ${total}</span>`)}
+  const reviewsFromPanel = panel !== "" && allAssets().some((a) => a.asset === galleryAsset());
+  return `${head(`<span class="sr-only" role="status">${tiles.length} of ${total} assets shown</span>${reviewsFromPanel ? "" : startRunButton()}`)}
   ${assetFilters(allAssets(), total)}
   <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
 }
@@ -2062,7 +2073,7 @@ function galleryAssetView(): string {
     <div class="gallery-head">
       <div><h2>${esc(id)}</h2>
       <div class="meta">${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span></div></div>
-      ${asset ? `<a class="btn ${waiting ? "approve" : "ghost"} to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
+      ${asset ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
     </div>
     ${assetStages(id)}
     <details class="fold asset-rounds"><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
@@ -2676,6 +2687,9 @@ document.addEventListener("click", (event) => {
       return pickStage(undefined);
     case "start-run":
       return void startRun();
+    case "spawn-new":
+      navigate(ROUTE_PATH.fleet);
+      return void handleFleetAction("spawn-open", target);
     case "start-run-copy":
       return void copyStartCommands(target);
     case "workflow-steps":
@@ -4370,6 +4384,9 @@ async function copyStartCommands(target: HTMLElement) {
   toast(copied ? "Commands copied" : "Could not copy the commands", copied ? undefined : "error");
 }
 
+const startRunButton = (tone = "approve") =>
+  `<button type="button" class="btn ${tone} start-run" data-action="start-run">Start a run</button>`;
+
 const placeIntro = (line: string, lead: string, tools = "") =>
   `<p class="place-crumb mono">${esc(state.summary?.project.name ?? "")} / ${esc(line)}</p>${head(tools)}<p class="place-lead">${esc(lead)}</p>`;
 
@@ -4387,13 +4404,16 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
   };
 }
 
+const approveWithoutRunner = `<div class="rv-decide"><button type="button" class="btn approve" data-action="step-approve" disabled aria-describedby="runner-away">${icon("approve", "sm")} Approve</button></div><p class="note" id="runner-away">The runner is not reachable, so nothing can be decided now.</p>`;
+
 function inboxDetail(item: InboxItem, label: string): string {
   const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;
   if (item.stage === IMAGE_REVIEW_STAGE)
     return `${top}<p>Its drawn views wait for your approval or a comment.</p><div class="row"><button type="button" class="btn approve" data-action="inbox-approve-images">${icon("approve", "sm")} Approve</button><button type="button" class="btn reject" data-action="inbox-redo-images">${icon("comment", "sm")} Ask for a redo</button></div>`;
   const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
-  if (!run || !step) return `${top}${waitingFor("review", "Loading…")}`;
+  if (!run || !step)
+    return `${top}${state.steps?.runner === false ? approveWithoutRunner : waitingFor("review", "Loading…")}`;
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
   const nextText = `<div class="inbox-next-text"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
@@ -4402,7 +4422,7 @@ function inboxDetail(item: InboxItem, label: string): string {
     project: state.summary?.project.id,
     fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
   });
-  return `${top}<div class="inbox-next">${nextText}</div>${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${doorsPanel(doors, "The same decision for an agent")}`;
+  return `${top}<div class="inbox-next">${nextText}</div>${actions || approveWithoutRunner}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
@@ -4543,7 +4563,7 @@ function agentsSetupView(): string {
 }
 
 function capabilitiesView(): string {
-  return `${head()}<p class="place-lead">${esc(capabilityLead())}</p>${capabilitiesBody()}`;
+  return `${head(newAgentButton(state.summary?.fleetControl?.orchestration))}<p class="place-lead">${esc(capabilityLead())}</p>${capabilitiesBody()}`;
 }
 
 function workflowView(): string {
@@ -4565,7 +4585,7 @@ function workflowView(): string {
       : "";
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
-  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}<button type="button" class="btn ${nothingWaits() ? "approve" : "ghost"} start-run" data-action="start-run">Start a run</button>${steps && report.nodes.length ? graphTools() : ""}</div>`;
+  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}${startRunButton(nothingWaits() ? "approve" : "ghost")}${steps && report.nodes.length ? graphTools() : ""}</div>`;
   const notice =
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""

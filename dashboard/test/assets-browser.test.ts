@@ -74,12 +74,17 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
     assert.equal(cells, board.columns.length);
   });
 
-  test("the state filters are All and the six state tokens", async () => {
+  test("the state filters are a 6-segment control, and Queued, the last state token, waits under Filters", async () => {
     await browser.open(`${base}/p/demo/assets`, GRID);
-    const tokens = await browser.evaluate<string[]>(
-      `[...document.querySelectorAll('[data-filter="state"]')].map((b) => b.dataset.value)`,
-    );
-    assert.deepEqual(tokens, ["", ...STATES]);
+    const tokens = await browser.evaluate<{ segments: string[]; folded: string[] }>(`({
+      segments: [...document.querySelectorAll('.assets-bar > .segmented [data-filter="state"]')].map((b) => b.dataset.value),
+      folded: [...document.querySelectorAll('details.asset-more-filters [data-filter="state"]')].map((b) => b.dataset.value),
+    })`);
+    assert.deepEqual(tokens, {
+      segments: ["", "waiting-for-you", "running", "blocked", "failed", "done"],
+      folded: ["queued"],
+    });
+    assert.deepEqual([...tokens.segments, ...tokens.folded].filter(Boolean).sort(), [...STATES].sort());
   });
 
   test("the old Gallery, All and Approved addresses land on Assets with their filter", async () => {

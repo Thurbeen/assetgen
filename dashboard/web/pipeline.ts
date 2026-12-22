@@ -1237,11 +1237,12 @@ function changeCount(): number {
 }
 
 function saveStatus(state: PipelineState): string {
-  if (!state.editable) return `<p class="pf-saved">${ic("lock")} Read-only</p>`;
+  if (!state.editable)
+    return `<div class="pf-clean"><button type="button" class="pf-save" disabled>${ic("lock")} Read-only</button></div>`;
   if (editor.changedElsewhere !== undefined) return changedElsewhereNote();
   const count = changeCount();
   if (!count)
-    return `<p class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</p>`;
+    return `<div class="pf-clean"><span class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</span><button type="button" class="pf-save" disabled>Nothing to save yet</button></div>`;
   const errors = editor.problems.filter((p) => p.level === "error").length;
   return `<div class="pf-dirty"><span role="status">${count} unsaved ${count === 1 ? "change" : "changes"}${errors ? ` · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : ""}</span>
 <button type="button" class="pf-discard" data-action="pipeline-revert">Discard</button>
