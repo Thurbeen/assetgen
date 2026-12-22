@@ -454,6 +454,7 @@ const waitsOnYou = (tasks: WatchedTask[], task: string) =>
 type Docked = { task: string; el: HTMLElement & { terminal?: XTerm }; close: () => void };
 let docked: Docked | undefined;
 let wide = false;
+let full = false;
 
 export const dockFocus = () => {
   const active = document.activeElement;
@@ -470,25 +471,29 @@ export function dockTerminal(slot: HTMLElement | null, task: string | undefined,
     docked?.close();
     docked = openTerminal(task);
   }
-  slot.replaceChildren(docked.el);
+  if (docked.el.parentElement !== slot) slot.replaceChildren(docked.el);
   showWidth(slot);
   focus?.focus({ preventScroll: true });
 }
 
 function showWidth(inside: Element) {
   inside.closest(".agents")?.classList.toggle("terminal-wide", wide);
-  const button = docked?.el.querySelector<HTMLElement>("[data-action=terminal-wide]");
-  if (button) {
-    button.textContent = wide ? "Docked" : "Full width";
-    button.setAttribute("aria-pressed", String(wide));
-  }
+  docked?.el.classList.toggle("full", full);
+  const label = (action: string, on: boolean, text: string) => {
+    const button = docked?.el.querySelector<HTMLElement>(`[data-action=${action}]`);
+    if (!button) return;
+    button.textContent = on ? "Docked" : text;
+    button.setAttribute("aria-pressed", String(on));
+  };
+  label("terminal-wide", wide, "Full width");
+  label("terminal-full", full, "Full screen");
 }
 
 function openTerminal(task: string): Docked {
   const el: Docked["el"] = document.createElement("section");
   el.className = "agent-terminal";
   el.setAttribute("aria-label", `Terminal of ${task}`);
-  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span><button class="btn ghost" type="button" data-action="terminal-type" hidden>Type into this session</button><button class="btn ghost" type="button" data-action="terminal-wide" aria-pressed="false">Full width</button><button class="btn ghost" type="button" data-action="terminal-full">Full screen</button></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
+  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span><button class="btn ghost" type="button" data-action="terminal-type" hidden>Type into this session</button><button class="btn ghost" type="button" data-action="terminal-wide" aria-pressed="false">Full width</button><button class="btn ghost" type="button" data-action="terminal-full" aria-pressed="false">Full screen</button></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
   const alive = { open: true };
   const abort = new AbortController();
   const close = () => {
@@ -716,8 +721,8 @@ async function stream(
     showWidth(el);
   });
   head.querySelector("[data-action=terminal-full]")?.addEventListener("click", () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void el.requestFullscreen?.().catch(() => notify("This browser keeps the page out of full screen", "error"));
+    full = !full;
+    showWidth(el);
   });
   observer.observe(holder);
   closers.push(() => {

@@ -4956,11 +4956,14 @@ div.stage-col {
 .agents.terminal-wide .agent-list {
   display: none;
 }
-.agent-terminal:fullscreen {
+.agent-terminal.full {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
   border: 0;
   border-radius: 0;
 }
-.agent-terminal:fullscreen .fleet-terminal {
+.agent-terminal.full .fleet-terminal {
   height: auto;
   flex: 1;
 }

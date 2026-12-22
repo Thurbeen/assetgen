@@ -315,6 +315,17 @@ describe("the Agents page", {
     );
   });
 
+  test("full screen fills the window and stays there across the list's refreshes", async () => {
+    await browser.open(`${tui.base}/agents?task=views-fixer`, "document.querySelector('[data-action=terminal-full]')");
+    await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
+    const fills = `(() => { const r = document.querySelector(".agent-terminal").getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; })()`;
+    await browser.until(fills, "full screen");
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.equal(await browser.evaluate<boolean>(fills), true);
+    await browser.evaluate(`document.querySelector("[data-action=terminal-full]").click()`);
+    await browser.until(`!${fills}`, "docked again");
+  });
+
   test("a stream that ends says so, and Reconnect opens it again", async () => {
     const attaches = () =>
       log(join(root, "read-only"))
