@@ -1857,7 +1857,7 @@ function stateFilters(): string {
   const count = (token: ChipState) =>
     new Set((state.board?.assets ?? []).filter((row) => boardRow(row.asset)?.state === token).map((row) => row.asset))
       .size;
-  return `<div class="filter-row" data-keep-scroll="asset-state" role="group" aria-label="Pipeline state">${STATE_TOKENS.map(
+  return `<div class="filter-row" data-keep-scroll="asset-state" role="group" aria-label="Pipeline state"><button class="chip state-filter" aria-pressed="${!chosen}" data-filter="state" data-value="">All</button>${STATE_TOKENS.map(
     (token) =>
       `<button class="chip state-filter s-${token}" aria-pressed="${chosen === token}" data-filter="state" data-value="${token}">${CHIP_LABEL[token]} ${count(token)}</button>`,
   ).join("")}</div>`;
