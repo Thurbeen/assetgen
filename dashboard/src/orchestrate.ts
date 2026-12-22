@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import { legacyName } from "../../core/src/compat.ts";
+import { legacyName, NAME } from "../../core/src/compat.ts";
+import { agentCapOf, readSettings } from "../../core/src/rental/settings.ts";
 import type { Config, FleetControl } from "./config.ts";
 import { assertProjectTask } from "./fleet.ts";
 import { Refused } from "./review.ts";
@@ -21,7 +22,12 @@ type Manifest = {
   metadata?: { name?: string; labels?: Record<string, string> };
   spec?: Record<string, unknown>;
 };
-type Template = { budget?: string; variables?: string[]; tasks?: Manifest[] };
+type Template = {
+  budget?: string;
+  variables?: string[];
+  tasks?: Manifest[];
+  prepare?: (variables: Record<string, string>) => Record<string, string>;
+};
 type Start = { project: string; names: string[]; manifests: Manifest[]; at: number };
 
 const starts = new Map<string, Start>();
@@ -119,8 +125,86 @@ async function act(fleet: Fleet, who: string, action: string, args: string[], lo
   return stdout;
 }
 
-function loadTemplate(control: FleetControl, name: unknown): Template {
-  const file = typeof name === "string" ? control.templates[name] : undefined;
+const BUILT_IN: Record<string, { label: string; note: string; goal: string }> = {
+  "asset-generator": {
+    label: "Asset generator",
+    note: "Takes the assets through the pipeline to the game model, stopping at every gate a person decides.",
+    goal: "Take each asset through the pipeline from this stage on, up to the game model.",
+  },
+  "stage-fixer": {
+    label: "Stage fixer",
+    note: "Reads why a stage failed, changes its params and reruns it.",
+    goal: "Read why this stage failed for each asset, change its params and rerun it.",
+  },
+  "qa-reviewer": {
+    label: "QA reviewer",
+    note: "Looks at each new output of the stage and passes QA or files a finding.",
+    goal: "Look at each new output of this stage for each asset, then pass QA or file a finding.",
+  },
+};
+const BUILT_IN_VARIABLES = ["name", "stage", "assets"];
+const BUILT_IN_BUDGET = "one agent session";
+
+const usd = (amount: number) => `$${amount.toFixed(2)}`;
+
+const limitsOfStore = (config: Config) => ({
+  cap: usd(agentCapOf(config.store)),
+  rentals: readSettings(config.store).rentals?.enabled === true,
+});
+
+function builtInContext(config: Config) {
+  const { labels } = config.fleet as Fleet;
+  const { cap, rentals } = limitsOfStore(config);
+  return [
+    `The ${NAME} skill: how to run the pipeline, read a stage and tune it`,
+    `This project: ${config.id} (${config.name}), its store ${config.store}`,
+    `The ${NAME} command line, pointed at the project with --project ${config.id}`,
+    `Its limits: agent cap ${cap} per run, rentals ${rentals ? "on" : "off"}, gates a person decides stay a person's`,
+    labels.step && labels.asset
+      ? "Labels that link it to its stage and assets, so it shows on the Pipeline page"
+      : "No stage or asset label: set fleet.labels.step and fleet.labels.asset in the dashboard config to show it on the Pipeline page",
+  ];
+}
+
+const assetList = (value: string) =>
+  value
+    .split(",")
+    .map((asset) => asset.trim())
+    .filter(Boolean)
+    .join(",");
+
+function builtInTemplate(config: Config, id: string): Template {
+  const known = BUILT_IN[id];
+  const { labels } = config.fleet as Fleet;
+  const { cap } = limitsOfStore(config);
+  const taskLabels: Record<string, string> = { [labels.role]: known.label };
+  if (labels.step) taskLabels[labels.step] = "{{stage}}";
+  if (labels.asset) taskLabels[labels.asset] = "{{assets}}";
+  const brief = [
+    `Use the ${NAME} skill. You are the ${known.label.toLowerCase()} of the ${NAME} project ${config.id} (${config.name}); its store is ${config.store}.`,
+    `Run the ${NAME} command line with --project ${config.id}; every command prints JSON.`,
+    known.goal,
+    "Stage: {{stage}}. Assets: {{assets}}.",
+    `Stop at every gate a person decides and ask with a Question. The agent cap is ${cap} per run: a run whose estimate is over it, or that has no estimate, is refused (409).`,
+  ].join("\n");
+  return {
+    budget: BUILT_IN_BUDGET,
+    variables: BUILT_IN_VARIABLES,
+    prepare: (variables) => ({ ...variables, assets: assetList(variables.assets) }),
+    tasks: [
+      {
+        apiVersion: "fleet/v1alpha1",
+        kind: "Task",
+        metadata: { name: "{{name}}", labels: taskLabels },
+        spec: { brief },
+      } as Manifest,
+    ],
+  };
+}
+
+function loadTemplate(config: Config, name: unknown): Template {
+  if (typeof name === "string" && Object.hasOwn(BUILT_IN, name)) return builtInTemplate(config, name);
+  const file = typeof name === "string" ? (config.fleet as Fleet).control.templates[name] : undefined;
   if (!file) throw new Refused(404, "no such template");
   return JSON.parse(readFileSync(file, "utf8")) as Template;
 }
@@ -141,16 +225,39 @@ const limitsOf = (manifest: Manifest) => {
 
 export function templates(config: Config) {
   const control = (config.fleet as Fleet).control;
+  const context = builtInContext(config);
   return {
-    templates: Object.keys(control.templates).map((name) => {
-      const template = loadTemplate(control, name);
-      return {
+    templates: [
+      ...Object.entries(BUILT_IN).map(([name, known]) => ({
         name,
-        budget: template.budget ?? "",
-        variables: template.variables ?? [],
-        tasks: (template.tasks ?? []).map(limitsOf),
-      };
-    }),
+        builtIn: true,
+        label: known.label,
+        note: known.note,
+        context,
+        budget: BUILT_IN_BUDGET,
+        variables: BUILT_IN_VARIABLES,
+        tasks: [],
+      })),
+      ...Object.keys(control.templates).flatMap((name) => {
+        let template: Template;
+        try {
+          template = loadTemplate(config, name);
+        } catch (error) {
+          console.error(`the Fleet template ${name} could not be read: ${error}`);
+          return [];
+        }
+        return {
+          name,
+          builtIn: false,
+          label: name,
+          note: "",
+          context: [],
+          budget: template.budget ?? "",
+          variables: template.variables ?? [],
+          tasks: (template.tasks ?? []).map(limitsOf),
+        };
+      }),
+    ],
   };
 }
 
@@ -190,11 +297,13 @@ export async function fleetAction(config: Config, who: string, action: string, b
     return { ok: true };
   }
   if (action === "start") {
-    const template = loadTemplate(fleet.control, input.template);
+    const template = loadTemplate(config, input.template);
     const given = (input.variables ?? {}) as Record<string, unknown>;
-    const variables = Object.fromEntries(
+    const entered = Object.fromEntries(
       (template.variables ?? []).map((key) => [key, text(given[key], key).trim()]),
     ) as Record<string, string>;
+    const variables = template.prepare?.(entered) ?? entered;
+    for (const [key, value] of Object.entries(variables)) text(value, key);
     const manifests = (template.tasks ?? []).map((task) => labelled(config, fill(task, variables) as Manifest));
     if (!manifests.length || manifests.some((m) => m.kind !== "Task"))
       throw new Refused(400, "a template holds Tasks only");

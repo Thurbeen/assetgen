@@ -15,6 +15,7 @@ import {
   announceTasks,
   agentControls,
   choose,
+  composing,
   dockFocus,
   dockTerminal,
   terminalOpen,
@@ -22,7 +23,8 @@ import {
   handleFleetAction,
   initFleetControl,
   questionActions,
-  startControl,
+  spawnControl,
+  spawnPanel,
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
@@ -1749,19 +1751,26 @@ function agentDetail(t: FleetTask): string {
     ${terminal}</section>`;
 }
 
+const spawnContext = () => ({
+  project: state.summary?.project.id ?? "",
+  agentCap: usd(state.agentAccess?.agentCap ?? 0),
+  stages: state.agentAccess?.stages ?? [],
+});
+
 function agentsView(): string {
   const control = state.summary?.fleetControl;
   const intro = placeIntro(
     "agents · Fleet Tasks labelled for this project",
     "Spawn an agent that already knows this project, watch what it does, answer it and type into its terminal, without leaving the app.",
-    startControl(control),
+    spawnControl(control),
   );
-  if (!state.fleet) return `${intro}${waitingFor("fleet", "Loading Fleet…")}`;
-  const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer, a wake and a start ask you to confirm first: each can spend tokens.</p>`;
+  const panel = spawnPanel(control, spawnContext());
+  if (!state.fleet) return `${intro}${panel}${waitingFor("fleet", "Loading Fleet…")}`;
+  const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
   const selected = selectedAgent();
   if (!selected)
-    return `${intro}<div class="empty">${icon("fleet")}<p>No agent works on this project yet.${control?.orchestration ? " Start one above." : ' Turn on <code class="mono">orchestration</code> in the fleet entry to start one here.'}</p></div>${audit}`;
-  return `${intro}<div class="agents"><div class="agent-list"><nav aria-label="Agents">${state.fleet
+    return `${intro}${panel}<div class="empty">${icon("fleet")}<p>No agent works on this project yet.${control?.orchestration ? " Spawn one above." : ' Turn on <code class="mono">orchestration</code> in the fleet entry to spawn one here.'}</p></div>${audit}`;
+  return `${intro}${panel}<div class="agents"><div class="agent-list"><nav aria-label="Agents">${state.fleet
     .map((t) => agentCard(t, t.name === selected.name))
     .join("")}</nav>${audit}</div>${agentDetail(selected)}</div>`;
 }
@@ -2368,13 +2377,23 @@ initGraph((id) => {
       () => undefined,
     );
 });
-initFleetControl({ base: BASE, toast, refresh: () => void load(true), render });
+initFleetControl({
+  base: BASE,
+  toast,
+  refresh: () => void load(true),
+  render,
+  showAgent: (task) => navigate(routeHref("fleet", { task })),
+});
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
   const showsAgents = route() === "fleet" || (route() === "workflow" && state.summary?.fleet);
-  if ((terminalOpen() || showsAgents) && !document.hidden) refreshFleet().then(render, () => undefined);
+  if ((terminalOpen() || showsAgents) && !document.hidden)
+    refreshFleet().then(
+      () => composing() || render(),
+      () => undefined,
+    );
 }, FLEET_REFRESH_MS);
 
 if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.workflow);
