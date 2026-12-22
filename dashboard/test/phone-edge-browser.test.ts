@@ -67,7 +67,12 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
       config,
       JSON.stringify({
         projects: [
-          { id: "demo", name: "Harbor Lantern Workshop", store: world.store, progress: { coverage: "_pipeline/coverage.json" } },
+          {
+            id: "demo",
+            name: "Harbor Lantern Workshop",
+            store: world.store,
+            progress: { coverage: "_pipeline/coverage.json" },
+          },
           { id: "other", name: "Riverside Signal Foundry Annex", store: makeWorld().store },
         ],
       }),
@@ -95,7 +100,8 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
         if (path === "/pipeline")
           await browser.until("document.querySelectorAll('.next-minis .pic').length > 1", "the next decision's views");
         await browser.until("document.querySelector('.machine-pulse')", "the machine dot");
-        for (const item of await browser.evaluate<string[]>(pastTheRightEdge(phone.width))) cut.push(`${path}: ${item}`);
+        for (const item of await browser.evaluate<string[]>(pastTheRightEdge(phone.width)))
+          cut.push(`${path}: ${item}`);
       }
       await browser.open(`${dashboard.base}/p/demo/pipeline`, "document.querySelector('#bar .switcher summary')");
       await browser.evaluate("document.querySelector('#bar .switcher summary').click()");
