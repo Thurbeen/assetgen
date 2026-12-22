@@ -25,6 +25,9 @@ type Manifest = {
   spec: { brief: string; dispatch: boolean; harness?: string; workspace?: string[] };
 };
 
+const AGENTS_LOADED =
+  "document.querySelector('[data-action=spawn-open]') && !document.querySelector('main .empty[role=status]')";
+
 describe("spawning an agent from the Agents page", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
@@ -59,7 +62,7 @@ describe("spawning an agent from the Agents page", {
       await browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
   };
   const spawn = async (assets: string) => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     await browser.evaluate(`document.querySelector("[data-action=spawn-open]").click()`);
     await browser.until(`document.querySelector(".spawn [data-template='asset-generator']")`, "the templates");
     await browser.evaluate(`document.querySelector(".spawn [data-template='asset-generator']").click()`);
@@ -126,7 +129,7 @@ esac
   });
 
   test("the three built-in templates show, and the chosen one shows what the agent starts with", async () => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     await browser.evaluate(`document.querySelector("[data-action=spawn-open]").click()`);
     await browser.until(`document.querySelectorAll(".spawn [data-template]").length >= 3`, "the templates");
     const labels = await browser.evaluate<string[]>(
@@ -212,7 +215,7 @@ esac
   });
 
   test("a template that needs a setting says which one and keeps Create off", async () => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     await browser.evaluate(`(() => {
       const real = window.fetch;
       window.fetch = (url, init) => String(url).endsWith("/api/fleet/templates")
@@ -234,7 +237,7 @@ esac
   });
 
   test("when Fleet refuses the Task, its own reason reaches the page", async () => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     const answer = await browser.evaluate<{
       status: number;
       error: string;
@@ -249,7 +252,7 @@ esac
   });
 
   test("assets that are only commas are refused", async () => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     const status = await browser.evaluate<number>(`fetch(location.pathname.replace(/agents$/, "api/fleet/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Thurcast-Fleet": "1", "X-Thurcast-Secret": ${JSON.stringify(SECRET)} },
@@ -259,7 +262,7 @@ esac
   });
 
   test("typed in by hand, the panel creates on the first click and locks until Fleet answers", async () => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     await click("[data-action=spawn-open]");
     await browser.until(`document.querySelector(".spawn input[name=assets]")`, "the assets field");
     await click(".spawn input[name=assets]");
@@ -283,7 +286,7 @@ esac
   });
 
   test("an IME composition in the assets field outlasts a Fleet poll", async () => {
-    await browser.open(`${base}/agents`, "document.querySelector('[data-action=spawn-open]')");
+    await browser.open(`${base}/agents`, AGENTS_LOADED);
     await click("[data-action=spawn-open]");
     await browser.until(`document.querySelector(".spawn input[name=assets]")`, "the assets field");
     await click(".spawn input[name=assets]");
