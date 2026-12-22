@@ -18,7 +18,7 @@ image  ─┘  FLUX.2     FLUX.2 klein:      BiRefNet   TripoSG   Blender: decim
            klein 4B   back, left, right             1.5B      texture bake, normal map,
                                                               outline, humanoid rig
                            │
-                           └──► dashboard: runs, review, gallery
+                           └──► dashboard: pipeline, review, assets
 ```
 
 Each stage runs as its own process and records its params, outputs and checks, so the GPU is free between stages and a stage can be re-run alone.
@@ -34,7 +34,7 @@ node examples/tabletop/demo.ts /tmp/tabletop          # a new folder
 node dashboard/src/server.ts --config /tmp/tabletop/_pipeline/dashboard.json
 ```
 
-Then open <http://127.0.0.1:8780>: Runs shows each step of the run, Review the drawn views waiting for approval, and Gallery every asset.
+Then open <http://127.0.0.1:8780>: Pipeline shows each stage, Review every decision waiting for you, Assets every asset, and Activity each step of the run.
 
 To run the real models on an NVIDIA GPU (measured on an RTX 2080, 8 GB):
 

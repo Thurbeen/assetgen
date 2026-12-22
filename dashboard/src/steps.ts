@@ -110,6 +110,12 @@ function stepsOf(config: Config, report: StepsReport) {
     report.assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)),
     Date.now(),
   );
+  const agentGated = new Set(
+    pipelineOf(config.store, config.project)
+      .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
+      .flatMap((stage) => stage.steps),
+  );
+  const decidedBy = (step: Step) => (step.kind === "gate" && agentGated.has(step.stage) ? { decides: "agent" } : {});
   const startsIn = (step: Step) => {
     const seconds = step.ahead === undefined ? undefined : starts.get(step.ahead);
     return seconds === undefined ? {} : { startsIn: seconds };
@@ -127,6 +133,7 @@ function stepsOf(config: Config, report: StepsReport) {
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
           chip: stepChip(run, step),
+          ...decidedBy(step),
           ...startsIn(step),
           label: labelled(config, step),
           ...scoresOf(config, step),
@@ -164,7 +171,7 @@ function pipelineSpec(config: Config) {
 export function workflow(config: Config) {
   const report = workflowOf(reportOf(config), pipelineSpec(config), adapterReport(config.store));
   const runUrl = (asset: string, batch: string) =>
-    `/p/${config.id}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+    `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
     ...report,
     lanes: report.lanes.map((lane) => ({
@@ -203,13 +210,22 @@ const nodeEstimate = (report: StepsReport, history: History, node: GraphNode) =>
 
 export async function workflowGraph(config: Config) {
   const base = `/p/${config.id}`;
-  const runUrl = (asset: string, batch: string) => `${base}/runs?run=${encodeURIComponent(`${asset}|${batch}`)}`;
+  const runUrl = (asset: string, batch: string) => `${base}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   const flow = workflow(config);
   const lanes = new Map(flow.lanes.map((lane) => [lane.id, lane]));
   const report = reportOf(config);
   const graph = graphOf(report, pipelineSpec(config));
   const history = readHistory(config.store);
   const { tasks } = await fleetTasks(config);
+  const agentGates = new Set(
+    pipelineOf(config.store, config.project)
+      .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
+      .map((stage) => stage.id),
+  );
+  const gateLink = (node: GraphNode, asset: GraphNode["assets"][number]) =>
+    asset.state === "waiting-for-you" && !agentGates.has(node.id)
+      ? `${base}/review?asset=${encodeURIComponent(asset.asset)}&batch=${encodeURIComponent(asset.batch)}`
+      : runUrl(asset.asset, asset.batch);
   const named = (node: GraphNode) => {
     const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));
     return tasks.filter((task) => wanted.has(task.step));
@@ -245,9 +261,9 @@ export async function workflowGraph(config: Config) {
           adapters: lane.adapters,
         },
         links: {
-          review: `${base}/review/all${shown.length ? `?assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
-          runs: `${base}/runs`,
-          ...(node.kind === "user gate" && first ? { gate: runUrl(first.asset, first.batch) } : {}),
+          review: `${base}/assets?filter=all${shown.length ? `&assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
+          runs: `${base}/activity`,
+          ...(node.kind === "user gate" && first ? { gate: gateLink(node, first) } : {}),
         },
       };
     }),

@@ -134,11 +134,11 @@ describe("palette overview and proposals", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("the overview is the landing page and Fleet is absent when not configured", async () => {
+  test("the overview answers, and Agents explains Fleet when it is not configured", async () => {
     for (const path of ["/", "/overview"]) assert.equal((await fetch(`${base}${path}`)).status, 200, path);
     assert.equal((await get<{ fleet: boolean; palette: boolean }>("/api/summary")).fleet, false);
     assert.equal((await get<{ palette: boolean }>("/api/summary")).palette, true);
-    assert.equal((await fetch(`${base}/fleet`)).status, 404);
+    assert.equal((await fetch(`${base}/agents`)).status, 200);
     assert.equal((await fetch(`${base}/api/fleet`)).status, 404);
   });
 

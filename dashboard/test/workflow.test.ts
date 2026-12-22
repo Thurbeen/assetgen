@@ -13,6 +13,7 @@ import {
   tempDir,
   type World,
 } from "../../core/test/runner/support.ts";
+import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -196,7 +197,7 @@ describe("the workflow view", () => {
     const waiting = (id: string) => report.gates.find((gate) => gate.id === id)?.waiting ?? [];
     assert.deepEqual(
       waiting("gate-1").map((w) => [w.asset, w.url]),
-      [["kettle", "/p/demo/runs?run=kettle%7Cb1"]],
+      [["kettle", "/p/demo/activity?run=kettle%7Cb1"]],
     );
     assert.deepEqual(
       waiting("gate-2").map((w) => [w.asset, w.candidates]),
@@ -211,8 +212,8 @@ describe("the workflow view", () => {
           "turn",
           1,
           [
-            [1, "keep", "/p/demo/runs?run=turn-1%7Cadapters-turn-1"],
-            [2, "training", "/p/demo/runs?run=turn-2%7Cadapters-turn-2"],
+            [1, "keep", "/p/demo/activity?run=turn-1%7Cadapters-turn-1"],
+            [2, "training", "/p/demo/activity?run=turn-2%7Cadapters-turn-2"],
           ],
         ],
       ],
@@ -274,15 +275,29 @@ describe("the workflow view", () => {
       [["drawer", "generation"]],
     );
     assert.deepEqual(at("preview").agents, []);
-    assert.equal(at("gate-1").links.gate, "/p/demo/runs?run=kettle%7Cb1");
-    assert.equal(at("gate-1").links.review, "/p/demo/review/all?assets=kettle");
-    assert.equal(at("preview").links.runs, "/p/demo/runs");
+    assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle&batch=b1");
+    assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");
+    assert.equal(at("preview").links.runs, "/p/demo/activity");
     assert.deepEqual(
       at("gate-1")
         .assets.filter((asset) => asset.state === "waiting-for-you")
         .map((asset) => [asset.asset, asset.url]),
-      [["kettle", "/p/demo/runs?run=kettle%7Cb1"]],
+      [["kettle", "/p/demo/activity?run=kettle%7Cb1"]],
     );
+  });
+
+  test("a gate an agent decides opens its run from the graph, not Review", async () => {
+    const { pipeline } = pipelineOf(world.store);
+    const byAgent = pipeline.stages.map((s) => (s.id === "gate-1" ? { ...s, decides: "agent" as const } : s));
+    savePipeline(world.store, { ...pipeline, stages: byAgent });
+    try {
+      const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
+      assert.equal(gate.links.gate, "/p/demo/activity?run=kettle%7Cb1");
+    } finally {
+      savePipeline(world.store, pipeline);
+    }
+    const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
+    assert.equal(gate.links.gate, "/p/demo/review?asset=kettle&batch=b1");
   });
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";
@@ -570,7 +585,7 @@ describe("the workflow view", () => {
     }
   });
 
-  test("a gate's panel keeps its actions, and the graph stays where it was when its counts change", {
+  test("a gate's panel sends the decision to Review, and the graph stays where it was when its counts change", {
     skip,
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
@@ -581,10 +596,26 @@ describe("the workflow view", () => {
       const origin = `${viewBox}.split(' ').slice(0, 2).join(' ')`;
       await browser.evaluate(`document.querySelector('[data-node="gate-1"]').focus()`);
       await browser.key("Enter");
-      await browser.until(`document.querySelector('.graph-panel [data-action="step-approve"]')`, "the approve action");
+      await browser.until(`document.querySelector('.graph-panel a[href*="/review?asset="]')`, "the link to Review");
       const zoomed = await browser.evaluate<string>(origin);
-      assert.ok(await browser.evaluate(`document.querySelector('.graph-panel [data-action="step-redo"]')`));
-      await browser.evaluate(`document.querySelector('.graph-panel [data-action="step-approve"]').click()`);
+      assert.equal(
+        await browser.evaluate<number>(`document.querySelectorAll('.graph-panel [data-action^="step-"]').length`),
+        0,
+      );
+      const asset = new URL(
+        await browser.evaluate<string>(`document.querySelector('.graph-panel a[href*="/review?asset="]').href`),
+      ).searchParams.get("asset");
+      const inbox = (await (await fetch(`${base}/p/demo/api/inbox`)).json()) as {
+        groups: { items: { asset: string; round: string; stage: string }[] }[];
+      };
+      const item = inbox.groups.flatMap((g) => g.items).find((i) => i.asset === asset);
+      assert.ok(item, `${asset} waits in Review`);
+      const decided = await fetch(`${base}/p/demo/api/stage-reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ asset, round: item.round, stage: item.stage, decision: "approved", comment: "" }),
+      });
+      assert.equal(decided.status, 200, await decided.text());
       await browser.until(
         `!document.querySelector('[data-node="gate-1"] [data-count="waiting-for-you"]')`,
         "the gate to have nothing waiting",

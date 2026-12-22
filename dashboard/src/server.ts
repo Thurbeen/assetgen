@@ -25,21 +25,28 @@ import { thumbnail } from "./thumbnail.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const MOVED_PAGES: Record<string, string> = { "/home": "/start" };
+const MOVED_PAGES: Record<string, string> = {
+  "/": "/pipeline",
+  "/start": "/pipeline",
+  "/home": "/pipeline",
+  "/workflow": "/pipeline",
+  "/gallery": "/assets",
+  "/review/waiting": "/assets?filter=waiting",
+  "/review/approved": "/assets?filter=approved",
+  "/review/all": "/assets?filter=all",
+  "/runs": "/activity",
+  "/monitor": "/activity?tab=gpu",
+  "/monitor/qa": "/activity?tab=qa",
+  "/overview": "/activity?tab=overview",
+  "/fleet": "/agents",
+};
 const PAGES = [
-  "/",
-  "/start",
-  "/overview",
-  "/monitor",
-  "/monitor/qa",
+  "/pipeline",
   "/review",
-  "/review/waiting",
-  "/review/approved",
-  "/review/all",
-  "/gallery",
-  "/fleet",
-  "/runs",
-  "/workflow",
+  "/assets",
+  "/agents",
+  "/activity",
+  "/capabilities",
   "/settings",
   "/settings/pipeline",
   "/settings/step-kinds",
@@ -48,6 +55,15 @@ const PAGES = [
   "/settings/storage",
   "/settings/limits",
 ];
+
+function movedTo(projectId: string, page: string, search: URLSearchParams): string {
+  const [path, query] = page.split("?");
+  const params = new URLSearchParams(query);
+  const fixed = new Set(params.keys());
+  for (const [key, value] of search) if (!fixed.has(key)) params.append(key, value);
+  return `/p/${projectId}${path}${params.size ? `?${params}` : ""}`;
+}
+
 const STATIC: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8",
@@ -55,6 +71,7 @@ const STATIC: Record<string, string> = {
   ".svg": "image/svg+xml; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
   ".png": "image/png",
+  ".woff2": "font/woff2",
 };
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
@@ -442,18 +459,14 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     try {
       if (req.method === "GET" && path === "/api/projects")
         return await answer(res, () => ROUTES["GET /api/projects"](scope));
-      const moved = path === "/" ? "/start" : MOVED_PAGES[path];
-      if (req.method === "GET" && (moved || (!scoped && PAGES.includes(path)))) {
-        return send(res, 302, "text/plain", "moved", {
-          Location: `/p/${config.id}${moved ?? path}${url.search}`,
-        });
-      }
+      const moved = MOVED_PAGES[path];
+      if (req.method === "GET" && (moved || (!scoped && PAGES.includes(path))))
+        return send(res, 302, "text/plain", "moved", { Location: movedTo(config.id, moved ?? path, url.searchParams) });
       if (path.startsWith("/api/fleet/"))
         return await fleetRoute(config, path.slice("/api/fleet/".length), url, req, res);
       if (path.startsWith("/api/settings/"))
         return await settingsRoute(dashboard, config, path.slice("/api/settings/".length), req, res);
-      if (!config.fleet && (path === "/fleet" || path === "/api/fleet"))
-        return send(res, 404, "text/plain", "not found");
+      if (!config.fleet && path === "/api/fleet") return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
@@ -482,6 +495,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/settings") return await answer(res, () => ROUTES["GET /api/settings"](scope));
       if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
+      if (path === "/api/inbox") return await answer(res, () => ROUTES["GET /api/inbox"](scope));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));
       if (path === "/api/review") return sendJson(res, 200, reviewState(config));

@@ -91,7 +91,7 @@ describe("the pipeline and the board", () => {
     assert.equal(board.columns.length, 7);
     assert.equal(board.columns.find((c) => c.id === "gate-1")?.counts["waiting-for-you"], 2);
     assert.equal(board.counts["waiting-for-you"], 2);
-    assert.deepEqual(board.assets.find((a) => a.asset === "kettle")?.url, "/p/demo/runs?run=kettle%7Cb1");
+    assert.deepEqual(board.assets.find((a) => a.asset === "kettle")?.url, "/p/demo/activity?run=kettle%7Cb1");
   });
 
   test("a saved pipeline is the next version, and the board follows it", async () => {

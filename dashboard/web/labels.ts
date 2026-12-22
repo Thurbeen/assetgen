@@ -25,7 +25,6 @@ export const shownStages = <T extends StripStage>(stages: T[]) => stages.filter(
 
 export const PITCH = {
   title: "Make game-ready 3D models from a line of text or a concept image",
-  short: "From an idea to a rigged, game-ready 3D model",
   body: "You list the assets your game needs. Each asset goes through the stages of your pipeline: you decide at its gates, and agents and GPUs do the rest.",
 };
 

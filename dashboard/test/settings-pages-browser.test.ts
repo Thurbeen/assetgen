@@ -150,7 +150,7 @@ describe("one settings page per pipeline concern, in a browser", {
         facts: document.querySelectorAll('.pf-fact').length,
         heads: [...document.querySelectorAll('.pf-table thead th')].map((th) => th.textContent.trim()),
       })`);
-      assert.match(shown.title, new RegExp(` · ${page.label}$`));
+      assert.match(shown.title, new RegExp(`^${page.label} · `));
       assert.equal(shown.current, `/p/orchard${page.path}`);
       assert.match(shown.crumb, new RegExp(`Orchard / settings · ${page.path}$`));
       assert.equal(shown.heading, page.label);
