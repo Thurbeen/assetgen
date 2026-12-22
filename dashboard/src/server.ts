@@ -27,7 +27,7 @@ import { thumbnail } from "./thumbnail.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
-const MOVED_PAGES: Record<string, string> = {
+export const MOVED_PAGES: Record<string, string> = {
   "/": "/pipeline",
   "/start": "/pipeline",
   "/home": "/pipeline",

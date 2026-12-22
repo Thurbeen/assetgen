@@ -6,10 +6,6 @@ Thurcast turns a text prompt, or a concept image, into a game-ready low-poly 3D 
 
 A web dashboard follows every run step by step, and a person reviews and approves the drawn views there.
 
-![The tabletop example: a run on the stand-in model, then the dashboard's Runs, Review and Gallery pages](https://github.com/Thurbeen/thurcast/releases/download/v0.1.0/demo.gif)
-
-The demo runs on the stand-in model, so the pictures are flat test shapes.
-
 ## Pipeline
 
 ```text
@@ -46,13 +42,7 @@ uv run thurcast asset new dwarf --prompt "a stocky dwarf blacksmith with a leath
 
 ## Docs
 
-| Page | What it holds |
-| --- | --- |
-| [Local pipeline](docs/local-pipeline.md) | The `thurcast` command, its stages, profiles and model licences. |
-| [Dashboard](docs/dashboard.md) | Its config and the files it shares with other tools, its access rules, and running it as a service with no gap. |
-| [Project config](docs/project-config.md) | A project's kinds, views, pose and style. |
-| [Runner](docs/runner.md) and [store contract](docs/store-contract.md) | Batches, jobs and workers, and the files an asset store holds. |
-| [Every page](docs/README.md) | Workers, stages, rented GPUs, CI and the private-content check. |
+[docs/README.md](docs/README.md) lists every page: install, the stages and their outputs, storage, rented GPUs, CI and the private-content check. `thurcast capabilities --json` lists every page, file, command and route, and the dashboard's Capabilities page searches them.
 
 ## Contributing
 

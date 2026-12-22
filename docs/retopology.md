@@ -1,6 +1,6 @@
 # Retopology
 
-The `retopo` stage turns the dense mesh of the `shape` stage into a quad mesh within the profile's triangle budget. It runs [QuadWild-BiMDF](https://github.com/cgg-bern/quadwild-bimdf) on the CPU, in a container, and runs in the `cpu` stage of the [pipeline](steps.md#stages). `retopoStage({ triangles })` and `quadwildWorker()` in `core/src/workers/quadwild/index.ts` add it to a batch.
+The `retopo` stage turns the dense mesh of the `shape` stage into a quad mesh within the profile's triangle budget. It runs [QuadWild-BiMDF](https://github.com/cgg-bern/quadwild-bimdf) on the CPU, in a container, and runs in the `cpu` stage of the [pipeline](pipeline.md). `retopoStage({ triangles })` and `quadwildWorker()` in `core/src/workers/quadwild/index.ts` add it to a batch.
 
 Build the image once:
 

@@ -11,7 +11,7 @@ image  ─┘  FLUX.2     FLUX.2    BiRefNet    TripoSG   Blender (bpy): smooth,
            an image)  back, left, right
 ```
 
-Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale.
+Each stage runs as its own process, so the GPU is free between stages. Its outputs sit in the asset folder next to `asset.json`, which keeps every stage's params, status, metrics and timing. Re-running a stage marks the later ones stale. The asset commands without `asset` (`thurcast new`, `thurcast run <folder>`, and so on) print a line naming the new form and still run until the next release.
 
 `views.sides` picks the views to draw, from `back`, `left`, `right` and `top` (seen from directly above). The default is the three side views; later stages use only those three, so `top` is a reference image for modelling.
 
@@ -46,33 +46,13 @@ uv run thurcast asset rig-pose work/dwarf left.png --view left       # then: ass
 uv run thurcast ui                                             # web interface on http://127.0.0.1:7860
 ```
 
-The asset commands moved under `asset` in this release. The old forms without it (`thurcast new`, `thurcast run <folder>`, and so on) still work until the next release and print a line saying so.
-
 ## The app from the command line
 
-The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer.
+The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer. `thurcast capabilities --json` lists every command with its pages, file and routes, and `--help` after a noun or a command shows its usage. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
-```sh
-uv run thurcast capabilities             # everything below, each with its page, file and route
-uv run thurcast project list|show|create
-uv run thurcast batch list|add|only|run|stop|stop-after|resume
-uv run thurcast gate list|pick|repick|restore
-uv run thurcast review approve|redo|pass
-uv run thurcast estimate pick|redo|only
-uv run thurcast run list|show
-uv run thurcast settings get|set
-uv run thurcast rental provider list
-uv run thurcast rental account list|add|key|test|enable|disable|remove
-uv run thurcast rental order
-uv run thurcast pipeline show|save
-uv run thurcast board show
-```
+Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr.
 
-`--help` after a noun or a command shows its usage. Output is JSON when stdout is not a terminal or with `--json`, else one short line. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr. These commands need Node and `npm ci` in `core/` and `dashboard/`.
-
-Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a pick, a redo, a batch added or resumed, or a stage run alone, that would rent is refused at `rentals.agentCap`, exactly as the route refuses it. `estimate pick|redo|only` gives the estimate the app shows before a run. Rentals run only when the store's settings allow them, and only the app switches them on: `settings set rentals off` switches them off. `rental account add ID --provider runpod [--label L] [--base-url URL] [--ceiling USD]` adds an account, `rental account key ID` reads its key on stdin into the keychain, `rental account test ID` checks the key and rents nothing, and `rental order ID...` sets the order the accounts are asked in. `settings set store|bulk|bulk-root FOLDER` moves a storage root, as Settings › Storage does; `--check` only reports, and exits 1 when it finds a problem. A dashboard that is already running picks up the new root at its next start. With Fleet control configured, both go through the settings route's own action, so they are throttled and audited. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
-
-Every command prints JSON. `thurcast --help` lists them all.
+Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a run that would rent is refused at `rentals.agentCap`, exactly as the route refuses it, and only the app switches rentals on. A dashboard that is already running picks up a moved storage root at its next start. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
 
 ## Profiles
 

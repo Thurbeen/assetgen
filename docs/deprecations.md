@@ -16,4 +16,6 @@ The project was called assetsmith, and assetgen before that. The names below sti
 
 Gone in this release: the assetgen command, the `ASSETGEN_*` variables, the copy of `~/.config/assetgen` and `~/.local/state/assetgen`, the `assetgen` keychain service, `assetgen.dev/*` labels and `X-Assetgen-*` headers. The QuadWild image default is now `localhost/thurcast-quadwild:0.0.2`: run `just quadwild-image`, or tag the old image, before the retopo stage. The desktop app's identifier is now `dev.thurbeen.thurcast`, so its window preferences start fresh once. Events, labels, the GPU lock (`thurcast-gpu`), the store locks and the Fleet board (`thurcast`) are written under the new name only, so a runner of the previous release does not block one of this release: stop every old runner before the switch.
 
+The URLs of the earlier dashboard pages answer 302 with their new place, keeping the query except the keys the new place sets itself, so old bookmarks and links still open.
+
 To drop a row, delete its code and tests, then remove the file from `former_name_files` or the token from `former_name_tokens` in the justfile.

@@ -1,6 +1,6 @@
 # Rig
 
-The `rig` stage gives the game mesh a skeleton and the shared clips. It is a [Blender worker](blender-worker.md) operation that runs on the CPU, in the `cpu` stage of the [pipeline](steps.md#stages). `rigParams(project, asset)` in [core/src/workers/blender/index.ts](../core/src/workers/blender/index.ts) reads the asset's body and the project's `pose.humanoid` from the [project config](project-config.md), and `rigStage` builds the stage.
+The `rig` stage gives the game mesh a skeleton and the shared clips. It is a [Blender worker](blender-worker.md) operation that runs on the CPU, in the `cpu` stage of the [pipeline](pipeline.md). `rigParams(project, asset)` in [core/src/workers/blender/index.ts](../core/src/workers/blender/index.ts) reads the asset's body and the project's `pose.humanoid` from the [project config](project-config.md), and `rigStage` builds the stage.
 
 The stage fits a shared skeleton to each part's bounds, builds a reference body from the skeleton, computes automatic weights on it and transfers them to the part.
 

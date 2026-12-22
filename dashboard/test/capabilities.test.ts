@@ -156,6 +156,15 @@ describe("the capabilities registry covers the tool", () => {
     assert.deepEqual(unknown, [], "these entries link to a page the dashboard does not serve");
   });
 
+  test("every page the dashboard serves has an entry", () => {
+    const listed = new Set(CAPABILITIES.flatMap((entry) => entry.pages));
+    assert.deepEqual(
+      PAGES.filter((page) => !listed.has(page)),
+      [],
+      "these pages have no entry",
+    );
+  });
+
   test("every entry has an area, a unique id, a page or a door, and a plain line", () => {
     assert.equal(new Set(CAPABILITIES.map((entry) => entry.id)).size, CAPABILITIES.length);
     for (const entry of CAPABILITIES) {
