@@ -239,3 +239,32 @@ test("the watchdog lists every account, so an instance left in one that is not f
   );
   assert.deepEqual((await spare.state()).pods, []);
 });
+
+test("the watchdog reports a listing failure for every keyed account, not only the first in the order", async (t) => {
+  const { world, main } = await twoAccounts(t);
+  writeAccountSettings(world, {
+    ...SETTINGS,
+    accounts: [account("main", main), { ...account("spare", main), baseUrl: "http://127.0.0.1:9" }],
+    order: ["main", "spare"],
+  });
+
+  const watchdog = cliJson<{ deleted: unknown[] }>(world, "rentals", "watchdog");
+
+  assert.notEqual(watchdog.code, 0);
+  assert.match(watchdog.stderr, /spare/);
+});
+
+test("the watchdog stays quiet about a keyless account that is not first", async (t) => {
+  const world = rentalWorld();
+  fakeKeychain(t, world.env);
+  const main = await startProvider(t);
+  writeAccountSettings(world, {
+    ...SETTINGS,
+    accounts: [account("main", main), { ...account("unkeyed", main), baseUrl: "http://127.0.0.1:9" }],
+    order: ["main", "unkeyed"],
+  });
+
+  const watchdog = cliJson<{ deleted: unknown[] }>(world, "rentals", "watchdog");
+
+  assert.equal(watchdog.code, 0, watchdog.stderr);
+});

@@ -1,5 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
 import { readJson } from "../store.ts";
@@ -23,7 +23,55 @@ export function readSettings(store: string): Settings {
   return existsSync(path) ? parse(Settings, readJson(path), path) : { version: 2 };
 }
 
+const SETTINGS_LOCK_FILE = `${SETTINGS_FILE}.lock`;
+const WAIT_FOR_LOCK_MS = 5;
+const nap = new Int32Array(new SharedArrayBuffer(4));
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function holderOf(path: string): number | undefined {
+  try {
+    return Number.parseInt(readFileSync(path, "utf8"), 10) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function underSettingsLock<Result>(store: string, write: () => Result): Result {
+  const path = join(store, SETTINGS_LOCK_FILE);
+  mkdirSync(dirname(path), { recursive: true });
+  for (;;) {
+    try {
+      const fd = openSync(path, "wx");
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const holder = holderOf(path);
+      if (holder !== undefined && !isAlive(holder)) unlinkSync(path);
+      else Atomics.wait(nap, 0, 0, WAIT_FOR_LOCK_MS);
+    }
+  }
+  try {
+    return write();
+  } finally {
+    unlinkSync(path);
+  }
+}
+
 export function changeRentals(store: string, change: (rentals: RentalSettings) => RentalSettings) {
+  underSettingsLock(store, () => changeRentalsNow(store, change));
+}
+
+function changeRentalsNow(store: string, change: (rentals: RentalSettings) => RentalSettings) {
   const current = readSettings(store).rentals;
   const { baseUrl: _baseUrl, ...rest } = current ?? {};
   const path = join(store, SETTINGS_FILE);
@@ -36,8 +84,10 @@ export function changeRentals(store: string, change: (rentals: RentalSettings) =
 }
 
 export function setRentalsEnabled(store: string, enabled: boolean) {
-  const settings = readSettings(store);
-  writeJsonAtomic(join(store, SETTINGS_FILE), { ...settings, rentals: { ...settings.rentals, enabled } });
+  underSettingsLock(store, () => {
+    const settings = readSettings(store);
+    writeJsonAtomic(join(store, SETTINGS_FILE), { ...settings, rentals: { ...settings.rentals, enabled } });
+  });
 }
 
 export function missingSetting(rentals: RentalSettings | undefined): string | undefined {
