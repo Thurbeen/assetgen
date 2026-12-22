@@ -282,6 +282,14 @@ export function afterCapabilitiesRender() {
   if (document.querySelector(".cap-table")) showMatches();
 }
 
+function focusRow(row: HTMLElement | null | undefined) {
+  if (!row) return;
+  const control = row.querySelector<HTMLElement>("a[href], button");
+  if (control) return control.focus();
+  row.tabIndex = -1;
+  row.focus();
+}
+
 export function handleCapabilityAction(action: string | undefined, target: HTMLElement): boolean {
   switch (action) {
     case "capability-door": {
@@ -294,7 +302,7 @@ export function handleCapabilityAction(action: string | undefined, target: HTMLE
       const firstHidden = target.closest(".cap-group")?.querySelector<HTMLElement>(".cap-row[hidden]");
       wholeAreas.add(target.closest<HTMLElement>("[data-area]")?.dataset.area ?? "");
       showMatches();
-      firstHidden?.querySelector<HTMLElement>("a[href], button")?.focus();
+      focusRow(firstHidden);
       return true;
     }
     case "capability-copy": {
