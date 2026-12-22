@@ -157,13 +157,17 @@ async function startDetached(dashboard: Dashboard, config: Config): Promise<{ lo
     exit = -1;
   });
   child.unref();
-  const until = Date.now() + LOCK_WAIT_MS;
-  const lockTaken = () => isHeld(runnerLockName(config.store));
-  while (exit === undefined && !lockTaken() && Date.now() < until) await sleep(LOCK_POLL_MS);
+  const lockWaitMs = Number(envVar(process.env, "RUN_LOCK_WAIT_MS")) || LOCK_WAIT_MS;
+  const until = Date.now() + lockWaitMs;
+  let held = isHeld(runnerLockName(config.store));
+  while (exit === undefined && !held && Date.now() < until) {
+    await sleep(LOCK_POLL_MS);
+    held = isHeld(runnerLockName(config.store));
+  }
   if (exit !== undefined && exit !== 0) throw new Refused(409, failedToStart ?? lastLines(log));
-  if (exit === undefined && !lockTaken()) {
+  if (exit === undefined && !held) {
     stopGroup(child.pid);
-    throw new Refused(504, `the run did not take the runner lock within ${LOCK_WAIT_MS / 1000} s and was stopped`);
+    throw new Refused(504, `the run did not take the runner lock within ${lockWaitMs / 1000} s and was stopped`);
   }
   return { log };
 }
