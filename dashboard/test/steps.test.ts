@@ -81,6 +81,8 @@ const writeJson = (path: string, data: unknown) => {
   writeFileSync(path, JSON.stringify(data));
 };
 
+const FIXTURE_AGE_MS = 60_000;
+
 describe("every step of every run, through the dashboard", () => {
   let world: World;
   let gate2: World;
@@ -92,6 +94,7 @@ describe("every step of every run, through the dashboard", () => {
   let legacy: string;
   let live: ReturnType<typeof liveStore>;
   let base: string;
+  let rentalsWrittenAt: number;
   let server: ChildProcess;
 
   const steps = async (project = "demo"): Promise<Report> => {
@@ -120,8 +123,8 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(addBatch(world, spec).code, 0);
     cli(world, "run");
 
-    const now = Date.now();
-    const iso = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString();
+    rentalsWrittenAt = Date.now() - FIXTURE_AGE_MS;
+    const iso = (secondsAgo: number) => new Date(rentalsWrittenAt - secondsAgo * 1000).toISOString();
     const instance = (name: string, more: object) => ({
       version: 2,
       name,
@@ -739,7 +742,10 @@ describe("every step of every run, through the dashboard", () => {
   });
 
   test("rented GPUs show their state and cost against the ceiling, and a forgotten one is flagged", async () => {
+    const spentBy = (at: number) => 0.9 + (0.9 * (3600 + (at - rentalsWrittenAt) / 1000)) / 3600;
+    const asked = Date.now();
     const { rentals } = await steps();
+    const replied = Date.now();
     assert.equal(rentals.ceiling, 50);
     const byName = Object.fromEntries(rentals.instances.map((i) => [i.name, i]));
     assert.equal(byName.done?.state, "deleted");
@@ -748,7 +754,10 @@ describe("every step of every run, through the dashboard", () => {
     assert.equal(byName.left?.state, "running");
     assert.equal(byName.left?.forgotten, true, "its batch is not running, yet the instance is");
     assert.equal(byName.left?.gpu_type, "NVIDIA GeForce RTX 4090");
-    assert.ok(Math.abs(rentals.spent - 1.8) < 0.01, `spent ${rentals.spent}`);
+    assert.ok(
+      rentals.spent >= spentBy(asked) - 0.001 && rentals.spent <= spentBy(replied) + 0.001,
+      `spent ${rentals.spent}`,
+    );
     const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as {
       counts: { forgottenRentals: number };
     };

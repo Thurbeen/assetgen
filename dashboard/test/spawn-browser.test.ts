@@ -35,6 +35,7 @@ describe("spawning an agent from the Agents page", {
   const log = () => (existsSync(join(root, "fleet.log")) ? readFileSync(join(root, "fleet.log"), "utf8") : "");
   const applied = () =>
     readdirSync(join(root, "applied"))
+      .filter((file) => file.endsWith(".json"))
       .sort()
       .map((file) => JSON.parse(readFileSync(join(root, "applied", file), "utf8")) as { items: Manifest[] });
   const eventually = async (condition: () => boolean, what: string, ms = 8000) => {
@@ -88,7 +89,7 @@ describe("spawning an agent from the Agents page", {
       `#!/bin/sh
 printf '%s\\n' "$*" >> '${join(root, "fleet.log")}'
 case "$*" in
-  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; manifest='${join(root, "applied")}'/$(date +%s%N).json; cat > "$manifest"; if grep -q refused-asset "$manifest"; then rm "$manifest"; echo "error: Task/refused: spec.harness is missing, and the TaskConfig default gives none $(printf '%0400d' 0)" >&2; exit 1; fi; echo '{}';;
+  "apply "*) while [ -e '${join(root, "hold")}' ]; do sleep 0.05; done; manifest='${join(root, "applied")}'/$(date +%s%N).json; cat > "$manifest.part"; if grep -q refused-asset "$manifest.part"; then rm "$manifest.part"; echo "error: Task/refused: spec.harness is missing, and the TaskConfig default gives none $(printf '%0400d' 0)" >&2; exit 1; fi; mv "$manifest.part" "$manifest"; echo '{}';;
   "list "*) echo '[]';;
   *) echo '{}';;
 esac

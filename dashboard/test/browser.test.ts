@@ -474,6 +474,10 @@ describe("thurcast dashboard in a browser", {
         await at(viewport, route);
         if (narrow.includes(viewport))
           await browser.evaluate(`[...document.querySelectorAll('[data-action="menu"]')].find(${VISIBLE}).click()`);
+        await browser.until(
+          `[...document.querySelectorAll('#side a[data-entry="Settings"]')].some(${VISIBLE})`,
+          `${viewport.name} ${route}: the Settings link to show`,
+        );
         const links = await browser.evaluate<{ size: number[]; reachable: boolean; current: boolean }[]>(`(() => {
           const visible = ${VISIBLE};
           return [...document.querySelectorAll('#side a[data-entry="Settings"]')].filter(visible).map((a) => {

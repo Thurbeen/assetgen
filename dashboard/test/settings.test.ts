@@ -311,3 +311,61 @@ describe("a slow or missing keychain", () => {
     assert.equal(state.rental.keychain, "unavailable");
   });
 });
+
+describe("a keychain lookup that answers after the key was removed", () => {
+  let root: string;
+  let base: string;
+  let server: ChildProcess;
+  const keychain = async () =>
+    ((await (await fetch(`${base}/api/settings`)).json()) as { rental: { keychain: string } }).rental.keychain;
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "thurcast-settings-late-"));
+    mkdirSync(join(root, "store"));
+    writeFileSync(join(root, "secret"), `${SECRET}\n`);
+    writeFileSync(join(root, "key"), KEY);
+    const config = join(root, "dashboard.json");
+    writeJson(config, {
+      title: "Fixture",
+      store: join(root, "store"),
+      fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
+    });
+    const tool = join(root, "secret-tool");
+    writeFileSync(
+      tool,
+      `#!/bin/sh
+case "$1" in
+  lookup) key=$(cat '${join(root, "key")}' 2>/dev/null) || exit 1; sleep 0.4; printf '%s' "$key";;
+  clear) rm -f '${join(root, "key")}';;
+  *) exit 2;;
+esac
+`,
+    );
+    chmodSync(tool, 0o755);
+    ({ base, server } = await serve(config, { THURCAST_SECRET_TOOL: tool }));
+  });
+
+  after(() => {
+    server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("does not bring back the removed key's status", async () => {
+    assert.equal(await keychain(), "stored");
+    assert.equal(await keychain(), "stored");
+    const removed = await fetch(`${base}/api/settings/rental-key/remove`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-thurcast-fleet": "1",
+        "x-thurcast-secret": SECRET,
+        origin: base,
+      },
+      body: "{}",
+    });
+    assert.equal(removed.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    assert.equal(await keychain(), "absent");
+  });
+});

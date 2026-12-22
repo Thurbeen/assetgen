@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -568,9 +569,11 @@ describe("typing into a terminal", () => {
     return session;
   };
 
-  after(() => {
+  after(async () => {
     for (const { server, root } of sessions) {
+      const exited = server.exitCode === null && server.signalCode === null ? once(server, "exit") : undefined;
       server.kill();
+      await exited;
       rmSync(root, { recursive: true, force: true });
     }
   });
