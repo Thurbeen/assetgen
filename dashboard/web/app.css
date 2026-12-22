@@ -6111,6 +6111,24 @@ div.stage-col {
 .asset-lit .pic-blank {
   font-size: 64px;
 }
+.asset-lit.turntable {
+  display: block;
+  cursor: grab;
+}
+.asset-lit.turntable:active {
+  cursor: grabbing;
+}
+.turntable-view,
+.turntable-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.turntable-view[data-failed] {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
 .asset-lit .tag {
   position: absolute;
 }

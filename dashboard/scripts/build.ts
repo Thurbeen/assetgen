@@ -29,6 +29,31 @@ const xterm = join(root, "node_modules", "@xterm", "xterm");
 copyFileSync(join(xterm, "lib", "xterm.mjs"), join(dist, "xterm.mjs"));
 copyFileSync(join(xterm, "css", "xterm.css"), join(dist, "xterm.css"));
 copyFileSync(join(xterm, "LICENSE"), join(dist, "xterm.LICENSE.txt"));
+const three = join(root, "node_modules", "three");
+const THREE_FILES: Record<string, string> = {
+  "build/three.module.js": "three.module.js",
+  "build/three.core.js": "three.core.js",
+  "examples/jsm/loaders/GLTFLoader.js": "three-gltf-loader.js",
+  "examples/jsm/utils/BufferGeometryUtils.js": "three-buffer-geometry-utils.js",
+  "examples/jsm/utils/SkeletonUtils.js": "three-skeleton-utils.js",
+  "examples/jsm/controls/OrbitControls.js": "three-orbit-controls.js",
+};
+const flatImport = (source: string) =>
+  source
+    .replaceAll("from 'three';", "from './three.module.js';")
+    .replace(
+      /from '\.\.\/utils\/(\w+)\.js';/g,
+      (_, name: string) => `from './${THREE_FILES[`examples/jsm/utils/${name}.js`]}';`,
+    );
+for (const [from, to] of Object.entries(THREE_FILES)) {
+  const flat = flatImport(readFileSync(join(three, from), "utf8"));
+  const unresolved = [...flat.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]/gms)]
+    .map(([, target]) => target as string)
+    .filter((target) => !Object.values(THREE_FILES).includes(target.replace(/^\.\//, "")));
+  if (unresolved.length) throw new Error(`${from} imports ${unresolved.join(", ")}, which the build does not copy`);
+  writeFileSync(join(dist, to), flat);
+}
+copyFileSync(join(three, "LICENSE"), join(dist, "three.LICENSE.txt"));
 for (const [name, file] of [
   ["addon-fit", "xterm-addon-fit"],
   ["addon-webgl", "xterm-addon-webgl"],

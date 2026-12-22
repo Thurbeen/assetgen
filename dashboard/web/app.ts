@@ -61,6 +61,7 @@ import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./e
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
+import { dockTurntable } from "./turntable.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -1162,6 +1163,7 @@ function render() {
   const keep = dockFocus();
   patch(regions.main, views[r]());
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
+  dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"));
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1917,24 +1919,50 @@ function stepBlock(asset: string, name: string): string {
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
 }
 
-let heroView: { asset: string; view: string } | undefined;
+let heroView: { asset: string; view?: string } | undefined;
+
+function finishedModel(asset: string): StepFile | undefined {
+  const finish = state.stages?.pipeline.stages.at(-1)?.steps ?? [];
+  return finish
+    .toReversed()
+    .map((name) =>
+      stageStepOf(asset, name)?.outputs.findLast(
+        (file) => file.media === "model" && file.place !== "missing" && file.url,
+      ),
+    )
+    .find(Boolean);
+}
 
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
+  const model = finishedModel(id);
+  const chosen = heroView?.asset === id ? heroView.view : undefined;
+  const showsModel = model !== undefined && chosen === undefined;
   const index = Math.max(
     0,
-    current.findIndex((i) => heroView?.asset === id && i.view === heroView.view),
+    current.findIndex((i) => i.view === chosen),
   );
   const shown = current[index];
   const path = shown?.path ?? boardRow(id)?.picture;
   const picture = path
     ? `<img decoding="async" width="640" height="640" src="${small(path, 640)}" srcset="${small(path, 320)} 320w, ${small(path, 640)} 640w" sizes="(max-width: 760px) 92vw, 400px" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
-  const stage = shown
-    ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(shown.view)}, round ${esc(shown.round)}, larger">${picture}<span class="tag">${esc(shown.view)} · ${esc(shown.round)}</span></button>`
-    : `<span class="asset-lit" data-turntable>${picture}</span>`;
-  const views = current.length
-    ? `<div class="gallery-views" role="group" aria-label="Views">${current.map((i, n) => `<button type="button" class="chip" data-action="hero-view" data-view="${esc(i.view)}" aria-pressed="${n === index}">${esc(i.view)}</button>`).join("")}</div>`
+  const stage = showsModel
+    ? `<div class="asset-lit turntable" data-turntable data-model="${esc(model.url)}" data-label="${esc(id)}, 3D model"></div>`
+    : shown
+      ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(shown.view)}, round ${esc(shown.round)}, larger">${picture}<span class="tag">${esc(shown.view)} · ${esc(shown.round)}</span></button>`
+      : `<span class="asset-lit" data-turntable>${picture}</span>`;
+  const modelChip = model
+    ? `<button type="button" class="chip" data-action="hero-model" aria-pressed="${showsModel}">3D model</button>`
     : "";
+  const viewChip = (view: string, label: string, pressed: boolean) =>
+    `<button type="button" class="chip" data-action="hero-view" data-view="${esc(view)}" aria-pressed="${pressed}">${esc(label)}</button>`;
+  const stills = current.length
+    ? current.map((i, n) => viewChip(i.view, i.view, !showsModel && n === index)).join("")
+    : model && path
+      ? viewChip("", "Picture", !showsModel)
+      : "";
+  const views =
+    modelChip || stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
   return `<div class="asset-hero">${stage}${views}</div>`;
 }
 
@@ -2590,6 +2618,9 @@ document.addEventListener("click", (event) => {
       return render();
     case "hero-view":
       heroView = { asset: galleryAsset() ?? "", view: target.closest<HTMLElement>("[data-view]")?.dataset.view ?? "" };
+      return render();
+    case "hero-model":
+      heroView = { asset: galleryAsset() ?? "" };
       return render();
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");
