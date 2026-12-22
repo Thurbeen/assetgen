@@ -2,7 +2,8 @@ import { emptyState } from "./empty-state.ts";
 import {
   afterCapabilitiesRender,
   capabilitiesBody,
-  capabilityCount,
+  capabilityLead,
+  closeDoors,
   doorsOf,
   doorsPanel,
   handleCapabilityAction,
@@ -589,7 +590,6 @@ const PLACES = {
   assets: { label: "Assets", path: "/assets", icon: "gallery" },
   agents: { label: "Agents", path: "/agents", icon: "fleet" },
   activity: { label: "Activity", path: "/activity", icon: "runs" },
-  capabilities: { label: "Capabilities", path: "/capabilities", icon: "all" },
   settings: { label: "Settings", path: "/settings", icon: "settings" },
 } satisfies Record<string, Place>;
 type PlaceId = keyof typeof PLACES;
@@ -601,11 +601,11 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   waiting: { place: "assets", query: ["filter", "waiting"] },
   approved: { place: "assets", query: ["filter", "approved"] },
   all: { place: "assets", query: ["filter", "all"] },
-  fleet: { place: "agents" },
+  fleet: { place: "agents", tab: "Agents" },
   runs: { place: "activity", tab: "Runs" },
   qa: { place: "activity", query: ["tab", "qa"], tab: "Findings" },
   machine: { place: "activity", query: ["tab", "machine"], tab: "Machine and spend" },
-  capabilities: { place: "capabilities" },
+  capabilities: { place: "agents", query: ["tab", "capabilities"], tab: "What agents can do" },
   settings: { place: "settings" },
   pipeline: { place: "settings" },
   rental: { place: "settings" },
@@ -807,6 +807,7 @@ function onRoute() {
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
   if (route() !== shownRoute) {
+    closeDoors();
     state.findingsShown = FINDINGS_PAGE;
     state.runAssetsShown = RUN_ASSETS_PAGE;
     state.runAssetsOpen.clear();
@@ -828,14 +829,16 @@ function onRoute() {
 
 const IMAGE_REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
 function pageLink(page: string): { href: string; label: string } {
-  const r = ROUTES.find((candidate) => ROUTE_PATH[candidate] === `${BASE}${page}` && !PAGE[candidate].query);
+  const r = ROUTES.find((candidate) => ROUTE_PATH[candidate] === `${BASE}${page}`);
   const label = !r
     ? page
     : isConcern(r) || isAppPage(r) || r === "rental"
       ? `Settings › ${routeLabel(r)}`
       : r === "pipeline"
         ? "Settings › Pipeline"
-        : routeLabel(r);
+        : PAGE[r].query && PAGE[r].tab
+          ? `${placeOf(r).label} › ${PAGE[r].tab}`
+          : routeLabel(r);
   return { href: `${BASE}${page}`, label };
 }
 
@@ -871,7 +874,6 @@ function navItems(): NavItem[] {
       tone: c?.runs.failed ? "warn" : "live",
       tip: c ? runsTip(c.runs) : undefined,
     },
-    { ...PLACES.capabilities, route: "capabilities" },
     { ...PLACES.settings, route: "settings" },
   ];
 }
@@ -975,7 +977,7 @@ function sidebar(): string {
 
 const appBar = () => `${projectMark()}${projectSwitcher()}`;
 
-const TABS_AT_EVERY_SIZE: PlaceId[] = ["activity"];
+const TABS_AT_EVERY_SIZE: PlaceId[] = ["activity", "agents"];
 function placeTabs(): string {
   const here = route();
   const tabs = ROUTES.filter((r) => PAGE[r].tab && PAGE[r].place === PAGE[here].place);
@@ -1894,7 +1896,13 @@ function assetStages(asset: string): string {
 function assetAgents(asset: string): string {
   const chosen = filters().get("stage") ?? boardRow(asset)?.stage ?? state.board?.columns[0]?.id ?? "";
   const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
-  return `<details class="fold asset-agents"><summary>For agents: file, command, route</summary>${doorsPanel(doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], { project: pipelineContext().project, fill: { ASSET: asset, STAGE: steps[0] ?? chosen } }), "The same asset for an agent")}</details>`;
+  return doorsPanel(
+    doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], {
+      project: pipelineContext().project,
+      fill: { ASSET: asset, STAGE: steps[0] ?? chosen },
+    }),
+    "The same asset for an agent",
+  );
 }
 
 function stepBlock(asset: string, name: string): string {
@@ -2177,14 +2185,14 @@ function agentsView(): string {
   const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
   if (!selected && panel) return `${intro}${panel}${audit}`;
   if (!selected)
-    return `${intro}${otherAgents(undefined)}${emptyState(
+    return `${head()}${otherAgents(undefined)}${emptyState(
       "fleet",
       "No agent yet",
       "An agent runs batches, fixes a palette or answers findings for this project while you watch.",
       control?.orchestration
         ? { label: "New agent", action: "spawn-open" }
         : { label: "Set up agents", href: ROUTE_PATH.access },
-    )}${audit}`;
+    )}`;
   return `${intro}${panel}<div class="agents"><div class="agent-list"><nav aria-label="Agents">${state.fleet
     .map((t) => agentCard(t, t.name === selected.name))
     .join("")}</nav>${otherAgents(selected)}${audit}</div>${agentDetail(selected)}</div>`;
@@ -4137,7 +4145,7 @@ async function startRun() {
     () => true,
     () => false,
   );
-  if (!loaded) return toast("Could not load the commands: see Capabilities", "error");
+  if (!loaded) return toast("Could not load the commands: see Agents › What agents can do", "error");
   const doors = doorsOf(START_DOORS, { project: pipelineContext().project, fill: { FILE: "my-assets.json" } });
   const copies = Boolean(window.isSecureContext && navigator.clipboard);
   const form = await choose(
@@ -4323,7 +4331,7 @@ function agentsSetupView(): string {
 }
 
 function capabilitiesView(): string {
-  return `${placeIntro(`capabilities · ${capabilityCount()}`, "Everything this tool can do, and the four ways to do it. A person uses the page; an agent uses the file, the command or the route.")}${capabilitiesBody()}`;
+  return `${head()}<p class="place-lead">${esc(capabilityLead())}</p>${capabilitiesBody()}`;
 }
 
 function workflowView(): string {

@@ -51,7 +51,6 @@ const SIDEBAR_ROUTES: Record<string, string> = {
   Assets: "/assets",
   Agents: "/agents",
   Activity: "/activity",
-  Capabilities: "/capabilities",
   Settings: "/settings",
 };
 const SIDEBAR_ENTRIES = Object.keys(SIDEBAR_ROUTES);
@@ -67,6 +66,7 @@ const MOVED: Record<string, string> = {
   "/monitor/qa": "/activity",
   "/overview": "/activity",
   "/fleet": "/agents",
+  "/capabilities": "/agents",
 };
 const placeOf = (route: string) => {
   const path = route.split("?")[0] as string;

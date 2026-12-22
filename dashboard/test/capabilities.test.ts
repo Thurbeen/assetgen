@@ -152,7 +152,7 @@ describe("the capabilities registry covers the tool", () => {
   });
 
   test("every page an entry links to exists", () => {
-    const unknown = named((entry) => entry.pages).filter(({ value }) => !PAGES.includes(value));
+    const unknown = named((entry) => entry.pages).filter(({ value }) => !PAGES.includes(value.split("?")[0] as string));
     assert.deepEqual(unknown, [], "these entries link to a page the dashboard does not serve");
   });
 

@@ -99,7 +99,10 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
 
   test("with nothing waiting, Start a run is the one coral control", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(`${dashboard.base}/p/quiet/pipeline`, "document.querySelector('.next-decision.is-quiet')");
+    await browser.open(
+      `${dashboard.base}/p/quiet/pipeline`,
+      "document.querySelector('.next-decision.is-quiet')?.textContent.includes('Nothing waits')",
+    );
     const coral = await browser.evaluate<{ control: boolean; card: boolean; text: string }[]>(CORAL);
     assert.deepEqual(
       coral.map((c) => [c.control, c.text]),

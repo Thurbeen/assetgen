@@ -26,10 +26,10 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
 
   const door = async (tab: string) => {
     await browser.evaluate(
-      `[...document.querySelectorAll('.pf-doors [data-action="rental-door"]')].find((b) => b.textContent.trim() === ${JSON.stringify(tab)}).click()`,
+      `[...document.querySelectorAll('.pf-doors [data-action="capability-door"]')].find((b) => b.textContent.trim() === ${JSON.stringify(tab)}).click()`,
     );
     await browser.until(
-      `document.querySelector('.pf-doors [data-action="rental-door"][aria-pressed="true"]')?.textContent.trim() === ${JSON.stringify(tab)}`,
+      `document.querySelector('.pf-doors [data-action="capability-door"][aria-pressed="true"]')?.textContent.trim() === ${JSON.stringify(tab)}`,
       `the ${tab} door`,
     );
     return browser.evaluate<string>(`document.querySelector('.pf-doors pre').textContent`);

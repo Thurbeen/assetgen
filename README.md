@@ -42,7 +42,7 @@ uv run thurcast asset new dwarf --prompt "a stocky dwarf blacksmith with a leath
 
 ## Docs
 
-[docs/README.md](docs/README.md) lists every page: install, the stages and their outputs, storage, rented GPUs, CI and the private-content check. `thurcast capabilities --json` lists every page, file, command and route, and the dashboard's Capabilities page searches them.
+[docs/README.md](docs/README.md) lists every page: install, the stages and their outputs, storage, rented GPUs, CI and the private-content check. `thurcast capabilities --json` lists every page, file, command and route, and the dashboard's Agents › What agents can do tab searches them.
 
 ## Contributing
 

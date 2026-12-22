@@ -389,7 +389,7 @@ export const CAPABILITIES: Capability[] = [
     "projects",
     "List everything the tool can do, with its page, file, command and route",
     {
-      pages: ["/capabilities"],
+      pages: ["/agents?tab=capabilities"],
       commands: ["capabilities"],
       core: ["capabilities"],
       routes: ["GET /api/capabilities"],

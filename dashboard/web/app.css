@@ -3566,7 +3566,7 @@ div.stage-col {
   }
   .side-nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr)) 44px 44px;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) 44px;
     width: 100%;
     height: 66px;
     gap: 0;
@@ -3580,7 +3580,6 @@ div.stage-col {
   .side-nav a[aria-current]::before {
     display: none;
   }
-  .side-nav a[data-entry="Capabilities"] .nav-label,
   .side-nav a[data-entry="Settings"] .nav-label {
     position: absolute;
     width: 1px;
@@ -4320,8 +4319,8 @@ div.stage-col {
   color: var(--muted);
 }
 .pf-doors {
+  margin-top: 8px;
   border-radius: 14px;
-  border: 1px solid var(--line-2);
   overflow: hidden;
 }
 .pf-doors-bar {
@@ -4331,11 +4330,6 @@ div.stage-col {
   gap: 8px;
   padding: 10px 12px;
   background: var(--surface-2);
-}
-.pf-doors-bar h3 {
-  margin: 0;
-  padding: 0 8px;
-  font-size: 15px;
 }
 .pf-door {
   display: inline-flex;
@@ -5296,53 +5290,33 @@ div.stage-col {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.cap-ask {
-  margin: 0;
-  color: var(--muted);
-}
-.cap-ask code {
-  color: var(--door-code);
-}
-.cap-tools {
+.cap-search {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
+  max-width: 460px;
+  margin-top: 8px;
+}
+.cap-groups {
+  display: grid;
+  gap: 2px;
   margin-top: 16px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: var(--surface);
 }
-.cap-tools .search {
-  flex: 1 1 320px;
-  max-width: 480px;
+.cap-group {
+  margin: 0;
 }
-.cap-areas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.cap-area-chip {
+.cap-group > summary {
   min-height: 44px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 1px solid var(--field-line);
-  background: transparent;
-  color: var(--text);
-  font-weight: 600;
+  padding: 0 8px;
   font-size: 14px;
-  cursor: pointer;
-}
-.cap-area-chip[aria-pressed="true"] {
-  background: var(--g3);
-  border-color: var(--g3);
   color: var(--text);
 }
-.cap-area-chip[aria-pressed="true"] .note {
-  color: inherit;
+.cap-more {
+  margin: 4px 8px 8px;
 }
 .cap-table-wrap {
-  margin-top: 20px;
   overflow-x: auto;
-  border-radius: 16px;
-  border: 1px solid var(--line);
 }
 .cap-table {
   width: 100%;
@@ -5382,14 +5356,6 @@ div.stage-col {
 .cap-table th[scope="row"] {
   padding-left: 16px;
   font-size: 14px;
-}
-.cap-group-head th {
-  padding: 10px 16px;
-  border-top: 1px solid var(--line-2);
-  background: var(--surface);
-  font-family: var(--display);
-  font-size: 16px;
-  text-align: left;
 }
 .cap-limit {
   margin-top: 2px;
@@ -5462,6 +5428,20 @@ div.stage-col {
 }
 .cap-note p {
   margin: 0;
+}
+@media (max-width: 760px) {
+  .cap-table {
+    min-width: 0;
+  }
+  .cap-table :is(th, td):is(:nth-child(3), :nth-child(5)) {
+    display: none;
+  }
+  .cap-table thead th:nth-child(n) {
+    width: auto;
+  }
+  .cap-table th[scope="row"] {
+    width: 40%;
+  }
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .cap-copy {
