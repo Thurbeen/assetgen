@@ -2883,11 +2883,6 @@ section[id] {
   display: grid;
   gap: var(--gap);
 }
-.settings {
-  display: grid;
-  gap: 16px;
-  max-width: 960px;
-}
 .roots-path,
 .roots-found .mono {
   overflow-wrap: anywhere;
@@ -2911,22 +2906,6 @@ section[id] {
 }
 .settings-facts dd {
   margin: 0;
-}
-.settings-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: end;
-}
-.settings-key label {
-  display: grid;
-  gap: 4px;
-}
-.settings-key input {
-  font: inherit;
-  font-size: 16px;
-  padding: 8px;
-  min-width: 0;
 }
 
 .wizard {
@@ -3698,24 +3677,6 @@ div.stage-col {
 .settings-content {
   min-width: 0;
 }
-.settings-card {
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  background: var(--surface);
-  padding: 16px 18px;
-  scroll-margin-top: 16px;
-}
-.settings-card h2 {
-  font-size: 17px;
-  margin: 0 0 6px;
-}
-.settings-card h3 {
-  font-size: 14px;
-  margin: 14px 0 6px;
-}
-.settings-card > p {
-  margin: 0 0 10px;
-}
 @media (max-width: 760px) {
   .settings-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -4079,6 +4040,28 @@ div.stage-col {
   font-weight: 600;
   cursor: pointer;
 }
+.pf-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--state-failed-line);
+  background: var(--state-failed-fill);
+  color: var(--state-failed-ink);
+  font-weight: 600;
+}
+.pf-reload {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
 .pf-discard {
   border: 1px solid var(--pending-ink);
   background: transparent;
@@ -4176,6 +4159,7 @@ div.stage-col {
 .pf-table select,
 .pf-table input {
   width: 100%;
+  min-width: 44px;
   min-height: 36px;
 }
 .pf-row.has-error th b {

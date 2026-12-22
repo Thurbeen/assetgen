@@ -82,7 +82,7 @@ The left menu is always shown on a wide window. It holds the project switcher, t
 | Agents | `/agents` | Fleet Tasks, or how to set Fleet up when it is not configured |
 | Activity | `/activity` | one page: the runs (`#runs`), the GPU and queue (`#gpu`), and the rented GPUs with spend per account (`#rentals`); `?tab=qa` for the QA findings |
 | Capabilities | `/capabilities` | everything the tool can do, with its page, file, command and route |
-| Settings | `/settings` | one page per concern: `/settings/projects` lists the projects and creates one through the setup wizard, `/settings/agents` switches what the Agents page may do through Fleet and shows who may act, the agent cap and the audit, `/settings/style` holds the profile, the views and the palette with its proposals |
+| Settings | `/settings` | opens Compute; the older anchors `/settings#compute` and `/settings#project` open GPU rental and Projects. One page per concern: `/settings/projects` lists the projects and creates one through the setup wizard, `/settings/agents` switches what the Agents page may do through Fleet and shows who may act, the agent cap and the audit, `/settings/style` holds the profile, the views and the palette with its proposals |
 
 Each place's title is its menu label, and a Settings page's title is its entry in the Settings list. The browser tab reads the page, then the project, then the app's title, with what runs and waits first.
 

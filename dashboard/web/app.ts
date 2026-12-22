@@ -9,14 +9,7 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import {
-  handleSettingsAction,
-  initSettings,
-  type SettingsState,
-  settingsBody,
-  storageError,
-  storageFacts,
-} from "./settings.ts";
+import { handleSettingsAction, initSettings, type SettingsState, storageError, storageFacts } from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -794,6 +787,7 @@ async function loadPage(force: boolean) {
 
 let shownRoute: Route | undefined;
 function onRoute() {
+  if (route() === "settings") openSettingsPage();
   openSidebar(false);
   if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
   shownRoute = route();
@@ -1119,7 +1113,7 @@ function render() {
     all: () => (openAsset() !== null ? reviewView() : galleryView()),
     gallery: galleryView,
     fleet: () => (state.summary?.fleet ? agentsView() : agentsSetupView()),
-    settings: settingsView,
+    settings: () => concernView(FIRST_SETTINGS_PAGE),
     pipeline: pipelineView,
     "step-kinds": () => concernView("step-kinds"),
     compute: () => concernView("compute"),
@@ -1896,7 +1890,14 @@ const APP_SECTIONS: SettingsSection[] = [
   { id: "projects", label: "Projects", hint: "stores this app serves", href: () => ROUTE_PATH.projects },
   { id: "access", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.access },
 ];
-const SETTINGS_ANCHOR_SECTION: Record<string, string> = { compute: "rental", project: "projects" };
+const SETTINGS_ANCHOR_PAGE: Record<string, Route> = { compute: "rental", project: "projects" };
+const FIRST_SETTINGS_PAGE: Concern = "compute";
+
+function openSettingsPage() {
+  const page = SETTINGS_ANCHOR_PAGE[location.hash.slice(1)] ?? FIRST_SETTINGS_PAGE;
+  history.replaceState(null, "", ROUTE_PATH[page]);
+  hashToShow = "";
+}
 
 function settingsShell(here: string, content: string): string {
   const project = state.summary?.project.name ?? "";
@@ -1912,15 +1913,6 @@ function settingsShell(here: string, content: string): string {
   return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1>
 <p class="settings-lead">One page per concern, each with its own address. Every page says which file it writes and shows the command and the route that do the same.</p></header>
 <div class="settings-shell"><nav class="settings-nav" aria-label="Settings sections">${nav}</nav><div class="settings-content">${content}</div></div>`;
-}
-
-function settingsView(): string {
-  const here = SETTINGS_ANCHOR_SECTION[location.hash.slice(1)] ?? "rental";
-  if (!state.settings) return settingsShell(here, waitingFor("settings", "Loading settings…"));
-  return settingsShell(
-    here,
-    `<div class="settings">${settingsBody(state.settings, { title: state.summary?.title ?? "thurcast" })}</div>`,
-  );
 }
 
 function pipelineContext() {

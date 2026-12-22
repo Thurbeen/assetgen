@@ -31,6 +31,13 @@ const REPLY_TIMEOUT_MS = 20_000;
 
 type Reply = { id?: number; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string };
 
+const CUT_SHORT_BY_A_NAVIGATION = /Inspected target navigated or closed|Execution context was destroyed/;
+
+const notYetIfANavigationCutItShort = (error: Error): false => {
+  if (CUT_SHORT_BY_A_NAVIGATION.test(error.message)) return false;
+  throw error;
+};
+
 export class Browser {
   private nextId = 1;
   private readonly waiting = new Map<
@@ -143,7 +150,7 @@ export class Browser {
   async until(expression: string, what: string, timeoutMs = 8000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (await this.evaluate<boolean>(`Boolean(${expression})`)) return;
+      if (await this.evaluate<boolean>(`Boolean(${expression})`).catch(notYetIfANavigationCutItShort)) return;
       await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error(`timed out waiting for ${what}`);

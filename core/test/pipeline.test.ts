@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import {
@@ -7,6 +7,7 @@ import {
   checkPipeline,
   DEFAULT_PIPELINE,
   type Pipeline,
+  PipelineChangedElsewhere,
   PipelineRefused,
   pipelineFromWorkflow,
   STEP_KINDS,
@@ -18,7 +19,17 @@ import {
 import { stepsReport } from "../src/steps.ts";
 import { assetStates } from "../src/workflow-graph.ts";
 import { DEFAULT_WORKFLOW } from "../src/workflow.ts";
-import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  makeWorld,
+  readManifestJson,
+  review,
+  stage,
+  tempDir,
+  type World,
+} from "./runner/support.ts";
 
 const withStages = (stages: Pipeline["stages"]): Pipeline => ({ stages });
 const ids = (pipeline: Pipeline) => pipeline.stages.map((stage) => stage.id);
@@ -226,7 +237,7 @@ describe("saving a pipeline", () => {
     const world = makeWorld();
     assert.deepEqual(pipelineOf(world.store), { pipeline: DEFAULT_PIPELINE, source: "default", version: 0 });
     const mine = withStages([{ id: "draw", label: "Draw", kind: "run", steps: ["preview"] }]);
-    assert.deepEqual(savePipeline(world.store, mine, new Date("2026-12-20T10:00:00Z")), { version: 1 });
+    assert.deepEqual(savePipeline(world.store, mine, { at: new Date("2026-12-20T10:00:00Z") }), { version: 1 });
     assert.deepEqual(savePipeline(world.store, DEFAULT_PIPELINE), { version: 2 });
     assert.deepEqual(
       readPipelineVersions(world.store).versions.map((v) => [v.n, ids(v.pipeline)]),
@@ -240,6 +251,23 @@ describe("saving a pipeline", () => {
     assert.throws(() => savePipeline(world.store, withStages([])), PipelineRefused);
     assert.throws(() => savePipeline(world.store, { stages: [{ id: "Bad id" }] }));
     assert.equal(readFileSync(join(world.store, "_pipeline", "pipeline.json"), "utf8"), before);
+  });
+
+  test("a save with a base that is not the newest version is refused with the newest, on the command line too", () => {
+    const world = makeWorld();
+    const mine = withStages([{ id: "draw", label: "Draw", kind: "run", steps: ["preview"] }]);
+    assert.deepEqual(savePipeline(world.store, mine, { base: 0 }), { version: 1 });
+    assert.throws(
+      () => savePipeline(world.store, mine, { base: 0 }),
+      (error) => error instanceof PipelineChangedElsewhere && error.current === 1,
+    );
+    const file = join(tempDir("pipeline-file"), "pipeline.json");
+    writeFileSync(file, JSON.stringify(mine));
+    const stale = cli(world, "pipeline", "save", file, "--base", "0");
+    assert.equal(stale.code, 1);
+    assert.match(stale.stderr, /changed elsewhere: version 1 is the newest/);
+    assert.equal(cli(world, "pipeline", "save", file, "--base", "1").code, 0);
+    assert.equal(pipelineOf(world.store).version, 2);
   });
 
   test("the project config's pipeline, then its workflow, stand in until one is saved", () => {

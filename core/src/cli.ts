@@ -53,8 +53,10 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given
   pipeline           the stages the board draws: the newest saved version, else the default
-  pipeline save FILE check a pipeline file and save it as the store's next version; refused
-                     when it has an error. Assets keep their results
+  pipeline save FILE [--base N]
+                     check a pipeline file and save it as the store's next version; refused
+                     when it has an error, or with --base when version N is not the newest.
+                     Assets keep their results
   pipeline check FILE
                      the errors and warnings of a pipeline file; needs no store
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
@@ -91,6 +93,7 @@ function options() {
         seed: { type: "string" },
         try: { type: "string" },
         every: { type: "string" },
+        base: { type: "string" },
         by: { type: "string" },
         reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
@@ -279,7 +282,9 @@ async function main(): Promise<number> {
   }
   if (command === "pipeline" && rest.length === 2 && rest[0] === "save") {
     assertRunnerStore(store as string);
-    const { version } = savePipeline(store as string, readBatchFile(rest[1] as string));
+    if (values.base !== undefined && !/^(0|[1-9][0-9]*)$/.test(values.base)) refuse("--base needs a version number");
+    const base = values.base === undefined ? undefined : Number(values.base);
+    const { version } = savePipeline(store as string, readBatchFile(rest[1] as string), { base });
     print({ saved: version }, () => [`pipeline version ${version} saved; the board follows it now`]);
     return 0;
   }

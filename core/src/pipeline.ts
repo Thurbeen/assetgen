@@ -227,14 +227,31 @@ export function pipelineOf(
 
 export class PipelineRefused extends Error {}
 
-/** Saves a new version; refuses one with errors. Assets keep what they have: only the board reads it. */
-export function savePipeline(store: string, value: unknown, at = new Date()): { version: number } {
+export class PipelineChangedElsewhere extends PipelineRefused {
+  readonly current: number;
+  constructor(current: number, base: number) {
+    super(`the pipeline changed elsewhere: version ${current} is the newest, this draft was built on version ${base}`);
+    this.current = current;
+  }
+}
+
+/**
+ * Saves a new version; refuses one with errors. Assets keep what they have: only the board reads it.
+ * With a base, refuses unless it is the newest version, so a save never replaces one it did not see.
+ */
+export function savePipeline(
+  store: string,
+  value: unknown,
+  { at = new Date(), base }: { at?: Date; base?: number | undefined } = {},
+): { version: number } {
   const pipeline = parse(Pipeline, value, "pipeline");
   const errors = pipelineErrors(pipeline);
   if (errors.length)
     throw new PipelineRefused(errors.map((e) => (e.stage ? `${e.stage}: ${e.text}` : e.text)).join("; "));
   const document = readPipelineVersions(store);
-  const n = (document.versions.at(-1)?.n ?? 0) + 1;
+  const current = document.versions.at(-1)?.n ?? 0;
+  if (base !== undefined && base !== current) throw new PipelineChangedElsewhere(current, base);
+  const n = current + 1;
   document.versions.push({ n, at: at.toISOString(), pipeline });
   writeJsonAtomic(pipelineFile(store), document);
   return { version: n };

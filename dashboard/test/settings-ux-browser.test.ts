@@ -137,7 +137,7 @@ describe("the settings pages in a browser", {
       await browser.evaluate(`document.querySelectorAll('details.pl-advanced').forEach((d) => { d.open = true; })`);
       cut.push(...(await browser.evaluate<string[]>(clipped)));
     }
-    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
+    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-nav [aria-current="page"]')`);
     cut.push(...(await browser.evaluate<string[]>(clipped)));
     assert.deepEqual(cut, []);
   });
@@ -204,7 +204,7 @@ describe("the settings pages in a browser", {
     const reset = await fetch(`${base}/p/orchard/api/pipeline`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ pipeline: original }),
+      body: JSON.stringify({ pipeline: original, base: (await saved()).version }),
     });
     assert.equal(reset.status, 200);
 
@@ -248,7 +248,7 @@ describe("the settings pages in a browser", {
 
   test("Settings has one section list and no second Settings button", async () => {
     await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
+    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-nav [aria-current="page"]')`);
     const sections = await browser.evaluate<string[]>(
       `[...document.querySelectorAll('.settings-nav a b')].map((b) => b.textContent.trim())`,
     );

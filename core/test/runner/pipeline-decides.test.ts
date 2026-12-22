@@ -20,7 +20,7 @@ import { JobFailure, runOnWorker } from "../../src/runner/transport.ts";
 import type { Job } from "../../src/documents.ts";
 import { queueAsRun } from "../../src/runner/stage-settings.ts";
 import type { PipelineStage } from "../../src/schema/pipeline.ts";
-import { batch, capture, fakeWorker, makeWorld, stage, tempDir, type World } from "./support.ts";
+import { addBatch, batch, capture, cli, fakeWorker, makeWorld, stage, tempDir, type World } from "./support.ts";
 
 const makeStage = (more: Partial<PipelineStage>): PipelineStage => ({
   id: "make",
@@ -117,6 +117,19 @@ test("a stage whose storage is the store writes there although a bulk folder is 
   } finally {
     useBulkRoot(world.store, undefined);
   }
+});
+
+test("acceptance 3: a batch run from the command line with its stage set to bulk writes under the bulk folder", () => {
+  const world = makeWorld();
+  const bulk = tempDir("bulk");
+  const pipeline = join(tempDir("pipeline"), "pipeline.json");
+  writeFileSync(pipeline, JSON.stringify({ stages: [makeStage({ storage: "bulk" })] }));
+  assert.equal(cli(world, "pipeline", "save", pipeline).code, 0);
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [unplaced("shape")])).code, 0);
+  const ran = cli(world, "run", "--bulk", bulk);
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.ok(existsSync(join(bulk, "anvil", "shape", "r1", "shape.txt")));
+  assert.equal(existsSync(join(world.store, "anvil", "shape", "r1", "shape.txt")), false);
 });
 
 test("a batch file's own placement wins over the pipeline, with a warning in the run log", async () => {

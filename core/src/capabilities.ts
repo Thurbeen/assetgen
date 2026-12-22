@@ -81,7 +81,7 @@ export const CAPABILITIES: Capability[] = [
       commands: ["pipeline save FILE"],
       core: ["pipeline save FILE"],
       routes: ["POST /api/pipeline"],
-      limit: "refused on a store the runner does not own",
+      limit: "refused on a store the runner does not own, and when base is not the newest version",
     },
   ),
   entry("pipeline.board", "pipeline", "See every stage with its counts and where each asset is", {
@@ -285,14 +285,14 @@ export const CAPABILITIES: Capability[] = [
     limit: PERSON,
   }),
   entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
-    pages: ["/settings", "/settings/rental"],
+    pages: ["/settings/rental"],
     file: "_pipeline/settings.json: rentals.enabled, rentals.ceiling",
     commands: ["settings set rentals off"],
     routes: ["POST /api/settings/rentals"],
     limit: "switched on only in the app",
   }),
   entry("rental.key", "rental", "Save, remove or test the rental provider's key", {
-    pages: ["/settings"],
+    pages: [],
     file: "the OS keychain",
     routes: ["POST /api/settings/rental-key", "POST /api/settings/rental-key/remove", "POST /api/settings/rental-test"],
     limit: PERSON,
@@ -346,7 +346,7 @@ export const CAPABILITIES: Capability[] = [
     core: ["rentals watchdog"],
   }),
   entry("storage.show", "storage", "See the settings: rentals, the ceiling, the key and the folders", {
-    pages: ["/settings", "/settings/storage"],
+    pages: ["/settings/storage", "/settings/rental"],
     commands: ["settings get"],
     routes: ["GET /api/settings"],
   }),
@@ -421,7 +421,7 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/palette/proposals":
     '{"changes":[{"op":"add|remove|adjust|accent|reassign","role?":"ROLE","name?":"NAME","hex?":"#rrggbb"}],"note?":"TEXT"}',
   "POST /api/pipeline":
-    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
+    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]},"base":0}',
   "POST /api/pipeline/check":
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
   "POST /api/settings/fleet": '{"name":"orchestration|terminal_view|terminal_input","on":true}',

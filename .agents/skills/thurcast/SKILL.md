@@ -38,7 +38,7 @@ To move a project's store, bulk folder or the default bulk root: `$ settings set
 A project's stages are its own: their names, order, gates, steps, machine and limits. The board, the counts and the gate queues follow them.
 
 1. `$ pipeline show` lists the stages in board order, the version in use and any problem.
-2. To change them, write the whole pipeline as JSON (`{"stages": [...]}`, as `pipeline show --json` prints it) and `$ pipeline save <pipeline.json>`. A pipeline with an error is refused, naming it; each save is a new version, and assets keep the results they have.
+2. To change them, write the whole pipeline as JSON (`{"stages": [...]}`, as `pipeline show --json` prints it) and `$ pipeline save <pipeline.json> --base <N>`, N being the version it was read from. A pipeline with an error is refused, naming it, and so is a save whose base is no longer the newest; each save is a new version, and assets keep the results they have.
 3. `$ board show` gives each stage's count per state and where each asset is.
 
 ## Gates and reviews

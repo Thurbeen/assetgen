@@ -81,11 +81,13 @@ A pipeline is refused when it has no stage, an id is used twice, a stage runs no
 
 Each save appends a version to `_pipeline/pipeline.json` and never edits an earlier one. Assets keep the results they already have; the board places them on the new stages at once. Only a runner store is written: a store the runner does not own is read-only here, and its pipeline comes from the project config.
 
+A save names its base, the version it was built on. When another tab, the stage panel or the CLI saved a newer version first, the save is refused with the newest version, and the editor says the pipeline changed elsewhere and offers to reload it. Nobody's change is overwritten without being seen.
+
 ## From the command line and the API
 
 ```sh
 uv run thurcast pipeline show            # the stages in use, the version and any problem
-uv run thurcast pipeline save pipeline.json
+uv run thurcast pipeline save pipeline.json --base 3   # refused unless version 3 is the newest
 uv run thurcast board show               # each stage's counts, and where each asset is
 node core/src/cli.ts pipeline check pipeline.json
 ```
@@ -93,6 +95,6 @@ node core/src/cli.ts pipeline check pipeline.json
 | Route | Does |
 | --- | --- |
 | `GET /p/<project>/api/pipeline` | The pipeline in use, where it comes from, its versions, its problems, the templates and every known batch stage. |
-| `POST /p/<project>/api/pipeline` | `{ "pipeline": {...} }` saves the next version; 400 with the errors when refused, 409 on a store the runner does not own. |
+| `POST /p/<project>/api/pipeline` | `{ "pipeline": {...}, "base": N }` saves the next version; 400 with the errors when refused, 409 on a store the runner does not own, and 409 with `current` when version N is not the newest. |
 | `POST /p/<project>/api/pipeline/check` | The problems of a pipeline, without saving it. |
 | `GET /p/<project>/api/board` | Each stage's counts per state, each asset's stage, state and strip. |

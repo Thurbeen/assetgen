@@ -6,6 +6,7 @@ import {
   Pipeline,
   PipelineRefused,
   pipelineFile,
+  PipelineChangedElsewhere,
   pipelineOf,
   readPipelineVersions,
   savePipeline,
@@ -94,14 +95,18 @@ export function pipelineState(config: Config) {
   };
 }
 
+const isVersion = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+
 export function savePipelineFor(config: Config, body: unknown) {
-  const pipeline = (body as { pipeline?: unknown } | null)?.pipeline;
-  if (pipeline === undefined) throw new Refused(400, "send { pipeline }");
+  const { pipeline, base } = (body ?? {}) as { pipeline?: unknown; base?: unknown };
+  if (pipeline === undefined || !isVersion(base))
+    throw new Refused(400, "send { pipeline, base }: base is the version the pipeline was built on");
   try {
     assertRunnerStore(config.store);
-    return { ...savePipeline(config.store, pipeline), problems: checkPipeline(pipeline as Pipeline) };
+    return { ...savePipeline(config.store, pipeline, { base }), problems: checkPipeline(pipeline as Pipeline) };
   } catch (error) {
     if (error instanceof Refusal) throw new Refused(409, error.message);
+    if (error instanceof PipelineChangedElsewhere) throw new Refused(409, error.message, { current: error.current });
     if (error instanceof PipelineRefused || error instanceof ContractError) throw new Refused(400, error.message);
     throw error;
   }

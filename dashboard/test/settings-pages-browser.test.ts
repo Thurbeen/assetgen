@@ -186,15 +186,25 @@ describe("one settings page per pipeline concern, in a browser", {
     for (const page of PAGES)
       assert.equal(links.find((link) => link.label === page.label)?.href, `/p/orchard${page.path}`);
     assert.equal(new Set(links.map((link) => link.href)).size, SECTIONS.length);
-    await browser.open(`${base}/p/orchard/settings`, `document.querySelector('.settings-card')`);
-    assert.deepEqual(
-      await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('.settings-nav [aria-current="page"] b')].map((b) => b.textContent.trim())`,
-      ),
-      ["GPU rental"],
-      "/settings holds the rental and project cards, so Storage is not its current entry",
-    );
   });
+
+  for (const [address, path, label] of [
+    ["/settings", "/settings/compute", "Compute"],
+    ["/settings#compute", "/settings/rental", "GPU rental"],
+    ["/settings#project", "/settings/projects", "Projects"],
+  ] as const)
+    test(`${address} opens the ${label} page at its own address, with the section list beside it`, async () => {
+      await browser.open(
+        `${base}/p/orchard${address}`,
+        `location.pathname === "/p/orchard${path}" && document.querySelector('.settings-nav [aria-current="page"]')`,
+      );
+      assert.deepEqual(
+        await browser.evaluate<{ current: string[]; old: number; hash: string }>(
+          `({ current: [...document.querySelectorAll('.settings-nav [aria-current="page"] b')].map((b) => b.textContent.trim()), old: document.querySelectorAll('.settings-card').length, hash: location.hash })`,
+        ),
+        { current: [label], old: 0, hash: "" },
+      );
+    });
 
   test("Step kinds saves each stage's step kind as a new version that the Pipeline page shows", async () => {
     const before = (await saved()).version;
@@ -312,6 +322,41 @@ describe("one settings page per pipeline concern, in a browser", {
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
     assert.equal(await picked("previews", "step_kind"), was);
     assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.pf-dirty').length`), 0);
+  });
+
+  test("a save after another editor saved first says it changed elsewhere, and Reload shows the newest", async () => {
+    await browser.open(`${base}/p/orchard/settings/step-kinds`, ROWS);
+    const was = await picked("previews", "step_kind");
+    const mine = was === "rig" ? "bake" : "rig";
+    await setField("previews", "step_kind", mine);
+    const newest = await saved();
+    const theirs = mine === "rig" ? "bake" : "rig";
+    const elsewhere = await fetch(`${base}/p/orchard/api/pipeline`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({
+        pipeline: {
+          ...newest.pipeline,
+          stages: newest.pipeline.stages.map((stage) =>
+            stage.id === "previews" ? { ...stage, step_kind: theirs } : stage,
+          ),
+        },
+        base: newest.version,
+      }),
+    });
+    assert.equal(elsewhere.status, 200, await elsewhere.text());
+    await browser.evaluate(`document.querySelector('[data-action="pipeline-save"]').click()`);
+    await browser.until(
+      `/changed elsewhere/i.test(document.querySelector('.pf-conflict')?.textContent ?? '')`,
+      "the note",
+    );
+    assert.equal((await saved()).version, newest.version + 1);
+    await browser.evaluate(`document.querySelector('[data-action="pipeline-reload"]').click()`);
+    await browser.until(
+      `!document.querySelector('.pf-conflict') && !document.querySelector('.pf-dirty')`,
+      "the reload",
+    );
+    assert.equal(await picked("previews", "step_kind"), theirs);
   });
 
   test("Compute says a stage on a rented GPU waits while rentals are off", async () => {
