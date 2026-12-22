@@ -74,6 +74,7 @@ export function storageFacts(state: SettingsState, project: string | undefined) 
       note: root.bulk
         ? `not synced: large tries and intermediates${root.bulkExists ? ` · ${free(root.bulkFreeBytes)} free` : " · missing"}`
         : "none set: outputs go into the store",
+      more: `<span class="roots-default">default root <span class="roots-path mono">${esc(state.bulkRoot ?? "none")}</span>${changeButton(state, "bulkRoot", root.id, state.bulkRoot)}</span>`,
       ...(root.idHint ? { warn: root.idHint } : {}),
     },
     {
@@ -87,6 +88,13 @@ export function storageFacts(state: SettingsState, project: string | undefined) 
     },
   ];
 }
+
+export const storageError = (message: string) => ({
+  k: "Folders",
+  v: "could not be read",
+  note: "Reload the page to try again.",
+  warn: message,
+});
 
 function rentalSection(state: SettingsState): string {
   const { rental } = state;

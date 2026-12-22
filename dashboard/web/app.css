@@ -3949,6 +3949,17 @@ section[id] {
 .pf-fact .roots-path {
   font-size: 15px;
 }
+.pf-fact .roots-default {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pf-fact .roots-default .roots-path {
+  font-size: 13px;
+}
 .pf-table-wrap {
   overflow-x: auto;
   border-radius: 14px;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -63,6 +63,7 @@ describe("one settings page per pipeline concern, in a browser", {
   let base: string;
   let server: ChildProcess;
   let browser: Browser;
+  let config: string;
 
   const saved = async () => (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as Saved;
   const stageOf = async (id: string) => (await saved()).pipeline.stages.find((stage) => stage.id === id);
@@ -110,7 +111,7 @@ describe("one settings page per pipeline concern, in a browser", {
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "thurcast-settings-pages-"));
     store = makeWorld().store;
-    const config = join(root, "config", "dashboard.json");
+    config = join(root, "config", "dashboard.json");
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
     writeJson(config, {
       title: "Fixture",
@@ -333,7 +334,7 @@ describe("one settings page per pipeline concern, in a browser", {
       store: document.querySelector('.pf-fact .roots-path')?.textContent ?? '',
       buttons: [...document.querySelectorAll('.pf-fact [data-action="settings-root"]')].map((b) => b.dataset.field),
     })`);
-    assert.deepEqual(facts, { store, buttons: ["store", "bulk"] });
+    assert.deepEqual(facts, { store, buttons: ["store", "bulk", "bulkRoot"] });
     await setField("cutout", "storage", "bulk");
     await saveAndWait(before);
     assert.equal((await stageOf("cutout"))?.storage, "bulk");
@@ -432,5 +433,40 @@ describe("one settings page per pipeline concern, in a browser", {
     const gate = await stageOf("gate-2");
     assert.deepEqual([gate?.decides, gate?.reviews], ["agent", "the cut-out silhouettes"]);
     assert.equal(await pipelinePageValue("gate-2", "decides"), "agent");
+  });
+  test("Storage says the folders could not be read when /api/settings fails", async () => {
+    const { identifier } = (await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `const realFetch = window.fetch; window.fetch = (input, init) => String(input).endsWith("/api/settings") ? Promise.resolve(new Response(JSON.stringify({ error: "the dashboard config cannot be read" }), { status: 500 })) : realFetch(input, init);`,
+    })) as { identifier: string };
+    try {
+      await browser.open(`${base}/p/orchard/settings/storage`, ROWS);
+      await browser.until(
+        `document.querySelector('.pf-facts')?.textContent.includes("could not be read")`,
+        "the storage error state",
+      );
+      assert.match(
+        await browser.evaluate<string>(`document.querySelector('.pf-facts').textContent`),
+        /the dashboard config cannot be read/,
+      );
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
+  test("Storage changes the default bulk root", async () => {
+    const bulkRoot = join(root, "bulk-root");
+    await browser.open(`${base}/p/orchard/settings/storage`, `${ROWS} && document.querySelector('[data-field="bulkRoot"]')`);
+    await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
+    await browser.evaluate(`document.querySelector('[data-action="settings-root"][data-field="bulkRoot"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] input[name="path"]')`, "the folder dialog");
+    await browser.evaluate(`document.querySelector('dialog[open] input[name="path"]').value = ${JSON.stringify(bulkRoot)}`);
+    await browser.confirm("the folder check");
+    await browser.until(`document.querySelector('dialog[open]')?.textContent.includes("Save the default bulk root")`, "the save dialog");
+    await browser.confirm("the save");
+    await browser.until(
+      `document.querySelector('.pf-facts')?.textContent.includes(${JSON.stringify(bulkRoot)})`,
+      "the new bulk root on the page",
+    );
+    assert.equal(JSON.parse(readFileSync(config, "utf8")).bulk_root, bulkRoot);
   });
 });

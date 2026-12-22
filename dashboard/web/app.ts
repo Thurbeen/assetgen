@@ -9,7 +9,7 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
+import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageError, storageFacts } from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -458,6 +458,7 @@ const state = {
   start: undefined as StartReport | undefined,
   switcherOpen: false,
   settings: undefined as SettingsState | undefined,
+  settingsError: undefined as string | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
   stages: undefined as PipelineState | undefined,
@@ -661,7 +662,10 @@ function navigate(path: string) {
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(BASE + path);
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) {
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error ?? `${path}: ${res.status}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -754,8 +758,14 @@ async function loadPage(force: boolean) {
   await Promise.all([
     settingsWanted
       ? getJson<SettingsState>("/api/settings").then(
-          (s) => (state.settings = s),
-          (error) => (r === "settings" ? Promise.reject(error) : undefined),
+          (s) => {
+            state.settings = s;
+            state.settingsError = undefined;
+          },
+          (error: Error) => {
+            state.settingsError = error.message;
+            return r === "settings" ? Promise.reject(error) : undefined;
+          },
         )
       : undefined,
     editsPipeline(r) ? loadPipeline(force) : undefined,
@@ -1899,6 +1909,13 @@ function pipelineContext() {
   };
 }
 
+const storageExtra = () =>
+  state.settings
+    ? { facts: storageFacts(state.settings, pipelineContext().project), configFile: state.settings.configFile }
+    : state.settingsError
+      ? { facts: [storageError(state.settingsError)], configFile: null }
+      : undefined;
+
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
 const concernView = (concern: Concern) =>
   settingsShell(
@@ -1906,9 +1923,7 @@ const concernView = (concern: Concern) =>
     concernBody(
       concern,
       pipelineContext(),
-      concern === "storage" && state.settings
-        ? { facts: storageFacts(state.settings, pipelineContext().project), configFile: state.settings.configFile }
-        : undefined,
+      concern === "storage" ? storageExtra() : undefined,
     ),
   );
 
