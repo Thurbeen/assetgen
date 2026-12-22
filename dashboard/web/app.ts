@@ -644,6 +644,8 @@ function showHash() {
   target.scrollIntoView({ block: "start" });
 }
 
+const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
+
 function navigate(path: string) {
   history.pushState(null, "", path);
   scrollTo(0, 0);
@@ -2233,7 +2235,7 @@ function stepAsset(delta: number) {
 
 function stepInboxView(delta: number) {
   const listed = listedInInbox();
-  const count = listed ? picturesOf(listed.item).length : 0;
+  const count = listed ? inboxPictures(listed.item).length : 0;
   if (count < 2) return;
   state.inboxView = (state.inboxView + delta + count) % count;
   render();
@@ -4048,12 +4050,6 @@ function inboxDetail(item: InboxItem, label: string): string {
   return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${buttonsInNextBox ? "" : nextBox("")}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
-function waitingPill(): string {
-  const n = state.summary?.counts.review ?? 0;
-  if (!n) return "";
-  return `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}"><span aria-hidden="true">◆</span> ${n} waiting for you</a>`;
-}
-
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
   review.waitingQa.length || review.openFindings.length
     ? `Nothing waits for you here, while ${review.waitingQa.length} ${review.waitingQa.length === 1 ? "asset waits" : "assets wait"} for QA and ${review.openFindings.length} ${review.openFindings.length === 1 ? "has" : "have"} open findings.`
@@ -4072,7 +4068,7 @@ const IMAGE_REVIEW_STAGE = "image review";
 type Picture = { view: string; url: string };
 type Listed = { item: InboxItem; label: string };
 
-function picturesOf(item: InboxItem): Picture[] {
+function inboxPictures(item: InboxItem): Picture[] {
   if (item.stage === IMAGE_REVIEW_STAGE) {
     const drawn = [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
       (i) => i.asset === item.asset && i.round === item.round,
@@ -4152,7 +4148,7 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-gate-stage="${esc(listed.item.stage)}">${queueWindow(queue, at)
     .map(
       (item) =>
-        `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${pictureOrMark(picturesOf(item)[0], "")}</button>`,
+        `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${pictureOrMark(inboxPictures(item)[0], "")}</button>`,
     )
     .join(
       "",
@@ -4169,7 +4165,7 @@ function inboxView(): string {
   if (!listed || !picked)
     return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p><a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
   const queue = gateQueue(listed);
-  const pictures = picturesOf(picked.item);
+  const pictures = inboxPictures(picked.item);
   return `${head(gateTabs(listed))}<div class="rv">
     ${inboxStage(picked.item, pictures)}
     <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}</p>${inboxDetail(picked.item, picked.label)}</section>
