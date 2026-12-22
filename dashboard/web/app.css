@@ -6124,7 +6124,7 @@ div.stage-col {
   border-radius: 50%;
   background: var(--g3);
 }
-.asset-panel .stage-pick[aria-current="step"] {
+.asset-panel .stage-pick[aria-current="step"]:not(:focus-visible) {
   outline: 0;
   background: var(--g3);
   font-weight: 600;

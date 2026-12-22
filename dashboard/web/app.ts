@@ -656,8 +656,9 @@ function showHash() {
 const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
 
 function navigate(path: string) {
+  const sameAssets = ASSET_ROUTES.includes(route()) && new URL(path, location.href).pathname === location.pathname;
   history.pushState(null, "", path);
-  scrollTo(0, 0);
+  if (!sameAssets) scrollTo(0, 0);
   hashToShow = location.hash.slice(1);
   onRoute();
   regions.main.focus({ preventScroll: true });
@@ -795,6 +796,7 @@ async function loadPage(force: boolean) {
 
 let shownRoute: Route | undefined;
 const MACHINE_SECTIONS = ["gpu", "rentals"];
+let shownPath: string | undefined;
 function onRoute() {
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
@@ -804,7 +806,9 @@ function onRoute() {
     state.runAssetsShown = RUN_ASSETS_PAGE;
     state.runAssetsOpen.clear();
   }
+  if (location.pathname !== shownPath) assetsShown = ASSET_PAGE;
   shownRoute = route();
+  shownPath = location.pathname;
   const run = route() === "runs" ? filters().get("run") : null;
   if (run) {
     state.runOpen = run;
@@ -1349,6 +1353,7 @@ function setFilter(key: string, value: string | undefined) {
   else params.set(key, value);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
+  assetsShown = ASSET_PAGE;
   render();
 }
 
@@ -1729,7 +1734,7 @@ function reviewView(): string {
   <div class="kbar">${icon("keyboard")} <span><kbd>A</kbd> approve</span><span><kbd>C</kbd> comment</span><span><kbd>J</kbd>/<kbd>K</kbd> next / previous asset</span><span><kbd>1</kbd>–<kbd>${views.length}</kbd> or <kbd>←</kbd><kbd>→</kbd> view</span><span><kbd>F</kbd> fullscreen</span><span>${icon("undo", "sm")} <kbd>U</kbd> undo within 10 s</span></div>`;
 }
 
-function assetFilters(every: Asset[]): string {
+function assetFilters(every: Asset[], total: number): string {
   const f = filters();
   const count = (pred: (a: Asset) => boolean) => every.filter(pred).length;
   const kinds = [
@@ -1738,7 +1743,7 @@ function assetFilters(every: Asset[]): string {
   const chosen =
     ["status", "qa", "kind"].filter((key) => f.get(key)).length + (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0);
   return `<div class="filters assets-bar">
-    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${every.length || ""} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
+    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${total} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     ${stateFilters()}
     <details class="fold asset-more-filters"${chosen ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
@@ -1821,7 +1826,7 @@ function assetTile(t: Tile): string {
   return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
       <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(path, 160)}" alt="">` : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`}</span>
       <span class="asset-name">${esc(t.asset)}</span>
-      <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>`;
 }
 
@@ -1845,7 +1850,7 @@ function galleryView(): string {
   const panel =
     galleryAsset() !== null ? `<aside class="asset-panel" aria-label="Asset">${galleryAssetView()}</aside>` : "";
   return `${head(`<span class="mono" role="status">${tiles.length} of ${total}</span>`)}
-  ${assetFilters(allAssets())}
+  ${assetFilters(allAssets(), total)}
   <div class="assets-grid">${grid}</div>${panel}`;
 }
 
@@ -1899,12 +1904,12 @@ function stepBlock(asset: string, name: string): string {
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
 }
 
-let heroView: string | undefined;
+let heroView: { asset: string; view: string } | undefined;
 
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
   const index = Math.max(
     0,
-    current.findIndex((i) => i.view === heroView),
+    current.findIndex((i) => heroView?.asset === id && i.view === heroView.view),
   );
   const shown = current[index];
   const path = shown?.path ?? boardRow(id)?.picture;
@@ -2580,7 +2585,7 @@ document.addEventListener("click", (event) => {
       assetsShown += ASSET_PAGE;
       return render();
     case "hero-view":
-      heroView = target.closest<HTMLElement>("[data-view]")?.dataset.view;
+      heroView = { asset: galleryAsset() ?? "", view: target.closest<HTMLElement>("[data-view]")?.dataset.view ?? "" };
       return render();
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");
@@ -2685,6 +2690,14 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (document.querySelector("dialog[open]")) return;
+  if (galleryAsset() !== null && event.key === "Escape" && !typing) {
+    const open = galleryAsset() ?? "";
+    navigate(assetHref(undefined, "gallery"));
+    document
+      .querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(open)}"]`)
+      ?.focus({ preventScroll: true });
+    return;
+  }
   if (route() === "inbox") return inboxKey(event, typing);
   if (!reviewing()) return;
   if (typing) {

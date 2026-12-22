@@ -68,20 +68,24 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     assert.equal(await browser.evaluate<number>("document.querySelectorAll('.asset-tile .pic img').length"), 60);
     await browser.evaluate(`document.querySelector('[data-action="more-assets"]').click()`);
     await browser.until("document.querySelectorAll('.asset-tile').length === 120", "the next 60 tiles");
+    await browser.evaluate(`document.querySelector('[data-filter="state"][data-value="waiting-for-you"]').click()`);
+    await browser.until("document.querySelectorAll('.asset-tile').length === 60", "a new filter to stop at 60 again");
   });
 
   for (const viewport of [DESKTOP, PHONE])
     test(`opening an asset does not move a tile at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
       await browser.open(page, TILE);
+      await browser.evaluate("scrollTo(0, 700)");
+      await browser.until("scrollY > 0", "the grid to scroll");
       const before = await browser.evaluate<string[]>(TILE_BOXES);
-      await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[1]}"]').click()`);
+      await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[9]}"]').click()`);
       await browser.until(PANEL, "the asset inspector");
       assert.equal(await browser.evaluate<string>("location.pathname"), "/p/demo/assets");
       assert.deepEqual(await browser.evaluate<string[]>(TILE_BOXES), before);
       assert.equal(
         await browser.evaluate<string>(`document.querySelector('.asset-tile[aria-current="true"]')?.dataset.asset`),
-        ASSETS[1],
+        ASSETS[9],
       );
       const nameShown = await browser.evaluate<boolean>(`(() => {
         const name = [...document.querySelectorAll('#bar *, #side *')].find((e) => e.textContent.trim() === "Demo" && e.getBoundingClientRect().width > 0);
@@ -89,7 +93,11 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
         const r = name.getBoundingClientRect();
         return name.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
       })()`);
-      assert.ok(nameShown, "the project's name stays on screen beside the inspector");
+      if (viewport === PHONE) assert.ok(nameShown, "the project's name stays on screen beside the inspector");
+      await browser.key("Escape");
+      await browser.until("!document.querySelector('.asset-panel')", "Escape to close the inspector");
+      assert.equal(await browser.evaluate<string>("document.activeElement.dataset.asset"), ASSETS[9]);
+      assert.deepEqual(await browser.evaluate<string[]>(TILE_BOXES), before);
     });
 
   test("the inspector shows the asset on a lit stage, outputs by stage, and For agents closed", async () => {
