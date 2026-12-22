@@ -701,7 +701,7 @@ async function load(force = false) {
     [state.steps, state.stages] = await Promise.all([
       getJson<StepsReport>("/api/steps"),
       getJson<PipelineState>("/api/pipeline"),
-    ]);
+    ]).catch(() => [state.steps, state.stages]);
   if ((IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
     state.review = await getJson<Review>("/api/review");
   if ((r === "review" || ASSET_ROUTES.includes(r)) && (force || !state.findings))
@@ -1223,12 +1223,7 @@ function pickInInbox(asset: string) {
 }
 
 function setFilter(key: string, value: string | undefined) {
-  const params = filters();
-  const preset = PRESET_STATUS[route()];
-  if (ASSET_ROUTES.includes(route()) && params.has("filter")) {
-    params.delete("filter");
-    if (preset && !params.has("status")) params.set("status", preset);
-  }
+  const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
@@ -1362,9 +1357,17 @@ function filteredAssets(): Asset[] {
   );
 }
 
+function withPresetStatus(params: URLSearchParams): URLSearchParams {
+  const preset = PRESET_STATUS[route()];
+  if (ASSET_ROUTES.includes(route()) && params.has("filter")) {
+    params.delete("filter");
+    if (preset && !params.has("status")) params.set("status", preset);
+  }
+  return params;
+}
+
 function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
-  const params = filters();
-  params.delete("filter");
+  const params = withPresetStatus(filters());
   if (asset) params.set("asset", asset);
   else params.delete("asset");
   return routeHref(page, Object.fromEntries(params));
@@ -1693,7 +1696,7 @@ function assetStages(asset: string): string {
     const params = filters();
     params.set("stage", column.id);
     const cell = row?.strip[n];
-    return `<a class="stage-pick s-${cell ?? "none"}" data-nav data-stage="${esc(column.id)}" href="${esc(`${location.pathname}?${params}`)}"${column.id === chosen ? ` aria-current="true"` : ""}><span class="mono">${n + 1}</span> ${esc(column.label)}<small>${cell ? CHIP_LABEL[cell] : "not reached"}</small></a>`;
+    return `<a class="stage-pick s-${cell ?? "none"}" data-nav data-stage="${esc(column.id)}" href="${esc(`${location.pathname}?${params}`)}"${column.id === chosen ? ` aria-current="step"` : ""}><span class="mono">${n + 1}</span> ${esc(column.label)}<small>${cell ? CHIP_LABEL[cell] : "not reached"}</small></a>`;
   };
   const column = columns.find((c) => c.id === chosen);
   const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
@@ -2509,7 +2512,7 @@ function connect() {
       const r = route();
       const composing = document.activeElement instanceof HTMLTextAreaElement;
       if (r === "qa") state.findings = undefined;
-      if (r === "waiting" || r === "approved" || (r === "review" && !composing)) state.review = undefined;
+      if (r === "review" && !composing) state.review = undefined;
       load((r === "all" && !composing) || (ASSET_ROUTES.includes(r) && r !== "all")).catch(() => undefined);
     }
     refreshWorkflow().catch(() => undefined);

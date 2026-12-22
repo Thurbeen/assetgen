@@ -96,6 +96,17 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
     );
   });
 
+  test("the panel's links keep a preset review status", async () => {
+    await browser.open(
+      `${base}/p/demo/assets?filter=approved&asset=lantern`,
+      "document.querySelector('.asset-panel .crumb a')",
+    );
+    const close = await browser.evaluate<string>(
+      `document.querySelector('.asset-panel .crumb a').getAttribute('href')`,
+    );
+    assert.equal(new URL(close, base).searchParams.get("status"), "approved", close);
+  });
+
   test("the asset panel shows each stage's files, provenance, rerun and run only", async () => {
     await browser.open(
       `${base}/p/demo/assets?asset=lantern&stage=batch-a`,
