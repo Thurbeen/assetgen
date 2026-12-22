@@ -2420,7 +2420,8 @@ async function stampThen(decision: (listed: Listed) => unknown, stamped = true) 
     await decision(listed);
   } finally {
     state.inboxStamp = undefined;
-    if (!waitingItems().some(({ item }) => item.asset === listed.item.asset))
+    if (!waitingItems().some(({ label }) => label === listed.label)) state.inboxDecided.delete(listed.label);
+    else if (!waitingItems().some(({ item }) => item.asset === listed.item.asset))
       state.inboxDecided.set(listed.label, (state.inboxDecided.get(listed.label) ?? new Set()).add(listed.item.asset));
     moveOnFrom(listed.item.asset, after?.asset);
   }
@@ -3746,8 +3747,8 @@ function stepActions(
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    ${around(`<button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>
-    <button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>`)}</div>`;
+    ${around(`<button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
+    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>`)}</div>`;
 }
 
 const isPoint = (point: unknown): point is [number, number] =>
@@ -4434,7 +4435,7 @@ function gateProgress(listed: Listed, queue: InboxItem[]): string {
   const waiting = new Set(queue.map((item) => item.asset));
   const decided = [...(state.inboxDecided.get(listed.label) ?? [])].filter((asset) => !waiting.has(asset)).length;
   const total = decided + queue.length;
-  return `<div class="rv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${decided}" aria-label="${decided} of ${total} decided"><i style="width:${(decided / total) * 100}%"></i></div>`;
+  return `<div class="rv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${decided}" aria-label="${decided} of ${total} decided"><i style="width:${total ? (decided / total) * 100 : 0}%"></i></div>`;
 }
 
 function inboxStage(item: InboxItem, pictures: Picture[]): string {

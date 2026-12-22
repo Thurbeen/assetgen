@@ -571,8 +571,8 @@ describe("every step of every run, through the dashboard", () => {
         await browser.evaluate<string[]>(
           `[...document.querySelectorAll('.inbox-detail .rv-decide [data-action^="step-"]')].map((b) => b.dataset.action)`,
         ),
-        ["step-redo", "step-approve"],
-        "Redo and Approve sit in their own decision row, as on the Review board",
+        ["step-approve", "step-redo"],
+        "Approve and Redo sit in their own decision row, as on the Review board",
       );
       await browser.evaluate(
         `document.querySelector('.inbox-detail [data-step="crate|r1|concept"] [data-action=step-approve]').click()`,

@@ -4983,7 +4983,7 @@ div.stage-col {
 }
 .rv-decide {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   gap: 8px;
 }
 .rv-decide .btn {
@@ -5031,6 +5031,7 @@ div.stage-col {
     height: min(86vw, 36dvh);
   }
   .rv .step-actions {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 10px;
