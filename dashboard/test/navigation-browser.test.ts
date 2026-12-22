@@ -17,7 +17,6 @@ const PLACES: [string, string][] = [
   ["Assets", "/assets"],
   ["Agents", "/agents"],
   ["Activity", "/activity"],
-  ["Capabilities", "/capabilities"],
   ["Settings", "/settings"],
 ];
 
@@ -35,6 +34,7 @@ const MOVED: [string, string][] = [
   ["/monitor/qa", "/activity?tab=qa"],
   ["/overview", "/activity?tab=machine#gpu"],
   ["/fleet", "/agents"],
+  ["/capabilities", "/agents?tab=capabilities"],
 ];
 
 function gatedProject() {

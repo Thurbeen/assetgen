@@ -41,6 +41,7 @@ export const MOVED_PAGES: Record<string, string> = {
   "/monitor/qa": "/activity?tab=qa",
   "/overview": "/activity?tab=machine#gpu",
   "/fleet": "/agents",
+  "/capabilities": "/agents?tab=capabilities",
 };
 export const PAGES = [
   "/pipeline",
@@ -48,7 +49,6 @@ export const PAGES = [
   "/assets",
   "/agents",
   "/activity",
-  "/capabilities",
   "/settings",
   "/settings/pipeline",
   "/settings/step-kinds",

@@ -1,3 +1,4 @@
+import { type Doors, doorsPanel } from "./capabilities.ts";
 import { choose, controlled } from "./fleet-control.ts";
 
 type KeyState = "stored" | "absent" | "unavailable" | "unknown";
@@ -26,14 +27,6 @@ export type RentalPageState = {
   accounts: RentalAccountView[];
 };
 
-type Door = "file" | "cli" | "api";
-
-const DOORS: [Door, string][] = [
-  ["file", "File"],
-  ["cli", "CLI"],
-  ["api", "API"],
-];
-
 const KEY_TEXT: Record<KeyState, string> = {
   stored: "key saved",
   absent: "no key yet",
@@ -49,7 +42,6 @@ let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
 let refresh: () => void = () => {};
 let loaded: RentalPageState | undefined;
-let door: Door = "file";
 
 export function initRental(options: {
   base: string;
@@ -101,7 +93,7 @@ function accountRow(account: RentalAccountView, index: number, count: number, ca
 <button type="button" class="btn ghost" data-action="rental-remove"${off}>Remove</button></div></td></tr>`;
 }
 
-function doors(state: RentalPageState): Record<Door, string> {
+function doors(state: RentalPageState): Doors {
   const { cli } = state;
   const first = state.accounts[0]?.id ?? "main";
   const accounts = state.accounts
@@ -121,7 +113,6 @@ export function rentalBody(canAct: boolean): string {
   const state = loaded;
   if (!state) return `<p class="muted" role="status">Loading GPU rental…</p>`;
   const off = canAct ? "" : " disabled";
-  const shown = doors(state)[door];
   const renting = `${state.enabled ? "on" : "off"} <button type="button" class="btn ${state.enabled ? "ghost" : "approve"}" data-action="settings-rentals" data-enabled="${!state.enabled}"${off}>${state.enabled ? "Turn off" : "Turn on"}</button>`;
   const providers = state.providers.map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
   return `<section class="pf-page rental-page" aria-label="GPU rental">
@@ -144,10 +135,7 @@ export function rentalBody(canAct: boolean): string {
 <label>Label <input name="label"${off}></label>
 <label>API URL <input name="baseUrl" class="mono" placeholder="the provider's own"${off}></label>
 <button type="button" class="btn" data-action="rental-add"${off}>Add account</button></form>
-<section class="pf-doors" aria-label="The same page for an agent"><div class="pf-doors-bar"><h3>The same page for an agent</h3>${DOORS.map(
-    ([id, label]) =>
-      `<button type="button" class="pf-door" data-action="rental-door" data-door="${id}" aria-pressed="${door === id}">${label}</button>`,
-  ).join("")}</div><pre class="mono">${esc(shown)}</pre></section></section>`;
+${doorsPanel(doors(state), "The same page for an agent")}</section>`;
 }
 
 async function act(path: string, body: unknown, done: string) {
@@ -208,11 +196,6 @@ function addAccount(target: HTMLElement) {
 
 export function handleRentalAction(action: string | undefined, target: HTMLElement): boolean {
   if (!action?.startsWith("rental-")) return false;
-  if (action === "rental-door") {
-    door = (target.closest<HTMLElement>("[data-door]")?.dataset.door as Door | undefined) ?? "file";
-    refresh();
-    return true;
-  }
   if (action === "rental-add") {
     addAccount(target);
     return true;

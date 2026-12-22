@@ -15,7 +15,8 @@ const writeJson = (path: string, data: unknown) => {
   writeFileSync(path, JSON.stringify(data));
 };
 
-const SHOWN = `[...document.querySelectorAll('.cap-row:not([hidden])')].map((row) => row.dataset.capability)`;
+const ALL_ROWS = `[...document.querySelectorAll('.cap-row')].map((row) => row.dataset.capability)`;
+const SHOWN = `[...document.querySelectorAll('.cap-row')].filter((row) => row.checkVisibility()).map((row) => row.dataset.capability)`;
 
 describe("the Capabilities page in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -49,7 +50,7 @@ describe("the Capabilities page in a browser", {
 
   test("every capability shows once, grouped by area, with its page, file, command and route", async () => {
     assert.deepEqual(
-      await browser.evaluate<string[]>(SHOWN),
+      await browser.evaluate<string[]>(ALL_ROWS),
       CAPABILITIES.map((entry) => entry.id).sort((a, b) => {
         const area = (id: string) => AREAS.indexOf(CAPABILITIES.find((entry) => entry.id === id)?.area ?? "pipeline");
         return area(a) - area(b);
@@ -74,7 +75,32 @@ describe("the Capabilities page in a browser", {
     assert.match(save.text ?? "", /new version/);
   });
 
-  test("a search keeps the rows that match every word, and an area narrows them", async () => {
+  test("each area is a fold, the first open with three rows and a button for the rest", async () => {
+    const pipeline = CAPABILITIES.filter((entry) => entry.area === AREAS[0]);
+    assert.deepEqual(
+      await browser.evaluate<string[]>(`[...document.querySelectorAll('.cap-group')].filter((g) => g.open).map((g) => g.dataset.area)`),
+      [AREAS[0]],
+    );
+    assert.deepEqual(
+      await browser.evaluate<string[]>(SHOWN),
+      pipeline.slice(0, 3).map((entry) => entry.id),
+    );
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector('.cap-group[open] [data-action="capability-more"]').textContent.trim()`),
+      `Show ${pipeline.length - 3} more in Pipeline`,
+    );
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('.place-lead').textContent`),
+      new RegExp(`^${CAPABILITIES.length} things an agent can do`),
+    );
+    await browser.evaluate(`document.querySelector('.cap-group[open] [data-action="capability-more"]').click()`);
+    await browser.until(`!document.querySelector('.cap-group[open] [data-action="capability-more"]:not([hidden])')`, "the rest shows");
+    assert.deepEqual(await browser.evaluate<string[]>(SHOWN), pipeline.map((entry) => entry.id));
+    await browser.evaluate(`document.querySelector('.cap-group[data-area="agents"] > summary').click()`);
+    await browser.until(`document.querySelector('.cap-group[data-area="agents"]').open`, "the Agents area opens");
+  });
+
+  test("a search keeps the rows that match every word, across every area", async () => {
     await browser.evaluate(`(() => {
       const input = document.querySelector('#capability-search');
       input.value = "rerun params";
@@ -82,25 +108,22 @@ describe("the Capabilities page in a browser", {
     })()`);
     assert.deepEqual(await browser.evaluate<string[]>(SHOWN), ["pipeline.rerun"]);
     assert.match(
-      await browser.evaluate<string>(`document.querySelector('.place-crumb').textContent`),
-      /capabilities · 1 of \d+ capabilities$/,
+      await browser.evaluate<string>(`document.querySelector('.place-lead').textContent`),
+      new RegExp(`^1 of ${CAPABILITIES.length} things an agent can do`),
     );
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('#capability-search');
+      input.value = "fleet";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    const shown = await browser.evaluate<string[]>(SHOWN);
+    assert.ok(shown.length > 3, shown.join(" "));
+    assert.ok(shown.some((id) => id.startsWith("agents.")), shown.join(" "));
     await browser.evaluate(`(() => {
       const input = document.querySelector('#capability-search');
       input.value = "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      document.querySelector('[data-action="capability-area"][data-area="agents"]').click();
     })()`);
-    assert.deepEqual(
-      await browser.evaluate<string[]>(SHOWN),
-      CAPABILITIES.filter((entry) => entry.area === "agents").map((entry) => entry.id),
-    );
-    assert.deepEqual(
-      await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('.cap-group:not([hidden])')].map((g) => g.dataset.area)`,
-      ),
-      ["agents"],
-    );
   });
 
   test("each command and route has its own copy button with the exact text", async () => {

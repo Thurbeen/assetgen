@@ -37,10 +37,11 @@ const MOVED: Record<string, string> = {
   "/review/all": "/assets?filter=all",
   "/gallery": "/assets",
   "/fleet": "/agents",
+  "/capabilities": "/agents?tab=capabilities",
   "/runs": "/activity#runs",
   "/workflow": "/pipeline",
 };
-const PLACES = ["/pipeline", "/review", "/assets", "/agents", "/activity", "/capabilities", "/settings"];
+const PLACES = ["/pipeline", "/review", "/assets", "/agents", "/activity", "/settings"];
 
 type StateCounts = Record<string, number>;
 type StartReport = { projects: { id: string; states: StateCounts }[] };

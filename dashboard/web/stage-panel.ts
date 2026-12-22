@@ -161,7 +161,7 @@ ${context.here}
       ([k, v]) => `<span class="stage-limit"><span class="note">${esc(k)}</span> <b class="mono">${esc(v)}</b></span>`,
     )
     .join("")}</div>${settingsLinks(context)}</details>
-<details class="fold stage-agents-fold"><summary>For agents: file, command, route</summary>${doorsPanel(doors, "The same stage for an agent")}</details>
+${doorsPanel(doors, "The same stage for an agent")}
 ${saveRow(context)}
 </section>`;
 }

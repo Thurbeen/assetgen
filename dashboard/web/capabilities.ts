@@ -29,7 +29,7 @@ const DOORS: [Door, string][] = [
   ["cli", "CLI"],
   ["api", "API"],
 ];
-const ALL = "all";
+const FIRST_ROWS = 3;
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ic = (key: IconKey) => `<svg class="ic sm" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
@@ -42,9 +42,15 @@ let pageLink: (page: string) => { href: string; label: string } = (page) => ({ h
 let table: CapabilityTable | undefined;
 let loading: Promise<CapabilityTable> | undefined;
 let door: Door = "cli";
-let area = ALL;
+let openAreas: Set<string> | undefined;
+const wholeAreas = new Set<string>();
 let query = "";
 let shownDoor = "";
+let doorsOpen = false;
+
+export const closeDoors = () => {
+  doorsOpen = false;
+};
 
 export function initCapabilities(options: {
   base: string;
@@ -60,6 +66,17 @@ export function initCapabilities(options: {
     query = input.value;
     showMatches();
   });
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      const fold = event.target;
+      if (!(fold instanceof HTMLDetailsElement)) return;
+      if (fold.matches(".agents-fold")) doorsOpen = fold.open;
+      const name = fold.matches(".cap-group") ? fold.dataset.area : undefined;
+      if (name && !query) openAreas?.[fold.open ? "add" : "delete"](name);
+    },
+    true,
+  );
 }
 
 export function loadCapabilities(): Promise<CapabilityTable> {
@@ -143,7 +160,7 @@ export function doorsPanel(doors: Doors, heading: string): string {
     ([id, label]) =>
       `<button type="button" class="pf-door" data-action="capability-door" data-door="${id}" aria-pressed="${door === id}">${label}</button>`,
   ).join("");
-  return `<section class="pf-doors" aria-label="${esc(heading)}"><div class="pf-doors-bar"><h3>${esc(heading)}</h3>${tabs}<button type="button" class="pf-door pf-copy" data-action="capability-copy">${ic("copy")} Copy</button></div><pre class="mono">${esc(shownDoor)}</pre></section>`;
+  return `<details class="fold agents-fold"${doorsOpen ? " open" : ""}><summary>For agents: file, command, route</summary><section class="pf-doors" aria-label="${esc(heading)}"><div class="pf-doors-bar">${tabs}<button type="button" class="pf-door pf-copy" data-action="capability-copy">${ic("copy")} Copy</button></div><pre class="mono">${esc(shownDoor)}</pre></section></details>`;
 }
 
 const searchText = (entry: Capability) =>
@@ -167,22 +184,33 @@ const matches = (entry: Capability) => {
   return words.every((word) => text.includes(word));
 };
 
-const visible = (entry: Capability) => matches(entry) && (area === ALL || entry.area === area);
+export function capabilityLead(): string {
+  if (!table) return "Loading the capabilities…";
+  const total = table.capabilities.length;
+  const count = query ? `${table.capabilities.filter(matches).length} of ${total}` : String(total);
+  return `${count} things an agent can do, each with its page, file, command and route.`;
+}
 
-export const capabilityCount = () =>
-  table ? `${table.capabilities.filter(visible).length} of ${table.capabilities.length} capabilities` : "loading";
+const inFirstRows = (entry: Capability) =>
+  wholeAreas.has(entry.area) ||
+  (table?.capabilities.filter((other) => other.area === entry.area).indexOf(entry) ?? 0) < FIRST_ROWS;
 
 function showMatches() {
   let shown = 0;
   for (const row of document.querySelectorAll<HTMLElement>(".cap-row")) {
     const entry = table?.capabilities.find((capability) => capability.id === row.dataset.capability);
-    row.hidden = !entry || !visible(entry);
-    if (!row.hidden) shown++;
+    row.hidden = !entry || (query ? !matches(entry) : !inFirstRows(entry));
+    if (entry && !row.hidden && matches(entry)) shown++;
   }
-  for (const group of document.querySelectorAll<HTMLElement>(".cap-group"))
-    group.hidden = !group.querySelector(".cap-row:not([hidden])");
-  const crumb = document.querySelector(".place-crumb");
-  if (crumb) crumb.textContent = (crumb.textContent ?? "").replace(/·[^·]*$/, `· ${capabilityCount()}`);
+  for (const group of document.querySelectorAll<HTMLDetailsElement>(".cap-group")) {
+    const any = Boolean(group.querySelector(".cap-row:not([hidden])"));
+    group.hidden = Boolean(query) && !any;
+    group.open = query ? any : (openAreas?.has(group.dataset.area ?? "") ?? false);
+    const more = group.querySelector<HTMLElement>("[data-action='capability-more']");
+    if (more) more.hidden = Boolean(query) || !group.querySelector(".cap-row[hidden]");
+  }
+  const lead = document.querySelector(".place-lead");
+  if (lead) lead.textContent = capabilityLead();
   const none = document.querySelector<HTMLElement>(".cap-none");
   if (none) none.hidden = shown > 0;
 }
@@ -230,33 +258,23 @@ function row(entry: Capability, found: CapabilityTable): string {
 export function capabilitiesBody(): string {
   if (!table) return `<div class="empty"><p>Loading the capabilities…</p></div>`;
   const found = table;
-  const counts = (name: string) =>
-    name === ALL ? found.capabilities.length : found.capabilities.filter((entry) => entry.area === name).length;
-  const chips = [ALL, ...found.areas]
-    .map(
-      (name) =>
-        `<button type="button" class="cap-area-chip" data-action="capability-area" data-area="${esc(name)}" aria-pressed="${area === name}">${esc(capitalised(name))} <span class="note">${counts(name)}</span></button>`,
-    )
-    .join("");
+  openAreas ??= new Set(found.areas.slice(0, 1));
   const groups = found.areas
-    .map(
-      (name) =>
-        `<tbody class="cap-group" data-area="${esc(name)}"><tr class="cap-group-head"><th colspan="5" scope="rowgroup">${esc(capitalised(name))}</th></tr>${found.capabilities
-          .filter((entry) => entry.area === name)
-          .map((entry) => row(entry, found))
-          .join("")}</tbody>`,
-    )
+    .map((name) => {
+      const entries = found.capabilities.filter((entry) => entry.area === name);
+      const more = entries.length - FIRST_ROWS;
+      return `<details class="fold cap-group" data-area="${esc(name)}"${openAreas?.has(name) ? " open" : ""}><summary><b>${esc(capitalised(name))}</b> <span class="note">${entries.length}</span></summary>
+        <div class="cap-table-wrap"><table class="cap-table">
+          <thead><tr><th scope="col">Capability</th><th scope="col">In the app</th><th scope="col">File</th><th scope="col">Command</th><th scope="col">Route</th></tr></thead>
+          <tbody>${entries.map((entry) => row(entry, found)).join("")}</tbody>
+        </table>${more > 0 ? `<button type="button" class="btn ghost cap-more" data-action="capability-more" data-area="${esc(name)}">Show ${more} more in ${esc(capitalised(name))}</button>` : ""}</div></details>`;
+    })
     .join("");
   const notes = found.notes
     .map((note) => `<div class="cap-note"><h2>${esc(note.title)}</h2><p>${esc(note.text)}</p></div>`)
     .join("");
-  return `<p class="cap-ask">The same list answers <code class="mono">${esc(found.cli)} capabilities --json</code> and <code class="mono">GET ${esc(base)}/api/capabilities</code>.</p>
-    <div class="cap-tools"><label class="search">${ic("search")}<input type="search" id="capability-search" aria-label="Search capabilities" placeholder="Search: a word, a file, a command or a route" enterkeyhint="search" value="${esc(query)}"></label>
-    <div class="cap-areas" role="group" aria-label="Areas">${chips}</div></div>
-    <div class="cap-table-wrap"><table class="cap-table">
-      <thead><tr><th scope="col">Capability</th><th scope="col">In the app</th><th scope="col">File</th><th scope="col">CLI: ${esc(found.cli)} …</th><th scope="col">API: ${esc(base)}/api/…</th></tr></thead>
-      ${groups}
-    </table><p class="cap-none" hidden>No capability matches. Clear the search or pick All.</p></div>
+  return `<label class="search cap-search">${ic("search")}<input type="search" id="capability-search" aria-label="Search capabilities" placeholder="Search a word, a file, a command or a route" enterkeyhint="search" value="${esc(query)}"></label>
+    <div class="cap-groups">${groups}<p class="cap-none" hidden>No capability matches. Clear the search.</p></div>
     <div class="cap-notes">${notes}</div>`;
 }
 
@@ -272,10 +290,8 @@ export function handleCapabilityAction(action: string | undefined, target: HTMLE
       rerender();
       return true;
     }
-    case "capability-area":
-      area = target.closest<HTMLElement>("[data-area]")?.dataset.area ?? ALL;
-      for (const chip of document.querySelectorAll<HTMLElement>(".cap-area-chip"))
-        chip.setAttribute("aria-pressed", String(chip.dataset.area === area));
+    case "capability-more":
+      wholeAreas.add(target.closest<HTMLElement>("[data-area]")?.dataset.area ?? "");
       showMatches();
       return true;
     case "capability-copy": {
