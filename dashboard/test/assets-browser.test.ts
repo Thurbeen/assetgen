@@ -140,6 +140,19 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
     assert.ok(shown.provenance && shown.rerun && shown.only, JSON.stringify(shown));
   });
 
+  test("the panel says when the steps cannot be loaded", async () => {
+    await browser.open(`${base}/p/demo/assets`, GRID);
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = (url, init) => String(url).includes("/api/steps") ? Promise.resolve(new Response("", { status: 500 })) : real(url, init);
+      document.querySelector('.asset-tile[data-asset="lantern"]').click();
+    })()`);
+    await browser.until(
+      "document.querySelector('.asset-panel [role=alert]')?.textContent.includes('could not be loaded')",
+      "the panel to report the failed steps",
+    );
+  });
+
   test("on a phone the asset panel comes before the grid", async () => {
     await browser.viewport(VIEWPORTS.find((v) => v.name === "phone-360") as (typeof VIEWPORTS)[number]);
     try {

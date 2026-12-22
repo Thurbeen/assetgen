@@ -450,6 +450,7 @@ const state = {
   findings: undefined as Finding[] | undefined,
   review: undefined as Review | undefined,
   board: undefined as AssetBoard | undefined,
+  stepsFailed: false,
   inbox: undefined as Inbox | undefined,
   fleet: undefined as FleetTask[] | undefined,
   agentAccess: undefined as AgentAccess | undefined,
@@ -698,10 +699,21 @@ async function load(force = false) {
   if (ASSET_ROUTES.includes(r) && (force || !state.board))
     state.board = await getJson<AssetBoard>("/api/board").catch(() => state.board);
   if (galleryAsset() !== null && (force || !state.steps || !state.stages))
-    [state.steps, state.stages] = await Promise.all([
-      getJson<StepsReport>("/api/steps"),
-      getJson<PipelineState>("/api/pipeline"),
-    ]).catch(() => [state.steps, state.stages]);
+    await Promise.all([
+      getJson<StepsReport>("/api/steps").then(
+        (steps) => {
+          state.steps = steps;
+          state.stepsFailed = false;
+        },
+        () => {
+          state.stepsFailed = state.steps === undefined;
+        },
+      ),
+      getJson<PipelineState>("/api/pipeline").then(
+        (stages) => (state.stages = stages),
+        () => undefined,
+      ),
+    ]);
   if ((IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
     state.review = await getJson<Review>("/api/review");
   if ((r === "review" || ASSET_ROUTES.includes(r)) && (force || !state.findings))
@@ -1725,7 +1737,10 @@ function assetStages(asset: string): string {
 }
 
 function stepBlock(asset: string, name: string): string {
-  if (!state.steps) return `<p class="muted" role="status">Loading the steps…</p>`;
+  if (!state.steps)
+    return state.stepsFailed
+      ? `<p class="muted" role="alert">The steps could not be loaded. Open the asset again to retry.</p>`
+      : `<p class="muted" role="status">Loading the steps…</p>`;
   const step = stageStepOf(asset, name);
   const files = step?.outputs.length
     ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a></li>`).join("")}</ul>`
