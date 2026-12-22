@@ -350,10 +350,14 @@ export const CAPABILITIES: Capability[] = [
     commands: ["settings get"],
     routes: ["GET /api/settings"],
   }),
-  entry("storage.roots", "storage", "Move the store or the bulk folder", {
+  entry("storage.roots", "storage", "Move the store, the bulk folder or the default bulk root", {
     pages: ["/settings/storage"],
-    file: "the dashboard config: store, bulk",
-    commands: ["settings set store PATH --check", "settings set bulk PATH --confirm-empty"],
+    file: "the dashboard config: store, bulk, bulk_root",
+    commands: [
+      "settings set store PATH --check",
+      "settings set bulk PATH --confirm-empty",
+      "settings set bulk-root PATH",
+    ],
     routes: ["POST /api/settings/roots"],
     limit: "refused while a run holds the store",
   }),

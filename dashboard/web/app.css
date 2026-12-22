@@ -3410,8 +3410,6 @@ div.stage-col {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.side-foot {
   margin-top: 18px;
 }
 .side-nav a {
