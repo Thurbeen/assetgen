@@ -70,7 +70,9 @@ function isRegistered(path: string): boolean {
   return REGISTERED.some(
     (route) =>
       route.length === named.length &&
-      route.every((segment, index) => segment === named[index] || isPlaceholder(segment) || isPlaceholder(named[index] as string)),
+      route.every(
+        (segment, index) => segment === named[index] || isPlaceholder(segment) || isPlaceholder(named[index] as string),
+      ),
   );
 }
 

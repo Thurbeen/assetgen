@@ -6,9 +6,7 @@ A project's pipeline is its list of stages, left to right. The board shows every
 | --- | --- |
 | Fields and their meaning | `core/src/schema/pipeline.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) (`pipeline`) and [`pipeline-versions.schema.json`](../core/schemas/pipeline-versions.schema.json) |
 | Checks, versions and the board | `core/src/pipeline.ts` |
-| The editor | Settings › Pipeline in the dashboard (`/p/<project>/settings/pipeline`): a stage list you reorder by drag or arrow buttons, and a form grouped as What, Where it runs, Who checks, Where outputs go and a folded Advanced. A store the runner does not own is read-only there. |
-| One page per concern | Settings › Step kinds (`/p/<project>/settings/step-kinds`), Compute (`/p/<project>/settings/compute`: place, GPU, worker), Gates (`/p/<project>/settings/gates`: who decides, what they review), Storage (`/p/<project>/settings/storage`: this project's store and bulk folders, and where each stage writes) and Limits and routing (`/p/<project>/settings/limits`: tries, keep, parallel, timeout, cost cap, `on_pass`, `on_fail`) show one row per stage and edit only that concern. Compute and Storage list the stages that run, Gates lists the gates, and Limits and routing lists every stage (a gate has routing but no limits). Each choice but who decides at a gate (whose default is the owner) has a Default (or Not set) that removes the field. Each page opens with the file it writes, its facts and its save state: "N unsaved changes" with Discard and "Save as version N+1", or the version in use. A page that hides some stages still lists their errors, since they keep Save off. They share the editor's draft, check and save, so each save is the next pipeline version. |
-| File, CLI and API | Every one of these pages ends with "The same page for an agent": File, CLI and API tabs that show the pipeline file's path in the store, the `pipeline show` and `pipeline save` commands and the routes (`GET` and `POST /api/pipeline`, `POST /api/pipeline/check`). Copy copies the tab shown. Storage adds the dashboard config file, `settings set store\|bulk PATH` and `POST /api/settings/roots`, since the folders are not part of the pipeline; its Bulk card also changes the default bulk root (`settings set bulk-root PATH`). |
+| The editor | Settings › Pipeline, and one Settings page per concern (step kinds, compute, gates, storage, limits and routing), and the stage panel on the Pipeline page. They share one draft, check and save, so each save is the next version. A store the runner does not own is read-only there. |
 
 ## A stage
 
@@ -85,16 +83,90 @@ A save names its base, the version it was built on. When another tab, the stage 
 
 ## From the command line and the API
 
-```sh
-uv run thurcast pipeline show            # the stages in use, the version and any problem
-uv run thurcast pipeline save pipeline.json --base 3   # refused unless version 3 is the newest
-uv run thurcast board show               # each stage's counts, and where each asset is
-node core/src/cli.ts pipeline check pipeline.json
+`thurcast pipeline show`, `thurcast pipeline save FILE --base N` and `thurcast board show` do what the editor and the board do; `thurcast capabilities` gives each one's route and file. A save whose base is not the newest version answers 409 with `current`.
+
+## Steps
+
+`stepsReport(store)` in `core/src/steps.ts` turns a store into the steps of every run, read-only, and `GET /p/<project>/api/steps` serves them to the Activity page. Nothing in the dashboard names a stage: any stage a batch names gives steps.
+
+```text
+queue entry (batch, its stages)   manifest records    reviews.json, findings.json   events.jsonl, logs/, jobs/<key>/progress.json
+            │                            │                        │                               │
+            └──────────────┬─────────────┴────────────────────────┴───────────────────────────────┘
+                           ▼
+              stepsReport(store)  ──►  per asset, per run (batch):  [stage, its gate] × each stage of the batch
+                           │
+                           ▼
+              GET /p/<project>/api/steps  ──►  Activity page, Pipeline, graph
 ```
 
-| Route | Does |
+Each stage of a run gives two steps: `<stage>`, done once its outputs are recorded, and `<stage>.gate`, done once the stage reached what its gate needs (`checked`, `qa-passed` or `approved`). A store with no `_pipeline/store.json` is not a runner store; if it holds version 1 or batch manifests it is a [live store](#live-stores).
+
+A ready step's `ahead` counts the jobs the runner starts before it, from the runner's own `runOrder`. The runner plans again after every job, so a job a finishing stage unlocks can still go first, and a live rental session, which starts its own jobs first, is not reflected.
+
+### Plug in a new step
+
+Add the stage to a batch with its worker and its `gate`; the step then shows with its state, times, files, checks and log.
+
+To show progress while it runs, the worker writes `progress.json` in its job folder, beside `job.json`, as often as it likes, to a temporary file then renamed, as for `result.json`. Every key is optional:
+
+```json
+{
+  "step": 300, "total": 1000, "unit": "step", "message": "",
+  "gpu_memory_mib": 7100,
+  "series": { "loss": [[100, 0.9], [200, 0.6], [300, 0.45]] },
+  "samples": ["checkpoints/step-300.png"]
+}
+```
+
+`series` holds named curves of `[x, y]` points; `samples` holds paths inside the job folder.
+
+To show more once it is done, put it in the result's `metrics`: a scalar shows as text, `series` as above, `verdict` as the verdict, `evaluation` maps each measure to `{ "baseline": …, "candidate": … }`, and `dataset.files` lists `{ "path", "sha256", "held_out" }`.
+
+A project of the dashboard config can rename and reorder steps: `"steps": { "labels": { "train": "Style training" }, "gates": { "owner": "Owner verdict" }, "order": ["concept", "views"] }`.
+
+### Where an asset stands
+
+`workflowReport` in `core/src/workflow.ts` places each asset in a stage of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces its stages or its gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
+
+`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in pipeline order. That is why an empty store still shows every stage and gate in order.
+
+### Gate 2
+
+Gate 2 approves the HQ concepts and their views on their cutouts, and keeps one seed (`gate-2 approve` in `node core/src/cli.ts --help`, or the gate 2 card when the dashboard config names `batch_b`). `approveGate2` in `core/src/gate-2.ts`:
+
+- records one `approved` review of every cutout output, so changing any of them voids it and batch B waits;
+- queues batch B from the template, named `<template name>-<asset>`, with the kept seed's cutouts pinned as inputs;
+- replaces batch B when approved again, and is refused while a runner works on the store, because the runner holds the queued batch B in memory and would write it back.
+
+### Shape tries and the winner
+
+Batch B (`batchBTemplate` in `core/src/shape-tries.ts`) runs N `shape` tries from the kept seed, a `winner` stage that scores each try's silhouette against the approved views, and one `texture` of the try the owner approves (`winner approve`).
+
+Exactly one texture job runs per asset. `approveWinner` writes the mesh pin before the review, so the texture never starts without a mesh, and refuses a new pick once the texture ran. The runner holds a stage that needs `winner` until exactly one `shape/try-<n>.glb` is pinned and it is one of the winner's own inputs, so a pin left from another seed textures nothing. The plain stage approval is refused on the winner, since it names no try.
+
+### Review a stage
+
+A stage review appends to `_pipeline/reviews.json`. The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A store that is not a runner store is refused with 409, so the dashboard never writes a store the runner does not own.
+
+### Live stores
+
+`core/src/live-steps.ts` maps what a live store's scripts and the Python pipeline write onto the same steps, read-only.
+
+| Source | Gives |
 | --- | --- |
-| `GET /p/<project>/api/pipeline` | The pipeline in use, where it comes from, its versions, its problems, the templates and every known batch stage. |
-| `POST /p/<project>/api/pipeline` | `{ "pipeline": {...}, "base": N }` saves the next version; 400 with the errors when refused, 409 on a store the runner does not own, and 409 with `current` when version N is not the newest. |
-| `POST /p/<project>/api/pipeline/check` | The problems of a pipeline, without saving it. |
-| `GET /p/<project>/api/board` | Each stage's counts per state, each asset's stage, state and strip. |
+| `_pipeline/manifests/<name>.json` | one run per asset and round, named after the batch |
+| `<asset>/work/<round>/asset.json` | each stage's state, `metrics`, `error`, and `started_at`/`ended_at` in UTC |
+| `<asset>/manifest.json` (version 1) | each stage's output files and their sha256 |
+| `_pipeline/logs/` | the stage's `<stage>.log` in the work folder, else the newest `batch-<round>-<stage>-*.log`, else `<batch>.log`; `<batch>.done` marks a batch that ended |
+| `qa.findings`, `qa.reviewed` | the QA gate; a finding whose `queued_as` names the round marks the run as its redraw |
+| `_pipeline/approvals.json` | the owner gate: the latest entry for the asset and round |
+
+Approvals of a live store stay on the Review page. A stage with a `started_at` and no later `ended_at` is running unless `<batch>.done` was written after it started. Older records have neither: `ended_at` is then `finished` read as local time.
+
+The dashboard caches a live report and its gzipped body for 4 seconds, since a large store gives several megabytes of steps.
+
+### What the runner keeps for it
+
+- `_pipeline/events.jsonl`: every event the runner publishes, with `at`, whether or not Fleet is on the `PATH`.
+- `_pipeline/logs/<job key>.log`: the job's `worker.log`, kept when the job folder is removed. An in-process stage that fails writes its error there.

@@ -12,8 +12,11 @@ The project was called assetsmith, and assetgen before that. The names below sti
 | `assetsmith.dev/*` Task labels and `X-Assetsmith-*` headers | Read when the `thurcast` one is missing. | Next release |
 | `assetsmith-fleet-secret` in sessionStorage | Read when `thurcast-fleet-secret` is missing. | Next release |
 | `assetsmith.*` and `assetgen.*` event types | Read from `events.jsonl` as `thurcast.*`. Stores keep journals from earlier releases. | When a store schema version rewrites the journal |
+| `thurcast new`, `thurcast run <folder>` and the other asset commands without `asset` | Print a line naming the `asset` form, then run it. | Next release |
 | `assetgen_commit` in job and manifest documents | The field keeps its name. | When a store schema version renames it |
 
-Gone in this release: the assetgen command, the `ASSETGEN_*` variables, the copy of `~/.config/assetgen` and `~/.local/state/assetgen`, the `assetgen` keychain service, `assetgen.dev/*` labels and `X-Assetgen-*` headers. The QuadWild image default is now `localhost/thurcast-quadwild:0.0.2`: run `just quadwild-image`, or tag the old image, before the retopo stage. The desktop app's identifier is now `dev.thurbeen.thurcast`, so its window preferences start fresh once. Events, labels, the GPU lock (`thurcast-gpu`), the store locks and the Fleet board (`thurcast`) are written under the new name only, so a runner of the previous release does not block one of this release: stop every old runner before the switch.
+Upgrading from the previous release: run `just quadwild-image`, or tag the old image as `localhost/thurcast-quadwild:0.0.2`, before the retopo stage; stop every old runner before the switch, since the GPU lock, the store locks, events and labels are written under the new name only. The desktop app's window preferences start fresh once.
+
+The URLs of the earlier dashboard pages answer 302 with their new place, keeping the query, so old bookmarks and links still open.
 
 To drop a row, delete its code and tests, then remove the file from `former_name_files` or the token from `former_name_tokens` in the justfile.
