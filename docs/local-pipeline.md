@@ -53,6 +53,7 @@ The asset commands moved under `asset` in this release. The old forms without it
 The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer.
 
 ```sh
+uv run thurcast capabilities             # everything below, each with its page, file and route
 uv run thurcast project list|show|create
 uv run thurcast batch list|add|only|run|stop|stop-after|resume
 uv run thurcast gate list|pick|repick|restore

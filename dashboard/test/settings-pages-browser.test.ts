@@ -84,7 +84,7 @@ describe("one settings page per pipeline concern, in a browser", {
 
   const door = async (tab: string) => {
     await browser.evaluate(
-      `[...document.querySelectorAll('.pf-doors [data-action="pipeline-door"]')].find((b) => b.textContent.trim() === ${JSON.stringify(tab)}).click()`,
+      `[...document.querySelectorAll('.pf-doors [data-action="capability-door"]')].find((b) => b.textContent.trim() === ${JSON.stringify(tab)}).click()`,
     );
     return browser.evaluate<string>(`document.querySelector('.pf-doors pre').textContent`);
   };

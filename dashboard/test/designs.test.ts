@@ -199,6 +199,10 @@ describe("gate 1 on the dashboard", () => {
       }))()`);
       assert.deepEqual(seen.designs, ["1", "2", "3"]);
       assert.equal(seen.approveAll, 0, "gate 1 picks one design, it does not approve them all");
+      assert.match(
+        await browser.evaluate<string>(`document.querySelector('.inbox-detail .pf-doors pre').textContent`),
+        /thurcast gate pick lamp r1 DESIGN --project 'demo'/,
+      );
       assert.equal(seen.wide, false);
       const shown = await cornersShown(browser, `.inbox-detail [data-asset="lamp"] .design img`);
       assert.deepEqual(

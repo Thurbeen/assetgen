@@ -81,7 +81,7 @@ The left menu is always shown on a wide window. It holds the project switcher, t
 | Assets | `/assets` | the asset grid; `?filter=waiting`, `approved` or `all` for the review lists |
 | Agents | `/agents` | Fleet Tasks, or how to set Fleet up when it is not configured |
 | Activity | `/activity` | the runs; `?tab=gpu`, `qa` or `overview` for the GPU and queue, QA findings and counters |
-| Capabilities | `/capabilities` | what the file, the CLI and the API can each do |
+| Capabilities | `/capabilities` | everything the tool can do, with its page, file, command and route |
 | Settings | `/settings` | one page per concern |
 
 Each place's title is its menu label, and a Settings page's title is its entry in the Settings list. The browser tab reads the page, then the project, then the app's title, with what runs and waits first.
@@ -93,6 +93,12 @@ Every earlier URL answers 302 with its new place, keeping its query except the k
 Review is the one place where a person decides. `GET /api/inbox` lists each asset that waits on a person at most once, at the waiting gate of its first run in the report, grouped by gate; images waiting in the review queue form one more group. Its `total` is the Review badge (`counts.review` in `/api/summary`). A gate an agent decides is not listed. Run rows and the graph's node panels link to the asset in Review instead of deciding there, naming their batch, so an asset that waits in two batches opens at the gate of the run it was opened from; picking a design again or restoring an earlier pick stays on the run row.
 
 An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`, built on `stepChip`). `counts.states` in `/api/summary` and each project in `/api/start` count assets this way, so every project shows the same numbers wherever they are listed. Each state's colours and mark are four tokens in `:root` of `web/app.css` (`--state-<state>-ink`, `-fill`, `-line`, `-mark`); `test/state-tokens.test.ts` fails on a state rule with a colour of its own.
+
+## Capabilities
+
+`CAPABILITIES` in `core/src/capabilities.ts` lists each capability once: its area (pipeline, review, assets, agents, rental, storage or projects), a plain line of what it does, the pages that do it, the file it writes, its `thurcast` and `node core/src/cli.ts` commands, its routes and its limit. `GET /api/capabilities`, `thurcast capabilities [--json]` and `node core/src/cli.ts capabilities [--json]` print the table, and the Capabilities page shows it with a search, a filter per area and a copy button per command and route. The "for an agent" panels on the Settings pages, the pipeline editor and each Review decision build their File, CLI and API text from the same entries.
+
+`test/capabilities.test.ts` reads the routes from `src/server.ts` and its Fleet, Settings and setup sub-routes, and the verbs from the `thurcast` and core command lines. It fails when a route or a verb has no entry, or when an entry names a route, a verb or a page that does not exist. A route only the page itself uses goes in `PAGE_PLUMBING` instead, with what it serves.
 
 ## Agents and spend
 

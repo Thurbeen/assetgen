@@ -10,7 +10,6 @@ import {
   readPipelineVersions,
   savePipeline,
 } from "../../core/src/pipeline.ts";
-import { NAME } from "../../core/src/compat.ts";
 import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -92,7 +91,6 @@ export function pipelineState(config: Config) {
     templates: PIPELINE_TEMPLATES,
     steps: knownSteps(config, pipeline),
     places: PLACE_NAMES,
-    cli: NAME,
   };
 }
 

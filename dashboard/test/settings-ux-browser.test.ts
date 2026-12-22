@@ -74,7 +74,7 @@ describe("the settings pages in a browser", {
         .filter((el) => !el.disabled)
         .map((el) => el.outerHTML.slice(0, 80));
       const mutating = [...editor.querySelectorAll('button[data-action]')]
-        .filter((b) => !['pipeline-select', 'pipeline-copy', 'pipeline-door'].includes(b.dataset.action) && !b.disabled)
+        .filter((b) => !['pipeline-select', 'capability-copy', 'capability-door'].includes(b.dataset.action) && !b.disabled)
         .map((b) => b.dataset.action);
       return {
         enabled: enabled.concat(mutating),

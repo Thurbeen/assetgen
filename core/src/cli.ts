@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { envVar } from "./compat.ts";
+import { envVar, NAME } from "./compat.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
 import { openRentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
@@ -23,6 +23,7 @@ import { reportLines, verifyStore } from "./verify.ts";
 const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
        node core/src/cli.ts check mesh|uv|texture|silhouette|lod ...   (check --help)
        node core/src/cli.ts project check|rules ...   (project --help)
+       node core/src/cli.ts capabilities [--json]   everything the tool can do; needs no store
 
   verify             recompute the sha256 of every file a manifest names; exit 1 when a
                      file is missing, differs, or a manifest breaks the contract
@@ -100,6 +101,16 @@ function options() {
   } catch (error) {
     refuse((error as Error).message);
   }
+}
+
+if (process.argv[2] === "capabilities") {
+  const { capabilityLines, capabilityTable, CORE_CLI } = await import("./capabilities.ts");
+  console.log(
+    process.argv.includes("--json")
+      ? JSON.stringify(capabilityTable(), null, 1)
+      : capabilityLines(NAME, CORE_CLI).join("\n"),
+  );
+  process.exit(0);
 }
 
 if (process.argv[2] === "project") {

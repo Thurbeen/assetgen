@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
@@ -82,6 +83,7 @@ function timeline({ config }: Scope, input: Input) {
 }
 
 export const ROUTES = {
+  "GET /api/capabilities": () => capabilityTable(),
   "GET /api/projects": ({ dashboard }: Scope) => projects(dashboard),
   "GET /api/start": ({ dashboard }: Scope) => start(dashboard),
   "GET /api/summary": ({ dashboard, config }: Scope) => summary(dashboard, config),

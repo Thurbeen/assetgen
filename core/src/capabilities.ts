@@ -1,0 +1,377 @@
+import { NAME } from "./compat.ts";
+
+export const AREAS = ["pipeline", "review", "assets", "agents", "rental", "storage", "projects"] as const;
+export type Area = (typeof AREAS)[number];
+
+export type Capability = {
+  id: string;
+  area: Area;
+  does: string;
+  pages: string[];
+  file: string | null;
+  commands: string[];
+  core: string[];
+  routes: string[];
+  limit?: string;
+};
+
+export type Plumbing = { route: string; serves: string };
+
+export const CORE_CLI = "node core/src/cli.ts";
+export const AGENT_TASK_HEADER = `x-${NAME}-task`;
+
+export type Note = { title: string; text: string };
+
+export const NOTES: Note[] = [
+  {
+    title: "How an agent is told apart",
+    text: `A request is an agent's when it carries the ${AGENT_TASK_HEADER} header or does not come from the page. The command line always counts as an agent.`,
+  },
+  {
+    title: "What stops an agent",
+    text: "Anything that would rent over the agent cap, or has no estimate, answers 409, and a person confirms it in the app with the estimate. Rentals switch on only in the app.",
+  },
+  {
+    title: "What changes live",
+    text: "GET /events streams every update to the page, and the runner appends the same events to _pipeline/events.jsonl.",
+  },
+];
+
+const PIPELINE_FILE = "_pipeline/pipeline.json (a save appends a version)";
+const REVIEWS_FILE = "_pipeline/reviews.json";
+const PIPELINE_PAGES = [
+  "/settings/pipeline",
+  "/settings/step-kinds",
+  "/settings/compute",
+  "/settings/gates",
+  "/settings/limits",
+  "/settings/storage",
+];
+const FLEET = "needs fleet.control in the dashboard config, the page's x-thurcast-fleet header and an allowed login";
+const PERSON = "a person only: the page's x-thurcast-fleet header and an allowed login";
+const AGENT_CAP = "409 for an agent over the rental cap or with no estimate";
+
+const entry = (
+  id: string,
+  area: Area,
+  does: string,
+  doors: Partial<Omit<Capability, "id" | "area" | "does">>,
+): Capability => ({ id, area, does, pages: [], file: null, commands: [], core: [], routes: [], ...doors });
+
+export const CAPABILITIES: Capability[] = [
+  entry("pipeline.show", "pipeline", "See the stages in use, their version and any problem", {
+    pages: ["/pipeline", ...PIPELINE_PAGES],
+    file: PIPELINE_FILE,
+    commands: ["pipeline show"],
+    core: ["pipeline"],
+    routes: ["GET /api/pipeline"],
+  }),
+  entry("pipeline.check", "pipeline", "Check a pipeline file for errors without saving it", {
+    pages: PIPELINE_PAGES,
+    core: ["pipeline check FILE"],
+    routes: ["POST /api/pipeline/check"],
+  }),
+  entry(
+    "pipeline.save",
+    "pipeline",
+    "Change a stage's kind, compute, gate, storage or limits and save it as a new version",
+    {
+      pages: PIPELINE_PAGES,
+      file: PIPELINE_FILE,
+      commands: ["pipeline save FILE"],
+      core: ["pipeline save FILE"],
+      routes: ["POST /api/pipeline"],
+      limit: "refused on a store the runner does not own",
+    },
+  ),
+  entry("pipeline.board", "pipeline", "See every stage with its counts and where each asset is", {
+    pages: ["/pipeline"],
+    commands: ["board show"],
+    routes: ["GET /api/board", "GET /api/workflow/graph"],
+  }),
+  entry("pipeline.status", "pipeline", "See the state of every stage of every queued asset", {
+    pages: ["/activity"],
+    core: ["status"],
+    routes: ["GET /api/workflow"],
+  }),
+  entry("pipeline.queue", "pipeline", "Queue a batch of assets, or list the queue", {
+    pages: ["/pipeline"],
+    file: "_pipeline/queue/BATCH.json",
+    commands: ["batch add FILE", "batch list"],
+    core: ["queue add FILE", "queue"],
+  }),
+  entry("pipeline.run", "pipeline", "Run every job of the queued batches that can start", {
+    pages: ["/activity"],
+    commands: ["batch run [BATCH]"],
+    core: ["run [--batch NAME]"],
+    limit: "rentals run only when the store's settings allow them",
+  }),
+  entry("pipeline.stop", "pipeline", "Stop a batch, keeping its job folders", {
+    pages: ["/activity"],
+    commands: ["batch stop BATCH --reason TEXT"],
+    core: ["stop --batch NAME --reason TEXT"],
+  }),
+  entry("pipeline.resume", "pipeline", "Resume a stopped or held batch", {
+    pages: ["/activity"],
+    commands: ["batch resume BATCH"],
+    core: ["resume --batch NAME"],
+    routes: ["POST /api/batches/resume"],
+    limit: AGENT_CAP,
+  }),
+  entry("pipeline.stop-after", "pipeline", "Hold a batch once it finishes a stage", {
+    pages: ["/activity"],
+    commands: ["batch stop-after BATCH [STAGE]"],
+    routes: ["POST /api/batches/stop-after"],
+  }),
+  entry("pipeline.only", "pipeline", "Run one stage of one asset alone", {
+    pages: ["/assets"],
+    commands: ["batch only ASSET STAGE"],
+    routes: ["POST /api/stages/only"],
+    limit: AGENT_CAP,
+  }),
+  entry("pipeline.rerun", "pipeline", "Rerun a stage of an asset with changed params", {
+    pages: ["/assets"],
+    commands: ["batch rerun-params ASSET STAGE [ROUND]", "batch rerun ASSET STAGE [ROUND] --set KEY=VALUE"],
+    routes: ["GET /api/stages/rerun", "POST /api/stages/rerun"],
+    limit: AGENT_CAP,
+  }),
+  entry("pipeline.estimate", "pipeline", "Know where a redo or a stage run alone would go and what it would cost", {
+    pages: ["/assets"],
+    commands: ["estimate redo ASSET STAGE", "estimate only ASSET STAGE"],
+    routes: ["GET /api/estimate"],
+  }),
+  entry("pipeline.runs", "pipeline", "List every run of every asset and the state of its steps", {
+    pages: ["/activity"],
+    commands: ["run list"],
+    routes: ["GET /api/steps"],
+  }),
+  entry("pipeline.gpu", "pipeline", "Watch the local GPU, the queue and the runner live", {
+    pages: ["/activity"],
+    routes: ["GET /api/monitor", "GET /api/device"],
+  }),
+  entry("pipeline.events", "pipeline", "Follow every update as it happens", {
+    pages: ["/pipeline"],
+    file: "_pipeline/events.jsonl",
+    routes: ["GET /events"],
+  }),
+  entry("pipeline.adapters", "pipeline", "See and train the adapter loops that learn from approvals", {
+    core: ["adapters", "adapters init LOOP TEMPLATE [--every N]"],
+  }),
+  entry("review.inbox", "review", "See every asset waiting at a human gate, once", {
+    pages: ["/review"],
+    commands: ["gate list"],
+    routes: ["GET /api/inbox", "GET /api/review"],
+  }),
+  entry("review.pick", "review", "Pick a design at gate 1, pick again or restore an earlier pick", {
+    pages: ["/review"],
+    file: REVIEWS_FILE,
+    commands: [
+      "estimate pick ASSET ROUND DESIGN",
+      "gate pick ASSET ROUND DESIGN",
+      "gate repick ASSET ROUND DESIGN",
+      "gate restore ASSET ROUND DESIGN",
+    ],
+    routes: ["GET /api/estimate?asset=ASSET&round=ROUND&design=DESIGN", "POST /api/designs/pick"],
+    limit: AGENT_CAP,
+  }),
+  entry("review.stage", "review", "Approve a stage, ask for a redo with a note, or pass QA", {
+    pages: ["/review"],
+    file: REVIEWS_FILE,
+    commands: [
+      "review approve ASSET ROUND STAGE [--seed N] [--try N]",
+      "review redo ASSET ROUND STAGE --comment TEXT",
+      "review pass ASSET ROUND STAGE",
+    ],
+    routes: ["POST /api/stage-reviews"],
+  }),
+  entry("review.gate-2", "review", "Approve the views at gate 2 and keep one seed", {
+    pages: ["/review"],
+    core: ["gate-2 approve ASSET ROUND TEMPLATE --seed N"],
+  }),
+  entry("review.winner", "review", "Approve the shape try that gets textured", {
+    pages: ["/review"],
+    core: ["winner approve ASSET ROUND [--try N]"],
+  }),
+  entry("review.images", "review", "Approve or comment on an asset's images", {
+    pages: ["/review"],
+    file: "_pipeline/approvals.json",
+    routes: ["POST /api/decisions"],
+  }),
+  entry("review.findings", "review", "Read the QA findings of each asset", {
+    pages: ["/activity"],
+    file: "_pipeline/findings.json",
+    routes: ["GET /api/findings"],
+  }),
+  entry("review.palette", "review", "See the colour palette and propose a change", {
+    pages: ["/activity"],
+    file: "_pipeline/palette-proposals.json",
+    routes: ["GET /api/palette", "POST /api/palette/proposals"],
+  }),
+  entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
+    pages: ["/assets"],
+    file: "ASSET/manifest.json",
+    commands: ["run show ASSET"],
+    routes: ["GET /api/asset?id=ASSET"],
+  }),
+  entry("assets.files", "assets", "Open a file, an image or a thumbnail from the store", {
+    pages: ["/assets"],
+    routes: ["GET /file/PATH", "GET /img/PATH", "GET /thumb/PATH"],
+  }),
+  entry("assets.provenance", "assets", "Read how a file was made", {
+    pages: ["/assets"],
+    file: "inside each PNG and .glb",
+    routes: ["GET /api/provenance?path=PATH"],
+  }),
+  entry("assets.verify", "assets", "Check every file a manifest names against its hash", {
+    core: ["verify"],
+  }),
+  entry("assets.check", "assets", "Measure a model or an image against the game's budgets", {
+    core: [
+      "check mesh MODEL",
+      "check uv MODEL --texture-size N --padding PIXELS",
+      "check texture MAP.png",
+      "check silhouette RENDER.png CONCEPT.png",
+      "check lod LOD0 LOD1",
+    ],
+  }),
+  entry("assets.folder", "assets", "Make and tune one asset in a work folder, without the store", {
+    file: "ASSET/asset.json",
+    commands: [
+      "asset new NAME --prompt TEXT",
+      "asset run DIR",
+      "asset stage STAGE DIR --set STAGE.KEY=VALUE",
+      "asset rig-pose DIR IMAGE",
+      "asset show DIR",
+      "asset inspect DIR",
+      "asset guide DIR",
+    ],
+  }),
+  entry("assets.profiles", "assets", "List the style profiles and their params", {
+    commands: ["profiles"],
+  }),
+  entry("assets.setup", "assets", "Fetch the model code and weights a local run needs", {
+    commands: ["setup"],
+  }),
+  entry("assets.ui", "assets", "Start the single-asset web interface", {
+    commands: ["ui"],
+  }),
+  entry("agents.list", "agents", "List the agents of this project and what each may do", {
+    pages: ["/agents"],
+    routes: ["GET /api/fleet"],
+    limit: "needs fleet in the dashboard config",
+  }),
+  entry("agents.spawn", "agents", "Spawn an agent from a template and give it its work", {
+    pages: ["/agents"],
+    routes: ["GET /api/fleet/templates", "POST /api/fleet/start", "POST /api/fleet/dispatch"],
+    limit: FLEET,
+  }),
+  entry("agents.control", "agents", "Message, answer, pause, wake or cancel an agent", {
+    pages: ["/agents"],
+    routes: ["POST /api/fleet/send", "POST /api/fleet/pause", "POST /api/fleet/wake", "POST /api/fleet/cancel"],
+    limit: FLEET,
+  }),
+  entry("agents.terminal", "agents", "Watch an agent's terminal and type in it", {
+    pages: ["/agents"],
+    routes: ["GET /api/fleet/terminal?task=TASK", "POST /api/fleet/terminal/input"],
+    limit: "needs fleet.control.terminal, and terminal input to type",
+  }),
+  entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
+    pages: ["/settings"],
+    file: "_pipeline/settings.json: rentals.enabled, rentals.ceiling",
+    commands: ["settings set rentals off"],
+    routes: ["POST /api/settings/rentals"],
+    limit: "switched on only in the app",
+  }),
+  entry("rental.key", "rental", "Save, remove or test the rental provider's key", {
+    pages: ["/settings"],
+    file: "the OS keychain",
+    routes: ["POST /api/settings/rental-key", "POST /api/settings/rental-key/remove", "POST /api/settings/rental-test"],
+    limit: PERSON,
+  }),
+  entry("rental.spend", "rental", "See what rented GPUs cost and which are still alive", {
+    pages: ["/activity"],
+    file: "_pipeline/rentals/",
+    core: ["rentals", "run --dry-run"],
+  }),
+  entry("rental.watchdog", "rental", "Delete every rented GPU that outlived its batch", {
+    core: ["rentals watchdog"],
+  }),
+  entry("storage.show", "storage", "See the settings: rentals, the ceiling, the key and the folders", {
+    pages: ["/settings", "/settings/storage"],
+    commands: ["settings get"],
+    routes: ["GET /api/settings"],
+  }),
+  entry("storage.roots", "storage", "Move the store or the bulk folder", {
+    pages: ["/settings/storage"],
+    file: "the dashboard config: store, bulk",
+    commands: ["settings set store PATH --check", "settings set bulk PATH --confirm-empty"],
+    routes: ["POST /api/settings/roots"],
+    limit: "refused while a run holds the store",
+  }),
+  entry("storage.init", "storage", "Mark an empty folder as a store the runner may write", {
+    core: ["init"],
+  }),
+  entry("projects.list", "projects", "List the projects", {
+    pages: ["/settings"],
+    file: "the dashboard config: projects",
+    commands: ["project list"],
+    routes: ["GET /api/projects", "GET /api/start"],
+  }),
+  entry("projects.show", "projects", "See a project's kinds and what waits for review", {
+    pages: ["/pipeline"],
+    commands: ["project show"],
+    routes: ["GET /api/summary"],
+  }),
+  entry("projects.create", "projects", "Create a project, as the setup wizard does", {
+    pages: ["/settings"],
+    file: "the dashboard config: projects",
+    commands: ["project create ID --name NAME --profile PROFILE --store PATH"],
+    routes: ["GET /api/onboarding", "POST /api/onboarding/project"],
+  }),
+  entry("projects.rules", "projects", "Check a project file and print its view rules and prompts", {
+    core: ["project check FILE", "project rules FILE ASSET KIND", "project prompts FILE ASSET KIND PROMPT"],
+  }),
+  entry(
+    "projects.capabilities",
+    "projects",
+    "List everything the tool can do, with its page, file, command and route",
+    {
+      pages: ["/capabilities"],
+      commands: ["capabilities"],
+      core: ["capabilities"],
+      routes: ["GET /api/capabilities"],
+    },
+  ),
+];
+
+export const PAGE_PLUMBING: Plumbing[] = [
+  { route: "GET /manifest.webmanifest", serves: "lets a browser install the page as an app" },
+  { route: "GET /welcome", serves: "the first-run setup page" },
+  { route: "POST /api/onboarding/progress", serves: "where the setup page stopped" },
+  { route: "GET /api/home", serves: "the Pipeline page's start report" },
+];
+
+export function capabilityTable() {
+  return {
+    cli: NAME,
+    coreCli: CORE_CLI,
+    areas: AREAS,
+    capabilities: CAPABILITIES,
+    notes: NOTES,
+    plumbing: PAGE_PLUMBING,
+  };
+}
+
+export function capabilityLines(cli: string, coreCli: string): string[] {
+  return AREAS.flatMap((area) => [
+    area,
+    ...CAPABILITIES.filter((capability) => capability.area === area).flatMap((capability) => [
+      `  ${capability.does}${capability.limit ? ` (${capability.limit})` : ""}`,
+      ...capability.pages.slice(0, 1).map((page) => `    page  ${page}`),
+      ...(capability.file ? [`    file  ${capability.file}`] : []),
+      ...capability.commands.map((command) => `    cli   ${cli} ${command}`),
+      ...capability.core.map((command) => `    core  ${coreCli} ${command}`),
+      ...capability.routes.map((route) => `    api   ${route}`),
+    ]),
+  ]);
+}

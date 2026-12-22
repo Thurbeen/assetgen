@@ -556,6 +556,14 @@ describe("every step of every run, through the dashboard", () => {
         "the training's progress bar, loss chart and checkpoint sample",
       );
       await browser.open(`${base}/p/demo/review?asset=crate`, "document.querySelector('.inbox-detail [data-step]')");
+      const door = (tab: string) =>
+        browser.evaluate<string>(`(() => {
+          [...document.querySelectorAll('.inbox-detail [data-action="capability-door"]')].find((b) => b.textContent === ${JSON.stringify(tab)}).click();
+          return document.querySelector('.inbox-detail .pf-doors pre').textContent;
+        })()`);
+      assert.match(await door("CLI"), /thurcast review approve crate r1 concept .*--project 'demo'/);
+      assert.match(await door("API"), /POST \/p\/demo\/api\/stage-reviews/);
+      assert.match(await door("File"), /_pipeline\/reviews\.json/);
       await browser.evaluate(
         `document.querySelector('.inbox-detail [data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
       );
