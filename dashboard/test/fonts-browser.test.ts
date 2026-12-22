@@ -11,7 +11,7 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as (typeof VIEWPORTS)[number];
 
 const FONTS = [
-  ["Space Grotesk", "space-grotesk"],
+  ["Bricolage Grotesque", "bricolage-grotesque"],
   ["Inter", "inter"],
   ["JetBrains Mono", "jetbrains-mono"],
 ] as const;
@@ -36,7 +36,7 @@ describe("the design's three fonts ship with the dashboard", {
   });
 
   test("each font and its licence are served from the dashboard itself", async () => {
-    for (const file of ["space-grotesk", "inter", "jetbrains-mono", "jetbrains-mono-bold"]) {
+    for (const file of ["bricolage-grotesque", "inter", "jetbrains-mono", "jetbrains-mono-bold"]) {
       const font = await fetch(`${dashboard.base}/${file}.woff2`);
       assert.equal(font.status, 200, `${file}.woff2`);
       assert.equal(font.headers.get("content-type"), "font/woff2");

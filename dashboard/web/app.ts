@@ -1,3 +1,4 @@
+import { emptyState } from "./empty-state.ts";
 import {
   afterCapabilitiesRender,
   capabilitiesBody,
@@ -504,7 +505,6 @@ const state = {
 const app = document.getElementById("app") as HTMLElement;
 const regions = {
   side: document.getElementById("side") as HTMLElement,
-  page: document.querySelector(".page") as HTMLElement,
   bar: document.getElementById("bar") as HTMLElement,
   main: document.getElementById("main") as HTMLElement,
 };
@@ -645,19 +645,6 @@ function showHash() {
 }
 
 const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
-const menuButton = () => regions.bar.querySelector<HTMLElement>('[data-action="menu"]');
-
-function openSidebar(open: boolean) {
-  if (open === app.classList.contains("side-open")) return;
-  const focusWasInside = regions.side.contains(document.activeElement);
-  app.classList.toggle("side-open", open);
-  regions.page.inert = open;
-  menuButton()?.setAttribute("aria-expanded", String(open));
-  if (open) regions.side.querySelector<HTMLElement>("a, select, button")?.focus();
-  else if (focusWasInside && narrowWindow.matches) menuButton()?.focus();
-}
-
-narrowWindow.addEventListener("change", () => openSidebar(false));
 
 function navigate(path: string) {
   history.pushState(null, "", path);
@@ -788,7 +775,6 @@ async function loadPage(force: boolean) {
 let shownRoute: Route | undefined;
 function onRoute() {
   if (route() === "settings") openSettingsPage();
-  openSidebar(false);
   if (route() !== shownRoute) state.findingsShown = FINDINGS_PAGE;
   shownRoute = route();
   const run = route() === "runs" ? filters().get("run") : null;
@@ -852,8 +838,7 @@ function navItems(): NavItem[] {
   ];
 }
 
-const countBadge = (item: NavItem) =>
-  item.count === undefined ? "" : `<span class="count ${item.count ? (item.tone ?? "") : "zero"}">${item.count}</span>`;
+const countBadge = (item: NavItem) => (item.count ? `<span class="count ${item.tone ?? ""}">${item.count}</span>` : "");
 const current = (on: boolean) => (on ? ` aria-current="page"` : "");
 
 const PROJECT_ID = decodeURIComponent(BASE.slice("/p/".length));
@@ -923,7 +908,7 @@ function machinePanel(): string {
   const rented = forgotten
     ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.runs}#rentals">${forgotten} forgotten</a></li>`
     : row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off");
-  return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2 class="mono">Machine</h2><ul>
+  return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2>Machine</h2><ul>
     ${row(m?.gpu.busy ? "●" : "○", "GPU", m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking…")}
     ${rented}
     ${row(live ? "✓" : "!", "Runner", live ? `${running} running` : "reconnecting")}</ul></section>`;
@@ -934,22 +919,28 @@ function primaryLink(item: NavItem, here: Route): string {
   return `<a href="${ROUTE_PATH[item.route]}" data-nav data-entry="${esc(item.label)}"${current(on)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
 }
 
+function projectMark(): string {
+  const project = state.summary?.project;
+  if (!project) return "";
+  const initials = project.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? "")
+    .join("");
+  return `<span class="project-mark" aria-hidden="true">${esc(initials)}</span>`;
+}
+
 function sidebar(): string {
   const here = route();
-  return `<div class="side-head"><a class="brand" href="${ROUTE_PATH.workflow}" data-nav><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></a>
-    ${projectSwitcher()}</div>
+  return `<div class="side-head">${projectMark()}</div>
     <nav class="side-nav" aria-label="Places">${navItems()
       .map((i) => primaryLink(i, here))
       .join("")}</nav>
     <div class="side-foot">${machinePanel()}</div>`;
 }
 
-function appBar(): string {
-  const open = app.classList.contains("side-open");
-  return `<button class="menu-button" type="button" data-action="menu" aria-controls="side" aria-expanded="${open}" aria-label="Menu">${icon("menu", "sm")}</button>
-    <span class="brand"><img class="sigil" src="/icon-small.svg" alt=""><span class="brand-name">${esc(state.summary?.title ?? "thurcast")}</span></span>
-    <span class="bar-gap"></span>`;
-}
+const appBar = () => `${projectMark()}${projectSwitcher()}`;
 
 function placeTabs(): string {
   const here = route();
@@ -1128,6 +1119,8 @@ function render() {
   const r = route();
   app.classList.toggle("review-page", reviewing());
   regions.main.setAttribute("aria-label", routeLabel(r));
+  if (state.summary)
+    document.documentElement.style.setProperty("--chip-hue", String(projectHue(state.summary.project.id)));
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   const keep = dockFocus();
@@ -1620,7 +1613,7 @@ function reviewView(): string {
   if (!item && all)
     return `${header}${banner}<div class="empty">${icon("empty")}<p>${esc(openAsset())} is not a drawn asset in this store.</p></div>`;
   if (!item) {
-    return `${header}${banner}<div class="empty">${icon("empty")}<p>Nothing waits for review.</p><p class="mono">${state.review.waitingQa.length} assets wait for QA · ${state.review.openFindings.length} have open findings</p></div>`;
+    return `${header}${banner}${caughtUp()}`;
   }
   const views = Object.keys(item.views);
   if (!views.includes(state.reviewView)) state.reviewView = views[0];
@@ -1662,7 +1655,7 @@ function reviewView(): string {
       ${provenancePanel(shown.path)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
       <div class="dock">
-        <button class="btn approve block" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
+        <button class="btn approve block${settled ? " stamped" : ""}" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
@@ -1769,7 +1762,17 @@ function galleryView(): string {
   };
   const grid = tiles.length
     ? `<div class="gallery-grid">${tiles.map(tile).join("")}</div>`
-    : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
+    : total === 0
+      ? emptyState(
+          "gallery",
+          "No assets yet",
+          "This project has no asset: list the ones you want in a batch and start a run.",
+          {
+            label: "Start a run",
+            href: ROUTE_PATH.workflow,
+          },
+        )
+      : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
   const panel =
     galleryAsset() !== null ? `<aside class="asset-panel" aria-label="Asset">${galleryAssetView()}</aside>` : "";
   return `${head(`<span class="mono" role="status">${tiles.length} of ${total}</span>`)}
@@ -2052,17 +2055,24 @@ const spawnContext = () => ({
 
 function agentsView(): string {
   const control = state.summary?.fleetControl;
+  const selected = selectedAgent();
   const intro = placeIntro(
     "agents · Fleet Tasks labelled for this project",
     "Spawn an agent that already knows this project, watch what it does, answer it and type into its terminal, without leaving the app.",
-    spawnControl(control),
+    selected ? spawnControl(control) : "",
   );
   const panel = spawnPanel(control, spawnContext());
   if (!state.fleet) return `${intro}${panel}${waitingFor("fleet", "Loading Fleet…")}`;
   const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer and a wake ask you to confirm first, and a spawned agent runs only once you dispatch it: each can spend tokens.</p>`;
-  const selected = selectedAgent();
   if (!selected)
-    return `${intro}${panel}<div class="empty">${icon("fleet")}<p>No agent works on this project yet.${control?.orchestration ? " Spawn one above." : ' Turn on <code class="mono">orchestration</code> in the fleet entry to spawn one here.'}</p></div>${audit}`;
+    return `${intro}${panel}${emptyState(
+      "fleet",
+      "No agent yet",
+      "An agent runs batches, fixes a palette or answers findings for this project while you watch.",
+      control?.orchestration
+        ? { label: "New agent", action: "spawn-open" }
+        : { label: "Set up agents", href: ROUTE_PATH.access },
+    )}${audit}`;
   return `${intro}${panel}<div class="agents"><div class="agent-list"><nav aria-label="Agents">${state.fleet
     .map((t) => agentCard(t, t.name === selected.name))
     .join("")}</nav>${audit}</div>${agentDetail(selected)}</div>`;
@@ -2299,10 +2309,6 @@ document.addEventListener("click", (event) => {
     toggleSwitcher(false);
     render();
   }
-  if (app.classList.contains("side-open") && !regions.side.contains(target)) {
-    event.preventDefault();
-    return openSidebar(false);
-  }
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
@@ -2328,8 +2334,6 @@ document.addEventListener("click", (event) => {
       if (narrowWindow.matches || matchMedia("(max-width: 900px)").matches)
         document.querySelector(".inbox-detail")?.scrollIntoView({ block: "start" });
       return;
-    case "menu":
-      return openSidebar(true);
     case "prev-asset":
       return stepAsset(-1);
     case "next-asset":
@@ -2468,11 +2472,7 @@ document.addEventListener("keydown", (event) => {
   if (state.switcherOpen && event.key === "Escape") {
     toggleSwitcher(false);
     render();
-    document.querySelector<HTMLElement>("#side .switcher summary")?.focus();
-    return;
-  }
-  if (app.classList.contains("side-open")) {
-    if (event.key === "Escape") openSidebar(false);
+    document.querySelector<HTMLElement>("#bar .switcher summary")?.focus();
     return;
   }
   if (state.lightbox) {
@@ -3839,11 +3839,23 @@ function inboxDetail(item: InboxItem, label: string): string {
 
 function waitingPill(linked: boolean): string {
   const n = state.summary?.counts.review ?? 0;
+  if (!n) return "";
   const text = `<span aria-hidden="true">◆</span> ${n} waiting for you`;
   return linked
     ? `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}">${text}</a>`
     : `<span class="pill-waiting" data-waiting-count="${n}">${text}</span>`;
 }
+
+const caughtUp = () =>
+  emptyState(
+    "approved",
+    "All caught up",
+    "Nothing waits for you: a decision lands here when an asset reaches a gate.",
+    {
+      label: "Watch the pipeline",
+      href: ROUTE_PATH.workflow,
+    },
+  );
 
 function inboxView(): string {
   const intro = placeIntro(
@@ -3854,8 +3866,7 @@ function inboxView(): string {
   if (!state.inbox) return `${intro}${waitingFor("review", "Loading the inbox…")}`;
   const agentNote = `<p class="inbox-agent-note">Gates an <b>agent</b> decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
   const items = state.inbox.groups.flatMap((g) => g.items.map((item) => ({ item, label: g.label })));
-  if (!items.length)
-    return `${intro}<div class="empty">${icon("empty")}<p>Nothing waits for you.</p></div>${agentNote}`;
+  if (!items.length) return `${intro}${caughtUp()}${agentNote}`;
   const asked = filters().get("asset");
   const listed = items.find(({ item }) => item.asset === (asked ?? items[0]?.item.asset));
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
