@@ -12,6 +12,7 @@ import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
+import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -37,6 +38,7 @@ export const OPTIONS = {
   label: { type: "string" },
   "base-url": { type: "string" },
   ceiling: { type: "string" },
+  base: { type: "string" },
   check: { type: "boolean", default: false },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
@@ -248,10 +250,14 @@ export const COMMANDS: Record<string, Command> = {
   },
   "pipeline save": {
     usage: "pipeline save FILE",
-    help: "save a pipeline file ({ stages: [...] }) as the project's next version; refused when it has an error",
-    run: ({ args: [file], scope }) => {
+    help: "save a pipeline file ({ stages: [...] }) as the project's next version; refused when it has an error, or with --base N when version N is not the newest",
+    run: ({ args: [file], values, scope }) => {
       if (!file) throw new Usage("pipeline save needs a FILE");
-      return savePipelineFor(scope().config, { pipeline: json(file) });
+      const config = scope().config;
+      if (values.base !== undefined && !/^(0|[1-9][0-9]*)$/.test(values.base))
+        throw new Usage("--base needs a version number");
+      const base = values.base === undefined ? pipelineOf(config.store, config.project).version : Number(values.base);
+      return savePipelineFor(config, { pipeline: json(file), base });
     },
     line: (result: { version: number }) => `pipeline version ${result.version} saved`,
   },

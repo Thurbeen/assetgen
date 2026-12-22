@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { ChildProcess } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -24,6 +24,8 @@ type Board = {
   counts: Record<string, number>;
 };
 
+const LAUNCH = join(import.meta.dirname, "..", "src", "launch.mjs");
+
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, JSON.stringify(data));
@@ -33,6 +35,7 @@ describe("the pipeline and the board", () => {
   let world: World;
   let base: string;
   let server: ChildProcess;
+  let config: string;
   const get = async <T>(path: string): Promise<T> => {
     const response = await fetch(`${base}${path}`);
     assert.equal(response.status, 200);
@@ -59,7 +62,7 @@ describe("the pipeline and the board", () => {
     assert.equal(addBatch(world, spec).code, 0);
     cli(world, "run");
     const folder = tempDir("dashboard-pipeline");
-    const config = join(folder, "dashboard.json");
+    config = join(folder, "dashboard.json");
     const live = tempDir("not-a-runner-store");
     writeJson(config, {
       projects: [
@@ -99,7 +102,7 @@ describe("the pipeline and the board", () => {
       { id: "draw", label: "Draw", kind: "run", steps: ["preview", "concept"] },
       { id: "pick", label: "Pick", kind: "gate", steps: ["preview"] },
     ];
-    const response = await save("demo", { pipeline: { stages } });
+    const response = await save("demo", { pipeline: { stages }, base: 0 });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { version: 1, problems: [] });
     const state = await get<PipelineState>("/p/demo/api/pipeline");
@@ -116,14 +119,54 @@ describe("the pipeline and the board", () => {
   });
 
   test("a pipeline with an error, a cross-site request and a store the runner does not own are refused", async () => {
-    const bad = await save("demo", { pipeline: { stages: [{ id: "a", label: "A", kind: "gate", steps: ["x"] }] } });
+    const bad = await save("demo", {
+      pipeline: { stages: [{ id: "a", label: "A", kind: "gate", steps: ["x"] }] },
+      base: 1,
+    });
     assert.equal(bad.status, 400);
     assert.match(((await bad.json()) as { error: string }).error, /no stage before it runs/);
     assert.equal((await save("demo", { pipeline: { stages: [] } }, "http://elsewhere.test")).status, 403);
     assert.equal((await save("demo", {})).status, 400);
-    const live = await save("live", { pipeline: { stages: [{ id: "a", label: "A", kind: "run", steps: ["x"] }] } });
+    const live = await save("live", {
+      pipeline: { stages: [{ id: "a", label: "A", kind: "run", steps: ["x"] }] },
+      base: 0,
+    });
     assert.equal(live.status, 409);
     assert.equal((await get<PipelineState>("/p/live/api/pipeline")).editable, false);
     assert.equal((await get<PipelineState>("/p/demo/api/pipeline")).version, 1);
+  });
+
+  test("a save built on an older version is refused with the newest one, so two editors never overwrite each other", async () => {
+    const stages: Stage[] = [{ id: "draw", label: "Draw", kind: "run", steps: ["preview"] }];
+    const newest = (await get<PipelineState>("/p/demo/api/pipeline")).version;
+    assert.equal((await save("demo", { pipeline: { stages }, base: newest })).status, 200);
+    const stale = await save("demo", { pipeline: { stages }, base: newest });
+    assert.equal(stale.status, 409);
+    assert.deepEqual(await stale.json(), {
+      error: `the pipeline changed elsewhere: version ${newest + 1} is the newest, this draft was built on version ${newest}`,
+      current: newest + 1,
+    });
+    assert.equal((await save("demo", { pipeline: { stages } })).status, 400);
+    assert.equal((await get<PipelineState>("/p/demo/api/pipeline")).version, newest + 1);
+  });
+
+  test("pipeline save --base on the command line is refused the same way, and saves on the newest", async () => {
+    const newest = (await get<PipelineState>("/p/demo/api/pipeline")).version;
+    const file = join(tempDir("pipeline-file"), "pipeline.json");
+    writeJson(file, { stages: [{ id: "draw", label: "Draw", kind: "run", steps: ["concept"] }] });
+    const saveFile = (base: number) =>
+      spawnSync(
+        process.execPath,
+        [LAUNCH, "pipeline", "save", file, "--base", String(base), "--project", "demo", "--config", config, "--json"],
+        {
+          encoding: "utf8",
+        },
+      );
+    const stale = saveFile(newest - 1);
+    assert.equal(stale.status, 1, stale.stdout);
+    assert.match(stale.stderr, new RegExp(`version ${newest} is the newest`));
+    const saved = saveFile(newest);
+    assert.equal(saved.status, 0, saved.stderr);
+    assert.equal(JSON.parse(saved.stdout).version, newest + 1);
   });
 });

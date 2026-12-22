@@ -81,7 +81,7 @@ export const CAPABILITIES: Capability[] = [
       commands: ["pipeline save FILE"],
       core: ["pipeline save FILE"],
       routes: ["POST /api/pipeline"],
-      limit: "refused on a store the runner does not own",
+      limit: "refused on a store the runner does not own, and when base is not the newest version",
     },
   ),
   entry("pipeline.board", "pipeline", "See every stage with its counts and where each asset is", {
@@ -421,7 +421,7 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/palette/proposals":
     '{"changes":[{"op":"add|remove|adjust|accent|reassign","role?":"ROLE","name?":"NAME","hex?":"#rrggbb"}],"note?":"TEXT"}',
   "POST /api/pipeline":
-    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
+    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]},"base":0}',
   "POST /api/pipeline/check":
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
   "POST /api/settings/fleet": '{"name":"orchestration|terminal_view|terminal_input","on":true}',

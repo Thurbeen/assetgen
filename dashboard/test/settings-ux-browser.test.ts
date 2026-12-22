@@ -204,7 +204,7 @@ describe("the settings pages in a browser", {
     const reset = await fetch(`${base}/p/orchard/api/pipeline`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: base },
-      body: JSON.stringify({ pipeline: original }),
+      body: JSON.stringify({ pipeline: original, base: (await saved()).version }),
     });
     assert.equal(reset.status, 200);
 

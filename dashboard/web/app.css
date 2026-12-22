@@ -4079,6 +4079,28 @@ div.stage-col {
   font-weight: 600;
   cursor: pointer;
 }
+.pf-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--state-failed-line);
+  background: var(--state-failed-fill);
+  color: var(--state-failed-ink);
+  font-weight: 600;
+}
+.pf-reload {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
 .pf-discard {
   border: 1px solid var(--pending-ink);
   background: transparent;

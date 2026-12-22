@@ -198,6 +198,7 @@ type Editor = {
   next: number;
   open: Set<string>;
   fieldError?: { stage: string; field: string; text: string };
+  changedElsewhere?: number;
 };
 const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set() };
 
@@ -610,7 +611,7 @@ function saveBar(state: PipelineState): string {
         ? `Unsaved changes · ${errors} ${errors === 1 ? "error" : "errors"} to fix`
         : "Unsaved changes"
       : "All changes saved";
-  return `<div class="pl-savebar${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline"><span class="pl-savebar-text" role="status">${text}</span>
+  return `${changedElsewhereNote()}<div class="pl-savebar${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline"><span class="pl-savebar-text" role="status">${text}</span>
 <button type="button" class="btn ghost" data-action="pipeline-revert"${state.editable && editor.dirty ? "" : " disabled"}>${ic("undo")} Undo changes</button>
 <button type="button" class="btn approve" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}>${editor.saving ? "Saving…" : "Save pipeline"}</button></div>`;
 }
@@ -672,9 +673,13 @@ async function save() {
     const res = await fetch(`${base}/api/pipeline`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ pipeline: editor.draft }),
+      body: JSON.stringify({ pipeline: editor.draft, base: editor.loaded?.version ?? 0 }),
     });
-    const body = (await res.json()) as { version?: number; error?: string };
+    const body = (await res.json()) as { version?: number; error?: string; current?: number };
+    if (res.status === 409 && body.current !== undefined) {
+      editor.changedElsewhere = body.current;
+      return;
+    }
     if (!res.ok) {
       notify(body.error ?? `Not saved: ${res.status}`, "bad");
       return;
@@ -689,6 +694,19 @@ async function save() {
     rerender();
   }
 }
+
+async function reloadNewest() {
+  editor.changedElsewhere = undefined;
+  editor.dirty = false;
+  await loadPipeline(true);
+  rerender();
+}
+
+const changedElsewhereNote = () =>
+  editor.changedElsewhere === undefined
+    ? ""
+    : `<div class="pf-conflict" role="alert"><span>Changed elsewhere: version ${editor.changedElsewhere} was saved after this draft was opened, so it was not saved.</span>
+<button type="button" class="pf-reload" data-action="pipeline-reload">Reload</button></div>`;
 
 export function handlePipelineAction(action: string | undefined, target: HTMLElement): boolean {
   if (!action?.startsWith("pipeline-")) return false;
@@ -777,6 +795,9 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
         if (!editor.draft.stages.some((s) => s.id === editor.selected)) editor.selected = editor.draft.stages[0]?.id;
         rerender();
       }
+      return true;
+    case "pipeline-reload":
+      void reloadNewest();
       return true;
     case "pipeline-save":
       void save();
@@ -1271,6 +1292,7 @@ function changeCount(): number {
 
 function saveStatus(state: PipelineState): string {
   if (!state.editable) return `<p class="pf-saved">${ic("lock")} Read-only</p>`;
+  if (editor.changedElsewhere !== undefined) return changedElsewhereNote();
   const count = changeCount();
   if (!count)
     return `<p class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</p>`;
