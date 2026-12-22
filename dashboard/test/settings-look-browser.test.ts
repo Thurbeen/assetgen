@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { scratchFolder, writePng } from "../../core/test/mesh/shapes.ts";
+import { fakeKeychain } from "../../core/test/rental/support.ts";
 import { addBatch, batch, cli, makeWorld, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -53,6 +54,7 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
   let base: string;
   let server: ChildProcess;
   let browser: Browser;
+  const cleanups: (() => void)[] = [];
 
   const settingsFile = () => join(store, "_pipeline", "settings.json");
   const rentals = () =>
@@ -119,13 +121,9 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
       ],
       fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
     });
-    ({ server, base } = await startDashboard(["--config", config], {
-      env: {
-        PATH: process.env.PATH ?? "",
-        XDG_STATE_HOME: join(root, "state"),
-        THURCAST_SECRET_TOOL: "/nonexistent/secret-tool",
-      },
-    }));
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "", XDG_STATE_HOME: join(root, "state") };
+    fakeKeychain({ after: (cleanup) => cleanups.push(cleanup) }, env);
+    ({ server, base } = await startDashboard(["--config", config], { env }));
     browser = await Browser.launch(chromium as string);
     await browser.viewport(viewport("desktop"));
     await browser.open(`${base}/p/orchard/settings/rental`, "document.body");
@@ -136,6 +134,7 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
     await browser?.close();
     server?.kill();
     rmSync(root, { recursive: true, force: true });
+    for (const cleanup of cleanups) cleanup();
   });
 
   for (const size of SIZES)
@@ -188,7 +187,7 @@ describe("Style, GPU rental and Projects and storage: read first, edit on reques
 
   test("a key is pasted in a dialog opened from the account's menu", async () => {
     await open("rental");
-    await menuOf("spare", "Key");
+    await menuOf("spare", "Paste a key");
     await browser.until(`${DIALOG}?.querySelector('input[type="password"]')`, "the key dialog");
     await browser.evaluate(`${DIALOG}.querySelector('button[value="cancel"], button:not([value="ok"])').click()`);
   });

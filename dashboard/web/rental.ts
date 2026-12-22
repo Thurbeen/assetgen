@@ -36,7 +36,6 @@ const KEY_TEXT: Record<KeyState, string> = {
 
 const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const usd = (amount: number) => `$${amount.toFixed(2)}`;
-const ordinal = (n: number) => ["first", "second", "third"][n] ?? `number ${n + 1}`;
 
 let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
@@ -64,33 +63,26 @@ export function accountAsked(named: string | undefined): string | undefined {
   return loaded.accounts.find((account) => account.enabled && account.key === "stored")?.id;
 }
 
-const fact = (k: string, v: string, note: string) =>
-  `<div class="pf-fact"><span>${esc(k)}</span><b>${v}</b><small>${note}</small></div>`;
+const toggle = (on: boolean, label: string, action: string, extra: string) =>
+  `<button type="button" class="toggle" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-action="${action}"${extra}></button>`;
+
+const initial = (label: string) => esc(label.trim().charAt(0).toUpperCase() || "?");
 
 function accountRow(account: RentalAccountView, index: number, count: number, canAct: boolean): string {
   const off = canAct ? "" : " disabled";
-  const toggle = (["off", "on"] as const)
-    .map(
-      (value) =>
-        `<button type="button" class="pf-pill" data-action="rental-${value === "on" ? "enable" : "disable"}" aria-pressed="${account.enabled === (value === "on")}"${off}>${value === "on" ? "On" : "Off"}</button>`,
-    )
-    .join("");
-  const asked =
-    index === 0 ? "Asked first" : `Asked ${ordinal(index)}, when the ones before refuse or are at their ceiling`;
-  const budget = `${usd(account.spent)} spent${account.ceiling === null ? ", only the store ceiling applies" : ` of its own ceiling ${usd(account.ceiling)}`}`;
-  return `<tr class="pf-row" data-account="${esc(account.id)}">
-<th scope="row"><b>${esc(account.label)}</b><small class="mono">${esc(account.id)}</small></th>
-<td><span class="mono">${esc(account.provider)}</span> · ${esc(KEY_TEXT[account.key])}
-<div class="rental-key"><input type="password" class="mono" autocomplete="off" aria-label="Key for ${esc(account.label)}" placeholder="Paste a key"${off}>
-<button type="button" class="btn ghost" data-action="rental-key"${off}>Save key</button>
-<button type="button" class="btn ghost" data-action="rental-test"${account.key === "stored" && canAct ? "" : " disabled"}>Test</button></div></td>
-<td><div class="pf-pills" role="group" aria-label="${esc(account.label)} enabled">${toggle}</div></td>
-<td class="pf-note"><span>${asked}. ${budget}.${account.enabled ? "" : " Rents nothing while off."}</span>
-<details class="row-menu rental-row-actions"><summary class="btn ghost icon" aria-label="More for ${esc(account.label)}: order, ceiling, remove" title="More for ${esc(account.label)}">⋯</summary><div class="row-menu-list">
+  const budget =
+    account.ceiling === null ? `${usd(account.spent)} spent` : `${usd(account.spent)} of ${usd(account.ceiling)}`;
+  return `<li class="rental-account" data-account="${esc(account.id)}">
+<span class="avatar" aria-hidden="true">${initial(account.label)}</span>
+<div class="rental-account-name"><b>${esc(account.label)}</b><span class="dim">${esc(account.provider)} · ${esc(KEY_TEXT[account.key])} · ${budget}</span></div>
+${toggle(account.enabled, `${account.label} enabled`, account.enabled ? "rental-disable" : "rental-enable", off)}
+<details class="row-menu rental-row-actions"><summary class="btn ghost icon" aria-label="More for ${esc(account.label)}: key, test, ceiling, order, remove" title="More for ${esc(account.label)}">⋯</summary><div class="row-menu-list">
+<button type="button" class="btn ghost" data-action="rental-key"${off}>Paste a key</button>
+<button type="button" class="btn ghost" data-action="rental-test"${account.key === "stored" && canAct ? "" : " disabled"}>Test the key</button>
 <button type="button" class="btn ghost" data-action="rental-up" aria-label="Ask ${esc(account.label)} earlier"${index === 0 ? " disabled" : off}>Ask earlier</button>
 <button type="button" class="btn ghost" data-action="rental-down" aria-label="Ask ${esc(account.label)} later"${index === count - 1 ? " disabled" : off}>Ask later</button>
 <button type="button" class="btn ghost" data-action="rental-ceiling"${off}>Change its ceiling</button>
-<button type="button" class="btn ghost" data-action="rental-remove"${off}>Remove ${esc(account.label)}</button></div></details></td></tr>`;
+<button type="button" class="btn ghost" data-action="rental-remove"${off}>Remove ${esc(account.label)}</button></div></details></li>`;
 }
 
 function doors(state: RentalPageState): Doors {
@@ -109,32 +101,31 @@ function doors(state: RentalPageState): Doors {
   };
 }
 
+function standing(state: RentalPageState): string {
+  if (!state.enabled) return "Renting is off. Nothing is rented and nothing is spent.";
+  if (state.ceiling === null) return "Renting is on, but nothing is rented until a ceiling is set.";
+  return `Renting is on, up to ${usd(state.ceiling)} over every account.`;
+}
+
+function spend(state: RentalPageState): string {
+  const share = state.ceiling ? Math.min(100, (state.spent / state.ceiling) * 100) : 0;
+  return `<div class="set-panel rental-spend"><h3 class="set-label">Spent on rentals</h3>
+<p class="rental-money"><span class="money">${usd(state.spent)}</span><span class="dim">${state.ceiling === null ? "no ceiling set" : `of a ${usd(state.ceiling)} ceiling`}</span></p>
+<div class="meter" role="img" aria-label="${Math.round(share)}% of the ceiling spent"><span style="width:${share.toFixed(1)}%"></span></div>
+<details class="fold rental-ceiling"><summary>Change the ceiling</summary><p>The ceiling is <span class="mono">rentals.ceiling</span> in <span class="mono">${esc(state.file)}</span>, in USD over every account. Only a person changes it; an account may have a lower one, from its menu.</p></details></div>`;
+}
+
 export function rentalBody(canAct: boolean): string {
   const state = loaded;
   if (!state) return `<p class="muted" role="status">Loading GPU rental…</p>`;
   const off = canAct ? "" : " disabled";
-  const renting = `${state.enabled ? "on" : "off"} <button type="button" class="btn ${state.enabled ? "ghost" : "approve"}" data-action="settings-rentals" data-enabled="${!state.enabled}"${off}>${state.enabled ? "Turn off" : "Turn on"}</button>`;
-  const providers = state.providers.map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
-  return `<section class="pf-page rental-page" aria-label="GPU rental">
-<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(state.file)}; keys go to the OS keychain</p><h2>GPU rental</h2>
-<p class="pf-lead">Where rented GPUs come from. A provider is an adapter behind one interface; an account is one key at a provider. Several accounts of the same provider are fine.</p></div></div>
-<div class="pf-facts">${fact("Renting", renting, "only a person turns it on; nothing is rented without a ceiling")}${fact(
-    "Providers",
-    esc(state.providers.map((p) => p.id).join(", ")),
-    "an adapter is one file that passes the provider contract tests",
-  )}${fact(
-    "Store ceiling",
-    `${state.ceiling === null ? "not set" : usd(state.ceiling)}, ${usd(state.spent)} spent`,
-    "the total over every account; an account may have a lower one",
-  )}</div>
-<div class="pf-table-wrap"><table class="pf-table"><thead><tr><th scope="col">Account</th><th scope="col">Provider and key</th><th scope="col">Enabled</th><th scope="col">Order and budget</th></tr></thead>
-<tbody>${state.accounts.map((a, i) => accountRow(a, i, state.accounts.length, canAct)).join("")}</tbody></table></div>
-<form class="rental-add" data-form="rental-add" aria-label="Add an account">
-<label>Id <input name="id" class="mono" required pattern="[A-Za-z0-9][A-Za-z0-9._+\\-]*"${off}></label>
-<label>Provider <select name="provider"${off}>${providers}</select></label>
-<label>Label <input name="label"${off}></label>
-<label>API URL <input name="baseUrl" class="mono" placeholder="the provider's own"${off}></label>
-<button type="button" class="btn" data-action="rental-add"${off}>Add account</button></form>
+  return `<section class="pf-page set-page rental-page" aria-label="GPU rental">
+<div class="set-head"><div><h2>GPU rental</h2><p class="dim">${standing(state)}</p></div>
+${toggle(state.enabled, "Renting", "settings-rentals", ` data-enabled="${!state.enabled}"${off}`)}</div>
+<div class="set-cards">${spend(state)}
+<div class="set-panel rental-accounts"><h3 class="set-label">Accounts, asked in this order</h3>
+<ul class="set-list">${state.accounts.map((a, i) => accountRow(a, i, state.accounts.length, canAct)).join("")}</ul>
+<button type="button" class="dash" data-action="rental-add"${off}>Add an account</button></div></div>
 ${doorsPanel(doors(state), "The same page for an agent")}</section>`;
 }
 
@@ -147,13 +138,24 @@ async function act(path: string, body: unknown, done: string) {
   refresh();
 }
 
-function move(id: string, by: number) {
+async function move(id: string, by: number) {
   const order = [...(loaded?.order ?? [])];
   const at = order.indexOf(id);
   const to = at + by;
   if (at < 0 || to < 0 || to >= order.length) return;
   [order[at], order[to]] = [order[to] as string, order[at] as string];
-  void act("order", { order }, "Order saved");
+  await act("order", { order }, "Order saved");
+  document.querySelector<HTMLElement>(`[data-account="${CSS.escape(id)}"] .row-menu > summary`)?.focus();
+}
+
+async function saveKey(account: RentalAccountView) {
+  const asked = await choose(
+    `<h3>Key of ${esc(account.label)}</h3><p>It goes to the OS keychain, never to a file.</p><label>Key <input type="password" name="key" class="mono" autocomplete="off" required></label>`,
+    "Save key",
+  );
+  const key = (asked?.elements.namedItem("key") as HTMLInputElement | null)?.value.trim();
+  if (asked && !key) notify("Paste the key first.", "error");
+  if (key) void act(`accounts/${encodeURIComponent(account.id)}/key`, { key }, "Key saved to the keychain");
 }
 
 async function setCeiling(account: RentalAccountView) {
@@ -178,10 +180,19 @@ async function removeAccount(account: RentalAccountView) {
   if (sure) void act(`accounts/${encodeURIComponent(account.id)}/remove`, {}, "Account removed");
 }
 
-function addAccount(target: HTMLElement) {
-  const form = target.closest<HTMLFormElement>("form");
-  if (!form?.reportValidity()) return;
+async function addAccount() {
+  const providers = (loaded?.providers ?? []).map((p) => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("");
+  const form = await choose(
+    `<h3>Add an account</h3><p>One key at a provider. Several accounts of the same provider are fine.</p>
+<label>Id <input name="id" class="mono" required autocomplete="off"></label>
+<label>Provider <select name="provider">${providers}</select></label>
+<label>Label <input name="label" autocomplete="off"></label>
+<label>API URL <input name="baseUrl" class="mono" placeholder="the provider's own" autocomplete="off"></label>`,
+    "Add account",
+  );
+  if (!form) return;
   const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? "";
+  if (!value("id")) return notify("An account needs an id.", "error");
   void act(
     "accounts",
     {
@@ -197,22 +208,19 @@ function addAccount(target: HTMLElement) {
 export function handleRentalAction(action: string | undefined, target: HTMLElement): boolean {
   if (!action?.startsWith("rental-")) return false;
   if (action === "rental-add") {
-    addAccount(target);
+    void addAccount();
     return true;
   }
   const row = target.closest<HTMLElement>("[data-account]");
   const account = loaded?.accounts.find((each) => each.id === row?.dataset.account);
   if (!row || !account) return false;
   const path = `accounts/${encodeURIComponent(account.id)}`;
-  if (action === "rental-key") {
-    const input = row.querySelector<HTMLInputElement>('input[type="password"]');
-    if (!input?.value.trim()) notify("Paste the key first.", "error");
-    else void act(`${path}/key`, { key: input.value }, "Key saved to the keychain").then(() => (input.value = ""));
-  } else if (action === "rental-test") void act(`${path}/test`, {}, "The key works");
+  if (action === "rental-key") void saveKey(account);
+  else if (action === "rental-test") void act(`${path}/test`, {}, "The key works");
   else if (action === "rental-enable") void act(`${path}/enable`, {}, `${account.label} is on`);
   else if (action === "rental-disable") void act(`${path}/disable`, {}, `${account.label} is off`);
-  else if (action === "rental-up") move(account.id, -1);
-  else if (action === "rental-down") move(account.id, 1);
+  else if (action === "rental-up") void move(account.id, -1);
+  else if (action === "rental-down") void move(account.id, 1);
   else if (action === "rental-ceiling") void setCeiling(account);
   else if (action === "rental-remove") void removeAccount(account);
   else return false;
