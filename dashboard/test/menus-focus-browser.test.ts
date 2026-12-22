@@ -75,7 +75,8 @@ describe("pop-up menus close and the focus stays where the person works", {
     for (const cleanup of cleanups) cleanup();
   });
 
-  const settle = () => browser.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+  const settle = () =>
+    browser.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
 
   for (const [page, menu] of [
     ["settings/pipeline", ".pl-row details.row-menu"],
@@ -167,10 +168,15 @@ describe("pop-up menus close and the focus stays where the person works", {
         `[...document.querySelectorAll('[data-account]')].map((a) => a.dataset.account).join() === ${JSON.stringify(order.join())}`,
         "the new order",
       );
-      await browser.until(`!document.querySelector('.rental-page')?.closest('[aria-busy="true"]')`, "the page to settle");
+      await browser.until(
+        `!document.querySelector('.rental-page')?.closest('[aria-busy="true"]')`,
+        "the page to settle",
+      );
       for (let frame = 0; frame < 20; frame++) await settle();
       assert.equal(
-        await browser.evaluate<string | undefined>(`document.activeElement?.closest('[data-account]')?.dataset.account`),
+        await browser.evaluate<string | undefined>(
+          `document.activeElement?.closest('[data-account]')?.dataset.account`,
+        ),
         "second",
       );
     });
