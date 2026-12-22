@@ -514,6 +514,7 @@ const state = {
   reviewView: "front",
   inboxView: 0,
   inboxStamp: undefined as string | undefined,
+  inboxDecided: new Map<string, Set<string>>(),
   inboxStamped: false,
   findingsShown: FINDINGS_PAGE,
   pending: undefined as Pending | undefined,
@@ -2419,6 +2420,9 @@ async function stampThen(decision: (listed: Listed) => unknown, stamped = true) 
     await decision(listed);
   } finally {
     state.inboxStamp = undefined;
+    if (!waitingItems().some(({ label }) => label === listed.label)) state.inboxDecided.delete(listed.label);
+    else if (!waitingItems().some(({ item }) => item.asset === listed.item.asset))
+      state.inboxDecided.set(listed.label, (state.inboxDecided.get(listed.label) ?? new Set()).add(listed.item.asset));
     moveOnFrom(listed.item.asset, after?.asset);
   }
 }
@@ -3743,8 +3747,8 @@ function stepActions(
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    ${around(`<button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>
-    <button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>`)}</div>`;
+    ${around(`<button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
+    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>`)}</div>`;
 }
 
 const isPoint = (point: unknown): point is [number, number] =>
@@ -4346,17 +4350,12 @@ function inboxDetail(item: InboxItem, label: string): string {
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
   const nextText = `<div class="inbox-next-text"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
-  let buttonsInNextBox = false;
-  const nextBox = (buttons: string) => {
-    buttonsInNextBox = buttons !== "";
-    return `<div class="inbox-next">${nextText}${buttons}</div>`;
-  };
-  const actions = stepActions(item.asset, run, step, nextBox);
+  const actions = stepActions(item.asset, run, step, (buttons) => `<div class="rv-decide">${buttons}</div>`);
   const doors = doorsOf(item.stage === PREVIEW_STAGE ? ["review.inbox", "review.pick"] : ["review.stage"], {
     project: state.summary?.project.id,
     fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
   });
-  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${buttonsInNextBox ? "" : nextBox("")}${doorsPanel(doors, "The same decision for an agent")}`;
+  return `${top}<div class="inbox-next">${nextText}</div>${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
@@ -4432,6 +4431,13 @@ function gateTabs(listed: Listed): string {
     .join("")}</div>`;
 }
 
+function gateProgress(listed: Listed, queue: InboxItem[]): string {
+  const waiting = new Set(queue.map((item) => item.asset));
+  const decided = [...(state.inboxDecided.get(listed.label) ?? [])].filter((asset) => !waiting.has(asset)).length;
+  const total = decided + queue.length;
+  return `<div class="rv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${decided}" aria-label="${decided} of ${total} decided"><i style="width:${total ? (decided / total) * 100 : 0}%"></i></div>`;
+}
+
 function inboxStage(item: InboxItem, pictures: Picture[]): string {
   const at = Math.min(state.inboxView, Math.max(pictures.length - 1, 0));
   const shown = pictures[at];
@@ -4475,7 +4481,7 @@ function inboxView(): string {
     return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p><a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
   const queue = gateQueue(listed);
   const pictures = inboxPictures(picked.item);
-  return `${head(gateTabs(listed))}<div class="rv">
+  return `${head(gateTabs(listed) + gateProgress(listed, queue))}<div class="rv">
     ${inboxStage(picked.item, pictures)}
     <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}</p>${inboxDetail(picked.item, picked.label)}</section>
   </div>${inboxFilm(listed, queue)}
