@@ -16,7 +16,8 @@ const writeJson = (path: string, data: unknown) => {
 };
 
 const SECRET = "fixture-secret-for-app-settings";
-const PAGE = "document.querySelector('.pf-page')";
+const PAGE =
+  "document.querySelector('.pf-page') && !document.querySelector('.pf-doors pre')?.textContent.startsWith('Loading')";
 
 const PAGES = [
   {
@@ -150,6 +151,34 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
       readFileSync(join(root, "state", "config", "config-backups", backups[0] as string), "utf8"),
     );
     assert.equal(backedUp.fleet.terminal_view, undefined);
+  });
+
+  test("a switch is refused, and nothing is written, when a project keeps its own fleet block", async () => {
+    const own = join(root, "own", "dashboard.json");
+    writeJson(own, {
+      projects: [
+        {
+          id: "grove",
+          store: makeWorld().store,
+          fleet: { command: ["true"], access: { secret_file: join(root, "secret") } },
+        },
+      ],
+    });
+    const before = readFileSync(own, "utf8");
+    const started = await startDashboard(["--config", own], {
+      env: { PATH: process.env.PATH ?? "", XDG_STATE_HOME: join(root, "own-state") },
+    });
+    try {
+      const res = await fetch(`${started.base}/p/grove/api/settings/fleet`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
+        body: JSON.stringify({ name: "terminal_view", on: true }),
+      });
+      assert.equal(res.status, 409, await res.text());
+      assert.equal(readFileSync(own, "utf8"), before);
+    } finally {
+      started.server.kill();
+    }
   });
 
   test("Style holds the palette and its proposals, and the Overview no longer does", async () => {
