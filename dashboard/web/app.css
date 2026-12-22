@@ -5982,7 +5982,12 @@ div.stage-col {
   aspect-ratio: 1;
   border-radius: 14px;
 }
+.gallery-tile .pic {
+  position: relative;
+}
 .gallery-tile .pic img {
+  position: absolute;
+  inset: 8%;
   width: 84%;
   height: 84%;
 }
@@ -6045,6 +6050,8 @@ div.stage-col {
   cursor: zoom-in;
 }
 .asset-lit img {
+  position: absolute;
+  inset: 8% 12%;
   width: 76%;
   height: 84%;
   object-fit: contain;
@@ -6084,9 +6091,6 @@ div.stage-col {
   }
   .asset-lit {
     height: 240px;
-  }
-  .asset-panel .stage-pick {
-    min-height: 44px;
   }
   .assets-bar .search {
     width: 100%;
@@ -6153,4 +6157,9 @@ div.stage-col {
 }
 .asset-panel .asset-stage h2 {
   font-size: 15px;
+}
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .asset-panel .stage-pick {
+    min-height: 44px;
+  }
 }

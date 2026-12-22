@@ -1021,7 +1021,10 @@ describe("thurcast dashboard in a browser", {
           "[...new Set([...document.querySelectorAll('img')].map((i) => getComputedStyle(i).objectFit))]",
         );
         assert.deepEqual(fits, ["contain"], `${viewport.name} ${page}`);
-        const shown = await cornersShown(browser, page === GALLERY_ASSET ? ".asset-panel img" : "main img");
+        const shown = await cornersShown(
+          browser,
+          page === GALLERY_ASSET ? ".asset-panel img:not(details:not([open]) *)" : "main img",
+        );
         assert.ok(shown.length > 0, `${viewport.name} ${page} shows no image`);
         for (const { image, missing } of shown)
           if (missing.length) cropped.push(`${viewport.name} ${page} ${image}: ${missing.join(", ")}`);
