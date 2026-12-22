@@ -3729,7 +3729,7 @@ function stageRow(row: StageRow, n: number, picked: string | undefined): string 
 }
 
 const LEGEND_ORDER: ChipState[] = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
-const stageLegend = `<p class="stage-legend note">${LEGEND_ORDER.map((name) => `<span><span class="state-chip stage-asset-mark s-${name}" aria-hidden="true"></span> ${esc(CHIP_LABEL[name])}</span>`).join("")}<span class="stage-legend-gate">Dashed column = a gate: assets stop until someone decides.</span></p>`;
+const stageLegend = `<p class="stage-legend note">${LEGEND_ORDER.map((name) => `<span><span class="state-chip stage-asset-mark s-${name}" aria-hidden="true"></span> ${esc(CHIP_LABEL[name])}</span>`).join("")}<span class="stage-legend-gate">Dashed stage = a gate: assets stop until someone decides.</span></p>`;
 
 function pickedStage(pipeline: PipelineState): Stage | undefined {
   const shown = shownStages(pipeline.pipeline.stages);
@@ -3883,7 +3883,7 @@ function workflowView(): string {
   const intro = (tools = "") =>
     placeIntro(
       `pipeline${pipeline ? ` version ${pipeline.version} · ${stageCount} stages` : ""}${current ? ` · ${current.assets} ${current.assets === 1 ? "asset" : "assets"}` : ""}`,
-      "One list of stages is the board, the workflow and the settings. A column is a stage: each says what it does, where it runs, who decides and where its files land.",
+      "One list of stages is the board, the pipeline and the settings. Each stage says what it does, where it runs, who decides and where its files land.",
       tools,
     );
   if (!report || !pipeline) return `${intro()}${waitingFor("queue", "Loading the pipeline…")}`;
