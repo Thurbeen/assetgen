@@ -1113,7 +1113,7 @@ function render() {
     all: () => (openAsset() !== null ? reviewView() : galleryView()),
     gallery: galleryView,
     fleet: () => (state.summary?.fleet ? agentsView() : agentsSetupView()),
-    settings: () => concernView(FIRST_SETTINGS_PAGE as Concern),
+    settings: () => concernView(FIRST_SETTINGS_PAGE),
     pipeline: pipelineView,
     "step-kinds": () => concernView("step-kinds"),
     compute: () => concernView("compute"),
@@ -1891,7 +1891,7 @@ const APP_SECTIONS: SettingsSection[] = [
   { id: "access", label: "Agents and access", hint: "what agents and people may do", href: () => ROUTE_PATH.access },
 ];
 const SETTINGS_ANCHOR_PAGE: Record<string, Route> = { compute: "rental", project: "projects" };
-const FIRST_SETTINGS_PAGE: Route = "compute";
+const FIRST_SETTINGS_PAGE: Concern = "compute";
 
 function openSettingsPage() {
   const page = SETTINGS_ANCHOR_PAGE[location.hash.slice(1)] ?? FIRST_SETTINGS_PAGE;

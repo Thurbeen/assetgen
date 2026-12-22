@@ -199,6 +199,7 @@ type Editor = {
   open: Set<string>;
   fieldError?: { stage: string; field: string; text: string };
   changedElsewhere?: number;
+  base?: number;
 };
 const editor: Editor = { problems: [], dirty: false, saving: false, next: 1, open: new Set() };
 
@@ -213,7 +214,10 @@ export async function loadPipeline(force = false) {
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
   const loaded = (await res.json()) as PipelineState;
   editor.loaded = loaded;
+  if (editor.dirty && loaded.version !== editor.base) editor.changedElsewhere = loaded.version;
   if (!editor.dirty) {
+    editor.base = loaded.version;
+    editor.changedElsewhere = undefined;
     editor.draft = clone(loaded.pipeline);
     editor.problems = loaded.problems;
     editor.dirty = false;
@@ -673,7 +677,7 @@ async function save() {
     const res = await fetch(`${base}/api/pipeline`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ pipeline: editor.draft, base: editor.loaded?.version ?? 0 }),
+      body: JSON.stringify({ pipeline: editor.draft, base: editor.base ?? 0 }),
     });
     const body = (await res.json()) as { version?: number; error?: string; current?: number };
     if (res.status === 409 && body.current !== undefined) {
@@ -696,7 +700,6 @@ async function save() {
 }
 
 async function reloadNewest() {
-  editor.changedElsewhere = undefined;
   editor.dirty = false;
   await loadPipeline(true);
   rerender();
@@ -788,6 +791,10 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
       return true;
     }
     case "pipeline-revert":
+      if (editor.changedElsewhere !== undefined) {
+        void reloadNewest();
+        return true;
+      }
       if (editor.loaded) {
         editor.draft = clone(editor.loaded.pipeline);
         editor.problems = editor.loaded.problems;

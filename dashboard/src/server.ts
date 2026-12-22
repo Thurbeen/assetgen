@@ -19,6 +19,7 @@ import { monitor } from "./monitor.ts";
 import { detect, saveProgress } from "./onboarding.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
+import { pipelineOf } from "../../core/src/pipeline.ts";
 import { defaultPipelineState } from "./pipeline.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
@@ -173,7 +174,12 @@ function sharedSnapshot(dashboard: Dashboard, config: Config, device: () => unkn
     if (!cached || Date.now() - cached.at >= PUSH_INTERVAL_MS - 100) {
       cached = {
         at: Date.now(),
-        data: JSON.stringify({ summary: summary(dashboard, config), monitor: monitor(config), device: device() }),
+        data: JSON.stringify({
+          summary: summary(dashboard, config),
+          monitor: monitor(config),
+          device: device(),
+          pipelineVersion: pipelineOf(config.store, config.project).version,
+        }),
       };
     }
     return cached.data;

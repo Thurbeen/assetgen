@@ -339,6 +339,49 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     );
   });
 
+  test("a version saved elsewhere under an unsaved draft says it changed elsewhere once the page refreshes, and saves nothing", async () => {
+    const api = `${base}/p/orchard/api/pipeline`;
+    const saved = (await (await fetch(api)).json()) as { version: number; pipeline: { stages: Stage[] } };
+    const stage = saved.pipeline.stages.find((s) => s.kind !== "gate" && s.board !== false);
+    assert.ok(stage);
+    await browser.open(`${base}/p/orchard/pipeline`, "document.querySelector('.workflow-simple [data-row]')");
+    await browser.evaluate(`document.querySelector('[data-row="${stage.id}"] [data-action="stage-pick"]').click()`);
+    const mine = stage.place === "local-cpu" ? "any" : "local-cpu";
+    const theirs = mine === "any" ? "local-gpu" : "any";
+    await browser.until(
+      `document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="${mine}"]')`,
+      "the stage's compute pills",
+    );
+    await browser.evaluate(
+      `document.querySelector('.stage-panel [data-card="compute"] [data-action="pipeline-pick"][data-value="${mine}"]').click()`,
+    );
+    await browser.until("document.querySelector('.stage-panel .pf-dirty')", "the unsaved change");
+    Object.assign(stage, { place: theirs, gpu: undefined });
+    const elsewhere = await fetch(api, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ pipeline: saved.pipeline, base: saved.version }),
+    });
+    assert.equal(elsewhere.status, 200, await elsewhere.text());
+    await browser.until(
+      `/changed elsewhere/i.test(document.querySelector('.stage-panel .pf-conflict')?.textContent ?? '')`,
+      "the changed-elsewhere note after a refresh",
+      15_000,
+    );
+    assert.equal(
+      await browser.evaluate<number>(
+        "document.querySelectorAll('.stage-panel [data-action=\"pipeline-save\"]').length",
+      ),
+      0,
+    );
+    await browser.evaluate(`document.querySelector('.stage-panel [data-action="pipeline-reload"]').click()`);
+    await browser.until(
+      `!document.querySelector('.stage-panel .pf-conflict') && document.querySelector('.stage-panel [data-card="compute"]')?.dataset.value === "${theirs}"`,
+      "the newest version in the panel",
+    );
+    assert.equal(((await (await fetch(api)).json()) as { version: number }).version, saved.version + 1);
+  });
+
   test("a version saved while Settings was open reaches the panel after moving to the Pipeline page", async () => {
     const api = `${base}/p/orchard/api/pipeline`;
     const saved = (await (await fetch(api)).json()) as { version: number; pipeline: { stages: Stage[] } };
