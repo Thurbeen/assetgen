@@ -1266,8 +1266,7 @@ function gpuSection(): string {
   const m = state.monitor;
   const c = state.summary?.counts;
   const range = `<div class="chips" role="group" aria-label="Chart range"><button class="chip" aria-pressed="${state.chartRange === 24}" data-range="24">24 h</button><button class="chip" aria-pressed="${state.chartRange === 168}" data-range="168">7 d</button></div>`;
-  const title = sectionHead("gpu", "GPU and queue", m ? range : "");
-  if (!m) return `<section id="gpu" aria-labelledby="gpu-title">${title}${waitingFor("live", "Connecting…")}</section>`;
+  if (!m) return `<section id="gpu" aria-label="GPU and queue">${waitingFor("live", "Connecting…")}</section>`;
   const cov = m.coverage;
   const pctOf = (n: number) => (cov.total ? (n / cov.total) * 100 : 0);
   const hourly = m.throughput.hourly;
@@ -1287,26 +1286,11 @@ function gpuSection(): string {
     : `<div class="card"><div class="label">${icon("gpu", "sm")} GPU</div>
         <div class="gpu" style="margin-top:8px"><span class="sw ${m.gpu.busy ? "s-busy" : "s-idle"}">${icon("gpu")}</span><div><b>${m.gpu.busy ? "In use" : "Idle"}</b> <span class="muted">${m.gpu.users.length ? `by ${m.gpu.users.length} process${m.gpu.users.length > 1 ? "es" : ""}` : ""}</span><div class="mono">${esc(m.gpu.detail)}</div></div></div>
         ${m.gpu.users.map((u) => `<div class="mono" style="margin-top:6px">${u.pid} · ${esc(u.command)}</div>`).join("")}</div>`;
-  return `<section id="gpu" aria-labelledby="gpu-title">${title}
-  <div class="cards">
+  const coverage = `<div class="grid-2">
     <div class="card"><div class="label">${icon("coverage", "sm")} Coverage</div><div class="kpi">${cov.covered}<small> / ${cov.total}</small></div>
       <div class="bar"><i style="width:${pctOf(cov.covered)}%;background:var(--moss)"></i><i style="width:${pctOf(cov.partial)}%;background:var(--gold)"></i></div>
       <div class="mono note">${cov.covered} covered · ${cov.partial} partial · ${cov.missing} missing</div></div>
-    <div class="card"><div class="label">${icon("chart", "sm")} Last hour</div><div class="kpi">${m.throughput.lastHour}<small> images</small></div>
-      <div class="mono note ${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} vs. the hour before</div></div>
-    <div class="card"><div class="label">${icon("queue", "sm")} Left in queue</div><div class="kpi">${m.pipeline.remaining}<small> images</small></div>
-      <div class="mono note">${openRows.length} manifests to run · ${m.throughput.total} drawn</div></div>
-  </div>
-  <div class="grid-2">
-    <div class="card"><div class="label">${icon("chart", "sm")} Images per hour</div>${chart(hourly)}</div>
-    <div class="card"><div class="label">${icon("queue", "sm")} Running now</div>
-      <div class="batch">${ring(progress?.expected ? progress.present / progress.expected : 0)}
-        <div><div class="batch-name">${esc(m.pipeline.current ?? "nothing running")}</div><div class="mono">${progress ? `${progress.present} of ${progress.expected} images` : ""}</div><div class="mono">queue from ${esc(m.pipeline.source)}</div></div></div>
-      <ul class="queue" data-keep-scroll="queue" aria-label="Manifests left to run">${openRows.map(queueRow).join("") || `<li class="done"><span class="s"></span><span>Nothing is queued</span><span></span></li>`}</ul>
-      ${doneRows.length ? `<details class="fold" data-fold="doneRowsOpen" ${state.doneRowsOpen ? "open" : ""}><summary>${doneRows.length} manifest${doneRows.length > 1 ? "s" : ""} done</summary><ul class="queue" data-keep-scroll="done">${doneRows.map(queueRow).join("")}</ul></details>` : ""}</div>
-  </div>
-  <div class="grid-2">
-    <div class="card"><div class="label">${icon("coverage", "sm")} Coverage by kind</div>
+    <div class="card"><div class="label">${icon("coverage", "sm")} By kind</div>
       <table class="kinds"><tr><th><span class="sr-only">icon</span></th><th scope="col">kind</th><th class="meter"><span class="sr-only">share covered</span></th><th scope="col" class="num">covered</th><th scope="col" class="num extra">partial</th><th scope="col" class="num extra">missing</th></tr>
       ${kinds
         .map(([kind, counts]) => {
@@ -1314,17 +1298,30 @@ function gpuSection(): string {
           return `<tr><td>${kindBadge(kind, "sm")}</td><td>${esc(kind)}</td><td class="meter"><div class="bar"><i style="width:${((counts.covered ?? 0) / total) * 100}%;background:var(--moss)"></i><i style="width:${((counts.partial ?? 0) / total) * 100}%;background:var(--gold)"></i></div></td><td class="num">${counts.covered ?? 0}<span class="faint"> / ${total}</span></td><td class="num extra">${counts.partial ?? 0}</td><td class="num extra">${counts.missing ?? 0}</td></tr>`;
         })
         .join("")}</table></div>
-    <div class="stack">
-      ${gpuCard}
-      <div class="card"><div class="label">${icon("qa", "sm")} QA</div>
-        <div class="kpi">${c?.openFindings ?? 0}<small> open findings</small></div>
-        <div class="mono note">${c?.waitingQa ?? 0} assets wait for QA</div><a class="link-row" href="${ROUTE_PATH.qa}" data-nav>Open the findings ${icon("next", "sm")}</a></div>
-    </div>
+  </div>`;
+  const queue = `<div class="cards">
+    <div class="card"><div class="label">${icon("chart", "sm")} Last hour</div><div class="kpi">${m.throughput.lastHour}<small> images</small></div>
+      <div class="mono note ${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} vs. the hour before</div></div>
+    <div class="card"><div class="label">${icon("queue", "sm")} Left in queue</div><div class="kpi">${m.pipeline.remaining}<small> images</small></div>
+      <div class="mono note">${openRows.length} manifests to run · ${m.throughput.total} drawn</div></div>
+    ${gpuCard}
+    <div class="card"><div class="label">${icon("qa", "sm")} QA</div>
+      <div class="kpi">${c?.openFindings ?? 0}<small> open findings</small></div>
+      <div class="mono note">${c?.waitingQa ?? 0} assets wait for QA</div><a class="link-row" href="${ROUTE_PATH.qa}" data-nav>Open the findings ${icon("next", "sm")}</a></div>
   </div>
-  ${device}
+  <div class="grid-2">
+    <div class="card"><div class="label">${icon("chart", "sm")} Images per hour</div>${range}${chart(hourly)}</div>
+    <div class="card"><div class="label">${icon("queue", "sm")} Running now</div>
+      <div class="batch">${ring(progress?.expected ? progress.present / progress.expected : 0)}
+        <div><div class="batch-name">${esc(m.pipeline.current ?? "nothing running")}</div><div class="mono">${progress ? `${progress.present} of ${progress.expected} images` : ""}</div><div class="mono">queue from ${esc(m.pipeline.source)}</div></div></div>
+      <ul class="queue" data-keep-scroll="queue" aria-label="Manifests left to run">${openRows.map(queueRow).join("") || `<li class="done"><span class="s"></span><span>Nothing is queued</span><span></span></li>`}</ul>
+      ${doneRows.length ? `<details class="fold" data-fold="doneRowsOpen" ${state.doneRowsOpen ? "open" : ""}><summary>${doneRows.length} manifest${doneRows.length > 1 ? "s" : ""} done</summary><ul class="queue" data-keep-scroll="done">${doneRows.map(queueRow).join("")}</ul></details>` : ""}</div>
+  </div>
   <div class="card"><div class="label">${icon("images", "sm")} Latest images</div>
-    <div class="strip reel" data-keep-scroll="latest">${m.latest.map((i, n) => thumb(i.path, `${i.asset} · ${i.round} · ${i.view} · ${time(i.mtime)}`, "latest", n)).join("")}</div></div>
-  </section>`;
+    <div class="strip reel" data-keep-scroll="latest">${m.latest.map((i, n) => thumb(i.path, `${i.asset} · ${i.round} · ${i.view} · ${time(i.mtime)}`, "latest", n)).join("")}</div></div>`;
+  return `<section id="gpu" aria-label="GPU and queue">${machineFold("machine:gpu", "GPU and queue", queue)}</section>
+  ${machineFold("machine:coverage", "Coverage by kind", coverage)}
+  ${device ? machineFold("machine:device", "Device details", device) : ""}`;
 }
 
 const sectionHead = (id: string, title: string, tools = "") =>
@@ -1351,12 +1348,22 @@ function machineSummary(): string {
   const spend = rentals
     ? `<div class="card machine-card"><div class="label">Spent on rented GPUs</div><div class="row machine-money"><span class="kpi">${money(rentals.spent)}</span>${rentals.ceiling === null ? "" : `<span class="muted">of a ${money(rentals.ceiling)} ceiling</span>`}</div><div class="bar" role="img" aria-label="${Math.round(share)} % of the ceiling spent"><i style="width:${share}%;background:var(--state-done-ink)"></i></div><a class="link-row" href="${ROUTE_PATH.rental}" data-nav>GPU rental settings ${icon("next", "sm")}</a></div>`
     : "";
+  const gpu = state.monitor?.gpu;
+  const queued = state.summary?.counts.states.queued ?? 0;
+  const localGpu = `<div class="card machine-card"><div class="label">Local GPU</div><span class="kpi">${gpu ? (gpu.busy ? "in use" : "idle") : "…"}</span><span class="muted">${queued} queued behind it · one GPU stage at a time</span></div>`;
   const runner = `<div class="card machine-card"><div class="label">Runner</div><span class="kpi">${running} running</span><span class="badge s-${live ? "done" : "failed"}">${live ? "reachable" : "reconnecting"}</span></div>`;
-  return `<div class="cards machine-summary">${spend}${runner}</div>`;
+  return `<div class="cards machine-summary">${spend}${localGpu}${runner}</div>`;
+}
+
+const MACHINE_ANCHORS: Record<string, string> = { rentals: "machine:rentals", gpu: "machine:gpu" };
+
+function machineFold(key: string, title: string, body: string, tools = ""): string {
+  const open = state.openFolds.has(key) || MACHINE_ANCHORS[location.hash.slice(1)] === key;
+  return `<details class="fold machine-fold" data-keep-open="${key}"${open ? " open" : ""}><summary>${esc(title)}</summary>${tools}${body}</details>`;
 }
 
 function machineView(): string {
-  return `${head()}${machineSummary()}${rentalsSection()}${gpuSection()}`;
+  return `${head(`<p class="head-counts muted">The machines and what they cost.</p>`)}${machineSummary()}${rentalsSection()}${gpuSection()}`;
 }
 
 function accountSpend(accounts: Rentals["accounts"]): string {
@@ -1378,7 +1385,7 @@ function rentalsSection(): string {
     : rentals || accounts
       ? ""
       : `<p class="mono note">No GPU rented yet.</p>`;
-  return `<section id="rentals" aria-labelledby="rentals-title">${sectionHead("rentals", "Rentals")}<div class="grid-2">${rentals}${accounts}</div>${empty}</section>`;
+  return `<section id="rentals" aria-label="Rented GPUs and spend per account">${machineFold("machine:rentals", "Rented GPUs and spend per account", `<div class="grid-2">${rentals}${accounts}</div>${empty}`)}</section>`;
 }
 
 const lightboxGroups: Record<string, { src: string; label: string }[]> = {};
@@ -1432,28 +1439,32 @@ function qaView(): string {
       src: img(p as string),
       label: `${x.asset} · ${x.view ?? ""} · ${i ? `redraw ${x.redraw?.round}` : `flagged ${x.round}`}`,
     }));
+  const open = countBy((x) => x.open);
+  const lead = open ? `${open} ${open === 1 ? "finding is" : "findings are"} open.` : "No finding is open.";
+  const statusButton = ([key, label, pred]: [string, string, (x: Finding) => boolean]) =>
+    `<button aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred)}</button>`;
+  const narrowed = [severity, kind, redrawn ? "1" : "", status === "all" ? "all" : ""].filter(Boolean).length;
   return `
-  ${head(`<span class="mono" role="status">${matches.length} of ${items.length}</span>`)}
-  <div class="filters">
+  ${head(`<p class="head-counts muted" role="status">${lead}</p>`)}
+  <div class="filters finding-tools">
     <label class="search">${icon("search", "sm")}<input type="search" id="finding-search" aria-label="Search findings" placeholder="Search asset or text" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
-    <div class="filter-row" data-keep-scroll="status" role="group" aria-label="Status">
-    ${[
-      ["open", "open & requested", (x: Finding) => x.open],
-      ["closed", "closed", (x: Finding) => x.status === "closed"],
-      ["accepted", "accepted", (x: Finding) => x.status === "accepted"],
-      ["all", "all", () => true],
-    ]
-      .map(
-        ([key, label, pred]) =>
-          `<button class="chip" aria-pressed="${status === key}" data-filter="status" data-value="${key}">${label} ${countBy(pred as (x: Finding) => boolean)}</button>`,
-      )
+    <div class="segmented" role="group" aria-label="Status">${(
+      [
+        ["open", "Open", (x: Finding) => x.open],
+        ["closed", "Closed", (x: Finding) => x.status === "closed"],
+        ["accepted", "Accepted", (x: Finding) => x.status === "accepted"],
+      ] as [string, string, (x: Finding) => boolean][]
+    )
+      .map(statusButton)
       .join("")}</div>
+    <details class="fold finding-filters" data-keep-open="finding-filters"${state.openFolds.has("finding-filters") || narrowed ? " open" : ""}><summary>Filters${narrowed ? ` · ${narrowed}` : ""}</summary>
     <div class="filter-row" data-keep-scroll="severity" role="group" aria-label="Severity and kind">
+    <button class="chip" aria-pressed="${status === "all"}" data-filter="status" data-value="all">all ${items.length}</button>
     ${(["major", "medium", "minor"] as const).map((s) => `<button class="chip sev-${s}" aria-pressed="${severity === s}" data-filter="severity" data-value="${s}">${icon(s, "sm")} ${s} ${countBy((x) => x.severity === s && (status === "all" || statusOf(x) === status))}</button>`).join("")}
     <select id="finding-kind" aria-label="Kind"><option value="">${"all kinds"}</option>${kinds.map((k) => `<option ${k === kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>
-    <button class="chip" aria-pressed="${redrawn}" data-filter="redrawn" data-value="1">${icon("eye", "sm")} redrawn only</button></div>
+    <button class="chip" aria-pressed="${redrawn}" data-filter="redrawn" data-value="1">${icon("eye", "sm")} redrawn only</button></div></details>
   </div>
-  ${shown.length ? shown.map(findingCard).join("") : `<div class="empty">${icon("empty")}<p>No finding matches these filters.</p></div>`}
+  ${shown.length ? `<div class="finding-list">${shown.map(findingCard).join("")}</div>` : `<div class="empty">${icon("empty")}<p>No finding matches these filters.</p></div>`}
   ${matches.length > shown.length ? `<div class="more"><button class="btn ghost" data-action="more">Show ${Math.min(FINDINGS_PAGE, matches.length - shown.length)} more</button></div>` : ""}`;
 }
 
@@ -1470,14 +1481,18 @@ function findingCard(x: Finding): string {
   const redraw = !x.redraw
     ? `<span class="muted">not queued for a redraw yet: no new prompt exists</span>`
     : `${x.redraw.image ? "redrawn in" : "queued for"} <b>${esc(x.redraw.round)}</b>${x.open && x.redraw.image ? ` <span class="muted">· waiting for QA to recheck</span>` : ""}`;
-  return `<article class="finding" id="finding-${esc(x.id)}">
+  const picture = before ?? after;
+  const opened = state.openFolds.has(`finding:${x.id}`) || location.hash === `#finding-${x.id}`;
+  return `<details class="finding-row" id="finding-${esc(x.id)}" data-keep-open="finding:${esc(x.id)}"${opened ? " open" : ""}>
+    <summary>${picture ? `<img class="finding-pic" loading="lazy" src="${img(picture)}" alt="">` : `<span class="finding-pic" aria-hidden="true">${icon("images", "sm")}</span>`}<b>${esc(x.asset)}</b><span class="muted ellipsis finding-what">${esc((x.what ?? "no description in the findings file").replace(/\.$/, ""))}</span><span class="chip sev-${esc(x.severity)}">${esc(x.severity)}</span></summary>
+    <article class="finding">
     <div>${visual}</div>
     <div>
       <h3>${kindIcon(x.kind)}${esc(x.asset)} ${x.view ? `<span class="chip">${esc(x.view)}</span>` : ""}<span class="chip sev-${esc(x.severity)}">${icon((["major", "medium", "minor"].includes(x.severity ?? "") ? x.severity : "minor") as IconKey, "sm")} ${esc(x.severity)}</span><span class="chip ${statusClass}">${icon(x.open ? "hourglass" : "approved", "sm")} ${esc(x.status)}</span><span class="mono">pass ${esc(x.pass ?? "?")} · ${esc(x.id)}</span></h3>
       <p class="what">${esc((x.what ?? "no description in the findings file").replace(/\.$/, ""))}.</p>
       <dl class="kv"><dt>requested change</dt><dd>${esc(x.fix ?? "none recorded")}</dd><dt>redraw</dt><dd>${redraw}</dd></dl>
       ${x.redraw?.prompt ? `<details class="prompt"><summary>${icon("prompt", "sm")} Prompt used <span class="mono">${esc(x.redraw.promptSource)}</span></summary><p>${esc(x.redraw.prompt)}</p></details>` : x.redraw ? `<p class="mono">no prompt found for this round in the manifests</p>` : ""}
-    </div></article>`;
+    </div></article></details>`;
 }
 
 type AssetStatus = "to-review" | "partly" | "waiting" | "approved" | "not-ready";
@@ -3412,7 +3427,7 @@ function deviceView(): string {
       <div class="kpi">${gb(d.disk.free)}<small> free of ${gb(d.disk.total)}</small></div>${meter(diskUsed, diskUsed > 90 ? "var(--blood)" : "var(--gold)")}
       <div class="mono" style="margin-top:6px">${diskUsed} % used · up ${uptimeText(d.uptime)}</div></div>`
     : "";
-  return `<h2 class="section">${icon("gpu")} Device</h2><div class="cards device">${gpuCard}${cpuCard}${memoryCard}${diskCard}</div>`;
+  return `<div class="cards device">${gpuCard}${cpuCard}${memoryCard}${diskCard}</div>`;
 }
 
 function danglingTag(text: string): string | undefined {

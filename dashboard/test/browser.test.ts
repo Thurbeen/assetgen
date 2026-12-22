@@ -524,10 +524,10 @@ describe("thurcast dashboard in a browser", {
 
     await at(phones[0], "/monitor/qa");
     await browser.evaluate(
-      "(() => { const row = document.querySelectorAll('.filter-row')[1]; row.scrollLeft = 120; })()",
+      "(() => { document.querySelector('.finding-filters').open = true; document.querySelector('.filter-row').scrollLeft = 120; })()",
     );
     await browser.evaluate("document.querySelector('[data-filter=redrawn]').click()");
-    assert.equal(await browser.evaluate("document.querySelectorAll('.filter-row')[1].scrollLeft"), 120);
+    assert.equal(await browser.evaluate("document.querySelector('.filter-row').scrollLeft"), 120);
     await browser.evaluate("document.querySelector('[data-filter=redrawn]').click()");
 
     await at(desktop, "/monitor/qa");

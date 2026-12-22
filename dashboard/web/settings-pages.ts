@@ -91,11 +91,11 @@ function projectRow(state: AppSettings, root: AppSettings["roots"][number], look
   const count = root.exists ? plural(root.assets, "asset") : "the store is missing";
   return `<li class="project-row" data-project="${esc(root.id)}">
 ${look.mark(root.id, root.title)}
-<div><b>${esc(root.title)}</b><span class="mono dim">${esc(where)}</span><span class="dim">profile ${esc(root.profile ?? "not set")}</span>${root.idHint ? `<small class="pf-warn" role="note">${esc(root.idHint)}</small>` : ""}</div>
+<div><b>${esc(root.title)}</b><span class="mono dim">${esc(where)}</span>${root.idHint ? `<small class="pf-warn" role="note">${esc(root.idHint)}</small>` : ""}</div>
 <span class="shelf">${root.pictures.map((path) => look.picture(root.id, path)).join("")}</span>
 <span class="dim project-count">${count}</span>
 <details class="row-fold project-folders" data-keep-open="project:${esc(root.id)}"${look.opened(`project:${root.id}`) ? " open" : ""}><summary class="btn" aria-label="Edit the folders of ${esc(root.title)}">Edit</summary>
-<div class="folders">${projectFolders(state, root)}</div></details></li>`;
+<p class="dim project-profile">profile ${esc(root.profile ?? "not set")}</p><div class="folders">${projectFolders(state, root)}</div></details></li>`;
 }
 
 export function projectsBody(state: AppSettings, look: ProjectsLook): string {
