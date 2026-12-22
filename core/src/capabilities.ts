@@ -404,7 +404,7 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/batches/resume": '{"batch":"BATCH"}',
   "POST /api/batches/stop-after": '{"batch":"BATCH","stage?":"STAGE"}',
   "POST /api/decisions":
-    '{"asset":"ASSET","round":"ROUND","decision":"approve|comment","comment?":"TEXT","view_comments?":{"VIEW":"TEXT"}}',
+    '{"asset":"ASSET","round":"ROUND","decision":"approve|comment","comment?":"TEXT","view_comments?":{"VIEW":"TEXT"},"text?":"TEXT"}',
   "POST /api/designs/pick": '{"asset":"ASSET","round":"ROUND","design":1,"replace?":true,"restore?":true}',
   "POST /api/fleet/cancel": '{"id":"ID"}',
   "POST /api/fleet/dispatch": '{"id":"ID"}',
@@ -434,7 +434,7 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/settings/rental/order": '{"order":["ID"]}',
   "POST /api/settings/rentals": '{"enabled":true}',
   "POST /api/settings/rental-test": "{}",
-  "POST /api/settings/roots": '{"store?":"PATH","bulk?":"PATH","bulkRoot?":"PATH","check?":true,"confirmEmpty?":true}',
+  "POST /api/settings/roots": '{"store|bulk|bulkRoot":"PATH","check?":true,"confirmEmpty?":true}',
   "POST /api/stage-reviews":
     '{"asset":"ASSET","round":"ROUND","stage":"STAGE","decision":"approved|redo|qa-passed","comment?":"TEXT","seed?":1,"try?":1}',
   "POST /api/stages/only": '{"asset":"ASSET","stage":"STAGE"}',

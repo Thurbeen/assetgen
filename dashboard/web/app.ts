@@ -671,7 +671,7 @@ async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(BASE + path);
   if (!res.ok) {
     const { error } = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(error ?? `${path}: ${res.status}`);
+    throw new Error(error || `${path}: ${res.status}`);
   }
   return res.json() as Promise<T>;
 }

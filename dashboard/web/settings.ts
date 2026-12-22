@@ -56,7 +56,7 @@ export function initSettings(options: {
 const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(bytes / GIGABYTE).toFixed(1)} GB`);
 
 const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
-  `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
+  `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}" aria-label="Change the ${FIELD_NAME[field]}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
 
 export function storageFacts(state: SettingsState, project: string | undefined) {
   const root = state.roots.find((r) => r.id === project) ?? state.roots[0];
