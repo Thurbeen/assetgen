@@ -12,7 +12,7 @@ const MAX_OPEN_TERMINALS = 4;
 
 let open = 0;
 const children = new Set<ReturnType<typeof spawn>>();
-const streams = new Map<string, { child: ReturnType<typeof spawn>; who: string }>();
+const streams = new Map<string, { child: ReturnType<typeof spawn>; who: string; typing: boolean }>();
 const MAX_QUEUED_BYTES = 1 << 20;
 
 export function stopTerminals() {
@@ -49,7 +49,7 @@ function relay(res: ServerResponse, type: number, payload: Buffer): boolean {
 
 const validSize = (value: unknown) => Number.isInteger(value) && (value as number) >= 10 && (value as number) <= 500;
 
-export async function terminalInput(body: unknown, who: string, typing: boolean) {
+export async function terminalInput(body: unknown, who: string) {
   const { id, input, paste, resize } = (body ?? {}) as {
     id?: unknown;
     input?: unknown;
@@ -59,7 +59,7 @@ export async function terminalInput(body: unknown, who: string, typing: boolean)
   const opened = typeof id === "string" ? streams.get(id) : undefined;
   if (!opened) throw new Refused(404, "no such terminal");
   if (opened.who !== who) throw new Refused(403, "this terminal belongs to another caller");
-  const { child } = opened;
+  const { child, typing } = opened;
   const frames: Buffer[] = [];
   if (typeof input === "string" && input) frames.push(frame(Up.input, input));
   if (typeof paste === "string" && paste) frames.push(frame(Up.paste, paste));
@@ -119,7 +119,7 @@ export async function terminal(
   const child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "ignore"] });
   stream = child;
   children.add(child);
-  streams.set(id, { child, who });
+  streams.set(id, { child, who, typing });
   child.on("exit", () => {
     children.delete(child);
     streams.delete(id);

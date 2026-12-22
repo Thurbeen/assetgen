@@ -105,7 +105,7 @@ Who may act:
 
 - A login in `access.tailnet_logins`, read from `Tailscale-User-Login` only on a connection from loopback, which is where `tailscale serve` connects from.
 - A caller sending the content of `access.secret_file` as `X-Thurcast-Secret`. The file is read on every request, so it changes without a restart.
-- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`; then any caller above may, after clicking Type into this session and confirming. A caller that may not type sees the session read-only, at the session's size scaled into the dock, and cannot resize it.
+- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`; then any caller above may, after clicking Type into this session and confirming. A caller that may not type sees the session read-only, at the session's size scaled into the dock. Fleet's stream sends its first screen only after a size, so opening a terminal resizes the session once; after that, a caller that may not type cannot resize it.
 
 Every Fleet and settings request also needs `X-Thurcast-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
 

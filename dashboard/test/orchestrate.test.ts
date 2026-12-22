@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 import type { IncomingMessage } from "node:http";
 import { caller, identityOf } from "../src/orchestrate.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { fakeStream, frame, stalledStream } from "./fleet-stream.ts";
+import { fakeStream, frame, parseFrames, stalledStream } from "./fleet-stream.ts";
 
 const SECRET = "s3cret-for-tests";
 const LOGIN = "someone@example.test";
@@ -304,6 +304,7 @@ describe("Fleet orchestration, switched on", () => {
     const recordedStdin = () =>
       existsSync(join(root, "stdin.bin")) ? readFileSync(join(root, "stdin.bin")) : Buffer.alloc(0);
     for (let i = 0; i < 100 && !recordedStdin().includes(detached); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(recordedStdin().includes(detached), "the watched stream detached");
     rmSync(join(root, "stdin.bin"));
     assert.match(ready, /^event: ready\ndata: \{"id":"[0-9a-f]{32}","typing":false,"app":false\}/);
     const neighbour = await fetch(`${base}/api/fleet/terminal?task=neighbour-task&cols=80&rows=24`, {
@@ -694,6 +695,26 @@ describe("typing into a terminal", () => {
     const opening = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
     assert.deepEqual(await recorded(root, opening.length), opening);
     terminal.close();
+  });
+
+  test("a Task with no project label is only watched: even a caller who may type cannot send it a key or a size", async () => {
+    const { root, base } = await setup({ terminal_input: true });
+    for (const secret of [SECRET, APP_TOKEN]) {
+      const controller = new AbortController();
+      const res = await fetch(`${base}/api/fleet/terminal?task=stranger-task&cols=100&rows=30`, {
+        headers: headers(secret),
+        signal: controller.signal,
+      });
+      const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+      const ready = Buffer.from((await reader.read()).value ?? []).toString("utf8");
+      const id = /"id":"([0-9a-f]{32})"/.exec(ready)?.[1];
+      assert.match(ready, /"typing":false/);
+      assert.equal((await send(base, secret, { id, input: "rm -rf\r" })).status, 403);
+      assert.equal((await send(base, secret, { id, resize: { rows: 20, cols: 90 } })).status, 403);
+      controller.abort();
+    }
+    const opening = frame(0x83, JSON.stringify({ rows: 30, cols: 100 }));
+    assert.ok(!parseFrames(await recorded(root, opening.length)).some((f) => f.type === 0x81));
   });
 
   test("with terminal_input set, any allowed caller may type", async () => {

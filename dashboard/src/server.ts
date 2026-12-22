@@ -305,12 +305,7 @@ async function fleetRoute(config: Config, action: string, url: URL, req: Incomin
     return await terminal(config, task, who, kind === "project" && mayType(who, control), url, req, res);
   }
   if (req.method === "POST" && action === "terminal/input")
-    return await postJson(
-      req,
-      res,
-      (body) => terminalInput(body, who, mayType(who, control)),
-      MAX_TERMINAL_INPUT_BYTES,
-    );
+    return await postJson(req, res, (body) => terminalInput(body, who), MAX_TERMINAL_INPUT_BYTES);
   if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
   return send(res, 405, "text/plain", "method not allowed");
 }

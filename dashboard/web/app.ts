@@ -462,7 +462,7 @@ const state = {
   inbox: undefined as Inbox | undefined,
   fleet: undefined as FleetTask[] | undefined,
   otherAgents: [] as FleetTask[],
-  otherAgentsOpen: false,
+  otherAgentsOpen: undefined as boolean | undefined,
   agentAccess: undefined as AgentAccess | undefined,
   start: undefined as StartReport | undefined,
   switcherOpen: false,
@@ -1957,7 +1957,7 @@ const selectedAgent = () => {
 
 function otherAgents(selected: FleetTask | undefined): string {
   if (!state.otherAgents.length) return "";
-  const open = state.otherAgentsOpen || state.otherAgents.some((t) => t.name === selected?.name);
+  const open = state.otherAgentsOpen ?? state.otherAgents.some((t) => t.name === selected?.name);
   return `<details class="agent-others"${open ? " open" : ""}><summary>Other agents (${state.otherAgents.length})</summary><p class="note">Fleet Tasks with no project label.</p><nav aria-label="Other agents">${state.otherAgents
     .map((t) => agentCard(t, t.name === selected?.name))
     .join("")}</nav></details>`;
