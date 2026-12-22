@@ -2565,7 +2565,8 @@ function closeRowMenusOutside(target: Node) {
 
 function closeRowMenuOnEscape(): boolean {
   const menus = openRowMenus();
-  const menu = menus.find((m) => m.contains(document.activeElement)) ?? menus[0];
+  const focusIdle = !document.activeElement || document.activeElement === document.body;
+  const menu = menus.find((m) => m.contains(document.activeElement)) ?? (focusIdle ? menus[0] : undefined);
   if (!menu) return false;
   menu.open = false;
   menu.querySelector<HTMLElement>(":scope > summary")?.focus();
