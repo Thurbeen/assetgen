@@ -326,12 +326,11 @@ describe("the workflow view", () => {
       assert.ok(simple.rows.includes("Adapter loop"), `steps outside the pipeline keep a row: ${simple.rows.join()}`);
       assert.match(simple.reason, /waits for a rental/);
       const row = await browser.evaluate<[string, string]>(chipOf('[data-row="gate-1"]'));
-      assert.deepEqual(
-        await browser.evaluate(chipOf('[data-row="gate-2"]')),
-        ["waiting-for-you", "waiting for you"],
-        "each gate of the pipeline is its own row",
-      );
-      assert.deepEqual(row, ["waiting-for-you", "waiting for you"]);
+      const second = await browser.evaluate<[string, string]>(chipOf('[data-row="gate-2"]'));
+      assert.equal(second[0], "waiting-for-you", "each gate of the pipeline is its own row");
+      assert.match(second[1], /waiting for you$/);
+      assert.equal(row[0], "waiting-for-you");
+      assert.match(row[1], /waiting for you$/);
 
       await browser.evaluate(`${showSteps}.focus(); ${showSteps}.click()`);
       await browser.until("document.querySelector('.graph-node')", "the graph");

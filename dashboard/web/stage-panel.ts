@@ -10,6 +10,8 @@ export type StagePanelContext = {
   pills: Partial<Record<Concern, string>>;
   status: string;
   editable: boolean;
+  here: string;
+  now: string;
 };
 
 type Card = {
@@ -106,11 +108,20 @@ function cards(stage: Stage, context: StagePanelContext): Card[] {
 }
 
 const card = (c: Card, context: StagePanelContext) =>
-  `<div class="stage-answer" data-card="${c.id}" data-value="${esc(c.value)}"><p class="stage-answer-q">${ic(c.icon)} ${esc(c.question)}</p><p class="stage-answer-v">${esc(c.shown)}</p><p class="note">${esc(c.note)}</p><a href="${esc(context.hrefs[c.concern])}" data-nav>Change in Settings › ${esc(CONCERN_LABELS[c.concern])}</a>${context.pills[c.concern] ?? ""}</div>`;
+  `<div class="stage-answer" data-card="${c.id}" data-value="${esc(c.value)}" title="${esc(c.note)}"><span class="stage-answer-q">${ic(c.icon)} ${esc(c.question)}</span>${context.pills[c.concern] ?? `<span class="stage-answer-v">${esc(c.shown)}</span>`}<p class="sr-only">${esc(c.note)}</p></div>`;
 
-const headNote = (context: StagePanelContext) =>
-  context.status ||
-  `<p class="note">${context.editable ? "Pick an answer to change it here, then save it as a new version. Each answer also has its own page in Settings; limits and routing too." : "Read-only: this store is not a runner store. Each answer has its own page in Settings."}</p>`;
+const saveRow = (context: StagePanelContext) =>
+  `<div class="stage-save">${
+    context.status ||
+    (context.editable
+      ? `<button type="button" class="btn" disabled>Nothing to save yet</button>`
+      : `<p class="note">Read-only: this store is not a runner store.</p>`)
+  }</div>`;
+
+const settingsLinks = (context: StagePanelContext) =>
+  `<p class="stage-settings note">Change in Settings: ${(Object.keys(CONCERN_LABELS) as Concern[])
+    .map((c) => `<a href="${esc(context.hrefs[c])}" data-nav data-concern="${c}">${esc(CONCERN_LABELS[c])}</a>`)
+    .join(" · ")}</p>`;
 
 function limits(stage: Stage): [string, string][] {
   if (stage.kind === "gate")
@@ -139,18 +150,18 @@ export function stagePanel(stage: Stage, context: StagePanelContext): string {
     file: `# stage ${stage.id} of the newest version\n${JSON.stringify(stage, null, 2)}`,
   });
   return `<section class="stage-panel panel" aria-label="Selected stage" data-stage="${esc(stage.id)}">
-<div class="stage-panel-head"><div><p class="mono stage-panel-n">Stage ${n} of ${context.stages.length} · id ${esc(stage.id)}</p><h2>${esc(stage.label)}</h2></div>
-${headNote(context)}</div>
+<div class="stage-panel-head"><div><p class="mono stage-panel-n">Stage ${n} of ${context.stages.length}${context.now ? ` · ${esc(context.now)}` : ""}</p><h2>${esc(stage.label)}</h2></div>
+<button type="button" class="btn ghost" data-action="stage-close" aria-label="Close ${esc(stage.label)}">Close</button></div>
 <div class="stage-answers">${cards(stage, context)
     .map((c) => card(c, context))
     .join("")}</div>
-<div class="stage-limits">${limits(stage)
+${context.here}
+<details class="fold stage-limits-fold"><summary>Limits and routing</summary><div class="stage-limits">${limits(stage)
     .map(
       ([k, v]) => `<span class="stage-limit"><span class="note">${esc(k)}</span> <b class="mono">${esc(v)}</b></span>`,
     )
-    .join(
-      "",
-    )}<a href="${esc(context.hrefs.limits)}" data-nav>${ic("advanced")} Change in Settings › ${CONCERN_LABELS.limits}</a></div>
-${doorsPanel(doors, "The same stage for an agent")}
+    .join("")}</div>${settingsLinks(context)}</details>
+<details class="fold stage-agents-fold"><summary>For agents: file, command, route</summary>${doorsPanel(doors, "The same stage for an agent")}</details>
+${saveRow(context)}
 </section>`;
 }

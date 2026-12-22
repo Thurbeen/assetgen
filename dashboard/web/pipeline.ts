@@ -336,7 +336,7 @@ function problemList(problems: Problem[]) {
 }
 
 const rowAction = (action: string, key: IconKey, label: string, disabled: boolean) =>
-  `<button type="button" class="btn ghost icon" data-action="${action}" aria-label="${esc(label)}" title="${esc(label)}"${disabled ? " disabled" : ""}>${ic(key)}</button>`;
+  `<button type="button" class="btn ghost" data-action="${action}"${disabled ? " disabled" : ""}>${ic(key)} ${esc(label)}</button>`;
 
 function stageRow(stage: Stage, index: number, count: number, editable: boolean): string {
   const gate = stage.kind === "gate";
@@ -352,12 +352,12 @@ function stageRow(stage: Stage, index: number, count: number, editable: boolean)
 <button type="button" class="pl-name" data-action="pipeline-select" aria-pressed="${stage.id === editor.selected}">
 ${stageIcon(stage)}<b>${index + 1}. ${name}</b><span class="muted">${kind}${place ? ` · ${esc(place)}` : ""}${flow}${stage.board === false ? " · hidden on the board" : ""}</span>
 <span class="mono muted">${esc(stage.steps.join(", ") || "no step")}</span>${mine.length ? problemList(mine) : ""}</button>
-<span class="pl-order">
+<details class="row-menu pl-order"><summary class="btn ghost icon" aria-label="More for ${name}: move, duplicate, remove" title="More for ${name}">⋯</summary><div class="row-menu-list">
 ${rowAction("pipeline-up", "up", `Move ${stage.label} up`, !editable || index === 0)}
 ${rowAction("pipeline-down", "down", `Move ${stage.label} down`, !editable || index === count - 1)}
 ${rowAction("pipeline-duplicate", "copy", `Duplicate ${stage.label}`, !editable)}
 ${rowAction("pipeline-remove", "remove", `Remove ${stage.label}`, !editable)}
-</span></li>`;
+</div></details></li>`;
 }
 
 function stepsEditor(stage: Stage, steps: string[], off: string): string {
@@ -654,9 +654,11 @@ ${saveBar(state)}
 
 function refocus(stage: string | undefined, action: string) {
   const row = document.querySelector<HTMLElement>(`.pl-row[data-stage="${CSS.escape(stage ?? "")}"]`);
+  const menu = row?.querySelector<HTMLDetailsElement>("details.row-menu");
+  if (menu) menu.open = true;
   const button =
     row?.querySelector<HTMLButtonElement>(`[data-action="${action}"]:not(:disabled)`) ??
-    row?.querySelector<HTMLButtonElement>(".pl-order button:not(:disabled)");
+    row?.querySelector<HTMLButtonElement>(".pl-order summary");
   button?.focus();
 }
 
@@ -819,11 +821,7 @@ export function handlePipelineAction(action: string | undefined, target: HTMLEle
         target.closest("[aria-pressed]")?.getAttribute("aria-pressed") === "true"
       )
         return true;
-      const record = stage as Record<string, unknown>;
-      if (pill.value) record[key] = pill.value;
-      else delete record[key];
-      if (key === "place" && pill.value !== "local-gpu") delete stage.gpu;
-      changed();
+      applyPick(stage, key, pill.value);
       return true;
     }
   }
@@ -872,6 +870,14 @@ function toggleGate(stage: Stage, on: boolean) {
   changed();
 }
 
+function applyPick(stage: Stage, key: string, value: string | undefined) {
+  const record = stage as Record<string, unknown>;
+  if (value) record[key] = value;
+  else delete record[key];
+  if (key === "place" && value !== "local-gpu") delete stage.gpu;
+  changed();
+}
+
 /** Applies a changed field. Returns false when the event is not the editor's. */
 export function handlePipelineChange(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return false;
@@ -885,6 +891,11 @@ export function handlePipelineChange(target: EventTarget | null): boolean {
     return true;
   }
   const stage = stageFor(target);
+  const picked = target.dataset.pickField;
+  if (picked) {
+    if (stage && PICKED.has(picked)) applyPick(stage, picked, target.value);
+    return true;
+  }
   if (target.dataset.pipelineCheck === "gate") {
     if (stage) toggleGate(stage, (target as HTMLInputElement).checked);
     return true;
@@ -974,7 +985,7 @@ type ConcernPage = {
   shows: (stage: Stage) => boolean;
   sub?: (stage: Stage) => string;
   facts: (stages: Stage[], state: PipelineState, context: PipelineContext) => Fact[];
-  cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext) => Cells;
+  cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext, pick?: Pick) => Cells;
   doors: (state: PipelineState, context: PipelineContext, extra?: ConcernExtra) => Doors;
 };
 
@@ -993,13 +1004,20 @@ const text = (field: string, value: string | undefined, label: string, off: stri
 const number = (stage: Stage, key: (typeof NUMBERS)[number][0], label: string, min: number, off: string) =>
   `<input type="number" min="${min}" step="${key === "cost_cap" ? "0.5" : "1"}" data-pipeline-field="${key}" value="${esc(stage[key] ?? "")}" aria-label="${esc(`${label} of ${stage.label}`)}"${off}>`;
 
-const pills = (
+type Pick = (
   field: string,
   current: string | undefined,
   items: readonly (readonly [string, string])[],
   label: string,
   off: string,
-) =>
+) => string;
+
+const pickSelect: Pick = (field, current, items, label, off) =>
+  `<select class="pf-pick" data-pick-field="${field}" aria-label="${esc(label)}"${off}>${items
+    .map(([value, name]) => option(value, name, current))
+    .join("")}</select>`;
+
+const pills: Pick = (field, current, items, label, off) =>
   `<div class="pf-pills" role="group" aria-label="${esc(label)}">${items
     .map(
       ([value, name]) =>
@@ -1091,12 +1109,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         "a stage with no kind shows the plain stage icon",
       ),
     ],
-    cells: (stage, off) =>
+    cells: (stage, off, _state, _context, pick = pills) =>
       stage.kind === "gate"
         ? { info: esc(stage.steps.join(", ")), choice: `<b>Review</b>`, note: "Fixed for a gate" }
         : {
             info: esc(stage.steps.join(", ")),
-            choice: pills(
+            choice: pick(
               "step_kind",
               stage.step_kind,
               [["", "Not set"], ...KIND_PILLS],
@@ -1131,11 +1149,11 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         "cut-out, retopology, bake and rig need no GPU",
       ),
     ],
-    cells: (stage, off, _state, context) => {
+    cells: (stage, off, _state, context, pick = pills) => {
       const rentedOff = stage.place === "rented-gpu" && context.rentals === false;
       return {
         info: esc(stage.steps.join(", ")),
-        choice: pills(
+        choice: pick(
           "place",
           stage.place,
           [
@@ -1181,9 +1199,9 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         fact("A gate", "is a stage", "add, move or remove gates on the Pipeline page"),
       ];
     },
-    cells: (stage, off) => ({
+    cells: (stage, off, _state, _context, pick = pills) => ({
       info: text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
-      choice: pills(
+      choice: pick(
         "decides",
         stage.decides ?? "owner",
         [
@@ -1213,9 +1231,9 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
     heads: ["Stage", "Hands on", "Outputs go to", "Folder"],
     shows: runs,
     facts: () => [],
-    cells: (stage, off, _state, context) => ({
+    cells: (stage, off, _state, context, pick = pills) => ({
       info: esc(stage.output ?? "—"),
-      choice: pills(
+      choice: pick(
         "storage",
         stage.storage,
         [DEFAULT_PILL, ["store", "Store"], ["bulk", "Bulk"]],
@@ -1256,12 +1274,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         ),
       ];
     },
-    cells: (stage, off) => ({
+    cells: (stage, off, _state, _context, pick = pills) => ({
       info:
         stage.kind === "gate"
           ? `<span class="pf-note">A gate makes no tries; it waits for its decider</span>`
           : `<div class="pf-limits">${NUMBERS.map(([key, , min]) => labelled(LIMIT_LABELS[key], number(stage, key, LIMIT_LABELS[key], min, off))).join("")}</div>`,
-      choice: pills("on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
+      choice: pick("on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
       note: select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
     }),
     doors: (state, context) =>
@@ -1325,7 +1343,7 @@ export function stageEdit(id: string, context: PipelineContext): StageEdit | und
   const pills = Object.fromEntries(
     PANEL_CONCERNS.filter((concern) => editedOnPanel(concern, stage)).map((concern) => [
       concern,
-      `<div class="pf-row" data-stage="${esc(stage.id)}">${CONCERNS[concern].cells(stage, off, state, context).choice}</div>`,
+      `<div class="pf-row" data-stage="${esc(stage.id)}">${CONCERNS[concern].cells(stage, off, state, context, pickSelect).choice}</div>`,
     ]),
   );
   return { stage, pills, status };

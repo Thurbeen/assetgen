@@ -12,6 +12,7 @@ export type GraphAsset = {
   detail: string;
   ready: boolean;
   url: string;
+  picture?: string;
   percent?: number;
   ahead?: number;
 };

@@ -33,21 +33,24 @@ describe("a stage with many assets on the Pipeline page", {
     dashboard?.server.kill();
   });
 
-  test("lists three assets and how many more, so the stage panel shows above the fold", async () => {
-    await browser.open(
-      `${dashboard.base}/p/demo/pipeline`,
-      "document.querySelector('.stage-assets') && document.querySelector('.stage-panel')",
+  test("a station shows three pictures and how many more, and the panel says how many are here now", async () => {
+    await browser.open(`${dashboard.base}/p/demo/pipeline`, "document.querySelector('.station .station-pics .pic')");
+    const stations = await browser.evaluate<{ row: string; shown: number; more: string }[]>(
+      `[...document.querySelectorAll('.station')].map((s) => ({ row: s.dataset.row, shown: s.querySelectorAll('.station-pics .pic').length, more: s.querySelector('.station-pics .more')?.textContent ?? '' }))`,
     );
-    const lists = await browser.evaluate<{ shown: number; more: string; href: string }[]>(
-      `[...document.querySelectorAll('.stage-assets')].map((ul) => ({ shown: ul.querySelectorAll('[data-asset]').length, more: ul.querySelector('.stage-assets-more')?.textContent ?? '', href: ul.querySelector('.stage-assets-more a')?.getAttribute('href') ?? '' }))`,
-    );
-    const full = lists.find((list) => list.more);
-    assert.ok(full, JSON.stringify(lists));
+    const full = stations.find((s) => s.more);
+    assert.ok(full, JSON.stringify(stations));
     assert.equal(full.shown, 3);
-    assert.match(full.more, /and 5 more/);
-    assert.match(full.href, /\/assets/);
-    for (const list of lists) assert.ok(list.shown <= 3, JSON.stringify(list));
-    const top = await browser.evaluate<number>(`document.querySelector('.stage-panel').getBoundingClientRect().top`);
-    assert.ok(top < DESKTOP.height, `the stage panel starts at ${top}px`);
+    assert.equal(full.more, "+5");
+    for (const s of stations) assert.ok(s.shown <= 3, JSON.stringify(s));
+    await browser.evaluate(`document.querySelector('[data-row="${full.row}"] [data-action="stage-pick"]').click()`);
+    await browser.until(`document.querySelector('.stage-panel .stage-here')`, "the stage panel");
+    const here = await browser.evaluate<{ text: string; href: string; top: number }>(`(() => {
+      const here = document.querySelector('.stage-panel .stage-here');
+      return { text: here.textContent, href: here.querySelector('a.btn')?.getAttribute('href') ?? '', top: document.querySelector('.stage-panel').getBoundingClientRect().top };
+    })()`);
+    assert.match(here.text, /8 here now/);
+    assert.match(here.href, /\/assets/);
+    assert.ok(here.top < DESKTOP.height, `the stage panel starts at ${here.top}px`);
   });
 });
