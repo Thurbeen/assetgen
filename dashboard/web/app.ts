@@ -1817,7 +1817,7 @@ function boardRow(asset: string) {
   return rows.get(asset);
 }
 
-type Tile = { asset: string; kind?: string; image?: string; status?: AssetStatus; qa?: QaStatus };
+type Tile = { asset: string; kind?: string; image?: string; status?: AssetStatus };
 
 function assetTiles(): Tile[] {
   const reviewed: Tile[] = filteredAssets().map((a) => ({
@@ -1825,7 +1825,6 @@ function assetTiles(): Tile[] {
     kind: a.kind,
     image: a.views[Object.keys(a.views)[0] ?? ""]?.path,
     status: a.status,
-    qa: a.qa,
   }));
   const f = filters();
   if (f.get("status") || PRESET_STATUS[route()] || f.get("qa") || f.get("assets")) return reviewed;
@@ -1874,7 +1873,7 @@ function assetTile(t: Tile): string {
   return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
       <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(path, 160)}" alt="">` : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`}</span>
       <span class="asset-name">${esc(t.asset)}</span>
-      <span class="asset-chips">${row ? stateChip(row.state) : ""}${t.status ? statusChip(t.status) : ""}${t.qa === "open" ? `<span class="chip status-open">${icon("alert", "sm")} QA</span>` : ""}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}</span>
       ${stageStrip(t.asset)}</a>`;
 }
 

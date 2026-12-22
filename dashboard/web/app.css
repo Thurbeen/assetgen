@@ -5157,12 +5157,13 @@ div.stage-col {
     pointer-events: none;
   }
   .rv-film {
-    overflow-x: auto;
-    padding-top: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 4px 4px;
   }
   .inbox-item {
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
   }
   .rv .inbox-detail {
     overflow: visible;
@@ -6009,8 +6010,10 @@ div.stage-col {
   gap: 8px;
 }
 .next-minis .pic {
-  width: 56px;
-  height: 56px;
+  flex: 0 1 56px;
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 1;
 }
 .next-body .btn.approve {
   align-self: flex-start;
@@ -6179,7 +6182,7 @@ div.stage-col {
 }
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
   gap: 18px 14px;
 }
 .gallery-tile {
@@ -6224,9 +6227,30 @@ div.stage-col {
   flex-wrap: wrap;
   gap: 4px;
 }
-.gallery-tile .chip {
-  padding: 1px 7px;
-  font-size: 11px;
+.gallery-tile .asset-chips > * {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+}
+.gallery-tile .asset-chips > .s-queued {
+  color: var(--state-queued-line);
+}
+.gallery-tile .asset-chips > .s-running {
+  color: var(--state-running-line);
+}
+.gallery-tile .asset-chips > .s-waiting-for-you {
+  color: var(--state-waiting-for-you-line);
+}
+.gallery-tile .asset-chips > .s-blocked {
+  color: var(--state-blocked-line);
+}
+.gallery-tile .asset-chips > .s-done {
+  color: var(--state-done-line);
+}
+.gallery-tile .asset-chips > .s-failed {
+  color: var(--state-failed-line);
 }
 .assets-more {
   display: flex;
