@@ -6441,12 +6441,12 @@ div.stage-col {
   font-size: 44px;
   line-height: 1;
 }
-.meter {
+.rental-spend .meter {
   height: 10px;
   border-radius: 6px;
   background: var(--g3);
 }
-.meter > span {
+.rental-spend .meter > span {
   display: block;
   height: 100%;
   border-radius: 6px;

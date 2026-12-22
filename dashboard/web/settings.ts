@@ -83,8 +83,8 @@ export function projectFolders(state: SettingsState, root: Root): string {
   return `${store}${bulk}${warn}<p class="dim">${changeNote(state)}</p>`;
 }
 
-export const bulkRootFold = (state: SettingsState, project: string) =>
-  `<details class="fold bulk-root"><summary>Default bulk root: <span class="mono">${esc(state.bulkRoot ?? "none")}</span></summary>
+export const bulkRootFold = (state: SettingsState, project: string, open: boolean) =>
+  `<details class="fold bulk-root" data-keep-open="bulk-root"${open ? " open" : ""}><summary>Default bulk root: <span class="mono">${esc(state.bulkRoot ?? "none")}</span></summary>
 ${folderLine("Default root", state.bulkRoot ?? "none", "a new project's bulk folder goes under it", changeButton(state, "bulkRoot", project, state.bulkRoot))}</details>`;
 
 type Fact = { k: string; v: string; note: string; warn?: string };

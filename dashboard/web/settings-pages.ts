@@ -95,7 +95,7 @@ const configName = (state: SettingsState) => state.configFile ?? "the dashboard 
 
 export type ProjectsLook = {
   current: string;
-  mark: (id: string, name: string) => string;
+  opened: (fold: string) => boolean;
   picture: (project: string, path: string) => string;
 };
 
@@ -107,7 +107,7 @@ ${look.mark(root.id, root.title)}
 <div><b>${esc(root.title)}</b><span class="mono dim">${esc(where)}</span></div>
 <span class="shelf">${root.pictures.map((path) => look.picture(root.id, path)).join("")}</span>
 <span class="dim project-count">${count}</span>
-<details class="row-fold project-folders"><summary class="btn" aria-label="Edit the folders of ${esc(root.title)}">Edit</summary>
+<details class="row-fold project-folders" data-keep-open="project:${esc(root.id)}"${look.opened(`project:${root.id}`) ? " open" : ""}><summary class="btn" aria-label="Edit the folders of ${esc(root.title)}">Edit</summary>
 <div class="folders">${projectFolders(state, root)}</div></details></li>`;
 }
 
@@ -115,7 +115,7 @@ export function projectsBody(state: AppSettings, look: ProjectsLook): string {
   return `<section class="pf-page set-page projects-page" aria-label="Projects and storage">
 <div class="set-head"><h2>Projects and storage</h2><a class="btn approve" href="/welcome" data-wizard>New project</a></div>
 <ul class="set-list project-list">${state.roots.map((root) => projectRow(state, root, look)).join("")}</ul>
-${bulkRootFold(state, look.current)}
+${bulkRootFold(state, look.current, look.opened("bulk-root"))}
 ${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}</section>`;
 }
 

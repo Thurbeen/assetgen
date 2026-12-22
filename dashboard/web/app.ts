@@ -506,6 +506,7 @@ const state = {
   doneRowsOpen: false,
   stageCountsOpen: false,
   styleEditOpen: false,
+  openFolds: new Set<string>(),
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
@@ -1182,7 +1183,7 @@ function render() {
         : appSettingsView("projects", (s) =>
             projectsBody(s, {
               current: pipelineContext().project ?? PROJECT_ID,
-              mark: (id, name) => markOf({ id, name }),
+              opened: (fold) => state.openFolds.has(fold),
               picture: projectPicture,
             }),
           ),
@@ -2887,6 +2888,9 @@ document.addEventListener(
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "stageCountsOpen")
       state.stageCountsOpen = fold.open;
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "styleEditOpen") state.styleEditOpen = fold.open;
+    const kept = fold instanceof HTMLDetailsElement ? fold.dataset.keepOpen : undefined;
+    if (kept && fold instanceof HTMLDetailsElement)
+      fold.open ? state.openFolds.add(kept) : state.openFolds.delete(kept);
   },
   true,
 );
@@ -3157,8 +3161,8 @@ function styleView(): string {
     styleBody({
       project: pipelineContext().project,
       profile: state.summary?.project.profile,
-      colours: state.summary?.palette ? (pal?.colours ?? []) : null,
-      accents: pal?.accents ?? [],
+      colours: state.summary?.palette ? (pal?.colours ?? []).map((c) => ({ name: c.name, hex: safeHex(c.hex) })) : null,
+      accents: (pal?.accents ?? []).map((a) => ({ name: a.name, hex: safeHex(a.hex) })),
       views: styleViews(),
       editOpen: state.styleEditOpen,
       canPropose: pal?.canPropose ?? false,

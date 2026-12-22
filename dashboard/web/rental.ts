@@ -186,7 +186,7 @@ async function addAccount() {
     .join("");
   const form = await choose(
     `<h3>Add an account</h3><p>One key at a provider. Several accounts of the same provider are fine.</p>
-<label>Id <input name="id" class="mono" required autocomplete="off"></label>
+<label>Id <input name="id" class="mono" required pattern="[A-Za-z0-9][A-Za-z0-9._+\\-]*" autocomplete="off"></label>
 <label>Provider <select name="provider">${providers}</select></label>
 <label>Label <input name="label" autocomplete="off"></label>
 <label>API URL <input name="baseUrl" class="mono" placeholder="the provider's own" autocomplete="off"></label>`,
@@ -194,7 +194,11 @@ async function addAccount() {
   );
   if (!form) return;
   const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? "";
-  if (!value("id")) return notify("An account needs an id.", "error");
+  if (!(form.elements.namedItem("id") as HTMLInputElement).checkValidity())
+    return notify(
+      "An id starts with a letter or digit, then letters, digits, dots, dashes, plus or underscores.",
+      "error",
+    );
   void act(
     "accounts",
     {
