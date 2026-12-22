@@ -3918,7 +3918,7 @@ function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string 
 
 function runsSection(): string {
   const report = state.steps;
-  const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
+  const tools = `<div class="segmented" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button type="button" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
   const section = (body: string, shown = "") =>
     `<section id="runs" aria-labelledby="runs-title">${sectionHead("runs", "Runs", shown)}${body}</section>`;
   if (!report) return section(waitingFor("queue", "Loading the runs…"));

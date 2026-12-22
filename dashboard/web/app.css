@@ -447,6 +447,33 @@ span.chip {
   flex-wrap: wrap;
   align-items: center;
 }
+.segmented {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--g1);
+}
+.segmented button {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: 500 13px var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--g3);
+  color: var(--text);
+}
 .cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1892,6 +1919,7 @@ details.rules ul {
     display: inline-flex;
   }
   .chip:is(button),
+  .segmented button,
   select,
   .link-row,
   .fold > summary,
