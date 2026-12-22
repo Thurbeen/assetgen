@@ -51,25 +51,25 @@ function cardsWanted(stage: Stage, places: Record<string, string>, base: string)
       card: "step-kind",
       value: stage.step_kind ?? "",
       shown: stage.step_kind ? (KIND_SHOWN[stage.step_kind] ?? "") : gate ? "Gate" : "Any step",
-      href: `${base}/settings/step-kinds`,
+      href: `${base}/settings/pipeline?tab=fields#fields-step-kinds`,
     },
     {
       card: "compute",
       value: gate ? "" : (stage.place ?? ""),
       shown: gate ? "No compute" : where ? capitalised(where) : "Any machine",
-      href: `${base}/settings/compute`,
+      href: `${base}/settings/pipeline?tab=fields#fields-compute`,
     },
     {
       card: "gate",
       value: gate ? (stage.decides ?? "owner") : "",
       shown: gate ? (DECIDER_SHOWN[stage.decides ?? "owner"] ?? "") : "Nobody stops it",
-      href: `${base}/settings/gates`,
+      href: `${base}/settings/pipeline?tab=fields#fields-gates`,
     },
     {
       card: "storage",
       value: gate ? "" : (stage.storage ?? ""),
       shown: gate ? "Its decisions" : (STORAGE_SHOWN[stage.storage ?? "store"] ?? ""),
-      href: `${base}/settings/storage`,
+      href: `${base}/settings/pipeline?tab=fields#fields-storage`,
     },
   ];
 }
@@ -90,15 +90,16 @@ const pickIn = (card: string, value: string) => `(() => {
 const readPanel = `(() => {
   const panel = document.querySelector('.stage-panel');
   const concernOf = ${JSON.stringify(CONCERN_OF)};
+  const address = (href) => { const url = new URL(href); return url.pathname + url.search + url.hash; };
   return {
     stage: panel?.dataset.stage ?? '',
     cards: [...(panel?.querySelectorAll('[data-card]') ?? [])].map((card) => ({
       card: card.dataset.card,
       value: card.dataset.value,
       shown: card.querySelector('.stage-answer-v')?.textContent ?? 'select:' + card.querySelector('select')?.value,
-      href: new URL(panel.querySelector('.stage-settings a[data-concern="' + concernOf[card.dataset.card] + '"]').href).pathname,
+      href: address(panel.querySelector('.stage-settings a[data-concern="' + concernOf[card.dataset.card] + '"]').href),
     })),
-    limits: new URL(panel?.querySelector('.stage-settings a[data-concern="limits"]')?.href ?? location.href).pathname,
+    limits: address(panel?.querySelector('.stage-settings a[data-concern="limits"]')?.href ?? location.href),
     doors: panel?.querySelector('.pf-doors pre')?.textContent ?? '',
   };
 })()`;
@@ -155,7 +156,7 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
         panel.cards[i]?.shown.startsWith("select:") ? { ...c, shown: `select:${c.value}` } : c,
       );
       assert.deepEqual(panel.cards, wanted, stage.id);
-      assert.equal(panel.limits, "/p/orchard/settings/limits", stage.id);
+      assert.equal(panel.limits, "/p/orchard/settings/pipeline?tab=fields#fields-limits", stage.id);
       assert.match(panel.doors, new RegExp(`"id": "${stage.id}"`), stage.id);
     }
   });

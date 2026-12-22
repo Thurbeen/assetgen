@@ -134,11 +134,11 @@ describe("the project switcher, and each project's state kept apart", {
       "switching keeps the section",
     );
     const groups = await browser.evaluate<[string, string[]][]>(
-      `[...document.querySelectorAll('.settings-nav [data-scope]')].map((g) => [g.querySelector('h2').textContent, [...g.querySelectorAll('a b')].map((b) => b.textContent)])`,
+      `[...document.querySelectorAll('.settings-nav [data-scope]')].map((g) => [g.querySelector('h2').textContent, [...g.querySelectorAll('a')].map((a) => a.textContent)])`,
     );
     assert.equal(groups[0]?.[0], "This project · Meadow");
-    assert.ok(groups[0]?.[1].includes("Pipeline") && groups[0]?.[1].includes("Gates"));
+    assert.deepEqual(groups[0]?.[1], ["Pipeline", "Style"]);
     assert.equal(groups[1]?.[0], "All projects");
-    assert.deepEqual(groups[1]?.[1], ["GPU rental", "Projects", "Agents and access"]);
+    assert.deepEqual(groups[1]?.[1], ["GPU rental", "Projects and storage", "Agents and access"]);
   });
 });

@@ -6,7 +6,7 @@ A project's pipeline is its list of stages, left to right. The board shows every
 | --- | --- |
 | Fields and their meaning | `core/src/schema/pipeline.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) (`pipeline`) and [`pipeline-versions.schema.json`](../core/schemas/pipeline-versions.schema.json) |
 | Checks, versions and the board | `core/src/pipeline.ts` |
-| The editor | Settings › Pipeline, and one Settings page per concern (step kinds, compute, gates, storage, limits and routing), and the stage panel on the Pipeline page. They share one draft, check and save, so each save is the next version. A store the runner does not own is read-only there. |
+| The editor | Settings › Pipeline, with its Stages tab and its All fields tab (one row per stage, one column per concern: kind, runs on, who decides, storage, limits and routing), and the stage panel on the Pipeline page. They share one draft, check and save, so each save is the next version. A store the runner does not own is read-only there. |
 
 ## A stage
 

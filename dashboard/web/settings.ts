@@ -51,7 +51,7 @@ const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(b
 const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
   `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}" aria-label="Change the ${FIELD_NAME[field]}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
 
-export function storageFacts(state: SettingsState, project: string | undefined) {
+function storageFacts(state: SettingsState, project: string | undefined): Fact[] {
   const root = state.roots.find((r) => r.id === project) ?? state.roots[0];
   if (!root) return [];
   const folder = (path: string, button: string) => `<span class="roots-path mono">${esc(path)}</span>${button}`;
@@ -82,12 +82,16 @@ export function storageFacts(state: SettingsState, project: string | undefined) 
   ];
 }
 
-export const storageError = (message: string) => ({
-  k: "Folders",
-  v: "could not be read",
-  note: "Reload the page to try again.",
-  warn: message,
-});
+type Fact = { k: string; v: string; note: string; more?: string; warn?: string };
+
+const factsPanel = (facts: Fact[]) =>
+  `<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.more ?? ""}${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>`;
+
+export const storageFactsPanel = (state: SettingsState, project: string | undefined) =>
+  factsPanel(storageFacts(state, project));
+
+export const storageErrorPanel = (message: string) =>
+  factsPanel([{ k: "Folders", v: "could not be read", note: "Reload the page to try again.", warn: message }]);
 
 async function act(path: string, body: unknown, done: string) {
   const res = await controlled(`${base}/api/settings/${path}`, { body });

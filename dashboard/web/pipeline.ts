@@ -586,8 +586,6 @@ function command(draft: Pipeline, doors: Doors): string {
   return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${doors.cli}`;
 }
 
-export type Fact = { k: string; v: string; note: string; more?: string; warn?: string };
-export type ConcernExtra = { facts: Fact[]; configFile: string | null };
 const PIPELINE_DOORS = ["pipeline.show", "pipeline.check", "pipeline.save"];
 const FILL = { FILE: "pipeline.json" };
 
@@ -979,14 +977,10 @@ type Cells = { info: string; choice: string; note: string; warn?: boolean };
 
 type ConcernPage = {
   label: string;
-  hint: string;
-  lead: string;
-  heads: [string, string, string, string];
+  column: string;
   shows: (stage: Stage) => boolean;
-  sub?: (stage: Stage) => string;
-  facts: (stages: Stage[], state: PipelineState, context: PipelineContext) => Fact[];
   cells: (stage: Stage, off: string, state: PipelineState, context: PipelineContext, pick?: Pick) => Cells;
-  doors: (state: PipelineState, context: PipelineContext, extra?: ConcernExtra) => Doors;
+  field: (cells: Cells) => string;
 };
 
 const select = (
@@ -1032,13 +1026,7 @@ const nextStages = (stage: Stage) =>
     ...(editor.draft?.stages ?? []).filter((s) => s.id !== stage.id).map((s) => [s.id, `go to ${s.label}`] as const),
   ] as const;
 
-const fact = (k: string, v: string, note: string): Fact => ({ k: esc(k), v: esc(v), note });
-
-const stagesCount = (count: number) => `${count} ${count === 1 ? "stage" : "stages"}`;
-
 const labelled = (label: string, control: string) => `<label><span>${esc(label)}</span>${control}</label>`;
-
-const names = (stages: Stage[]) => stages.map((stage) => stage.label).join(", ");
 
 const runs = (stage: Stage) => stage.kind !== "gate";
 
@@ -1096,19 +1084,9 @@ const askedNote = (stage: Stage, context: PipelineContext) => {
 export const CONCERNS: Record<Concern, ConcernPage> = {
   "step-kinds": {
     label: "Step kinds",
-    hint: "what each stage is",
-    lead: "The kind of work a stage does. The kind gives the stage its icon on every page.",
-    heads: ["Stage", "Covers the steps", "Step kind", "Effect"],
+    column: "Kind",
     shows: () => true,
-    facts: (stages) => [
-      fact("Kinds", String(KIND_PILLS.length + 1), esc(Object.values(STEP_KIND_LABELS).join(", "))),
-      fact("A gate", "is always a review", "its kind cannot change"),
-      fact(
-        "Not set",
-        String(stages.filter((stage) => !stage.step_kind).length),
-        "a stage with no kind shows the plain stage icon",
-      ),
-    ],
+    field: (cells) => cells.choice,
     cells: (stage, off, _state, _context, pick = pills) =>
       stage.kind === "gate"
         ? { info: esc(stage.steps.join(", ")), choice: `<b>Review</b>`, note: "Fixed for a gate" }
@@ -1123,32 +1101,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
             ),
             note: "Icon and label on the board",
           },
-    doors: (state, context) =>
-      pipelineDoors(state, context, "step_kind", `{ "id": "batch-b", "step_kind": "3d-generator" }`),
   },
   compute: {
     label: "Compute",
-    hint: "which machine per stage",
-    lead: "The machines this project can use, and which one runs each stage.",
-    heads: ["Stage", "Covers the steps", "Runs on", "Effect"],
+    column: "Runs on",
     shows: runs,
-    facts: (stages, _state, context) => [
-      fact(
-        "Local GPU",
-        stagesCount(stages.filter((stage) => stage.place === "local-gpu").length),
-        "one GPU stage runs at a time",
-      ),
-      {
-        k: "Rented GPU",
-        v: context.rentals === undefined ? "unknown" : context.rentals ? "on" : "off",
-        note: `providers and keys are on <a href="${context.rentalsHref}" data-nav>GPU rental</a>`,
-      },
-      fact(
-        "Local CPU",
-        stagesCount(stages.filter((stage) => stage.place === "local-cpu").length),
-        "cut-out, retopology, bake and rig need no GPU",
-      ),
-    ],
+    field: (cells) => `${cells.choice}<div class="pf-note${cells.warn ? " is-warn" : ""}">${cells.note}</div>`,
     cells: (stage, off, _state, context, pick = pills) => {
       const rentedOff = stage.place === "rented-gpu" && context.rentals === false;
       return {
@@ -1176,29 +1134,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         warn: rentedOff,
       };
     },
-    doors: (state, context) =>
-      pipelineDoors(
-        state,
-        context,
-        "place, gpu and worker",
-        `{ "id": "batch-b", "place": "local-gpu", "gpu": "gpu0", "worker": "shape" }`,
-      ),
   },
   gates: {
     label: "Gates",
-    hint: "who decides, on what",
-    lead: "The stages where assets stop until someone decides, who that is and what they look at.",
-    heads: ["Gate", "What the decider reviews", "Who decides", "Effect"],
+    column: "Who decides",
     shows: (stage) => stage.kind === "gate",
-    sub: (stage) => `${stage.id} · guards ${stage.steps.join(", ")}`,
-    facts: (stages) => {
-      const agent = stages.filter((stage) => stage.decides === "agent").length;
-      return [
-        fact("Human gates", `${stages.length - agent} of ${stages.length}`, "the others are decided by an agent"),
-        fact("Agent gates", String(agent), "an agent decides; they never show in Review"),
-        fact("A gate", "is a stage", "add, move or remove gates on the Pipeline page"),
-      ];
-    },
+    field: (cells) => `${cells.choice}${cells.info}${cells.warn ? `<div class="pf-note is-warn">${cells.note}</div>` : ""}`,
     cells: (stage, off, _state, _context, pick = pills) => ({
       info: text("reviews", stage.reviews, `What ${stage.label} reviews`, off),
       choice: pick(
@@ -1216,21 +1157,12 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         stage.decides === "agent" ? "No person is asked; it never shows in Review" : "Shows in Review until decided",
       warn: stage.decides === "agent",
     }),
-    doors: (state, context) =>
-      pipelineDoors(
-        state,
-        context,
-        "decides and reviews",
-        `{ "id": "gate-2", "kind": "gate", "decides": "owner", "reviews": "the views on their cut-outs" }`,
-      ),
   },
   storage: {
     label: "Storage",
-    hint: "where files are kept",
-    lead: "The two folders of the project, and which one each stage writes its outputs to.",
-    heads: ["Stage", "Hands on", "Outputs go to", "Folder"],
+    column: "Storage",
     shows: runs,
-    facts: () => [],
+    field: (cells) => `${cells.choice}<div class="pf-note">${cells.note}</div>`,
     cells: (stage, off, _state, context, pick = pills) => ({
       info: esc(stage.output ?? "—"),
       choice: pick(
@@ -1244,36 +1176,13 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
         ? `<span class="mono">${esc(folderOf(stage, context))}</span>`
         : esc(folderOf(stage, context)),
     }),
-    doors: (state, context, extra) =>
-      doorsOf(["storage.show", "storage.roots", "pipeline.save"], {
-        project: context.project,
-        fill: FILL,
-        file: `# ${extra?.configFile ?? "the dashboard config"}\n{ "projects": [ ${JSON.stringify({ id: context.project ?? "default", store: context.store, ...(context.bulk ? { bulk: context.bulk } : {}) })} ] }\n\n# ${state.file}\n{ "id": "batch-b", "storage": "bulk" }`,
-      }),
   },
   limits: {
     label: "Limits and routing",
-    hint: "tries, cost, what is next",
-    lead: "How hard each stage tries, what it may cost, and where an asset goes when the stage passes or fails.",
-    heads: ["Stage", "Limits", "When it fails", "When it passes"],
+    column: "Limits and routing",
     shows: () => true,
-    facts: (stages) => {
-      const capped = stages.filter((stage) => stage.cost_cap !== undefined);
-      const optional = stages.filter((stage) => stage.optional);
-      return [
-        fact(
-          "Cost cap",
-          capped.length ? capped.map((stage) => `$${stage.cost_cap}`).join(", ") : "none",
-          esc(capped.length ? `set on ${names(capped)}` : "no stage has a cost cap"),
-        ),
-        fact("GPU jobs at once", "1", "an 8 GB card runs one GPU stage at a time"),
-        fact(
-          "Optional stages",
-          optional.length ? String(optional.length) : "none",
-          esc(optional.length ? names(optional) : "an optional stage can be skipped per asset"),
-        ),
-      ];
-    },
+    field: (cells) =>
+      `${cells.info}${labelled("When it fails", cells.choice)}${labelled("When it passes", cells.note)}`,
     cells: (stage, off, _state, _context, pick = pills) => ({
       info:
         stage.kind === "gate"
@@ -1282,24 +1191,8 @@ export const CONCERNS: Record<Concern, ConcernPage> = {
       choice: pick("on_fail", stage.on_fail, ON_FAIL_PILLS, `What ${stage.label} does when it fails`, off),
       note: select("on_pass", stage.on_pass, nextStages(stage), `Where ${stage.label} sends an asset that passes`, off),
     }),
-    doors: (state, context) =>
-      pipelineDoors(
-        state,
-        context,
-        "the limits",
-        `{ "id": "batch-b", "tries": 4, "keep": 1, "parallel": 1, "timeout_min": 30, "cost_cap": 2, "on_pass": "next", "on_fail": "retry-once" }`,
-      ),
   },
 };
-
-function hiddenProblems(shown: Stage[]): string {
-  const visible = new Set(shown.map((stage) => stage.id));
-  const label = new Map(editor.draft?.stages.map((stage) => [stage.id, stage.label]));
-  const hidden = editor.problems
-    .filter((p) => p.stage && !visible.has(p.stage))
-    .map((p) => ({ ...p, text: `${label.get(p.stage as string) ?? p.stage}: ${p.text}` }));
-  return problemList(hidden);
-}
 
 function changeCount(): number {
   const before = editor.loaded?.pipeline.stages ?? [];
@@ -1349,36 +1242,34 @@ export function stageEdit(id: string, context: PipelineContext): StageEdit | und
   return { stage, pills, status };
 }
 
-export function concernBody(concern: Concern, context: PipelineContext, extra?: ConcernExtra): string {
-  const page = CONCERNS[concern];
+export const fieldsColumnId = (concern: Concern) => `fields-${concern}`;
+
+export function fieldsBody(context: PipelineContext): string {
   const state = editor.loaded;
   const draft = editor.draft;
   if (!state || !draft) return `<p class="muted" role="status">Loading the pipeline…</p>`;
   const off = state.editable ? "" : " disabled";
-  const stages = draft.stages.filter(page.shows);
-  const facts = extra?.facts.length ? extra.facts : page.facts(stages, state, context);
-  const rows = stages
+  const concerns = Object.entries(CONCERNS) as [Concern, ConcernPage][];
+  const rows = draft.stages
     .map((stage) => {
-      const cells = page.cells(stage, off, state, context);
-      const errored = problemsOf(stage.id).some((p) => p.level === "error");
-      return `<tr class="pf-row${errored ? " has-error" : ""}" data-stage="${esc(stage.id)}">
-<th scope="row"><b>${stageIcon(stage)} ${esc(stage.label)}</b><small class="mono">${esc(page.sub?.(stage) ?? stage.id)}</small>${problemList(problemsOf(stage.id))}</th>
-<td>${cells.info}</td><td>${cells.choice}</td><td class="pf-note${cells.warn ? " is-warn" : ""}">${cells.note}</td></tr>`;
+      const mine = problemsOf(stage.id);
+      const cells = concerns
+        .map(([, page]) =>
+          page.shows(stage) ? `<td>${page.field(page.cells(stage, off, state, context, pickSelect))}</td>` : "<td></td>",
+        )
+        .join("");
+      return `<tr class="pf-row${mine.some((p) => p.level === "error") ? " has-error" : ""}" data-stage="${esc(stage.id)}">
+<th scope="row"><b>${stageIcon(stage)} ${esc(stage.label)}</b><small class="mono">${esc(stage.id)}</small>${problemList(mine)}</th>${cells}</tr>`;
     })
     .join("");
   const lock = state.editable
     ? ""
-    : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
-  const writes = concern === "storage" && extra?.configFile ? `${extra.configFile} and ${state.file}` : state.file;
-  return `<section class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}" aria-label="${esc(page.label)}">
-<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(writes)}</p><h2>${esc(page.label)}</h2><p class="pf-lead">${esc(page.lead)}</p></div>${saveStatus(state)}</div>
-${lock}${problemList(problemsOf(undefined))}${hiddenProblems(stages)}
-<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.more ?? ""}${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>
-${
-  stages.length
-    ? `<div class="pf-table-wrap"><table class="pf-table"><thead><tr>${page.heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`
-    : `<p class="muted">No stage of this pipeline has this setting.</p>`
-}
-${doorsPanel(page.doors(state, context, extra), AGENT_HEADING)}
+    : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Projects and storage</a>.</span></p>`;
+  const heads = concerns.map(([id, page]) => `<th scope="col" id="${fieldsColumnId(id)}">${esc(page.column)}</th>`);
+  return `<section class="pf-page pipeline-editor fields-page${state.editable ? "" : " is-read-only"}" aria-label="All fields">
+<div class="pf-head"><div><p class="pf-writes mono">writes ${esc(state.file)}</p><h2>All fields</h2></div>${saveStatus(state)}</div>
+${lock}${problemList(problemsOf(undefined))}
+<div class="pf-table-wrap"><table class="pf-table fields-table"><thead><tr><th scope="col">Stage</th>${heads.join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+${doorsPanel(pipelineDoors(state, context, "every field", `{ "id": "batch-b", "step_kind": "3d-generator", "place": "local-gpu", "storage": "bulk", "tries": 4, "on_fail": "retry-once" }`), AGENT_HEADING)}
 </section>`;
 }

@@ -58,7 +58,7 @@ describe("the storage roots dialog in a browser", {
       writeJson(join(bulk, "moss-lamp", "shape", "r1", "model.json"), {});
       await browser.viewport(viewport);
       await browser.open(
-        `${base}/p/lantern/settings/storage`,
+        `${base}/p/lantern/settings/projects`,
         `document.querySelector('[data-action="settings-root"]')`,
       );
       await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
