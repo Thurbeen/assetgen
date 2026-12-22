@@ -98,6 +98,7 @@ describe("the workflow view", () => {
   let world: World;
   let base: string;
   let server: ChildProcess;
+  let folder: string;
   const workflow = async (): Promise<Workflow> => {
     const response = await fetch(`${base}/p/demo/api/workflow`);
     assert.equal(response.status, 200);
@@ -174,7 +175,7 @@ describe("the workflow view", () => {
     rental(world, "a", { stages: ["concept"], deleted_at: new Date(Date.now() - 3_000_000).toISOString() });
     rental(world, "b", { stages: ["shape"], deleted_at: null });
 
-    const folder = tempDir("dashboard-workflow");
+    folder = tempDir("dashboard-workflow");
     const config = join(folder, "dashboard.json");
     const bare = makeWorld();
     writeJson(config, {
@@ -365,15 +366,16 @@ describe("the workflow view", () => {
       await browser.viewport(VIEWPORTS[0]);
       await openGraph(browser, `${base}/p/demo/workflow`);
       await browser.evaluate(`document.querySelector('.graph-canvas').focus()`);
-      const spent = `document.querySelector('.spend-card .kpi').textContent`;
-      const before = await browser.evaluate<string>(spent);
-      rental(world, "d", { stages: ["views"], deleted_at: new Date(Date.now() - 1_000_000).toISOString() });
-      await browser.until(`${spent} !== ${JSON.stringify(before)}`, "the live update to repaint the page", 15000);
+      const drawn = `document.querySelector('.graph-canvas svg').innerHTML`;
+      const before = await browser.evaluate<string>(drawn);
+      writeJson(join(folder, "tasks.json"), []);
+      await browser.until(`${drawn} !== ${JSON.stringify(before)}`, "the live update to repaint the page", 15000);
       assert.equal(await browser.evaluate<boolean>(`document.activeElement.matches('.graph-canvas')`), true);
       const fitted = await browser.evaluate<string>(viewBox);
       await browser.key("+");
       assert.notEqual(await browser.evaluate<string>(viewBox), fitted, "+ zooms in after the update");
     } finally {
+      fakeFleet(folder);
       await browser.close();
     }
   });
@@ -445,7 +447,6 @@ describe("the workflow view", () => {
           chip: string | null;
           lanes: number;
           where: Record<string, string>;
-          warning: boolean;
         }>(`(() => {
           const nodes = [...document.querySelectorAll('.graph-node:not(.planned)')];
           return {
@@ -459,7 +460,6 @@ describe("the workflow view", () => {
             chip: document.querySelector('[data-node="concept"] [data-agent="drawer"]')?.textContent ?? null,
             lanes: document.querySelectorAll('.lane').length,
             where: Object.fromEntries(nodes.map((n) => [n.dataset.node, n.dataset.where])),
-            warning: Boolean(document.querySelector('.ceiling-warning')),
           };
         })()`);
         assert.equal(seen.wide, false, "no horizontal scroll");
@@ -475,7 +475,6 @@ describe("the workflow view", () => {
         assert.equal(seen.lanes, 0, "the lane page is gone");
         assert.equal(seen.where.concept, "rental");
         assert.equal(seen.where.preview, "local");
-        assert.equal(seen.warning, true, "spent is past 80 % of the ceiling");
 
         await browser.evaluate(`document.querySelector('.graph-canvas').focus()`);
         const fitted = await browser.evaluate<string>(viewBox);
@@ -558,28 +557,6 @@ describe("the workflow view", () => {
         `[...document.querySelectorAll('.note')].some((n) => n.textContent.trim().startsWith('Nothing has run'))`,
       );
       assert.equal(notice, false);
-    } finally {
-      await browser.close();
-    }
-  });
-
-  test("a pod that stops while another starts, with the same counts, updates the open panel", { skip }, async () => {
-    const browser = await Browser.launch(findChromium() as string);
-    try {
-      await browser.viewport(VIEWPORTS[0]);
-      await openGraph(browser, `${base}/p/demo/workflow`);
-      await browser.evaluate(
-        `document.querySelector('[data-node="shape"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      const pod = (name: string) => `document.querySelector('.graph-panel [data-pod="${name}"]')?.textContent`;
-      await browser.until(`${pod("b")}.includes('running')`, "pod b running");
-      rental(world, "b", { stages: ["shape"], deleted_at: new Date().toISOString() });
-      rental(world, "c", { stages: ["shape"], deleted_at: null });
-      await browser.until(
-        `${pod("b")}.includes('deleted') && ${pod("c")}.includes('running')`,
-        "the pods to change",
-        15000,
-      );
     } finally {
       await browser.close();
     }

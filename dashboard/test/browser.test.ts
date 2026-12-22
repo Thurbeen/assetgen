@@ -7,10 +7,12 @@ import { after, before, describe, test } from "node:test";
 import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
+const ACTIVITY_READY =
+  "document.querySelector('#gpu .chart') && !document.querySelector('#runs').textContent.includes('Loading')";
 const READY: Record<string, string> = {
   "/pipeline": "document.querySelector('.workflow-simple')",
-  "/overview": "document.querySelector('.device-row')",
-  "/monitor": "document.querySelector('.chart')",
+  "/overview": ACTIVITY_READY,
+  "/monitor": ACTIVITY_READY,
   "/monitor/qa": "document.querySelector('.finding')",
   "/review": "document.querySelector('.inbox-item')",
   "/review?gate=images": "document.querySelector('.stage img')",
@@ -495,10 +497,10 @@ describe("thurcast dashboard in a browser", {
   test("keyboard focus, a typed value and scroll positions survive a repaint", async () => {
     await at(VIEWPORTS.find((v) => v.name === "landscape-667") as Viewport, "/overview");
     await browser.evaluate(
-      "(() => { const row = document.querySelector('a.device-row'); row.focus(); scrollTo(0, 100); window.focusedBefore = row; })()",
+      "(() => { const row = document.querySelector('#gpu a.link-row'); row.focus(); scrollTo(0, 240); window.focusedBefore = row; })()",
     );
-    await browser.until("!window.focusedBefore.isConnected", "a live update to repaint the overview", 20000);
-    assert.deepEqual(await browser.evaluate("[document.activeElement.className, scrollY]"), ["card device-row", 100]);
+    await browser.until("!window.focusedBefore.isConnected", "a live update to repaint Activity", 20000);
+    assert.deepEqual(await browser.evaluate("[document.activeElement.className, scrollY]"), ["link-row", 240]);
 
     await at(phones[0], "/monitor/qa");
     await browser.evaluate(

@@ -2537,6 +2537,28 @@ details.rules ul {
 .rentals {
   margin-bottom: var(--gap);
 }
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin: 22px 0 10px;
+}
+.section-head .section {
+  margin: 0;
+}
+section[id] {
+  scroll-margin-top: 12px;
+}
+.account-spend li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
 .rental {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

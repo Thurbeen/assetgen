@@ -29,15 +29,15 @@ const PRE_REDESIGN_PAGES = [
 ];
 const MOVED: Record<string, string> = {
   "/home": "/pipeline",
-  "/overview": "/activity?tab=overview",
-  "/monitor": "/activity?tab=gpu",
+  "/overview": "/activity#gpu",
+  "/monitor": "/activity#gpu",
   "/monitor/qa": "/activity?tab=qa",
   "/review/waiting": "/assets?filter=waiting",
   "/review/approved": "/assets?filter=approved",
   "/review/all": "/assets?filter=all",
   "/gallery": "/assets",
   "/fleet": "/agents",
-  "/runs": "/activity",
+  "/runs": "/activity#runs",
   "/workflow": "/pipeline",
 };
 const PLACES = ["/pipeline", "/review", "/assets", "/agents", "/activity", "/capabilities", "/settings"];

@@ -8,7 +8,7 @@ import {
   initCapabilities,
   loadCapabilities,
 } from "./capabilities.ts";
-import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
+import { accountAsked, accountSpend, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
 import {
   type AppSettings,
@@ -549,9 +549,7 @@ type Route =
   | "all"
   | "fleet"
   | "runs"
-  | "monitor"
   | "qa"
-  | "overview"
   | "capabilities"
   | "settings"
   | "pipeline"
@@ -587,10 +585,8 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   approved: { place: "assets", query: ["filter", "approved"] },
   all: { place: "assets", query: ["filter", "all"] },
   fleet: { place: "agents" },
-  runs: { place: "activity", tab: "Runs" },
-  monitor: { place: "activity", query: ["tab", "gpu"], tab: "GPU and queue" },
+  runs: { place: "activity", tab: "Runs, GPU and rentals" },
   qa: { place: "activity", query: ["tab", "qa"], tab: "QA findings" },
-  overview: { place: "activity", query: ["tab", "overview"], tab: "Overview" },
   capabilities: { place: "capabilities" },
   settings: { place: "settings" },
   pipeline: { place: "settings" },
@@ -693,7 +689,7 @@ async function refreshFleet() {
 async function load(force = false) {
   const r = route();
   void loadTimeline(force);
-  if ((r === "qa" || r === "monitor") && (force || !state.findings))
+  if (r === "qa" && (force || !state.findings))
     state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if (ASSET_ROUTES.includes(r)) void loadCapabilities().catch(() => undefined);
   if (ASSET_ROUTES.includes(r) && (force || !state.board))
@@ -748,7 +744,7 @@ async function load(force = false) {
         )
       : undefined,
     editsPipeline(r) ? loadPipeline(force) : undefined,
-    r === "rental" || r === "compute" ? loadRental(force).catch(() => undefined) : undefined,
+    r === "rental" || r === "compute" || r === "runs" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
   render();
 }
@@ -887,7 +883,7 @@ function machinePanel(): string {
   const row = (mark: string, title: string, detail: string) =>
     `<li><span class="machine-mark" aria-hidden="true">${mark}</span><b>${esc(title)}</b><span class="note">${esc(detail)}</span></li>`;
   const rented = forgotten
-    ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.runs}">${forgotten} forgotten</a></li>`
+    ? `<li class="hot"><span class="machine-mark" aria-hidden="true">!</span><b>Rented GPU</b><a class="note" data-nav href="${ROUTE_PATH.runs}#rentals">${forgotten} forgotten</a></li>`
     : row(rentals ? "●" : "○", "Rented GPU", rentals ? "on" : "off");
   return `<section class="machine-pill ${live ? "is-live" : "is-down"}" aria-label="Machine"><h2 class="mono">Machine</h2><ul>
     ${row(m?.gpu.busy ? "●" : "○", "GPU", m ? (m.gpu.busy ? m.gpu.detail || "busy" : "idle") : "checking…")}
@@ -1068,10 +1064,8 @@ function refreshAgo() {
 
 function render() {
   const views: Record<Route, () => string> = {
-    overview: overviewView,
-    monitor: monitorView,
     qa: qaView,
-    runs: runsView,
+    runs: activityView,
     workflow: workflowView,
     review: reviewView,
     inbox: inboxView,
@@ -1157,10 +1151,12 @@ function thumb(path: string, tag: string, group: string, index: number): string 
   return `<button class="thumb" data-lightbox="${esc(group)}" data-index="${index}"><img loading="lazy" src="${img(path)}" alt="${esc(tag)}"><span class="tag">${esc(tag)}</span></button>`;
 }
 
-function monitorView(): string {
+function gpuSection(): string {
   const m = state.monitor;
   const c = state.summary?.counts;
-  if (!m) return `${head()}${waitingFor("live", "Connecting…")}`;
+  const range = `<div class="chips" role="group" aria-label="Chart range"><button class="chip" aria-pressed="${state.chartRange === 24}" data-range="24">24 h</button><button class="chip" aria-pressed="${state.chartRange === 168}" data-range="168">7 d</button></div>`;
+  const title = sectionHead("gpu", "GPU and queue", m ? range : "");
+  if (!m) return `<section id="gpu" aria-labelledby="gpu-title">${title}${waitingFor("live", "Connecting…")}</section>`;
   const cov = m.coverage;
   const pctOf = (n: number) => (cov.total ? (n / cov.total) * 100 : 0);
   const hourly = m.throughput.hourly;
@@ -1174,8 +1170,13 @@ function monitorView(): string {
     `<li class="${r.state}"><span class="s"></span><span>${esc(r.name)}</span><span class="mono">${r.present}/${r.expected}</span></li>`;
   const doneRows = m.pipeline.rows.filter((r) => r.state === "done");
   const openRows = m.pipeline.rows.filter((r) => r.state !== "done");
-  return `
-  ${head(`<div class="chips" role="group" aria-label="Chart range"><button class="chip" aria-pressed="${state.chartRange === 24}" data-range="24">24 h</button><button class="chip" aria-pressed="${state.chartRange === 168}" data-range="168">7 d</button></div>`)}
+  const device = deviceView();
+  const gpuCard = device
+    ? ""
+    : `<div class="card"><div class="label">${icon("gpu", "sm")} GPU</div>
+        <div class="gpu" style="margin-top:8px"><span class="sw ${m.gpu.busy ? "s-busy" : "s-idle"}">${icon("gpu")}</span><div><b>${m.gpu.busy ? "In use" : "Idle"}</b> <span class="muted">${m.gpu.users.length ? `by ${m.gpu.users.length} process${m.gpu.users.length > 1 ? "es" : ""}` : ""}</span><div class="mono">${esc(m.gpu.detail)}</div></div></div>
+        ${m.gpu.users.map((u) => `<div class="mono" style="margin-top:6px">${u.pid} · ${esc(u.command)}</div>`).join("")}</div>`;
+  return `<section id="gpu" aria-labelledby="gpu-title">${title}
   <div class="cards">
     <div class="card"><div class="label">${icon("coverage", "sm")} Coverage</div><div class="kpi">${cov.covered}<small> / ${cov.total}</small></div>
       <div class="bar"><i style="width:${pctOf(cov.covered)}%;background:var(--moss)"></i><i style="width:${pctOf(cov.partial)}%;background:var(--gold)"></i></div>
@@ -1184,10 +1185,6 @@ function monitorView(): string {
       <div class="mono note ${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)} vs. the hour before</div></div>
     <div class="card"><div class="label">${icon("queue", "sm")} Left in queue</div><div class="kpi">${m.pipeline.remaining}<small> images</small></div>
       <div class="mono note">${openRows.length} manifests to run · ${m.throughput.total} drawn</div></div>
-    <a class="card" href="${ROUTE_PATH.runs}" data-nav><div class="label">${icon("runs", "sm")} Runs</div><div class="kpi ${c?.forgottenRentals ? "hot" : ""}">${c?.forgottenRentals ? `${c.forgottenRentals}<small> forgotten GPU${c.forgottenRentals === 1 ? "" : "s"}</small>` : `${c?.runs.running ?? 0}<small> running</small>`}</div>
-      <div class="mono note">${c?.runs.failed ?? 0} failed · steps, reviews and rented GPUs</div></a>
-    <a class="card" href="${ROUTE_PATH.review}" data-nav><div class="label">${icon("review", "sm")} Human review</div><div class="kpi hot">${c?.toReview ?? 0}<small> to review</small></div>
-      <div class="mono note">${c?.approved ?? 0} approved · ${c?.commented ?? 0} waiting on a redraw</div></a>
   </div>
   <div class="grid-2">
     <div class="card"><div class="label">${icon("chart", "sm")} Images per hour</div>${chart(hourly)}</div>
@@ -1207,17 +1204,31 @@ function monitorView(): string {
         })
         .join("")}</table></div>
     <div class="stack">
-      <div class="card"><div class="label">${icon("gpu", "sm")} GPU</div>
-        <div class="gpu" style="margin-top:8px"><span class="sw ${m.gpu.busy ? "s-busy" : "s-idle"}">${icon("gpu")}</span><div><b>${m.gpu.busy ? "In use" : "Idle"}</b> <span class="muted">${m.gpu.users.length ? `by ${m.gpu.users.length} process${m.gpu.users.length > 1 ? "es" : ""}` : ""}</span><div class="mono">${esc(m.gpu.detail)}</div></div></div>
-        ${m.gpu.users.map((u) => `<div class="mono" style="margin-top:6px">${u.pid} · ${esc(u.command)}</div>`).join("")}</div>
+      ${gpuCard}
       <div class="card"><div class="label">${icon("qa", "sm")} QA</div>
         <div class="kpi">${c?.openFindings ?? 0}<small> open findings</small></div>
         <div class="mono note">${c?.waitingQa ?? 0} assets wait for QA</div><a class="link-row" href="${ROUTE_PATH.qa}" data-nav>Open the findings ${icon("next", "sm")}</a></div>
     </div>
   </div>
-  ${deviceView(false)}
+  ${device}
   <div class="card"><div class="label">${icon("images", "sm")} Latest images</div>
-    <div class="strip reel" data-keep-scroll="latest">${m.latest.map((i, n) => thumb(i.path, `${i.asset} · ${i.round} · ${i.view} · ${time(i.mtime)}`, "latest", n)).join("")}</div></div>`;
+    <div class="strip reel" data-keep-scroll="latest">${m.latest.map((i, n) => thumb(i.path, `${i.asset} · ${i.round} · ${i.view} · ${time(i.mtime)}`, "latest", n)).join("")}</div></div>
+  </section>`;
+}
+
+const sectionHead = (id: string, title: string, tools = "") =>
+  `<div class="section-head"><h2 class="section" id="${id}-title">${esc(title)}</h2>${tools}</div>`;
+
+function activityView(): string {
+  const style = `<a class="link-row" href="${ROUTE_PATH.style}" data-nav>Style and palette proposals ${icon("next", "sm")}</a>`;
+  return `${head(style)}${runsSection()}${gpuSection()}${rentalsSection()}`;
+}
+
+function rentalsSection(): string {
+  const rentals = state.steps ? rentalsCard(state.steps.rentals) : "";
+  const accounts = accountSpend();
+  const empty = rentals || accounts ? "" : `<p class="mono note">No GPU rented and no rental account yet.</p>`;
+  return `<section id="rentals" aria-labelledby="rentals-title">${sectionHead("rentals", "Rented GPUs")}<div class="grid-2">${rentals}${accounts}</div>${empty}</section>`;
 }
 
 const lightboxGroups: Record<string, { src: string; label: string }[]> = {};
@@ -2568,7 +2579,7 @@ function connect() {
         })
         .catch(() => undefined);
     }
-    if (!typing || route() === "monitor") render();
+    if (!typing) render();
   });
   source.onopen = () => {
     if (!state.live && state.lastUpdate) announcer.textContent = "Live updates are back.";
@@ -2736,20 +2747,6 @@ function projectState(p: StartProject): string {
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))
     .join("")}</div>`;
-}
-
-function overviewView(): string {
-  const c = state.summary?.counts;
-  const cov = state.monitor?.coverage;
-  const card = (href: string, key: IconKey, label: string, value: string | number, sub: string) =>
-    `<a class="card" href="${href}" data-nav><div class="label">${icon(key, "sm")} ${label}</div><div class="kpi">${esc(value)}</div><div class="mono">${sub}</div></a>`;
-  const kpis = `<div class="cards">
-    ${card(ROUTE_PATH.monitor, "coverage", "Coverage", cov ? cov.covered : "…", cov ? `of ${cov.total} assets · ${cov.partial} partial` : "")}
-    ${card(ROUTE_PATH.review, "review", "To review", c?.toReview ?? "…", `${c?.approved ?? 0} approved`)}
-    ${card(ROUTE_PATH.waiting, "waiting", "Waiting on redraw", c?.commented ?? "…", "commented by you")}
-    ${card(ROUTE_PATH.qa, "qa", "Open QA findings", c?.openFindings ?? "…", `${c?.waitingQa ?? 0} assets wait for QA`)}
-  </div>`;
-  return `${head()}${kpis}${deviceView(true)}`;
 }
 
 function styleView(): string {
@@ -2940,7 +2937,7 @@ function meter(value: number, tone: string): string {
   return `<div class="bar"><i style="width:${Math.min(100, Math.max(0, value))}%;background:${tone}"></i></div>`;
 }
 
-function deviceView(compact: boolean): string {
+function deviceView(): string {
   if (!state.summary?.device) return "";
   const d = state.device;
   if (!d || d.pending)
@@ -2951,14 +2948,6 @@ function deviceView(compact: boolean): string {
   const gpuLine = g.available
     ? `${g.utilisation ?? "?"} % · ${g.memoryUsed !== undefined && g.memoryTotal ? `${(g.memoryUsed / 1024).toFixed(1)} / ${(g.memoryTotal / 1024).toFixed(1)} GB` : ""}`
     : `${g.busy ? "in use" : "idle"} · metrics unavailable`;
-  if (compact) {
-    return `<a class="card device-row" href="${ROUTE_PATH.monitor}" data-nav aria-label="Device, open the monitor">
-      <span>${icon("gpu", "sm")} <b>GPU</b> ${esc(gpuLine)}</span>
-      <span><b>CPU</b> ${d.cpu.overall} %${d.cpu.temperature !== undefined ? ` · ${Math.round(d.cpu.temperature)} °C` : ""}</span>
-      <span><b>RAM</b> ${memoryPct} % of ${gb(d.memory.total)}</span>
-      ${d.disk ? `<span><b>Disk</b> ${gb(d.disk.free)} free</span>` : ""}
-      <span class="mono">up ${uptimeText(d.uptime)}</span></a>`;
-  }
   const gpuCard = `<div class="card"><div class="label">${icon("gpu", "sm")} GPU ${g.name ? `<span class="mono">${esc(g.name)}</span>` : ""}</div>
     ${
       g.available
@@ -3142,6 +3131,7 @@ function rentalsCard(rentals: Rentals): string {
     ${rentals.unreadable.length ? `<p class="alert" role="alert">${icon("alert", "sm")} ${rentals.unreadable.length} rental ${rentals.unreadable.length === 1 ? "record cannot" : "records cannot"} be read, so a pod may be billing unseen: ${esc(rentals.unreadable.join(", "))}</p>` : ""}
     <div class="kpi">${money(rentals.spent)}<small> spent${rentals.ceiling === null ? ", no ceiling set" : ` of ${money(rentals.ceiling)}`}</small></div>
     ${rentals.ceiling === null ? "" : `<div class="bar" role="img" aria-label="${Math.round(used)}% of the ceiling spent"><i style="width:${used}%;background:${used > 80 ? "var(--ember)" : "var(--moss)"}"></i></div>`}
+    ${used > 80 ? `<p class="ceiling-warning" role="alert">${icon("alert", "sm")} Past 80 % of the ceiling: a new pod may be refused.</p>` : ""}
     <div class="mono note">${live.length} running now · ${rentals.instances.length} rented in all${rentals.unreadable.length ? ` · ${rentals.unreadable.length} unreadable records` : ""}</div>
     ${rentals.instances.length ? `<ul class="rental-list">${[...live, ...rentals.instances.filter((i) => i.state === "deleted").reverse()].map(row).join("")}</ul>` : ""}
   </section>`;
@@ -3450,13 +3440,19 @@ function runMatches(run: Run): boolean {
   }
 }
 
-function runsView(): string {
+function runsSection(): string {
   const report = state.steps;
   const tools = `<div class="chips" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button class="chip" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
-  if (!report) return `${head()}${waitingFor("queue", "Loading the runs…")}`;
-  const rentals = rentalsCard(report.rentals);
+  const section = (body: string, shown = "") =>
+    `<section id="runs" aria-labelledby="runs-title">${sectionHead("runs", "Runs", shown)}${body}</section>`;
+  if (!report) return section(waitingFor("queue", "Loading the runs…"));
   if (!report.runner && !report.live)
-    return `${head()}${rentals}${waitingFor("runs", "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.")}`;
+    return section(
+      waitingFor(
+        "runs",
+        "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.",
+      ),
+    );
   const runs = report.assets
     .flatMap((asset) => asset.runs.map((run) => ({ asset, run })))
     .filter(({ run }) => runMatches(run));
@@ -3479,19 +3475,11 @@ function runsView(): string {
       </li>`;
     })
     .join("");
-  return `${head(tools)}${rentals}${stageTable(report)}
-    ${rows ? `<ul class="runs" aria-label="Runs">${rows}</ul>` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`;
-}
-
-function spendCard(report: WorkflowGraph): string {
-  const { ceiling, spent, warning } = report.rentals;
-  const used = ceiling ? Math.min(100, (spent / ceiling) * 100) : 0;
-  return `<section class="card spend-card" aria-label="Rental spend">
-    <div class="label">${icon("coins", "sm")} Rented GPUs</div>
-    <div class="kpi">${money(spent)}<small> spent${ceiling === null ? ", no ceiling set" : ` of ${money(ceiling)}`}</small></div>
-    ${ceiling === null ? "" : `<div class="bar" role="img" aria-label="${Math.round(used)}% of the ceiling spent"><i style="width:${used}%;background:${warning ? "var(--ember)" : "var(--moss)"}"></i></div>`}
-    ${warning ? `<p class="ceiling-warning" role="alert">${icon("alert", "sm")} Past 80 % of the ceiling: a new pod may be refused.</p>` : ""}
-  </section>`;
+  return section(
+    `${stageTable(report)}
+    ${rows ? `<ul class="runs" aria-label="Runs">${rows}</ul>` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`,
+    tools,
+  );
 }
 
 const ROUND_TONE = { training: "running", keep: "done", drop: "failed" } as const;
@@ -3537,12 +3525,6 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
         `<li data-asset="${esc(a.asset)}"${a.state === "blocked" && !a.ready ? ` class="greyed"` : ""}><a href="${esc(a.url)}" data-nav class="lane-asset">${kindBadge(a.kind)}<span class="ellipsis">${esc(a.asset)} <span class="mono note">${esc(a.detail)}</span></span>${stateChip(a.state, { percent: a.percent, ahead: a.ahead })}</a>${node.kind === "user gate" ? gateActionsFor(a) : node.kind === "stage" ? stageOnlyButton(a) : ""}</li>`,
     )
     .join("");
-  const pods = (node.lane?.rentals ?? [])
-    .map(
-      (r) =>
-        `<li data-pod="${esc(r.name)}"><span class="ellipsis"><b>${esc(r.gpu_type || "GPU")}</b> <span class="mono">${esc(r.id ?? r.name)}</span></span><span class="badge s-${r.state === "deleted" ? "done" : r.forgotten ? "failed" : "running"}">${esc(r.state)}${r.forgotten ? " · forgotten" : ""}</span><span class="mono note">${money(r.cost)} · batch ${esc(r.batch)}</span></li>`,
-    )
-    .join("");
   const adapters = (node.lane?.adapters ?? []).map(adapterLoopItem).join("");
   const agents = node.agents
     .map(
@@ -3564,7 +3546,6 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
     ${node.blocked.length ? `<ul class="blocked-reasons" aria-label="Why it is blocked">${node.blocked.map((reason) => `<li>${icon("alert", "sm")} ${esc(reason)}</li>`).join("")}</ul>` : ""}
     ${agents ? `<ul class="lane-pods" aria-label="Agents">${agents}</ul>` : ""}
     ${assets ? `<ul class="lane-assets" aria-label="Assets at this step">${assets}</ul>` : ""}
-    ${pods ? `<ul class="lane-pods" aria-label="Pods">${pods}</ul><p class="mono note">${money(node.lane?.cost ?? 0)} spent on this lane</p>` : ""}
     ${adapters ? `<ul class="lane-pods" aria-label="Adapter rounds">${adapters}</ul>` : ""}
     <div class="row graph-links">${links}</div>
   </aside>`;
@@ -3767,13 +3748,12 @@ function workflowView(): string {
     report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
       ? ""
       : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`;
-  const spend = report.rentals.spent > 0 || report.rentals.ceiling !== null ? spendCard(report) : "";
   const rows = `<ol class="workflow-simple card" aria-label="Stages">${stageRows(report, pipeline).map(stageRow).join("")}</ol>`;
   if (!report.nodes.length)
     return `${intro(tools)}${firstUse}<p class="mono note">No run is in the queue yet.</p>${rows}`;
-  if (!steps) return `${intro(tools)}${firstUse}${notice}${spend}${rows}`;
+  if (!steps) return `${intro(tools)}${firstUse}${notice}${rows}`;
   const selected = report.nodes.find((node) => node.id === state.graphNode);
-  return `${intro(tools)}${firstUse}${notice}${spend}
+  return `${intro(tools)}${firstUse}${notice}
     <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
 }
 
