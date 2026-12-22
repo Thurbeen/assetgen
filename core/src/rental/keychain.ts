@@ -39,6 +39,24 @@ export function clearRentalKey(env: NodeJS.ProcessEnv) {
   for (const attributes of [ATTRIBUTES, LEGACY_ATTRIBUTES]) run(env, ["clear", ...attributes]);
 }
 
+export type AccountRef = { provider: string; id: string };
+
+const accountAttributes = (env: NodeJS.ProcessEnv, account: AccountRef) => [
+  "service",
+  envVar(env, "KEYCHAIN_SERVICE") || NAME,
+  "kind",
+  "rental-account",
+  "provider",
+  account.provider,
+  "account",
+  account.id,
+];
+
+const accountLabel = (account: AccountRef) => `${NAME} ${account.provider} key for ${account.id}`;
+
+export const lookupAccountKey = (env: NodeJS.ProcessEnv, account: AccountRef): string | undefined =>
+  lookupIn(env, accountAttributes(env, account));
+
 export type KeychainLookup = { status: "found"; key: string } | { status: "absent" | "unavailable" | "unknown" };
 
 const NOT_FOUND_EXIT = 1;
@@ -76,4 +94,20 @@ export async function storeRentalKeyAsync(key: string, env: NodeJS.ProcessEnv) {
 export async function clearRentalKeyAsync(env: NodeJS.ProcessEnv) {
   for (const attributes of [ATTRIBUTES, LEGACY_ATTRIBUTES])
     await runAsync(env, ["clear", ...attributes], undefined, TIMEOUT_MS);
+}
+
+export async function lookupAccountKeyAsync(
+  env: NodeJS.ProcessEnv,
+  account: AccountRef,
+  timeoutMs = TIMEOUT_MS,
+): Promise<KeychainLookup> {
+  return lookupAsyncIn(env, accountAttributes(env, account), timeoutMs);
+}
+
+export async function storeAccountKeyAsync(key: string, env: NodeJS.ProcessEnv, account: AccountRef) {
+  await runAsync(env, ["store", "--label", accountLabel(account), ...accountAttributes(env, account)], key, TIMEOUT_MS);
+}
+
+export async function clearAccountKeyAsync(env: NodeJS.ProcessEnv, account: AccountRef) {
+  await runAsync(env, ["clear", ...accountAttributes(env, account)], undefined, TIMEOUT_MS);
 }

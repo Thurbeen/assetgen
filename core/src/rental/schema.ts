@@ -1,5 +1,5 @@
 import Type, { type Static } from "typebox";
-import { MapOf, Name, Timestamp, Version } from "../schema/common.ts";
+import { MapOf, Name, NAME_PATTERN, Timestamp, Version } from "../schema/common.ts";
 import type { GpuSample as GpuSampleSchema } from "../schema/store-v2.ts";
 
 const closed = { additionalProperties: false } as const;
@@ -44,6 +44,28 @@ export const RentalSpec = Type.Object(
     poll_ms: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   { ...closed, description: "how a worker runs on a rented GPU; a stage placed rented needs it" },
+);
+
+export const RentalAccountId = Type.String({
+  pattern: NAME_PATTERN,
+  description: "the id of an account in rentals.accounts; any account when absent",
+});
+
+export const RentalAccount = Type.Object(
+  {
+    id: Name,
+    provider: Type.String({ minLength: 1, description: "the id of a registered provider adapter, such as runpod" }),
+    label: Type.String({ description: "the name a person sees" }),
+    baseUrl: Type.Optional(Type.String({ description: "the provider's API; the adapter's published URL when absent" })),
+    ceiling: Type.Optional(
+      Type.Number({
+        exclusiveMinimum: 0,
+        description: "the most this account may spend, in USD; only the store ceiling applies when absent",
+      }),
+    ),
+    enabled: Type.Boolean({ description: "false: no instance is created in this account" }),
+  },
+  { ...closed, description: "one account of a GPU provider; its key is in the OS keychain" },
 );
 
 const RentalSettings = Type.Object(
@@ -105,12 +127,25 @@ const RentalSettings = Type.Object(
     prices: Type.Optional(
       MapOf(Usd, { description: "the price table of a dry run: USD per hour for one GPU, by GPU type id" }),
     ),
+    accounts: Type.Optional(
+      Type.Array(RentalAccount, {
+        description: "the provider accounts instances may be rented in; one RunPod account with id runpod when absent",
+      }),
+    ),
+    order: Type.Optional(
+      Type.Array(Name, {
+        description: "the account ids in the order they are asked; accounts it leaves out are asked after, as listed",
+      }),
+    ),
   },
   closed,
 );
 
 export const Settings = Type.Object(
-  { version: Version(2), rentals: Type.Optional(RentalSettings) },
+  {
+    version: Type.Unsafe<2 | 3>({ type: "integer", enum: [2, 3] }),
+    rentals: Type.Optional(RentalSettings),
+  },
   {
     ...closed,
     title: "Settings",
@@ -137,7 +172,8 @@ export const RentalInstance = Type.Object(
   {
     version: Version(2),
     name: Name,
-    provider: Type.Enum(["runpod"]),
+    provider: Type.String({ minLength: 1, description: "the id of the provider adapter, such as runpod" }),
+    account: Type.Optional(Name),
     id: Type.Union([Type.String(), Type.Null()], {
       description: "the provider's id; null until the provider answers the creation",
     }),
@@ -208,6 +244,7 @@ export const RentalBatch = Type.Object(
 
 export type RentalSpec = Static<typeof RentalSpec>;
 export type RentalSettings = Static<typeof RentalSettings>;
+export type RentalAccount = Static<typeof RentalAccount>;
 export type Settings = Static<typeof Settings>;
 export type Split = Static<typeof Split>;
 export type RentalInstance = Static<typeof RentalInstance>;

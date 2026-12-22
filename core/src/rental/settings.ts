@@ -3,14 +3,15 @@ import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
 import { readJson } from "../store.ts";
-import { lookupRentalKey } from "./keychain.ts";
+import { accountKey, keyVariableOf, orderedAccounts } from "./accounts.ts";
 import type { Provider } from "./provider.ts";
-import { runpod } from "./runpod.ts";
-import { type RentalSettings, Settings } from "./schema.ts";
+import { adapterOf } from "./registry.ts";
+import { RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL } from "./runpod.ts";
+import { type RentalAccount, type RentalSettings, Settings } from "./schema.ts";
+
+export { RUNPOD_API_KEY_VARIABLE, RUNPOD_BASE_URL };
 
 export const SETTINGS_FILE = "_pipeline/settings.json";
-export const RUNPOD_BASE_URL = "https://api.runpod.io/v2";
-export const RUNPOD_API_KEY_VARIABLE = "RUNPOD_API_KEY";
 
 const DEFAULT_START_TIMEOUT_SECONDS = 600;
 const DEFAULT_POLL_MS = 1000;
@@ -38,19 +39,35 @@ export function missingSetting(rentals: RentalSettings | undefined): string | un
 export const providerBaseUrl = (rentals: RentalSettings | undefined): string | undefined =>
   rentals?.enabled === true ? (rentals.baseUrl ?? RUNPOD_BASE_URL) : undefined;
 
-export const rentalApiKey = (env: NodeJS.ProcessEnv): string | undefined =>
-  env[RUNPOD_API_KEY_VARIABLE] || lookupRentalKey(env);
+export function connect(account: RentalAccount, rentals: RentalSettings | undefined, env: NodeJS.ProcessEnv): Provider {
+  const adapter = adapterOf(account.provider);
+  if (!adapter)
+    throw new RentalRefusal(`account ${account.id} names the provider ${account.provider}, which is not registered`);
+  const apiKey = accountKey(account, rentals, env);
+  if (!apiKey) {
+    const variable = keyVariableOf(account, rentals);
+    throw new RentalRefusal(
+      `${variable === undefined ? "" : `${variable} is not set in the environment and `}no key for account ${account.id} is in the keychain: the provider cannot be asked for anything`,
+    );
+  }
+  return adapter.create({ baseUrl: account.baseUrl ?? adapter.baseUrl, apiKey });
+}
+
+export function providerOf(
+  account: RentalAccount,
+  rentals: RentalSettings | undefined,
+  env: NodeJS.ProcessEnv,
+): Provider {
+  const missing = missingSetting(rentals);
+  if (missing) throw new RentalRefusal(missing);
+  if (!account.enabled) throw new RentalRefusal(`account ${account.id} is disabled`);
+  return connect(account, rentals, env);
+}
 
 export function providerFor(rentals: RentalSettings | undefined, env: NodeJS.ProcessEnv): Provider {
-  const missing = missingSetting(rentals);
-  const baseUrl = providerBaseUrl(rentals);
-  if (missing || baseUrl === undefined) throw new RentalRefusal(missing ?? "");
-  const apiKey = rentalApiKey(env);
-  if (!apiKey)
-    throw new RentalRefusal(
-      `${RUNPOD_API_KEY_VARIABLE} is not set in the environment and no key is in the keychain: the provider cannot be asked for anything`,
-    );
-  return runpod({ baseUrl, apiKey });
+  const [first] = orderedAccounts(rentals);
+  if (!first) throw new RentalRefusal(`rentals.accounts in ${SETTINGS_FILE} lists no account`);
+  return providerOf(first, rentals, env);
 }
 
 export const idleWindowMs = (rentals: RentalSettings) => (rentals.idleWindowSeconds ?? 0) * 1000;

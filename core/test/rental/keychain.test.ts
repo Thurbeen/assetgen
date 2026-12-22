@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { clearRentalKey, lookupRentalKey, SECRET_TOOL_VARIABLE, storeRentalKey } from "../../src/rental/keychain.ts";
+import { accountKey } from "../../src/rental/accounts.ts";
+import type { RentalAccount } from "../../src/rental/schema.ts";
 import { providerFor, RUNPOD_API_KEY_VARIABLE } from "../../src/rental/settings.ts";
+import { fakeKeychain } from "./support.ts";
 
 const KEY = "rp-fake-key-for-tests";
 
@@ -105,4 +108,29 @@ test("the provider takes the environment's key first and the keychain's when the
   const asked = tool.argv();
   assert.equal(providerFor(rentals, { ...tool.env, [RUNPOD_API_KEY_VARIABLE]: "from-env" }).name, "runpod");
   assert.equal(tool.argv(), asked);
+});
+
+test("each account has its own entry; only the first RunPod account reads RUNPOD_API_KEY and the entry from before accounts", (t) => {
+  const env: NodeJS.ProcessEnv = {};
+  const keychain = fakeKeychain(t, env);
+  keychain.seed(["service", "thurcast", "kind", "rental", "provider", "runpod"], "from-before-accounts");
+  keychain.seed(
+    ["service", "thurcast-test", "kind", "rental-account", "provider", "runpod", "account", "spare"],
+    "spare-key",
+  );
+  const rentals = {
+    accounts: [
+      { id: "main", provider: "runpod", label: "Main", enabled: true },
+      { id: "spare", provider: "runpod", label: "Spare", enabled: true },
+      { id: "third", provider: "runpod", label: "Third", enabled: true },
+    ],
+    order: ["third", "spare", "main"],
+  };
+  const [main, spare, third] = rentals.accounts as [RentalAccount, RentalAccount, RentalAccount];
+
+  assert.equal(accountKey(main, rentals, env), "from-before-accounts");
+  assert.equal(accountKey(spare, rentals, env), "spare-key");
+  assert.equal(accountKey(third, rentals, env), undefined);
+  assert.equal(accountKey(main, rentals, { ...env, [RUNPOD_API_KEY_VARIABLE]: "from-env" }), "from-env");
+  assert.equal(accountKey(spare, rentals, { ...env, [RUNPOD_API_KEY_VARIABLE]: "from-env" }), "spare-key");
 });

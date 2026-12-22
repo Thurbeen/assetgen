@@ -32,7 +32,14 @@
       "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
     },
     "provider": {
-      "enum": ["runpod"]
+      "type": "string",
+      "minLength": 1,
+      "description": "the id of the provider adapter, such as runpod"
+    },
+    "account": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
     },
     "id": {
       "anyOf": [

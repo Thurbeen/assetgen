@@ -1,9 +1,22 @@
 import Type, { type Static, type TSchema } from "typebox";
 import { ContractError, parse } from "../contract.ts";
-import { type Instance, type InstanceRequest, type InstanceStatus, type Provider, ProviderError } from "./provider.ts";
+import {
+  type Adapter,
+  type GpuOffer,
+  type Instance,
+  type InstanceRequest,
+  type InstanceStatus,
+  type Provider,
+  ProviderError,
+  type ProviderOptions,
+} from "./provider.ts";
 import type { Cloud } from "./schema.ts";
 
+export const RUNPOD_BASE_URL = "https://api.runpod.io/v2";
+export const RUNPOD_API_KEY_VARIABLE = "RUNPOD_API_KEY";
+
 const REQUEST_TIMEOUT_MS = 30_000;
+const MIB_PER_GB = 1024;
 const DEFAULT_PAGE_SIZE = 1000;
 const NOT_FOUND = 404;
 const ERROR_TAIL_CHARACTERS = 500;
@@ -44,7 +57,9 @@ const GpuType = Type.Object({
   price: Type.Object({ secure: Type.Number({ minimum: 0 }), community: Type.Number({ minimum: 0 }) }),
 });
 
-export type RunpodOptions = { baseUrl: string; apiKey: string; fetch?: typeof fetch; pageSize?: number };
+const CatalogGpu = Type.Object({ id: Type.String({ minLength: 1 }), memory: Type.Number({ minimum: 0 }) });
+
+export type RunpodOptions = ProviderOptions & { pageSize?: number };
 
 function instanceOf(pod: Static<typeof Pod>): Instance {
   const endpoints: Record<number, string> = {};
@@ -180,5 +195,27 @@ export function runpod(options: RunpodOptions): Provider {
       const { price } = await read(GpuType, "GET", path, await call("GET", path));
       return cloud === "COMMUNITY" ? price.community : price.secure;
     }),
+
+    gpuTypes: guarded(async (minVramMib: number): Promise<GpuOffer[]> => {
+      const path = "/catalog/gpus";
+      const listed = await read(Type.Array(CatalogGpu), "GET", path, await call("GET", path));
+      return listed
+        .map((gpu) => ({ id: gpu.id, vramMib: gpu.memory * MIB_PER_GB }))
+        .filter((gpu) => gpu.vramMib >= minVramMib);
+    }),
+
+    verify: guarded(async () => {
+      const path = "/pods?limit=1";
+      await read(PodList, "GET", path, await call("GET", path));
+      return `RunPod at ${base} accepted the key`;
+    }),
   };
 }
+
+export const RUNPOD_ADAPTER: Adapter = {
+  id: "runpod",
+  label: "RunPod",
+  baseUrl: RUNPOD_BASE_URL,
+  keyVariable: RUNPOD_API_KEY_VARIABLE,
+  create: runpod,
+};

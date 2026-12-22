@@ -6,7 +6,7 @@
   "properties": {
     "version": {
       "type": "integer",
-      "const": 2
+      "enum": [2, 3]
     },
     "rentals": {
       "type": "object",
@@ -62,6 +62,54 @@
             "minimum": 0
           },
           "description": "the price table of a dry run: USD per hour for one GPU, by GPU type id"
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "provider", "label", "enabled"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+              },
+              "provider": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the id of a registered provider adapter, such as runpod"
+              },
+              "label": {
+                "type": "string",
+                "description": "the name a person sees"
+              },
+              "baseUrl": {
+                "type": "string",
+                "description": "the provider's API; the adapter's published URL when absent"
+              },
+              "ceiling": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "the most this account may spend, in USD; only the store ceiling applies when absent"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "false: no instance is created in this account"
+              }
+            },
+            "additionalProperties": false,
+            "description": "one account of a GPU provider; its key is in the OS keychain"
+          },
+          "description": "the provider accounts instances may be rented in; one RunPod account with id runpod when absent"
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+          },
+          "description": "the account ids in the order they are asked; accounts it leaves out are asked after, as listed"
         }
       },
       "additionalProperties": false

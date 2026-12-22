@@ -46,3 +46,10 @@ export const costOf = (record: RentalInstance, now: number): number =>
 
 export const spent = (store: string, now: number): number =>
   readInstances(store).reduce((sum, record) => sum + costOf(record, now), 0);
+
+export const spentIn = (
+  records: RentalInstance[],
+  accountOf: (record: RentalInstance) => string,
+  account: string,
+  now: number,
+) => records.filter((record) => accountOf(record) === account).reduce((sum, record) => sum + costOf(record, now), 0);

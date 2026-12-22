@@ -56,7 +56,7 @@ type Pod = FakePodView & {
   inputs: Map<string, Buffer>;
 };
 
-const API_KEY = "test-key";
+const API_KEY = process.argv[2] ?? "test-key";
 const IDLE_CONNECTION_KEPT_MS = 10 * 60 * 1000;
 const HOST = "127.0.0.1";
 const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
@@ -323,6 +323,12 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     pods.delete(podId);
     return send(response, 204);
   }
+  if (request.method === "GET" && path === "/catalog/gpus")
+    return send(
+      response,
+      200,
+      Object.entries(behaviour.prices).map(([id, price]) => ({ id, name: id, memory: 24, price })),
+    );
   if (request.method === "GET" && gpuId) {
     const id = decodeURIComponent(gpuId);
     const price = behaviour.prices[id];

@@ -15,7 +15,7 @@ const PLACEMENT_OF_PLACE: Record<NonNullable<PipelineStage["place"]>, Placement>
   any: "auto",
 };
 
-const RUN_SETTINGS = ["placement", "gpu", "storage", "parallel", "timeout_min"] as const;
+const RUN_SETTINGS = ["placement", "gpu", "account", "storage", "parallel", "timeout_min"] as const;
 
 export const savedPipeline = (store: string): Pipeline | undefined =>
   readPipelineVersions(store).versions.at(-1)?.pipeline;
@@ -32,6 +32,7 @@ function runSettingsOf(stage: PipelineStage): Partial<Pick<BatchStage, (typeof R
   return {
     ...(stage.place ? { placement: PLACEMENT_OF_PLACE[stage.place] } : {}),
     ...(stage.place === "local-gpu" && stage.gpu ? { gpu: stage.gpu } : {}),
+    ...(stage.place === "rented-gpu" && stage.account && stage.account !== "any" ? { account: stage.account } : {}),
     ...(stage.storage ? { storage: stage.storage } : {}),
     ...(stage.parallel ? { parallel: stage.parallel } : {}),
     ...(stage.timeout_min ? { timeout_min: stage.timeout_min } : {}),

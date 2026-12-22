@@ -33,11 +33,25 @@ export class ProviderError extends Error {
   }
 }
 
+export type GpuOffer = { id: string; vramMib: number };
+
 export interface Provider {
-  readonly name: "runpod";
+  readonly name: string;
   createInstance(request: InstanceRequest): Promise<Instance>;
   getInstance(id: string): Promise<Instance | undefined>;
   listInstances(): Promise<Instance[]>;
   deleteInstance(id: string): Promise<void>;
   priceOf(gpuType: string, cloud: Cloud): Promise<number>;
+  gpuTypes(minVramMib: number): Promise<GpuOffer[]>;
+  verify(): Promise<string>;
 }
+
+export type ProviderOptions = { baseUrl: string; apiKey: string; fetch?: typeof fetch };
+
+export type Adapter = {
+  id: string;
+  label: string;
+  baseUrl: string;
+  keyVariable?: string;
+  create(options: ProviderOptions): Provider;
+};
