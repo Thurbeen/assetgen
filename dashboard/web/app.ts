@@ -8,7 +8,7 @@ import {
   initCapabilities,
   loadCapabilities,
 } from "./capabilities.ts";
-import { accountAsked, accountSpend, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
+import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
 import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
 import {
   type AppSettings,
@@ -385,6 +385,7 @@ type Rentals = {
   remaining: number | null;
   instances: Rental[];
   unreadable: string[];
+  accounts: { id: string; provider: string; label: string; enabled: boolean; ceiling: number | null; spent: number }[];
 };
 type StepsReport = {
   runner: boolean;
@@ -630,8 +631,8 @@ let hashToShow = location.hash.slice(1);
 
 function showHash() {
   const target = hashToShow && document.getElementById(hashToShow);
-  if (!target) return;
-  if (!pageLoading) hashToShow = "";
+  if (!target || !pageLoaded || loadsInFlight > 0) return;
+  hashToShow = "";
   target.scrollIntoView({ block: "start" });
 }
 
@@ -686,14 +687,16 @@ async function refreshFleet() {
   announceTasks(state.fleet);
 }
 
-let pageLoading = true;
+let loadsInFlight = 0;
+let pageLoaded = false;
 
 async function load(force = false) {
-  pageLoading = true;
+  loadsInFlight++;
   try {
     await loadPage(force);
   } finally {
-    pageLoading = false;
+    loadsInFlight--;
+    pageLoaded = true;
     render();
   }
 }
@@ -756,7 +759,7 @@ async function loadPage(force: boolean) {
         )
       : undefined,
     editsPipeline(r) ? loadPipeline(force) : undefined,
-    r === "rental" || r === "compute" || r === "runs" ? loadRental(force).catch(() => undefined) : undefined,
+    r === "rental" || r === "compute" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
 }
 
@@ -770,9 +773,10 @@ function onRoute() {
     state.runOpen = run;
     state.runFilter = "all";
     state.scrollToRun = run;
+    hashToShow = "";
   }
-  render();
   load().catch((error) => toast(String(error), "error"));
+  render();
 }
 
 const IMAGE_REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
@@ -1235,10 +1239,20 @@ function activityView(): string {
   return `${head(style)}${runsSection()}${gpuSection()}${rentalsSection()}`;
 }
 
+function accountSpend(accounts: Rentals["accounts"]): string {
+  if (accounts.length < 2) return "";
+  const row = (account: Rentals["accounts"][number]) =>
+    `<li data-account="${esc(account.id)}"><span class="ellipsis"><b>${esc(account.label)}</b> <span class="mono">${esc(account.provider)}</span></span><span class="mono">${money(account.spent)} spent${account.ceiling === null ? "" : ` of ${money(account.ceiling)}`}${account.enabled ? "" : " · off"}</span></li>`;
+  return `<section class="card account-spend" aria-label="Spend per account">
+    <div class="label">Spend per account</div>
+    <ul class="rental-list">${accounts.map(row).join("")}</ul>
+  </section>`;
+}
+
 function rentalsSection(): string {
   const rentals = state.steps ? rentalsCard(state.steps.rentals) : "";
-  const accounts = accountSpend();
-  const empty = rentals || accounts ? "" : `<p class="mono note">No GPU rented and no rental account yet.</p>`;
+  const accounts = state.steps ? accountSpend(state.steps.rentals.accounts) : "";
+  const empty = rentals || accounts ? "" : `<p class="mono note">No GPU rented yet.</p>`;
   return `<section id="rentals" aria-labelledby="rentals-title">${sectionHead("rentals", "Rentals")}<div class="grid-2">${rentals}${accounts}</div>${empty}</section>`;
 }
 
@@ -3976,10 +3990,9 @@ const RUNS_REFRESH_MS = 5000;
 setInterval(() => {
   const typing = document.activeElement instanceof HTMLTextAreaElement;
   if (route() !== "runs" || typing || state.stepSending || document.hidden) return;
-  const spend = accountSpend();
-  Promise.all([getJson<StepsReport>("/api/steps"), loadRental(true)])
-    .then(([report]) => {
-      if (JSON.stringify(report) === JSON.stringify(state.steps) && accountSpend() === spend) return;
+  getJson<StepsReport>("/api/steps")
+    .then((report) => {
+      if (JSON.stringify(report) === JSON.stringify(state.steps)) return;
       state.steps = report;
       render();
     })

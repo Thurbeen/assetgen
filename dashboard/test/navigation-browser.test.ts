@@ -146,6 +146,8 @@ describe("the left menu, its seven places and the Review inbox", {
     assert.equal(kept.headers.get("location"), "/p/demo/activity?run=anvil%7Cdrafts#runs");
     const many = await fetch(page("/runs?run=a&run=b"), { redirect: "manual" });
     assert.equal(many.headers.get("location"), "/p/demo/activity?run=a&run=b#runs");
+    const fixed = await fetch(page("/monitor/qa?tab=gpu"), { redirect: "manual" });
+    assert.equal(fixed.headers.get("location"), "/p/demo/activity?tab=qa");
     const both = await fetch(page("/review/all?asset=anvil"), { redirect: "manual" });
     assert.equal(both.headers.get("location"), "/p/demo/assets?filter=all&asset=anvil");
     for (const [label, path, tab] of [

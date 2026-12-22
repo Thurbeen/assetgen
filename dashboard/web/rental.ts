@@ -117,16 +117,6 @@ function doors(state: RentalPageState): Record<Door, string> {
   };
 }
 
-export function accountSpend(): string {
-  if (!loaded || loaded.accounts.length < 2) return "";
-  const row = (account: RentalAccountView) =>
-    `<li data-account="${esc(account.id)}"><span class="ellipsis"><b>${esc(account.label)}</b> <span class="mono">${esc(account.provider)}</span></span><span class="mono">${usd(account.spent)} spent${account.ceiling === null ? "" : ` of ${usd(account.ceiling)}`}${account.enabled ? "" : " · off"}</span></li>`;
-  return `<section class="card account-spend" aria-label="Spend per account">
-    <div class="label">Spend per account</div>
-    <ul class="rental-list">${loaded.accounts.map(row).join("")}</ul>
-  </section>`;
-}
-
 export function rentalBody(canAct: boolean): string {
   const state = loaded;
   if (!state) return `<p class="muted" role="status">Loading GPU rental…</p>`;

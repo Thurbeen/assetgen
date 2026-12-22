@@ -96,7 +96,7 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
     assert.ok(shown.style, "the style and palette proposals are a link to their settings page");
   });
 
-  test("no counter appears twice on the page", async () => {
+  test("no counter label appears twice on the page", async () => {
     await browser.open(`${base}/p/orchard/activity`, ACTIVITY_READY);
     const labels = await browser.evaluate<string[]>(
       "[...document.querySelectorAll('main .card .label')].map((l) => l.textContent.replace(/\\s+/g, ' ').trim())",
