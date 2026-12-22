@@ -115,7 +115,13 @@ describe("Review shows one decision at a time on a lit stage", {
     );
     await browser.key("a");
     await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
-    await browser.until(`!document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]')`, "it leaves");
+    await browser.until(
+      `document.querySelector('.inbox-detail h2') && !document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]') && document.querySelectorAll('.inbox-item').length === 8`,
+      "it leaves and the next decision shows",
+    );
+    const next = await name();
+    assert.notEqual(next, second);
+    assert.ok(WAITING.includes(next), next);
     const after = await inbox();
     assert.equal(after.total, WAITING.length + LATER.length - 1);
     assert.ok(!after.groups.flatMap((g) => g.items).some((i) => i.asset === second));

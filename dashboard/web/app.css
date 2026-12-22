@@ -4727,9 +4727,6 @@ div.stage-col {
   flex: 1;
   cursor: pointer;
 }
-.rv-others:empty {
-  display: none;
-}
 .rv-dots {
   display: none;
 }

@@ -2232,30 +2232,43 @@ function stepInboxView(delta: number) {
 
 function stepInboxItem(delta: number) {
   const listed = listedInInbox();
-  if (!listed) return;
+  if (!listed || state.inboxStamp) return;
   const queue = gateQueue(listed);
   const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
   if (next && next !== listed.item) pickInInbox(next.asset);
 }
 
-async function stampThen(decision: () => unknown) {
+async function stampThen(decision: (listed: Listed) => unknown) {
   const listed = listedInInbox();
   if (!listed || state.inboxStamp) return;
+  const queue = gateQueue(listed);
+  const after = queue[queue.indexOf(listed.item) + 1] ?? queue[queue.indexOf(listed.item) - 1];
   state.inboxStamp = listed.item.asset;
   render();
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise((done) => setTimeout(done, STAMP_MS));
   try {
-    await decision();
+    await decision(listed);
   } finally {
     state.inboxStamp = undefined;
-    render();
+    moveOnFrom(listed.item.asset, after?.asset);
   }
 }
 
-function imageDecision(then: (item: ReviewItem) => void) {
-  const listed = listedInInbox();
-  const item = reviewQueue().find((i) => i.asset === listed?.item.asset && i.round === listed?.item.round);
-  if (item) then(item);
+function moveOnFrom(decided: string, next: string | undefined) {
+  const params = filters();
+  const stillWaits = waitingItems().some(({ item }) => item.asset === decided);
+  if (!stillWaits && params.has("asset")) {
+    if (next) params.set("asset", next);
+    else params.delete("asset");
+    params.delete("batch");
+    history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+  }
+  state.inboxView = 0;
+  render();
+}
+
+function imageItem(listed: Listed): ReviewItem | undefined {
+  return reviewQueue().find((i) => i.asset === listed.item.asset && i.round === listed.item.round);
 }
 
 function decideOn(item: ReviewItem) {
@@ -2381,17 +2394,23 @@ document.addEventListener("click", (event) => {
   const box = state.lightbox;
   switch (action) {
     case "inbox-pick":
+      if (state.inboxStamp) return;
       return pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
     case "inbox-view":
       state.inboxView = Number(target.closest<HTMLElement>("[data-index]")?.dataset.index ?? 0);
       return render();
     case "inbox-approve-images":
-      return void stampThen(() => imageDecision((item) => decideOn(item)));
-    case "inbox-redo-images":
-      return imageDecision((item) => {
-        state.reviewKey = reviewKey(item);
-        navigate(ROUTE_PATH.review);
+      return void stampThen((listed) => {
+        const item = imageItem(listed);
+        if (item) decideOn(item);
       });
+    case "inbox-redo-images": {
+      const listed = listedInInbox();
+      const item = listed && imageItem(listed);
+      if (!item) return;
+      state.reviewKey = reviewKey(item);
+      return navigate(ROUTE_PATH.review);
+    }
     case "prev-asset":
       return stepAsset(-1);
     case "next-asset":
@@ -2543,7 +2562,7 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "Tab") trapFocus(event);
     return;
   }
-  if (document.querySelector("dialog.sheet[open]")) return;
+  if (document.querySelector("dialog[open]")) return;
   if (route() === "inbox") return inboxKey(event, typing);
   if (!reviewing()) return;
   if (typing) {
@@ -4012,13 +4031,10 @@ function inboxDetail(item: InboxItem, label: string): string {
   return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${buttonsInNextBox ? "" : nextBox("")}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
-function waitingPill(linked: boolean): string {
+function waitingPill(): string {
   const n = state.summary?.counts.review ?? 0;
   if (!n) return "";
-  const text = `<span aria-hidden="true">◆</span> ${n} waiting for you`;
-  return linked
-    ? `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}">${text}</a>`
-    : `<span class="pill-waiting" data-waiting-count="${n}">${text}</span>`;
+  return `<a class="pill-waiting" data-nav data-waiting-count="${n}" href="${ROUTE_PATH.inbox}"><span aria-hidden="true">◆</span> ${n} waiting for you</a>`;
 }
 
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
@@ -4033,7 +4049,7 @@ const caughtUp = (sentence = "Nothing waits for you: a decision lands here when 
   });
 
 const QUEUE_ROWS = 8;
-const STAMP_MS = 560;
+const STAMP_MS = 650;
 const IMAGE_REVIEW_STAGE = "image review";
 
 type Picture = { view: string; url: string };
