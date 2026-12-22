@@ -150,7 +150,8 @@ describe("Start a run", {
 
   after(async () => {
     await browser?.close();
-    for (const running of [localDashboard, rentedDashboard, scopedDashboard, plainDashboard, stalledDashboard]) running?.server.kill();
+    for (const running of [localDashboard, rentedDashboard, scopedDashboard, plainDashboard, stalledDashboard])
+      running?.server.kill();
   });
 
   test("the dialog says which stage runs, for which assets, where, and how long the queue is", async () => {

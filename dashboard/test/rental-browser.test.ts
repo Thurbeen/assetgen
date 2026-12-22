@@ -107,7 +107,10 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
     );
     await browser.evaluate(`document.querySelector('.rental-spend [data-action="rental-store-ceiling"]').click()`);
     await browser.until(`document.querySelector('dialog[open] input[name="ceiling"]')`, "the ceiling field");
-    assert.equal(await browser.evaluate<string>(`document.querySelector('dialog[open] input[name="ceiling"]').value`), "50");
+    assert.equal(
+      await browser.evaluate<string>(`document.querySelector('dialog[open] input[name="ceiling"]').value`),
+      "50",
+    );
     await browser.evaluate(`document.querySelector('dialog[open] input[name="ceiling"]').value = "75"`);
     await browser.confirm("the store ceiling");
     await browser.until(

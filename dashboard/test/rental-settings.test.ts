@@ -147,8 +147,7 @@ test("a person sets or clears the store ceiling; an agent may not, and the amoun
   assert.equal((await rental()).ceiling, 40);
 
   assert.equal((await post("rentals", { ceiling: 60 }, { "x-thurcast-task": "some-task" })).status, 403);
-  for (const bad of [0, -5, "12"])
-    assert.equal((await post("rentals", { ceiling: bad })).status, 400, String(bad));
+  for (const bad of [0, -5, "12"]) assert.equal((await post("rentals", { ceiling: bad })).status, 400, String(bad));
   assert.equal(settings().rentals.ceiling, 40);
 
   assert.equal((await post("rentals", { ceiling: null })).status, 200);
