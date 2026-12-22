@@ -18,6 +18,7 @@ export type CapabilityTable = {
   areas: string[];
   capabilities: Capability[];
   notes: Note[];
+  bodies: Record<string, string>;
 };
 export type Door = "file" | "cli" | "api";
 export type Doors = Record<Door, string>;
@@ -98,9 +99,11 @@ export function doorsOf(ids: string[], options: { project?: string; fill?: Fill;
   const flag = options.project ? ` --project ${quoted(options.project)}` : "";
   const files = [...new Set(entries.flatMap((entry) => (entry.file ? [fillIn(entry.file, fill)] : [])))];
   const width = (lines: string[]) => Math.max(0, ...lines.map((line) => line.length)) + 3;
-  const annotated = (pairs: [string, string][]) => {
+  const annotated = (pairs: [string, string, string?][]) => {
     const pad = width(pairs.map(([line]) => line));
-    return pairs.map(([line, note]) => `${line.padEnd(pad)}# ${note}`).join("\n");
+    return pairs
+      .map(([line, note, body]) => `${line.padEnd(pad)}# ${note}${body ? `\n     ${fillIn(body, fill)}` : ""}`)
+      .join("\n");
   };
   const limits = [...new Set(entries.flatMap((entry) => (entry.limit ? [entry.limit] : [])))];
   return {
@@ -120,7 +123,11 @@ export function doorsOf(ids: string[], options: { project?: string; fill?: Fill;
       [
         annotated(
           entries.flatMap((entry) =>
-            entry.routes.map((route): [string, string] => [routeLine(route, fill), entry.does.toLowerCase()]),
+            entry.routes.map((route): [string, string, string?] => [
+              routeLine(route, fill),
+              entry.does.toLowerCase(),
+              found.bodies[route],
+            ]),
           ),
         ),
         ...limits.map((limit) => `# ${limit}`),

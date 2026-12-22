@@ -3241,7 +3241,7 @@ section[id] {
   gap: 2px;
 }
 .side-foot {
-  margin-top: auto;
+  margin-top: 18px;
 }
 .side-nav a {
   display: flex;
@@ -3949,6 +3949,17 @@ section[id] {
 .pf-fact .roots-path {
   font-size: 15px;
 }
+.pf-fact .roots-default {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pf-fact .roots-default .roots-path {
+  font-size: 13px;
+}
 .pf-table-wrap {
   overflow-x: auto;
   border-radius: 14px;
@@ -4505,8 +4516,10 @@ section[id] {
   font: 700 36px / 1.1 var(--display);
 }
 .inbox-next {
-  display: grid;
-  gap: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
   padding: 14px 16px;
   border-radius: 12px;
   background: var(--surface-2);
@@ -4514,6 +4527,11 @@ section[id] {
 }
 .inbox-next .note {
   color: var(--muted);
+}
+.inbox-next-text {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
 }
 .agents-setup,
 .first-use {

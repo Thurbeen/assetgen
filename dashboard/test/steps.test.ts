@@ -567,6 +567,13 @@ describe("every step of every run, through the dashboard", () => {
       assert.match(await door("CLI"), /thurcast review approve crate r1 concept .*--project 'demo'/);
       assert.match(await door("API"), /POST \/p\/demo\/api\/stage-reviews/);
       assert.match(await door("File"), /_pipeline\/reviews\.json/);
+      assert.deepEqual(
+        await browser.evaluate<string[]>(
+          `[...document.querySelectorAll('.inbox-detail .inbox-next [data-action^="step-"]')].map((b) => b.dataset.action)`,
+        ),
+        ["step-redo", "step-approve"],
+        "Redo and Approve sit inside the next-stage box, as on the Review board",
+      );
       await browser.evaluate(
         `document.querySelector('.inbox-detail [data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
       );

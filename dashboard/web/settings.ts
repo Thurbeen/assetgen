@@ -56,7 +56,7 @@ export function initSettings(options: {
 const free = (bytes: number | undefined) => (bytes === undefined ? "—" : `${(bytes / GIGABYTE).toFixed(1)} GB`);
 
 const changeButton = (state: SettingsState, field: RootField, project: string, current: string | null) =>
-  `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
+  `<button type="button" class="btn ghost" data-action="settings-root" data-field="${field}" data-project="${esc(project)}" data-current="${esc(current ?? "")}" aria-label="Change the ${FIELD_NAME[field]}"${state.canChangeRoots ? "" : " disabled"}>Change</button>`;
 
 export function storageFacts(state: SettingsState, project: string | undefined) {
   const root = state.roots.find((r) => r.id === project) ?? state.roots[0];
@@ -74,6 +74,7 @@ export function storageFacts(state: SettingsState, project: string | undefined) 
       note: root.bulk
         ? `not synced: large tries and intermediates${root.bulkExists ? ` · ${free(root.bulkFreeBytes)} free` : " · missing"}`
         : "none set: outputs go into the store",
+      more: `<span class="roots-default">default root <span class="roots-path mono">${esc(state.bulkRoot ?? "none")}</span>${changeButton(state, "bulkRoot", root.id, state.bulkRoot)}</span>`,
       ...(root.idHint ? { warn: root.idHint } : {}),
     },
     {
@@ -87,6 +88,13 @@ export function storageFacts(state: SettingsState, project: string | undefined) 
     },
   ];
 }
+
+export const storageError = (message: string) => ({
+  k: "Folders",
+  v: "could not be read",
+  note: "Reload the page to try again.",
+  warn: message,
+});
 
 function rentalSection(state: SettingsState): string {
   const { rental } = state;

@@ -239,8 +239,14 @@ async function check() {
   rerender();
 }
 
+const sortedKeys = (_key: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+    : value;
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a, sortedKeys) === JSON.stringify(b, sortedKeys);
+
 function changed() {
-  editor.dirty = true;
+  editor.dirty = !sameValue(editor.draft, editor.loaded?.pipeline);
   rerender();
   void check();
 }
@@ -573,7 +579,7 @@ function command(draft: Pipeline, doors: Doors): string {
   return `cat > pipeline.json <<'JSON'\n${JSON.stringify(draft, null, 2)}\nJSON\n${doors.cli}`;
 }
 
-export type Fact = { k: string; v: string; note: string; warn?: string };
+export type Fact = { k: string; v: string; note: string; more?: string; warn?: string };
 export type ConcernExtra = { facts: Fact[]; configFile: string | null };
 const PIPELINE_DOORS = ["pipeline.show", "pipeline.check", "pipeline.save"];
 const FILL = { FILE: "pipeline.json" };
@@ -1296,7 +1302,7 @@ export function concernBody(concern: Concern, context: PipelineContext, extra?: 
   return `<section class="pf-page pipeline-editor${state.editable ? "" : " is-read-only"}" data-concern="${concern}" aria-label="${esc(page.label)}">
 <div class="pf-head"><div><p class="pf-writes mono">writes ${esc(writes)}</p><h2>${esc(page.label)}</h2><p class="pf-lead">${esc(page.lead)}</p></div>${saveStatus(state)}</div>
 ${lock}${problemList(problemsOf(undefined))}${hiddenProblems(stages)}
-<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>
+<div class="pf-facts">${facts.map((f) => `<div class="pf-fact"><span>${f.k}</span><b>${f.v}</b><small>${f.note}</small>${f.more ?? ""}${f.warn ? `<small class="pf-warn" role="note">${esc(f.warn)}</small>` : ""}</div>`).join("")}</div>
 ${
   stages.length
     ? `<div class="pf-table-wrap"><table class="pf-table"><thead><tr>${page.heads.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`

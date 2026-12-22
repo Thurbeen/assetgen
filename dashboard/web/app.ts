@@ -9,7 +9,14 @@ import {
   loadCapabilities,
 } from "./capabilities.ts";
 import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
-import { handleSettingsAction, initSettings, type SettingsState, settingsBody, storageFacts } from "./settings.ts";
+import {
+  handleSettingsAction,
+  initSettings,
+  type SettingsState,
+  settingsBody,
+  storageError,
+  storageFacts,
+} from "./settings.ts";
 import {
   type AppSettings,
   accessBody,
@@ -458,6 +465,7 @@ const state = {
   start: undefined as StartReport | undefined,
   switcherOpen: false,
   settings: undefined as SettingsState | undefined,
+  settingsError: undefined as string | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
   stages: undefined as PipelineState | undefined,
@@ -661,7 +669,10 @@ function navigate(path: string) {
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(BASE + path);
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) {
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(error || `${path}: ${res.status}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -754,8 +765,14 @@ async function loadPage(force: boolean) {
   await Promise.all([
     settingsWanted
       ? getJson<SettingsState>("/api/settings").then(
-          (s) => (state.settings = s),
-          (error) => (r === "settings" ? Promise.reject(error) : undefined),
+          (s) => {
+            state.settings = s;
+            state.settingsError = undefined;
+          },
+          (error: Error) => {
+            state.settingsError = error.message;
+            return r === "settings" ? Promise.reject(error) : undefined;
+          },
         )
       : undefined,
     editsPipeline(r) ? loadPipeline(force) : undefined,
@@ -1899,18 +1916,16 @@ function pipelineContext() {
   };
 }
 
+const storageExtra = () =>
+  state.settings
+    ? { facts: storageFacts(state.settings, pipelineContext().project), configFile: state.settings.configFile }
+    : state.settingsError
+      ? { facts: [storageError(state.settingsError)], configFile: null }
+      : undefined;
+
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
 const concernView = (concern: Concern) =>
-  settingsShell(
-    concern,
-    concernBody(
-      concern,
-      pipelineContext(),
-      concern === "storage" && state.settings
-        ? { facts: storageFacts(state.settings, pipelineContext().project), configFile: state.settings.configFile }
-        : undefined,
-    ),
-  );
+  settingsShell(concern, concernBody(concern, pipelineContext(), concern === "storage" ? storageExtra() : undefined));
 
 const selectedAgent = () => {
   if (route() !== "fleet" || !state.fleet?.length) return undefined;
@@ -3339,7 +3354,12 @@ const decideInReview = (asset: string, batch: string) =>
 const stepDecision = (asset: string, run: Run, step: Step) =>
   awaitsReview(run.steps, step) ? decideInReview(asset, run.batch) : stepActions(asset, run, step);
 
-function stepActions(asset: string, run: Run, step: Step): string {
+function stepActions(
+  asset: string,
+  run: Run,
+  step: Step,
+  around = (buttons: string) => `<div class="row">${buttons}</div>`,
+): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
   if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";
@@ -3353,8 +3373,8 @@ function stepActions(asset: string, run: Run, step: Step): string {
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
     <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    <div class="row"><button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
-    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button></div></div>`;
+    ${around(`<button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>
+    <button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>`)}</div>`;
 }
 
 const isPoint = (point: unknown): point is [number, number] =>
@@ -3691,13 +3711,18 @@ function inboxDetail(item: InboxItem, label: string): string {
   if (!run || !step) return `${top}${waitingFor("review", "Loading…")}`;
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
-  const nextBox = `<div class="inbox-next"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
-  const actions = stepActions(item.asset, run, step);
+  const nextText = `<div class="inbox-next-text"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
+  let buttonsInNextBox = false;
+  const nextBox = (buttons: string) => {
+    buttonsInNextBox = buttons !== "";
+    return `<div class="inbox-next">${nextText}${buttons}</div>`;
+  };
+  const actions = stepActions(item.asset, run, step, nextBox);
   const doors = doorsOf(item.stage === PREVIEW_STAGE ? ["review.inbox", "review.pick"] : ["review.stage"], {
     project: state.summary?.project.id,
     fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
   });
-  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${nextBox}${doorsPanel(doors, "The same decision for an agent")}`;
+  return `${top}${actions || `<p class="note">The runner is not reachable, so nothing can be decided now.</p>`}${buttonsInNextBox ? "" : nextBox("")}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
 function waitingPill(linked: boolean): string {

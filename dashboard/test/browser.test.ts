@@ -468,6 +468,14 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
+  test("the machine panel sits under the places, as on the Main board", async () => {
+    await at(desktop, "/overview");
+    const gap = await browser.evaluate<number>(
+      `document.querySelector("#side .machine-pill").getBoundingClientRect().top - document.querySelector("#side .side-nav").getBoundingClientRect().bottom`,
+    );
+    assert.ok(gap >= 0 && gap <= 32, `the machine panel is ${gap}px under the places`);
+  });
+
   test("Settings is one full-size entry in the sidebar, marked on its own page", async () => {
     for (const viewport of VIEWPORTS) {
       for (const route of ["/overview", "/settings"]) {
@@ -569,7 +577,7 @@ describe("thurcast dashboard in a browser", {
     );
     assert.equal(await browser.evaluate(view), "front");
     await browser.drag({ x: stage.x + 100, y: stage.y }, { x: stage.x - 100, y: stage.y });
-    assert.equal(await browser.evaluate(view), "back");
+    await browser.until(`${view} === "back"`, "the swipe to show the back view");
     await browser.drag({ x: stage.x + 40, y: stage.y + 100 }, { x: stage.x - 30, y: stage.y - 100 });
     assert.equal(await browser.evaluate(view), "back");
     const asset = "document.querySelector('.panel h2').textContent.trim()";

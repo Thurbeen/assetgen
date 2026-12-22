@@ -400,6 +400,47 @@ export const PAGE_PLUMBING: Plumbing[] = [
   { route: "GET /api/home", serves: "the Pipeline page's start report" },
 ];
 
+export const POST_BODIES: Record<string, string> = {
+  "POST /api/batches/resume": '{"batch":"BATCH"}',
+  "POST /api/batches/stop-after": '{"batch":"BATCH","stage?":"STAGE"}',
+  "POST /api/decisions":
+    '{"asset":"ASSET","round":"ROUND","decision":"approve|comment","comment?":"TEXT","view_comments?":{"VIEW":"TEXT"},"text?":"TEXT"}',
+  "POST /api/designs/pick": '{"asset":"ASSET","round":"ROUND","design":1,"replace?":true,"restore?":true}',
+  "POST /api/fleet/cancel": '{"id":"ID"}',
+  "POST /api/fleet/dispatch": '{"id":"ID"}',
+  "POST /api/fleet/pause": '{"task":"TASK"}',
+  "POST /api/fleet/send": '{"task":"TASK","text":"TEXT","answers?":"ID"}',
+  "POST /api/fleet/start": '{"template":"TEMPLATE","variables":{"name":"TASK","stage":"STAGE","assets":"ASSET"}}',
+  "POST /api/fleet/terminal/input": '{"id":"ID","input?":"TEXT","paste?":"TEXT","resize?":{"rows":40,"cols":120}}',
+  "POST /api/fleet/wake": '{"task":"TASK"}',
+  "POST /api/onboarding/project": '{"id":"ID","name":"NAME","profile":"PROFILE","store":"PATH","bulk?":"PATH"}',
+  "POST /api/palette/proposals":
+    '{"changes":[{"op":"add|remove|adjust|accent|reassign","role?":"ROLE","name?":"NAME","hex?":"#rrggbb"}],"note?":"TEXT"}',
+  "POST /api/pipeline":
+    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
+  "POST /api/pipeline/check":
+    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
+  "POST /api/settings/fleet": '{"name":"orchestration|terminal_view|terminal_input","on":true}',
+  "POST /api/settings/rental/accounts":
+    '{"id":"ID","provider":"PROVIDER","label?":"TEXT","baseUrl?":"URL","ceiling?":25}',
+  "POST /api/settings/rental/accounts/ID/ceiling": '{"ceiling?":25}',
+  "POST /api/settings/rental/accounts/ID/disable": "{}",
+  "POST /api/settings/rental/accounts/ID/enable": "{}",
+  "POST /api/settings/rental/accounts/ID/key": '{"key":"KEY"}',
+  "POST /api/settings/rental/accounts/ID/remove": "{}",
+  "POST /api/settings/rental/accounts/ID/test": "{}",
+  "POST /api/settings/rental-key": '{"key":"KEY"}',
+  "POST /api/settings/rental-key/remove": "{}",
+  "POST /api/settings/rental/order": '{"order":["ID"]}',
+  "POST /api/settings/rentals": '{"enabled":true}',
+  "POST /api/settings/rental-test": "{}",
+  "POST /api/settings/roots": '{"store|bulk|bulkRoot":"PATH","check?":true,"confirmEmpty?":true}',
+  "POST /api/stage-reviews":
+    '{"asset":"ASSET","round":"ROUND","stage":"STAGE","decision":"approved|redo|qa-passed","comment?":"TEXT","seed?":1,"try?":1}',
+  "POST /api/stages/only": '{"asset":"ASSET","stage":"STAGE"}',
+  "POST /api/stages/rerun": '{"asset":"ASSET","stage":"STAGE","round?":"ROUND","params":{"KEY":"VALUE"}}',
+};
+
 export function capabilityTable() {
   return {
     cli: NAME,
@@ -408,6 +449,7 @@ export function capabilityTable() {
     capabilities: CAPABILITIES,
     notes: NOTES,
     plumbing: PAGE_PLUMBING,
+    bodies: POST_BODIES,
   };
 }
 
