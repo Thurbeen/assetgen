@@ -91,7 +91,7 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
     assert.deepEqual(shown.sections, ["runs", "gpu", "rentals"]);
     assert.equal(shown.spend.length, 2);
     assert.match(shown.spend[0] as string, /Studio.*\$36\.00 spent of \$40\.00/);
-    assert.match(shown.spend[1] as string, /Spare.*\$0\.00 spent/);
+    assert.match(shown.spend[1] as string, /Spare.*\$0\.00 spent · off/);
     assert.ok(shown.style, "the style and palette proposals are a link to their settings page");
   });
 

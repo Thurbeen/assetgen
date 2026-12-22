@@ -1228,7 +1228,7 @@ function rentalsSection(): string {
   const rentals = state.steps ? rentalsCard(state.steps.rentals) : "";
   const accounts = accountSpend();
   const empty = rentals || accounts ? "" : `<p class="mono note">No GPU rented and no rental account yet.</p>`;
-  return `<section id="rentals" aria-labelledby="rentals-title">${sectionHead("rentals", "Rented GPUs")}<div class="grid-2">${rentals}${accounts}</div>${empty}</section>`;
+  return `<section id="rentals" aria-labelledby="rentals-title">${sectionHead("rentals", "Rentals")}<div class="grid-2">${rentals}${accounts}</div>${empty}</section>`;
 }
 
 const lightboxGroups: Record<string, { src: string; label: string }[]> = {};
