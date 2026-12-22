@@ -1572,30 +1572,6 @@ details.rules ul {
   text-align: center;
 }
 
-.fleet {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.task {
-  display: grid;
-  grid-template-columns: minmax(180px, 1.2fr) minmax(0, 2fr) minmax(160px, 1fr) minmax(150px, 0.8fr);
-  gap: 14px;
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-}
-.task b {
-  font-weight: 600;
-}
-.task > * {
-  min-width: 0;
-}
-.task-result {
-  text-align: right;
-}
 .question-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1981,9 +1957,6 @@ details.rules ul {
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .task {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 @media (max-width: 900px) {
   .grid-2 {
@@ -1992,17 +1965,6 @@ details.rules ul {
 }
 
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
-  .task {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .task-result {
-    text-align: left;
-  }
-  .task .ellipsis {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
   kbd {
     display: none;
   }
@@ -2947,20 +2909,6 @@ details.rules ul {
   padding: 4px 6px;
   border-bottom: 1px solid var(--line, #333);
 }
-.terminal-dialog {
-  max-width: 96vw;
-  width: 96vw;
-  height: 92vh;
-}
-.terminal-dialog form {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  gap: 8px;
-}
-.terminal-dialog h3 {
-  margin: 0;
-}
 .terminal-banner {
   padding: 8px 12px;
   border-radius: 6px;
@@ -2981,10 +2929,6 @@ details.rules ul {
 }
 .fleet-terminal:focus-within {
   outline-color: var(--accent, #4ea1ff);
-}
-.terminal-dialog .fleet-dialog-actions {
-  align-items: center;
-  margin-top: 0;
 }
 .terminal-status {
   margin-right: auto;
@@ -4550,5 +4494,234 @@ details.rules ul {
   }
   .place-lead {
     margin-bottom: 16px;
+  }
+}
+
+.agents {
+  display: grid;
+  grid-template-columns: minmax(240px, 330px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.agent-list {
+  display: grid;
+  gap: 12px;
+}
+.agent-list nav {
+  display: grid;
+  gap: 10px;
+}
+.agent-card {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+.agent-card:hover {
+  border-color: var(--line-2);
+}
+.agent-card.on {
+  border: 2px solid var(--action);
+  background: #2e1a1f;
+  padding: 13px 15px;
+}
+.agent-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agent-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.agent-audit {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 0;
+}
+.agent-detail {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px;
+  min-width: 0;
+}
+.agent-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.agent-detail-head > div:first-child {
+  margin-right: auto;
+  min-width: 0;
+}
+.agent-detail h2 {
+  margin: 4px 0 0;
+  font: 700 30px var(--display);
+  overflow-wrap: anywhere;
+}
+.agent-meta {
+  margin: 0;
+  color: var(--action);
+  font-size: 12px;
+}
+.agent-links a {
+  text-decoration: none;
+}
+.agent-links,
+.agent-question-actions,
+.row-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--state-waiting-for-you-fill);
+  color: var(--state-waiting-for-you-ink);
+}
+.agent-question > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.agent-question .note {
+  color: inherit;
+}
+.agent-question-text {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.agent-question .btn {
+  border-color: var(--state-waiting-for-you-ink);
+  color: var(--state-waiting-for-you-ink);
+  background: transparent;
+}
+.agent-question .btn:not(.ghost) {
+  background: var(--state-waiting-for-you-ink);
+  color: var(--state-waiting-for-you-fill);
+}
+.agent-access {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.agent-may,
+.agent-refused {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.agent-may b {
+  color: var(--moss);
+}
+.agent-refused b {
+  color: var(--state-failed-ink);
+}
+.agent-may p,
+.agent-refused p {
+  margin: 6px 0 0;
+}
+.agent-access-source {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.agent-findings {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.agent-terminal {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #000;
+}
+.agent-terminal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+.agent-terminal-head .terminal-mode {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.agent-terminal-head .terminal-mode.on {
+  background: var(--state-done-fill);
+  color: var(--state-done-ink);
+}
+.agent-terminal .fleet-terminal {
+  height: 340px;
+  flex: none;
+  border-radius: 0;
+}
+.agent-terminal .terminal-banner {
+  margin: 8px;
+}
+.agent-terminal .terminal-status {
+  margin: 0;
+  padding: 0 16px;
+}
+.agent-terminal .terminal-status:empty {
+  display: none;
+}
+.terminal-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--moss);
+}
+.terminal-line input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+}
+.terminal-line .send {
+  background: var(--moss);
+  border-color: var(--moss);
+  color: #0b1a10;
+}
+.agent-terminal-off {
+  margin: 0;
+}
+.agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--state-running-fill);
+  color: #cfe0ff;
+  font-size: 12px;
+  text-decoration: none;
+}
+@media (pointer: coarse), (max-width: 1100px), (max-height: 500px) {
+  .agents,
+  .agent-access {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

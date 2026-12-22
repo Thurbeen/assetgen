@@ -11,7 +11,8 @@ import { fakeStream, parseFrames } from "./fleet-stream.ts";
 const TOKEN = "launch-token-for-terminal-tests";
 const SHIFT = 8;
 const CTRL = 2;
-const TERMINAL = `document.querySelector(".fleet-dialog").terminal`;
+const TERMINAL = `document.querySelector(".agent-terminal").terminal`;
+const DOCKED = `document.querySelector(".agent-terminal")?.terminal`;
 const BUFFER = `(() => { const b = ${TERMINAL}.buffer.active; return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join("\\n"); })()`;
 
 const chromium = findChromium();
@@ -61,8 +62,9 @@ describe("the interactive terminal in a browser", {
     })()`);
   const unstub = () => browser.evaluate(`window.fetch = window.__real ?? window.fetch`);
   const reopen = async () => {
-    await browser.evaluate(`document.querySelector(".fleet-dialog").close()`);
-    await browser.evaluate(`document.querySelector("[data-action=fleet-terminal]").click()`);
+    await browser.open(`${base}/agents`, DOCKED);
+    await browser.until(`document.querySelector(".terminal-mode")?.textContent.includes("typing on")`, "typing");
+    await browser.evaluate(`${TERMINAL}.focus()`);
     await browser.until(
       `document.querySelector(".terminal-status")?.textContent.includes("Typing into")`,
       "the terminal to reopen",
@@ -101,7 +103,7 @@ esac
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(TOKEN)})`,
     });
-    await browser.open(`${base}/fleet`, "document.querySelector('.task')");
+    await browser.open(`${base}/agents`, "document.querySelector('.agent-card')");
   });
 
   after(async () => {
@@ -110,27 +112,25 @@ esac
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("in the app the button says Terminal and the card shows what waits on you", async () => {
-    const label = await browser.evaluate<string>(
-      `document.querySelector("[data-action=fleet-terminal]").textContent.trim()`,
-    );
-    assert.equal(label, "Terminal");
+  test("in the app the docked terminal says typing is on and the agent shows what waits on you", async () => {
+    await browser.until(`document.querySelector(".terminal-mode")?.textContent.includes("typing on")`, "typing on");
+    await browser.until(`/asks you/.test(document.querySelector(".agent-card")?.textContent)`, "the card's state");
     await browser.until(
-      `/waits on you/i.test(document.querySelector(".task")?.textContent)`,
-      "the attention badge on the card",
+      `/waits on you/i.test(document.querySelector(".agent-detail")?.textContent)`,
+      "the attention badge on the agent",
     );
   });
 
-  test("it opens focused and typing reaches the session through its stream only", async () => {
-    await browser.evaluate(`document.querySelector("[data-action=fleet-terminal]").click()`);
+  test("focused, typing reaches the session through its stream only", async () => {
     await browser.until(`${TERMINAL}`, "the terminal to open");
+    await browser.evaluate(`${TERMINAL}.focus()`);
     await browser.until(
       `document.querySelector(".terminal-status")?.textContent.includes("Typing into lantern-review · Shift+Esc to leave")`,
       "the typing status",
     );
     await browser.until(`${focusIn(".fleet-terminal")}`, "the terminal to hold focus");
     await browser.until(
-      `document.querySelector(".fleet-dialog")?.textContent.includes("lantern-review waits on you: a permission prompt. Answer in the terminal.")`,
+      `document.querySelector(".agent-terminal")?.textContent.includes("lantern-review waits on you: a permission prompt. Answer in the terminal.")`,
       "the permission banner",
     );
     for (const key of ["h", "e", "l", "l", "o"]) await browser.key(key);
@@ -207,28 +207,25 @@ esac
     await eventually(() => typed() === `${before}m`, "typing to carry on");
   });
 
-  test("two quick Escapes reach the agent and never close the dialog", async () => {
-    await browser.evaluate(
-      `window.__prevented = []; document.querySelector(".fleet-dialog").addEventListener("keydown", (e) => { if (e.key === "Escape") window.__prevented.push(e.defaultPrevented); }, true);`,
-    );
+  test("two quick Escapes reach the agent and keep the terminal focused", async () => {
     const before = escapes();
     await browser.key("Escape");
     await browser.key("Escape");
-    await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
     await eventually(() => escapes() >= before + 2, "two Escapes");
     assert.equal(escapes(), before + 2);
-    assert.deepEqual(await browser.evaluate(`window.__prevented`), [true, true]);
-    assert.equal(await browser.evaluate<boolean>(`document.querySelector(".fleet-dialog").open`), true);
+    await browser.until(focusIn(".fleet-terminal"), "the terminal to keep focus");
   });
 
   test("Escape reaches the agent and Shift+Escape leaves the terminal", async () => {
     await browser.key("Escape");
-    await browser.until(`document.querySelector(".fleet-dialog")`, "the dialog to stay open");
     await eventually(() => escapes() >= 3, "the Escape");
     assert.ok(typed().endsWith("\x1b"), JSON.stringify(typed()));
     await browser.key("Escape", SHIFT);
     await browser.until(`!${focusIn(".fleet-terminal")}`, "the terminal to lose focus");
-    await browser.until(`document.activeElement?.matches("button[value=close]")`, "the Close button to hold focus");
+    await browser.until(
+      `document.activeElement?.matches(".agent-terminal-head")`,
+      "the terminal's header to hold focus",
+    );
     await browser.until(
       `document.querySelector(".terminal-status")?.textContent.includes("Not focused · click to type")`,
       "the status",
@@ -239,7 +236,7 @@ esac
   test("the banner goes away when the agent stops waiting", async () => {
     writeJson(join(root, "tasks.json"), task("working"));
     await browser.until(
-      `document.querySelector(".fleet-dialog") && !/waits on you/.test(document.querySelector(".fleet-dialog").textContent)`,
+      `document.querySelector(".agent-terminal") && !/waits on you/.test(document.querySelector(".agent-terminal").textContent)`,
       "the banner to clear",
       10_000,
     );
@@ -256,7 +253,7 @@ esac
       const before = typed();
       await browser.key("r");
       await browser.until(
-        `document.querySelector(".terminal-status")?.textContent === ${JSON.stringify(`Typing stopped: ${reason} · reopen the terminal`)}`,
+        `document.querySelector(".terminal-status")?.textContent === ${JSON.stringify(`Typing stopped: ${reason} · Reconnect to type again`)}`,
         "the stop reason",
       );
       await browser.key("s");
@@ -268,11 +265,13 @@ esac
   }
 
   test("a launch token kept under the previous release's storage key still opens a terminal", async () => {
-    await browser.evaluate(`document.querySelector(".fleet-dialog").close()`);
     await browser.evaluate(
       `sessionStorage.removeItem("thurcast-fleet-secret"); sessionStorage.setItem("assetsmith-fleet-secret", ${JSON.stringify(TOKEN)})`,
     );
-    await browser.evaluate(`document.querySelector("[data-action=fleet-terminal]").click()`);
-    await browser.until(`${TERMINAL}`, "the terminal to open with the old key");
+    await browser.open(`${base}/agents`, DOCKED);
+    await browser.until(
+      `document.querySelector(".terminal-mode")?.textContent.includes("typing on")`,
+      "typing with the old key",
+    );
   });
 });

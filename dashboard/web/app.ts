@@ -13,13 +13,16 @@ import {
 } from "./pipeline.ts";
 import {
   announceTasks,
+  agentControls,
   choose,
+  dockFocus,
+  dockTerminal,
   terminalOpen,
   type FleetControl,
   handleFleetAction,
   initFleetControl,
+  questionActions,
   startControl,
-  taskControls,
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
@@ -239,6 +242,12 @@ type Timeline = {
 };
 type StartProject = Project & { assets: number; neverRun: number; states: Record<ChipState, number>; rentals: boolean };
 type StartReport = { title: string; projects: StartProject[] };
+type AgentAccess = {
+  agentCap: number;
+  rentals: boolean;
+  agentGates: string[];
+  stages: { id: string; label: string }[];
+};
 type FleetTask = {
   name: string;
   phase: string;
@@ -250,6 +259,7 @@ type FleetTask = {
   questions: { id: string; text: string }[];
   findings: { id: string; title: string; severity: string }[];
   agentState: string;
+  sessionState: string;
   paused: boolean;
   needsAttention: boolean;
   result?: { outcome: string; generation: number; summary: string };
@@ -409,6 +419,7 @@ const state = {
   review: undefined as Review | undefined,
   inbox: undefined as Inbox | undefined,
   fleet: undefined as FleetTask[] | undefined,
+  agentAccess: undefined as AgentAccess | undefined,
   start: undefined as StartReport | undefined,
   settings: undefined as SettingsState | undefined,
   steps: undefined as StepsReport | undefined,
@@ -620,7 +631,9 @@ async function loadTimeline(force: boolean) {
 const FLEET_REFRESH_MS = 3000;
 
 async function refreshFleet() {
-  state.fleet = (await getJson<{ tasks: FleetTask[] }>("/api/fleet")).tasks;
+  const found = await getJson<{ tasks: FleetTask[]; access?: AgentAccess }>("/api/fleet");
+  state.fleet = found.tasks;
+  state.agentAccess = found.access;
   announceTasks(state.fleet);
 }
 
@@ -650,6 +663,8 @@ async function load(force = false) {
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (r === "runs" && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   if (r === "fleet" && (force || !state.fleet)) await refreshFleet();
+  if (r === "workflow" && state.summary?.fleet && (force || !state.fleet))
+    void refreshFleet().then(render, () => undefined);
   const settingsWanted = inSettings(r) && (force || !state.settings);
   await Promise.all([
     settingsWanted
@@ -932,7 +947,7 @@ function render() {
     approved: () => decidedView("approved"),
     all: allView,
     gallery: galleryView,
-    fleet: () => (state.summary?.fleet ? fleetView() : agentsSetupView()),
+    fleet: () => (state.summary?.fleet ? agentsView() : agentsSetupView()),
     settings: settingsView,
     pipeline: pipelineView,
     "step-kinds": () => concernView("step-kinds"),
@@ -946,7 +961,9 @@ function render() {
   regions.main.setAttribute("aria-label", routeLabel(r));
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
+  const keep = dockFocus();
   patch(regions.main, views[r]());
+  dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1628,40 +1645,125 @@ const concernView = (concern: Concern) =>
     ),
   );
 
-function fleetView(): string {
-  if (!state.fleet) return `${head()}${waitingFor("fleet", "Loading Fleet…")}`;
+const selectedAgent = () => {
+  if (route() !== "fleet" || !state.fleet?.length) return undefined;
+  const wanted = filters().get("task");
+  return state.fleet.find((t) => t.name === wanted) ?? state.fleet[0];
+};
+
+const AGENT_CHIP: Record<string, [string, string]> = {
+  asks: ["asks you", "s-waiting-for-you"],
+  paused: ["paused", "s-blocked"],
+  working: ["working", "s-running"],
+  idle: ["idle", "s-queued"],
+  done: ["done", "s-done"],
+};
+
+function agentChip(t: FleetTask): [string, string] {
+  if (t.questions.length || t.agentState === "attention") return AGENT_CHIP.asks;
+  if (t.paused) return AGENT_CHIP.paused;
+  if (t.result) return [t.result.outcome || "done", t.result.outcome === "shipped" ? "s-done" : "s-failed"];
+  return t.agentState === "working" ? AGENT_CHIP.working : AGENT_CHIP.idle;
+}
+
+const stageOf = (t: FleetTask) =>
+  state.agentAccess?.stages.find((s) => t.step && (s.id === t.step || s.label === t.step));
+
+function agentCard(t: FleetTask, selected: boolean): string {
+  const [chip, tone] = agentChip(t);
+  const doing = t.questions.length
+    ? "Waits for your answer"
+    : stageOf(t)?.label || t.step || t.request || t.result?.summary || t.phase;
+  return `<a class="agent-card${selected ? " on" : ""}" data-nav data-task="${esc(t.name)}" href="${esc(routeHref("fleet", { task: t.name }))}"${selected ? ' aria-current="true"' : ""}>
+    <span class="agent-card-head"><span class="agent-name mono">${esc(t.name)}</span><span class="badge ${tone}">${esc(chip)}</span></span>
+    ${t.role ? `<b>${esc(t.role)}</b>` : ""}<span class="note ellipsis">${esc(doing)}</span></a>`;
+}
+
+function agentAccessCards(): string {
+  const access = state.agentAccess;
+  if (!access) return "";
+  const cap = usd(access.agentCap);
+  const may = [
+    "read the pipeline, the board and every run",
+    "queue and rerun stages on the local GPU",
+    access.agentGates.length
+      ? `decide ${access.agentGates.join(", ")}: the pipeline gives these gates to an agent`
+      : "",
+    access.rentals && access.agentCap > 0 ? `start a run that rents a GPU when its estimate is ${cap} or less` : "",
+  ].filter(Boolean);
+  const refused = [
+    !access.rentals
+      ? "a run that would rent a GPU: rentals are off"
+      : access.agentCap > 0
+        ? `a run that would rent over the ${cap} agent cap, or with no estimate (409)`
+        : `a run that would rent a GPU: the agent cap is ${cap} (409)`,
+    access.agentGates.length ? "" : "a gate decision: every gate is a person's",
+  ].filter(Boolean);
+  return `<div class="agent-access" aria-label="What it may do">
+    <div class="agent-may"><b>${icon("approved", "sm")} It may</b><p>${esc(may.join(" · "))}</p></div>
+    <div class="agent-refused"><b>${icon("alert", "sm")} It is refused</b><p>${esc(refused.join(" · "))}</p></div>
+    <p class="note agent-access-source">Read from the store's settings (<code class="mono">rentals.enabled</code>, <code class="mono">rentals.agentCap</code>) and the pipeline's gates.</p></div>`;
+}
+
+function agentDetail(t: FleetTask): string {
   const control = state.summary?.fleetControl;
-  return `${head(`${startControl(control)}<span class="mono">${state.fleet.length} tasks</span>`)}
-  <div class="fleet">${state.fleet
-    .map((t) => {
-      const waits = [
-        ...t.questions.map(
-          (q) =>
-            `<div><span class="badge wait">${icon("question", "sm")} ${esc(q.id)}</span>${q.text ? ` <span class="muted question-text" tabindex="0" title="${esc(q.text)}">${esc(q.text)}</span>` : ""}</div>`,
-        ),
-        t.paused ? `<span class="badge wait">${icon("paused", "sm")} Paused</span>` : "",
-        t.agentState === "attention"
-          ? `<span class="badge attn">${icon("attention", "sm")} Waits on you: a permission prompt</span>`
-          : "",
-        t.needsAttention ? `<span class="badge attn">${icon("attention", "sm")} NeedsAttention</span>` : "",
-      ].join("");
-      const links = [
-        ...t.assets.map((a) => `<a data-nav href="${esc(assetHref(a))}">${esc(a)}</a>`),
-        ...t.runs.map((r) => `<a data-nav href="${ROUTE_PATH.runs}">${icon("runs", "sm")} ${esc(r)}</a>`),
-      ].join(" ");
-      const findings = t.findings
-        .map(
-          (f) =>
-            `<div class="faint">${icon("alert", "sm")} ${esc([f.severity, f.title || f.id].filter(Boolean).join(": "))}</div>`,
-        )
-        .join("");
-      return `<div class="task"><div><b>${esc(t.name)}</b><div class="mono">${esc([t.role, t.phase].filter(Boolean).join(" · "))}</div></div>
-        <div class="muted"><div>${esc(t.request)}</div>${t.step ? `<div class="mono ellipsis" title="${esc(t.step)}">${esc(t.step)}</div>` : ""}${links ? `<div>${links}</div>` : ""}${findings}${taskControls(control, t)}</div>
-        <div>${waits || `<span class="faint">not waiting</span>`}</div>
-        <div class="task-result">${t.result ? `<span class="outcome-${esc(t.result.outcome)}" title="${esc(t.result.summary)}">${esc(t.result.outcome)} · g${t.result.generation}</span>` : `<span class="faint">no result</span>`}
-        ${t.changes.map((u) => `<div><a href="${esc(webLink(u))}" target="_blank" rel="noreferrer">${icon("change", "sm")} ${esc(u.split("/").slice(-3).join("/").replace("/pull/", "#"))}</a></div>`).join("")}</div></div>`;
-    })
-    .join("")}</div>`;
+  const [chip, tone] = agentChip(t);
+  const stage = stageOf(t);
+  const links = [
+    stage
+      ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.workflow}#stage-${esc(stage.id)}">${icon("lanes", "sm")} ${esc(stage.label)}</a>`
+      : "",
+    ...t.assets.map((a) => `<a class="btn ghost" data-nav href="${esc(assetHref(a))}">${esc(a)}</a>`),
+  ].join("");
+  const meta = [t.phase, t.result ? `result ${t.result.outcome} · g${t.result.generation}` : ""].filter(Boolean);
+  const questions = t.questions
+    .map(
+      (
+        q,
+      ) => `<div class="agent-question" data-question="${esc(q.id)}"><div><b>${icon("question", "sm")} It asks you</b> <span class="mono note">${esc(q.id)}</span><p class="agent-question-text">${esc(q.text)}</p></div>
+      <div class="agent-question-actions">${questionActions(control, t.name, q)}</div></div>`,
+    )
+    .join("");
+  const attention =
+    t.agentState === "attention"
+      ? `<p class="badge attn">${icon("attention", "sm")} Waits on you: a permission prompt. Answer in the terminal.</p>`
+      : "";
+  const findings = t.findings
+    .map((f) => `<li>${icon("alert", "sm")} ${esc([f.severity, f.title || f.id].filter(Boolean).join(": "))}</li>`)
+    .join("");
+  const changes = t.changes
+    .map(
+      (u) =>
+        `<a href="${esc(webLink(u))}" target="_blank" rel="noreferrer">${icon("change", "sm")} ${esc(u.split("/").slice(-3).join("/").replace("/pull/", "#"))}</a>`,
+    )
+    .join(" ");
+  const terminal = control?.terminal
+    ? `<div class="agent-terminal-slot"></div>`
+    : `<p class="note agent-terminal-off">The terminal is off. Set <code class="mono">terminal_view</code> in this project's <code class="mono">fleet</code> entry of the dashboard config to watch the agent here.</p>`;
+  return `<section class="agent-detail panel" aria-label="${esc(t.name)}" data-task="${esc(t.name)}">
+    <div class="agent-detail-head"><div><p class="mono agent-meta">${esc(t.name)} · <span class="badge ${tone}">${esc(chip)}</span>${meta.length ? ` · ${esc(meta.join(" · "))}` : ""}</p><h2>${esc(t.role || t.name)}</h2></div>
+    <div class="agent-links">${links}${agentControls(control, t)}</div></div>
+    ${attention}${questions}${agentAccessCards()}
+    ${findings ? `<ul class="agent-findings">${findings}</ul>` : ""}${changes ? `<p class="agent-changes">${changes}</p>` : ""}
+    ${t.result?.summary ? `<p class="note agent-result">${esc(t.result.summary)}</p>` : ""}
+    ${terminal}</section>`;
+}
+
+function agentsView(): string {
+  const control = state.summary?.fleetControl;
+  const intro = placeIntro(
+    "agents · Fleet Tasks labelled for this project",
+    "Spawn an agent that already knows this project, watch what it does, answer it and type into its terminal, without leaving the app.",
+    startControl(control),
+  );
+  if (!state.fleet) return `${intro}${waitingFor("fleet", "Loading Fleet…")}`;
+  const audit = `<p class="note agent-audit">Every action here is one <code class="mono">fleet</code> command${control?.orchestration ? ", written to the audit file when one is set" : ""}. A message, an answer, a wake and a start ask you to confirm first: each can spend tokens.</p>`;
+  const selected = selectedAgent();
+  if (!selected)
+    return `${intro}<div class="empty">${icon("fleet")}<p>No agent works on this project yet.${control?.orchestration ? " Start one above." : ' Turn on <code class="mono">orchestration</code> in the fleet entry to start one here.'}</p></div>${audit}`;
+  return `${intro}<div class="agents"><div class="agent-list"><nav aria-label="Agents">${state.fleet
+    .map((t) => agentCard(t, t.name === selected.name))
+    .join("")}</nav>${audit}</div>${agentDetail(selected)}</div>`;
 }
 
 function toast(message: string, tone = "", action?: { label: string; run: () => void }) {
@@ -2165,7 +2267,9 @@ window.addEventListener("pagehide", flushPending);
 let liveSource: EventSource | undefined;
 window.addEventListener("pagehide", () => liveSource?.close());
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) connect();
+  if (!event.persisted) return;
+  connect();
+  render();
 });
 
 function connect() {
@@ -2264,12 +2368,13 @@ initGraph((id) => {
       () => undefined,
     );
 });
-initFleetControl({ base: BASE, toast, refresh: () => void load(true) });
+initFleetControl({ base: BASE, toast, refresh: () => void load(true), render });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 setInterval(refreshAgo, 1000);
 setInterval(() => {
-  if (terminalOpen() && !document.hidden) refreshFleet().then(render, () => undefined);
+  const showsAgents = route() === "fleet" || (route() === "workflow" && state.summary?.fleet);
+  if ((terminalOpen() || showsAgents) && !document.hidden) refreshFleet().then(render, () => undefined);
 }, FLEET_REFRESH_MS);
 
 if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.workflow);
@@ -3256,12 +3361,20 @@ function stageRow(row: StageRow): string {
   const head = states[0];
   const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
   const { stage } = row;
-  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${stage.kind === "gate" ? " is-gate" : ""}" data-row="${esc(stage.id)}">
+  const agents = (state.fleet ?? [])
+    .filter((t) => t.step && (t.step === stage.id || t.step === stage.label))
+    .map(
+      (t) =>
+        `<a class="agent-chip" data-nav href="${esc(routeHref("fleet", { task: t.name }))}" title="Open ${esc(t.name)} in Agents">${icon("fleet", "sm")} ${esc(t.name)}</a>`,
+    )
+    .join("");
+  return `<li class="stage-row${cannotRun(totals) ? " greyed" : ""}${stage.kind === "gate" ? " is-gate" : ""}" id="stage-${esc(stage.id)}" data-row="${esc(stage.id)}">
     <div class="row-name">${stageIcon(stage)}<b class="row-label">${esc(stage.label)}</b><span class="note row-meta">${esc(stageDoes(stage, state.stages?.places ?? {}))}</span><span class="mono note ellipsis">${esc(stage.steps.join(" · "))}</span></div>
     ${head ? stateChip(head, { percent, reason: head === "blocked" ? reasons.join("; ") : undefined }) : `<span class="mono note">planned</span>`}
     <span class="mono note row-counts">${esc(counts.join(" · "))}</span>
     ${estimate ? `<span class="mono note row-estimate" data-estimate>${esc(estimateText(estimate))}</span>` : ""}
     ${reasons.length ? `<span class="row-reason">${icon("alert", "sm")} Blocked: ${esc(reasons.join("; "))}</span>` : ""}
+    ${agents ? `<span class="row-agents">${agents}</span>` : ""}
   </li>`;
 }
 
