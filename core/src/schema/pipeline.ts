@@ -34,6 +34,9 @@ export const PipelineStage = Type.Object(
     step_kind: Type.Optional(Type.Enum(STEP_KINDS, { description: "what kind of step it is; a gate is a review" })),
     place: Type.Optional(Type.Enum(STAGE_PLACES, { description: "where its steps run" })),
     gpu: Type.Optional(Type.String({ minLength: 1, description: "the name of the local GPU it runs on" })),
+    account: Type.Optional(
+      Type.String({ minLength: 1, description: "the rental account a rented-gpu stage asks; any when absent" }),
+    ),
     storage: Type.Optional(
       Type.Enum(STORAGE_ROOTS, {
         description: "the storage root its outputs go to: the project's store or its bulk folder",

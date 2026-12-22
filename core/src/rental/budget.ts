@@ -9,11 +9,13 @@ export function overCeiling({
   ceiling,
   spent,
   projected,
+  name = "rentals.ceiling",
 }: {
   ceiling: number;
   spent: number;
   projected: number;
+  name?: string;
 }): string | undefined {
   if (spent + projected <= ceiling) return undefined;
-  return `rentals.ceiling is ${usd(ceiling)}: ${usd(spent)} is spent and this batch projects ${usd(projected)}, which is over the ${usd(Math.max(0, ceiling - spent))} that remains`;
+  return `${name} is ${usd(ceiling)}: ${usd(spent)} is spent and this batch projects ${usd(projected)}, which is over the ${usd(Math.max(0, ceiling - spent))} that remains`;
 }

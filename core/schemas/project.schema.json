@@ -281,6 +281,11 @@
                 "minLength": 1,
                 "description": "the name of the local GPU it runs on"
               },
+              "account": {
+                "type": "string",
+                "minLength": 1,
+                "description": "the rental account a rented-gpu stage asks; any when absent"
+              },
               "storage": {
                 "enum": ["store", "bulk"],
                 "description": "the storage root its outputs go to: the project's store or its bulk folder"

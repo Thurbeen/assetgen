@@ -1,6 +1,6 @@
 # Rented GPUs
 
-The runner can run a stage on a GPU rented from RunPod, creating the instance for a batch and deleting it when the batch is done. The code is in `core/src/rental/`: the provider port, the RunPod adapter, the provisioner, the budget guard, the watchdog and the dry run. The tests run against a fake provider in `core/test/rental/`.
+The runner can run a stage on a GPU rented from a provider account, creating the instance for a batch and deleting it when the batch is done. The code is in `core/src/rental/`: the provider port, the adapter registry, the RunPod adapter, the accounts, the provisioner, the budget guard, the watchdog and the dry run. The tests run against a fake provider in `core/test/rental/`.
 
 The money risk is an instance left running, not the price per hour. Every rule below exists to stop that: nothing is rented until you enable it with a ceiling, the runner deletes an instance as soon as its batch has nothing to run, and the watchdog deletes what a dead runner left behind.
 
@@ -30,10 +30,39 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | `rentals.startTimeoutSeconds` | `600` | How long a new instance may take before its worker answers; past it, it is deleted. |
 | `rentals.maxInstanceSeconds` | none | The watchdog deletes an instance older than this, even while its runner still runs. Set it: below the budget ceiling, it is the only limit on a job that hangs. |
 | `rentals.pollMs` | `1000` | How often a starting instance is asked for its state. |
-| `rentals.baseUrl` | `https://api.runpod.io/v2` | The provider's API. The API key is sent to whatever URL is set here. |
+| `rentals.baseUrl` | `https://api.runpod.io/v2` | Version 2 only: the API of the one RunPod account. The API key is sent to whatever URL is set here. |
 | `rentals.prices` | none | USD per hour for one GPU, by RunPod GPU type id. Read only by the dry run. |
+| `rentals.accounts` | one RunPod account `runpod` | Version 3: the provider accounts instances may be rented in. See [accounts](#accounts). |
+| `rentals.order` | the order of `rentals.accounts` | Version 3: the account ids in the order they are asked. Accounts it leaves out are asked after it. |
 
-The API key comes from `RUNPOD_API_KEY`, read only once rentals are enabled with a ceiling. When it is unset, the key comes from the OS keychain through `secret-tool lookup service thurcast kind rental provider runpod`; `THURCAST_SECRET_TOOL` names another program. One keychain entry serves every project; the [dashboard's Settings page](dashboard.md#settings) stores it.
+## Accounts
+
+Settings version 3 lists the accounts:
+
+```json
+{
+  "version": 3,
+  "rentals": {
+    "enabled": true,
+    "ceiling": 50,
+    "accounts": [
+      { "id": "main", "provider": "runpod", "label": "Main", "enabled": true },
+      { "id": "spare", "provider": "runpod", "label": "Spare", "ceiling": 10, "enabled": true }
+    ],
+    "order": ["main", "spare"]
+  }
+}
+```
+
+Each account has an `id`, the `provider` adapter it uses, a `label`, an optional `baseUrl` (the adapter's published URL when absent), an optional `ceiling` in USD and `enabled`. A version 2 file reads as one account with id `runpod`, provider `runpod` and the file's `rentals.baseUrl`; it is written as version 3 only when an account is saved.
+
+A rented stage asks the account its pipeline stage names in `account`, or, when it names none or `any`, each enabled account in `rentals.order` in turn. An account is passed over when it has no key, cannot price the GPU type, would go over its own `ceiling`, or refuses the creation (no capacity, no balance); the next account is asked. `rentals.ceiling` is the total over every account: when it would be passed, no account is asked. The instance records carry the account, `rentals` shows what each account spent, and the watchdog asks the first account and every account with an instance not deleted on record.
+
+Each account's key is one keychain entry: `service thurcast kind rental-account provider <provider> account <id>`. The first RunPod account in `rentals.accounts` also takes `RUNPOD_API_KEY` first and, failing its own entry, the entry from before accounts (`service thurcast kind rental provider runpod`). Keys are read only once rentals are enabled with a ceiling. `THURCAST_SECRET_TOOL` names another program than `secret-tool`, and `THURCAST_KEYCHAIN_SERVICE` another service name for the account entries, which the tests use. The [dashboard's Settings page](dashboard.md#settings) stores keys.
+
+## Providers
+
+A provider is one adapter in `core/src/rental/registry.ts`, implementing the port in `provider.ts`: `createInstance`, `getInstance`, `listInstances`, `deleteInstance`, `priceOf`, `gpuTypes` (the GPU types with at least a worker's `min_vram_mib`) and `verify` (checks the key and rents nothing). RunPod is the one adapter. A new one is one file that passes the shared contract tests in `core/test/rental/provider-contract.ts`; `core/test/rental/fake-adapter.ts` is the in-memory one the suite also runs.
 
 With rentals disabled or no ceiling, `queue add` accepts a batch with a rented stage, so you can dry-run it, and `run` refuses it and names the missing setting.
 
@@ -114,3 +143,4 @@ Each change of an instance record is published in the runner's [event stream](ru
 - The worker's address is taken from the pod's `runtime.ports`, as `http://<ip>:<public>` for the `private` port. That mapping is read from RunPod's example, not stated in its docs; check it on the first real run.
 - `DELETE` answering 404 counts as deleted. A pod in a list that does not match the published shape is kept by id and name as failed, so someone else's pod cannot break the watchdog.
 - A refused creation (no capacity, no balance) is followed by a lookup and delete of that name, in case the creation went through after all.
+- `gpuTypes` reads `GET /catalog/gpus` and takes `memory` as GB, the shape of one GPU in `GET /catalog/gpus/{id}`. `verify` reads one page of `GET /pods?limit=1`. Check both shapes on the first real key test.

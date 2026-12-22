@@ -5,22 +5,33 @@ import { ensureStoreId, storeIdOf } from "../runner/queue.ts";
 import type { Batch, BatchState } from "../runner/schema.ts";
 import { JobFailure, type Transferred } from "../runner/transport.ts";
 import { overCeiling, projectedSeconds, usd } from "./budget.ts";
-import { billedSeconds, costOf, costOfSeconds, readInstance, readInstances, spent, writeInstance } from "./ledger.ts";
+import { accountOfRecord, accountsOf, orderedAccounts } from "./accounts.ts";
+import {
+  billedSeconds,
+  costOf,
+  costOfSeconds,
+  readInstance,
+  readInstances,
+  spent,
+  spentIn,
+  writeInstance,
+} from "./ledger.ts";
 import type { RunnerEvent } from "../runner/schema.ts";
 import { type Instance, type Provider, ProviderError } from "./provider.ts";
-import type { GpuSample, RentalInstance, RentalSettings, RentalSpec } from "./schema.ts";
+import type { GpuSample, RentalAccount, RentalInstance, RentalSettings, RentalSpec } from "./schema.ts";
 import {
+  connect,
   idleWindowMs,
   missingSetting,
   pollMs,
-  providerFor,
+  providerOf,
   readSettings,
   RentalRefusal,
   startTimeoutMs,
 } from "./settings.ts";
 import { openFindingWhenUnder, sampledSeconds, writeBatchRecord } from "./utilisation.ts";
 
-export type RentedGroup = { batch: Batch; worker: string; spec: RentalSpec; stages: string[] };
+export type RentedGroup = { batch: Batch; worker: string; spec: RentalSpec; stages: string[]; account?: string };
 
 export type RentalOutcome = {
   batch: string;
@@ -42,6 +53,7 @@ type InstanceEnd = NonNullable<RentalInstance["ended"]>;
 
 type Session = {
   group: RentedGroup;
+  account: RentalAccount;
   record: RentalInstance;
   id: string;
   url: string;
@@ -64,7 +76,10 @@ export function rentedGroupOf(batch: Batch, stageName: string): RentedGroup | un
   const stages = batch.stages
     .filter((stage) => stage.placement === "rented" && stage.worker === definition.worker)
     .map((stage) => stage.stage);
-  return { batch, worker: definition.worker, spec, stages };
+  const account = batch.stages.find(
+    (stage) => stage.placement === "rented" && stage.worker === definition.worker && stage.account !== undefined,
+  )?.account;
+  return { batch, worker: definition.worker, spec, stages, ...(account === undefined ? {} : { account }) };
 }
 
 export const rentedGroupsOf = (batch: Batch): RentedGroup[] => {
@@ -139,13 +154,43 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   const endedIn = new Map<string, string>();
   const releasedRecords = new Map<string, RentalInstance>();
   const outcomes = new Map<string, Omit<RentalOutcome, "remaining">>();
-  let provider: Provider | undefined;
+  const providers = new Map<string, Provider>();
   let troubled = false;
   let stopping = false;
   let renting: Promise<Placed> | undefined;
   const releasing = new Set<Promise<void>>();
 
-  const theProvider = (): Provider => (provider ??= providerFor(rentals, env));
+  const accountNamed = (id: string): RentalAccount => {
+    const account = accountsOf(rentals).find((each) => each.id === id);
+    if (!account) throw new RentalRefusal(`no account ${id} is in rentals.accounts`);
+    return account;
+  };
+
+  const providerIn = (id: string): Provider => {
+    const known = providers.get(id);
+    if (known) return known;
+    const missing = missingSetting(rentals);
+    if (missing) throw new RentalRefusal(missing);
+    const provider = connect(accountNamed(id), rentals, env);
+    providers.set(id, provider);
+    return provider;
+  };
+
+  const accountOf = (record: RentalInstance) => accountOfRecord(record, rentals);
+  const providerOfRecord = (record: RentalInstance) => providerIn(accountOf(record));
+  const spentBy = (account: string) => spentIn(readInstances(store), accountOf, account, Date.now());
+
+  const ceilingsOf = (account: RentalAccount) => [
+    { name: "rentals.ceiling", ceiling: rentals.ceiling ?? 0, spent: () => spent(store, Date.now()) },
+    ...(account.ceiling === undefined
+      ? []
+      : [{ name: `the ceiling of account ${account.id}`, ceiling: account.ceiling, spent: () => spentBy(account.id) }]),
+  ];
+
+  const overAny = (account: RentalAccount, projected: number): string | undefined =>
+    ceilingsOf(account)
+      .map(({ name, ceiling, spent }) => overCeiling({ name, ceiling, spent: spent(), projected }))
+      .find((over) => over !== undefined);
 
   const rentalEvent = (subject: string, batch: string, state: string, data: object): RunnerEvent => ({
     type: `thurcast.rental.${state}`,
@@ -162,6 +207,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         worker: record.worker,
         stages: record.stages,
         pod_id: record.id,
+        ...(record.account === undefined ? {} : { account: record.account }),
         gpu_type: record.gpu_type,
         gpu_count: record.gpu_count,
         price_per_hour: record.price_per_hour,
@@ -195,20 +241,20 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     account(record);
   }
 
-  async function deleteByName(name: string): Promise<number> {
-    const named = (await theProvider().listInstances()).filter(
+  async function deleteByName(provider: Provider, name: string): Promise<number> {
+    const named = (await provider.listInstances()).filter(
       (instance) => instance.name === name && instance.status !== "deleted",
     );
-    for (const instance of named) await theProvider().deleteInstance(instance.id);
+    for (const instance of named) await provider.deleteInstance(instance.id);
     return named.length;
   }
 
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
     try {
-      if (record.id === null) await deleteByName(record.name);
-      else await theProvider().deleteInstance(record.id);
+      if (record.id === null) await deleteByName(providerOfRecord(record), record.name);
+      else await providerOfRecord(record).deleteInstance(record.id);
     } catch (error) {
-      if (!(error instanceof ProviderError)) throw error;
+      if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
       trouble(
         `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run thurcast rentals watchdog`,
       );
@@ -278,13 +324,21 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   }
 
   function deleteAtTheCeiling(session: Session) {
-    const ceiling = rentals.ceiling ?? 0;
     const price = session.record.price_per_hour;
-    const leftMs = price === 0 ? Infinity : ((ceiling - spent(store, Date.now())) / price) * MS_PER_HOUR;
+    const [first, ...others] = ceilingsOf(session.account).map(({ name, ceiling, spent }) => ({
+      name,
+      ceiling,
+      leftMs: price === 0 ? Infinity : ((ceiling - spent()) / price) * MS_PER_HOUR,
+    }));
+    const nearest = others.reduce(
+      (soonest, each) => (each.leftMs < soonest.leftMs ? each : soonest),
+      first ?? { name: "", ceiling: 0, leftMs: Infinity },
+    );
+    const { name, ceiling, leftMs } = nearest;
     if (leftMs > MAX_TIMER_MS) return;
     session.ceilingTimer = setTimeout(
       () => {
-        const reason = `rentals.ceiling ${usd(ceiling)} was reached: the instance ${session.id} was deleted, with any job it was running`;
+        const reason = `${name} ${usd(ceiling)} was reached: the instance ${session.id} was deleted, with any job it was running`;
         session.ceilingReason = reason;
         endedIn.set(idOf(session.group), reason);
         session.given.abort();
@@ -297,6 +351,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   }
 
   async function untilTheWorkerAnswers(
+    account: RentalAccount,
     instance: Instance,
     port: number,
     probePath: string,
@@ -304,12 +359,13 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     const deadline = Date.now() + startTimeoutMs(rentals);
     for (;;) {
       if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
-      if (spent(store, Date.now()) >= (rentals.ceiling ?? 0))
+      const reached = ceilingsOf(account).find(({ ceiling, spent }) => spent() >= ceiling);
+      if (reached)
         return {
-          problem: `rentals.ceiling ${usd(rentals.ceiling ?? 0)} was reached while the instance ${instance.id} was starting: it was deleted`,
+          problem: `${reached.name} ${usd(reached.ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
           ended: "budget",
         };
-      const now = await theProvider()
+      const now = await providerIn(account.id)
         .getInstance(instance.id)
         .catch((error: unknown) => (error instanceof ProviderError ? instance : Promise.reject(error)));
       if (!now || ["stopped", "failed", "deleted"].includes(now.status))
@@ -328,29 +384,65 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     }
   }
 
+  const candidatesFor = (group: RentedGroup): RentalAccount[] =>
+    group.account === undefined
+      ? orderedAccounts(rentals).filter((account) => account.enabled)
+      : orderedAccounts(rentals).filter((account) => account.id === group.account);
+
   async function rent(group: RentedGroup, jobs: number, probePath: string): Promise<Placed> {
+    const missing = missingSetting(rentals);
+    if (missing) return refused(group, `no instance was created: ${missing}`);
+    const candidates = candidatesFor(group);
+    if (candidates.length === 0)
+      return refused(
+        group,
+        `no instance was created: ${group.account === undefined ? "no account in rentals.accounts is enabled" : `no account ${group.account} is in rentals.accounts`}`,
+      );
+    const passedOver: string[] = [];
+    const because = (account: RentalAccount, why: string) =>
+      candidates.length === 1 ? why : `account ${account.id}: ${why}`;
+    let last: RentalInstance | undefined;
+    for (const account of candidates) {
+      const tried = await rentIn(account, group, jobs, probePath);
+      if ("url" in tried) return tried;
+      if ("stop" in tried) return refused(group, `no instance was created: ${tried.stop}; ${jobs} jobs remain`, last);
+      last = tried.record ?? last;
+      if ("held" in tried) return refused(group, tried.held, tried.record);
+      passedOver.push(because(account, tried.passed));
+    }
+    return refused(group, `no instance was created: ${passedOver.join("; ")}`, last);
+  }
+
+  type Tried =
+    | { url: string; pollMs: number | undefined }
+    | { passed: string; record?: RentalInstance }
+    | { stop: string; record?: undefined }
+    | { held: string; record: RentalInstance };
+
+  async function rentIn(account: RentalAccount, group: RentedGroup, jobs: number, probePath: string): Promise<Tried> {
     const { spec } = group;
     const count = spec.gpu_count ?? 1;
+    let provider: Provider;
     let pricePerHour: number;
     try {
-      pricePerHour = (await theProvider().priceOf(spec.gpu_type, spec.cloud ?? DEFAULT_CLOUD)) * count;
+      provider = account.enabled ? providerIn(account.id) : providerOf(account, rentals, env);
+      pricePerHour = (await provider.priceOf(spec.gpu_type, spec.cloud ?? DEFAULT_CLOUD)) * count;
     } catch (error) {
-      if (error instanceof RentalRefusal || error instanceof ProviderError)
-        return refused(group, `no instance was created: ${error.message}`);
+      if (error instanceof RentalRefusal || error instanceof ProviderError) return { passed: error.message };
       throw error;
     }
     const seconds = projectedSeconds(spec, jobs);
-    const over = overCeiling({
-      ceiling: rentals.ceiling ?? 0,
-      spent: spent(store, Date.now()),
-      projected: costOfSeconds(pricePerHour, seconds),
-    });
-    if (over) return refused(group, `no instance was created: ${over}; ${jobs} jobs remain`);
+    const projected = costOfSeconds(pricePerHour, seconds);
+    const overStore = overCeiling({ ceiling: rentals.ceiling ?? 0, spent: spent(store, Date.now()), projected });
+    if (overStore) return { stop: overStore };
+    const overAccount = overAny(account, projected);
+    if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain` };
 
     const record: RentalInstance = {
       version: 2,
       name: `${instancePrefix(ensureStoreId(store))}${group.batch.name}-${group.worker.replace(NOT_A_NAME_CHARACTER, "-")}-${Date.now().toString(36)}`,
-      provider: theProvider().name,
+      provider: provider.name,
+      account: account.id,
       id: null,
       batch: group.batch.name,
       round: group.batch.round,
@@ -370,11 +462,11 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     save(record);
     if (stopping) {
       close(record, "stopped", record.created_at);
-      return refused(group, "the runner was stopped", record);
+      return { held: "the runner was stopped", record };
     }
     let instance: Instance;
     try {
-      instance = await theProvider().createInstance({
+      instance = await provider.createInstance({
         name: record.name,
         image: spec.image,
         gpuType: spec.gpu_type,
@@ -387,36 +479,107 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       });
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
-      const left = await deleteByName(record.name).catch((failure: unknown) =>
+      const left = await deleteByName(provider, record.name).catch((failure: unknown) =>
         failure instanceof ProviderError ? undefined : Promise.reject(failure),
       );
-      if (left === undefined)
+      if (left === undefined) {
         trouble(
           `the creation of ${record.name} failed and the provider could not be asked whether it exists: run thurcast rentals watchdog`,
         );
-      else close(record, "refused", left === 0 ? record.created_at : undefined);
-      return refused(group, `no instance was created: ${error.message}`, record);
+        return { held: `no instance was created: ${error.message}`, record };
+      }
+      close(record, "refused", left === 0 ? record.created_at : undefined);
+      return { passed: error.message, record };
     }
     record.id = instance.id;
     if (instance.pricePerHour > 0) record.price_per_hour = instance.pricePerHour;
     save(record);
     if (stopping) {
       await remove(record, "stopped");
-      return refused(group, "the runner was stopped", record);
+      return { held: "the runner was stopped", record };
     }
 
-    const started = await untilTheWorkerAnswers(instance, spec.port, probePath);
+    const started = await untilTheWorkerAnswers(account, instance, spec.port, probePath);
     if ("problem" in started) {
       await remove(record, started.ended);
-      return refused(group, started.problem, record);
+      return { held: started.problem, record };
     }
     record.running_at = new Date().toISOString();
     save(record);
-    const session: Session = { group, record, id: instance.id, url: started.url, given: new AbortController() };
+    const session: Session = {
+      group,
+      account,
+      record,
+      id: instance.id,
+      url: started.url,
+      given: new AbortController(),
+    };
     sessions.set(idOf(group), session);
     releasedRecords.delete(idOf(group));
     deleteAtTheCeiling(session);
     return { url: started.url, pollMs: spec.poll_ms };
+  }
+
+  async function sweepIn(
+    account: string,
+    records: RentalInstance[],
+    alone: boolean,
+    mustAsk: boolean,
+    batchStates: () => ReadonlyMap<string, BatchState>,
+  ): Promise<Swept[]> {
+    const open = records.filter((record) => record.deleted_at === null);
+    let provider: Provider;
+    let all: Instance[];
+    try {
+      provider = providerIn(account);
+      all = (await provider.listInstances()).filter((instance) => instance.status !== "deleted");
+    } catch (error) {
+      if (!(error instanceof RentalRefusal) && !(error instanceof ProviderError)) throw error;
+      if (open.length > 0)
+        trouble(
+          `${open.length} rented instances have no deletion on record and the provider was not asked about them: ${error.message}`,
+        );
+      else if (mustAsk && missingSetting(rentals) === undefined)
+        trouble(`the provider was not asked which instances exist: ${error.message}`);
+      return [];
+    }
+    const states = batchStates();
+    const storeId = storeIdOf(store);
+    const ours = (name: string) =>
+      (storeId !== undefined && name.startsWith(instancePrefix(storeId))) ||
+      open.some((record) => record.name === name);
+    const swept: Swept[] = [];
+    const maxSeconds = rentals.maxInstanceSeconds;
+    for (const instance of all.filter(({ name }) => ours(name))) {
+      const record = records.find((known) => known.name === instance.name);
+      const age = (Date.now() - Date.parse(record?.created_at ?? instance.createdAt)) / 1000;
+      const reason = alone
+        ? "no runner is working on the store, so the batch that created it is over"
+        : !record
+          ? "no record names it"
+          : record.deleted_at !== null
+            ? "its record says it was deleted"
+            : states.get(record.batch) !== "running"
+              ? `its batch ${record.batch} is not running`
+              : maxSeconds !== undefined && age > maxSeconds
+                ? `it is older than rentals.maxInstanceSeconds (${maxSeconds} s)`
+                : undefined;
+      if (reason === undefined) continue;
+      try {
+        await provider.deleteInstance(instance.id);
+      } catch (error) {
+        if (!(error instanceof ProviderError)) throw error;
+        trouble(`the rented instance ${instance.name} (${instance.id}) could not be deleted: ${error.message}`);
+        continue;
+      }
+      swept.push({ name: instance.name, id: instance.id, reason });
+      if (record) closeNow({ ...record, id: record.id ?? instance.id }, "watchdog");
+    }
+    if (alone)
+      for (const record of open)
+        if (!all.some((instance) => instance.name === record.name))
+          close(record, "watchdog", record.id === null ? record.created_at : undefined);
+    return swept;
   }
 
   return {
@@ -479,11 +642,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const session = sessions.get(idOf(group));
       const ofGroup = plansOfGroup(group, plans);
       if (session) {
-        const over = overCeiling({
-          ceiling: rentals.ceiling ?? 0,
-          spent: spent(store, Date.now()),
-          projected: costOfSeconds(session.record.price_per_hour, group.spec.seconds_per_job),
-        });
+        const over = overAny(session.account, costOfSeconds(session.record.price_per_hour, group.spec.seconds_per_job));
         if (!over) return { url: session.url, pollMs: group.spec.poll_ms };
         const reason = `the instance ${session.id} was deleted before the next job: ${over}`;
         await release(session, "budget", reason);
@@ -520,7 +679,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     async lost(group: RentedGroup): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;
-      const instance = await theProvider()
+      const instance = await providerIn(session.account.id)
         .getInstance(session.id)
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
       if (session.ceilingReason !== undefined) return session.ceilingReason;
@@ -578,58 +737,21 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       { mustAsk }: { mustAsk: boolean },
       batchStates: () => ReadonlyMap<string, BatchState>,
     ): Promise<Swept[]> {
-      let all: Instance[];
-      try {
-        all = (await theProvider().listInstances()).filter((instance) => instance.status !== "deleted");
-      } catch (error) {
-        if (!(error instanceof RentalRefusal) && !(error instanceof ProviderError)) throw error;
-        const open = readInstances(store).filter((record) => record.deleted_at === null).length;
-        if (open > 0)
-          trouble(
-            `${open} rented instances have no deletion on record and the provider was not asked about them: ${error.message}`,
-          );
-        else if (mustAsk && missingSetting(rentals) === undefined)
-          trouble(`the provider was not asked which instances exist: ${error.message}`);
-        return [];
-      }
       const records = readInstances(store);
-      const states = batchStates();
       const open = records.filter((record) => record.deleted_at === null);
-      const storeId = storeIdOf(store);
-      const ours = (name: string) =>
-        (storeId !== undefined && name.startsWith(instancePrefix(storeId))) ||
-        open.some((record) => record.name === name);
+      const [first] = orderedAccounts(rentals);
+      const asked = new Set([...(first ? [first.id] : []), ...open.map(accountOf)]);
       const swept: Swept[] = [];
-      const maxSeconds = rentals.maxInstanceSeconds;
-      for (const instance of all.filter(({ name }) => ours(name))) {
-        const record = records.find((known) => known.name === instance.name);
-        const age = (Date.now() - Date.parse(record?.created_at ?? instance.createdAt)) / 1000;
-        const reason = alone
-          ? "no runner is working on the store, so the batch that created it is over"
-          : !record
-            ? "no record names it"
-            : record.deleted_at !== null
-              ? "its record says it was deleted"
-              : states.get(record.batch) !== "running"
-                ? `its batch ${record.batch} is not running`
-                : maxSeconds !== undefined && age > maxSeconds
-                  ? `it is older than rentals.maxInstanceSeconds (${maxSeconds} s)`
-                  : undefined;
-        if (reason === undefined) continue;
-        try {
-          await theProvider().deleteInstance(instance.id);
-        } catch (error) {
-          if (!(error instanceof ProviderError)) throw error;
-          trouble(`the rented instance ${instance.name} (${instance.id}) could not be deleted: ${error.message}`);
-          continue;
-        }
-        swept.push({ name: instance.name, id: instance.id, reason });
-        if (record) closeNow({ ...record, id: record.id ?? instance.id }, "watchdog");
-      }
-      if (alone)
-        for (const record of open)
-          if (!all.some((instance) => instance.name === record.name))
-            close(record, "watchdog", record.id === null ? record.created_at : undefined);
+      for (const account of asked)
+        swept.push(
+          ...(await sweepIn(
+            account,
+            records.filter((record) => accountOf(record) === account),
+            alone,
+            mustAsk,
+            batchStates,
+          )),
+        );
       return swept;
     },
   };
@@ -644,19 +766,38 @@ export type RentalStatus = {
   remaining: number | null;
   missing: string | null;
   open: { name: string; id: string | null; batch: string; created_at: string }[];
+  accounts: AccountStatus[];
+};
+
+export type AccountStatus = {
+  id: string;
+  provider: string;
+  label: string;
+  enabled: boolean;
+  ceiling: number | null;
+  spent: number;
 };
 
 export function rentalStatus(store: string): RentalStatus {
   const rentals = readSettings(store).rentals;
   const now = Date.now();
-  const total = spent(store, now);
+  const records = readInstances(store);
+  const total = records.reduce((sum, record) => sum + costOf(record, now), 0);
   return {
     enabled: rentals?.enabled === true,
     ceiling: rentals?.ceiling ?? null,
     spent: total,
     remaining: rentals?.ceiling === undefined ? null : Math.max(0, rentals.ceiling - total),
     missing: missingSetting(rentals) ?? null,
-    open: readInstances(store)
+    accounts: orderedAccounts(rentals).map((account) => ({
+      id: account.id,
+      provider: account.provider,
+      label: account.label,
+      enabled: account.enabled,
+      ceiling: account.ceiling ?? null,
+      spent: spentIn(records, (record) => accountOfRecord(record, rentals), account.id, now),
+    })),
+    open: records
       .filter((record) => record.deleted_at === null)
       .map(({ name, id, batch, created_at }) => ({ name, id, batch, created_at })),
   };

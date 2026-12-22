@@ -1,5 +1,15 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { Batch } from "../../src/runner/schema.ts";
@@ -21,8 +31,12 @@ export type Provider = {
   seedPod: (name: string) => Promise<void>;
 };
 
-export async function startProvider(t: TestContext, behaviour: Partial<FakeBehaviour> = {}): Promise<Provider> {
-  const child = spawn(process.execPath, [FAKE_PROVIDER], {
+export async function startProvider(
+  t: TestContext,
+  behaviour: Partial<FakeBehaviour> = {},
+  apiKey = "test-key",
+): Promise<Provider> {
+  const child = spawn(process.execPath, [FAKE_PROVIDER, apiKey], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   t.after(() => child.kill("SIGKILL"));
@@ -69,6 +83,49 @@ export const enabled = (provider: Provider, more: RentalSettings = {}): RentalSe
   pollMs: 10,
   ...more,
 });
+
+export type Account = {
+  id: string;
+  provider: string;
+  label: string;
+  baseUrl?: string;
+  ceiling?: number;
+  enabled: boolean;
+};
+
+export function writeAccountSettings(
+  world: World,
+  rentals: RentalSettings & { accounts: Account[]; order?: string[] },
+) {
+  writeFileSync(join(world.store, "_pipeline", "settings.json"), JSON.stringify({ version: 3, rentals }));
+}
+
+export function fakeKeychain(t: { after: (cleanup: () => void) => void }, env: NodeJS.ProcessEnv) {
+  const root = mkdtempSync(join(tmpdir(), "thurcast-keychain-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const tool = join(root, "secret-tool");
+  writeFileSync(
+    tool,
+    `#!/bin/sh
+command=$1; shift
+[ "$command" = store ] && shift 2
+entry='${root}/entry'; for a in "$@"; do entry="$entry-$a"; done
+case "$command" in
+  store) command -p cat > "$entry";;
+  lookup) command -p cat "$entry" 2>/dev/null || exit 1;;
+  clear) command -p rm -f "$entry";;
+  *) exit 2;;
+esac
+`,
+  );
+  chmodSync(tool, 0o755);
+  env["THURCAST_SECRET_TOOL"] = tool;
+  env["THURCAST_KEYCHAIN_SERVICE"] = "thurcast-test";
+  return {
+    entries: () => readdirSync(root).filter((file) => file.startsWith("entry-")),
+    seed: (attributes: string[], key: string) => writeFileSync(join(root, ["entry", ...attributes].join("-")), key),
+  };
+}
 
 export function rentalWorld(): World {
   const world = makeWorld();
@@ -121,6 +178,8 @@ export function readJsonFile<Document>(path: string): Document {
 
 export function instanceRecords(world: World): {
   name: string;
+  provider: string;
+  account?: string;
   id: string | null;
   batch: string;
   ended?: string;

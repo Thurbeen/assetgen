@@ -247,6 +247,11 @@
                       "minLength": 1,
                       "description": "the name of the local GPU it runs on"
                     },
+                    "account": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                      "description": "the id of an account in rentals.accounts; any account when absent"
+                    },
                     "storage": {
                       "enum": ["store", "bulk"],
                       "description": "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set"

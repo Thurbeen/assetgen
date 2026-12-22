@@ -15,8 +15,10 @@ export const StorePath = Type.String({
   description: "path relative to the asset folder, with forward slashes and no segment that starts with a dot",
 });
 
+export const NAME_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._+-]*$";
+
 export const Name = Type.String({
-  pattern: "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+  pattern: NAME_PATTERN,
   description: "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen",
 });
 
