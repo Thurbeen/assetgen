@@ -113,7 +113,7 @@ function spend(state: RentalPageState, off: string): string {
   return `<div class="set-panel rental-spend"><h3 class="set-label">Spent on rentals</h3>
 <p class="rental-money"><span class="money">${usd(state.spent)}</span><span class="dim">${state.ceiling === null ? "no ceiling set" : `of a ${usd(state.ceiling)} ceiling`}</span></p>
 <div class="meter" role="img" aria-label="${Math.round(share)}% of the ceiling spent"><span style="width:${share.toFixed(1)}%"></span></div>
-<button type="button" class="btn rental-ceiling" data-action="rental-store-ceiling"${off}>Change the ceiling</button></div>`;
+<button type="button" class="btn approve main-action rental-ceiling" data-action="rental-store-ceiling"${off ? `${off} aria-describedby="ceiling-off"` : ""}>Change the ceiling</button>${off ? `<p id="ceiling-off" class="action-reason muted">Changing it needs an allowed tailnet login or the dashboard secret, and a dashboard config file to write.</p>` : ""}</div>`;
 }
 
 export function rentalBody(canAct: boolean): string {

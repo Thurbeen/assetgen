@@ -110,7 +110,7 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
       "Agents",
     );
     assert.ok((await browser.evaluate<number>("document.querySelectorAll('.cap-row').length")) > 20);
-    assert.deepEqual(await browser.evaluate<string[]>(CORAL), [], "no coral on What agents can do");
+    assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["New agent"], "New agent is the one coral control");
     await browser.evaluate(`document.querySelector('#main nav[aria-label="Agents views"] a').click()`);
     await browser.until("document.querySelector('#main .empty-state')", "the Agents tab opens the agents");
     assert.equal(await browser.evaluate<string>("location.pathname + location.search"), "/p/meadow/agents");

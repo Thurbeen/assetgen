@@ -640,7 +640,7 @@ export function pipelineHead(): { summary: string; save: string } {
         : "Nothing to save yet";
   return {
     summary: `<p class="pl-summary muted">${version} · ${draft.stages.length} stages</p>`,
-    save: `<div class="pl-save${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline">${status}<button type="button" class="btn approve" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}>${label}</button></div>`,
+    save: `<div class="pl-save${editor.dirty ? " pl-unsaved" : ""}" role="region" aria-label="Save the pipeline">${status}<button type="button" class="btn approve main-action" data-action="pipeline-save"${!state.editable || !editor.dirty || errors || editor.saving ? " disabled" : ""}${state.editable ? "" : ` aria-describedby="pipeline-read-only"`}>${label}</button></div>`,
   };
 }
 
@@ -651,7 +651,7 @@ export function pipelineBody(context: PipelineContext): string {
   const off = state.editable ? "" : " disabled";
   const lock = state.editable
     ? ""
-    : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. To edit the pipeline here, set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
+    : `<p class="pl-lock" id="pipeline-read-only" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. To edit the pipeline here, set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Storage</a>.</span></p>`;
   const panel = settingsPanel(selectedStage(), state, context);
   return `<div class="pipeline-editor${state.editable ? "" : " is-read-only"}">
 ${changedElsewhereNote()}${lock}${problemList(problemsOf(undefined))}
@@ -1237,11 +1237,12 @@ function changeCount(): number {
 }
 
 function saveStatus(state: PipelineState): string {
-  if (!state.editable) return `<p class="pf-saved">${ic("lock")} Read-only</p>`;
+  if (!state.editable)
+    return `<div class="pf-clean"><button type="button" class="pf-save" disabled aria-describedby="pipeline-read-only">${ic("lock")} Read-only</button></div>`;
   if (editor.changedElsewhere !== undefined) return changedElsewhereNote();
   const count = changeCount();
   if (!count)
-    return `<p class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</p>`;
+    return `<div class="pf-clean"><span class="pf-saved" role="status">${state.version ? `Pipeline version ${state.version} is in use.` : "Nothing saved yet: the default pipeline is in use."} A save appends the next one.</span><button type="button" class="pf-save" disabled>Nothing to save yet</button></div>`;
   const errors = editor.problems.filter((p) => p.level === "error").length;
   return `<div class="pf-dirty"><span role="status">${count} unsaved ${count === 1 ? "change" : "changes"}${errors ? ` · ${errors} ${errors === 1 ? "error" : "errors"} to fix` : ""}</span>
 <button type="button" class="pf-discard" data-action="pipeline-revert">Discard</button>
@@ -1292,7 +1293,7 @@ export function fieldsBody(context: PipelineContext): string {
     .join("");
   const lock = state.editable
     ? ""
-    : `<p class="pl-lock" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Projects and storage</a>.</span></p>`;
+    : `<p class="pl-lock" id="pipeline-read-only" role="note">${ic("lock")} <span><b>Read-only:</b> this store is not a runner store. Set this project's synced store to a runner store in <a href="${context.storageHref}" data-nav>Projects and storage</a>.</span></p>`;
   const heads = concerns.map(([id, page]) => `<th scope="col" id="${fieldsColumnId(id)}">${esc(page.column)}</th>`);
   return `<section class="pf-page pipeline-editor fields-page${state.editable ? "" : " is-read-only"}" aria-label="All fields">
 <div class="pf-head"><div><p class="pf-writes mono">writes ${esc(state.file)}</p></div>${saveStatus(state)}</div>

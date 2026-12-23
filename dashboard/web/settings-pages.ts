@@ -1,5 +1,5 @@
 import { doorsOf, doorsPanel } from "./capabilities.ts";
-import { choose, controlled } from "./fleet-control.ts";
+import { choose, controlled, newAgentButton } from "./fleet-control.ts";
 import { bulkRootFold, projectFolders, type SettingsState } from "./settings.ts";
 
 export type Access = {
@@ -106,9 +106,9 @@ ${bulkRootFold(state, look.current, look.opened("bulk-root"))}
 ${doorsPanel(doorsOf(["projects.list", "projects.show", "projects.create", "storage.show", "storage.roots"]), AGENT_HEADING)}</section>`;
 }
 
-const accessPage = (body: string) =>
+const accessPage = (body: string, orchestration?: boolean) =>
   `<section class="pf-page set-page access-page" data-settings-page="agents" aria-label="Agents and access">
-<div class="set-head"><h2>Agents and access</h2></div>
+<div class="set-head"><h2>Agents and access</h2>${newAgentButton(orchestration)}</div>
 ${body}</section>`;
 
 const accessSwitch = (s: (typeof SWITCHES)[number], on: boolean, off: string) =>
@@ -147,11 +147,14 @@ export function accessBody(state: AppSettings, project: string | undefined): str
     );
   const off = access.canSwitch ? "" : " disabled";
   const templates = access.templates.length ? `: ${access.templates.join(", ")}` : ", only the built-in ones";
-  return accessPage(`${access.canSwitch ? "" : `<p class="muted" role="note">${NEEDS_IDENTITY}</p>`}
+  return accessPage(
+    `${access.canSwitch ? "" : `<p class="muted" role="note">${NEEDS_IDENTITY}</p>`}
 <div class="set-panel"><ul class="set-list access-list">${SWITCHES.map((s) => accessSwitch(s, access[s.key], off)).join("")}</ul></div>
 <div class="set-panel"><ul class="set-list"><li class="access-templates"><div><b>Spawn templates</b><span class="dim">${plural(access.templates.length, "template")}${esc(templates)} · edit <span class="mono">fleet.templates</span> in the file</span></div></li></ul></div>
 ${whoMayAct(state, access)}
-${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADING)}`);
+${doorsPanel(doorsOf(["agents.access", "agents.list"], { project }), AGENT_HEADING)}`,
+    access.orchestration,
+  );
 }
 
 const swatches = (items: Swatch[], kind: "colour" | "accent") =>
@@ -175,7 +178,7 @@ const styleViews = (style: StylePage) =>
 export function styleBody(style: StylePage): string {
   const propose = style.canPropose
     ? `<button type="button" class="btn approve" data-action="style-propose">Propose a change</button>`
-    : "";
+    : `<button type="button" class="btn approve main-action" disabled aria-describedby="propose-off">Propose a change</button><p id="propose-off" class="action-reason muted">Set <span class="mono">palette.proposals</span> in the dashboard config to propose one.</p>`;
   return `<section class="pf-page set-page style-page" aria-label="Style">
 <div class="set-head"><h2>Style</h2>${propose}</div>
 ${stylePalette(style)}

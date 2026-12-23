@@ -529,20 +529,23 @@ describe("Settings in five pages, in a browser", {
     assert.deepEqual(open, [], "every action of the open menu can be clicked");
   });
 
-  test("each settings page holds at most one coral control at rest", async () => {
+  test("each settings page holds exactly one coral control at rest", async () => {
+    const wrong: string[] = [];
     for (const size of ["desktop", "phone-360"]) {
       await browser.viewport(viewport(size));
       try {
         for (const path of [...MENU_PATHS, "/settings/pipeline?tab=fields"]) {
           await browser.open(`${base}/p/orchard${path}`, `document.querySelector('.settings-content > *')`);
+          await browser.until(`${CORAL}.length === 1`, `${path} to settle`, 3000).catch(() => undefined);
           const coral = await browser.evaluate<string[]>(CORAL);
-          assert.ok(coral.length <= 1, `${size} ${path}: ${coral.join(" | ")}`);
-          for (const thing of coral) assert.match(thing, /^control /, `${size} ${path}: only a control is coral`);
+          if (coral.length !== 1 || !coral[0].startsWith("control "))
+            wrong.push(`${size} ${path}: [${coral.join(" | ")}]`);
         }
       } finally {
         await browser.viewport(viewport("desktop"));
       }
     }
+    assert.deepEqual(wrong, []);
   });
 
   test("on a phone the menu and the page tabs are whole, and the page starts on the first screen", async () => {

@@ -917,8 +917,6 @@ a.card:hover {
   opacity: 0.5;
   cursor: default;
 }
-.btn.approve:disabled,
-.pf-save:disabled,
 .pf-reload:disabled {
   background: var(--g2);
   border-color: var(--g2);
@@ -4045,11 +4043,15 @@ div.stage-col {
 .pl-choice:has(input:disabled:checked) {
   opacity: 1;
 }
-.btn.approve:disabled {
+.btn.approve:disabled:not(.main-action) {
   background: var(--surface-2);
   border-color: var(--line-2);
   color: var(--muted);
   opacity: 1;
+}
+.btn.approve.main-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .pl-layout {
   display: grid;
@@ -4269,7 +4271,14 @@ div.stage-col {
   color: var(--pending-ink);
   font-weight: 600;
 }
-.pf-dirty button {
+.pf-clean {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.pf-dirty button,
+.pf-clean button {
   min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
@@ -6115,7 +6124,25 @@ div.stage-col {
   overflow-x: auto;
   max-width: 100%;
 }
-.asset-more-filters {
+.topbar:has(> .action-reason),
+.set-head:has(> .action-reason) {
+  flex-wrap: wrap;
+}
+.action-reason {
+  flex-basis: 100%;
+  order: 9;
+  margin: 0;
+  font-size: 13px;
+}
+.assets-bar .segmented button {
+  flex: none;
+  gap: 6px;
+}
+.assets-bar > .asset-more-filters {
+  margin-top: 0;
+  align-self: center;
+}
+.asset-more-filters[open] {
   flex-basis: 100%;
 }
 .gallery-grid {
