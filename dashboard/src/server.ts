@@ -388,7 +388,7 @@ const NAMING_FIELDS = ["id", "version", "decision", "from", "to", "state", "pinn
 
 function namedIn({ agentTask }: Scope, body: unknown): string[] {
   const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-  const named = NAMING_FIELDS.filter((name) => name in fields).map((name) => `${name}=${String(fields[name])}`);
+  const named = NAMING_FIELDS.filter((name) => name in fields).map((name) => `${name}=${JSON.stringify(fields[name])}`);
   return [...(agentTask ? [agentTask] : []), ...named.map((word) => word.slice(0, 200))];
 }
 

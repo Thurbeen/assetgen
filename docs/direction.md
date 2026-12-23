@@ -41,7 +41,7 @@ A file is judged by its bytes, never by its name or the type it is sent with: PN
 
 ## Direction
 
-A direction is a style sentence, a palette, what to do and what never to do. `thurcast direction draft` starts one from the style in force and the main colours of the pinned pictures; `thurcast direction propose rules.json` proposes it, and a person confirms or dismisses it. Pinning or unpinning after a proposal voids it: propose again.
+A direction is a style sentence, a palette, what to do and what never to do. `thurcast direction draft` starts one from the style in force and the main colours of the pinned pictures; `thurcast direction propose rules.json` proposes it, and a person confirms or dismisses it. Pinning or unpinning after a proposal voids it: propose again. A direction holds about 190 words and signs in all; a longer one is refused.
 
 One style is in force at a time. The newest confirmed direction replaces `style.concept` and `style.edit` of the [project config](project-config.md) for new assets; with none confirmed, the project config applies. Every version is kept in `_pipeline/direction.json`.
 
@@ -54,6 +54,6 @@ thurcast asset create teapot --kind prop --prompt "A round teapot" --use 1f0c2a9
 
 It queues the designs of [gate 1](image-worker.md#designs-and-gate-1). Without `--use`, the image is drawn from the pinned pictures of the direction in force; at most three stills go to the model, one per picture first. Without any idea or direction the asset is still created, and the answer lists what is missing. A project with no `project_config` uses the built-in kinds `character`, `creature`, `prop` and `icon`.
 
-The stills are copied into `<asset>/references/`, pinned by sha256, so a redo draws the same way after the idea is gone. The job's params record the prompt and the reference files, and the batch keeps the direction's version and the ids of the ideas. A text idea is kept as a link only: write what matters from it in the prompt. A prompt longer than the image model reads is refused, never cut short.
+The stills are copied into `<asset>/references/`, pinned by sha256, so a redo draws the same way after the idea is gone. The job's params record the prompt and the reference files, and the batch keeps the direction's version and the ids of the ideas. A text idea is kept as a link only: write what matters from it in the prompt. The image model reads 512 tokens, and what comes after is cut. A prompt estimated to be longer is refused; the estimate suits plain English, so keep rules short in other languages.
 
 A reference lends its style, not its subject: the prompt names what to take from each picture and forbids drawing the objects in it. This was checked by eye on klein 4B at one seed, with two references (a mushroom and a rocket) and two subjects (a chest and a kettle): no image drew either reference, and the kettle took their colours while the chest, whose prompt names its materials, barely changed. Look at the designs before a pick all the same.

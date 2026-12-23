@@ -57,7 +57,7 @@ test("a new asset is drawn from the confirmed direction: real reference images, 
   });
   const [draw] = params.draws as { prompt: string; references: string[] }[];
   assert.deepEqual([...(draw?.references ?? [])].sort(), Object.keys(inputs).sort());
-  assert.equal(directionOf(world.store, "kettle"), 1);
+  assert.equal(directionOf(world.store, { asset: "kettle", stage: "preview", round: "r1" }), 1);
   assert.ok(!("direction" in params), "a worker built before directions refuses a param it does not know");
   assert.match(draw?.prompt ?? "", /^A round kettle\..*Soft painted clay\. Palette: teal #1fb5a8\. Never: no text\./);
   assert.match(draw?.prompt ?? "", /style samples, not the subject.*Draw none of the objects/);
@@ -80,6 +80,8 @@ test("an asset keeps its references: a redo still draws after the library entry 
   });
   assert.deepEqual((await run(world)).failed, []);
   assert.deepEqual(previewOf(world, "r1-2").inputs, previewOf(world).inputs);
+  assert.equal(directionOf(world.store, { asset: "kettle", stage: "preview", round: "r1-2" }), 1);
+  assert.equal(directionOf(world.store, { asset: "kettle", stage: "retouch", round: "r1" }), null);
 });
 
 test("the picked design goes on with the style and the version of the direction it was drawn with", async () => {
@@ -110,7 +112,7 @@ test("the picked design goes on with the style and the version of the direction 
     batchA: { name: "a1", project: "Fixture", rental },
   });
   const concept = picked.queued?.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
-  assert.equal(directionOf(world.store, "kettle"), 1);
+  assert.equal(directionOf(world.store, { asset: "kettle", stage: "preview", round: "r1" }), 1);
   assert.match(concept.draws[0]?.prompt ?? "", /Soft painted clay/);
   assert.doesNotMatch(concept.draws[0]?.prompt ?? "", /Cold steel/);
 });

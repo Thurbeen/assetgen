@@ -10,7 +10,7 @@ import { readJson } from "../store.ts";
 import { promptTokens } from "../workers/klein/length.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 
-const DIRECTION_TOKENS = 240;
+const DIRECTION_TOKENS = 190;
 
 export const DIRECTION_FILE = `${PIPELINE}/direction.json`;
 

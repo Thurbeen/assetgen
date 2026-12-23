@@ -60,18 +60,27 @@ function promptOf(record: StageRecord, file: string, draw: Draw | undefined): st
   return text(draw?.prompt, byFile, bySide, single(metrics.prompt), single(record.prompt));
 }
 
+function knownDirection(store: string, drawn: Parameters<typeof directionOf>[1]): number | null {
+  try {
+    return directionOf(store, drawn);
+  } catch {
+    return null;
+  }
+}
+
 function provenanceIn(
   stage: string,
   round: string,
   record: StageRecord,
   file: string,
-  direction: number | null,
+  directionDrawnWith: () => number | null,
 ): Recorded {
   const params = fields(record.params);
   const metrics = fields(record.metrics);
   const recorded = fields(record.provenance);
   const draws = Array.isArray(params.draws) ? (params.draws as Draw[]) : [];
   const draw = draws.find((d) => d.output === file);
+  const direction = draw ? directionDrawnWith() : null;
   const inputs = Object.entries(fields(record.inputs));
   return {
     stage,
@@ -93,7 +102,7 @@ function provenanceIn(
     }),
     rules: [
       ...(text(params.profile) ? [`profile ${params.profile}`] : []),
-      ...(draw && direction !== null ? [`direction ${direction}`] : []),
+      ...(direction !== null ? [`direction ${direction}`] : []),
       ...(text(params.style) ? [`style ${params.style}`] : []),
     ],
   };
@@ -118,7 +127,9 @@ function recordedIn(store: string, asset: string, file: string): Recorded | unde
   for (const [round, entry] of Object.entries(manifest.rounds ?? {}))
     for (const [stage, record] of Object.entries(entry.stages ?? {}))
       if (Object.hasOwn(fields(record.files ?? record.outputs), file))
-        return provenanceIn(stage, round, record, file.split("/").at(-1) as string, directionOf(store, asset));
+        return provenanceIn(stage, round, record, file.split("/").at(-1) as string, () =>
+          knownDirection(store, { asset, stage, round }),
+        );
   return undefined;
 }
 

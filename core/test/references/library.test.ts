@@ -6,7 +6,13 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { GENERIC_PROJECT } from "../../src/project/index.ts";
 import { createAsset } from "../../src/references/create.ts";
-import { decideDirection, proposeDirection, readDirections, waiting } from "../../src/references/direction.ts";
+import {
+  decideDirection,
+  proposeDirection,
+  readDirections,
+  rulesText,
+  waiting,
+} from "../../src/references/direction.ts";
 import { MAX_REFERENCE_BYTES, representativeFrames } from "../../src/references/images.ts";
 import {
   addReference,
@@ -17,6 +23,7 @@ import {
   removeReference,
   renameGroup,
 } from "../../src/references/library.ts";
+import { promptTokens } from "../../src/workers/klein/length.ts";
 import { addToQueue, readQueue } from "../../src/runner/queue.ts";
 import { batch, makeWorld, stage } from "../runner/support.ts";
 import { animatedGif, flatPng } from "./pictures.ts";
@@ -160,6 +167,8 @@ test("a half-made asset folder does not take the name, and a taken batch name le
   mkdirSync(join(store, "anvil"));
   writeFileSync(join(store, "anvil", "manifest.json"), "{}");
   await assert.rejects(createAsset(store, GENERIC_PROJECT, { ...asked, id: "anvil" }), /anvil already exists/);
+  writeFileSync(join(store, "notes.txt"), "");
+  await assert.rejects(createAsset(store, GENERIC_PROJECT, { ...asked, id: "notes.txt" }), /notes.txt already exists/);
 });
 
 test("a prompt or a direction longer than the image model reads is refused, never cut short", async () => {
@@ -176,6 +185,35 @@ test("a prompt or a direction longer than the image model reads is refused, neve
   const asked = { id: "kettle", kind: "prop", prompt: "A kettle", entries: [wordy.id] };
   await assert.rejects(createAsset(store, GENERIC_PROJECT, asked), /shorten/);
   assert.deepEqual(readQueue(store), []);
+});
+
+test("the longest direction that can be confirmed still draws every kind from three noted pictures", async () => {
+  const { store } = makeWorld();
+  for (const colour of ["#aa0000", "#00aa00", "#0000aa"])
+    await addReference(store, {
+      bytes: await flatPng(colour),
+      note: "the worn edges and soft highlights",
+      state: "ready",
+      pinned: true,
+      by,
+    });
+  const rule = "wide flat areas of one warm tone beside small areas of one cold tone, with soft worn edges and no outline";
+  const rulesOf = (count: number) => ({ ...RULES, do: Array.from({ length: count }, () => rule) });
+  let longest = 0;
+  while (promptTokens(rulesText(rulesOf(longest + 1))) <= 190) longest++;
+  const { version } = await proposeDirection(store, rulesOf(longest), by);
+  await assert.rejects(proposeDirection(store, rulesOf(longest + 1), by), /shorten/);
+  const versions = readDirections(store);
+  assert.deepEqual([versions.length, waiting(versions)?.version], [1, version]);
+  await decideDirection(store, version, "confirmed", by);
+  for (const kind of Object.keys(GENERIC_PROJECT.kinds))
+    await createAsset(store, GENERIC_PROJECT, { id: `a-${kind}`, kind, prompt: "A round knight with a small shield" });
+});
+
+test("capitals, line breaks and other scripts count for more than plain words", () => {
+  assert.ok(promptTokens("KETTLE ANVIL RUSTY") > promptTokens("kettle anvil rusty"));
+  assert.ok(promptTokens("a\n\n\nb") > promptTokens("a b"));
+  assert.ok(promptTokens("夕暮れの港") >= 5);
 });
 
 test("an entry put back to draft no longer leads new assets, though the direction names it", async () => {

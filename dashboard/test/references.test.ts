@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { animatedGif, flatPng } from "../../core/test/references/pictures.ts";
@@ -132,6 +132,20 @@ describe("the ideas of a project over the API and the command line", () => {
     assert.equal(created.status, 200, JSON.stringify(created.body));
     assert.deepEqual([created.body.direction, created.body.entries], [1, [picture.body.id]]);
 
+    const drawn = { state: "produced", params: { draws: [{ output: "design-1.png", prompt: "A kettle" }] } };
+    const file = "preview/r1/design-1.png";
+    mkdirSync(join(world.store, "kettle"), { recursive: true });
+    writeFileSync(
+      join(world.store, "kettle", "manifest.json"),
+      JSON.stringify({ version: 2, rounds: { r1: { stages: { preview: { ...drawn, outputs: { [file]: "0" } } } } } }),
+    );
+    const rules = async () => (await read<{ rules: string[] }>(`/api/provenance?path=kettle/${file}`)).rules;
+    assert.deepEqual(await rules(), ["direction 1"]);
+    const broken = join(world.store, "_pipeline", "queue", "broken.json");
+    writeFileSync(broken, "{}");
+    assert.deepEqual(await rules(), [], "one unreadable batch hides the direction, not the image's record");
+    rmSync(broken);
+
     const project = loadDashboard(config, undefined).projects[0];
     assert.ok(project);
     assert.equal(pickProject(project, "kettle").name, "Generic");
@@ -221,6 +235,7 @@ describe("the ideas of a project over the API and the command line", () => {
       ["/api/references", { note: "x", takes: ["smell"] }],
       ["/api/references", { note: "x".repeat(3000) }],
       ["/api/references/edit", { id: 4 }],
+      ["/api/references/remove", { id: { toString: 1 } }],
       ["/api/direction/propose", { style: "x", palette: [{ name: "a", hex: "red" }], do: [], dont: [] }],
       ["/api/assets/create", { id: "a", kind: "prop", prompt: 3 }],
     ] as const) {

@@ -68,6 +68,9 @@ function mostUsed(pixels: Colour[]): Colour[] {
 
 const lendsPalette = ({ pinned, takes }: Reference) => pinned && takes.includes("palette");
 
+const wholeWords = (text: string, most: number) =>
+  text.length <= most ? text : text.slice(0, text.lastIndexOf(" ", most)).slice(0, most);
+
 export async function draftDirection(store: string, project: ProjectConfig): Promise<DirectionRules> {
   const stills = readLibrary(store)
     .filter(lendsPalette)
@@ -75,7 +78,7 @@ export async function draftDirection(store: string, project: ProjectConfig): Pro
   const pixels = await Promise.all(stills.map(({ file }) => pixelsOf(referencePath(store, file))));
   const style = inForce(readDirections(store))?.rules.style ?? project.style.concept;
   return {
-    style: style.slice(0, LIMITS.style),
+    style: wholeWords(style, LIMITS.style),
     palette: mostUsed(pixels.flat()).map((colour) => ({ name: nameOf(colour), hex: hexOf(colour) })),
     do: [],
     dont: [],

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { kindOf, type ProjectConfig } from "../project/index.ts";
 import { copyFileAtomic } from "../runner/files.ts";
@@ -48,9 +48,12 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
-export const directionOf = (store: string, asset: string): number | null =>
+type Drawn = { asset: string; stage: string; round: string };
+
+export const directionOf = (store: string, { asset, stage, round }: Drawn): number | null =>
   readQueue(store)
-    .flatMap(({ batch }) => batch.assets)
+    .filter(({ batch }) => batch.round === round || round.startsWith(`${batch.round}-`))
+    .flatMap(({ batch }) => (batch.stages.some((spec) => spec.stage === stage) ? batch.assets : []))
     .find(({ id, brief }) => id === asset && brief?.direction !== undefined)?.brief?.direction ?? null;
 
 export const madeWith = (store: string, asset: string, project: ProjectConfig): boolean =>
@@ -104,14 +107,15 @@ const copyInto = (store: string, asset: string, sample: Sample) =>
 const batchNameOf = (asset: string) => `previews-${asset}`;
 
 const holdsMoreThanCopies = (store: string, id: string) =>
-  existsSync(join(store, id)) && readdirSync(join(store, id)).some((name) => name !== COPIES);
+  existsSync(join(store, id)) &&
+  (!statSync(join(store, id)).isDirectory() || readdirSync(join(store, id)).some((name) => name !== COPIES));
 
 function refuseALongPrompt(batch: Batch) {
   const params = batch.assets[0]?.params[PREVIEW_STAGE] as KleinParams;
   const over = Math.max(...params.draws.map(({ prompt }) => promptTokens(prompt))) - PROMPT_TOKENS;
   if (over > 0)
     throw new Refusal(
-      `the prompt is about ${over} words or signs too long for the image model: shorten the asset's description or the notes of its pictures`,
+      `the prompt is about ${over} words or signs too long for the image model: shorten the asset's description, the notes of its pictures or the direction`,
       { code: "too-long" },
     );
 }
