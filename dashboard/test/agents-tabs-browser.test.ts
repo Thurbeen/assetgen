@@ -10,7 +10,7 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS[0] as Viewport;
 const PHONE = VIEWPORTS[2] as Viewport;
-const SIX_PLACES = ["Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"];
+const SEVEN_PLACES = ["Ideas", "Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"];
 
 const VISIBLE = `(e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== "hidden"; }`;
 
@@ -76,14 +76,14 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
   });
 
   for (const viewport of [DESKTOP, PHONE])
-    test(`the menu holds six places and no Capabilities at ${viewport.name}`, async () => {
+    test(`the menu holds seven places and no Capabilities at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${project}/agents`, "document.querySelector('#main .empty-state')");
       const places = await browser.evaluate<string[]>(
         `[...document.querySelectorAll('nav[aria-label="Places"] a[data-entry]')].filter(${VISIBLE}).map((a) => a.dataset.entry)`,
       );
-      if (viewport === DESKTOP) assert.deepEqual(places, SIX_PLACES);
-      else assert.ok(!places.includes("Capabilities") && places.length <= 6, places.join(" | "));
+      if (viewport === DESKTOP) assert.deepEqual(places, SEVEN_PLACES);
+      else assert.ok(!places.includes("Capabilities") && places.length <= 7, places.join(" | "));
       const tabs = await browser.evaluate<string[]>(
         `[...document.querySelectorAll('#main nav[aria-label="Agents views"] a')].filter(${VISIBLE}).map((a) => a.textContent.trim())`,
       );

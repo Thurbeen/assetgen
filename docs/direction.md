@@ -15,7 +15,7 @@ assets, text                              │                 style, palette, do
                                           its reference files and direction
 ```
 
-There is no page for this yet: the [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve it. The command line counts as an agent, so until the page is there a person marks ready, pins and confirms with a request that carries the page's three headers (`thurcast capabilities --json` shows each body):
+The Ideas page (`/ideas`) shows the ideas and adds new ones: drop, paste or choose files, or write a sentence. The rest has no page yet: the [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve it. The command line counts as an agent, so until then a person marks ready, pins and confirms with a request that carries the page's three headers (`thurcast capabilities --json` shows each body):
 
 ```sh
 curl -X POST http://127.0.0.1:8780/p/example/api/direction/decide \

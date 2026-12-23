@@ -55,6 +55,7 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
+import { handleIdeasAction, ideasPage, initIdeas, loadIdeas, refreshIdeas } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
@@ -447,6 +448,7 @@ type RunFilter = "all" | "review" | "failed" | "running";
 type Pending = { asset: string; round: string; body: Record<string, unknown>; timer: number; label: string };
 
 const UNDO_MS = 10_000;
+const IDEAS_REFRESH_MS = 5000;
 const FINDINGS_PAGE = 40;
 const RUN_ASSETS_PAGE = 25;
 const KIND_STYLES = [
@@ -573,6 +575,7 @@ const kindIcon = (kind: string | undefined) => {
 };
 
 type Route =
+  | "ideas"
   | "workflow"
   | "inbox"
   | "review"
@@ -600,6 +603,7 @@ const isAppPage = (r: Route): r is AppPage => Object.hasOwn(APP_PAGES, r);
 const editsPipeline = (r: Route) => r === "pipeline" || r === "workflow" || r === "fields";
 type Place = { label: string; path: string; icon: IconKey };
 const PLACES = {
+  ideas: { label: "Ideas", path: "/ideas", icon: "ideas" },
   pipeline: { label: "Pipeline", path: "/pipeline", icon: "lanes" },
   review: { label: "Review", path: "/review", icon: "review" },
   assets: { label: "Assets", path: "/assets", icon: "gallery" },
@@ -609,6 +613,7 @@ const PLACES = {
 } satisfies Record<string, Place>;
 type PlaceId = keyof typeof PLACES;
 const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: string }> = {
+  ideas: { place: "ideas" },
   workflow: { place: "pipeline" },
   inbox: { place: "review" },
   review: { place: "review", query: ["gate", "images"] },
@@ -789,6 +794,7 @@ async function loadPage(force: boolean) {
     );
   if (r === "style" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
+  if (r === "ideas") await Promise.all([loadIdeas(), loadCapabilities().catch(() => undefined)]);
   if (r === "capabilities") await loadCapabilities();
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
@@ -890,6 +896,7 @@ const waitingForYou = () => state.summary?.counts.review ?? 0;
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   return [
+    { ...PLACES.ideas, route: "ideas" },
     { ...PLACES.pipeline, route: "workflow" },
     { ...PLACES.review, route: "inbox", count: waitingForYou(), tone: "s-waiting-for-you" },
     { ...PLACES.assets, route: "gallery" },
@@ -1174,6 +1181,7 @@ function refreshAgo() {
 
 function render() {
   const views: Record<Route, () => string> = {
+    ideas: ideasView,
     qa: qaView,
     runs: activityView,
     machine: machineView,
@@ -2149,6 +2157,13 @@ function pipelineContext() {
   };
 }
 
+const ideasView = () =>
+  ideasPage(
+    head,
+    waitingFor("ideas", "Loading the ideas…"),
+    doorsPanel(doorsOf(["assets.ideas"], { project: pipelineContext().project }), "The same ideas for an agent"),
+  );
+
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
 
 const selectedAgent = () => {
@@ -2629,6 +2644,7 @@ document.addEventListener("click", (event) => {
   if (
     handleFleetAction(action, target) ||
     handleCapabilityAction(action, target) ||
+    handleIdeasAction(action, target) ||
     handleRentalAction(action, target) ||
     handleSettingsAction(action, target, state.settings) ||
     handleSettingsPagesAction(action, target) ||
@@ -3104,6 +3120,10 @@ initRental({ base: BASE, toast, refresh: render });
 initSettingsPages({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 initCapabilities({ base: BASE, toast, render, pageLink });
+initIdeas({ base: BASE, toast, render, onBoard: () => route() === "ideas" });
+setInterval(() => {
+  if (route() === "ideas" && !document.hidden) refreshIdeas().catch(() => undefined);
+}, IDEAS_REFRESH_MS);
 setInterval(refreshAgo, 1000);
 setInterval(() => {
   const showsAgents = route() === "fleet" || (route() === "workflow" && state.summary?.fleet);

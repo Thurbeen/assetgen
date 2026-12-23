@@ -122,7 +122,7 @@ test("with an empty library an asset is still created, with the project's own st
   const created = await createAsset(world.store, PROFILE, KETTLE);
   assert.equal(created.direction, null);
   assert.deepEqual(created.missing, [
-    "the reference library is empty",
+    "no idea yet",
     "no artistic direction is confirmed: the project's own style text is used",
   ]);
   sentTo(world, worker, created.batch);

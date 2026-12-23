@@ -89,7 +89,7 @@ describe("the ideas of a project over the API and the command line", () => {
     const empty = await library();
     assert.deepEqual(empty.entries, []);
     assert.equal(empty.limits.pinned, 6);
-    assert.match(empty.missing.join(), /library is empty/);
+    assert.match(empty.missing.join(), /no idea yet/);
 
     const picture = await send(
       "/api/references/upload?title=Clay%20pot&group=Pottery&tag=clay&tag=warm",

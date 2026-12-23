@@ -53,6 +53,7 @@ export const MOVED_PAGES: Record<string, string> = {
   "/settings/limits": "/settings/pipeline?tab=fields#fields-limits",
 };
 export const PAGES = [
+  "/ideas",
   "/pipeline",
   "/review",
   "/assets",

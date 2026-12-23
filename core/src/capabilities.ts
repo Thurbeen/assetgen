@@ -203,6 +203,7 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/palette", "POST /api/palette/proposals"],
   }),
   entry("assets.ideas", "assets", "Collect images, GIFs, assets and written ideas as drafts, in groups", {
+    pages: ["/ideas"],
     file: "_pipeline/references.json and _pipeline/references/",
     commands: [
       "reference list",

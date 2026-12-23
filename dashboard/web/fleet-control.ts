@@ -159,11 +159,11 @@ function forgetSecret() {
   } catch {}
 }
 
-function headers(json: boolean): Record<string, string> {
+function headers(type?: string): Record<string, string> {
   const given = secret();
   return {
     "X-Thurcast-Fleet": "1",
-    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(type ? { "Content-Type": type } : {}),
     ...(given ? { "X-Thurcast-Secret": given } : {}),
   };
 }
@@ -213,13 +213,18 @@ async function askSecret(refused = false): Promise<boolean> {
   return true;
 }
 
+function typeOf(body: unknown): string | undefined {
+  if (body === undefined) return undefined;
+  return body instanceof Blob ? "application/octet-stream" : "application/json";
+}
+
 export async function controlled(url: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
   for (;;) {
     const given = secret();
     const res = await fetch(url, {
       method: init.method ?? "POST",
-      headers: headers(init.body !== undefined),
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      headers: headers(typeOf(init.body)),
+      body: init.body === undefined || init.body instanceof Blob ? init.body : JSON.stringify(init.body),
     });
     if (res.status !== 401) return res;
     dropRefused(given);
@@ -781,7 +786,7 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
   const post = (body: object) =>
     fetch(`${base}/api/fleet/terminal/input`, {
       method: "POST",
-      headers: headers(true),
+      headers: headers("application/json"),
       body: JSON.stringify({ id: session, ...body }),
       signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     }).then(
@@ -968,7 +973,7 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     const given = secret();
     try {
       const res = await fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}`, {
-        headers: headers(false),
+        headers: headers(),
         signal,
       });
       if (res.status === 401) {
