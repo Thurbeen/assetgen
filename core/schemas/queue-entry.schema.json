@@ -364,6 +364,18 @@
                   "height": {
                     "type": "integer",
                     "minimum": 16
+                  },
+                  "direction": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "the version of the artistic direction its style comes from"
+                  },
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "ids of the reference library entries the asset came from"
                   }
                 },
                 "additionalProperties": false,

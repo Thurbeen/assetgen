@@ -86,6 +86,7 @@ function provenanceIn(stage: string, round: string, record: StageRecord, file: s
     }),
     rules: [
       ...(text(params.profile) ? [`profile ${params.profile}`] : []),
+      ...(number(params.direction) ? [`direction ${params.direction}`] : []),
       ...(text(params.style) ? [`style ${params.style}`] : []),
     ],
   };

@@ -34,6 +34,8 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `manifest-v1` | `<asset>/manifest.json`, version 1 | the store's own scripts |
 | `approvals` | `_pipeline/approvals.json`, version 1 | the review dashboard |
 | `coverage` | `_pipeline/coverage.json` | the store's own scripts |
+| `references` | `_pipeline/references.json`: the [ideas](direction.md) of the project | the dashboard and the command line |
+| `direction` | `_pipeline/direction.json`: every version of the [artistic direction](direction.md) | the dashboard and the command line |
 | `palette-proposals` | `_pipeline/palette-proposals.json` | the review dashboard |
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, version 2 | the [runner](runner.md) |

@@ -16,6 +16,11 @@
       "enum": ["draft", "final"],
       "description": "the quality tier the core built the job for; the worker does not read it"
     },
+    "direction": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "the version of the project's artistic direction the prompts follow; the worker does not read it"
+    },
     "seed": {
       "type": "integer",
       "minimum": 0,

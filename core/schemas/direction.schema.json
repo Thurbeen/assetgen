@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/direction.schema.json",
+  "type": "object",
+  "required": ["version", "versions"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["version", "state", "rules", "references", "proposed_by", "proposed_at"],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "enum": ["proposed", "confirmed", "dismissed", "replaced"],
+            "description": "replaced: a newer proposal came before anyone decided; the newest confirmed version is in force"
+          },
+          "rules": {
+            "type": "object",
+            "required": ["style", "palette", "do", "dont"],
+            "properties": {
+              "style": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "palette": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "hex"],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "hex": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-f]{6}$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 12
+              },
+              "do": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "maxItems": 12
+              },
+              "dont": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "maxItems": 12
+              }
+            },
+            "additionalProperties": false
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                  "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                },
+                "sha256": {
+                  "$ref": "common.schema.json#/$defs/sha256"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "the references pinned when it was proposed, in library order"
+          },
+          "proposed_by": {
+            "type": "string"
+          },
+          "proposed_at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "decided_at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Artistic direction",
+  "description": "_pipeline/direction.json: every proposed and confirmed direction; a confirmed one replaces the project config's style text"
+}

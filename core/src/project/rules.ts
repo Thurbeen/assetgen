@@ -87,10 +87,14 @@ export const SHADOW_ON_APPROVED =
 const shadowOf = (project: ProjectConfig, asset: AssetRef) =>
   onAField(project, asset) ? shadowRule(project) : undefined;
 
+export class UnknownKind extends Error {}
+
 export function kindOf(project: ProjectConfig, kind: string): Kind {
   const found = Object.hasOwn(project.kinds, kind) ? project.kinds[kind] : undefined;
   if (!found)
-    throw new Error(`the kind ${kind} is not in the project ${project.name}: ${Object.keys(project.kinds).join(", ")}`);
+    throw new UnknownKind(
+      `the kind ${kind} is not in the project ${project.name}: ${Object.keys(project.kinds).join(", ")}`,
+    );
   return found;
 }
 

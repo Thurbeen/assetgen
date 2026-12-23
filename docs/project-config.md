@@ -14,7 +14,7 @@ thurcast serves any game. What belongs to one game sits in its project config: i
 1. Copy [`examples/tabletop/project.json`](../examples/tabletop/project.json) to `<profiles>/<name>.project.json`. A real project's file never goes in this repository: see [Private content check](private-content.md).
 2. Declare every kind under `kinds`, flat ones included: an asset of a kind the config does not name is refused. For each, set `body`, `animated` if it gets a skeleton, its `views`, and `square` for flat or wide subjects such as tiles.
 3. Pick `pose.humanoid`: `A` or `T`.
-4. Write your style and palette in `style.concept` and `style.edit`, and your background and light in `framing`.
+4. Write your style and palette in `style.concept` and `style.edit`, and your background and light in `framing`. A confirmed [artistic direction](direction.md) replaces the two style texts for new assets.
 5. Name the assets whose views, body or background differ from their kind's under `assets`, each with a `reason`.
 6. Check it, with your asset list if you have one:
 

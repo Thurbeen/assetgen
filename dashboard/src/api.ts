@@ -6,6 +6,19 @@ import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { fleetControlSummary } from "./orchestrate.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
+import {
+  addEntry,
+  decide,
+  direction,
+  directionDraft,
+  editEntry,
+  library,
+  newAsset,
+  propose,
+  removeEntry,
+  renameEntries,
+  uploadEntry,
+} from "./references.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
 import {
@@ -117,6 +130,17 @@ function timeline({ config }: Scope, input: Input) {
   return found;
 }
 
+export const PERSONAL_WRITES = {
+  "POST /api/references": (scope: Scope, body: unknown) => addEntry(scope, body),
+  "POST /api/references/upload": (scope: Scope, body: unknown) => uploadEntry(scope, body),
+  "POST /api/references/edit": (scope: Scope, body: unknown) => editEntry(scope, body),
+  "POST /api/references/remove": (scope: Scope, body: unknown) => removeEntry(scope, body),
+  "POST /api/references/group": (scope: Scope, body: unknown) => renameEntries(scope, body),
+  "POST /api/direction/propose": (scope: Scope, body: unknown) => propose(scope, body),
+  "POST /api/direction/decide": (scope: Scope, body: unknown) => decide(scope, body),
+  "POST /api/assets/create": (scope: Scope, body: unknown) => newAsset(scope, body),
+};
+
 export const ROUTES = {
   "GET /api/capabilities": () => capabilityTable(),
   "GET /api/projects": ({ dashboard }: Scope) => projects(dashboard),
@@ -142,6 +166,10 @@ export const ROUTES = {
   "POST /api/stages/only": ({ config, agentTask }: Scope, body: unknown) => stageOnly(config, body, agentTask),
   "POST /api/batches/stop-after": ({ config }: Scope, body: unknown) => stopAfter(config, body),
   "POST /api/batches/resume": ({ config, agentTask }: Scope, body: unknown) => resumeRun(config, body, agentTask),
+  "GET /api/references": (scope: Scope) => library(scope),
+  "GET /api/direction": (scope: Scope) => direction(scope),
+  "GET /api/direction/draft": (scope: Scope) => directionDraft(scope),
+  ...PERSONAL_WRITES,
   "POST /api/onboarding/project": ({ configFile, env, running }: Setup, body: unknown) =>
     createProject(configFile, body, env, running),
 };

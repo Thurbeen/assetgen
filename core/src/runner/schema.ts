@@ -144,6 +144,12 @@ const BatchAsset = Type.Object(
           edit_style: Type.Optional(Type.String()),
           width: Type.Optional(Type.Integer({ minimum: 16 })),
           height: Type.Optional(Type.Integer({ minimum: 16 })),
+          direction: Type.Optional(
+            Type.Integer({ minimum: 1, description: "the version of the artistic direction its style comes from" }),
+          ),
+          entries: Type.Optional(
+            Type.Array(Type.String(), { description: "ids of the reference library entries the asset came from" }),
+          ),
         },
         {
           ...closed,

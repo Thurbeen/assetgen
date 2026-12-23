@@ -1,7 +1,14 @@
 import { designFile, PREVIEW_STAGE } from "../../designs.ts";
-import { conceptPrompt } from "../../project/index.ts";
 import type { Batch } from "../../runner/schema.ts";
-import { canvasOf, type KleinAsset, kleinWorker, laneModel, type ProjectConfig } from "./index.ts";
+import {
+  canvasOf,
+  conceptDraw,
+  type KleinAsset,
+  kleinWorker,
+  laneModel,
+  type ProjectConfig,
+  styleInputsOf,
+} from "./index.ts";
 import type { KleinParams } from "./schema.ts";
 
 export const DEFAULT_DESIGNS = 3;
@@ -27,8 +34,7 @@ export const previewParams = (
   seed: asset.seed,
   draws: Array.from({ length: designs }, (_, index) => ({
     output: designFile(index + 1),
-    prompt: conceptPrompt(profile, asset, asset.style),
-    references: [],
+    ...conceptDraw(asset, profile),
     seed: asset.seed + index,
   })),
 });
@@ -36,7 +42,7 @@ export const previewParams = (
 type BatchAsset = Batch["assets"][number];
 export type Brief = NonNullable<BatchAsset["brief"]>;
 
-const briefOf = ({ id: _id, kind: _kind, editStyle, ...kept }: KleinAsset): Brief => ({
+const briefOf = ({ id: _id, kind: _kind, styleImages: _drawnFrom, editStyle, ...kept }: KleinAsset): Brief => ({
   ...kept,
   ...(editStyle === undefined ? {} : { edit_style: editStyle }),
 });
@@ -74,6 +80,7 @@ export function previewBatch({ name, project, round, assets, profile, url, image
       id: asset.id,
       kind: asset.kind,
       brief: briefOf(asset),
+      ...styleInputsOf(PREVIEW_STAGE, asset),
       params: { [PREVIEW_STAGE]: previewParams(asset, profile, drawn) },
     })),
   };

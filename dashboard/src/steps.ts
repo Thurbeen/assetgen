@@ -25,6 +25,7 @@ import {
 } from "../../core/src/estimate.ts";
 import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
 import { pipelineOf, workflowSpecOf } from "../../core/src/pipeline.ts";
+import { GENERIC_PROJECT, UnknownKind } from "../../core/src/project/index.ts";
 import { DEFAULT_WORKFLOW, workflowOf } from "../../core/src/workflow.ts";
 import {
   assetStates,
@@ -409,14 +410,13 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
   const design = request.design;
   if (typeof design !== "number" || !Number.isInteger(design) || design < 1)
     throw new Refused(400, "design must be a whole number from 1");
-  if (!config.project) throw new Refused(409, "this project has no project_config: batch A cannot be built");
   try {
     const picked = pickDesign(config.store, {
       asset: text(request.asset, "asset"),
       round: text(request.round, "round"),
       design,
       by: "owner",
-      profile: config.project,
+      profile: config.project ?? GENERIC_PROJECT,
       replace: request.replace === true,
       restore: request.restore === true,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
@@ -424,7 +424,8 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
     });
     return picked.queued ? { batch: picked.queued.batch.name } : { batch: null, waiting: picked.waiting };
   } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    if (error instanceof Refusal || error instanceof ContractError || error instanceof UnknownKind)
+      throw new Refused(409, error.message);
     throw error;
   }
 }
@@ -438,17 +439,17 @@ export function runEstimate(config: Config, query: URLSearchParams): RunEstimate
       const alone = query.get("alone") === "true" ? stages.filter((run) => run.stage === stage) : stages;
       return estimate(readHistory(config.store), alone, 1);
     }
-    if (!config.project) throw new Refused(409, "this project has no project_config: batch A cannot be built");
     return pickEstimate(config.store, {
       asset,
       round: text(query.get("round") ?? undefined, "round"),
       design: Number(query.get("design")),
       by: "owner",
-      profile: config.project,
+      profile: config.project ?? GENERIC_PROJECT,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
     });
   } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    if (error instanceof Refusal || error instanceof ContractError || error instanceof UnknownKind)
+      throw new Refused(409, error.message);
     throw error;
   }
 }

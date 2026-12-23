@@ -69,6 +69,10 @@ def test_run_list_is_the_app_command_and_run_dir_is_the_old_asset_run():
     assert cli.app_command(["gate", "pick", "kettle", "r1", "2"])
     assert not cli.app_command(["asset", "run", "work/kettle"])
     assert cli.app_command(["run", "--json", "list"])
+    assert cli.app_command(["asset", "create", "kettle", "--kind", "prop"])
+    assert cli.app_command(["reference", "add", "lamp.png"])
+    assert cli.app_command(["direction", "show"])
+    assert not cli.app_command(["asset", "new", "create"])
     assert cli.app_command(["run", "--help"])
     assert cli.app_command(["--check", "settings", "set", "store", "/new"])
     assert not cli.app_command(["asset", "run", "--help"])
@@ -103,10 +107,11 @@ def test_capabilities_is_the_app_command_an_agent_runs_first():
     assert cli.app_command(["capabilities", "--json"])
 
 
-def test_every_noun_of_the_app_command_line_is_forwarded_to_it():
+def test_every_command_of_the_app_command_line_is_forwarded_to_it():
     source = (Path(__file__).parent.parent / "dashboard" / "src" / "cli.ts").read_text()
-    nouns = set(
-        re.findall(r'^  "?([a-z]+)(?: [a-z-]+)?"?: \{', source[source.index("export const COMMANDS") :], re.MULTILINE)
+    commands = re.findall(
+        r'^  "?([a-z]+(?: [a-z-]+)?)"?: \{', source[source.index("export const COMMANDS") :], re.MULTILINE
     )
-    nouns |= set(re.findall(r'^COMMANDS\["([a-z]+) ', source, re.MULTILINE))
-    assert {noun for noun in nouns if noun != "run"} <= set(cli.APP_NOUNS)
+    commands += re.findall(r'^COMMANDS\["([a-z -]+)"\]', source, re.MULTILINE)
+    assert "asset create" in commands
+    assert [command for command in commands if not cli.app_command(command.split())] == []

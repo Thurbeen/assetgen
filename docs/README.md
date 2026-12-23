@@ -6,6 +6,7 @@ Use:
 - [Dashboard](dashboard.md): its config and the files it shares, its access rules, and running it as a service.
 - [Desktop app](desktop-app.md): the Tauri window around the dashboard.
 - [Project config](project-config.md): a project's kinds, views, pose and style.
+- [Ideas and artistic direction](direction.md): the reference library, the confirmed direction, and creating an asset from them.
 
 The production system in `core/`:
 

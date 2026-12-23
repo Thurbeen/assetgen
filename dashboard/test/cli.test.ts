@@ -15,7 +15,7 @@ import {
   type World,
 } from "../../core/test/runner/support.ts";
 import { COMMANDS } from "../src/cli.ts";
-import { ROUTES, type Scope } from "../src/api.ts";
+import { PERSONAL_WRITES, ROUTES, type Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { Refused } from "../src/review.ts";
 import { settingsAction } from "../src/settings.ts";
@@ -297,7 +297,9 @@ describe("a command and its route share one function", () => {
   });
 
   test("the server answers every one of those routes through the same table", () => {
-    for (const route of Object.keys(ROUTES)) assert.ok(SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
+    assert.ok(SERVER_SOURCE.includes("await ROUTES[route](scope, body)"), "a personal write runs its table entry");
+    for (const route of Object.keys(ROUTES))
+      assert.ok(route in PERSONAL_WRITES || SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
   });
 });
 
