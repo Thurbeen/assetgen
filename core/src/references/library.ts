@@ -73,6 +73,8 @@ function edited(entries: Reference[], before: Reference, edit: ReferenceEdit): R
   const state = edit.state ?? before.state;
   const pinned = edit.pinned ?? (state === "ready" && before.pinned);
   if (pinned && state !== "ready") throw new Refusal(`${before.title} is a draft: mark it ready before pinning it`);
+  if (pinned && !before.picture)
+    throw new Refusal(`${before.title} has no picture: only a picture can be pinned`, { code: "text-cannot-lead" });
   if (pinned && !before.pinned) refuseOnePinTooMany(entries);
   const after = parse(Reference, { ...before, ...cleaned(edit), state, pinned }, "the entry");
   if (state === "ready" && !after.picture && !after.note)

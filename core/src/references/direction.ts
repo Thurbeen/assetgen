@@ -30,7 +30,7 @@ const save = (store: string, versions: DirectionVersion[]) =>
 const pinsIn = (library: Reference[]) =>
   library
     .filter(({ pinned }) => pinned)
-    .map(({ id, picture }) => ({ id, ...(picture ? { sha256: picture.sha256 } : {}) }));
+    .flatMap(({ id, picture }) => (picture ? [{ id, sha256: picture.sha256 }] : []));
 
 export const pinsChangedSince = (direction: DirectionVersion, library: Reference[]) =>
   canonicalJson(direction.references) !== canonicalJson(pinsIn(library));

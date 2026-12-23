@@ -76,7 +76,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["id"],
+              "required": ["id", "sha256"],
               "properties": {
                 "id": {
                   "type": "string",

@@ -26,7 +26,7 @@ thurcast reference add-asset kettle
 thurcast reference list
 ```
 
-Every idea starts as a draft. A draft never feeds a direction or an image. An agent changes drafts only; a person marks an idea ready (a text idea needs its note, a picture something to take from it) and pins at most 6 ready ones. `--take` says what to take from a picture: `palette`, `shape`, `material`, `lighting` or `motion`; the default is palette, material and lighting.
+Every idea starts as a draft. A draft never feeds a direction or an image. An agent changes drafts only; a person marks an idea ready (a text idea needs its note, a picture something to take from it) and pins at most 6 ready pictures; a text idea never leads. `--take` says what to take from a picture: `palette`, `shape`, `material`, `lighting` or `motion`; the default is palette, material and lighting.
 
 A file is judged by its bytes, never by its name or the type it is sent with: PNG, JPEG, WebP or GIF, at most 20 MB, 8192 pixels a side, 40 megapixels and 400 frames. The original is kept as it came, with its sha256, in the store's `_pipeline/references/`. The image model never gets the original: it gets stills of at most 512 pixels, drawn again from the pixels. A GIF gives up to three: its most typical frame, then the ones that differ most from it. The same file added twice answers the entry already there.
 

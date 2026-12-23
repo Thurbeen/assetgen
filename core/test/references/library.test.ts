@@ -74,24 +74,30 @@ test("a file is judged by its bytes and its size, never by its name", async () =
   assert.ok(!existsSync(join(store, "_pipeline", "references")), "nothing of a refused file is kept");
 });
 
-test("a text idea is a draft until it has its text, and going back to draft unpins it", async () => {
+test("a text idea is a draft until it has its text and never leads, and going back to draft unpins a picture", async () => {
   const { store } = makeWorld();
   const idea = await addReference(store, { title: "Harbour at dusk", group: "Harbour", by });
   assert.deepEqual([idea.kind, idea.state, idea.picture], ["text", "draft", undefined]);
   await assert.rejects(editReference(store, idea.id, { state: "ready" }), /needs its text/);
   await assert.rejects(editReference(store, idea.id, { pinned: true }), /is a draft/);
-  const ready = await editReference(store, idea.id, { note: "Lamps on wet stone", state: "ready", pinned: true });
-  assert.deepEqual([ready.pinned, ready.group], [true, "Harbour"]);
-  assert.equal((await editReference(store, idea.id, { state: "draft" })).pinned, false);
+  const ready = await editReference(store, idea.id, { note: "Lamps on wet stone", state: "ready" });
+  assert.deepEqual([ready.state, ready.group], ["ready", "Harbour"]);
+  await assert.rejects(editReference(store, idea.id, { pinned: true }), /only a picture can be pinned/);
+  const picture = await addReference(store, { bytes: await flatPng("#445566"), state: "ready", pinned: true, by });
+  assert.equal((await editReference(store, picture.id, { state: "draft" })).pinned, false);
   await removeReference(store, idea.id);
-  assert.deepEqual(readLibrary(store), []);
+  assert.deepEqual(
+    readLibrary(store).map(({ id }) => id),
+    [picture.id],
+  );
 });
 
 test("only a few entries lead: one pin too many is refused", async () => {
   const { store } = makeWorld();
-  const pinned = { note: "an idea", state: "ready", pinned: true, by } as const;
-  for (let at = 0; at < MAX_PINNED; at++) await addReference(store, pinned);
-  await assert.rejects(addReference(store, pinned), /unpin one first/);
+  const pin = async (red: number) =>
+    addReference(store, { bytes: await flatPng(`rgb(${red}, 0, 0)`), state: "ready", pinned: true, by });
+  for (let at = 0; at < MAX_PINNED; at++) await pin(at);
+  await assert.rejects(pin(MAX_PINNED), /unpin one first/);
 });
 
 test("a direction is a proposal until it is decided, and it is void once the pins change", async () => {
@@ -99,10 +105,10 @@ test("a direction is a proposal until it is decided, and it is void once the pin
   const first = await proposeDirection(store, RULES, "an agent");
   const second = await proposeDirection(store, { ...RULES, style: "Cut paper" }, "an agent");
   await assert.rejects(decideDirection(store, first.version, "confirmed", by), /does not wait for a decision/);
-  const idea = await addReference(store, { note: "Lamps", state: "ready", pinned: true, by });
+  const lamp = await addReference(store, { bytes: await flatPng("#ffcc66"), state: "ready", pinned: true, by });
   await assert.rejects(decideDirection(store, second.version, "confirmed", by), /pinned entries changed/);
   const third = await proposeDirection(store, RULES, "an agent");
-  assert.deepEqual(third.references, [{ id: idea.id }]);
+  assert.deepEqual(third.references, [{ id: lamp.id, sha256: lamp.picture?.sha256 }]);
   await decideDirection(store, third.version, "confirmed", by);
   const versions = readDirections(store);
   assert.equal(versions.find(({ version }) => version === third.version)?.state, "confirmed");

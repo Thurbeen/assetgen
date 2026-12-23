@@ -70,7 +70,7 @@ export const Reference = Type.Object(
     }),
     source: Type.String({ maxLength: LIMITS.source, description: "where it comes from: a link, a person, an asset" }),
     picture: Type.Optional(Picture),
-    pinned: Type.Boolean({ description: "one of the few that lead the direction; a ready entry only" }),
+    pinned: Type.Boolean({ description: "one of the few that lead the direction; a ready picture only" }),
     added_at: Timestamp,
     added_by: Type.String(),
   },
@@ -150,7 +150,7 @@ export const DirectionVersion = Type.Object(
       description: "replaced: a newer proposal came before anyone decided; the newest confirmed version is in force",
     }),
     rules: DirectionRules,
-    references: Type.Array(Type.Object({ id: Name, sha256: Type.Optional(Sha256) }, closed), {
+    references: Type.Array(Type.Object({ id: Name, sha256: Sha256 }, closed), {
       description: "the references pinned when it was proposed, in library order",
     }),
     proposed_by: Type.String(),

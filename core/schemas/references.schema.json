@@ -132,7 +132,7 @@
           },
           "pinned": {
             "type": "boolean",
-            "description": "one of the few that lead the direction; a ready entry only"
+            "description": "one of the few that lead the direction; a ready picture only"
           },
           "added_at": {
             "$ref": "common.schema.json#/$defs/timestamp"
