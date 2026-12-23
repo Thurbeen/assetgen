@@ -69,6 +69,25 @@ describe("A page whose main action cannot run", {
     }
   });
 
+  for (const [tab, save] of [
+    ["", "[data-action=pipeline-save]"],
+    ["?tab=fields", ".pf-save"],
+  ] as const)
+    test(`the read-only Pipeline${tab ? " All fields" : ""} keeps its save coral, disabled, with the reason`, async () => {
+      await browser.viewport(SIZES[0]);
+      await browser.open(`${dashboard.base}/p/demo/settings/pipeline${tab}`, `document.querySelector('${save}')`);
+      const button = await browser.evaluate<Record<string, unknown>>(`(() => {
+        const button = document.querySelector('${save}');
+        return {
+          coral: getComputedStyle(button).backgroundColor,
+          disabled: button.disabled,
+          reason: /not a runner store/.test(document.getElementById(button.getAttribute('aria-describedby'))?.textContent ?? ''),
+          notes: document.querySelectorAll('#pipeline-read-only').length,
+        };
+      })()`);
+      assert.deepEqual(button, { coral: "rgb(255, 95, 82)", disabled: true, reason: true, notes: 1 });
+    });
+
   test("GPU rental without the right to act keeps Change the ceiling coral, disabled, with the reason", async () => {
     await browser.viewport(SIZES[0]);
     await browser.open(`${dashboard.base}/p/demo/settings/rental`, "document.querySelector('.rental-ceiling')");
