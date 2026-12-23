@@ -55,7 +55,9 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
-import { handleIdeasAction, ideasPage, initIdeas, loadIdeas, refreshIdeas, showSentence } from "./ideas.ts";
+import { loadIdeas, refreshIdeas } from "./idea-library.ts";
+import { saveOpenField } from "./idea-panel.ts";
+import { handleIdeasAction, ideasPage, initIdeas, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
@@ -686,14 +688,16 @@ const narrowWindow = matchMedia("(max-width: 760px), (max-height: 500px)");
 const onAssetGrid = () => ASSET_ROUTES.includes(route()) && route() !== "all";
 const sheetWindow = matchMedia("(max-width: 760px) and (min-height: 501px)");
 
+const onGrid = () => onAssetGrid() || route() === "ideas";
+
 function navigate(path: string) {
-  const fromGrid = onAssetGrid() && new URL(path, location.href).pathname === location.pathname;
+  const fromGrid = onGrid() && new URL(path, location.href).pathname === location.pathname;
   history.pushState(null, "", path);
-  const inspecting = fromGrid && onAssetGrid();
+  const inspecting = fromGrid && onGrid();
   if (!inspecting) scrollTo(0, 0);
   hashToShow = takeHash();
   onRoute();
-  const panel = inspecting && galleryAsset() !== null ? document.querySelector<HTMLElement>(".asset-panel") : null;
+  const panel = inspecting ? document.querySelector<HTMLElement>(".asset-panel") : null;
   (panel ?? regions.main).focus({ preventScroll: true });
 }
 
@@ -840,6 +844,7 @@ let shownRoute: Route | undefined;
 const MACHINE_SECTIONS = ["gpu", "rentals"];
 let shownPath: string | undefined;
 function onRoute() {
+  saveOpenField();
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
@@ -2857,6 +2862,10 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
+  if (event.key === "Escape" && !event.isComposing && document.querySelector(".idea-panel")) {
+    handleIdeasAction("idea-close", document.body);
+    return;
+  }
   if (galleryAsset() !== null && event.key === "Escape" && !typing) {
     const open = galleryAsset() ?? "";
     navigate(assetHref(undefined, "gallery"));
@@ -3121,7 +3130,15 @@ initRental({ base: BASE, toast, refresh: render });
 initSettingsPages({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 initCapabilities({ base: BASE, toast, render, pageLink });
-initIdeas({ base: BASE, toast, render, onBoard: () => route() === "ideas" });
+initIdeas({
+  base: BASE,
+  toast,
+  render,
+  navigate,
+  onBoard: () => route() === "ideas",
+  openIdea: () => (route() === "ideas" ? filters().get("idea") : null),
+  isSheet: () => sheetWindow.matches,
+});
 setInterval(() => {
   if (route() === "ideas" && !document.hidden) refreshIdeas().catch(() => undefined);
 }, IDEAS_REFRESH_MS);

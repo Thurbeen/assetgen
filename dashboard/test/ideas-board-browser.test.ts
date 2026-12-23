@@ -331,5 +331,9 @@ describe("the Ideas board: see what a project collects and add to it", {
     });
     assert.equal(added.status, 200);
     await browser.until(card("From elsewhere"), "the idea added elsewhere");
+    assert.equal(
+      await browser.evaluate("document.querySelector('.place-lead').textContent"),
+      "No idea is ready yet. 1 draft waits for you.",
+    );
   });
 });

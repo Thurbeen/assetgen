@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
+import { addReference, readLibrary, removeReference } from "../../core/src/references/library.ts";
+import type { Reference } from "../../core/src/schema/references.ts";
+import { flatPng } from "../../core/test/references/pictures.ts";
+import { makeWorld, tempDir } from "../../core/test/runner/support.ts";
+import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+
+const chromium = findChromium();
+const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
+const DESKTOP = sized("desktop");
+const PHONE = sized("phone-390");
+const SECRET = "s3cret-for-editing";
+const PANEL = "document.querySelector('.idea-panel')";
+const CARDS = `[...document.querySelectorAll(".idea-card .idea-title")].map((t) => t.textContent.trim())`;
+const press = (label: string, within = "document") =>
+  `[...${within}.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)})).click()`;
+const colour = (n: number) => `#${(n * 7919 + 4096).toString(16).padStart(6, "0").slice(-6)}`;
+
+describe("the Ideas board: edit and organise", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let server: ChildProcess;
+  let base: string;
+  const store = makeWorld().store;
+  const full = makeWorld().store;
+  const stored = (title: string) => readLibrary(store).find((entry) => entry.title === title) as Reference;
+  const open = (title: string) =>
+    browser.evaluate(
+      `[...document.querySelectorAll(".idea-card")].find((c) => c.querySelector(".idea-title").textContent.trim() === ${JSON.stringify(title)}).querySelector("a").click()`,
+    );
+  const eventually = async (condition: () => boolean, what: string) => {
+    for (const end = Date.now() + 5000; !condition(); ) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+  const fill = (field: string, value: string) =>
+    browser.evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(field)});
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+
+  before(async () => {
+    const by = "owner";
+    for (let n = 0; n < 500; n++) {
+      const group = `Group ${n % 20}`;
+      const title = `Mock ${n}`;
+      if (n < 60) await addReference(full, { bytes: await flatPng(colour(n + 100)), title, group: "Pictures", by });
+      else await addReference(full, { title, note: title, group, by });
+    }
+    const root = tempDir("ideas-edit");
+    writeFileSync(join(root, "secret"), `${SECRET}\n`);
+    const config = join(root, "dashboard.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        projects: [
+          { id: "orchard", name: "Orchard", store },
+          { id: "harbor", name: "Harbor", store: full },
+        ],
+        fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
+      }),
+    );
+    ({ server, base } = await startDashboard(["--config", config]));
+    browser = await Browser.launch(chromium as string);
+    await browser.open(`${base}/p/orchard/ideas`, "document.querySelector('main h1')");
+    await browser.evaluate(`localStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
+  });
+
+  after(async () => {
+    await browser?.close();
+    server?.kill();
+  });
+
+  beforeEach(async () => {
+    const by = "owner";
+    for (const { id } of readLibrary(store)) await removeReference(store, id);
+    for (let n = 0; n < 6; n++)
+      await addReference(store, {
+        bytes: await flatPng(colour(n)),
+        title: `Lead ${n}`,
+        group: "Leads",
+        state: "ready",
+        pinned: true,
+        by,
+      });
+    await addReference(store, { bytes: await flatPng(colour(20)), title: "Crate", group: "Dock", by });
+    await addReference(store, { bytes: await flatPng(colour(21)), title: "Rope", group: "Dock", by });
+    await addReference(store, { title: "Small boats", note: "Small boats only", by });
+    await browser.viewport(DESKTOP);
+    await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
+  });
+
+  test("the panel edits an idea, and what it saves is on the card with no reload", async () => {
+    await browser.evaluate("window.sameVisit = true");
+    await open("Crate");
+    await browser.until(PANEL, "the panel");
+    await fill("#idea-title", "Crate stack");
+    await fill("#idea-note", "Chunky planks");
+    await fill("#idea-source", "a sketch of mine");
+    await browser.evaluate(press("lighting", PANEL));
+    await eventually(() => stored("Crate stack")?.source === "a sketch of mine", "the edits to be stored");
+    await eventually(() => !stored("Crate stack").takes.includes("lighting"), "what to take to be stored");
+    assert.equal(stored("Crate stack").note, "Chunky planks");
+    assert.ok((await browser.evaluate<string[]>(CARDS)).includes("Crate stack"));
+
+    await browser.evaluate(press("Ready", PANEL));
+    await browser.until(
+      `[...document.querySelectorAll(".idea-group")].find((g) => g.dataset.group === "Dock").querySelector(".idea-count").textContent === "1 of 2 ready"`,
+      "the count to follow",
+    );
+    assert.equal(stored("Crate stack").state, "ready");
+    assert.match(await browser.evaluate<string>("document.querySelector('.place-lead').textContent"), /^7 ready/);
+    assert.equal(await browser.evaluate("window.sameVisit"), true);
+  });
+
+  test("every picture card gives what to take one line of its own", async () => {
+    await browser.viewport(PHONE);
+    await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
+    const heights = await browser.evaluate<number[]>(
+      `[...document.querySelectorAll(".idea-takes")].map((t) => Math.round(t.getBoundingClientRect().height))`,
+    );
+    assert.equal(heights.length, 8);
+    assert.equal(new Set(heights).size, 1, heights.join());
+    const under = await browser.evaluate<boolean>(
+      `[...document.querySelectorAll(".idea-takes")].every((t) => t.getBoundingClientRect().top >= t.previousElementSibling.getBoundingClientRect().bottom)`,
+    );
+    assert.ok(under);
+  });
+
+  test("an idea moves to a new group from the panel", async () => {
+    await open("Rope");
+    await browser.until(PANEL, "the panel");
+    await browser.evaluate(`(() => {
+      const field = document.querySelector("#idea-group");
+      field.selectedIndex = field.options.length - 1;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await browser.until("document.querySelector('dialog[open] input[name=group]')", "the name of the group");
+    await browser.evaluate("document.querySelector('dialog[open] input[name=group]').value = 'Rigging'");
+    await browser.confirm("the new group");
+    await eventually(() => stored("Rope").group === "Rigging", "the new group");
+    await browser.until(`document.querySelector('.idea-group[data-group="Rigging"]')`, "the group on the board");
+  });
+
+  test("a seventh leading idea is refused with a sentence, and a draft or a written idea cannot lead", async () => {
+    await open("Crate");
+    await browser.until(PANEL, "the panel");
+    const lead = `[...${PANEL}.querySelectorAll("button")].find((b) => b.textContent.includes("Lead"))`;
+    assert.equal(await browser.evaluate(`${lead}.disabled`), true, "a draft cannot lead");
+    await browser.evaluate(press("Ready", PANEL));
+    await browser.until(`!${lead}.disabled`, "a ready picture may lead");
+    await browser.evaluate(`${lead}.click()`);
+    await browser.until(`${PANEL}.querySelector("[role=alert]")`, "the refusal");
+    assert.match(await browser.evaluate<string>(`${PANEL}.querySelector("[role=alert]").textContent`), /6/);
+    assert.equal(stored("Crate").pinned, false);
+    await open("Small boats");
+    await browser.until(`${PANEL}.textContent.includes("Written idea")`, "the written idea");
+    assert.equal(await browser.evaluate(`Boolean(${lead})`), false, "a written idea has no such button");
+  });
+
+  test("a group is renamed, marked ready, and folded for the next visit", async () => {
+    const dock = `document.querySelector('.idea-group[data-group="Dock"]')`;
+    await browser.evaluate(press("Mark 2 ready", dock));
+    await browser.until(`${dock}.querySelector(".idea-count").textContent === "2 of 2 ready"`, "both to be ready");
+    await browser.evaluate(press("Rename", dock));
+    await browser.until("document.querySelector('dialog[open] input[name=group]')", "the new name");
+    await browser.evaluate("document.querySelector('dialog[open] input[name=group]').value = 'Harbour'");
+    await browser.confirm("the new name");
+    const harbour = `document.querySelector('.idea-group[data-group="Harbour"]')`;
+    await browser.until(harbour, "the renamed group");
+    assert.equal(stored("Crate").group, "Harbour");
+    await browser.evaluate(`${harbour}.querySelector("[data-action=ideas-fold]").click()`);
+    assert.equal(await browser.evaluate(`${harbour}.querySelectorAll(".idea-card").length`), 0);
+    await browser.open(`${base}/p/orchard/ideas`, harbour);
+    assert.equal(await browser.evaluate(`${harbour}.querySelectorAll(".idea-card").length`), 0);
+    await browser.evaluate(`${harbour}.querySelector("[data-action=ideas-fold]").click()`);
+  });
+
+  test("several ideas are chosen, grouped, marked ready and removed together", async () => {
+    const choose = (title: string) =>
+      browser.evaluate(
+        `[...document.querySelectorAll(".idea-card")].find((c) => c.textContent.includes(${JSON.stringify(title)})).querySelector("button").click()`,
+      );
+    const bar = "document.querySelector('.idea-bar')";
+    await browser.evaluate(press("Select"));
+    await choose("Crate");
+    await choose("Small boats");
+    assert.match(await browser.evaluate<string>(`${bar}.textContent`), /2 selected/);
+    await browser.evaluate(press("Group", bar));
+    await browser.until("document.querySelector('dialog[open] input[name=group]')", "the group's name");
+    await browser.evaluate("document.querySelector('dialog[open] input[name=group]').value = 'First'");
+    await browser.confirm("the group");
+    await eventually(() => stored("Crate").group === "First" && stored("Small boats").group === "First", "the group");
+    await browser.until(`!${bar}.querySelector("button").disabled`, "the bar to be free");
+    await browser.evaluate(press("Mark ready", bar));
+    await eventually(() => stored("Crate").state === "ready" && stored("Small boats").state === "ready", "the state");
+    await browser.until(`!${bar}.querySelector("button").disabled`, "the bar to be free");
+    await browser.evaluate(press("Remove", bar));
+    await browser.confirm("the removal");
+    await eventually(() => readLibrary(store).length === 7, "the removal");
+    await browser.until("document.querySelectorAll('.idea-card').length === 7", "the cards to go");
+  });
+
+  test("search, the state and the kind narrow the board", async () => {
+    await browser.evaluate(press("Drafts"));
+    assert.deepEqual((await browser.evaluate<string[]>(CARDS)).sort(), ["Crate", "Rope", "Small boats"]);
+    await browser.evaluate(press("Text"));
+    assert.deepEqual(await browser.evaluate(CARDS), ["Small boats"]);
+    await browser.evaluate(press("Text"));
+    await browser.evaluate(press("All"));
+    await browser.evaluate(`document.querySelector("#idea-search").focus()`);
+    await browser.type("rop");
+    await browser.until(`${CARDS}.join() === "Rope"`, "the search");
+    assert.equal(await browser.evaluate("document.activeElement.id"), "idea-search");
+    await browser.type("zzz");
+    await browser.until(`document.querySelector("#main").textContent.includes("No idea matches")`, "the sentence");
+  });
+
+  test("with 500 ideas the first paint asks for twelve pictures of a group at most", async () => {
+    await browser.open(`${base}/p/harbor/ideas`, "document.querySelector('.idea-card')");
+    assert.equal(
+      await browser.evaluate(`document.querySelectorAll('.idea-group[data-group="Pictures"] img').length`),
+      12,
+    );
+    assert.ok(
+      (await browser.evaluate<number>(
+        "Math.max(...[...document.querySelectorAll('.idea-group')].map((g) => g.querySelectorAll('.idea-card').length))",
+      )) <= 12,
+    );
+  });
+
+  test("on a phone the panel is a full sheet that Escape and Back close, keeping what was typed", async () => {
+    await browser.viewport(PHONE);
+    await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
+    for (const [close, typed] of [
+      ["Escape", "Crate one"],
+      ["Back", "Crate two"],
+    ] as const) {
+      await open(close === "Escape" ? "Crate" : "Crate one");
+      await browser.until(PANEL, "the sheet");
+      const box = await browser.evaluate<{ left: number; width: number; sideways: boolean }>(
+        `(() => { const r = ${PANEL}.getBoundingClientRect(); return { left: r.left, width: r.width, sideways: document.documentElement.scrollWidth > innerWidth }; })()`,
+      );
+      assert.deepEqual(box, { left: 0, width: PHONE.width, sideways: false });
+      await browser.evaluate(`document.querySelector("#idea-title").select()`);
+      await browser.type(typed);
+      if (close === "Escape") await browser.key("Escape");
+      else await browser.evaluate("history.back()");
+      await browser.until(`!${PANEL}`, `${close} to close the sheet`);
+      await eventually(() => stored(typed) !== undefined, `what was typed before ${close}`);
+    }
+  });
+
+  test("a request that names a Fleet Task cannot mark an idea ready or make it lead", async () => {
+    for (const edit of [{ state: "ready" }, { pinned: true }]) {
+      const res = await fetch(`${base}/p/orchard/api/references/edit`, {
+        method: "POST",
+        headers: {
+          origin: base,
+          "content-type": "application/json",
+          "x-thurcast-fleet": "1",
+          "x-thurcast-secret": SECRET,
+          "x-thurcast-task": "art-scout",
+        },
+        body: JSON.stringify({ id: stored("Crate").id, ...edit }),
+      });
+      assert.equal(res.status, 403);
+    }
+    assert.equal(stored("Crate").state, "draft");
+  });
+});
