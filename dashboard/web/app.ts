@@ -1819,7 +1819,7 @@ function assetFilters(every: Asset[], total: number): string {
     <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${total} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     ${stateSegments()}
     <details class="fold asset-more-filters"${chosen ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
-    <div class="filter-row" role="group" aria-label="Pipeline state">${stateButton(FOLDED_STATE, CHIP_LABEL[FOLDED_STATE], "chip")}</div>
+    <div class="filter-row" role="group" aria-label="More states">${stateButton(FOLDED_STATE, CHIP_LABEL[FOLDED_STATE], "chip")}</div>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
     ${(Object.keys(STATUS_LABEL) as AssetStatus[]).map((key) => `<button class="chip" aria-pressed="${(f.get("status") ?? PRESET_STATUS[route()]) === key}" data-filter="status" data-value="${key}">${STATUS_LABEL[key]} ${count((a) => a.status === key)}</button>`).join("")}</div>
     <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status and kind">

@@ -11,7 +11,7 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 const SIZES = VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360") as Viewport[];
 
-describe("Review with the runner unreachable", {
+describe("A page whose main action cannot run", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let browser: Browser;
@@ -59,6 +59,32 @@ describe("Review with the runner unreachable", {
         },
         size.name,
       );
+      assert.equal(
+        await browser.evaluate<number>(
+          `[...document.querySelectorAll('#main *')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(255, 95, 82)').length`,
+        ),
+        1,
+        `${size.name}: Approve is the only coral control`,
+      );
     }
+  });
+
+  test("GPU rental without the right to act keeps Change the ceiling coral, disabled, with the reason", async () => {
+    await browser.viewport(SIZES[0]);
+    await browser.open(`${dashboard.base}/p/demo/settings/rental`, "document.querySelector('.rental-ceiling')");
+    const ceiling = await browser.evaluate<Record<string, unknown>>(`(() => {
+      const button = document.querySelector('.rental-ceiling');
+      return {
+        coral: getComputedStyle(button).backgroundColor,
+        disabled: button.disabled,
+        reason: document.getElementById(button.getAttribute('aria-describedby'))?.textContent ?? '',
+      };
+    })()`);
+    assert.deepEqual(ceiling, {
+      coral: "rgb(255, 95, 82)",
+      disabled: true,
+      reason:
+        "Changing it needs an allowed tailnet login or the dashboard secret, and a dashboard config file to write.",
+    });
   });
 });
