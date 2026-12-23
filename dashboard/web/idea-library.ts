@@ -42,8 +42,11 @@ let unreadable = "";
 let changes = 0;
 let writes = 0;
 let composing = false;
+let pressing = false;
 let drawLater = false;
 let lastEdit: Promise<unknown> = Promise.resolve();
+let edits = 0;
+const newestEditOf = new Map<string, number>();
 
 export const ideaLibrary = () => library;
 export const ideas = () => library?.entries ?? [];
@@ -55,12 +58,28 @@ export const blockedBy = () =>
   unreadable ? `The ideas could not be read: ${unreadable}` : library?.writable === false ? NO_ACCESS : "";
 
 export function redraw() {
-  drawLater = composing;
-  if (!composing) render();
+  drawLater = composing || pressing;
+  if (!drawLater) render();
+}
+
+function release() {
+  pressing = false;
+  setTimeout(() => {
+    if (drawLater) redraw();
+  });
 }
 
 export function initIdeaLibrary(options: { base: string; render: () => void }) {
   ({ base, render } = options);
+  document.addEventListener(
+    "mousedown",
+    () => {
+      pressing = true;
+    },
+    true,
+  );
+  for (const end of ["mouseup", "dragend", "contextmenu"]) document.addEventListener(end, release, true);
+  addEventListener("blur", release);
   document.addEventListener("compositionstart", () => {
     composing = true;
   });
@@ -110,7 +129,7 @@ export function keepIdea(idea: Idea): boolean {
   return true;
 }
 
-const only = (idea: Idea, names: string[]) =>
+const only = (idea: Partial<Idea>, names: string[]) =>
   Object.fromEntries(Object.entries(idea).filter(([k]) => names.includes(k)));
 
 function inTurn<Result>(work: () => Promise<Result>): Promise<Result> {
@@ -125,11 +144,14 @@ export function editIdea(id: string, edit: IdeaEdit): Promise<Answer> {
   const before = idea && only(idea, names);
   const decidedByServer = edit.state !== undefined || edit.pinned !== undefined;
   if (idea && !decidedByServer) Object.assign(idea, edit);
+  const turn = ++edits;
+  for (const name of names) newestEditOf.set(`${id} ${name}`, turn);
   return inTurn(async () => {
     const answer = await write<Idea>("/edit", { id, ...edit });
     const now = ideaOf(id);
-    if (now && answer.body) Object.assign(now, only(answer.body, [...names, "state", "pinned"]));
-    else if (now && !decidedByServer) Object.assign(now, before);
+    const settled = names.filter((name) => newestEditOf.get(`${id} ${name}`) === turn);
+    if (now && answer.body) Object.assign(now, only(answer.body, [...settled, "state", "pinned"]));
+    else if (now && before && !decidedByServer) Object.assign(now, only(before, settled));
     return answer;
   });
 }

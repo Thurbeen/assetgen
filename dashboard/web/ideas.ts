@@ -13,6 +13,7 @@ import {
   keepIdea,
   NO_ANSWER,
   redraw,
+  refreshIdeas,
   removeIdea,
   renameIdeas,
   UNAUTHORISED,
@@ -41,6 +42,7 @@ let notify: (message: string, tone?: string) => void = () => {};
 let onBoard: () => boolean = () => false;
 let openIdea: () => string | null = () => null;
 let isSheet: () => boolean = () => false;
+let closePanel: () => void = () => {};
 
 let uploads: Upload[] = [];
 let sentence = "";
@@ -142,7 +144,12 @@ async function saveSentence() {
   showSentence();
 }
 
-async function changeAll(ids: string[], change: (id: string) => Promise<Answer>, done: string) {
+const visiblyChosen = () =>
+  matching()
+    .filter(({ id }) => chosen.has(id))
+    .map(({ id }) => id);
+
+async function changeAll(ids: string[], change: (id: string) => Promise<Answer>, done: string, focusAfter: string) {
   if (working || !ids.length) return;
   working = true;
   redraw();
@@ -159,23 +166,48 @@ async function changeAll(ids: string[], change: (id: string) => Promise<Answer>,
   if (changed) notify(`${changed} ${changed === 1 ? "idea" : "ideas"} ${done}`);
   if (refusals.length) notify(`${ids.length - changed} not changed. ${refusals[0]}`, "error");
   redraw();
+  if (document.activeElement === document.body)
+    document.querySelector<HTMLElement>(focusAfter)?.focus({ preventScroll: true });
 }
 
-const markReady = (ids: string[]) => changeAll(ids, (id) => editIdea(id, { state: "ready" }), "marked ready");
+const CHOOSE = '[data-action="ideas-choose"]';
+const markReady = (ids: string[], focusAfter: string) =>
+  changeAll(ids, (id) => editIdea(id, { state: "ready" }), "marked ready", focusAfter);
+
+function markChosenReady() {
+  const drafts = visiblyChosen().filter((id) => ideaOf(id)?.state === "draft");
+  if (!drafts.length) return notify("Every selected idea is ready already.");
+  void markReady(drafts, CHOOSE);
+}
+
+export async function refreshBoard() {
+  const open = ideaOf(openIdea());
+  await refreshIdeas();
+  if (!open || openIdea() !== open.id || ideaOf(open.id)) return;
+  notify(`${open.title} was removed from the board.`);
+  closePanel();
+}
 
 async function groupChosen() {
-  const name = await askGroup("Group these ideas", "Group", "", "An empty name takes them out of their group.");
-  if (name !== undefined) await changeAll([...chosen], (id) => editIdea(id, { group: name }), "grouped");
+  const ids = visiblyChosen();
+  const name = await askGroup("Group these ideas", "Group", {
+    hint: "An empty name takes them out of their group.",
+    optional: true,
+  });
+  if (name !== undefined) await changeAll(ids, (id) => editIdea(id, { group: name }), "grouped", CHOOSE);
 }
 
 async function removeChosen() {
-  const count = chosen.size;
-  if (await confirmRemoval(count === 1 ? "this idea" : `these ${count} ideas`))
-    await changeAll([...chosen], removeIdea, "removed");
+  const ids = visiblyChosen();
+  if (await confirmRemoval(ids.length === 1 ? "this idea" : `these ${ids.length} ideas`))
+    await changeAll(ids, removeIdea, "removed", CHOOSE);
 }
 
 async function renameGroup(from: string) {
-  const to = await askGroup(`Rename ${from}`, "Rename", from);
+  const to = await askGroup(`Rename ${from}`, "Rename", {
+    value: from,
+    hint: "The name of another group joins the two.",
+  });
   if (!to || to === from) return;
   const { body, why } = await renameIdeas(from, to);
   if (!body) notify(why, "error");
@@ -195,15 +227,14 @@ export function initIdeas(options: {
   page = `${options.base}/ideas`;
   notify = options.toast;
   initIdeaLibrary(options);
-  initIdeaPanel({
-    close: () => {
-      const was = openIdea();
-      options.navigate(page);
-      document
-        .querySelector<HTMLElement>(`.idea-card[data-idea="${CSS.escape(was ?? "")}"] .idea-open`)
-        ?.focus({ preventScroll: true });
-    },
-  });
+  closePanel = () => {
+    const was = openIdea();
+    options.navigate(page);
+    document
+      .querySelector<HTMLElement>(`.idea-card[data-idea="${CSS.escape(was ?? "")}"] .idea-open`)
+      ?.focus({ preventScroll: true });
+  };
+  initIdeaPanel({ close: closePanel, openIdea, toast: options.toast });
   picker.type = "file";
   picker.id = "idea-files";
   picker.multiple = true;
@@ -298,6 +329,7 @@ export function handleIdeasAction(action: string | undefined, target: HTMLElemen
         matching()
           .filter((idea) => idea.group === group && idea.state === "draft")
           .map(({ id }) => id),
+        `.idea-group[data-group="${CSS.escape(group)}"] .idea-fold`,
       ),
     "ideas-state": () => {
       shownState = value === "draft" || value === "ready" ? value : "all";
@@ -311,7 +343,7 @@ export function handleIdeasAction(action: string | undefined, target: HTMLElemen
     },
     "ideas-pick": () => toggled(chosen, target.closest<HTMLElement>("[data-idea]")?.dataset.idea ?? ""),
     "ideas-chosen-group": () => void groupChosen(),
-    "ideas-chosen-ready": () => void markReady([...chosen].filter((id) => ideaOf(id)?.state === "draft")),
+    "ideas-chosen-ready": markChosenReady,
     "ideas-chosen-remove": () => void removeChosen(),
   };
   const act = action === undefined ? undefined : actions[action];
@@ -435,10 +467,11 @@ function tools(): string {
 
 function chosenBar(): string {
   if (!choosing) return "";
-  const off = working || !chosen.size ? " disabled" : "";
+  const count = visiblyChosen().length;
+  const off = working || !count ? " disabled" : "";
   const act = (action: string, label: string) =>
     `<button type="button" class="btn" data-action="ideas-chosen-${action}"${off}>${label}</button>`;
-  return `<div class="idea-bar" role="group" aria-label="Selected ideas"><b role="status">${working ? "Working…" : `${chosen.size} selected`}</b>${act("group", "Group…")}${act("ready", "Mark ready")}${act("remove", "Remove")}</div>`;
+  return `<div class="idea-bar" role="group" aria-label="Selected ideas"><b role="status">${working ? "Working…" : `${count} selected`}</b>${act("group", "Group…")}${act("ready", "Mark ready")}${act("remove", "Remove")}</div>`;
 }
 
 function lead(): string {

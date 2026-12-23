@@ -55,9 +55,9 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
-import { loadIdeas, refreshIdeas } from "./idea-library.ts";
+import { loadIdeas } from "./idea-library.ts";
 import { saveOpenField } from "./idea-panel.ts";
-import { handleIdeasAction, ideasPage, initIdeas, showSentence } from "./ideas.ts";
+import { handleIdeasAction, ideasPage, initIdeas, refreshBoard, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
@@ -3140,7 +3140,7 @@ initIdeas({
   isSheet: () => sheetWindow.matches,
 });
 setInterval(() => {
-  if (route() === "ideas" && !document.hidden) refreshIdeas().catch(() => undefined);
+  if (route() === "ideas" && !document.hidden) refreshBoard().catch(() => undefined);
 }, IDEAS_REFRESH_MS);
 setInterval(refreshAgo, 1000);
 setInterval(() => {

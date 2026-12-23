@@ -14,6 +14,7 @@ import {
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 
+const TEXT_FIELDS = ["title", "note", "source"];
 const TAKES = ["palette", "shape", "material", "lighting", "motion"];
 const KIND_NAMES: Record<Idea["kind"], string> = {
   image: "Image",
@@ -24,13 +25,21 @@ const KIND_NAMES: Record<Idea["kind"], string> = {
 const KILOBYTE = 1024;
 const SHOWN_HASH = 12;
 
-let refused: { id: string; field: string; why: string } | undefined;
+const refusals = new Map<string, { why: string; text?: string }>();
 let close: () => void = () => {};
+let openIdea: () => string | null = () => null;
+let notify: (message: string, tone?: string) => void = () => {};
 
-export async function askGroup(title: string, ok: string, value = "", hint = ""): Promise<string | undefined> {
+const refusalOf = (id: string, field: string) => refusals.get(`${id} ${field}`);
+
+export async function askGroup(
+  title: string,
+  ok: string,
+  { value = "", hint = "", optional = false } = {},
+): Promise<string | undefined> {
   const most = ideaLibrary()?.limits.text.group;
   const form = await choose(
-    `<h3>${esc(title)}</h3>${hint ? `<p>${esc(hint)}</p>` : ""}<label>Group name <input name="group" list="idea-groups" autocomplete="off" maxlength="${most}" value="${esc(value)}"${hint ? "" : " required"} autofocus></label><datalist id="idea-groups">${groupNames()
+    `<h3>${esc(title)}</h3>${hint ? `<p>${esc(hint)}</p>` : ""}<label>Group name <input name="group" list="idea-groups" autocomplete="off" maxlength="${most}" value="${esc(value)}"${optional ? "" : " required"} autofocus></label><datalist id="idea-groups">${groupNames()
       .map((name) => `<option value="${esc(name)}"></option>`)
       .join("")}</datalist>`,
     ok,
@@ -46,20 +55,26 @@ export const confirmRemoval = async (what: string) =>
     ),
   );
 
+function refuse(id: string, field: string, why: string, text?: string) {
+  refusals.set(`${id} ${field}`, { why, text });
+  if (openIdea() !== id) notify(why, "error");
+}
+
 async function save(id: string, field: string, edit: IdeaEdit) {
-  refused = undefined;
+  refusals.delete(`${id} ${field}`);
   const saved = editIdea(id, edit);
-  redraw();
+  setTimeout(redraw);
   const { body, why } = await saved;
-  if (!body) refused = { id, field, why };
+  if (!body) refuse(id, field, why, TEXT_FIELDS.includes(field) ? Object.values(edit).join() : undefined);
   redraw();
 }
 
 async function moveTo(id: string, select: HTMLSelectElement) {
   if (select.selectedOptions[0]?.dataset.newGroup === undefined) return save(id, "group", { group: select.value });
   const name = await askGroup("New group", "Create");
-  if (name) return save(id, "group", { group: name });
-  select.value = ideaOf(id)?.group ?? "";
+  const now = ideaOf(id)?.group ?? "";
+  if (name && name !== now) return save(id, "group", { group: name });
+  select.value = now;
 }
 
 export const saveOpenField = () => {
@@ -67,8 +82,12 @@ export const saveOpenField = () => {
   if (field instanceof HTMLElement && field.closest(".idea-panel")) field.blur();
 };
 
-export function initIdeaPanel(options: { close: () => void }) {
-  close = options.close;
+export function initIdeaPanel(options: {
+  close: () => void;
+  openIdea: () => string | null;
+  toast: (message: string, tone?: string) => void;
+}) {
+  ({ close, openIdea, toast: notify } = options);
   document.addEventListener("change", (event) => {
     const field = event.target;
     if (!(field instanceof HTMLElement) || !field.dataset.ideaField) return;
@@ -82,8 +101,8 @@ export function initIdeaPanel(options: { close: () => void }) {
 async function remove(idea: Idea) {
   if (!(await confirmRemoval(idea.title))) return;
   const { body, why }: Answer = await removeIdea(idea.id);
-  if (body) return close();
-  refused = { id: idea.id, field: "remove", why };
+  if (body && openIdea() === idea.id) return close();
+  if (!body) refuse(idea.id, "remove", why);
   redraw();
 }
 
@@ -101,13 +120,23 @@ export function handleIdeaPanelAction(action: string | undefined, target: HTMLEl
     void save(idea.id, "takes", {
       takes: idea.takes.includes(value) ? idea.takes.filter((take) => take !== value) : [...idea.takes, value],
     });
+  else if (action === "idea-retry") void save(idea.id, value, { [value]: refusalOf(idea.id, value)?.text ?? "" });
   else if (action === "idea-remove") void remove(idea);
   else return false;
   return true;
 }
 
-const refusal = ({ id }: Idea, field: string) =>
-  refused?.id === id && refused.field === field ? `<p class="idea-refusal" role="alert">${esc(refused.why)}</p>` : "";
+function refusal({ id }: Idea, field: string): string {
+  const refused = refusalOf(id, field);
+  if (!refused) return "";
+  const retry =
+    refused.text === undefined
+      ? ""
+      : `<button type="button" class="btn" data-action="idea-retry" data-value="${field}">Try again</button>`;
+  return `<div class="idea-refusal"><p role="alert">${esc(refused.why)}</p>${retry}</div>`;
+}
+
+const textIn = (idea: Idea, field: "title" | "note" | "source") => esc(refusalOf(idea.id, field)?.text ?? idea[field]);
 
 const size = (bytes: number) =>
   bytes < KILOBYTE * KILOBYTE
@@ -153,10 +182,10 @@ export function ideaPanel(idea: Idea, face: string): string {
   return `<aside class="asset-panel idea-panel" data-idea="${esc(idea.id)}" data-keep-scroll="idea" aria-label="Idea ${esc(idea.title)}" tabindex="-1">
     <header><h2>${KIND_NAMES[idea.kind]}</h2><button type="button" class="btn ghost" data-action="idea-close"><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg> Close</button></header>
     ${idea.kind === "text" ? "" : face}
-    <label class="idea-field"><span>Title</span><input id="idea-title" data-idea-field="title" autocomplete="off" maxlength="${text?.title}" value="${esc(idea.title)}">${refusal(idea, "title")}</label>
-    <label class="idea-field"><span>${idea.kind === "text" ? "The idea" : "What to take from it"}</span><textarea id="idea-note" data-idea-field="note" rows="3" maxlength="${text?.note}">${esc(idea.note)}</textarea>${refusal(idea, "note")}</label>
+    <label class="idea-field"><span>Title</span><input id="idea-title" data-idea-field="title" autocomplete="off" maxlength="${text?.title}" value="${textIn(idea, "title")}"></label>${refusal(idea, "title")}
+    <label class="idea-field"><span>${idea.kind === "text" ? "The idea" : "What to take from it"}</span><textarea id="idea-note" data-idea-field="note" rows="3" maxlength="${text?.note}">${textIn(idea, "note")}</textarea></label>${refusal(idea, "note")}
     ${takes(idea)}${groupField(idea)}
-    <label class="idea-field"><span>Source</span><input id="idea-source" data-idea-field="source" autocomplete="off" maxlength="${text?.source}" placeholder="A link, a person, a file name" value="${esc(idea.source)}">${refusal(idea, "source")}</label>
+    <label class="idea-field"><span>Source</span><input id="idea-source" data-idea-field="source" autocomplete="off" maxlength="${text?.source}" placeholder="A link, a person, a file name" value="${textIn(idea, "source")}"></label>${refusal(idea, "source")}
     <div class="idea-field"><div class="segmented" role="group" aria-label="State">${segment("draft", "Draft")}${segment("ready", "Ready")}</div><span>${idea.state === "draft" ? "A draft is kept and never used. Mark it ready to let it set the direction and feed new assets." : "The direction and new assets may draw from it."}</span>${refusal(idea, "state")}</div>
     ${leading(idea)}
     <div class="idea-field"><button type="button" class="btn ghost" data-action="idea-remove">Remove</button>${refusal(idea, "remove")}</div>

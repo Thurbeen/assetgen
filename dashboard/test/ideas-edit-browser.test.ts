@@ -136,6 +136,93 @@ describe("the Ideas board: edit and organise", {
     assert.ok(under);
   });
 
+  const titled = async (title: string) => {
+    await open("Crate");
+    await browser.until(PANEL, "the panel");
+    await browser.clickAt("#idea-title");
+    await browser.evaluate(`document.querySelector("#idea-title").select()`);
+    await browser.type(title);
+  };
+  const slowEdits = (answer: string) =>
+    browser.evaluate(`(() => {
+      const send = window.fetch;
+      window.fetch = async (...asked) => String(asked[0]).endsWith("/references/edit") ? (${answer})(() => send(...asked)) : send(...asked);
+    })()`);
+
+  test("the first click and the first Tab after typing do their work", async () => {
+    await titled("Crate, clicked");
+    await browser.clickAt('.idea-panel [data-action="idea-state"][data-value="ready"]');
+    await eventually(
+      () => stored("Crate, clicked")?.state === "ready",
+      "one click to save the title and mark it ready",
+    );
+    await browser.clickAt("#idea-title");
+    await browser.type("!");
+    await browser.key("Tab");
+    await browser.type("typed after Tab");
+    await browser.clickAt('.idea-panel [data-action="idea-close"]');
+    await browser.until(`!${PANEL}`, "one click to close");
+    await eventually(() => readLibrary(store).some(({ note }) => note === "typed after Tab"), "the note after Tab");
+  });
+
+  test("a refused text stays in its field with the reason, and can be sent again", async () => {
+    await slowEdits("async (send) => { if (window.down) throw new Error('down'); return send(); }");
+    await browser.evaluate("window.down = true");
+    await titled("Kept through a refusal");
+    await browser.key("Tab");
+    await browser.until(`${PANEL}.querySelector("[role=alert]")`, "the reason");
+    assert.equal(await browser.evaluate(`document.querySelector("#idea-title").value`), "Kept through a refusal");
+    await browser.evaluate("window.down = false");
+    await browser.clickAt('.idea-panel [data-action="idea-retry"]');
+    await eventually(() => stored("Kept through a refusal") !== undefined, "the second try");
+    await browser.evaluate("window.down = true");
+    await browser.clickAt("#idea-title");
+    await browser.type("?");
+    await browser.key("Escape");
+    await browser.until("document.querySelector('.toast.error')", "the reason once the panel is closed");
+  });
+
+  test("quick changes to what to take end as they were pressed", async () => {
+    await slowEdits("async (send) => { await new Promise((r) => setTimeout(r, 300)); return send(); }");
+    await open("Crate");
+    await browser.until(PANEL, "the panel");
+    const take = (name: string) => browser.clickAt(`.idea-panel [data-action="idea-take"][data-value="${name}"]`);
+    await take("palette");
+    await take("lighting");
+    await new Promise((r) => setTimeout(r, 450));
+    await take("shape");
+    await eventually(() => stored("Crate").takes.includes("shape"), "the last change");
+    assert.deepEqual([...stored("Crate").takes].sort(), ["material", "shape"]);
+  });
+
+  test("a selection acts only on the ideas the filters show", async () => {
+    await browser.evaluate(press("Select"));
+    for (const title of ["Crate", "Small boats"])
+      await browser.evaluate(
+        `[...document.querySelectorAll(".idea-card")].find((c) => c.textContent.includes("${title}")).querySelector("button").click()`,
+      );
+    await browser.evaluate(press("Text"));
+    const bar = "document.querySelector('.idea-bar')";
+    assert.match(await browser.evaluate<string>(`${bar}.textContent`), /1 selected/);
+    await browser.evaluate(press("Remove", bar));
+    await browser.confirm("the removal");
+    await eventually(() => readLibrary(store).length === 8, "the removal");
+    assert.ok(stored("Crate"), "the hidden idea stays");
+    await browser.evaluate(press("Text"));
+  });
+
+  test("an idea removed elsewhere closes its panel and says so", async () => {
+    await open("Rope");
+    await browser.until(PANEL, "the panel");
+    await removeReference(store, stored("Rope").id);
+    await browser.until(
+      `!${PANEL} && document.querySelector(".toast")?.textContent.includes("Rope")`,
+      "the notice",
+      10_000,
+    );
+    assert.equal(await browser.evaluate("location.search"), "");
+  });
+
   test("an idea moves to a new group from the panel", async () => {
     await open("Rope");
     await browser.until(PANEL, "the panel");

@@ -6967,6 +6967,7 @@ div.stage-col {
   min-width: 0;
 }
 .idea-open {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -7086,9 +7087,6 @@ div.stage-col {
 .idea-tools .segmented button {
   gap: 6px;
 }
-.idea-open {
-  position: relative;
-}
 .idea-open[aria-pressed]::after {
   content: "";
   position: absolute;
@@ -7108,6 +7106,9 @@ div.stage-col {
   border-color: var(--proj);
   background: var(--proj);
   color: #06201d;
+}
+.idea-open[aria-pressed] .idea-words {
+  padding-top: 40px;
 }
 .idea-open[aria-pressed] .idea-kind {
   left: 38px;
@@ -7191,8 +7192,14 @@ div.stage-col {
   resize: vertical;
 }
 .idea-refusal {
-  margin: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
   color: var(--state-failed-ink);
+}
+.idea-refusal p {
+  margin: 0;
 }
 .idea-about {
   margin: 0;
