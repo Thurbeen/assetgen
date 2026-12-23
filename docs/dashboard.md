@@ -139,7 +139,7 @@ The header always shows one state, and the line under the terminal says why:
 | `live` | Keys go to the session once the terminal has the focus. |
 | `read-only` | `terminal_input` is off, so only the desktop app may type. |
 | `locked` | The browser gave no secret, or one the dashboard refused. Click to enter it. |
-| `disconnected` | The stream dropped and is trying again, or the session ended and Reconnect opens it. A key pressed now is not sent later; a half-typed line stays in its field. |
+| `disconnected` | The stream dropped or the agent has no session yet, and the page tries again by itself; or the session ended, and Reconnect opens it. A key pressed now is not sent later. A half-typed line stays in its field while the page tries again. |
 
 Ctrl+V and Ctrl+Shift+V paste, several lines as one paste. Ctrl+Shift+C copies the selection; hold Shift (Option on a Mac) to select in an agent that uses the mouse. A touch screen gets a bar with Esc, Tab, Shift+Tab, Ctrl+C, the arrows and Enter, and a drag scrolls.
 

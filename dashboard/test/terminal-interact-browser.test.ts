@@ -388,9 +388,12 @@ esac
     await fitted("after a reconnect during a slow send");
   });
 
-  test("a reconnect nobody is typing in leaves the size to a client that took it meanwhile", async () => {
+  test("a reconnect in a window left for another client leaves it the size it took meanwhile", async () => {
     await openLive();
     await fitted("on opening");
+    await browser.clickAt(PANE);
+    await browser.until(FOCUSED, "focus after a click");
+    await browser.evaluate(`document.hasFocus = () => false`);
     server.kill();
     await browser.until(`${MODE} === "disconnected"`, "the disconnected state");
     writeJson(join(root, "session.json"), { alternate: true, ...OTHER_CLIENT });
@@ -400,6 +403,21 @@ esac
     await new Promise((r) => setTimeout(r, 500));
     assert.equal(claims().length, before);
     assert.equal(session().cols, OTHER_CLIENT.cols);
+  });
+
+  test("an agent with no session yet opens by itself once it has one", async () => {
+    const attach = join(root, "attach.json");
+    const stream = readFileSync(attach, "utf8");
+    writeJson(attach, {});
+    try {
+      await browser.open(url, "document.querySelector('.agent-terminal')");
+      await keepSecret();
+      await browser.open(url, "document.querySelector('.agent-terminal')?.terminal");
+      await browser.until(`/no running session · trying again/.test(${STATUS})`, "the reason");
+    } finally {
+      writeFileSync(attach, stream);
+    }
+    await browser.until(`${MODE} === "live"`, "live input", 15_000);
   });
 
   test("a text too large to send is kept, and no Enter goes without it", async () => {

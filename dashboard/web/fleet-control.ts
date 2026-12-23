@@ -676,6 +676,7 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
   let asked: Size | undefined;
   let claimsOnTheirWay: Size[] = [];
   let holdsSize = true;
+  let awaitsSnapshot = false;
   let toldFocused = false;
   let refusal: string | undefined;
 
@@ -747,7 +748,7 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     resizeWanted = size;
     schedule();
   };
-  const refit = () => (input === "live" && holdsSize ? fitSessionToPane() : drawAtTheSessionSize());
+  const refit = () => (input === "live" && holdsSize && !awaitsSnapshot ? fitSessionToPane() : drawAtTheSessionSize());
   const takeSizeBack = () => {
     if (input !== "live" || holdsSize) return;
     asked = undefined;
@@ -756,6 +757,8 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
   const sizeShown = (size: Size) => {
     const moved = sessionSize && !sameSize(sessionSize, size);
     sessionSize = size;
+    awaitsSnapshot = false;
+    claimsOnTheirWay = claimsOnTheirWay.slice(claimsOnTheirWay.findIndex((claim) => sameSize(claim, size)) + 1);
     if (moved && !claimsOnTheirWay.length) holdsSize = false;
     refit();
     show();
@@ -812,7 +815,8 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     flushing = true;
     while (hasWork()) {
       const body = { ...waiting.shift(), ...(resizeWanted ? { resize: resizeWanted } : {}) };
-      if (resizeWanted) claimsOnTheirWay.push(resizeWanted);
+      if (resizeWanted && (claimsOnTheirWay.length || !sameSize(resizeWanted, sessionSize)))
+        claimsOnTheirWay.push(resizeWanted);
       resizeWanted = undefined;
       paused = false;
       if (!(await deliver(body, connection.signal))) break;
@@ -934,9 +938,11 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       claimsOnTheirWay = [];
       toldFocused = false;
       if (ready.typing) {
-        const firstOpening = sessionSize === undefined;
+        const typingHere = document.hasFocus() && el.contains(document.activeElement);
+        if (typingHere) sessionSize = undefined;
+        awaitsSnapshot = sessionSize !== undefined;
         become("live");
-        if (firstOpening || el.contains(document.activeElement)) fitSessionToPane();
+        if (!awaitsSnapshot) fitSessionToPane();
       } else
         become("read-only", "Read-only: terminal_input is off in the dashboard's config, so only the app may type");
       if (focusNext) term.focus();
@@ -976,7 +982,7 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       if (!res.ok || !res.body)
         return {
           why: `The session did not open: ${OPEN_REASONS[res.status] ?? `the dashboard answered ${res.status}`}`,
-          again: res.status >= 500 || res.status === 429,
+          again: res.status >= 500 || res.status === 429 || res.status === 409,
         };
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let pending = "";
