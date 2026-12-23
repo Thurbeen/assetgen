@@ -14,7 +14,7 @@ export const LIMITS = {
   source: 500,
   tag: 40,
   tags: 12,
-  style: 1000,
+  style: 600,
   rule: 200,
   rules: 12,
   colours: 12,
@@ -121,15 +121,16 @@ export const References = Type.Object(
 );
 export type References = Static<typeof References>;
 
-const Rules = Type.Array(Type.String({ minLength: 1, maxLength: LIMITS.rule }), { maxItems: LIMITS.rules });
+const NOT_BLANK = "\\S";
+const Rules = Type.Array(Type.String({ pattern: NOT_BLANK, maxLength: LIMITS.rule }), { maxItems: LIMITS.rules });
 
 export const DirectionRules = Type.Object(
   {
-    style: Type.String({ minLength: 1, maxLength: LIMITS.style }),
+    style: Type.String({ pattern: NOT_BLANK, maxLength: LIMITS.style }),
     palette: Type.Array(
       Type.Object(
         {
-          name: Type.String({ minLength: 1, maxLength: LIMITS.colourName }),
+          name: Type.String({ pattern: NOT_BLANK, maxLength: LIMITS.colourName }),
           hex: Type.String({ pattern: "^#[0-9a-f]{6}$" }),
         },
         closed,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
@@ -15,8 +15,10 @@ import {
   readLibrary,
   referenceFile,
   removeReference,
+  renameGroup,
 } from "../../src/references/library.ts";
-import { makeWorld } from "../runner/support.ts";
+import { addToQueue, readQueue } from "../../src/runner/queue.ts";
+import { batch, makeWorld, stage } from "../runner/support.ts";
 import { animatedGif, flatPng } from "./pictures.ts";
 
 const by = "a person";
@@ -141,4 +143,62 @@ test("a draft, an unknown entry, a taken name or a fourth picture is refused, an
   assert.ok(!existsSync(join(store, "kettle")));
   await create({ entries: [] });
   await assert.rejects(create({}), /kettle already exists/);
+});
+
+test("a half-made asset folder does not take the name, and a taken batch name leaves no folder", async () => {
+  const world = makeWorld();
+  const { store } = world;
+  const asked = { kind: "prop", prompt: "A kettle" };
+  mkdirSync(join(store, "kettle", "references"), { recursive: true });
+  writeFileSync(join(store, "kettle", "references", "left-over.png"), "");
+  assert.equal((await createAsset(store, GENERIC_PROJECT, { ...asked, id: "kettle" })).batch, "previews-kettle");
+  await addReference(store, { bytes: await flatPng("#aa5500"), state: "ready", by });
+  addToQueue(store, batch(world, "previews-lamp", ["other"], [stage("concept")]));
+  const entries = readLibrary(store).map(({ id }) => id);
+  await assert.rejects(createAsset(store, GENERIC_PROJECT, { ...asked, id: "lamp", entries }), /previews-lamp/);
+  assert.ok(!existsSync(join(store, "lamp")));
+  mkdirSync(join(store, "anvil"));
+  writeFileSync(join(store, "anvil", "manifest.json"), "{}");
+  await assert.rejects(createAsset(store, GENERIC_PROJECT, { ...asked, id: "anvil" }), /anvil already exists/);
+});
+
+test("a prompt or a direction longer than the image model reads is refused, never cut short", async () => {
+  const { store } = makeWorld();
+  const long = Array.from({ length: 12 }, (_, at) => `rule ${at} ${"about the shape of every part ".repeat(5)}`);
+  await assert.rejects(proposeDirection(store, { ...RULES, do: long }, by), /shorten/);
+  await assert.rejects(proposeDirection(store, { ...RULES, style: "  " }, by), /style/);
+  const wordy = await addReference(store, {
+    bytes: await flatPng("#aa5500"),
+    note: "warm light on old copper ".repeat(75),
+    state: "ready",
+    by,
+  });
+  const asked = { id: "kettle", kind: "prop", prompt: "A kettle", entries: [wordy.id] };
+  await assert.rejects(createAsset(store, GENERIC_PROJECT, asked), /shorten/);
+  assert.deepEqual(readQueue(store), []);
+});
+
+test("an entry put back to draft no longer leads new assets, though the direction names it", async () => {
+  const { store } = makeWorld();
+  const lamp = await addReference(store, { bytes: await flatPng("#ffcc66"), state: "ready", pinned: true, by });
+  const { version } = await proposeDirection(store, RULES, by);
+  await decideDirection(store, version, "confirmed", by);
+  await editReference(store, lamp.id, { state: "draft" });
+  const created = await createAsset(store, GENERIC_PROJECT, { id: "kettle", kind: "prop", prompt: "A kettle" });
+  assert.deepEqual([created.direction, created.entries], [version, []]);
+});
+
+test("an asset needs a store the runner owns", async () => {
+  const { store } = makeWorld({ initialised: false });
+  mkdirSync(store, { recursive: true });
+  await assert.rejects(createAsset(store, GENERIC_PROJECT, { id: "kettle", kind: "prop", prompt: "A kettle" }), /init/);
+});
+
+test("an agent renames a group of drafts, never one that holds a ready entry", async () => {
+  const { store } = makeWorld();
+  const { id } = await addReference(store, { note: "Fog", group: "Harbour", by });
+  assert.deepEqual(await renameGroup(store, "Harbour", "Port", { draftsOnly: true }), { group: "Port", entries: 1 });
+  await editReference(store, id, { state: "ready" });
+  await assert.rejects(renameGroup(store, "Port", "", { draftsOnly: true }), /only a person/);
+  assert.equal(readLibrary(store)[0]?.group, "Port");
 });

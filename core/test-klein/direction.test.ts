@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pickDesign } from "../src/gate-1.ts";
-import { createAsset } from "../src/references/create.ts";
+import { createAsset, directionOf } from "../src/references/create.ts";
 import { decideDirection, proposeDirection } from "../src/references/direction.ts";
 import { addReference, removeReference } from "../src/references/library.ts";
 import { SETTINGS_FILE } from "../src/rental/settings.ts";
@@ -57,7 +57,8 @@ test("a new asset is drawn from the confirmed direction: real reference images, 
   });
   const [draw] = params.draws as { prompt: string; references: string[] }[];
   assert.deepEqual([...(draw?.references ?? [])].sort(), Object.keys(inputs).sort());
-  assert.equal(params.direction, 1);
+  assert.equal(directionOf(world.store, "kettle"), 1);
+  assert.ok(!("direction" in params), "a worker built before directions refuses a param it does not know");
   assert.match(draw?.prompt ?? "", /^A round kettle\..*Soft painted clay\. Palette: teal #1fb5a8\. Never: no text\./);
   assert.match(draw?.prompt ?? "", /style samples, not the subject.*Draw none of the objects/);
   assert.doesNotMatch(draw?.prompt ?? "", /plain test style/, "the direction replaces the project's style text");
@@ -108,8 +109,8 @@ test("the picked design goes on with the style and the version of the direction 
     profile: PROFILE,
     batchA: { name: "a1", project: "Fixture", rental },
   });
-  const concept = picked.queued?.batch.assets[0]?.params.concept as { direction: number; draws: { prompt: string }[] };
-  assert.equal(concept.direction, 1);
+  const concept = picked.queued?.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
+  assert.equal(directionOf(world.store, "kettle"), 1);
   assert.match(concept.draws[0]?.prompt ?? "", /Soft painted clay/);
   assert.doesNotMatch(concept.draws[0]?.prompt ?? "", /Cold steel/);
 });

@@ -115,8 +115,9 @@ export async function addReference(store: string, added: NewReference): Promise<
   const id = sha256?.slice(0, ID_DIGITS) ?? randomBytes(ID_DIGITS / 2).toString("hex");
   return changingStyle(store, () => {
     const entries = readLibrary(store);
-    const same = entries.find((entry) => entry.id === id);
+    const same = entries.find((entry) => sha256 !== undefined && entry.picture?.sha256 === sha256);
     if (same) return { ...same, duplicate: true };
+    if (entries.some((entry) => entry.id === id)) throw new Refusal(`another entry already has the id ${id}`);
     if (entries.length >= MAX_REFERENCES)
       throw new Refusal(`the library holds ${MAX_REFERENCES} entries already: remove some first`, {
         code: "library-full",
@@ -191,12 +192,18 @@ export const removeReference = (
     return { removed: id };
   });
 
-export const renameGroup = (store: string, from: string, to: string): Promise<{ group: string; entries: number }> =>
+export const renameGroup = (
+  store: string,
+  from: string,
+  to: string,
+  { draftsOnly }: Limited = {},
+): Promise<{ group: string; entries: number }> =>
   changingStyle(store, () => {
     const entries = readLibrary(store);
     const group = to.trim();
     const members = entries.filter((entry) => entry.group === from);
     if (!from || !members.length) throw new Refusal(`no group ${from} in the library`, { code: "not-found" });
+    if (draftsOnly) for (const member of members) refuseBeyondDrafts(member);
     save(
       store,
       entries.map((entry) => (entry.group === from ? { ...entry, group } : entry)),

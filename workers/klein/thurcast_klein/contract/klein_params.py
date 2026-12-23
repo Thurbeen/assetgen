@@ -16,7 +16,6 @@ class KleinJobParams(TypedDict):
     model: NotRequired[Literal["klein-4b", "klein-base-4b"]]
     variant: NotRequired[str]
     tier: NotRequired[Literal["draft", "final"]]
-    direction: NotRequired[int]
     seed: int
     width: int
     height: int

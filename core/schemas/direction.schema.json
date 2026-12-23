@@ -28,8 +28,8 @@
             "properties": {
               "style": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 1000
+                "pattern": "\\S",
+                "maxLength": 600
               },
               "palette": {
                 "type": "array",
@@ -39,7 +39,7 @@
                   "properties": {
                     "name": {
                       "type": "string",
-                      "minLength": 1,
+                      "pattern": "\\S",
                       "maxLength": 40
                     },
                     "hex": {
@@ -55,7 +55,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "minLength": 1,
+                  "pattern": "\\S",
                   "maxLength": 200
                 },
                 "maxItems": 12
@@ -64,7 +64,7 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "minLength": 1,
+                  "pattern": "\\S",
                   "maxLength": 200
                 },
                 "maxItems": 12

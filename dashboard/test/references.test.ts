@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { animatedGif, flatPng } from "../../core/test/references/pictures.ts";
 import { makeWorld, tempDir } from "../../core/test/runner/support.ts";
+import { loadDashboard } from "../src/config.ts";
+import { pickProject } from "../src/steps.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const SECRET = "s3cret-for-ideas";
@@ -130,6 +132,11 @@ describe("the ideas of a project over the API and the command line", () => {
     assert.equal(created.status, 200, JSON.stringify(created.body));
     assert.deepEqual([created.body.direction, created.body.entries], [1, [picture.body.id]]);
 
+    const project = loadDashboard(config, undefined).projects[0];
+    assert.ok(project);
+    assert.equal(pickProject(project, "kettle").name, "Generic");
+    assert.throws(() => pickProject(project, "made-by-hand"), /no project_config/);
+
     const after = await library();
     const used = after.entries.find(({ id }) => id === picture.body.id);
     assert.deepEqual(used?.used_by, { directions: [1], assets: ["kettle"] });
@@ -150,6 +157,7 @@ describe("the ideas of a project over the API and the command line", () => {
     assert.deepEqual(Buffer.from(await served.arrayBuffer()), bytes);
     assert.equal((await fetch(`${origin}${added.body.still_urls?.[0]}`)).headers.get("content-type"), "image/png");
     assert.equal((await fetch(`${base}/reference/${added.body.id}/..%2F..%2Freferences.json`)).status, 404);
+    assert.equal((await fetch(`${base}/reference/%E0`)).status, 404);
     const again = await send("/api/references/upload?title=Other", bytes);
     assert.deepEqual([again.body.id, again.body.duplicate, again.body.title], [added.body.id, true, "Spin"]);
   });
@@ -194,7 +202,10 @@ describe("the ideas of a project over the API and the command line", () => {
       assert.deepEqual([refused.status, refused.body.code], [403, "person-only"]);
     }
     assert.equal((await send("/api/references", { note: "x", state: "ready" }, agent)).status, 403);
-    await send("/api/references/edit", { id, state: "ready" });
+    await send("/api/references/edit", { id, state: "ready", group: "Weather" });
+    assert.equal((await send("/api/references/group", { from: "Weather", to: "" }, agent)).status, 403);
+    const { origin: _page, ...outsideThePage } = fromThePage();
+    assert.equal((await send("/api/references/edit", { id, state: "draft" }, outsideThePage)).status, 403);
     assert.equal((await send("/api/references/edit", { id, note: "Changed" }, agent)).status, 403);
     assert.equal((await send("/api/references/remove", { id }, agent)).status, 403);
     const rules = { style: "Cut paper", palette: [], do: [], dont: [] };

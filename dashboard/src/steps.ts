@@ -25,7 +25,8 @@ import {
 } from "../../core/src/estimate.ts";
 import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
 import { pipelineOf, workflowSpecOf } from "../../core/src/pipeline.ts";
-import { GENERIC_PROJECT, UnknownKind } from "../../core/src/project/index.ts";
+import { madeWith } from "../../core/src/references/create.ts";
+import { GENERIC_PROJECT, type ProjectConfig } from "../../core/src/project/index.ts";
 import { DEFAULT_WORKFLOW, workflowOf } from "../../core/src/workflow.ts";
 import {
   assetStates,
@@ -404,6 +405,12 @@ function batchATemplate(path: string): BatchATemplate {
   }
 }
 
+export function pickProject(config: Config, asset: string): ProjectConfig {
+  if (config.project) return config.project;
+  if (madeWith(config.store, asset, GENERIC_PROJECT)) return GENERIC_PROJECT;
+  throw new Refused(409, "this project has no project_config: batch A cannot be built");
+}
+
 export async function designPick(config: Config, body: unknown, agentTask?: string) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
@@ -416,7 +423,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       round: text(request.round, "round"),
       design,
       by: "owner",
-      profile: config.project ?? GENERIC_PROJECT,
+      profile: pickProject(config, text(request.asset, "asset")),
       replace: request.replace === true,
       restore: request.restore === true,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
@@ -424,8 +431,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
     });
     return picked.queued ? { batch: picked.queued.batch.name } : { batch: null, waiting: picked.waiting };
   } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError || error instanceof UnknownKind)
-      throw new Refused(409, error.message);
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
   }
 }
@@ -444,12 +450,11 @@ export function runEstimate(config: Config, query: URLSearchParams): RunEstimate
       round: text(query.get("round") ?? undefined, "round"),
       design: Number(query.get("design")),
       by: "owner",
-      profile: config.project ?? GENERIC_PROJECT,
+      profile: pickProject(config, asset),
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
     });
   } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError || error instanceof UnknownKind)
-      throw new Refused(409, error.message);
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
   }
 }

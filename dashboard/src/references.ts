@@ -40,6 +40,7 @@ const STATUS_OF: Record<string, number> = {
   "not-an-image": 415,
 };
 const CONFLICT = 409;
+const INPUTS = ["the entry", "the asset", "the direction"];
 
 const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
 const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
@@ -49,7 +50,10 @@ async function refusing<Result>(work: () => Result | Promise<Result>): Promise<R
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ContractError) throw new Refused(400, error.message, { code: "invalid" });
+    if (error instanceof ContractError)
+      throw INPUTS.includes(error.source)
+        ? new Refused(400, error.message, { code: "invalid" })
+        : new Refused(CONFLICT, error.message, { code: "unreadable" });
     if (error instanceof Refusal)
       throw new Refused(STATUS_OF[String(error.details.code)] ?? CONFLICT, error.message, error.details);
     throw error;
@@ -158,11 +162,11 @@ export function editEntry(asked: Asked, body: unknown) {
 export const removeEntry = (asked: Asked, body: unknown) =>
   refusing(() => removeReference(asked.config.store, textIn(fieldsOf(body), "id"), limitsOf(asked)));
 
-export function renameEntries({ config }: Asked, body: unknown) {
+export function renameEntries(asked: Asked, body: unknown) {
   const { from, to } = fieldsOf(body);
   if (typeof to !== "string" || to.trim().length > LIMITS.group)
     throw new Refused(400, `to must be text of at most ${LIMITS.group} characters; empty dissolves the group`);
-  return refusing(() => renameGroup(config.store, textIn({ from }, "from"), to));
+  return refusing(() => renameGroup(asked.config.store, textIn({ from }, "from"), to, limitsOf(asked)));
 }
 
 export function direction({ config }: Asked) {

@@ -35,12 +35,6 @@ const drawing = {
       description: "the quality tier the core built the job for; the worker does not read it",
     }),
   ),
-  direction: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description: "the version of the project's artistic direction the prompts follow; the worker does not read it",
-    }),
-  ),
   seed: Type.Integer({ minimum: 0, description: "the seed of every draw of the job that names none" }),
   width: Type.Integer({ minimum: 16, multipleOf: 16 }),
   height: Type.Integer({ minimum: 16, multipleOf: 16 }),

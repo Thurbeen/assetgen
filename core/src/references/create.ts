@@ -1,16 +1,21 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { kindOf, type ProjectConfig } from "../project/index.ts";
 import { copyFileAtomic } from "../runner/files.ts";
 import { addToQueue, assertRunnerStore, readQueue, Refusal } from "../runner/queue.ts";
 import { NAME_PATTERN } from "../schema/common.ts";
 import type { NewAsset, Picture, Reference } from "../schema/references.ts";
+import { PREVIEW_STAGE } from "../designs.ts";
+import type { Batch } from "../runner/schema.ts";
 import { previewBatch } from "../workers/klein/designs.ts";
+import { PROMPT_TOKENS, promptTokens } from "../workers/klein/length.ts";
+import type { KleinParams } from "../workers/klein/schema.ts";
 import type { KleinAsset } from "../workers/klein/index.ts";
 import { MAX_STYLE_IMAGES, type StyleImage } from "../workers/klein/style.ts";
 import { inForce, readDirections, styleInForce } from "./direction.ts";
 import { changingStyle, readLibrary, referencePath } from "./library.ts";
 
+const COPIES = "references";
 const FIRST_ROUND = "r1";
 const DEFAULT_SEED = 1;
 
@@ -43,6 +48,16 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
+export const directionOf = (store: string, asset: string): number | null =>
+  readQueue(store)
+    .flatMap(({ batch }) => batch.assets)
+    .find(({ id, brief }) => id === asset && brief?.direction !== undefined)?.brief?.direction ?? null;
+
+export const madeWith = (store: string, asset: string, project: ProjectConfig): boolean =>
+  readQueue(store).some(
+    ({ batch }) => batch.project === project.name && batch.assets.some(({ id, brief }) => id === asset && brief),
+  );
+
 export function assetsByEntry(store: string): Map<string, string[]> {
   const uses = new Map<string, Set<string>>();
   for (const { batch } of readQueue(store))
@@ -73,18 +88,42 @@ function samplesOf(entries: Usable[]): Sample[] {
   return [...first, ...more].slice(0, MAX_STYLE_IMAGES);
 }
 
-function copiedInto(store: string, asset: string, { entry, still, at }: Sample): StyleImage {
-  const name = `references/${entry.id}-${at}.png`;
-  copyFileAtomic(referencePath(store, still.file), join(store, asset, name));
-  return { name, file: name, sha256: still.sha256, takes: entry.takes, note: entry.note };
+const copyName = ({ entry, at }: Sample) => `${COPIES}/${entry.id}-${at}.png`;
+
+const styleImageOf = (sample: Sample): StyleImage => ({
+  name: copyName(sample),
+  file: copyName(sample),
+  sha256: sample.still.sha256,
+  takes: sample.entry.takes,
+  note: sample.entry.note,
+});
+
+const copyInto = (store: string, asset: string, sample: Sample) =>
+  copyFileAtomic(referencePath(store, sample.still.file), join(store, asset, copyName(sample)));
+
+const batchNameOf = (asset: string) => `previews-${asset}`;
+
+const holdsMoreThanCopies = (store: string, id: string) =>
+  existsSync(join(store, id)) && readdirSync(join(store, id)).some((name) => name !== COPIES);
+
+function refuseALongPrompt(batch: Batch) {
+  const params = batch.assets[0]?.params[PREVIEW_STAGE] as KleinParams;
+  const over = Math.max(...params.draws.map(({ prompt }) => promptTokens(prompt))) - PROMPT_TOKENS;
+  if (over > 0)
+    throw new Refusal(
+      `the prompt is about ${over} words or signs too long for the image model: shorten the asset's description or the notes of its pictures`,
+      { code: "too-long" },
+    );
 }
 
 function refuseABadName(store: string, id: string) {
   if (!new RegExp(NAME_PATTERN).test(id))
     throw new Refusal("the asset's name takes letters, digits, dot, underscore, plus and hyphen");
-  const queued = readQueue(store).some((entry) => entry.batch.assets.some((asset) => asset.id === id));
-  if (queued || existsSync(join(store, id)))
+  const queue = readQueue(store);
+  if (queue.some((entry) => entry.batch.assets.some((asset) => asset.id === id)) || holdsMoreThanCopies(store, id))
     throw new Refusal(`the asset ${id} already exists: ask for a redo, or pick another name`);
+  if (queue.some((entry) => entry.batch.name === batchNameOf(id)))
+    throw new Refusal(`the batch ${batchNameOf(id)} is already in the queue for another asset: pick another name`);
 }
 
 function refused<Result>(work: () => Result): Result {
@@ -115,15 +154,16 @@ export const createAsset = (store: string, project: ProjectConfig, asked: NewAss
     };
     const batchOf = (styleImages: StyleImage[]) =>
       previewBatch({
-        name: `previews-${asked.id}`,
+        name: batchNameOf(asked.id),
         project: project.name,
         round: FIRST_ROUND,
         profile: project,
         assets: [{ ...asset, styleImages }],
         ...(asked.designs === undefined ? {} : { designs: asked.designs }),
       });
-    refused(() => batchOf([]));
-    const batch = batchOf(samples.map((sample) => copiedInto(store, asked.id, sample)));
+    const batch = refused(() => batchOf(samples.map(styleImageOf)));
+    refuseALongPrompt(batch);
+    for (const sample of samples) copyInto(store, asked.id, sample);
     const queued = addToQueue(store, batch, `the new asset ${asked.id}`);
     return {
       asset: asked.id,

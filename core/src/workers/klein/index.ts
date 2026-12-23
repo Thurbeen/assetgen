@@ -54,7 +54,7 @@ export function canvasOf(
   asset: KleinAsset,
   profile: ProjectConfig,
   tier: Tier,
-): Pick<KleinParams, "variant" | "tier" | "width" | "height" | "steps" | "direction"> {
+): Pick<KleinParams, "variant" | "tier" | "width" | "height" | "steps"> {
   const square = kindOf(profile, asset.kind).square === true;
   const { variant, steps_times, size_times } = TIERS[tier];
   const { canvas } = profile;
@@ -64,7 +64,6 @@ export function canvasOf(
     width: sixteenths((asset.width ?? (square ? canvas.square_side : canvas.width)) * size_times),
     height: sixteenths((asset.height ?? (square ? canvas.square_side : canvas.height)) * size_times),
     steps: canvas.steps * steps_times,
-    ...(asset.direction === undefined ? {} : { direction: asset.direction }),
   };
 }
 

@@ -54,13 +54,17 @@ const stillOf = (bytes: Uint8Array, page: number): Promise<Uint8Array> =>
     .png()
     .toBuffer();
 
-const sketchOf = (bytes: Uint8Array, page: number): Promise<Uint8Array> =>
-  opened(bytes, page)
+async function sketchesOf(bytes: Uint8Array): Promise<Uint8Array[]> {
+  const { data, info } = await sharp(bytes, { pages: -1, limitInputPixels: MAX_ANIMATION_PIXELS, failOn: "error" })
+    .timeout({ seconds: DECODE_SECONDS })
     .resize(SKETCH_SIDE, SKETCH_SIDE, { fit: "fill" })
     .flatten({ background: "#ffffff" })
     .toColourspace("srgb")
     .raw()
-    .toBuffer();
+    .toBuffer({ resolveWithObject: true });
+  const size = SKETCH_SIDE * SKETCH_SIDE * info.channels;
+  return Array.from({ length: data.length / size }, (_, page) => data.subarray(page * size, (page + 1) * size));
+}
 
 const distance = (a: Uint8Array, b: Uint8Array) =>
   a.reduce((sum, value, at) => sum + (value - (b[at] as number)) ** 2, 0);
@@ -91,8 +95,8 @@ const spread = (frames: number) => {
 
 async function animationStills(bytes: Uint8Array, frames: number): Promise<Uint8Array[]> {
   const pages = spread(frames);
-  const sketches: Uint8Array[] = [];
-  for (const page of pages) sketches.push(await sketchOf(bytes, page));
+  const all = await sketchesOf(bytes);
+  const sketches = pages.map((page) => all[page] as Uint8Array);
   const stills: Uint8Array[] = [];
   for (const at of representativeFrames(sketches, STILLS_PER_ANIMATION))
     stills.push(await stillOf(bytes, pages[at] as number));
@@ -101,16 +105,23 @@ async function animationStills(bytes: Uint8Array, frames: number): Promise<Uint8
 
 const megabytes = (bytes: number) => Math.ceil((bytes / 1024 / 1024) * 10) / 10;
 
-export const tooLarge = (size: number) =>
-  new Refusal(`the file is ${megabytes(size)} MB: at most ${megabytes(MAX_REFERENCE_BYTES)} MB`, {
-    code: "too-large",
-    size,
-    limit: MAX_REFERENCE_BYTES,
-  });
+export const tooLarge = (size?: number) =>
+  new Refusal(
+    `the file is ${size === undefined ? "too large" : `${megabytes(size)} MB`}: at most ${megabytes(MAX_REFERENCE_BYTES)} MB`,
+    { code: "too-large", ...(size === undefined ? {} : { size }), limit: MAX_REFERENCE_BYTES },
+  );
 
 const notAnImage = (message: string) => new Refusal(message, { code: "not-an-image" });
 
-export async function inspectImage(bytes: Uint8Array): Promise<Inspected> {
+let decoding: Promise<unknown> = Promise.resolve();
+
+export function inspectImage(bytes: Uint8Array): Promise<Inspected> {
+  const inspected = decoding.then(() => decoded(bytes));
+  decoding = inspected.catch(() => {});
+  return inspected;
+}
+
+async function decoded(bytes: Uint8Array): Promise<Inspected> {
   if (bytes.length > MAX_REFERENCE_BYTES) throw tooLarge(bytes.length);
   const type = typeOf(bytes);
   if (!type) throw notAnImage("the file is not a PNG, JPEG, WebP or GIF image");

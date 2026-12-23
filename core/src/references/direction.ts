@@ -7,7 +7,10 @@ import { writeJsonAtomic } from "../runner/files.ts";
 import { PIPELINE, Refusal } from "../runner/queue.ts";
 import { DirectionRules, Directions, type DirectionVersion, type Reference } from "../schema/references.ts";
 import { readJson } from "../store.ts";
+import { promptTokens } from "../workers/klein/length.ts";
 import { changingStyle, readLibrary } from "./library.ts";
+
+const DIRECTION_TOKENS = 240;
 
 export const DIRECTION_FILE = `${PIPELINE}/direction.json`;
 
@@ -38,6 +41,11 @@ export const pinsChangedSince = (direction: DirectionVersion, library: Reference
 export const proposeDirection = (store: string, asked: unknown, by: string): Promise<DirectionVersion> =>
   changingStyle(store, () => {
     const rules = parse(DirectionRules, asked, "the direction");
+    const over = promptTokens(rulesText(rules)) - DIRECTION_TOKENS;
+    if (over > 0)
+      throw new Refusal(`the direction is about ${over} words or signs too long for the image model: shorten it`, {
+        code: "too-long",
+      });
     const versions = readDirections(store).map((earlier) =>
       earlier.state === "proposed" ? { ...earlier, state: "replaced" as const } : earlier,
     );

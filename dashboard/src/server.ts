@@ -1,5 +1,6 @@
 import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { PERSONAL_WRITES, ROUTES, type Scope, summary } from "./api.ts";
 import { AGENT_TASK_HEADER } from "../../core/src/capabilities.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -230,12 +231,16 @@ function events(snapshot: () => string, req: IncomingMessage, res: ServerRespons
   req.on("close", () => clearInterval(timer));
 }
 
-async function readBytes(req: IncomingMessage, limit: number): Promise<Buffer> {
+async function readBytes(
+  req: IncomingMessage,
+  limit: number,
+  tooMuch = new Refused(413, "request too large"),
+): Promise<Buffer> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new Refused(413, "request too large");
+    if (size > limit) throw tooMuch;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -293,15 +298,26 @@ const postJson = (
     return record(JSON.parse(await readBody(req, limit)));
   });
 
+const MOST_BYTES_DISCARDED = 10 * MAX_REFERENCE_BYTES;
+
+async function discarded(req: IncomingMessage) {
+  req.resume();
+  await once(req, "end");
+}
+
+function refusedAsTooLarge(size?: number) {
+  const { message, details } = tooLarge(size);
+  return new Refused(413, message, details);
+}
+
 async function uploadedBytes(req: IncomingMessage, res: ServerResponse): Promise<Uint8Array> {
   const size = Number(req.headers["content-length"]);
   if (size > MAX_REFERENCE_BYTES) {
-    req.resume();
     res.setHeader("Connection", "close");
-    const { message, details } = tooLarge(size);
-    throw new Refused(413, message, details);
+    if (size <= MOST_BYTES_DISCARDED) await discarded(req);
+    throw refusedAsTooLarge(size);
   }
-  return new Uint8Array(await readBytes(req, MAX_REFERENCE_BYTES));
+  return new Uint8Array(await readBytes(req, MAX_REFERENCE_BYTES, refusedAsTooLarge()));
 }
 
 function describedIn(query: URLSearchParams) {
@@ -368,6 +384,14 @@ async function personRoute(what: string, config: Config, req: IncomingMessage, r
   await postJson(req, res, async (body) => act(person.control, person.who, body, agentTaskOf(req)));
 }
 
+const NAMING_FIELDS = ["id", "version", "decision", "from", "to", "state", "pinned"];
+
+function namedIn({ agentTask }: Scope, body: unknown): string[] {
+  const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  const named = NAMING_FIELDS.filter((name) => name in fields).map((name) => `${name}=${String(fields[name])}`);
+  return [...(agentTask ? [agentTask] : []), ...named.map((word) => word.slice(0, 200))];
+}
+
 type PersonalWrite = keyof typeof PERSONAL_WRITES;
 const isPersonalWrite = (route: string): route is PersonalWrite => Object.hasOwn(PERSONAL_WRITES, route);
 
@@ -375,7 +399,7 @@ async function personalWrite(route: PersonalWrite, scope: Scope, url: URL, req: 
   const person = personOf("Library", scope.config, req, res);
   if (!person) return;
   const write = async (body: unknown) => {
-    const record = (code: number) => audit(person.control, person.who, route, [], code);
+    const record = (code: number) => audit(person.control, person.who, route, namedIn(scope, body), code);
     try {
       const result = await ROUTES[route](scope, body);
       record(0);
@@ -596,7 +620,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/references") return await answer(res, () => ROUTES["GET /api/references"](scope));
       if (path === "/api/direction") return await answer(res, () => ROUTES["GET /api/direction"](scope));
       if (path === "/api/direction/draft") return await answer(res, () => ROUTES["GET /api/direction/draft"](scope));
-      if (path.startsWith("/reference/")) return sendReference(config, res, decodeURIComponent(path.slice(11)));
+      if (path.startsWith("/reference/")) return sendReference(config, res, path.slice(11));
       if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
       if (path === "/api/inbox") return await answer(res, () => ROUTES["GET /api/inbox"](scope));
