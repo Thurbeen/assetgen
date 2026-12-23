@@ -114,9 +114,14 @@ export function sharedStream(root: string): string {
   const script = join(root, "shared.mjs");
   writeFileSync(
     script,
-    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+    `import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 const root = process.argv[2];
 const at = (name) => root + "/" + name;
+const writeWhole = (name, data) => {
+  const partial = at(name + "." + process.pid);
+  writeFileSync(partial, JSON.stringify(data));
+  renameSync(partial, at(name));
+};
 const session = JSON.parse(readFileSync(at("session.json"), "utf8"));
 const frame = (type, payload) => { const body = Buffer.from(payload); const head = Buffer.alloc(5); head.writeUInt8(type, 0); head.writeUInt32BE(body.length, 1); return Buffer.concat([head, body]); };
 const say = (type, payload) => process.stdout.write(frame(type, payload));
@@ -125,7 +130,7 @@ const screen = () => Array.from({ length: session.rows }, (_, i) => row(i + 1));
 const draw = () => say(3, "\\x1b[H" + screen().map((line) => "\\x1b[2K" + line).join("\\r\\n"));
 const resize = (size) => {
   Object.assign(session, size);
-  writeFileSync(at("session.json"), JSON.stringify(session));
+  writeWhole("session.json", session);
   say(4, JSON.stringify({ rows: session.rows, cols: session.cols }));
   draw();
 };
@@ -155,7 +160,7 @@ const other = setInterval(() => {
   const size = JSON.parse(readFileSync(at("other-client.json"), "utf8"));
   if (size.taken) return;
   if (size.left) say(5, JSON.stringify({ elsewhere: false }));
-  writeFileSync(at("other-client.json"), JSON.stringify({ taken: true }));
+  writeWhole("other-client.json", { taken: true });
   if (!size.left) resize(size);
 }, 30);
 process.stdin.on("end", () => { clearInterval(other); process.exit(0); });
