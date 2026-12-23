@@ -5790,6 +5790,9 @@ div.stage-col {
   max-width: 420px;
   text-align: center;
 }
+.empty-words {
+  display: contents;
+}
 .empty-ring {
   display: grid;
   place-items: center;

@@ -16,21 +16,26 @@ type Idea = {
   url?: string;
   still_urls?: string[];
 };
-type Library = { entries: Idea[]; limits: { bytes: number; types: string[]; text: { title: number; note: number } } };
-type Upload = { name: string; file?: File; state: "waiting" | "sending" | "added" | "known" | "refused"; why?: string };
+type Library = {
+  entries: Idea[];
+  writable: boolean;
+  limits: { bytes: number; types: string[]; text: { title: number; note: number } };
+};
+type Upload = { file: File; state: "waiting" | "sending" | "added" | "known" | "refused"; why?: string };
 type Answer = { idea?: Idea & { duplicate?: boolean }; status: number; why: string };
 
 const PERSON = "owner";
 const GROUP_PAGE = 12;
 const MEGABYTE = 1024 * 1024;
 const UNAUTHORISED = 401;
-const NO_ANSWER = "No answer from the dashboard: check the connection and add it again.";
+const NO_ANSWER = "Not added: the file could not be read, or the dashboard gave no answer. Add it again.";
+const NO_ACCESS = "Adding needs fleet.access in the dashboard config: an allowed login or a secret file.";
 const NO_SECRET = "Not added: the dashboard secret is needed.";
 const BADGES: Partial<Record<Idea["kind"], string>> = { gif: "GIF", asset: "Asset" };
 
 let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
-let rerender: () => void = () => {};
+let render: () => void = () => {};
 let onBoard: () => boolean = () => false;
 
 let library: Library | undefined;
@@ -39,9 +44,19 @@ let additions = 0;
 let uploads: Upload[] = [];
 let sentence = "";
 let saving = false;
+let composing = false;
+let drawLater = false;
 const shownIn = new Map<string, number>();
 const addedNow = new Set<string>();
 const picker = document.createElement("input");
+
+const blockedBy = () =>
+  unreadable ? `The ideas could not be read: ${unreadable}` : library?.writable === false ? NO_ACCESS : "";
+
+function rerender() {
+  drawLater = composing;
+  if (!composing) render();
+}
 
 const isSending = () => uploads.some(({ state }) => state === "waiting" || state === "sending");
 
@@ -58,7 +73,7 @@ export async function loadIdeas(): Promise<boolean> {
 }
 
 export async function refreshIdeas() {
-  if (isSending() || saving) return;
+  if (isSending() || saving || composing) return;
   if (await loadIdeas()) rerender();
 }
 
@@ -80,20 +95,17 @@ async function add(path: string, body: unknown): Promise<Answer> {
 
 const titleOf = (fileName: string) => fileName.replace(/\.\w+$/, "").slice(0, library?.limits.text.title);
 
-async function send(upload: Upload): Promise<Answer> {
-  const { file, name } = upload;
+async function send(file: File): Promise<Answer> {
   const most = library?.limits.bytes ?? Number.POSITIVE_INFINITY;
-  if (!file) return { status: 0, why: NO_ANSWER };
   if (file.size > most)
     return {
       status: 0,
       why: `Too large: ${Math.ceil(file.size / MEGABYTE)} MB, the limit is ${Math.floor(most / MEGABYTE)} MB.`,
     };
-  return add(`/upload?title=${encodeURIComponent(titleOf(name))}`, file);
+  return add(`/upload?${new URLSearchParams({ title: titleOf(file.name) })}`, file);
 }
 
 function settle(upload: Upload, { idea, why }: Answer) {
-  upload.file = undefined;
   if (!idea) {
     upload.state = "refused";
     upload.why = why;
@@ -108,7 +120,7 @@ async function sendAll() {
   for (let next = uploads.find(({ state }) => state === "waiting"); next; ) {
     next.state = "sending";
     rerender();
-    const answer = await send(next);
+    const answer = await send(next.file).catch(() => ({ status: 0, why: NO_ANSWER }));
     settle(next, answer);
     if (answer.status === UNAUTHORISED)
       for (const other of uploads.filter(({ state }) => state === "waiting")) settle(other, answer);
@@ -117,26 +129,40 @@ async function sendAll() {
   rerender();
 }
 
+function clearTray() {
+  uploads = [];
+  addedNow.clear();
+}
+
 function addFiles(files: Iterable<File>) {
+  if (blockedBy()) return notify(blockedBy(), "error");
   const running = isSending();
-  uploads.push(...[...files].map((file): Upload => ({ name: file.name, file, state: "waiting" })));
+  if (!running) clearTray();
+  uploads.push(...[...files].map((file): Upload => ({ file, state: "waiting" })));
   if (!running) void sendAll();
+}
+
+export function showSentence() {
+  const field = document.querySelector<HTMLInputElement>("#idea-text");
+  if (field && !composing && field.value !== sentence) field.value = sentence;
 }
 
 async function saveSentence() {
   const note = sentence.trim();
   if (!note || saving) return;
+  if (blockedBy()) return notify(blockedBy(), "error");
   saving = true;
-  rerender();
+  sentence = "";
+  showSentence();
   const { idea, why } = await add("", { title: note.slice(0, library?.limits.text.title), note });
   saving = false;
-  if (idea) {
-    sentence = "";
-    const field = document.querySelector<HTMLInputElement>("#idea-text");
-    if (field) field.value = "";
-    keep(idea);
-  } else notify(why, "error");
+  if (idea) keep(idea);
+  else {
+    sentence ||= note;
+    notify(why, "error");
+  }
   rerender();
+  showSentence();
 }
 
 export function initIdeas(options: {
@@ -145,13 +171,12 @@ export function initIdeas(options: {
   render: () => void;
   onBoard: () => boolean;
 }) {
-  ({ base, render: rerender, onBoard } = options);
+  ({ base, render, onBoard } = options);
   notify = options.toast;
   picker.type = "file";
   picker.id = "idea-files";
   picker.multiple = true;
   picker.hidden = true;
-  picker.accept = "image/png,image/jpeg,image/webp,image/gif";
   document.body.append(picker);
   picker.addEventListener("change", () => {
     addFiles([...(picker.files ?? [])]);
@@ -175,12 +200,23 @@ export function initIdeas(options: {
   });
   document.addEventListener("paste", (event) => {
     const files = event.clipboardData?.files;
-    if (!onBoard() || !files?.length) return;
+    const typesText = event.target instanceof HTMLInputElement && event.clipboardData?.types.includes("text/plain");
+    if (!onBoard() || !files?.length || typesText) return;
     event.preventDefault();
     addFiles(files);
   });
   document.addEventListener("input", (event) => {
     if (event.target instanceof HTMLInputElement && event.target.id === "idea-text") sentence = event.target.value;
+  });
+  document.addEventListener("compositionstart", () => {
+    composing = true;
+  });
+  document.addEventListener("compositionend", () => {
+    composing = false;
+    if (drawLater) rerender();
+  });
+  addEventListener("beforeunload", (event) => {
+    if (isSending()) event.preventDefault();
   });
   document.addEventListener("submit", (event) => {
     if (!(event.target instanceof HTMLFormElement) || !event.target.matches(".idea-write")) return;
@@ -190,20 +226,27 @@ export function initIdeas(options: {
 }
 
 export function handleIdeasAction(action: string | undefined, target: HTMLElement): boolean {
-  if (action === "ideas-add") picker.click();
-  else if (action === "ideas-tray-done") {
-    uploads = [];
+  if (action === "ideas-add") {
+    picker.accept = library?.limits.types.join() ?? "";
+    picker.click();
+  } else if (action === "ideas-tray-done") {
+    clearTray();
     rerender();
+    document.querySelector<HTMLElement>(".idea-drop")?.focus({ preventScroll: true });
   } else if (action === "ideas-more") {
     const group = target.closest<HTMLElement>("[data-group]")?.dataset.group ?? "";
-    shownIn.set(group, (shownIn.get(group) ?? GROUP_PAGE) + GROUP_PAGE);
+    const shown = shownIn.get(group) ?? GROUP_PAGE;
+    shownIn.set(group, shown + GROUP_PAGE);
     rerender();
+    document
+      .querySelectorAll<HTMLElement>(`.idea-group[data-group="${CSS.escape(group)}"] .idea-card`)
+      [shown]?.focus({ preventScroll: true });
   } else return false;
   return true;
 }
 
 function picture({ kind, url = "", still_urls: [still = url] = [] }: Idea): string {
-  const image = `<img loading="lazy" decoding="async" src="${esc(kind === "gif" ? url : still)}" alt="">`;
+  const image = `<img loading="lazy" decoding="async" draggable="false" src="${esc(kind === "gif" ? url : still)}" alt="">`;
   return kind === "gif"
     ? `<picture><source srcset="${esc(still)}" media="(prefers-reduced-motion: reduce)">${image}</picture>`
     : image;
@@ -218,7 +261,7 @@ function card(idea: Idea): string {
       ? `<span class="idea-face idea-words">${esc(note || title)}</span>`
       : `<span class="idea-face">${picture(idea)}${badge}${lead}</span>`;
   const chip = state === "ready" ? ["done", "Ready"] : ["queued", "Draft"];
-  return `<li class="idea-card is-${state}${addedNow.has(id) ? " is-new" : ""}" data-idea="${esc(id)}">${face}<span class="idea-title">${esc(title)}</span><span class="idea-facts"><span class="badge state-chip s-${chip[0]}" data-state="${state}">${chip[1]}</span>${idea.added_by === PERSON ? "" : `<span class="idea-agent" title="Added by ${esc(idea.added_by)}">agent</span>`}<span class="idea-takes">${kind === "text" ? "" : esc(takes.join(" · "))}</span></span></li>`;
+  return `<li class="idea-card is-${state}${addedNow.has(id) ? " is-new" : ""}" data-idea="${esc(id)}" tabindex="-1">${face}<span class="idea-title">${esc(title)}</span><span class="idea-facts"><span class="badge state-chip s-${chip[0]}" data-state="${state}">${chip[1]}</span>${idea.added_by === PERSON ? "" : `<span class="idea-agent" title="Added by ${esc(idea.added_by)}">agent</span>`}<span class="idea-takes">${kind === "text" ? "" : esc(takes.join(" · "))}</span></span></li>`;
 }
 
 const newestFirst = (a: Idea, b: Idea) => b.added_at.localeCompare(a.added_at);
@@ -245,7 +288,7 @@ function groups(ideas: Idea[]): string {
 }
 
 const write = () =>
-  `<form class="idea-write"><input id="idea-text" autocomplete="off" enterkeyhint="done" maxlength="${library?.limits.text.note}" placeholder="Write an idea in a sentence" aria-label="Write an idea" value="${esc(sentence)}"><button class="btn"${saving ? " disabled" : ""}>Save draft</button></form>`;
+  `<form class="idea-write"><input id="idea-text" autocomplete="off" enterkeyhint="done" maxlength="${library?.limits.text.note}" placeholder="Write an idea in a sentence" aria-label="Write an idea"><button id="idea-save" class="btn">Save draft</button></form>`;
 
 const composer = () =>
   `<div class="idea-composer"><button type="button" class="idea-drop" data-action="ideas-add"><span aria-hidden="true">+</span> Drop images or GIFs here, paste one, or click to choose files</button>${write()}</div>`;
@@ -262,10 +305,10 @@ function trayTitle(): string {
   return parts.filter(Boolean).join(", ");
 }
 
-function uploadRow({ name, state, why }: Upload): string {
+function uploadRow({ file, state, why }: Upload): string {
   const chip = state === "refused" ? `<span class="badge state-chip s-failed">Refused</span>` : "";
   const progress = state === "waiting" ? "waiting" : state === "sending" ? "sending" : "";
-  return `<li class="idea-upload"><span class="mono ellipsis">${esc(name)}</span>${chip || `<span class="muted">${progress}</span>`}${why ? `<p>${esc(why)}</p>` : ""}</li>`;
+  return `<li class="idea-upload"><span class="mono ellipsis">${esc(file.name)}</span>${chip || `<span class="muted">${progress}</span>`}${why ? `<p>${esc(why)}</p>` : ""}</li>`;
 }
 
 const tray = () =>
@@ -284,16 +327,22 @@ function lead(ideas: Idea[]): string {
 
 const ADD = `<button type="button" class="btn approve" data-action="ideas-add">Add ideas</button>`;
 
+const reason = (why: string) => `<p id="ideas-off" class="action-reason muted">${esc(why)}</p>`;
+const cannotAdd = (why: string) =>
+  `<button type="button" class="btn approve main-action" data-action="ideas-add" disabled aria-describedby="ideas-off">Add ideas</button>${reason(why)}`;
+
 export function ideasPage(head: (tools?: string) => string, waiting: string, doors: string): string {
-  if (unreadable) return `${head()}<p class="panel" role="alert">The ideas could not be read: ${esc(unreadable)}</p>`;
+  const blocked = blockedBy();
+  const add = blocked ? cannotAdd(blocked) : ADD;
+  if (unreadable) return head(add);
   if (!library) return `${head()}${waiting}`;
   if (!library.entries.length && !uploads.length)
     return `${head()}${emptyState(
       "ideas",
       "Start with what you have",
       "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and nothing is drawn from a draft.",
-      { label: "Add ideas", action: "ideas-add" },
-      write(),
+      { label: "Add ideas", action: "ideas-add", off: blocked !== "" },
+      blocked ? reason(blocked) : write(),
     )}`;
-  return `${head(ADD)}<p class="place-lead">${lead(library.entries)}</p>${composer()}${tray()}${groups(library.entries)}${doors}`;
+  return `${head(add)}<p class="place-lead">${lead(library.entries)}</p>${blocked ? "" : composer()}${tray()}${groups(library.entries)}${doors}`;
 }

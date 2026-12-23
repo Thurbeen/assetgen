@@ -55,7 +55,7 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
-import { handleIdeasAction, ideasPage, initIdeas, loadIdeas, refreshIdeas } from "./ideas.ts";
+import { handleIdeasAction, ideasPage, initIdeas, loadIdeas, refreshIdeas, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
@@ -1231,6 +1231,7 @@ function render() {
     state.scrollToRun = undefined;
     (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
   }
+  if (r === "ideas") showSentence();
   if (r === "workflow") applyView();
   if (r === "capabilities") afterCapabilitiesRender();
   showHash();

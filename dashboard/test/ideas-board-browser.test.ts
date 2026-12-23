@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { addReference } from "../../core/src/references/library.ts";
@@ -47,6 +47,7 @@ describe("the Ideas board: see what a project collects and add to it", {
   let browser: Browser;
   let server: ChildProcess;
   let base: string;
+  let closed: { server: ChildProcess; base: string };
   const page = (project: string) => `${base}/p/${project}/ideas`;
   const BOARD = "document.querySelector('.idea-card')";
   const EMPTY = "document.querySelector('#main .empty-state')";
@@ -67,6 +68,9 @@ describe("the Ideas board: see what a project collects and add to it", {
     const few = makeWorld().store;
     const many = makeWorld().store;
     const by = "owner";
+    const broken = makeWorld().store;
+    mkdirSync(join(broken, "_pipeline"), { recursive: true });
+    writeFileSync(join(broken, "_pipeline", "references.json"), "{}");
     const ready = { state: "ready", note: "the worn edges", by } as const;
     await addReference(few, { ...ready, bytes: await flatPng("#aa5500"), title: "Crate stack", group: "Dock props" });
     await addReference(few, {
@@ -88,18 +92,23 @@ describe("the Ideas board: see what a project collects and add to it", {
           { id: "harbor", name: "Harbor", store: many },
           { id: "meadow", name: "Meadow", store: makeWorld().store },
           { id: "quarry", name: "Quarry", store: makeWorld().store },
+          { id: "broken", name: "Broken", store: broken },
           { id: "valley", name: "Valley", store: makeWorld().store },
         ],
         fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
       }),
     );
     ({ server, base } = await startDashboard(["--config", config]));
+    const noAccess = join(root, "no-access.json");
+    writeFileSync(noAccess, JSON.stringify({ projects: [{ id: "orchard", name: "Orchard", store: few }] }));
+    closed = await startDashboard(["--config", noAccess]);
     browser = await Browser.launch(chromium as string);
   });
 
   after(async () => {
     await browser?.close();
     server?.kill();
+    closed?.server.kill();
   });
 
   beforeEach(async () => {
@@ -186,7 +195,75 @@ describe("the Ideas board: see what a project collects and add to it", {
     await browser.until(card("chosen"), "the chosen file");
   });
 
-  test("a sentence is kept as a draft, and a slow page never loses what is typed", async () => {
+  test("what is typed while a sentence is being saved stays in the field", async () => {
+    await browser.evaluate(`(() => {
+      const answered = window.fetch;
+      window.fetch = async (...asked) => {
+        if (asked[1]?.method === "POST") await new Promise((go) => { window.letItThrough = go; });
+        return answered(...asked);
+      };
+      document.querySelector("#idea-text").focus();
+    })()`);
+    await browser.type("The first idea");
+    await browser.key("Enter");
+    await browser.until("window.letItThrough", "the save to be on its way");
+    await browser.type("the second one");
+    await browser.evaluate("window.letItThrough()");
+    await browser.until(card("The first idea"), "the first idea");
+    assert.equal(await browser.evaluate("document.querySelector('#idea-text').value"), "the second one");
+  });
+
+  test("a file name cut in the middle of an emoji is added, and the files after it as well", async () => {
+    await browser.evaluate(
+      transfer("drop", [await png(`${"a".repeat(119)}😀.png`, "#0a0b0c"), await png("next.png", "#0c0b0a")]),
+    );
+    await browser.until(card("next"), "the file after the odd name");
+    assert.ok(await browser.evaluate(card("aaaaaaaa")));
+  });
+
+  test("text on the clipboard goes to the field even when a picture comes with it", async () => {
+    const before = await browser.evaluate<string[]>(CARDS);
+    const prevented = await browser.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "words");
+      data.items.add(new File([new Uint8Array([1])], "cells.png", { type: "image/png" }));
+      const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+      document.querySelector("#idea-text").dispatchEvent(event);
+      return event.defaultPrevented;
+    })()`);
+    assert.equal(prevented, false);
+    assert.deepEqual(await browser.evaluate(CARDS), before);
+  });
+
+  test("the keyboard stays where it was after a save and after more ideas are shown", async () => {
+    await browser.evaluate(`document.querySelector("#idea-text").focus()`);
+    await browser.type("Saved from the button");
+    await browser.key("Tab");
+    await browser.key("Enter");
+    await browser.until(card("Saved from the button"), "the saved idea");
+    assert.equal(await browser.evaluate("document.activeElement.textContent"), "Save draft");
+    await browser.open(page("harbor"), BOARD);
+    await browser.evaluate(`document.querySelector('[data-action="ideas-more"]').focus()`);
+    await browser.key("Enter");
+    assert.equal(await browser.evaluate("document.activeElement.querySelector('.idea-title')?.textContent"), "Idea 2");
+  });
+
+  for (const [project, why] of [
+    ["broken", /could not be read/],
+    ["orchard", /access/],
+  ] as const)
+    test(`a board that cannot be added to keeps its one coral control, disabled, with the reason: ${project}`, async () => {
+      const at = project === "broken" ? base : closed.base;
+      await browser.open(`${at}/p/${project}/ideas`, `document.querySelector("#main .action-reason")`);
+      assert.deepEqual(await browser.evaluate(CORAL), ["Add ideas"]);
+      assert.ok(await browser.evaluate(`document.querySelector('[data-action="ideas-add"]').disabled`));
+      assert.match(await browser.evaluate<string>(`document.querySelector("#main .action-reason").textContent`), why);
+      await browser.evaluate(transfer("drop", [await png("late.png", "#445566")]));
+      await browser.until("document.querySelector('.toast.error')", "the refusal of the drop");
+      assert.ok(await browser.evaluate(`!document.querySelector("dialog[open]")`));
+    });
+
+  test("a sentence is kept as a draft and the field is ready for the next", async () => {
     await browser.evaluate(`document.querySelector("#idea-text").focus()`);
     await browser.type("Every prop looks repaired once");
     await browser.key("Enter");
@@ -208,7 +285,11 @@ describe("the Ideas board: see what a project collects and add to it", {
     await browser.until(`${DIALOG} && document.querySelector("dialog [role=alert]")`, "the refusal");
     assert.equal(await browser.evaluate(`localStorage.getItem("thurcast-fleet-secret")`), null);
     await browser.evaluate(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
-    await browser.until("document.querySelectorAll('.idea-upload').length === 2", "both files to be refused at once");
+    await browser.until(
+      "document.querySelector('[data-action=\"ideas-tray-done\"]')",
+      "both files to be refused at once",
+    );
+    assert.equal(await browser.evaluate("document.querySelectorAll('.idea-upload').length"), 2);
     assert.ok(await browser.evaluate(`!document.querySelector("dialog[open]")`), "one question for the whole drop");
     assert.match(await browser.evaluate<string>("document.querySelector('.idea-tray').textContent"), /secret/);
     assert.deepEqual(await browser.evaluate(CARDS), before);

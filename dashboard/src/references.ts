@@ -44,6 +44,10 @@ const INPUTS = ["the entry", "the asset", "the direction"];
 
 const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
 const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
+const takesWrites = ({ fleet }: Config) => {
+  const control = fleet?.control;
+  return control !== undefined && Boolean(control.logins.length || control.secretFile || control.appToken);
+};
 const styleProject = (config: Config) => config.project ?? GENERIC_PROJECT;
 
 async function refusing<Result>(work: () => Result | Promise<Result>): Promise<Result> {
@@ -109,6 +113,7 @@ export function library({ config }: Asked) {
       groups: groupsOf(entries),
       leading: leadingEntries(config.store),
       missing: missingForStyle(config.store),
+      writable: takesWrites(config),
       limits: {
         bytes: MAX_REFERENCE_BYTES,
         frames: MAX_FRAMES,
