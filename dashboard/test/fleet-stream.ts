@@ -109,3 +109,57 @@ process.stdin.on("end", () => process.exit(0));
   );
   return script;
 }
+
+export function sharedStream(root: string): string {
+  const script = join(root, "shared.mjs");
+  writeFileSync(
+    script,
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+const root = process.argv[2];
+const at = (name) => root + "/" + name;
+const session = JSON.parse(readFileSync(at("session.json"), "utf8"));
+const frame = (type, payload) => { const body = Buffer.from(payload); const head = Buffer.alloc(5); head.writeUInt8(type, 0); head.writeUInt32BE(body.length, 1); return Buffer.concat([head, body]); };
+const say = (type, payload) => process.stdout.write(frame(type, payload));
+const row = (n) => ("row " + n + " ").padEnd(session.cols, ".");
+const screen = () => Array.from({ length: session.rows }, (_, i) => row(i + 1));
+const draw = () => say(3, "\\x1b[H" + screen().map((line) => "\\x1b[2K" + line).join("\\r\\n"));
+const resize = (size) => {
+  Object.assign(session, size);
+  writeFileSync(at("session.json"), JSON.stringify(session));
+  say(4, JSON.stringify({ rows: session.rows, cols: session.cols }));
+  draw();
+};
+appendFileSync(at("opened.log"), process.pid + "\\n");
+let opened = false;
+let pending = Buffer.alloc(0);
+process.stdin.on("data", (chunk) => {
+  appendFileSync(at("stdin.bin"), chunk);
+  pending = Buffer.concat([pending, chunk]);
+  while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
+    const length = pending.readUInt32BE(1);
+    const type = pending[0];
+    const payload = pending.subarray(5, 5 + length);
+    pending = pending.subarray(5 + length);
+    if (type !== 0x83) continue;
+    if (opened) { resize(JSON.parse(payload.toString())); continue; }
+    opened = true;
+    say(1, JSON.stringify({ version: 1, capabilities: ["viewers", "resize", "snapshot", "scrollback"] }));
+    const history = Array.from({ length: 200 }, (_, i) => "history " + i);
+    say(2, JSON.stringify({ cols: session.cols, rows: session.rows, cursor: [0, 0], normal: [...history, ...screen()], alternate: session.alternate ? screen() : null }));
+    if (session.alternate) say(7, "\\x1b[?1003h\\x1b[?1006h");
+    say(3, "\\x1b[c\\x1b[>c\\x1b[6n\\x1b[>q\\x1b]11;?\\x07");
+  }
+});
+const other = setInterval(() => {
+  if (!existsSync(at("other-client.json"))) return;
+  const size = JSON.parse(readFileSync(at("other-client.json"), "utf8"));
+  if (size.taken) return;
+  if (size.left) say(5, JSON.stringify({ elsewhere: false }));
+  writeFileSync(at("other-client.json"), JSON.stringify({ taken: true }));
+  if (!size.left) resize(size);
+}, 30);
+process.stdin.on("end", () => { clearInterval(other); process.exit(0); });
+`,
+  );
+  return script;
+}

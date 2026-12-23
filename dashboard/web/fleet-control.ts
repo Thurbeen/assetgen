@@ -30,39 +30,78 @@ type XTerm = {
   rows: number;
   options: Record<string, unknown>;
   open(el: HTMLElement): void;
-  write(data: string | Uint8Array): void;
+  write(data: string | Uint8Array, parsed?: () => void): void;
   reset(): void;
   resize(cols: number, rows: number): void;
   focus(): void;
   blur(): void;
   dispose(): void;
+  modes: { applicationCursorKeysMode: boolean };
+  parser: {
+    registerCsiHandler(id: { prefix?: string; intermediates?: string; final: string }, handler: () => boolean): void;
+    registerDcsHandler(id: { intermediates?: string; final: string }, handler: () => boolean): void;
+    registerOscHandler(code: number, handler: (data: string) => boolean): void;
+  };
   loadAddon(addon: unknown): void;
   onData(listener: (data: string) => void): void;
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void;
   hasSelection(): boolean;
-  getSelection(): string;
   buffer: {
     active: { length: number; getLine(index: number): { translateToString(trim: boolean): string } | undefined };
   };
 };
-type Fitter = { proposeDimensions(): { cols: number; rows: number } | undefined; fit(): void };
+type Size = { cols: number; rows: number };
+type Fitter = { proposeDimensions(): Size | undefined };
+type InputState = "connecting" | "live" | "read-only" | "locked" | "disconnected";
+type Typed = { input: string } | { paste: string };
+type StreamEnd = { why: string; again: boolean; locked?: boolean; opened?: boolean };
 type WatchedTask = { name: string; agentState: string };
 
 const SECRET_KEY = "thurcast-fleet-secret";
 const LEGACY_SECRET_KEY = "assetsmith-fleet-secret";
-const TERMINAL_COLS = 120;
-const TERMINAL_ROWS = 36;
 const RESIZE_DEBOUNCE_MS = 150;
 const RETRY_FIRST_MS = 200;
 const RETRY_LAST_MS = 3000;
 const POST_TIMEOUT_MS = 5000;
 const MAX_BUFFER_CHARS = 64 * 1024;
 const RETRYABLE = new Set([429, 503]);
+const RECONNECT_FIRST_MS = 500;
+const RECONNECT_LAST_MS = 10_000;
+const SILENCE_MS = 45_000;
+const SIZE_CLAIM_MS = 2000;
+const FONT_FAMILY = '"JetBrains Mono", ui-monospace, Menlo, monospace';
+const FONT_PX = 13;
+const TOUCH_FONT_PX = 12;
+const SMALLEST_FONT_PX = 9;
+const LARGEST_FONT_PX = 20;
+const SMALLEST_SIDE = 10;
+const MOUSE_REPORT = "\x1b[<";
+const HOVER_REPORT = `${MOUSE_REPORT}35;`;
+const FOCUS_REPORTS = ["\x1b[I", "\x1b[O"];
+const ARROW_PREFIX = "\x1b[";
+const APPLICATION_ARROW_PREFIX = "\x1bO";
+const ARROWS = new Set(["Left", "Up", "Down", "Right"]);
+const touchFirst = matchMedia("(pointer: coarse)");
+const PHONE_KEYS: [label: string, face: string, bytes: string][] = [
+  ["Esc", "Esc", "\x1b"],
+  ["Tab", "Tab", "\t"],
+  ["Shift+Tab", "⇧Tab", "\x1b[Z"],
+  ["Ctrl+C", "^C", "\x03"],
+  ["Left", "←", "\x1b[D"],
+  ["Up", "↑", "\x1b[A"],
+  ["Down", "↓", "\x1b[B"],
+  ["Right", "→", "\x1b[C"],
+  ["Enter", "⏎", "\r"],
+];
 const STOP_REASONS: Record<number, string> = {
   400: "the terminal refused the input",
   401: "you are no longer identified",
   403: "you may not type here",
-  404: "the session is gone",
+};
+const OPEN_REASONS: Record<number, string> = {
+  404: "it is not one of this project's agents",
+  409: "the agent has no running session",
+  429: "too many terminals are open on this dashboard",
 };
 const SCROLLBACK_LINES = 10_000;
 const NO_CEILING = "Fleet enforces no token or spend ceiling on a Task: the budget above is a note, not a limit.";
@@ -97,12 +136,27 @@ export function initFleetControl(options: {
   document.addEventListener("compositionend", keepSpawnField);
 }
 
+const SECRET_KEYS = [SECRET_KEY, LEGACY_SECRET_KEY];
+
 function secret(): string {
   try {
-    return sessionStorage.getItem(SECRET_KEY) ?? sessionStorage.getItem(LEGACY_SECRET_KEY) ?? "";
-  } catch {
-    return "";
-  }
+    for (const store of [sessionStorage, localStorage])
+      for (const key of SECRET_KEYS) {
+        const kept = store.getItem(key);
+        if (kept) return kept;
+      }
+  } catch {}
+  return "";
+}
+
+function dropRefused(given: string) {
+  if (given && secret() === given) forgetSecret();
+}
+
+function forgetSecret() {
+  try {
+    for (const store of [sessionStorage, localStorage]) for (const key of SECRET_KEYS) store.removeItem(key);
+  } catch {}
 }
 
 function headers(json: boolean): Record<string, string> {
@@ -133,24 +187,26 @@ export function choose(
 ): Promise<HTMLFormElement | undefined> {
   return new Promise((resolve) => {
     const el = dialog(
-      `${html}<div class="fleet-dialog-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn approve" value="ok"${options.confirmDisabled ? " disabled" : ""}>${esc(confirm)}</button></div>`,
+      `${html}<div class="fleet-dialog-actions"><button class="btn ghost" type="button" value="cancel">Cancel</button><button class="btn approve" value="ok"${options.confirmDisabled ? " disabled" : ""}>${esc(confirm)}</button></div>`,
       options.className,
     );
+    el.querySelector("button[value=cancel]")?.addEventListener("click", () => el.close("cancel"));
     el.addEventListener("close", () =>
       resolve(el.returnValue === "ok" ? (el.querySelector("form") ?? undefined) : undefined),
     );
   });
 }
 
-async function askSecret(): Promise<boolean> {
+async function askSecret(refused = false): Promise<boolean> {
   const form = await choose(
-    `<h3>Who is acting?</h3><p>Enter the dashboard secret. It is kept in this tab only.</p><label>Secret <input type="password" name="secret" autocomplete="off" required></label>`,
+    `<h3>Enter the dashboard secret</h3>${refused ? `<p role="alert">That secret was not accepted.</p>` : ""}<p>It is the content of the file that <code class="mono">access.secret_file</code> names in the dashboard's config, on the machine that runs the dashboard.</p><label>Secret <input type="password" name="secret" autocomplete="off" required autofocus></label><label class="secret-keep"><input type="checkbox" name="keep" checked> Keep it in this browser</label>`,
     "Use it",
   );
-  const value = (form?.elements.namedItem("secret") as HTMLInputElement | null)?.value ?? "";
+  const field = (name: string) => form?.elements.namedItem(name) as HTMLInputElement | null;
+  const value = field("secret")?.value.trim();
   if (!value) return false;
   try {
-    sessionStorage.setItem(SECRET_KEY, value);
+    (field("keep")?.checked ? localStorage : sessionStorage).setItem(SECRET_KEY, value);
   } catch {
     return false;
   }
@@ -158,15 +214,17 @@ async function askSecret(): Promise<boolean> {
 }
 
 export async function controlled(url: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
-  const send = () =>
-    fetch(url, {
+  for (;;) {
+    const given = secret();
+    const res = await fetch(url, {
       method: init.method ?? "POST",
       headers: headers(init.body !== undefined),
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
-  const res = await send();
-  if (res.status !== 401) return res;
-  return (await askSecret()) ? send() : res;
+    if (res.status !== 401) return res;
+    dropRefused(given);
+    if (!(await askSecret(given !== ""))) return res;
+  }
 }
 
 const call = (path: string, init: { method?: string; body?: unknown } = {}) =>
@@ -441,7 +499,7 @@ async function wake(task: string) {
     await post("wake", { task }, "Woken");
 }
 
-function writeSnapshot(term: XTerm, data: string) {
+function writeSnapshot(term: XTerm, data: string, drawn: (size: Size) => void) {
   const snap = JSON.parse(data) as {
     cols: number;
     rows: number;
@@ -451,8 +509,29 @@ function writeSnapshot(term: XTerm, data: string) {
   };
   term.reset();
   term.resize(snap.cols, snap.rows);
-  term.write((snap.alternate ?? snap.normal).join("\r\n"));
-  term.write(`\x1b[${snap.cursor[1] + 1};${snap.cursor[0] + 1}H`);
+  term.write(snap.normal.join("\r\n"));
+  if (snap.alternate) term.write(`\x1b[?1049h\x1b[H${snap.alternate.join("\r\n")}`);
+  term.write(`\x1b[0m\x1b[${snap.cursor[1] + 1};${snap.cursor[0] + 1}H`, () =>
+    drawn({ cols: snap.cols, rows: snap.rows }),
+  );
+}
+
+function answerNoQueries(term: XTerm) {
+  const swallow = () => true;
+  const asks = (data: string) => data.includes("?");
+  for (const id of [
+    { final: "c" },
+    { prefix: ">", final: "c" },
+    { prefix: "=", final: "c" },
+    { final: "n" },
+    { prefix: "?", final: "n" },
+    { prefix: ">", final: "q" },
+    { intermediates: "$", final: "p" },
+    { prefix: "?", intermediates: "$", final: "p" },
+  ])
+    term.parser.registerCsiHandler(id, swallow);
+  term.parser.registerDcsHandler({ intermediates: "$", final: "q" }, swallow);
+  for (const code of [4, 10, 11, 12]) term.parser.registerOscHandler(code, asks);
 }
 
 function bytes(base64: string): Uint8Array {
@@ -467,6 +546,22 @@ type Docked = { task: string; el: HTMLElement & { terminal?: XTerm }; close: () 
 let docked: Docked | undefined;
 let wide = false;
 let full = false;
+let focusNext = false;
+
+function reopenTerminal() {
+  docked?.close();
+  docked = undefined;
+  rerender();
+}
+
+function followVisibleArea() {
+  const area = window.visualViewport;
+  if (!area || !docked) return;
+  docked.el.style.setProperty("--visible-height", `${area.height}px`);
+  docked.el.style.setProperty("--visible-top", `${area.offsetTop}px`);
+}
+window.visualViewport?.addEventListener("resize", followVisibleArea);
+window.visualViewport?.addEventListener("scroll", followVisibleArea);
 
 export const dockFocus = () => {
   const active = document.activeElement;
@@ -493,6 +588,7 @@ export function dockTerminal(slot: HTMLElement | null, task: string | undefined,
 function showWidth(inside: Element) {
   inside.closest(".agents")?.classList.toggle("terminal-wide", wide);
   docked?.el.classList.toggle("full", full);
+  followVisibleArea();
   const label = (action: string, on: boolean, text: string) => {
     const button = docked?.el.querySelector<HTMLElement>(`[data-action=${action}]`);
     if (!button) return;
@@ -507,7 +603,7 @@ function openTerminal(task: string): Docked {
   const el: Docked["el"] = document.createElement("section");
   el.className = "agent-terminal";
   el.setAttribute("aria-label", `Terminal of ${task}`);
-  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span><button class="btn ghost" type="button" data-action="terminal-type" hidden>Type into this session</button><button class="btn ghost" type="button" data-action="terminal-wide" aria-pressed="false">Full width</button><button class="btn ghost" type="button" data-action="terminal-full" aria-pressed="false">Full screen</button></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><p class="terminal-status faint"></p>`;
+  el.innerHTML = `<header class="agent-terminal-head" tabindex="-1"><span class="mono" aria-hidden="true">&gt;_</span><b>Terminal</b><span class="mono faint">${esc(task)}</span><span class="terminal-mode">connecting…</span><button class="btn ghost" type="button" data-action="terminal-wide" aria-pressed="false">Full width</button><button class="btn ghost" type="button" data-action="terminal-full" aria-pressed="false">Full screen</button></header><div class="terminal-banner" role="status" hidden></div><div class="fleet-terminal"></div><div class="terminal-foot"><p class="terminal-status faint" role="status"></p><button class="btn ghost" type="button" data-action="terminal-forget" hidden>Forget the secret</button></div>`;
   el.querySelector("[data-action=terminal-wide]")?.addEventListener("click", () => {
     wide = !wide;
     showWidth(el);
@@ -517,29 +613,22 @@ function openTerminal(task: string): Docked {
     showWidth(el);
   });
   const alive = { open: true };
-  const abort = new AbortController();
   const close = () => {
     alive.open = false;
-    abort.abort();
     for (const done of closers) done();
   };
   const closers: (() => void)[] = [];
-  void stream(el, task, alive, abort, closers);
+  void stream(el, task, alive, closers);
   return { task, el, close };
 }
 
-async function stream(
-  el: Docked["el"],
-  task: string,
-  alive: { open: boolean },
-  abort: AbortController,
-  closers: (() => void)[],
-) {
+async function stream(el: Docked["el"], task: string, alive: { open: boolean }, closers: (() => void)[]) {
   const holder = el.querySelector<HTMLElement>(".fleet-terminal") as HTMLElement;
   const banner = el.querySelector<HTMLElement>(".terminal-banner") as HTMLElement;
   const status = el.querySelector<HTMLElement>(".terminal-status") as HTMLElement;
   const mode = el.querySelector<HTMLElement>(".terminal-mode") as HTMLElement;
   const head = el.querySelector<HTMLElement>(".agent-terminal-head") as HTMLElement;
+  const forget = el.querySelector<HTMLElement>("[data-action=terminal-forget]") as HTMLElement;
   const watcher = (tasks: WatchedTask[]) => {
     banner.hidden = !waitsOnYou(tasks, task);
     banner.textContent = banner.hidden ? "" : attentionText(task);
@@ -547,11 +636,14 @@ async function stream(
   watchers.add(watcher);
   watcher(watched);
   closers.push(() => watchers.delete(watcher));
+  const fontPx = touchFirst.matches ? TOUCH_FONT_PX : FONT_PX;
   const [{ Terminal }, { FitAddon }, { WebglAddon }] = (await Promise.all([
     import(`${location.origin}/xterm.mjs`),
     import(`${location.origin}/xterm-addon-fit.mjs`),
     import(`${location.origin}/xterm-addon-webgl.mjs`),
-  ])) as [
+    document.fonts.load(`${fontPx}px ${FONT_FAMILY}`).catch(() => undefined),
+    document.fonts.load(`bold ${fontPx}px ${FONT_FAMILY}`).catch(() => undefined),
+  ])) as unknown as [
     { Terminal: new (options: object) => XTerm },
     { FitAddon: new () => Fitter },
     { WebglAddon: new () => { onContextLoss(listener: () => void): void; dispose(): void } },
@@ -560,49 +652,123 @@ async function stream(
   const term = new Terminal({
     disableStdin: true,
     cursorBlink: false,
-    cols: TERMINAL_COLS,
-    rows: TERMINAL_ROWS,
+    fontFamily: FONT_FAMILY,
+    fontSize: fontPx,
+    macOptionClickForcesSelection: true,
     scrollback: SCROLLBACK_LINES,
   });
   el.terminal = term;
   const fitter = new FitAddon();
   term.loadAddon(fitter);
+  answerNoQueries(term);
   term.open(holder);
   try {
     const webgl = new WebglAddon();
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
   } catch {}
-  fitter.fit();
-  let allowed = false;
-  let typing = false;
-  let stopped = false;
+
+  let input: InputState = "connecting";
+  let why = "";
   let session = "";
+  let connection = new AbortController();
+  let sessionSize: Size | undefined;
+  let asked: Size | undefined;
+  let askedAt = 0;
+  let claimSettled = false;
+  let holdsSize = true;
+
   const focused = () => holder.contains(document.activeElement);
-  const showStatus = () => {
-    if (stopped) return;
-    status.textContent = !typing
-      ? ""
-      : focused()
-        ? `Typing into ${task} · Shift+Esc to leave`
-        : "Not focused · click to type";
+  const sizeNote = () =>
+    holdsSize || !sessionSize ? "" : `Another client sizes this session (${sessionSize.cols}×${sessionSize.rows}) · `;
+  const statusText = () => {
+    if (input === "live")
+      return `${sizeNote()}${
+        focused()
+          ? `Typing into ${task}${touchFirst.matches ? "" : " · Shift+Esc to leave"}`
+          : `Not focused · click to type${holdsSize ? "" : " and fit it here"}`
+      }`;
+    return why;
   };
-  holder.addEventListener("focusin", showStatus);
-  holder.addEventListener("focusout", () => setTimeout(showStatus, 0));
-  term.attachCustomKeyEventHandler((event) => {
-    if (event.type !== "keydown") return true;
-    if (event.key === "Escape" && event.shiftKey) {
-      event.preventDefault();
-      term.blur();
-      head.focus();
-      return false;
+  const show = () => {
+    const live = input === "live";
+    term.options.disableStdin = !live;
+    term.options.cursorBlink = live;
+    mode.textContent = input === "connecting" ? "connecting…" : input;
+    mode.classList.toggle("on", live);
+    status.textContent = statusText();
+    forget.hidden = !live || !secret();
+    holder.classList.toggle("sized-elsewhere", !live || !holdsSize);
+    const line = el.querySelector(".terminal-line");
+    if (live && !line) el.append(phoneKeys(pressKey), lineField(sendLine));
+    if (!live && line) {
+      line.remove();
+      el.querySelector(".terminal-keys")?.remove();
     }
-    if (event.ctrlKey && event.shiftKey && event.code === "KeyC") {
-      if (term.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
-      return false;
-    }
-    return !(event.ctrlKey && event.shiftKey && event.code === "KeyV");
-  });
+  };
+  const become = (next: InputState, reason = "") => {
+    input = next;
+    why = reason;
+    if (next !== "live") waiting.length = 0;
+    show();
+  };
+
+  const drawAt = (size: Size, px: number) => {
+    if (term.options.fontSize !== px) term.options.fontSize = px;
+    if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
+  };
+  const drawAtTheSessionSize = () => {
+    const drawn = holder.querySelector<HTMLElement>(".xterm");
+    const screen = holder.querySelector<HTMLElement>(".xterm-screen");
+    if (!sessionSize || !drawn || !screen || !holder.clientWidth) return;
+    drawAt(sessionSize, fontPx);
+    const room = getComputedStyle(drawn);
+    const width = holder.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight);
+    const height = holder.clientHeight - parseFloat(room.paddingTop) - parseFloat(room.paddingBottom);
+    const scale = Math.min(width / screen.offsetWidth, height / screen.offsetHeight);
+    let px = Math.min(LARGEST_FONT_PX, Math.max(SMALLEST_FONT_PX, Math.floor(fontPx * scale)));
+    drawAt(sessionSize, px);
+    while (px > SMALLEST_FONT_PX && (screen.offsetWidth > width || screen.offsetHeight > height))
+      drawAt(sessionSize, --px);
+  };
+  const fitSessionToPane = () => {
+    if (!holder.clientWidth || !holder.clientHeight) return;
+    term.options.fontSize = fontPx;
+    const room = fitter.proposeDimensions();
+    if (!room) return;
+    const size = { cols: Math.max(SMALLEST_SIDE, room.cols), rows: Math.max(SMALLEST_SIDE, room.rows) };
+    holdsSize = true;
+    drawAt(size, fontPx);
+    show();
+    if (sameSize(asked, size)) return;
+    asked = size;
+    askedAt = Date.now();
+    claimSettled = false;
+    resizeWanted = size;
+    schedule();
+  };
+  const refit = () => (input === "live" && holdsSize ? fitSessionToPane() : drawAtTheSessionSize());
+  const takeSizeBack = () => {
+    if (input !== "live" || holdsSize) return;
+    asked = undefined;
+    fitSessionToPane();
+  };
+  const sizeReported = (size: Size) => {
+    sessionSize = size;
+    const granted = sameSize(asked, size);
+    const onItsWay = !claimSettled && Date.now() - askedAt < SIZE_CLAIM_MS;
+    if (granted) claimSettled = true;
+    if (input !== "live" || (holdsSize && (granted || onItsWay))) return refit();
+    holdsSize = false;
+    drawAtTheSessionSize();
+    show();
+  };
+
+  const waiting: Typed[] = [];
+  let resizeWanted: Size | undefined;
+  let flushing = false;
+  let paused = false;
+  let warned = false;
   const post = (body: object) =>
     fetch(`${base}/api/fleet/terminal/input`, {
       method: "POST",
@@ -613,55 +779,34 @@ async function stream(
       (res) => res.status,
       () => 0,
     );
-  const stop = (reason: string) => {
-    stopped = true;
-    typing = false;
-    switchButton.hidden = true;
-    term.options.disableStdin = true;
-    term.options.cursorBlink = false;
-    status.textContent = `Typing stopped: ${reason} · Reconnect to type again`;
-    el.querySelector(".terminal-line")?.remove();
-    offerReconnect(head);
-  };
-  const disconnect = (reason: string) => {
-    if (!alive.open) return;
-    stop(reason);
-    mode.textContent = "disconnected";
-    mode.classList.remove("on");
-    status.textContent = `${reason[0].toUpperCase()}${reason.slice(1)} · Reconnect to open it again`;
-  };
-  const stopReason = (code: number) =>
-    code === 0
-      ? "the connection dropped"
-      : (STOP_REASONS[code] ?? (code >= 500 ? `the server failed (${code})` : `the terminal refused it (${code})`));
-  let buffer = "";
-  let resizeWanted: { rows: number; cols: number } | undefined;
-  let flushing = false;
-  let paused = false;
-  let warned = false;
-  const deliver = async (body: object) => {
+  const deliver = async (body: object, over: AbortSignal) => {
     for (let wait = RETRY_FIRST_MS; ; wait = Math.min(wait * 2, RETRY_LAST_MS)) {
       const code = await post(body);
+      if (over.aborted) return false;
       if (code >= 200 && code < 300) return true;
+      if (code === 0 || code === 404) {
+        connection.abort();
+        return false;
+      }
       if (!RETRYABLE.has(code)) {
-        stop(stopReason(code));
+        become("disconnected", `Typing stopped: ${stopReason(code)} · Reconnect to type again`);
+        offerReconnect(head);
         return false;
       }
       if (!warned) notify("The terminal is not taking your typing; retrying", "error");
       warned = true;
       await new Promise((resolve) => setTimeout(resolve, wait));
-      if (!alive.open) return false;
+      if (over.aborted) return false;
     }
   };
   const flush = async () => {
     if (flushing) return;
     flushing = true;
-    while (alive.open && !stopped && (buffer || resizeWanted)) {
-      const body = { ...(buffer ? { input: buffer } : {}), ...(resizeWanted ? { resize: resizeWanted } : {}) };
-      buffer = "";
+    while (alive.open && input === "live" && (waiting.length || resizeWanted)) {
+      const body = { ...waiting.shift(), ...(resizeWanted ? { resize: resizeWanted } : {}) };
       resizeWanted = undefined;
       paused = false;
-      if (!(await deliver(body))) break;
+      if (!(await deliver(body, connection.signal))) break;
     }
     flushing = false;
   };
@@ -674,121 +819,229 @@ async function stream(
       void flush();
     });
   };
-  const send = (data: string) => {
-    if (!typing || stopped) return;
-    if (buffer.length + data.length > MAX_BUFFER_CHARS) {
+  const queue = (next: Typed) => {
+    if (input !== "live") return;
+    const size = (typed: Typed) => ("input" in typed ? typed.input : typed.paste).length;
+    if (waiting.reduce((sum, typed) => sum + size(typed), size(next)) > MAX_BUFFER_CHARS) {
       if (!paused) notify("Typing paused: the session is not keeping up", "error");
       paused = true;
       return;
     }
-    buffer += data;
+    const last = waiting.at(-1);
+    if (last && "input" in last && "input" in next) last.input += next.input;
+    else waiting.push(next);
     schedule();
   };
+  const send = (data: string) => {
+    if (data.startsWith(HOVER_REPORT) && !focused()) return;
+    if (!data.startsWith(MOUSE_REPORT) && !FOCUS_REPORTS.includes(data)) takeSizeBack();
+    queue({ input: data });
+  };
+  const paste = (text: string) => {
+    if (!text) return;
+    takeSizeBack();
+    queue({ paste: text });
+  };
+  const pressKey = (label: string, bytes: string) =>
+    send(
+      ARROWS.has(label) && term.modes.applicationCursorKeysMode
+        ? bytes.replace(ARROW_PREFIX, APPLICATION_ARROW_PREFIX)
+        : bytes,
+    );
+  const sendLine = (text: string) => {
+    if (text.includes("\n")) {
+      paste(text);
+      send("\r");
+    } else send(`${text}\r`);
+  };
+
   term.onData(send);
-  const drawn = holder.querySelector<HTMLElement>(".xterm");
-  const scaleToFit = () => {
-    const screen = holder.querySelector<HTMLElement>(".xterm-screen");
-    if (!drawn || !screen?.offsetWidth || !screen.offsetHeight) return;
-    const room = getComputedStyle(holder);
-    const width = holder.clientWidth - parseFloat(room.paddingLeft) - parseFloat(room.paddingRight);
-    const height = holder.clientHeight - parseFloat(room.paddingTop) - parseFloat(room.paddingBottom);
-    const scale = Math.min(1, width / screen.offsetWidth, height / screen.offsetHeight);
-    drawn.style.transformOrigin = "0 0";
-    drawn.style.transform = scale < 1 ? `scale(${scale})` : "";
-  };
-  const takeTheDock = () => {
-    const size = fitter.proposeDimensions();
-    if (!size || !session) return;
-    term.resize(size.cols, size.rows);
-    scaleToFit();
-    resizeWanted = { rows: size.rows, cols: size.cols };
-    schedule();
-  };
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.type !== "keydown") return true;
+    if (event.key === "Escape" && event.shiftKey) {
+      event.preventDefault();
+      term.blur();
+      head.focus();
+      return false;
+    }
+    if (event.ctrlKey && event.shiftKey && event.code === "KeyC") {
+      event.preventDefault();
+      if (term.hasSelection()) document.execCommand("copy");
+      return false;
+    }
+    return !(event.ctrlKey && !event.altKey && event.code === "KeyV");
+  });
+  holder.addEventListener(
+    "paste",
+    (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      paste(event.clipboardData?.getData("text/plain") ?? "");
+    },
+    true,
+  );
+  holder.addEventListener("focusin", show);
+  holder.addEventListener("focusout", () => setTimeout(show, 0));
+  holder.addEventListener("click", () => {
+    if (input === "locked") void unlock();
+    else if (input === "live") {
+      takeSizeBack();
+      term.focus();
+    }
+  });
+  scrollByTouch(holder);
+  forget.addEventListener("click", () => {
+    forgetSecret();
+    reopenTerminal();
+  });
+
   let debounce: ReturnType<typeof setTimeout> | undefined;
   const observer = new ResizeObserver(() => {
     clearTimeout(debounce);
-    debounce = setTimeout(() => (typing ? takeTheDock() : scaleToFit()), RESIZE_DEBOUNCE_MS);
+    debounce = setTimeout(refit, RESIZE_DEBOUNCE_MS);
   });
-  const switchButton = head.querySelector<HTMLButtonElement>("[data-action=terminal-type]") as HTMLButtonElement;
-  const showTyping = () => {
-    term.options.disableStdin = !typing;
-    term.options.cursorBlink = typing;
-    mode.textContent = typing ? "typing on · sent through Fleet" : "read-only";
-    mode.classList.toggle("on", typing);
-    switchButton.hidden = !allowed || stopped;
-    switchButton.textContent = typing ? "Stop typing" : "Type into this session";
-    switchButton.setAttribute("aria-pressed", String(typing));
-    if (typing && !el.querySelector(".terminal-line")) el.append(lineField(send));
-    if (!typing) el.querySelector(".terminal-line")?.remove();
-    showStatus();
-  };
-  const toggleTyping = async () => {
-    if (!typing) {
-      const sure = await choose(
-        `<h3>Type into ${esc(task)}?</h3><p>Every key goes straight to the agent's session, as if you sat at its terminal. What you type can wake it and spend tokens. The session takes this terminal's size.</p>`,
-        "Type into it",
-      );
-      if (!sure || !alive.open || stopped) return;
-    }
-    typing = !typing;
-    showTyping();
-    if (typing) {
-      takeTheDock();
-      term.focus();
-    }
-  };
-  switchButton.addEventListener("click", () => void toggleTyping());
   observer.observe(holder);
   closers.push(() => {
     clearTimeout(debounce);
     observer.disconnect();
+    connection.abort();
     term.dispose();
   });
-  const open = () =>
-    fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}`, {
-      headers: headers(false),
-      signal: abort.signal,
-    });
-  let res = await open().catch(() => undefined);
-  if (res?.status === 401 && (await askSecret())) res = await open().catch(() => undefined);
-  if (!alive.open) return;
-  if (!res?.ok || !res.body) {
-    term.write(`Could not open the session: ${res ? res.status : "no answer"}\r\n`);
-    disconnect(`the session did not open (${res ? res.status : "no answer"})`);
-    return;
-  }
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = "";
-  for (;;) {
-    const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
-    if (done) break;
-    pending += value;
-    let end = pending.indexOf("\n\n");
-    while (end >= 0) {
-      const block = pending.slice(0, end);
-      pending = pending.slice(end + 2);
-      const event = /^event: (\w+)$/m.exec(block)?.[1];
-      const data = /^data: (.*)$/m.exec(block)?.[1] ?? "";
-      if (event === "ready") {
-        const ready = JSON.parse(data) as { id: string; typing: boolean; app?: boolean };
-        session = ready.id;
-        allowed = ready.typing;
-        typing = allowed && ready.app === true;
-        showTyping();
-        if (typing) takeTheDock();
-      } else if (event === "snapshot") {
-        writeSnapshot(term, data);
-        scaleToFit();
-      } else if (event === "output") term.write(bytes(data));
-      else if (event === "resized") {
-        const size = JSON.parse(data) as { cols: number; rows: number };
-        term.resize(size.cols, size.rows);
-        scaleToFit();
-      } else if (event === "exit") term.write("\r\n[the session ended]\r\n");
-      end = pending.indexOf("\n\n");
+
+  const received = (event: string | undefined, data: string): StreamEnd | undefined => {
+    if (event === "ready") {
+      const ready = JSON.parse(data) as { id: string; typing: boolean };
+      session = ready.id;
+      asked = undefined;
+      if (ready.typing) {
+        become("live");
+        if (holdsSize) fitSessionToPane();
+      } else
+        become("read-only", "Read-only: terminal_input is off in the dashboard's config, so only the app may type");
+      if (focusNext) term.focus();
+      focusNext = false;
+    } else if (event === "snapshot") writeSnapshot(term, data, sizeReported);
+    else if (event === "output") term.write(bytes(data));
+    else if (event === "resized") term.write("", () => sizeReported(JSON.parse(data) as Size));
+    else if (event === "elsewhere") {
+      if (!(JSON.parse(data) as { elsewhere: boolean }).elsewhere) takeSizeBack();
+    } else if (event === "exit") return { why: "The session ended", again: false };
+    return undefined;
+  };
+  const follow = async (): Promise<StreamEnd> => {
+    connection = new AbortController();
+    const { signal } = connection;
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => connection.abort(), SILENCE_MS);
+    };
+    heard();
+    let opened = false;
+    const given = secret();
+    try {
+      const res = await fetch(`${base}/api/fleet/terminal?task=${encodeURIComponent(task)}`, {
+        headers: headers(false),
+        signal,
+      });
+      if (res.status === 401) {
+        dropRefused(given);
+        return {
+          why: `Locked: ${given ? "the secret was not accepted" : "this browser has not given the dashboard secret"} · click to enter it`,
+          again: false,
+          locked: true,
+        };
+      }
+      opened = res.ok;
+      if (!res.ok || !res.body)
+        return {
+          why: `The session did not open: ${OPEN_REASONS[res.status] ?? `the dashboard answered ${res.status}`}`,
+          again: res.status >= 500 || res.status === 429,
+        };
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        heard();
+        pending += value;
+        for (let end = pending.indexOf("\n\n"); end >= 0; end = pending.indexOf("\n\n")) {
+          const block = pending.slice(0, end);
+          pending = pending.slice(end + 2);
+          const over = received(/^event: (\w+)$/m.exec(block)?.[1], /^data: (.*)$/m.exec(block)?.[1] ?? "");
+          if (over) return over;
+        }
+      }
+    } catch {
+    } finally {
+      clearTimeout(silence);
+      connection.abort();
     }
+    return { why: "The connection dropped", again: true, opened };
+  };
+  const unlock = async () => {
+    if (!(await askSecret()) || !alive.open) return;
+    focusNext = true;
+    reopenTerminal();
+  };
+
+  show();
+  for (let wait = RECONNECT_FIRST_MS; ; ) {
+    const end = await follow();
+    if (!alive.open) return;
+    if (end.locked) return become("locked", end.why);
+    if (!end.again) {
+      become("disconnected", `${end.why} · Reconnect to open it again`);
+      return offerReconnect(head);
+    }
+    if (end.opened) wait = RECONNECT_FIRST_MS;
+    become("disconnected", `${end.why} · trying again…`);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    wait = Math.min(wait * 2, RECONNECT_LAST_MS);
+    if (document.hidden)
+      await new Promise((resolve) => document.addEventListener("visibilitychange", resolve, { once: true }));
+    if (!alive.open) return;
   }
-  disconnect("the session stream ended");
+}
+
+const sameSize = (a: Size | undefined, b: Size | undefined) => a?.cols === b?.cols && a?.rows === b?.rows;
+
+const stopReason = (code: number) =>
+  STOP_REASONS[code] ?? (code >= 500 ? `the server failed (${code})` : `the terminal refused it (${code})`);
+
+function scrollByTouch(holder: HTMLElement) {
+  let from: number | undefined;
+  holder.addEventListener("touchstart", (event) => {
+    from =
+      event.touches.length === 1 && !holder.classList.contains("sized-elsewhere")
+        ? event.touches[0].clientY
+        : undefined;
+  });
+  holder.addEventListener("touchmove", (event) => {
+    if (from === undefined) return;
+    const { clientX, clientY } = event.touches[0];
+    const wheel = { deltaY: from - clientY, clientX, clientY, bubbles: true, cancelable: true };
+    from = clientY;
+    holder.querySelector(".xterm-screen")?.dispatchEvent(new WheelEvent("wheel", wheel));
+  });
+}
+
+function phoneKeys(press: (label: string, bytes: string) => void): HTMLElement {
+  const bar = document.createElement("div");
+  bar.className = "terminal-keys";
+  bar.setAttribute("role", "toolbar");
+  bar.setAttribute("aria-label", "Terminal keys");
+  for (const [label, face, bytes] of PHONE_KEYS) {
+    const key = document.createElement("button");
+    key.type = "button";
+    key.className = "btn ghost";
+    key.textContent = face;
+    key.setAttribute("aria-label", label);
+    key.addEventListener("mousedown", (event) => event.preventDefault());
+    key.addEventListener("click", () => press(label, bytes));
+    bar.append(key);
+  }
+  return bar;
 }
 
 function offerReconnect(head: HTMLElement) {
@@ -796,15 +1049,20 @@ function offerReconnect(head: HTMLElement) {
   head.insertAdjacentHTML("beforeend", `<button class="btn ghost" data-action="terminal-reconnect">Reconnect</button>`);
 }
 
-function lineField(send: (data: string) => void): HTMLFormElement {
+function lineField(send: (text: string) => void): HTMLFormElement {
   const form = document.createElement("form");
   form.className = "terminal-line";
-  form.innerHTML = `<span class="mono" aria-hidden="true">&gt;</span><input name="line" autocomplete="off" aria-label="A line to send to the agent" placeholder="Type a line, Enter sends it"><button class="btn send">Send</button>`;
+  form.innerHTML = `<span class="mono" aria-hidden="true">&gt;</span><textarea name="line" rows="1" autocomplete="off" enterkeyhint="send" aria-label="A line to send to the agent" placeholder="Type a line"></textarea><button class="btn send">Send</button>`;
+  const field = form.elements.namedItem("line") as HTMLTextAreaElement;
+  field.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    form.requestSubmit();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const input = form.elements.namedItem("line") as HTMLInputElement;
-    send(`${input.value}\r`);
-    input.value = "";
+    send(field.value);
+    field.value = "";
   });
   return form;
 }
@@ -813,9 +1071,7 @@ export function handleFleetAction(action: string | undefined, target: HTMLElemen
   const task = target.closest<HTMLElement>("[data-task]")?.dataset.task ?? "";
   const question = target.closest<HTMLElement>("[data-question]")?.dataset.question;
   if (action === "terminal-reconnect") {
-    docked?.close();
-    docked = undefined;
-    rerender();
+    reopenTerminal();
     document.querySelector<HTMLElement>(".agent-terminal-head")?.focus();
   } else if (action === "fleet-answer") void message(task, question);
   else if (action === "agent-accept" && question) void accept(task, question);

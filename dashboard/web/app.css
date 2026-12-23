@@ -3097,16 +3097,15 @@ section[id] {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 6px;
   border-radius: 6px;
   outline: 2px solid transparent;
   background: #000;
 }
+.fleet-terminal .xterm {
+  padding: 6px;
+}
 .fleet-terminal:focus-within {
   outline-color: var(--accent, #4ea1ff);
-}
-.terminal-status {
-  margin-right: auto;
 }
 .home {
   display: grid;
@@ -5312,19 +5311,59 @@ div.stage-col {
   color: var(--state-done-ink);
 }
 .agent-terminal .fleet-terminal {
-  height: 340px;
+  height: clamp(220px, 62dvh, 900px);
   flex: none;
   border-radius: 0;
+  touch-action: none;
+}
+.agent-terminal .fleet-terminal.sized-elsewhere {
+  overflow: auto;
+  touch-action: auto;
 }
 .agent-terminal .terminal-banner {
   margin: 8px;
 }
-.agent-terminal .terminal-status {
-  margin: 0;
-  padding: 0 16px;
+.terminal-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 2px 16px;
 }
-.agent-terminal .terminal-status:empty {
+.agent-terminal .terminal-status {
+  flex: 1;
+  margin: 0;
+}
+.terminal-foot .btn[hidden] {
   display: none;
+}
+.terminal-keys {
+  display: none;
+}
+@media (pointer: coarse) {
+  .agent-terminal .fleet-terminal {
+    height: clamp(180px, 42dvh, 900px);
+  }
+  .agent-terminal-head .btn {
+    padding: 0 10px;
+  }
+  .terminal-keys .btn,
+  .terminal-line {
+    scroll-margin-bottom: 90px;
+  }
+  .terminal-keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 12px;
+    border-top: 1px solid var(--line);
+  }
+  .terminal-keys .btn {
+    flex: 1 1 52px;
+    justify-content: center;
+    padding: 0;
+    background: var(--surface-2);
+  }
 }
 .terminal-line {
   display: flex;
@@ -5335,9 +5374,12 @@ div.stage-col {
   background: var(--bg);
   color: var(--moss);
 }
-.terminal-line input {
+.terminal-line textarea {
   flex: 1;
   min-width: 0;
+  resize: none;
+  height: 44px;
+  min-height: 0;
   font-family: var(--mono);
 }
 .terminal-line .send {
@@ -5352,7 +5394,8 @@ div.stage-col {
   min-width: 0;
 }
 @media not (pointer: coarse) {
-  .agent-terminal-head .btn {
+  .agent-terminal-head .btn,
+  .terminal-foot .btn {
     min-height: 0;
     padding: 2px 10px;
     font-size: 12px;
@@ -5372,7 +5415,8 @@ div.stage-col {
 }
 .agent-terminal.full {
   position: fixed;
-  inset: 0;
+  inset: var(--visible-top, 0) 0 auto;
+  height: var(--visible-height, 100dvh);
   z-index: 50;
   border: 0;
   border-radius: 0;
@@ -5380,6 +5424,7 @@ div.stage-col {
 .agent-terminal.full .fleet-terminal {
   height: auto;
   flex: 1;
+  min-height: 0;
 }
 .agent-chip {
   display: inline-flex;
@@ -5396,6 +5441,9 @@ div.stage-col {
   .agents,
   .agent-access {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-terminal-head [data-action="terminal-wide"] {
+    display: none;
   }
 }
 .spawn {
