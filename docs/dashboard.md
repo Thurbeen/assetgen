@@ -107,7 +107,7 @@ Who may act:
 
 - A login in `access.tailnet_logins`, read from `Tailscale-User-Login` only on a connection from loopback, which is where `tailscale serve` connects from.
 - A caller sending the content of `access.secret_file` as `X-Thurcast-Secret`. The file is read on every request, so it changes without a restart.
-- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`; then any caller above may, after clicking Type into this session and confirming. A caller that may not type sees the session read-only, at the session's size scaled into the dock. Opening a terminal asks Fleet for the first screen at the session's own size, so watching never changes an agent's layout; the session takes the terminal's size only once typing is on, and a caller that may not type cannot resize it.
+- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`; then any caller above may ([Agent terminal](#agent-terminal)).
 
 Every Fleet and settings request also needs `X-Thurcast-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
 
@@ -117,9 +117,33 @@ Spawn an agent creates a Task from a template. Three are built in: Asset generat
 
 A template is a JSON file: `budget` (text shown before a start), `variables` (names the page asks for) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). A placeholder with no variable of that name is left as it is.
 
-A Task whose `step` label names a stage shows as a chip on that stage of the Pipeline page. What an agent may do is read from `rentals.agentCap`, `rentals.enabled` and the pipeline's gates, so the page shows what the dashboard enforces, not what the agent was told. With `terminal_view` on, the selected agent's screen is the stream of `fleet attach --json`. The page writes nothing to a session but the input, paste and resize frames: only a caller allowed to type sends input or paste, and any viewer sends resize.
+A Task whose `step` label names a stage shows as a chip on that stage of the Pipeline page. What an agent may do is read from `rentals.agentCap`, `rentals.enabled` and the pipeline's gates, so the page shows what the dashboard enforces, not what the agent was told. With `terminal_view` on, the selected agent's screen is the stream of `fleet attach --json`. The page writes nothing to a session but the input, paste and resize frames, and only a caller allowed to type sends them.
 
 The trust boundary is the machine's user account: any process of that user can already run `fleet` and read the secret file. Another user on the same machine could connect over loopback and forge `Tailscale-User-Login`, so on a shared machine leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback. `GET /api/settings` shows store and config paths to whoever reaches the port.
+
+### Agent terminal
+
+To type into an agent from a browser:
+
+1. Open the Agents page and pick the agent.
+2. Click the terminal. The first time, it asks for the dashboard secret: the content of the file `access.secret_file` names, on the machine that runs the dashboard.
+3. Type. Every key goes to the session; Shift+Esc leaves the terminal.
+
+The browser keeps the secret in its local storage, for every tab and later visits, until **Forget the secret**. Untick **Keep it in this browser** to keep it for one tab. A secret the dashboard refuses is dropped at once. Anyone who can use that browser profile can then type into every agent, so untick it on a shared machine.
+
+The header always shows one state, and the line under the terminal says why:
+
+| State | Meaning |
+| --- | --- |
+| `connecting…` | The stream is opening. |
+| `live` | Keys go to the session once the terminal has the focus. |
+| `read-only` | `terminal_input` is off, so only the desktop app may type. |
+| `locked` | The browser gave no secret, or one the dashboard refused. Click to enter it. |
+| `disconnected` | The stream dropped or the agent has no session yet, and the page tries again by itself; or the session ended, and Reconnect opens it. A key pressed now is not sent later. A half-typed line stays in its field while the page tries again. |
+
+Ctrl+V and Ctrl+Shift+V paste, several lines as one paste. Ctrl+Shift+C copies the selection; hold Shift (Option on a Mac) to select in an agent that uses the mouse. A touch screen gets a bar with Esc, Tab, Shift+Tab, Ctrl+C, the arrows and Enter, and a drag scrolls.
+
+A session has one size, shared by every client that shows it, and the client used last sets it. Opening an agent as a caller who may type gives the session the pane's size, and it follows the pane after a window resize, full width, full screen and a turned phone. A reconnect fits it again too, unless another client took the size meanwhile and nobody is typing here. When another client takes the size, the page draws the session at that size, with text of at least 9 px and scrolling when it does not fit, and says so; a click or a key takes the size back. A read-only viewer never sizes a session.
 
 ## Setup wizard
 
@@ -185,4 +209,4 @@ A restart leaves a short gap. To redeploy with none, use `--reuse-port`, which b
 3. Restart the main unit and wait for two listeners again.
 4. Stop the bridge.
 
-On SIGTERM the dashboard closes its listener at once, so the kernel sends new connections to the other instance, answers the requests in flight, ends its event streams (the page reopens them) and exits within 10 seconds. An open terminal view stops and must be reopened. Keep the overlap short: each instance serialises writes to the decisions file only within its own process.
+On SIGTERM the dashboard closes its listener at once, so the kernel sends new connections to the other instance, answers the requests in flight, ends its event streams (the page reopens them) and exits within 10 seconds. An open terminal opens again by itself. Keep the overlap short: each instance serialises writes to the decisions file only within its own process.

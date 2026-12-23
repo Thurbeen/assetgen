@@ -64,7 +64,7 @@ describe("the interactive terminal in a browser", {
   const unstub = () => browser.evaluate(`window.fetch = window.__real ?? window.fetch`);
   const reopen = async () => {
     await browser.open(`${base}/agents`, DOCKED);
-    await browser.until(`document.querySelector(".terminal-mode")?.textContent.includes("typing on")`, "typing");
+    await browser.until(`document.querySelector(".terminal-mode")?.textContent === "live"`, "typing");
     await browser.evaluate(`${TERMINAL}.focus()`);
     await browser.until(
       `document.querySelector(".terminal-status")?.textContent.includes("Typing into")`,
@@ -113,8 +113,8 @@ esac
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("in the app the docked terminal says typing is on and the agent shows what waits on you", async () => {
-    await browser.until(`document.querySelector(".terminal-mode")?.textContent.includes("typing on")`, "typing on");
+  test("in the app the docked terminal is live and the agent shows what waits on you", async () => {
+    await browser.until(`document.querySelector(".terminal-mode")?.textContent === "live"`, "typing on");
     await browser.until(`/asks you/.test(document.querySelector(".agent-card")?.textContent)`, "the card's state");
     await browser.until(
       `/waits on you/i.test(document.querySelector(".agent-detail")?.textContent)`,
@@ -152,7 +152,7 @@ esac
 
   test("Ctrl+Shift+C copies the selection", async () => {
     await browser.evaluate(
-      `window.__copied = undefined; navigator.clipboard.writeText = (text) => { window.__copied = text; return Promise.resolve(); }; ${TERMINAL}.focus(); ${TERMINAL}.selectAll();`,
+      `window.__copied = undefined; document.addEventListener("copy", (event) => { window.__copied = event.clipboardData.getData("text/plain"); }); ${TERMINAL}.focus(); ${TERMINAL}.selectAll();`,
     );
     await browser.key("C", CTRL | SHIFT);
     await browser.until(`window.__copied !== undefined`, "the selection to be copied");
@@ -196,12 +196,12 @@ esac
     await unstub();
   });
 
-  test("input past the buffer cap is dropped with one toast and typing carries on", async () => {
+  test("input past the buffer cap is refused with a reason and typing carries on", async () => {
     const before = typed();
     await browser.evaluate(`${TERMINAL}.focus(); ${TERMINAL}.paste("x".repeat(70000))`);
     await browser.until(
-      `window.__toasts.some((text) => text.includes("Typing paused: the session is not keeping up"))`,
-      "the paused toast",
+      `window.__toasts.some((text) => text.includes("That text is too large to send at once"))`,
+      "the reason",
     );
     await settle();
     assert.equal(typed(), before);
@@ -244,25 +244,42 @@ esac
     );
   });
 
-  for (const [name, reply, reason] of [
-    ["a vanished session", `Promise.resolve(new Response("{}", { status: 404 }))`, "the session is gone"],
-    ["a refused input", `Promise.resolve(new Response("{}", { status: 400 }))`, "the terminal refused the input"],
-    ["a dropped connection", `Promise.reject(new TypeError("offline"))`, "the connection dropped"],
+  test("a refused input stops typing, says why and sends nothing twice", async () => {
+    await reopen();
+    await stubInput(`Promise.resolve(new Response("{}", { status: 400 }))`);
+    const before = typed();
+    await browser.key("r");
+    await browser.until(
+      `document.querySelector(".terminal-status")?.textContent === "Typing stopped: the terminal refused the input · Reconnect to open it again"`,
+      "the stop reason",
+    );
+    await browser.key("s");
+    await settle();
+    assert.equal(typed(), before);
+    assert.equal(await browser.evaluate(`window.__inputPosts`), 1);
+    await unstub();
+  });
+
+  for (const [name, reply] of [
+    ["a stream the server no longer knows", `Promise.resolve(new Response("{}", { status: 404 }))`],
+    ["a dropped connection", `Promise.reject(new TypeError("offline"))`],
   ]) {
-    test(`${name} stops typing, says why and sends nothing twice`, async () => {
+    test(`${name} opens again by itself and sends nothing twice`, async () => {
       await reopen();
       await stubInput(reply);
       const before = typed();
       await browser.key("r");
       await browser.until(
-        `document.querySelector(".terminal-status")?.textContent === ${JSON.stringify(`Typing stopped: ${reason} · Reconnect to type again`)}`,
-        "the stop reason",
+        `document.querySelector(".terminal-status")?.textContent === "The connection dropped · trying again…"`,
+        "the reason",
       );
       await browser.key("s");
-      await settle();
-      assert.equal(typed(), before);
       assert.equal(await browser.evaluate(`window.__inputPosts`), 1);
       await unstub();
+      await browser.until(`document.querySelector(".terminal-mode")?.textContent === "live"`, "live input again");
+      await browser.key("t");
+      await eventually(() => typed().length > before.length, "typing to carry on");
+      assert.equal(typed(), `${before}t`);
     });
   }
 
@@ -271,9 +288,6 @@ esac
       `sessionStorage.removeItem("thurcast-fleet-secret"); sessionStorage.setItem("assetsmith-fleet-secret", ${JSON.stringify(TOKEN)})`,
     );
     await browser.open(`${base}/agents`, DOCKED);
-    await browser.until(
-      `document.querySelector(".terminal-mode")?.textContent.includes("typing on")`,
-      "typing with the old key",
-    );
+    await browser.until(`document.querySelector(".terminal-mode")?.textContent === "live"`, "typing with the old key");
   });
 });

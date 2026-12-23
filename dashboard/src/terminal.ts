@@ -9,6 +9,7 @@ const FRAME_HEADER_BYTES = 5;
 const MAX_FRAME_BYTES = 64 << 20;
 const DETACH_GRACE_MS = 2000;
 const MAX_OPEN_TERMINALS = 4;
+const HEARTBEAT_MS = 15_000;
 
 let open = 0;
 const children = new Set<ReturnType<typeof spawn>>();
@@ -22,7 +23,15 @@ export function stopTerminals() {
   }
 }
 
-const Down = { snapshot: 0x02, output: 0x03, resized: 0x04, resync: 0x06, state: 0x07, exit: 0x08 } as const;
+const Down = {
+  snapshot: 0x02,
+  output: 0x03,
+  resized: 0x04,
+  elsewhere: 0x05,
+  resync: 0x06,
+  state: 0x07,
+  exit: 0x08,
+} as const;
 const Up = { input: 0x81, paste: 0x82, resize: 0x83, detach: 0x84 } as const;
 
 function frame(type: number, payload: string | Buffer): Buffer {
@@ -40,6 +49,7 @@ function relay(res: ServerResponse, type: number, payload: Buffer): boolean {
   if (type === Down.snapshot || type === Down.resync) return event("snapshot", payload.toString("utf8"));
   if (type === Down.output || type === Down.state) return event("output", payload.toString("base64"));
   if (type === Down.resized) return event("resized", payload.toString("utf8"));
+  if (type === Down.elsewhere) return event("elsewhere", payload.toString("utf8"));
   if (type === Down.exit) return event("exit", payload.toString("utf8"));
   return true;
 }
@@ -125,6 +135,12 @@ export async function terminal(
   res.write(`event: ready\ndata: ${JSON.stringify({ id, typing, app: who === "app" })}\n\n`);
   child.stdin.write(frame(Up.resize, FIRST_SCREEN_AT_THE_SESSION_SIZE));
 
+  const heartbeat = setInterval(() => res.write(": beat\n\n"), HEARTBEAT_MS);
+  const ended = () => {
+    clearInterval(heartbeat);
+    release();
+    res.end();
+  };
   let pending = Buffer.alloc(0);
   child.stdout.on("data", (chunk: Buffer) => {
     pending = Buffer.concat([pending, chunk]);
@@ -141,12 +157,6 @@ export async function terminal(
       res.once("drain", () => child.stdout.resume());
     }
   });
-  child.on("close", () => {
-    release();
-    res.end();
-  });
-  child.on("error", () => {
-    release();
-    res.end();
-  });
+  child.on("close", ended);
+  child.on("error", ended);
 }

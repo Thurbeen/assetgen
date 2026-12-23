@@ -56,7 +56,7 @@ const SWITCHES: { key: Switch; label: string; allows: string; effect: string }[]
     label: "Terminal typing",
     allows: "input, paste, resize",
     effect:
-      "Off: only the desktop app may type. On: a caller with the secret or an allowed login types after switching it on in the terminal.",
+      "Off: only the desktop app may type. On: a caller with the secret or an allowed login clicks the terminal and types.",
   },
 ];
 

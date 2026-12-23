@@ -192,7 +192,7 @@ let stopping = false;
 
 function opensStream(res: ServerResponse) {
   if (stopping) {
-    send(res, 503, "text/plain", "the dashboard is restarting");
+    send(res, 503, "text/plain", "the dashboard is restarting", { Connection: "close" });
     return false;
   }
   openStreams.add(res);

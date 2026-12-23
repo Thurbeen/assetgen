@@ -27,6 +27,7 @@ export function findChromium(): string | undefined {
   return candidates.find((name) => spawnSync(name, ["--version"], { stdio: "ignore" }).status === 0);
 }
 
+const CONTROL = 2;
 const REPLY_TIMEOUT_MS = 20_000;
 
 type Reply = { id?: number; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string };
@@ -63,7 +64,7 @@ export class Browser {
     });
   }
 
-  static async launch(executable: string, options: { webgl?: boolean } = {}): Promise<Browser> {
+  static async launch(executable: string, options: { webgl?: boolean; plainHttpHost?: string } = {}): Promise<Browser> {
     const profile = tempDir("dashboard-chromium");
     const chromium = spawn(
       executable,
@@ -76,6 +77,7 @@ export class Browser {
           ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
           : ["--disable-gpu"]),
         "--hide-scrollbars",
+        ...(options.plainHttpHost ? [`--host-resolver-rules=MAP ${options.plainHttpHost} 127.0.0.1`] : []),
         "about:blank",
       ],
       { stdio: ["ignore", "ignore", "pipe"] },
@@ -137,8 +139,17 @@ export class Browser {
     );
   }
 
-  async evaluate<T>(expression: string): Promise<T> {
-    const reply = (await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as {
+  evaluateAsAPerson<T>(expression: string): Promise<T> {
+    return this.evaluate(expression, true);
+  }
+
+  async evaluate<T>(expression: string, userGesture = false): Promise<T> {
+    const reply = (await this.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture,
+    })) as {
       result: { value: T };
       exceptionDetails?: { text: string; exception?: { description?: string } };
     };
@@ -166,8 +177,16 @@ export class Browser {
     await this.until(`document.readyState === 'complete' && ${ready}`, `${url} to render`);
   }
 
-  async key(key: string, modifiers = 0) {
-    const code: Record<string, number> = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39 };
+  async key(key: string, modifiers = 0, commands: string[] = []) {
+    const code: Record<string, number> = {
+      Tab: 9,
+      Enter: 13,
+      Escape: 27,
+      ArrowLeft: 37,
+      ArrowUp: 38,
+      ArrowRight: 39,
+      ArrowDown: 40,
+    };
     const text = key.length === 1 ? key : key === "Enter" ? "\r" : undefined;
     const base = {
       key,
@@ -178,9 +197,47 @@ export class Browser {
     await this.send("Input.dispatchKeyEvent", {
       type: text ? "keyDown" : "rawKeyDown",
       ...base,
-      ...(text ? { text } : {}),
+      ...(text && !(modifiers & CONTROL) ? { text } : {}),
+      ...(commands.length ? { commands } : {}),
     });
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  }
+
+  async clickAt(selector: string) {
+    const point = await this.centre(selector);
+    for (const type of ["mousePressed", "mouseReleased"])
+      await this.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  }
+
+  async wheel(selector: string, deltaY: number) {
+    await this.send("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      ...(await this.centre(selector)),
+      deltaX: 0,
+      deltaY,
+    });
+  }
+
+  async newTab() {
+    const session = this.session;
+    this.session = undefined;
+    const { targetId } = await this.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
+    this.session = sessionId as string;
+    await this.send("Page.enable");
+    await this.send("Runtime.enable");
+    return async () => {
+      this.session = undefined;
+      await this.send("Target.closeTarget", { targetId });
+      this.session = session;
+      await this.send("Page.bringToFront");
+    };
+  }
+
+  private centre(selector: string) {
+    return this.evaluate<{ x: number; y: number }>(
+      `(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+    );
   }
 
   async type(text: string) {
@@ -198,9 +255,7 @@ export class Browser {
   }
 
   async tap(selector: string) {
-    const point = await this.evaluate<{ x: number; y: number }>(
-      `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
-    );
+    const point = await this.centre(selector);
     await this.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await this.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
