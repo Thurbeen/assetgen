@@ -146,7 +146,7 @@ process.stdin.on("data", (chunk) => {
     say(1, JSON.stringify({ version: 1, capabilities: ["viewers", "resize", "snapshot", "scrollback"] }));
     const history = Array.from({ length: 200 }, (_, i) => "history " + i);
     say(2, JSON.stringify({ cols: session.cols, rows: session.rows, cursor: [0, 0], normal: [...history, ...screen()], alternate: session.alternate ? screen() : null }));
-    if (session.alternate) say(7, "\\x1b[?1003h\\x1b[?1006h");
+    if (session.alternate) say(7, "\\x1b[?1003h\\x1b[?1006h\\x1b[?1004h");
     say(3, "\\x1b[c\\x1b[>c\\x1b[6n\\x1b[>q\\x1b]11;?\\x07");
   }
 });

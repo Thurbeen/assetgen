@@ -68,7 +68,6 @@ const RETRYABLE = new Set([429, 503]);
 const RECONNECT_FIRST_MS = 500;
 const RECONNECT_LAST_MS = 10_000;
 const SILENCE_MS = 45_000;
-const SIZE_CLAIM_MS = 2000;
 const FONT_FAMILY = '"JetBrains Mono", ui-monospace, Menlo, monospace';
 const FONT_PX = 13;
 const TOUCH_FONT_PX = 12;
@@ -77,7 +76,8 @@ const LARGEST_FONT_PX = 20;
 const SMALLEST_SIDE = 10;
 const MOUSE_REPORT = "\x1b[<";
 const HOVER_REPORT = `${MOUSE_REPORT}35;`;
-const FOCUS_REPORTS = ["\x1b[I", "\x1b[O"];
+const FOCUS_GAINED = "\x1b[I";
+const FOCUS_LOST = "\x1b[O";
 const ARROW_PREFIX = "\x1b[";
 const APPLICATION_ARROW_PREFIX = "\x1bO";
 const ARROWS = new Set(["Left", "Up", "Down", "Right"]);
@@ -674,9 +674,10 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
   let connection = new AbortController();
   let sessionSize: Size | undefined;
   let asked: Size | undefined;
-  let askedAt = 0;
-  let claimSettled = false;
+  let claimsOnTheirWay: Size[] = [];
   let holdsSize = true;
+  let toldFocused = false;
+  let refusal: string | undefined;
 
   const focused = () => holder.contains(document.activeElement);
   const sizeNote = () =>
@@ -699,17 +700,18 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     status.textContent = statusText();
     forget.hidden = !live || !secret();
     holder.classList.toggle("sized-elsewhere", !live || !holdsSize);
-    const line = el.querySelector(".terminal-line");
-    if (live && !line) el.append(phoneKeys(pressKey), lineField(sendLine));
-    if (!live && line) {
-      line.remove();
-      el.querySelector(".terminal-keys")?.remove();
-    }
+    if (live && !el.querySelector(".terminal-line")) el.append(phoneKeys(pressKey), lineField(sendLine));
+    if (input === "read-only") for (const bar of el.querySelectorAll(".terminal-keys, .terminal-line")) bar.remove();
+    for (const button of el.querySelectorAll<HTMLButtonElement>(".terminal-keys .btn, .terminal-line .btn"))
+      button.disabled = !live;
   };
   const become = (next: InputState, reason = "") => {
     input = next;
     why = reason;
-    if (next !== "live") waiting.length = 0;
+    if (next !== "live") {
+      waiting.length = 0;
+      resizeWanted = undefined;
+    }
     show();
   };
 
@@ -742,8 +744,6 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     show();
     if (sameSize(asked, size)) return;
     asked = size;
-    askedAt = Date.now();
-    claimSettled = false;
     resizeWanted = size;
     schedule();
   };
@@ -753,14 +753,20 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     asked = undefined;
     fitSessionToPane();
   };
-  const sizeReported = (size: Size) => {
+  const sizeShown = (size: Size) => {
+    const moved = sessionSize && !sameSize(sessionSize, size);
     sessionSize = size;
-    const granted = sameSize(asked, size);
-    const onItsWay = !claimSettled && Date.now() - askedAt < SIZE_CLAIM_MS;
-    if (granted) claimSettled = true;
-    if (input !== "live" || (holdsSize && (granted || onItsWay))) return refit();
-    holdsSize = false;
-    drawAtTheSessionSize();
+    if (moved && !claimsOnTheirWay.length) holdsSize = false;
+    refit();
+    show();
+  };
+  const sizeChanged = (size: Size) => {
+    if (sameSize(sessionSize, size)) return;
+    sessionSize = size;
+    const granted = claimsOnTheirWay.findIndex((claim) => sameSize(claim, size));
+    claimsOnTheirWay = claimsOnTheirWay.slice(granted + 1);
+    holdsSize = granted >= 0;
+    refit();
     show();
   };
 
@@ -789,8 +795,8 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
         return false;
       }
       if (!RETRYABLE.has(code)) {
-        become("disconnected", `Typing stopped: ${stopReason(code)} · Reconnect to type again`);
-        offerReconnect(head);
+        refusal = `Typing stopped: ${stopReason(code)}`;
+        connection.abort();
         return false;
       }
       if (!warned) notify("The terminal is not taking your typing; retrying", "error");
@@ -799,16 +805,20 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       if (over.aborted) return false;
     }
   };
+  const hasWork = () =>
+    alive.open && input === "live" && !connection.signal.aborted && (waiting.length > 0 || resizeWanted !== undefined);
   const flush = async () => {
     if (flushing) return;
     flushing = true;
-    while (alive.open && input === "live" && (waiting.length || resizeWanted)) {
+    while (hasWork()) {
       const body = { ...waiting.shift(), ...(resizeWanted ? { resize: resizeWanted } : {}) };
+      if (resizeWanted) claimsOnTheirWay.push(resizeWanted);
       resizeWanted = undefined;
       paused = false;
       if (!(await deliver(body, connection.signal))) break;
     }
     flushing = false;
+    if (hasWork()) schedule();
   };
   let scheduled = false;
   const schedule = () => {
@@ -819,41 +829,49 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       void flush();
     });
   };
-  const queue = (next: Typed) => {
-    if (input !== "live") return;
+  const queue = (next: Typed): boolean => {
+    if (input !== "live") return false;
     const size = (typed: Typed) => ("input" in typed ? typed.input : typed.paste).length;
+    if (size(next) > MAX_BUFFER_CHARS) {
+      notify("That text is too large to send at once", "error");
+      return false;
+    }
     if (waiting.reduce((sum, typed) => sum + size(typed), size(next)) > MAX_BUFFER_CHARS) {
       if (!paused) notify("Typing paused: the session is not keeping up", "error");
       paused = true;
-      return;
+      return false;
     }
     const last = waiting.at(-1);
     if (last && "input" in last && "input" in next) last.input += next.input;
     else waiting.push(next);
     schedule();
+    return true;
   };
-  const send = (data: string) => {
-    if (data.startsWith(HOVER_REPORT) && !focused()) return;
-    if (!data.startsWith(MOUSE_REPORT) && !FOCUS_REPORTS.includes(data)) takeSizeBack();
-    queue({ input: data });
+  const type = (data: string) => {
+    takeSizeBack();
+    return queue({ input: data });
   };
   const paste = (text: string) => {
-    if (!text) return;
+    if (!text) return false;
     takeSizeBack();
-    queue({ paste: text });
+    return queue({ paste: text });
+  };
+  const tellFocus = (gained: boolean) => {
+    if (gained === toldFocused || (gained && !focused())) return;
+    toldFocused = queue({ input: gained ? FOCUS_GAINED : FOCUS_LOST }) && gained;
+  };
+  const send = (data: string) => {
+    if (data === FOCUS_GAINED || data === FOCUS_LOST) tellFocus(data === FOCUS_GAINED);
+    else if (!data.startsWith(MOUSE_REPORT)) type(data);
+    else if (!data.startsWith(HOVER_REPORT) || focused()) queue({ input: data });
   };
   const pressKey = (label: string, bytes: string) =>
-    send(
+    type(
       ARROWS.has(label) && term.modes.applicationCursorKeysMode
         ? bytes.replace(ARROW_PREFIX, APPLICATION_ARROW_PREFIX)
         : bytes,
     );
-  const sendLine = (text: string) => {
-    if (text.includes("\n")) {
-      paste(text);
-      send("\r");
-    } else send(`${text}\r`);
-  };
+  const sendLine = (text: string) => (text.includes("\n") ? paste(text) && type("\r") : type(`${text}\r`));
 
   term.onData(send);
   term.attachCustomKeyEventHandler((event) => {
@@ -913,16 +931,19 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       const ready = JSON.parse(data) as { id: string; typing: boolean };
       session = ready.id;
       asked = undefined;
+      claimsOnTheirWay = [];
+      toldFocused = false;
       if (ready.typing) {
+        const firstOpening = sessionSize === undefined;
         become("live");
-        if (holdsSize) fitSessionToPane();
+        if (firstOpening || el.contains(document.activeElement)) fitSessionToPane();
       } else
         become("read-only", "Read-only: terminal_input is off in the dashboard's config, so only the app may type");
       if (focusNext) term.focus();
       focusNext = false;
-    } else if (event === "snapshot") writeSnapshot(term, data, sizeReported);
+    } else if (event === "snapshot") writeSnapshot(term, data, sizeShown);
     else if (event === "output") term.write(bytes(data));
-    else if (event === "resized") term.write("", () => sizeReported(JSON.parse(data) as Size));
+    else if (event === "resized") term.write("", () => sizeChanged(JSON.parse(data) as Size));
     else if (event === "elsewhere") {
       if (!(JSON.parse(data) as { elsewhere: boolean }).elsewhere) takeSizeBack();
     } else if (event === "exit") return { why: "The session ended", again: false };
@@ -952,7 +973,6 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
           locked: true,
         };
       }
-      opened = res.ok;
       if (!res.ok || !res.body)
         return {
           why: `The session did not open: ${OPEN_REASONS[res.status] ?? `the dashboard answered ${res.status}`}`,
@@ -968,7 +988,9 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
         for (let end = pending.indexOf("\n\n"); end >= 0; end = pending.indexOf("\n\n")) {
           const block = pending.slice(0, end);
           pending = pending.slice(end + 2);
-          const over = received(/^event: (\w+)$/m.exec(block)?.[1], /^data: (.*)$/m.exec(block)?.[1] ?? "");
+          const event = /^event: (\w+)$/m.exec(block)?.[1];
+          opened ||= event === "snapshot";
+          const over = received(event, /^data: (.*)$/m.exec(block)?.[1] ?? "");
           if (over) return over;
         }
       }
@@ -977,7 +999,7 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       clearTimeout(silence);
       connection.abort();
     }
-    return { why: "The connection dropped", again: true, opened };
+    return refusal ? { why: refusal, again: false } : { why: "The connection dropped", again: true, opened };
   };
   const unlock = async () => {
     if (!(await askSecret()) || !alive.open) return;
@@ -1026,7 +1048,7 @@ function scrollByTouch(holder: HTMLElement) {
   });
 }
 
-function phoneKeys(press: (label: string, bytes: string) => void): HTMLElement {
+function phoneKeys(press: (label: string, bytes: string) => unknown): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "terminal-keys";
   bar.setAttribute("role", "toolbar");
@@ -1049,7 +1071,7 @@ function offerReconnect(head: HTMLElement) {
   head.insertAdjacentHTML("beforeend", `<button class="btn ghost" data-action="terminal-reconnect">Reconnect</button>`);
 }
 
-function lineField(send: (text: string) => void): HTMLFormElement {
+function lineField(send: (text: string) => boolean): HTMLFormElement {
   const form = document.createElement("form");
   form.className = "terminal-line";
   form.innerHTML = `<span class="mono" aria-hidden="true">&gt;</span><textarea name="line" rows="1" autocomplete="off" enterkeyhint="send" aria-label="A line to send to the agent" placeholder="Type a line"></textarea><button class="btn send">Send</button>`;
@@ -1061,8 +1083,7 @@ function lineField(send: (text: string) => void): HTMLFormElement {
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    send(field.value);
-    field.value = "";
+    if (send(field.value)) field.value = "";
   });
   return form;
 }

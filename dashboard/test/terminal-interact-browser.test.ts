@@ -10,6 +10,8 @@ import { parseFrames, sharedStream } from "./fleet-stream.ts";
 
 const SECRET = "secret-for-interaction-tests";
 const HOST = "dashboard.test";
+const FOCUS_GAINED = "\x1b[I";
+const FOCUS_LOST = "\x1b[O";
 const WHEEL_UP = "\x1b[<64;";
 const SHIFT = 8;
 const CTRL = 2;
@@ -47,6 +49,7 @@ describe("using an agent's terminal from a remote browser", {
       .filter((f) => f.type === type)
       .map((f) => f.payload);
   const typed = () => payloads(0x81).join("");
+  const keysTyped = () => typed().replaceAll(FOCUS_GAINED, "").replaceAll(FOCUS_LOST, "");
   const pastes = () => payloads(0x82);
   const claims = () =>
     payloads(0x83)
@@ -62,7 +65,7 @@ describe("using an agent's terminal from a remote browser", {
   };
   const reaches = (bytes: string) =>
     eventually(
-      () => typed().endsWith(bytes),
+      () => keysTyped().endsWith(bytes),
       () => `${JSON.stringify(bytes)} to reach the session, which got ${JSON.stringify(typed())}`,
     );
   const setSession = (alternate: boolean) => writeJson(join(root, "session.json"), { alternate, ...WIDE_SESSION });
@@ -356,6 +359,62 @@ esac
     await browser.key("y");
     await reaches("y");
     assert.ok(!typed().includes("x"), "a key pressed while disconnected is not sent later");
+  });
+
+  test("a dropped stream keeps a half-typed line, and the next claim is not stuck behind a slow send", async () => {
+    await openLive();
+    await fitted("on opening");
+    await browser.evaluate(`(() => {
+      const field = document.querySelector(".terminal-line [name=line]");
+      field.focus();
+      field.value = "half a line";
+      const real = window.fetch;
+      window.fetch = (url, init) => {
+        if (!String(url).endsWith("/terminal/input")) return real(url, init);
+        window.fetch = real;
+        return new Promise((resolve) => setTimeout(() => resolve(new Response("{}", { status: 429 })), 4000));
+      };
+    })()`);
+    await browser.tap(`.agent-terminal-head`);
+    await browser.evaluate(`document.querySelector(".xterm-helper-textarea").focus()`);
+    await browser.key("q");
+    await browser.evaluate(`document.querySelector(".terminal-line [name=line]").focus()`);
+    server.kill();
+    await browser.until(`${MODE} === "disconnected"`, "the disconnected state");
+    setSession(true);
+    await start();
+    await browser.until(`${MODE} === "live"`, "live input again", 15_000);
+    assert.equal(await browser.evaluate(`document.activeElement?.value`), "half a line");
+    await fitted("after a reconnect during a slow send");
+  });
+
+  test("a reconnect nobody is typing in leaves the size to a client that took it meanwhile", async () => {
+    await openLive();
+    await fitted("on opening");
+    server.kill();
+    await browser.until(`${MODE} === "disconnected"`, "the disconnected state");
+    writeJson(join(root, "session.json"), { alternate: true, ...OTHER_CLIENT });
+    const before = claims().length;
+    await start();
+    await browser.until(`${MODE} === "live" && /another client/i.test(${STATUS})`, "who sizes it", 15_000);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(claims().length, before);
+    assert.equal(session().cols, OTHER_CLIENT.cols);
+  });
+
+  test("a text too large to send is kept, and no Enter goes without it", async () => {
+    await openLive();
+    await browser.evaluate(`(() => {
+      const field = document.querySelector(".terminal-line [name=line]");
+      field.value = "log line\\n".repeat(10000);
+      field.form.requestSubmit();
+    })()`);
+    await browser.until(`/too large/.test(document.querySelector(".toast")?.textContent)`, "the reason");
+    assert.ok(
+      (await browser.evaluate<number>(`document.querySelector(".terminal-line [name=line]").value.length`)) > 0,
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual([typed(), pastes()], ["", []]);
   });
 
   test("a phone has a key bar, scrolls by touch and refits when turned", async () => {

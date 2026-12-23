@@ -16,10 +16,7 @@ const children = new Set<ReturnType<typeof spawn>>();
 const streams = new Map<string, { child: ReturnType<typeof spawn>; who: string; typing: boolean }>();
 const MAX_QUEUED_BYTES = 1 << 20;
 
-let stopping = false;
-
 export function stopTerminals() {
-  stopping = true;
   for (const child of children) {
     child.stdin?.end(frame(Up.detach, ""));
     child.kill();
@@ -142,7 +139,6 @@ export async function terminal(
   const ended = () => {
     clearInterval(heartbeat);
     release();
-    if (!stopping && !res.writableEnded) relay(res, Down.exit, Buffer.from("{}"));
     res.end();
   };
   let pending = Buffer.alloc(0);

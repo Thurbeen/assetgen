@@ -196,12 +196,12 @@ esac
     await unstub();
   });
 
-  test("input past the buffer cap is dropped with one toast and typing carries on", async () => {
+  test("input past the buffer cap is refused with a reason and typing carries on", async () => {
     const before = typed();
     await browser.evaluate(`${TERMINAL}.focus(); ${TERMINAL}.paste("x".repeat(70000))`);
     await browser.until(
-      `window.__toasts.some((text) => text.includes("Typing paused: the session is not keeping up"))`,
-      "the paused toast",
+      `window.__toasts.some((text) => text.includes("That text is too large to send at once"))`,
+      "the reason",
     );
     await settle();
     assert.equal(typed(), before);
@@ -250,7 +250,7 @@ esac
     const before = typed();
     await browser.key("r");
     await browser.until(
-      `document.querySelector(".terminal-status")?.textContent === "Typing stopped: the terminal refused the input · Reconnect to type again"`,
+      `document.querySelector(".terminal-status")?.textContent === "Typing stopped: the terminal refused the input · Reconnect to open it again"`,
       "the stop reason",
     );
     await browser.key("s");

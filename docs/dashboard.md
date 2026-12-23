@@ -135,14 +135,15 @@ The header always shows one state, and the line under the terminal says why:
 
 | State | Meaning |
 | --- | --- |
+| `connecting…` | The stream is opening. |
 | `live` | Keys go to the session once the terminal has the focus. |
 | `read-only` | `terminal_input` is off, so only the desktop app may type. |
 | `locked` | The browser gave no secret, or one the dashboard refused. Click to enter it. |
-| `disconnected` | The stream dropped and is trying again, or the session ended and Reconnect opens it. A key pressed now is not sent later. |
+| `disconnected` | The stream dropped and is trying again, or the session ended and Reconnect opens it. A key pressed now is not sent later; a half-typed line stays in its field. |
 
 Ctrl+V and Ctrl+Shift+V paste, several lines as one paste. Ctrl+Shift+C copies the selection; hold Shift (Option on a Mac) to select in an agent that uses the mouse. A touch screen gets a bar with Esc, Tab, Shift+Tab, Ctrl+C, the arrows and Enter, and a drag scrolls.
 
-A session has one size, shared by every client that shows it, and the client used last sets it. Opening an agent as a caller who may type gives the session the pane's size, and it follows the pane after a window resize, full width, full screen, a turned phone and a reconnect. When another client takes the size, the page draws the session at that size, with text of at least 9 px and scrolling when it does not fit, and says so; a click or a key takes the size back. A read-only viewer never sizes a session.
+A session has one size, shared by every client that shows it, and the client used last sets it. Opening an agent as a caller who may type gives the session the pane's size, and it follows the pane after a window resize, full width, full screen and a turned phone. A reconnect fits it again too, unless another client took the size meanwhile and nobody is typing here. When another client takes the size, the page draws the session at that size, with text of at least 9 px and scrolling when it does not fit, and says so; a click or a key takes the size back. A read-only viewer never sizes a session.
 
 ## Setup wizard
 

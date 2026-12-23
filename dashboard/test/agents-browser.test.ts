@@ -61,7 +61,9 @@ async function fixture(root: string, typing: boolean, stream = fakeStream) {
   writeJson(join(root, "attach.json"), {
     stream: { argv: [process.execPath, stream(root), join(root, "stdin.bin")] },
   });
-  writeJson(join(root, "gone.json"), { stream: { argv: [process.execPath, "-e", "process.exit(0)"] } });
+  writeJson(join(root, "gone.json"), {
+    stream: { argv: [process.execPath, "-e", `process.stdout.write("\\x08\\0\\0\\0\\x02{}")`] },
+  });
   writeFileSync(join(root, "secret"), SECRET);
   const fleet = join(root, "fleet");
   writeFileSync(
