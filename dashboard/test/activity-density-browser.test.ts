@@ -62,7 +62,10 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
         severity: ["major", "medium", "minor"][n % 3],
         status: n < 22 ? "requested" : "closed",
         pass: 1,
-        what: "the back view lost its handle",
+        what:
+          n === 0
+            ? `the back view lost its handle ${"and the rim drifts off the palette ".repeat(12)}`
+            : "the back view lost its handle",
         fix: `redraw the handle of ${asset}`,
       })),
     );
@@ -122,6 +125,10 @@ describe("Activity and Projects and storage at the mock-up's density, in a brows
         `[...document.querySelectorAll('.finding-row')].filter(${ON_FIRST_SCREEN}).length`,
       );
       assert.ok(rows >= (size === "desktop" ? 7 : 4), `${rows} findings on the first screen`);
+      assert.ok(
+        await browser.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth"),
+        "a long finding stays inside the page width",
+      );
       assert.deepEqual(await browser.evaluate<string[]>(SHOWN_TEXT('[role="group"][aria-label="Status"] button')), [
         "Open 22",
         "Closed 8",

@@ -1397,6 +1397,7 @@ input[type="color"] {
 }
 .finding-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 .finding-row > summary {
@@ -1408,6 +1409,10 @@ input[type="color"] {
   border-radius: 12px;
   cursor: pointer;
   list-style: none;
+}
+.finding-row > summary .finding-what {
+  flex: 1;
+  min-width: 0;
 }
 .finding-row > summary::-webkit-details-marker {
   display: none;
