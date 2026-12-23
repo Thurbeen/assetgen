@@ -258,6 +258,7 @@ export function readManifestJson(
           error?: string;
           stop?: { reason: string; at: string };
           metrics?: Record<string, unknown>;
+          inputs: Record<string, string>;
           outputs: Record<string, string>;
           provenance: Record<string, unknown>;
           params: Record<string, unknown>;

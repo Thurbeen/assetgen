@@ -10,6 +10,7 @@ import {
   sidesOf,
   viewPrompt,
 } from "../../project/index.ts";
+import { type PinnedFile, type StyleImage, styleReferences, withStyleClause } from "./style.ts";
 import type { Draw, KleinModel, KleinParams, ViewsParams } from "./schema.ts";
 
 export const KLEIN_TOOL = { name: "klein", version: "1.0.0" };
@@ -42,6 +43,9 @@ export type KleinAsset = {
   editStyle?: string;
   width?: number;
   height?: number;
+  direction?: number;
+  entries?: string[];
+  styleImages?: StyleImage[];
 };
 
 const sixteenths = (length: number) => Math.round(length / 16) * 16;
@@ -63,10 +67,15 @@ export function canvasOf(
   };
 }
 
+export const conceptDraw = (asset: KleinAsset, profile: ProjectConfig): Pick<Draw, "prompt" | "references"> => ({
+  prompt: withStyleClause(conceptPrompt(profile, asset, asset.style), asset.styleImages),
+  references: Object.keys(styleReferences(asset.styleImages)),
+});
+
 export const conceptParams = (asset: KleinAsset, profile: ProjectConfig): KleinParams => ({
   ...canvasOf(asset, profile, "draft"),
   seed: asset.seed,
-  draws: [{ output: CONCEPT_FILE, prompt: conceptPrompt(profile, asset, asset.style), references: [] }],
+  draws: [{ output: CONCEPT_FILE, ...conceptDraw(asset, profile) }],
 });
 
 export const finalConceptParams = (asset: KleinAsset, profile: ProjectConfig): KleinParams => ({
@@ -80,6 +89,9 @@ export const finalConceptParams = (asset: KleinAsset, profile: ProjectConfig): K
     },
   ],
 });
+
+export const styleInputsOf = (stage: string, { styleImages }: KleinAsset): Pick<Batch["assets"][number], "inputs"> =>
+  styleImages?.length ? { inputs: { [stage]: styleReferences(styleImages) } } : {};
 
 const viewFile = (side: Side) => `concept_${side}.png`;
 
@@ -196,6 +208,7 @@ export function kleinBatch({
     assets: assets.map((asset) => ({
       id: asset.id,
       kind: asset.kind,
+      ...styleInputsOf(CONCEPT, asset),
       params: {
         [CONCEPT]: conceptParams(asset, profile),
         ...(tier === "final" ? { [CONCEPT_FINAL]: finalConceptParams(asset, profile) } : {}),
@@ -214,7 +227,7 @@ const DEFAULT_LANE_MODELS = { previews: "klein-4b", "batch-a": "klein-base-4b" }
 export const laneModel = (profile: ProjectConfig, lane: keyof typeof DEFAULT_LANE_MODELS): KleinModel =>
   profile.workflow?.models?.[lane] ?? DEFAULT_LANE_MODELS[lane];
 
-export type PinnedFile = { file: string; sha256: string };
+export type { PinnedFile } from "./style.ts";
 
 export type BatchAAsset = KleinAsset & { reference: PinnedFile };
 

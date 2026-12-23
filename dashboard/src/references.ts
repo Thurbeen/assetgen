@@ -1,0 +1,202 @@
+import { readFileSync } from "node:fs";
+import { fileIn } from "../../core/src/bulk.ts";
+import { ContractError, parse } from "../../core/src/contract.ts";
+import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
+import { assetsByEntry, createAsset, leadingEntries, missingForStyle } from "../../core/src/references/create.ts";
+import {
+  decideDirection,
+  inForce,
+  pinsChangedSince,
+  proposeDirection,
+  readDirections,
+  waiting,
+} from "../../core/src/references/direction.ts";
+import { draftDirection } from "../../core/src/references/draft.ts";
+import { MAX_FRAMES, MAX_PIXELS, MAX_REFERENCE_BYTES, MAX_SIDE } from "../../core/src/references/images.ts";
+import {
+  type Added,
+  addReference,
+  editReference,
+  groupsOf,
+  MAX_PINNED,
+  MAX_REFERENCES,
+  readLibrary,
+  removeReference,
+  renameGroup,
+} from "../../core/src/references/library.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
+import { LIMITS, NewAsset, type Reference, REFERENCE_TYPES, ReferenceEdit } from "../../core/src/schema/references.ts";
+import { MAX_STYLE_IMAGES } from "../../core/src/workers/klein/style.ts";
+import type { Config } from "./config.ts";
+import { newestPicture, Refused } from "./review.ts";
+
+type Asked = { config: Config; agentTask?: string };
+
+const PERSON = "owner";
+const STATUS_OF: Record<string, number> = {
+  "not-found": 404,
+  "person-only": 403,
+  "too-large": 413,
+  "not-an-image": 415,
+};
+const CONFLICT = 409;
+const INPUTS = ["the entry", "the asset", "the direction"];
+
+const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
+const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
+const styleProject = (config: Config) => config.project ?? GENERIC_PROJECT;
+
+async function refusing<Result>(work: () => Result | Promise<Result>): Promise<Result> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ContractError)
+      throw INPUTS.includes(error.source)
+        ? new Refused(400, error.message, { code: "invalid" })
+        : new Refused(CONFLICT, error.message, { code: "unreadable" });
+    if (error instanceof Refusal)
+      throw new Refused(STATUS_OF[String(error.details.code)] ?? CONFLICT, error.message, error.details);
+    throw error;
+  }
+}
+
+function fieldsOf(body: unknown): Record<string, unknown> {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Refused(400, "send a JSON object");
+  return body as Record<string, unknown>;
+}
+
+function textIn(fields: Record<string, unknown>, name: string): string {
+  const value = fields[name];
+  if (typeof value !== "string" || !value) throw new Refused(400, `${name} must be text`);
+  return value;
+}
+
+const editIn = (fields: Record<string, unknown>) => parse(ReferenceEdit, fields, "the entry");
+
+const withUrls = (config: Config, entry: Reference) => {
+  const url = (name: string) => `/p/${config.id}/reference/${entry.id}/${name}`;
+  return {
+    ...entry,
+    ...(entry.picture
+      ? {
+          url: url("original"),
+          still_urls: entry.picture.stills.map(({ file }) => url(file.slice(entry.id.length + 1))),
+        }
+      : {}),
+  };
+};
+
+const answered = async (config: Config, added: Promise<Added>) => {
+  const { duplicate, ...entry } = await added;
+  return { ...withUrls(config, entry), duplicate: duplicate === true };
+};
+
+export function library({ config }: Asked) {
+  return refusing(() => {
+    const entries = readLibrary(config.store);
+    const versions = readDirections(config.store);
+    const assets = assetsByEntry(config.store);
+    return {
+      entries: entries.map((entry) => ({
+        ...withUrls(config, entry),
+        used_by: {
+          directions: versions
+            .filter(({ references }) => references.some(({ id }) => id === entry.id))
+            .map(({ version }) => version),
+          assets: assets.get(entry.id) ?? [],
+        },
+      })),
+      groups: groupsOf(entries),
+      leading: leadingEntries(config.store),
+      missing: missingForStyle(config.store),
+      limits: {
+        bytes: MAX_REFERENCE_BYTES,
+        frames: MAX_FRAMES,
+        side: MAX_SIDE,
+        pixels: MAX_PIXELS,
+        entries: MAX_REFERENCES,
+        pinned: MAX_PINNED,
+        style_images: MAX_STYLE_IMAGES,
+        types: REFERENCE_TYPES,
+        text: LIMITS,
+      },
+    };
+  });
+}
+
+export function addEntry(asked: Asked, body: unknown) {
+  const { asset, ...fields } = fieldsOf(body);
+  return refusing(() => {
+    const edit = editIn(fields);
+    const added = { ...edit, ...limitsOf(asked), by: by(asked) };
+    if (asset === undefined) return answered(asked.config, addReference(asked.config.store, added));
+    const name = textIn({ asset }, "asset");
+    const picture = newestPicture(asked.config, name);
+    if (!picture) throw new Refused(404, `the asset ${name} has no picture yet`, { code: "not-found" });
+    const bytes = readFileSync(fileIn(asked.config.store, picture));
+    return answered(asked.config, addReference(asked.config.store, { title: name, ...added, bytes, asset: name }));
+  });
+}
+
+export function uploadEntry(asked: Asked, body: unknown) {
+  const { bytes, ...fields } = fieldsOf(body);
+  if (!(bytes instanceof Uint8Array)) throw new Refused(400, "send the bytes of one file");
+  return refusing(() =>
+    answered(
+      asked.config,
+      addReference(asked.config.store, { ...editIn(fields), ...limitsOf(asked), bytes, by: by(asked) }),
+    ),
+  );
+}
+
+export function editEntry(asked: Asked, body: unknown) {
+  const { id, ...fields } = fieldsOf(body);
+  return refusing(async () =>
+    withUrls(
+      asked.config,
+      await editReference(asked.config.store, textIn({ id }, "id"), editIn(fields), limitsOf(asked)),
+    ),
+  );
+}
+
+export const removeEntry = (asked: Asked, body: unknown) =>
+  refusing(() => removeReference(asked.config.store, textIn(fieldsOf(body), "id"), limitsOf(asked)));
+
+export function renameEntries(asked: Asked, body: unknown) {
+  const { from, to } = fieldsOf(body);
+  if (typeof to !== "string" || to.trim().length > LIMITS.group)
+    throw new Refused(400, `to must be text of at most ${LIMITS.group} characters; empty dissolves the group`);
+  return refusing(() => renameGroup(asked.config.store, textIn({ from }, "from"), to, limitsOf(asked)));
+}
+
+export function direction({ config }: Asked) {
+  return refusing(() => {
+    const versions = readDirections(config.store);
+    const proposed = waiting(versions);
+    return {
+      in_force: inForce(versions) ?? null,
+      waiting: proposed ?? null,
+      pins_changed: proposed ? pinsChangedSince(proposed, readLibrary(config.store)) : false,
+      versions,
+      project_style: styleProject(config).style.concept,
+    };
+  });
+}
+
+export const directionDraft = ({ config }: Asked) => refusing(() => draftDirection(config.store, styleProject(config)));
+
+export const propose = (asked: Asked, body: unknown) =>
+  refusing(() => proposeDirection(asked.config.store, body, by(asked)));
+
+export function decide(asked: Asked, body: unknown) {
+  const { version, decision } = fieldsOf(body);
+  if (asked.agentTask)
+    throw new Refused(403, "only a person confirms or dismisses a direction", { code: "person-only" });
+  if (typeof version !== "number") throw new Refused(400, "version must be a number");
+  if (decision !== "confirmed" && decision !== "dismissed")
+    throw new Refused(400, "decision must be confirmed or dismissed");
+  return refusing(() => decideDirection(asked.config.store, version, decision, by(asked)));
+}
+
+export const newAsset = ({ config }: Asked, body: unknown) =>
+  refusing(() => createAsset(config.store, styleProject(config), parse(NewAsset, body, "the asset")));

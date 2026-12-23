@@ -61,6 +61,8 @@ APP_NOUNS = (
     "board",
     "capabilities",
     "rental",
+    "reference",
+    "direction",
 )
 APP_RUN_VERBS = ("list", "show")
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
@@ -86,7 +88,11 @@ def positionals(argv: list[str]) -> list[str]:
 def app_command(argv: list[str]) -> bool:
     noun, verb = (positionals(argv) + ["", ""])[:2]
     asks_help = any(word in ("--help", "-h") for word in argv)
-    return noun in APP_NOUNS or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
+    return (
+        noun in APP_NOUNS
+        or (noun, verb) == ("asset", "create")
+        or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
+    )
 
 
 def run_app_command(argv: list[str]) -> None:

@@ -1,0 +1,59 @@
+# Ideas and artistic direction
+
+A project keeps a library of ideas: images, GIFs, pictures of its own assets, and text. A person marks the good ones ready, pins the few that lead, and confirms an artistic direction. New assets are then drawn from both.
+
+```
+draft ideas ──a person marks ready──► ready ideas ──a person pins──► pinned ideas
+images, GIFs,                             │                              │
+assets, text                              │                 style, palette, do, do not
+                                          │                              │
+                                 chosen for one asset          a person confirms a version
+                                          │                              │
+                                          └───────► asset create ◄───────┘
+                                                         │
+                                          previews at gate 1, each recording
+                                          its reference files and direction
+```
+
+There is no page for this yet: the [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve it. The command line counts as an agent, so until the page is there a person marks ready, pins and confirms with a request that carries the page's three headers (`thurcast capabilities --json` shows each body):
+
+```sh
+curl -X POST http://127.0.0.1:8780/p/example/api/direction/decide \
+  -H "Origin: http://127.0.0.1:8780" -H "X-Thurcast-Fleet: 1" \
+  -H "X-Thurcast-Secret: $(cat ~/.config/thurcast/fleet-secret)" \
+  -H "Content-Type: application/json" -d '{"version": 1, "decision": "confirmed"}'
+```
+
+The rule keeps an honest agent out; it is not a security boundary. Whoever holds the secret can send those headers.
+
+## Ideas
+
+```sh
+thurcast reference add lamp.png --title "Street lamp" --group Harbour --take palette --take lighting
+thurcast reference add --title "Harbour at dusk" --note "Lamps on wet stone" --group Harbour
+thurcast reference add-asset kettle
+thurcast reference list
+```
+
+Every idea starts as a draft. A draft never feeds a direction or an image. An agent changes drafts only, and groups that hold only drafts; a person marks an idea ready (a text idea needs its note, a picture something to take from it) and pins at most 6 ready pictures; a text idea never leads. `--take` says what to take from a picture: `palette`, `shape`, `material`, `lighting` or `motion`; the default is palette, material and lighting.
+
+A file is judged by its bytes, never by its name or the type it is sent with: PNG, JPEG, WebP or GIF, at most 20 MB, 8192 pixels a side, 40 megapixels and 400 frames. The original is kept as it came, with its sha256, in the store's `_pipeline/references/`. The image model never gets the original: it gets stills of at most 512 pixels, drawn again from the pixels. A GIF gives up to three: its most typical frame, then the ones that differ most from it. The same file added twice answers the entry already there. A library can sit in any store; creating an asset needs one the [runner](runner.md) owns.
+
+## Direction
+
+A direction is a style sentence, a palette, what to do and what never to do. `thurcast direction draft` starts one from the style in force and the main colours of the pinned pictures; `thurcast direction propose rules.json` proposes it, and a person confirms or dismisses it. Pinning or unpinning after a proposal voids it: propose again. A direction holds about 190 words and signs in all; a longer one is refused.
+
+One style is in force at a time. The newest confirmed direction replaces `style.concept` and `style.edit` of the [project config](project-config.md) for new assets; with none confirmed, the project config applies. Every version is kept in `_pipeline/direction.json`.
+
+## Creating an asset
+
+```sh
+thurcast asset create teapot --kind prop --prompt "A round teapot"
+thurcast asset create teapot --kind prop --prompt "A round teapot" --use 1f0c2a9b7d3e
+```
+
+It queues the designs of [gate 1](image-worker.md#designs-and-gate-1). Without `--use`, the image is drawn from the pinned pictures of the direction in force; at most three stills go to the model, one per picture first. Without any idea or direction the asset is still created, and the answer lists what is missing. A project with no `project_config` uses the built-in kinds `character`, `creature`, `prop` and `icon`.
+
+The stills are copied into `<asset>/references/`, pinned by sha256, so a redo draws the same way after the idea is gone. The job's params record the prompt and the reference files, and the batch keeps the direction's version and the ids of the ideas. A text idea is kept as a link only: write what matters from it in the prompt. The image model reads 512 tokens, and what comes after is cut. A prompt estimated to be longer is refused; the estimate suits plain English, so keep rules short in other languages.
+
+A reference lends its style, not its subject: the prompt names what to take from each picture and forbids drawing the objects in it. This was checked by eye on klein 4B at one seed, with two references (a mushroom and a rocket) and two subjects (a chest and a kettle): no image drew either reference, and the kettle took their colours while the chest, whose prompt names its materials, barely changed. Look at the designs before a pick all the same.

@@ -39,6 +39,16 @@ export const OPTIONS = {
   "base-url": { type: "string" },
   ceiling: { type: "string" },
   base: { type: "string" },
+  title: { type: "string" },
+  group: { type: "string" },
+  note: { type: "string" },
+  source: { type: "string" },
+  tag: { type: "string", multiple: true },
+  take: { type: "string", multiple: true },
+  kind: { type: "string" },
+  prompt: { type: "string" },
+  use: { type: "string", multiple: true },
+  designs: { type: "string" },
   check: { type: "boolean", default: false },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
@@ -75,6 +85,14 @@ const json = (path: string): unknown => {
     throw new Refusal(`cannot read the file ${path}: ${(error as Error).message}`);
   }
 };
+
+function fileBytes(path: string): Uint8Array {
+  try {
+    return new Uint8Array(readFileSync(path));
+  } catch (error) {
+    throw new Refusal(`cannot read the file ${path}: ${(error as Error).message}`);
+  }
+}
 
 const onRoute = <Name extends Route>(route: Name, run: (operation: (typeof ROUTES)[Name], call: Call) => unknown) => ({
   route,
@@ -460,6 +478,105 @@ COMMANDS["rental order"] = {
   run: (call) => rentalChange(call, "order", { order: call.args }),
   line: (result: { order: string[] }) => result.order.join(" "),
 };
+
+type EntryLine = { id: string; title: string; kind: string; state: string; group: string; pinned: boolean };
+
+const entryLine = ({ id, title, kind, state, group, pinned }: EntryLine) =>
+  [id, state, kind, title, ...(group ? [`(${group})`] : []), ...(pinned ? ["pinned"] : [])].join("  ");
+
+const described = ({ title, group, note, source, tag, take }: Values) => ({
+  ...(title === undefined ? {} : { title }),
+  ...(group === undefined ? {} : { group }),
+  ...(note === undefined ? {} : { note }),
+  ...(source === undefined ? {} : { source }),
+  ...(tag === undefined ? {} : { tags: tag }),
+  ...(take === undefined ? {} : { takes: take }),
+});
+
+const DESCRIBED = "--title, --group, --note, --source, --tag and --take (the last two repeat)";
+
+Object.assign(COMMANDS, {
+  "reference list": {
+    usage: "reference list",
+    help: "the project's ideas: images, GIFs, assets and text, drafts and ready, their groups and limits",
+    ...onRoute("GET /api/references", (operation, { scope }) => operation(scope())),
+    line: ({ entries }: { entries: EntryLine[] }) => entries.map(entryLine).join("\n") || "no idea yet",
+  },
+  "reference add": {
+    usage: "reference add [FILE]",
+    help: `add a PNG, JPEG, WebP or GIF, or with no file a text idea in --note; it is a draft. Also ${DESCRIBED}`,
+    run: ({ args: [file], values, scope }: Call) =>
+      file
+        ? ROUTES["POST /api/references/upload"](scope(), { ...described(values), bytes: fileBytes(file) })
+        : ROUTES["POST /api/references"](scope(), described(values)),
+    line: entryLine,
+  },
+  "reference add-asset": {
+    usage: "reference add-asset ASSET",
+    help: "add the newest picture of an asset of this project, as a draft",
+    ...onRoute("POST /api/references", (operation, { args: [asset], values, scope }) =>
+      operation(scope(), { ...described(values), asset }),
+    ),
+    line: entryLine,
+  },
+  "reference edit": {
+    usage: "reference edit ID",
+    help: `change a draft: ${DESCRIBED}; only a person marks it ready or pins it, in the app`,
+    ...onRoute("POST /api/references/edit", (operation, { args: [id], values, scope }) =>
+      operation(scope(), { ...described(values), id }),
+    ),
+    line: entryLine,
+  },
+  "reference remove": {
+    usage: "reference remove ID",
+    help: "remove a draft and its files; assets drawn from it keep their own copy",
+    ...onRoute("POST /api/references/remove", (operation, { args: [id], scope }) => operation(scope(), { id })),
+    line: ({ removed }: { removed: string }) => `removed ${removed}`,
+  },
+  "reference group": {
+    usage: "reference group FROM TO",
+    help: 'rename a group of ideas; TO "" dissolves it',
+    ...onRoute("POST /api/references/group", (operation, { args: [from, to], scope }) =>
+      operation(scope(), { from, to }),
+    ),
+    line: ({ group, entries }: { group: string; entries: number }) => `${entries} in ${group || "no group"}`,
+  },
+  "direction show": {
+    usage: "direction show",
+    help: "the artistic direction in force, the one waiting for a person, and every earlier version",
+    ...onRoute("GET /api/direction", (operation, { scope }) => operation(scope())),
+    line: (result: { in_force: { version: number } | null; waiting: { version: number } | null }) =>
+      `in force: ${result.in_force?.version ?? "none"}; waiting: ${result.waiting?.version ?? "none"}`,
+  },
+  "direction draft": {
+    usage: "direction draft",
+    help: "the start of a direction: the style in force and the main colours of the pinned pictures; saves nothing",
+    ...onRoute("GET /api/direction/draft", (operation, { scope }) => operation(scope())),
+    line: (rules: unknown) => JSON.stringify(rules, null, 1),
+  },
+  "direction propose": {
+    usage: "direction propose FILE",
+    help: 'propose a direction, a JSON file as "direction draft" prints it; only a person confirms it, in the app',
+    run: ({ args: [file], scope }: Call) => ROUTES["POST /api/direction/propose"](scope(), json(file as string)),
+    line: ({ version }: { version: number }) => `direction ${version} waits for a person`,
+  },
+  "asset create": {
+    usage: "asset create NAME",
+    help: "queue the first designs of an asset, drawn with the direction in force: --kind, --prompt, and optionally --use ID (repeats) for other ready ideas than the pinned ones, --designs N, --seed N",
+    ...onRoute("POST /api/assets/create", (operation, { args: [id], values, scope }) =>
+      operation(scope(), {
+        id,
+        kind: values.kind ?? "",
+        prompt: values.prompt ?? "",
+        ...(values.use === undefined ? {} : { entries: values.use }),
+        ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
+        ...(values.designs === undefined ? {} : { designs: Number(values.designs) }),
+      }),
+    ),
+    line: ({ batch, missing }: { batch: string; missing: string[] }) =>
+      [`batch ${batch} queued`, ...missing.map((what) => `missing: ${what}`)].join("\n"),
+  },
+} satisfies Record<string, Command>);
 
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];
 

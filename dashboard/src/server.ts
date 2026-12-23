@@ -1,6 +1,7 @@
 import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
-import { ROUTES, type Scope, summary } from "./api.ts";
+import { once } from "node:events";
+import { PERSONAL_WRITES, ROUTES, type Scope, summary } from "./api.ts";
 import { AGENT_TASK_HEADER } from "../../core/src/capabilities.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -13,7 +14,9 @@ import { envVar } from "../../core/src/compat.ts";
 import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
 import { agentAccess, agentTaskKind, fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
-import { caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
+import { audit, caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
+import { MAX_REFERENCE_BYTES, tooLarge } from "../../core/src/references/images.ts";
+import { referenceFile } from "../../core/src/references/library.ts";
 import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
 import { detect, saveProgress } from "./onboarding.ts";
@@ -228,16 +231,22 @@ function events(snapshot: () => string, req: IncomingMessage, res: ServerRespons
   req.on("close", () => clearInterval(timer));
 }
 
-async function readBody(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<string> {
+async function readBytes(
+  req: IncomingMessage,
+  limit: number,
+  tooMuch = new Refused(413, "request too large"),
+): Promise<Buffer> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new Refused(413, "request too large");
+    if (size > limit) throw tooMuch;
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
+
+const readBody = async (req: IncomingMessage, limit = MAX_BODY_BYTES) => (await readBytes(req, limit)).toString("utf8");
 
 function sameOrigin(origin: string | undefined, host: string | undefined): boolean {
   if (origin === undefined) return true;
@@ -266,23 +275,58 @@ async function answer(res: ServerResponse, run: () => unknown) {
   }
 }
 
-async function postJson(
-  req: IncomingMessage,
-  res: ServerResponse,
-  record: (body: unknown) => Promise<unknown>,
-  limit = MAX_BODY_BYTES,
-) {
+async function answerPost(req: IncomingMessage, res: ServerResponse, record: () => Promise<unknown>) {
   if (!sameOrigin(req.headers.origin, req.headers.host))
     return sendJson(res, 403, { error: "cross-origin request refused" });
-  if (!req.headers["content-type"]?.startsWith("application/json")) return sendJson(res, 415, { error: "send JSON" });
   try {
-    const entry = await record(JSON.parse(await readBody(req, limit)));
-    sendJson(res, 200, entry);
+    sendJson(res, 200, await record());
   } catch (error) {
     if (error instanceof Refused) return sendJson(res, error.status, { error: error.message, ...error.details });
     if (error instanceof SyntaxError) return sendJson(res, 400, { error: "invalid JSON" });
     throw error;
   }
+}
+
+const postJson = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  record: (body: unknown) => Promise<unknown>,
+  limit = MAX_BODY_BYTES,
+) =>
+  answerPost(req, res, async () => {
+    if (!req.headers["content-type"]?.startsWith("application/json")) throw new Refused(415, "send JSON");
+    return record(JSON.parse(await readBody(req, limit)));
+  });
+
+const MOST_BYTES_DISCARDED = 10 * MAX_REFERENCE_BYTES;
+
+async function discarded(req: IncomingMessage) {
+  req.resume();
+  await once(req, "end");
+}
+
+function refusedAsTooLarge(size?: number) {
+  const { message, details } = tooLarge(size);
+  return new Refused(413, message, details);
+}
+
+async function uploadedBytes(req: IncomingMessage, res: ServerResponse): Promise<Uint8Array> {
+  const size = Number(req.headers["content-length"]);
+  if (size > MAX_REFERENCE_BYTES) {
+    res.setHeader("Connection", "close");
+    if (size <= MOST_BYTES_DISCARDED) await discarded(req);
+    throw refusedAsTooLarge(size);
+  }
+  return new Uint8Array(await readBytes(req, MAX_REFERENCE_BYTES, refusedAsTooLarge()));
+}
+
+function describedIn(query: URLSearchParams) {
+  const words = ["title", "group", "note", "source"].filter((name) => query.has(name));
+  return {
+    ...Object.fromEntries(words.map((name) => [name, query.get(name)])),
+    ...(query.has("tag") ? { tags: query.getAll("tag") } : {}),
+    ...(query.has("take") ? { takes: query.getAll("take") } : {}),
+  };
 }
 
 async function fleetRoute(config: Config, action: string, url: URL, req: IncomingMessage, res: ServerResponse) {
@@ -318,15 +362,68 @@ type PersonAction = (
   agentTask: string | undefined,
 ) => Promise<unknown>;
 
-async function personRoute(what: string, config: Config, req: IncomingMessage, res: ServerResponse, act: PersonAction) {
-  if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  if (headerOf(req, "x-thurcast-fleet") !== "1")
-    return sendJson(res, 403, { error: `a ${what} request must come from the dashboard page` });
+function personOf(what: string, config: Config, req: IncomingMessage, res: ServerResponse) {
+  if (headerOf(req, "x-thurcast-fleet") !== "1") {
+    sendJson(res, 403, { error: `a ${what} request must come from the dashboard page` });
+    return undefined;
+  }
   const control = config.fleet?.control;
   const who = control && caller(req, control);
-  if (!control || !who)
-    return sendJson(res, 401, { error: "an allowed tailnet login or the dashboard secret is needed" });
-  await postJson(req, res, async (body) => act(control, who, body, agentTaskOf(req)));
+  if (control && who) return { control, who };
+  sendJson(res, 401, {
+    error: "an allowed tailnet login or the dashboard secret is needed",
+    code: "secret-required",
+  });
+  return undefined;
+}
+
+async function personRoute(what: string, config: Config, req: IncomingMessage, res: ServerResponse, act: PersonAction) {
+  if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
+  const person = personOf(what, config, req, res);
+  if (!person) return;
+  await postJson(req, res, async (body) => act(person.control, person.who, body, agentTaskOf(req)));
+}
+
+const NAMING_FIELDS = ["id", "version", "decision", "from", "to", "state", "pinned"];
+
+function namedIn({ agentTask }: Scope, body: unknown): string[] {
+  const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  const named = NAMING_FIELDS.filter((name) => name in fields).map((name) => `${name}=${JSON.stringify(fields[name])}`);
+  return [...(agentTask ? [agentTask] : []), ...named.map((word) => word.slice(0, 200))];
+}
+
+type PersonalWrite = keyof typeof PERSONAL_WRITES;
+const isPersonalWrite = (route: string): route is PersonalWrite => Object.hasOwn(PERSONAL_WRITES, route);
+
+async function personalWrite(route: PersonalWrite, scope: Scope, url: URL, req: IncomingMessage, res: ServerResponse) {
+  const person = personOf("Library", scope.config, req, res);
+  if (!person) return;
+  const write = async (body: unknown) => {
+    const record = (code: number) => audit(person.control, person.who, route, namedIn(scope, body), code);
+    try {
+      const result = await ROUTES[route](scope, body);
+      record(0);
+      return result;
+    } catch (error) {
+      record(1);
+      throw error;
+    }
+  };
+  if (route !== "POST /api/references/upload") return await postJson(req, res, write);
+  await answerPost(req, res, async () =>
+    write({ ...describedIn(url.searchParams), bytes: await uploadedBytes(req, res) }),
+  );
+}
+
+function sendReference(config: Config, res: ServerResponse, path: string) {
+  const [id = "", name = ""] = path.split("/");
+  const file = referenceFile(config.store, id, name);
+  if (!file || !existsSync(file.path)) return send(res, 404, "text/plain", "not found");
+  send(res, 200, file.type, readFileSync(file.path), {
+    "Cache-Control": "private, max-age=86400",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+  });
 }
 
 const settingsRoute = (
@@ -490,6 +587,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await personRoute("Start a run", config, req, res, (control, who, body, agentTask) =>
           startRun(dashboard, config, control, who, body, agentTask),
         );
+      const route = `${req.method} ${path}`;
+      if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);
       if (!config.fleet && path === "/api/fleet") return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
@@ -518,6 +617,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return send(res, 200, "application/manifest+json; charset=utf-8", JSON.stringify(webManifest(dashboard)));
       if (path === "/api/settings") return await answer(res, () => ROUTES["GET /api/settings"](scope));
       if (path === "/api/capabilities") return await answer(res, () => ROUTES["GET /api/capabilities"]());
+      if (path === "/api/references") return await answer(res, () => ROUTES["GET /api/references"](scope));
+      if (path === "/api/direction") return await answer(res, () => ROUTES["GET /api/direction"](scope));
+      if (path === "/api/direction/draft") return await answer(res, () => ROUTES["GET /api/direction/draft"](scope));
+      if (path.startsWith("/reference/")) return sendReference(config, res, path.slice(11));
       if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
       if (path === "/api/inbox") return await answer(res, () => ROUTES["GET /api/inbox"](scope));

@@ -202,6 +202,44 @@ export const CAPABILITIES: Capability[] = [
     file: "_pipeline/palette-proposals.json",
     routes: ["GET /api/palette", "POST /api/palette/proposals"],
   }),
+  entry("assets.ideas", "assets", "Collect images, GIFs, assets and written ideas as drafts, in groups", {
+    file: "_pipeline/references.json and _pipeline/references/",
+    commands: [
+      "reference list",
+      "reference add [FILE] --title TEXT",
+      "reference add-asset ASSET",
+      "reference edit ID --note TEXT",
+      "reference remove ID",
+      "reference group FROM TO",
+    ],
+    routes: [
+      "GET /api/references",
+      "GET /reference/PATH",
+      "POST /api/references",
+      "POST /api/references/upload",
+      "POST /api/references/edit",
+      "POST /api/references/remove",
+      "POST /api/references/group",
+    ],
+    limit: "an agent changes drafts only: a person marks an idea ready and pins it; a write needs the dashboard secret",
+  }),
+  entry("assets.direction", "assets", "Propose and confirm the artistic direction new assets are drawn with", {
+    file: "_pipeline/direction.json",
+    commands: ["direction show", "direction draft", "direction propose FILE"],
+    routes: [
+      "GET /api/direction",
+      "GET /api/direction/draft",
+      "POST /api/direction/propose",
+      "POST /api/direction/decide",
+    ],
+    limit: "only a person confirms or dismisses a direction",
+  }),
+  entry("assets.create", "assets", "Queue the first designs of a new asset, drawn from the ready ideas", {
+    file: "_pipeline/queue/previews-ASSET.json",
+    commands: ["asset create NAME --kind KIND --prompt TEXT --use ID"],
+    routes: ["POST /api/assets/create"],
+    limit: "needs a store the runner owns; at most three pictures lend their style to one image",
+  }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",
@@ -400,6 +438,17 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
+  "POST /api/assets/create": '{"id":"ASSET","kind":"KIND","prompt":"TEXT","entries?":["ID"],"seed?":1,"designs?":3}',
+  "POST /api/direction/decide": '{"version":1,"decision":"confirmed|dismissed"}',
+  "POST /api/direction/propose":
+    '{"style":"TEXT","palette":[{"name":"NAME","hex":"#rrggbb"}],"do":["TEXT"],"dont":["TEXT"]}',
+  "POST /api/references":
+    '{"title?":"TEXT","group?":"TEXT","note?":"TEXT","source?":"TEXT","tags?":["TEXT"],"takes?":["palette|shape|material|lighting|motion"],"state?":"draft|ready","pinned?":false,"asset?":"ASSET"}',
+  "POST /api/references/edit": '{"id":"ID","title?":"TEXT","note?":"TEXT","state?":"draft|ready","pinned?":true}',
+  "POST /api/references/group": '{"from":"TEXT","to":"TEXT"}',
+  "POST /api/references/remove": '{"id":"ID"}',
+  "POST /api/references/upload":
+    '"the bytes of one file, with ?title=TEXT&group=TEXT&note=TEXT&source=TEXT&tag=TEXT&take=palette"',
   "POST /api/batches/resume": '{"batch":"BATCH"}',
   "POST /api/batches/stop-after": '{"batch":"BATCH","stage?":"STAGE"}',
   "POST /api/decisions":

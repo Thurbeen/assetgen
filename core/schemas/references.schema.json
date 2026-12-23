@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/references.schema.json",
+  "type": "object",
+  "required": ["version", "entries"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "state",
+          "group",
+          "tags",
+          "takes",
+          "note",
+          "source",
+          "pinned",
+          "added_at",
+          "added_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{12}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "kind": {
+            "enum": ["image", "gif", "asset", "text"],
+            "description": "image: a still; gif: an animated image; asset: a picture of an asset of this store; text: an idea in words"
+          },
+          "state": {
+            "enum": ["draft", "ready"],
+            "description": "a draft never feeds a direction, an image or a proposed asset; only a ready entry does"
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "the idea it belongs to; empty when it stands alone"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "maxItems": 12,
+            "uniqueItems": true
+          },
+          "takes": {
+            "type": "array",
+            "items": {
+              "enum": ["palette", "shape", "material", "lighting", "motion"],
+              "description": "what to take from the reference"
+            },
+            "uniqueItems": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "what to take from the picture, or the idea itself on a text entry"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "where it comes from: a link, a person, an asset"
+          },
+          "picture": {
+            "type": "object",
+            "required": ["file", "sha256", "type", "bytes", "width", "height", "frames", "stills"],
+            "properties": {
+              "file": {
+                "$ref": "common.schema.json#/$defs/store_path"
+              },
+              "sha256": {
+                "$ref": "common.schema.json#/$defs/sha256"
+              },
+              "type": {
+                "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"],
+                "description": "read from the file's own bytes"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "stills": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["file", "sha256"],
+                  "properties": {
+                    "file": {
+                      "$ref": "common.schema.json#/$defs/store_path"
+                    },
+                    "sha256": {
+                      "$ref": "common.schema.json#/$defs/sha256"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "a PNG frame of the reference, made from its pixels only, in _pipeline/references/"
+                },
+                "minItems": 1,
+                "description": "the most representative frame first; the image model is given these, never the original"
+              }
+            },
+            "additionalProperties": false,
+            "description": "the original file, kept as it came, and its stills; absent on a text entry"
+          },
+          "pinned": {
+            "type": "boolean",
+            "description": "one of the few that lead the direction; a ready picture only"
+          },
+          "added_at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          },
+          "added_by": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Reference library",
+  "description": "_pipeline/references.json: the drafts and ready images, GIFs, assets and written ideas that set a project's artistic direction"
+}
