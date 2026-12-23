@@ -1,4 +1,5 @@
 export const ICONS = {
+  ideas: "lightbulb",
   home: "house",
   overview: "layout-dashboard",
   palette: "palette",

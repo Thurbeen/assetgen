@@ -42,8 +42,8 @@ export function missingForStyle(store: string): string[] {
   const ready = library.filter(({ state }) => state === "ready");
   const direction = inForce(readDirections(store));
   return [
-    ...(library.length === 0 ? ["the reference library is empty"] : []),
-    ...(library.length > 0 && ready.length === 0 ? ["every library entry is still a draft"] : []),
+    ...(library.length === 0 ? ["no idea yet"] : []),
+    ...(library.length > 0 && ready.length === 0 ? ["every idea is still a draft"] : []),
     ...(direction ? [] : ["no artistic direction is confirmed: the project's own style text is used"]),
   ];
 }

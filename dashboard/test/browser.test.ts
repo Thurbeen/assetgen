@@ -11,6 +11,7 @@ const ACTIVITY_READY = "document.querySelector('#gpu .chart') && !document.query
 const READY: Record<string, string> = {
   "/pipeline": "document.querySelector('.workflow-simple')",
   "/overview": ACTIVITY_READY,
+  "/ideas": "document.querySelector('#main .empty-state')",
   "/monitor": ACTIVITY_READY,
   "/monitor/qa": "document.querySelector('.finding')",
   "/review": "document.querySelector('.inbox-item')",
@@ -47,6 +48,7 @@ const DRAWN_ASSETS = [
   "rusted_gate",
 ];
 const SIDEBAR_ROUTES: Record<string, string> = {
+  Ideas: "/ideas",
   Pipeline: "/pipeline",
   Review: "/review",
   Assets: "/assets",
@@ -372,7 +374,7 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
-  test("on a phone the five places and Settings are one tap away, with no menu button", async () => {
+  test("on a phone every place is one tap away, with no menu button", async () => {
     for (const viewport of barred) {
       for (const route of ["/pipeline", "/monitor/qa", "/settings"]) {
         await at(viewport, route);
@@ -384,7 +386,7 @@ describe("thurcast dashboard in a browser", {
             small: shown.map((e) => [e.dataset.entry, e.getBoundingClientRect()]).filter(([, r]) => r.width < ${MIN_TOUCH_TARGET} || r.height < ${MIN_TOUCH_TARGET}).map(([n]) => n) };
         })()`);
         assert.equal(bar.menus, 0, `${viewport.name} ${route}: no menu button`);
-        for (const place of ["Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"])
+        for (const place of ["Ideas", "Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"])
           assert.ok(bar.entries.includes(place), `${viewport.name} ${route}: ${place} shows`);
         assert.ok(bar.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
         assert.deepEqual(bar.small, [], `${viewport.name} ${route}: every entry is a full touch target`);

@@ -12,6 +12,7 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as (typeof VIEWPORTS)[number];
 
 const PLACES: [string, string][] = [
+  ["Ideas", "/ideas"],
   ["Pipeline", "/pipeline"],
   ["Review", "/review"],
   ["Assets", "/assets"],

@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -29,7 +38,10 @@ const LINES = `(() => { const b = ${TERM}.buffer.active; return Array.from({ len
 const FOCUSED = `document.activeElement?.closest(${JSON.stringify(PANE)})`;
 
 const chromium = findChromium();
-const writeJson = (path: string, data: unknown) => writeFileSync(path, JSON.stringify(data));
+const writeJson = (path: string, data: unknown) => {
+  writeFileSync(`${path}.partial`, JSON.stringify(data));
+  renameSync(`${path}.partial`, path);
+};
 
 type Size = { rows: number; cols: number };
 
