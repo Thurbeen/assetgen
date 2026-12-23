@@ -197,7 +197,8 @@ test("the longest direction that can be confirmed still draws every kind from th
       pinned: true,
       by,
     });
-  const rule = "wide flat areas of one warm tone beside small areas of one cold tone, with soft worn edges and no outline";
+  const rule =
+    "wide flat areas of one warm tone beside small areas of one cold tone, with soft worn edges and no outline";
   const rulesOf = (count: number) => ({ ...RULES, do: Array.from({ length: count }, () => rule) });
   let longest = 0;
   while (promptTokens(rulesText(rulesOf(longest + 1))) <= 190) longest++;
