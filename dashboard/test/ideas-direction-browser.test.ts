@@ -278,6 +278,17 @@ describe("the Direction tab", {
     await browser.until("!document.querySelector('#direction-style')", "the fields to go");
   });
 
+  test("fields nobody typed in close without a question, even after a newer proposal", async () => {
+    await lead("Lagoon", "#19827d");
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("edit")}')`);
+    await browser.clickAt(button("edit"));
+    await proposeDirection(store, { ...RULES, style: "Neon." }, "agent painter");
+    await browser.until(`/v2 was proposed/.test(${MAIN})`, "the notice", 15_000);
+    await browser.clickAt(button("edit-stop"));
+    await browser.until(`!document.querySelector('#direction-style') && /Neon/.test(${MAIN})`, "the newer proposal");
+  });
+
   test("a direction in force can still be changed when no idea is ready any more", async () => {
     const { id } = await lead("Lagoon", "#19827d");
     await confirm(RULES);

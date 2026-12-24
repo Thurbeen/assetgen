@@ -8,7 +8,6 @@ import { readLibrary, referencePath } from "./library.ts";
 const SAMPLE_SIDE = 48;
 const PALETTE_SIZE = 6;
 const FEWEST_COLOURS = 3;
-const SHORT_STYLE = 200;
 const LEAST_DISTANCE = 60;
 const CHANNEL_STEP = 32;
 
@@ -74,13 +73,12 @@ const lendsPalette = ({ pinned, takes }: Reference) => pinned && takes.includes(
 const wholeWords = (text: string, most: number) =>
   text.length <= most ? text : text.slice(0, text.lastIndexOf(" ", most)).slice(0, most);
 
-function shortEnough(rules: DirectionRules): DirectionRules {
+function shortEnough(rules: DirectionRules, fewestColours: number): DirectionRules {
   if (tokensOver(rules) <= 0) return rules;
   const { style, palette } = rules;
+  if (palette.length > fewestColours) return shortEnough({ ...rules, palette: palette.slice(0, -1) }, fewestColours);
   const shorter = wholeWords(style, style.length - 1);
-  if (palette.length > FEWEST_COLOURS || (palette.length && style.length <= SHORT_STYLE))
-    return shortEnough({ ...rules, palette: palette.slice(0, -1) });
-  return shorter ? shortEnough({ ...rules, style: shorter }) : rules;
+  return shorter ? shortEnough({ ...rules, style: shorter }, fewestColours) : rules;
 }
 
 export async function draftDirection(store: string, project: ProjectConfig): Promise<DirectionRules> {
@@ -90,10 +88,11 @@ export async function draftDirection(store: string, project: ProjectConfig): Pro
   const pixels = await Promise.all(stills.map(({ file }) => pixelsOf(referencePath(store, file))));
   const current = inForce(readDirections(store))?.rules;
   const sampled = mostUsed(pixels.flat()).map((colour) => ({ name: nameOf(colour), hex: hexOf(colour) }));
-  return shortEnough({
+  const draft = {
     style: wholeWords((current?.style ?? project.style.concept).trim() || GENERIC_PROJECT.style.concept, LIMITS.style),
     palette: sampled.length ? sampled : (current?.palette ?? []),
     do: current?.do ?? [],
     dont: current?.dont ?? [],
-  });
+  };
+  return shortEnough(draft, current ? 0 : FEWEST_COLOURS);
 }

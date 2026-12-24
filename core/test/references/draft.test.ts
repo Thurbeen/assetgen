@@ -65,6 +65,21 @@ test("a draft gives up colours before it gives up the style or the rules in forc
   assert.equal((await proposeDirection(store, draft, "owner")).version, 2);
 });
 
+test("a style sentence a person confirmed is never cut: the colours go first", async () => {
+  const { store } = makeWorld();
+  const styled = (rule: string) => ({
+    style: "Painted wood under a low sun. ".repeat(10).trim(),
+    palette: [],
+    do: Array(4).fill(rule),
+    dont: [],
+  });
+  let rule = "Round every corner";
+  while (tokensOver(styled(`${rule} again`)) <= 0) rule = `${rule} again`;
+  await inForce(store, styled(rule));
+  for (const hex of ["#c82828", "#19827d", "#ebcd3c"]) await lead(store, hex);
+  assert.equal((await draftDirection(store, project("Plain."))).style, styled(rule).style);
+});
+
 for (const { what, style } of [
   { what: "a blank style text", style: "  " },
   { what: "a long style text with no spaces inside", style: ` ${"wood".repeat(300)}` },

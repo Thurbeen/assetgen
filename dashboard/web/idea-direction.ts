@@ -153,6 +153,11 @@ function changedRules(): Rules | undefined {
   return same ? undefined : rules;
 }
 
+function hasTyped(): boolean {
+  const start = found?.versions.find(({ version }) => version === edited?.from);
+  return edited !== undefined && JSON.stringify(rulesOf(edited)) !== JSON.stringify(start?.rules);
+}
+
 async function confirm(version: number) {
   const rules = changedRules();
   const shown = JSON.stringify(pinned());
@@ -180,7 +185,7 @@ async function confirm(version: number) {
 
 async function stopEditing() {
   if (
-    changedRules() &&
+    hasTyped() &&
     !(await choose(
       "<h3>Drop your changes?</h3><p>What you typed is not saved. The proposal stays as it was.</p>",
       "Drop them",
@@ -196,7 +201,7 @@ async function stopEditing() {
 export function initIdeaDirection(options: { base: string; toast: (message: string, tone?: string) => void }) {
   ({ base, toast: notify } = options);
   addEventListener("beforeunload", (event) => {
-    if (edited && changedRules()) event.preventDefault();
+    if (hasTyped()) event.preventDefault();
   });
   document.addEventListener("input", ({ target }) => {
     if (!edited || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
