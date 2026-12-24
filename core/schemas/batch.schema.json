@@ -284,6 +284,17 @@
             },
             "description": "the earlier stages whose outputs are this stage's inputs"
           },
+          "takes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "description": "the outputs taken from a stage named in needs, by that stage; every output of a stage it does not name"
+          },
           "params": {
             "type": "object",
             "additionalProperties": {}

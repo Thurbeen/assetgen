@@ -90,6 +90,12 @@ const BatchStage = Type.Object(
     stage: Name,
     worker: Type.String(),
     needs: Type.Array(Name, { description: "the earlier stages whose outputs are this stage's inputs" }),
+    takes: Type.Optional(
+      MapOf(Type.Array(Type.String(), { minItems: 1 }), {
+        description:
+          "the outputs taken from a stage named in needs, by that stage; every output of a stage it does not name",
+      }),
+    ),
     params: FreeForm,
     gate: Gate,
     placement: Type.Optional(Placement),
