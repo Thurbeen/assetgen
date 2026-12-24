@@ -19,6 +19,7 @@ export type FakeBehaviour = {
   refuse_deletes: number;
   create_delay_ms: number;
   delete_delay_ms: number;
+  read_delay_ms: number;
   prices: Record<string, { secure: number; community: number }>;
   cut_transfers: number;
   cut_input_transfers: number;
@@ -110,6 +111,7 @@ const behaviour: FakeBehaviour = {
   refuse_deletes: 0,
   create_delay_ms: 0,
   delete_delay_ms: 0,
+  read_delay_ms: 0,
   prices: {},
   cut_transfers: 0,
   cut_input_transfers: 0,
@@ -440,6 +442,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     return secrets.delete(secretId) ? send(response, 204) : problem(response, 404, "Not Found", "resource not found");
   if (request.method === "GET" && path === "/pods") return send(response, 200, listPage(url));
   if (request.method === "GET" && podId) {
+    await new Promise((resolve) => setTimeout(resolve, behaviour.read_delay_ms));
     const pod = pods.get(podId);
     return pod
       ? send(response, 200, podDocument(pod, true))

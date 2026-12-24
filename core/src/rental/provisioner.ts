@@ -484,24 +484,30 @@ export function openRentals({
   ): Promise<{ url: string } | { problem: string; ended: InstanceEnd }> {
     const allowedMs = startTimeoutMs(rentals, group.spec.startup_seconds);
     const deadline = Date.now() + allowedMs;
-    for (;;) {
-      if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
-      if (takesTheStop()) return { problem: STOPPED_WAITING, ended: "stopped" };
+    const limitReached = (): { problem: string; ended: InstanceEnd } | undefined => {
       const reached = ceilingsOf(group, account).find(({ ceiling, spent }) => spent() >= ceiling);
       if (reached)
         return {
           problem: `${reached.name} ${usd(reached.ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
           ended: "budget",
         };
-      if (Date.now() >= oldestAt(record)) return { problem: tooOld(instance.id), ended: "max-age" };
+      return Date.now() >= oldestAt(record) ? { problem: tooOld(instance.id), ended: "max-age" } : undefined;
+    };
+    for (;;) {
+      if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
+      if (takesTheStop()) return { problem: STOPPED_WAITING, ended: "stopped" };
+      const limit = limitReached();
+      if (limit) return limit;
       const now = await providerOfRecord(record)
         .getInstance(instance.id)
         .catch((error: unknown) => (error instanceof ProviderError ? instance : Promise.reject(error)));
       if (!now || ["stopped", "failed", "deleted"].includes(now.status))
-        return {
-          problem: `the instance ${instance.id} ended as ${now?.status ?? "deleted"} before its worker answered`,
-          ended: "interrupted",
-        };
+        return (
+          limitReached() ?? {
+            problem: `the instance ${instance.id} ended as ${now?.status ?? "deleted"} before its worker answered`,
+            ended: "interrupted",
+          }
+        );
       const url = now.endpoints[port];
       if (now.status === "running" && url !== undefined && (await answers(`${url}${probePath}`))) return { url };
       if (Date.now() >= deadline)
