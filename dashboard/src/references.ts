@@ -125,12 +125,19 @@ function cannotCreateIn(store: string): string | null {
 
 export const origin = ({ config }: Asked, id: string) => refusing(() => ({ origin: originOf(config.store, id) }));
 
-const usualPosesOf = (project: ProjectConfig) =>
+const usualPosesOf = (project: ProjectConfig, id = "") =>
   Object.fromEntries(
     Object.keys(project.kinds).flatMap((kind) => {
-      const usual = usualPose(project, { id: "", kind });
+      const usual = usualPose(project, { id, kind });
       return usual ? [[kind, usual]] : [];
     }),
+  );
+
+const ownPosesOf = (project: ProjectConfig) =>
+  Object.fromEntries(
+    Object.entries(project.assets ?? {})
+      .filter(([, { body }]) => body)
+      .map(([id]) => [id, usualPosesOf(project, id)]),
   );
 
 export function library({ config }: Asked) {
@@ -155,6 +162,7 @@ export function library({ config }: Asked) {
       writable: letsSomeoneIn(controlOf(config)),
       kinds: Object.keys(styleProject(config).kinds),
       poses: usualPosesOf(styleProject(config)),
+      own_poses: ownPosesOf(styleProject(config)),
       cannot_create: cannotCreateIn(config.store),
       has_assets: hasAssets(config.store),
       limits: {

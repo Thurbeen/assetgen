@@ -59,7 +59,7 @@ const REDRAWN = {
   A: `standing straight and still on its two legs in an A pose: legs apart, both ${ARMS.A}`,
   T: `standing straight and still on its two legs in a T pose: legs apart, both ${ARMS.T}`,
   "four-legs":
-    "after it has come down onto all fours, standing like a bull or a horse: four legs and no arms, hooves or paws on the ground, the back level, the long body seen from the front behind the lowered head and the chest",
+    "after it has come down onto all fours and stands still: an animal on four legs and no arms, its own feet flat on the ground, each leg straight, the back level, the long body seen from the front behind the lowered head and the chest. It is the same kind of animal, as slim or as heavy as in image 1",
 } as const;
 
 const SHADOWS = {

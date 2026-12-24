@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { parseArgs } from "node:util";
 import Type from "typebox";
 import { parse } from "../contract.ts";
 import { SubjectPose } from "../schema/references.ts";
@@ -40,14 +39,16 @@ function assetList(path: string): { id: string; kind: string }[] {
   return parse(AssetList, listed, path);
 }
 
-const posedArgs = (args: string[]) =>
-  parseArgs({ args, options: { pose: { type: "string" } }, allowPositionals: true });
+function posedArgs(args: string[]): { positionals: string[]; pose?: string } {
+  const at = args.indexOf("--pose");
+  return at < 0 ? { positionals: args } : { positionals: args.toSpliced(at, 2), pose: args[at + 1] ?? "" };
+}
 
 export function runProject(args: string[]): number {
-  const { positionals, values } = posedArgs(args);
+  const { positionals, pose } = posedArgs(args);
   const [command, file, asset, kind, prompt] = positionals;
   const wanted = { check: [2, 3], rules: [4], prompts: [5] }[command ?? ""] ?? [];
-  if (!wanted.includes(positionals.length) || !file || (command === "check" && values.pose !== undefined)) {
+  if (!wanted.includes(positionals.length) || !file || (command === "check" && pose !== undefined)) {
     console.error(USAGE);
     return 2;
   }
@@ -66,7 +67,7 @@ export function runProject(args: string[]): number {
       id: asset as string,
       kind: kind as string,
       prompt: prompt as string,
-      ...(values.pose === undefined ? {} : { pose: parse(SubjectPose, values.pose, "--pose") }),
+      ...(pose === undefined ? {} : { pose: parse(SubjectPose, pose, "--pose") }),
     };
     const printed =
       command === "rules"

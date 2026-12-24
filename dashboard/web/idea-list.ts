@@ -15,7 +15,7 @@ import {
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 import { nameFrom } from "./names.ts";
-import { cannotCreate, pickIdeas, poseName } from "./new-asset.ts";
+import { cannotCreate, pickIdeas, poseName, usualPoseOf } from "./new-asset.ts";
 
 type Field = "name" | "kind" | "prompt";
 type Row = {
@@ -156,7 +156,8 @@ async function dismiss(row: Row) {
 
 async function changeIdeas(row: Row) {
   const { entries, subject, kind, pose } = row;
-  const drawn = await pickIdeas(row.name, {
+  const drawn = await pickIdeas({
+    id: row.name,
     kind,
     entries: entries.filter(isReady),
     ...(subject && isReady(subject) ? { subject } : {}),
@@ -319,7 +320,7 @@ function from({ entries, subject, kind, pose, state, name }: Row, off: string): 
       ? `<button type="button" class="btn ghost" data-action="list-ideas" aria-label="Change the ideas of ${esc(name)}"${off}>Change</button>`
       : "";
   const kept = subject && ideaOf(subject)?.title;
-  const stands = poseName(pose ?? ideaLibrary()?.poses[kind]);
+  const stands = poseName(pose ?? usualPoseOf({ id: name, kind }));
   return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer ready.</p>` : ""}</div>`;
 }
 

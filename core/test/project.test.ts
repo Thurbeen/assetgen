@@ -133,6 +133,10 @@ test("project rules prints the checklist of one asset as JSON", () => {
   const posed = [CLI, "project", "rules", written(project), "deer", "snail", "--pose", "four-legs"];
   const ofDeer = spawnSync(process.execPath, posed, { encoding: "utf8" });
   assert.match(JSON.parse(ofDeer.stdout || "{}").pose ?? ofDeer.stderr, /on all fours/);
+  const wrong = [CLI, "project", "rules", written(project), "deer", "snail", "--bad"];
+  const refused = spawnSync(process.execPath, wrong, { encoding: "utf8" });
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /^usage:/);
 });
 
 test("project prompts prints the concept, redraw and view prompts of one asset as JSON", () => {

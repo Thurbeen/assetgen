@@ -4,8 +4,8 @@ import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
 import { esc } from "./labels.ts";
 
-type Drawn = { kind: string; entries: string[]; subject?: string; pose?: string };
-type Asked = Drawn & { id: string; prompt: string };
+type Drawn = { id: string; kind: string; entries: string[]; subject?: string; pose?: string };
+type Asked = Drawn & { prompt: string };
 type Start = Partial<Asked> & { leftOut?: number };
 type Created = { asset: string; batch: string; direction: number | null };
 type Origin = {
@@ -76,14 +76,19 @@ const subjectOptions = (entries: string[], subject = ""): string =>
 const subjectField = ({ entries, subject }: Drawn) =>
   `<label class="new-asset-subject"${picturesIn(entries).length ? "" : " hidden"}>Subject <select name="subject">${subjectOptions(entries, subject)}</select><span class="muted">The asset keeps the form and colours of its subject. The other pictures and the direction give the detail and finish.</span></label>`;
 
-const usualPoseOf = (kind: string) => ideaLibrary()?.poses[kind];
+type Posed = { id: string; kind: string };
 
-function poseField({ kind, subject, pose = usualPoseOf(kind) }: Drawn): string {
-  const off = subject && usualPoseOf(kind) ? "" : " hidden";
+export const usualPoseOf = ({ id, kind }: Posed): string | undefined =>
+  (ideaLibrary()?.own_poses[id] ?? ideaLibrary()?.poses)?.[kind];
+
+function poseField({ id, kind, subject, pose }: Drawn): string {
+  const usual = usualPoseOf({ id, kind });
+  const chosen = pose ?? usual;
+  const off = subject && usual ? "" : " hidden";
   const options = Object.entries(POSES).map(
-    ([value, name]) => `<option value="${value}"${value === pose ? " selected" : ""}>${name}</option>`,
+    ([value, name]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${name}</option>`,
   );
-  return `<label class="new-asset-pose" data-kind="${esc(kind)}"${off}>Pose <select name="pose"${off ? " disabled" : ""}>${options.join("")}</select><span class="muted">A rest pose is easier to rig and animate. With more than four legs, or none, keep the subject's pose.</span></label>`;
+  return `<label class="new-asset-pose" data-id="${esc(id)}" data-kind="${esc(kind)}" data-usual="${usual ?? ""}"${off}>Pose <select name="pose"${off ? " disabled" : ""}>${options.join("")}</select><span class="muted">A rest pose is easier to rig and animate. With more than four legs, or none, keep the subject's pose.</span></label>`;
 }
 
 export const poseName = (pose: string | null | undefined): string => (pose && POSES[pose]) || "";
@@ -113,10 +118,10 @@ function form(asked: Asked, why: string, leftOut: number): string {
     ${reasonField(why)}`;
 }
 
-export async function pickIdeas(name: string, drawn: Drawn): Promise<Omit<Drawn, "kind"> | undefined> {
+export async function pickIdeas(drawn: Drawn): Promise<Omit<Drawn, "id" | "kind"> | undefined> {
   const why = tooMany(drawn.entries);
   const answered = await choose(
-    `<h3 id="${HEADING}">Ideas ${esc(name)} comes from</h3>${ideasField(drawn)}${reasonField(why)}`,
+    `<h3 id="${HEADING}">Ideas ${esc(drawn.id)} comes from</h3>${ideasField(drawn)}${reasonField(why)}`,
     "Use these",
     { className: "new-asset", labelledBy: HEADING, confirmDisabled: why !== "" },
   );
@@ -142,11 +147,15 @@ function followPose(fields: HTMLFormElement) {
   const field = fields.querySelector<HTMLElement>(".new-asset-pose");
   const select = field?.querySelector("select");
   if (!field || !select) return;
-  const before = field.dataset.kind ?? "";
-  const { kind = before, subject } = Object.fromEntries(new FormData(fields)) as Record<string, string>;
-  const usual = usualPoseOf(kind);
-  if (kind !== before && usual) select.value = usual;
-  field.dataset.kind = kind;
+  const shown = { id: field.dataset.id ?? "", kind: field.dataset.kind ?? "" };
+  const {
+    id = shown.id,
+    kind = shown.kind,
+    subject,
+  } = Object.fromEntries(new FormData(fields)) as Record<string, string>;
+  const usual = usualPoseOf({ id: nameFrom(id), kind });
+  if (usual && usual !== field.dataset.usual) select.value = usual;
+  if (usual) field.dataset.usual = usual;
   field.hidden = select.disabled = !subject || !usual;
 }
 

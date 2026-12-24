@@ -244,6 +244,9 @@ test("a row keeps the pose of its subject until its kind or its subject changes"
   await assert.rejects(edit({ kind: "prop", pose: "four-legs" }), /no pose to choose/);
   assert.equal((await edit({ kind: "character" })).pose, undefined, "another kind goes back to its usual pose");
   await edit({ kind: "creature", pose: "four-legs" });
+  const crate = readLibrary(store).find(({ title }) => title === "Crate");
+  assert.equal((await edit({ subject: crate?.id ?? "" })).pose, undefined, "another subject may have other legs");
+  await edit({ pose: "four-legs" });
   assert.equal((await edit({ subject: "" })).pose, undefined);
   const { id, name, kind, prompt, entries } = await edit({ subject: rope.id, pose: "as-drawn" });
   const shown = { id, name, kind, prompt, entries, subject: rope.id };

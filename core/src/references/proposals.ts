@@ -129,10 +129,11 @@ export const editProposal = (
     const before = openRow(proposals, id);
     const isSubjectLeftOut = !edit.subject && before.subject && edit.entries?.includes(before.subject) === false;
     const { pose: kept, ...others } = before;
-    const isAnotherKind = edit.kind !== undefined && edit.kind !== before.kind;
+    const { kind, subject } = { ...before, ...edit };
+    const isAnotherBody = kind !== before.kind || subject !== before.subject;
     const wanted = {
       ...others,
-      ...(kept && !isAnotherKind ? { pose: kept } : {}),
+      ...(kept && !isAnotherBody ? { pose: kept } : {}),
       ...edit,
       ...(isSubjectLeftOut ? { subject: "" } : {}),
     };
