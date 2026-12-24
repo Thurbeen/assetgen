@@ -56,16 +56,15 @@ async function pictureAt(path: string): Promise<Uint8Array> {
   return bytes;
 }
 
-export async function readFinalList(
-  store: string,
-  listFile: string,
-): Promise<{ images: ListedImage[]; keepPictures: () => void }> {
-  let listed: unknown;
+export function readListFile(listFile: string): unknown {
   try {
-    listed = JSON.parse(readFileSync(listFile, "utf8"));
+    return JSON.parse(readFileSync(listFile, "utf8"));
   } catch (error) {
     throw new Refusal(`cannot read the list ${listFile}: ${(error as Error).message}`);
   }
+}
+
+export function picturePinner(store: string, listFile: string) {
   const copies: Copy[] = [];
   const pinned = async (id: string, picture: string): Promise<PinnedFile> => {
     const from = sourceOf(store, listFile, picture);
@@ -77,6 +76,18 @@ export async function readFinalList(
     copies.push({ to: join(store, id, file), bytes });
     return { file, sha256 };
   };
+  const keepPictures = () => {
+    for (const { to, bytes } of copies) writeFileAtomic(to, bytes);
+  };
+  return { pinned, keepPictures };
+}
+
+export async function readFinalList(
+  store: string,
+  listFile: string,
+): Promise<{ images: ListedImage[]; keepPictures: () => void }> {
+  const listed = readListFile(listFile);
+  const { pinned, keepPictures } = picturePinner(store, listFile);
   const images: ListedImage[] = [];
   for (const row of parse(FinalList, listed, listFile).images) {
     const asked = [...(row.subject === undefined ? [] : [row.subject]), ...(row.styles ?? [])];
@@ -93,10 +104,5 @@ export async function readFinalList(
       styles: Object.fromEntries(Object.entries(pins).slice(subjects)),
     });
   }
-  return {
-    images,
-    keepPictures: () => {
-      for (const { to, bytes } of copies) writeFileAtomic(to, bytes);
-    },
-  };
+  return { images, keepPictures };
 }

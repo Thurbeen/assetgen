@@ -7,7 +7,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
           gate = workflows, large-files, lint, audit, app,
                  python-audit, typescript, python,
                  python-types, blender, klein,
-                 quadwild, private-content
+                 dense, quadwild, private-content
              ▲              ▲                  ▲
              │              │                  │
    just gate │    just gate │                  │ just <recipe>, one per job
@@ -21,6 +21,7 @@ Every check is a recipe in the [justfile](../justfile). CI, the git hooks and a 
 
 - `app`: Rust through rustup and WebKitGTK 4.1, and a display or Xvfb. It builds and launches the [desktop app](desktop-app.md).
 - `blender`: Blender 5.3.1 and Mesa, on the path or in `THURCAST_BLENDER`. It runs the [Blender worker](blender-worker.md).
+- `dense`: nothing more. It tests the [dense shape worker](dense-shapes.md) with a stand-in for ComfyUI. `just dense-comfyui`, outside the gate, posts the workflows to the real one.
 - `quadwild`: podman, or the container engine `THURCAST_CONTAINER` names. It builds the QuadWild-BiMDF image and runs the [retopo stage](retopology.md) in it.
 - The gate gives `private-content` `--range origin/main..HEAD`; CI gives it the event. See [private content](private-content.md).
 

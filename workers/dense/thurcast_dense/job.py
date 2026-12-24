@@ -1,0 +1,191 @@
+import json
+import os
+import shutil
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+from PIL import Image, ImageOps
+from thurcast_klein.contract_check import Contract
+from thurcast_klein.gpu import Sampler
+
+from .comfy import Comfy, ComfyFailed, Command, Folders, OutOfGpuMemory, Ran, started
+from .contract.dense_params import DenseJobParams
+from .contract.job import Job
+from .contract.job_result import JobResult
+from .glb import triangles_of
+from .graph import TEXTURE_SIDE, Asked, workflow_of
+from .models import WrongFile, sha256_of
+from .pins import COMFYUI_COMMIT, COMFYUI_VERSION, REPOSITORY_OF, ModelFile, files_of
+
+TOOL_NAME = "dense"
+TOOL_VERSION = "1.0.0"
+ERROR_TAIL_CHARACTERS = 500
+OPAQUE = 255
+FAULTS = (
+    ComfyFailed,
+    WrongFile,
+    RuntimeError,
+    OSError,
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    subprocess.SubprocessError,
+)
+
+
+class JobRefused(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Machine:
+    command: Callable[[], Command]
+    fetch: Callable[[list[ModelFile]], None]
+    models: Path
+    revision_prefix: str = ""
+
+
+@dataclass(frozen=True)
+class Planned:
+    job: Job
+    folder: Path
+    params: DenseJobParams
+    picture: Path
+    coarse: Path | None
+
+
+def plan(job: Job, folder: Path, contract: Contract) -> Planned:
+    tool = job["tool"]
+    if (tool["name"], tool["version"]) != (TOOL_NAME, TOOL_VERSION):
+        raise JobRefused(f"the job pins {tool['name']} {tool['version']} and this worker is {TOOL_NAME} {TOOL_VERSION}")
+    problems = contract.problems("dense-params", job["params"])
+    if problems:
+        raise JobRefused(f"the params break the dense-params schema: {'; '.join(problems)}")
+    params = cast(DenseJobParams, job["params"])
+    own = REPOSITORY_OF[params["model"]]
+    if (params["repository"], params["revision"]) != (own.name, own.revision):
+        raise JobRefused(
+            f"the job pins {params['repository']} at {params['revision']} and this worker has {own.name} at {own.revision}"
+        )
+    files: dict[str, Path] = {}
+    for name, given in job["inputs"].items():
+        path = folder / given["path"]
+        actual = sha256_of(path) if path.is_file() else "missing"
+        if actual != given["sha256"]:
+            raise JobRefused(f"the input {name} is {actual}, the job says {given['sha256']}")
+        files[name] = path
+    picture = next((path for name, path in files.items() if name.startswith("picture.")), None)
+    coarse = next((path for name, path in files.items() if name.endswith("/coarse.glb")), None)
+    if picture is None:
+        raise JobRefused("the job has no input picture")
+    if params["model"] == "direct3d-v3" and coarse is None:
+        raise JobRefused("the job refines a mesh and has no input coarse.glb")
+    return Planned(job, folder, params, picture, coarse)
+
+
+def place_inputs(planned: Planned, folders: Folders) -> bool:
+    with Image.open(planned.picture) as opened:
+        picture = ImageOps.exif_transpose(opened).convert("RGBA")
+    picture.save(folders.picture)
+    if planned.coarse is not None and planned.params["model"] == "direct3d-v3":
+        shutil.copyfile(planned.coarse, folders.coarse)
+    lowest, highest = cast(tuple[int, int], picture.getchannel("A").getextrema())
+    return lowest < OPAQUE and highest > 0
+
+
+def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peak_mib: int) -> dict[str, Any]:
+    params = planned.params
+    return {
+        "model": params["model"],
+        "resolution": params["resolution"],
+        "seed": params["seed"],
+        "picture_was_cut_out": cut_out,
+        "full_mesh_triangles": triangles_of(out / "full_mesh.glb"),
+        "mesh_triangles": triangles_of(out / "mesh.glb"),
+        **({"texture_side": TEXTURE_SIDE} if params["model"] == "trellis-2" else {}),
+        "peak_gpu_memory_mib": peak_mib,
+        "seconds": ran.seconds,
+        "sampling_seconds": ran.sampling_seconds,
+    }
+
+
+def draw(planned: Planned, machine: Machine, sampler: Sampler) -> JobResult:
+    job, params = planned.job, planned.params
+    key = job["job_key"]
+    began = time.monotonic()
+    sampler.at(key, "load")
+    machine.fetch(files_of(params["model"], params["resolution"]))
+    folders = Folders((planned.folder / "comfyui").resolve())
+    folders.prepare()
+    folders.models.rmdir()
+    folders.models.symlink_to(machine.models.resolve(), target_is_directory=True)
+    cut_out = place_inputs(planned, folders)
+    flow = workflow_of(Asked(params["model"], params["seed"], params["resolution"], params["triangles"], cut_out))
+    with started(machine.command(), folders) as comfy:
+        loaded = time.monotonic()
+        sampler.at(key, "compute")
+        ran = run_or_say_why(comfy, flow, params)
+    sampler.at(key, "io")
+    out = planned.folder / job["output_dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    for name, file in ran.files.items():
+        os.replace(file, out / name)
+    peak = max((sample["memory_mib"] for sample in sampler.samples_of(key) if sample["phase"] == "compute"), default=0)
+    measured = measurement_of(planned, ran, out, cut_out, peak)
+    (out / "measurement.json").write_text(json.dumps(measured, indent=2))
+    own = REPOSITORY_OF[params["model"]]
+    return {
+        "version": 2,
+        "job_key": key,
+        "status": "ok",
+        "outputs": {path.name: sha256_of(path) for path in sorted(out.iterdir())},
+        "metrics": {
+            "full_mesh_triangles": measured["full_mesh_triangles"],
+            "mesh_triangles": measured["mesh_triangles"],
+            "peak_vram_mib": peak,
+            "model_load_seconds": round(loaded - began, 3),
+            "draw_seconds": round(sum(ran.seconds.values()), 3),
+            "seconds": round(time.monotonic() - began, 3),
+        },
+        "model_revision": f"{machine.revision_prefix}{own.name}@{own.revision}",
+        "tool_versions": {"comfyui": f"{COMFYUI_VERSION}+{COMFYUI_COMMIT}"},
+    }
+
+
+def run_or_say_why(comfy: Comfy, flow: Any, params: DenseJobParams) -> Ran:
+    try:
+        return comfy.run(flow)
+    except OutOfGpuMemory as full:
+        raise ComfyFailed(
+            f"the GPU ran out of memory at resolution {params['resolution']} in the step {full}; "
+            "nothing was drawn at a lower resolution: queue with a larger GPU or a lower --resolution"
+        ) from full
+
+
+def failed(job: Job, error: str) -> JobResult:
+    return {
+        "version": 2,
+        "job_key": job["job_key"],
+        "status": "failed",
+        "outputs": {},
+        "metrics": {},
+        "model_revision": None,
+        "tool_versions": {},
+        "error": error[-ERROR_TAIL_CHARACTERS:],
+    }
+
+
+def run_job(job: Job, folder: Path, contract: Contract, machine: Machine, sampler: Sampler) -> JobResult:
+    try:
+        return draw(plan(job, folder, contract), machine, sampler)
+    except JobRefused as refusal:
+        return failed(job, str(refusal))
+    except FAULTS as fault:
+        return failed(job, str(fault) if isinstance(fault, ComfyFailed) else f"{type(fault).__name__}: {fault}")
+    finally:
+        shutil.rmtree(folder / "comfyui", ignore_errors=True)

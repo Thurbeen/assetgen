@@ -64,7 +64,7 @@ export function ensureStoreId(store: string): string {
 export function batchProblems(batch: Batch): string[] {
   const problems: string[] = [];
   const earlier = new Set<string>();
-  for (const { stage, worker, needs, placement } of batch.stages) {
+  for (const { stage, worker, needs, takes, placement } of batch.stages) {
     if (stage === MANIFEST)
       problems.push(`${MANIFEST} is not a stage name: the asset folder holds a file of that name`);
     if (earlier.has(stage)) problems.push(`stage ${stage} is listed twice`);
@@ -76,6 +76,8 @@ export function batchProblems(batch: Batch): string[] {
       );
     for (const need of needs)
       if (!earlier.has(need)) problems.push(`stage ${stage} needs ${need}, which is not a stage before it`);
+    for (const from of Object.keys(takes ?? {}))
+      if (!needs.includes(from)) problems.push(`stage ${stage} takes outputs of ${from}, which it does not need`);
     if (placement === "rented" && transport && !own(batch.workers, worker)?.rental)
       problems.push(
         `stage ${stage} is placed rented and its worker ${worker} has no rental block (image, gpu_type, port, startup_seconds, seconds_per_job)`,

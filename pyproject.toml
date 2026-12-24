@@ -45,12 +45,18 @@ dev = [
     "ty>=1.4.0",
 ]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff]
 line-length = 120
+
+[tool.ty.environment]
+extra-paths = ["workers/dense", "workers/klein"]
 
 [tool.ty.src]
 include = ["src", "workers"]
 
 [tool.ty.analysis]
 replace-imports-with-any = ["bpy", "bmesh", "gpu", "mathutils", "mathutils.**", "pymeshlab"]
-allowed-unresolved-imports = ["image_process", "jsonschema", "referencing", "triposg.**"]
+allowed-unresolved-imports = ["image_process", "websocket", "jsonschema", "referencing", "triposg.**"]

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/dense-params.schema.json",
+  "type": "object",
+  "required": ["model", "repository", "revision", "licence", "seed", "resolution", "triangles"],
+  "properties": {
+    "model": {
+      "enum": ["trellis-2", "direct3d-v3"],
+      "description": "trellis-2 makes a textured mesh from a picture; direct3d-v3 refines that mesh from a normal map of the same picture"
+    },
+    "repository": {
+      "type": "string",
+      "description": "where the model's files come from; the worker refuses another than its own"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "the repository's commit; the worker refuses another than its own"
+    },
+    "licence": {
+      "type": "string",
+      "description": "the licences of the model and of its image encoder"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "resolution": {
+      "type": "integer",
+      "enum": [1024, 1536],
+      "description": "the grid the shape is made on; a job that does not fit in the GPU's memory fails"
+    },
+    "triangles": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5000000,
+      "description": "the most triangles of the reduced mesh; the full mesh is kept beside it"
+    },
+    "redo_comments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "the redo comments the runner adds; the worker does not read them"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Dense job params",
+  "description": "the params of a job of the dense shape worker: one model, one seed, one picture"
+}

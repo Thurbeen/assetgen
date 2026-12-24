@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import sys
 import threading
 from http import HTTPStatus
@@ -42,8 +43,7 @@ class Invalid(Exception):
 
 
 class Worker:
-    def __init__(self, model: Model, jobs_dir: Path, contract: Contract, probe: Probe, sample_seconds: float) -> None:
-        self._model = model
+    def __init__(self, jobs_dir: Path, contract: Contract, probe: Probe, sample_seconds: float) -> None:
         self._jobs_dir = jobs_dir
         self._contract = contract
         self._probe = probe
@@ -105,7 +105,7 @@ class Worker:
         while True:
             jobs = self._waiting.get()
             try:
-                self._draw(jobs)
+                self.draw(jobs)
             except Exception as fault:  # noqa: BLE001
                 ended = f"the batch ended on {type(fault).__name__}: {fault}"
                 print(ended, file=sys.stderr, flush=True)
@@ -127,29 +127,46 @@ class Worker:
                         "error": error,
                     }
 
-    def _draw(self, jobs: list[Job]) -> None:
+    def declared(self) -> dict[str, Any]:
+        return {}
+
+    def draw(self, jobs: list[Job]) -> None:
+        raise NotImplementedError
+
+    def keep(self, job: Job, result: JobResult) -> None:
+        problems = self._contract.problems("job-result", result)
+        if problems:
+            result = {
+                "version": 2,
+                "job_key": job["job_key"],
+                "status": "failed",
+                "outputs": {},
+                "metrics": {},
+                "model_revision": None,
+                "tool_versions": {},
+                "error": f"the worker built a result that breaks the job-result schema: {'; '.join(problems)}",
+            }
+        with self._guard:
+            if self._latest.get(job["job_key"]) is job:
+                self._results[job["job_key"]] = result
+
+
+class KleinWorker(Worker):
+    def __init__(self, model: Model, jobs_dir: Path, contract: Contract, probe: Probe, sample_seconds: float) -> None:
+        super().__init__(jobs_dir, contract, probe, sample_seconds)
+        self._model = model
+
+    def declared(self) -> dict[str, Any]:
+        return declared(self._model)
+
+    def draw(self, jobs: list[Job]) -> None:
         before = self._model.loads()
         sampler = Sampler(self._probe, self._sample_seconds)
 
         posted = {job["job_key"]: job for job in jobs}
 
         def report(result: JobResult) -> None:
-            problems = self._contract.problems("job-result", result)
-            if problems:
-                result = {
-                    "version": 2,
-                    "job_key": result["job_key"],
-                    "status": "failed",
-                    "outputs": {},
-                    "metrics": {},
-                    "model_revision": None,
-                    "tool_versions": {},
-                    "error": f"the worker built a result that breaks the job-result schema: {'; '.join(problems)}",
-                }
-            key = result["job_key"]
-            with self._guard:
-                if self._latest.get(key) is posted[key]:
-                    self._results[key] = result
+            self.keep(posted[result["job_key"]], result)
 
         try:
             run_batch(
@@ -176,7 +193,7 @@ def declared(model: Model) -> dict[str, Any]:
     }
 
 
-def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
+def handler_for(worker: Worker) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             pass
@@ -237,16 +254,16 @@ def handler_for(worker: Worker, model: Model) -> type[BaseHTTPRequestHandler]:
         def _send_output(self, path: Path | None) -> None:
             if path is None or not path.is_file():
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such output"})
-            payload = path.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self.send_header("content-type", "application/octet-stream")
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+            with path.open("rb") as payload:
+                self.send_response(HTTPStatus.OK)
+                self.send_header("content-type", "application/octet-stream")
+                self.send_header("content-length", str(path.stat().st_size))
+                self.end_headers()
+                shutil.copyfileobj(payload, self.wfile, CHUNK_BYTES)
 
         def do_GET(self) -> None:
             if self.path == "/variants":
-                return self._answer(HTTPStatus.OK, declared(model))
+                return self._answer(HTTPStatus.OK, worker.declared())
             if self.path == "/gpu":
                 return self._answer(HTTPStatus.OK, {"pids": [] if worker.status()["busy"] else [os.getpid()]})
             if self.path == "/status":
@@ -290,8 +307,8 @@ def main(arguments: list[str]) -> None:
     parser.add_argument("--sample-seconds", type=float, default=1.0, help="the time between two GPU samples")
     options = parser.parse_args(arguments)
     model, probe = model_named(options.model)
-    worker = Worker(model, options.jobs_dir, Contract(options.schemas), probe, options.sample_seconds)
+    worker = KleinWorker(model, options.jobs_dir, Contract(options.schemas), probe, options.sample_seconds)
     threading.Thread(target=worker.draw_batches_forever, daemon=True).start()
-    server = ThreadingHTTPServer((options.host, options.port), handler_for(worker, model))
+    server = ThreadingHTTPServer((options.host, options.port), handler_for(worker))
     print(f"listening on http://{options.host}:{server.server_address[1]}", flush=True)
     server.serve_forever()

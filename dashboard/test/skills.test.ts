@@ -15,6 +15,7 @@ const WITHOUT_A_COMMAND: Record<string, string> = {
   "pipeline.gpu": LIVE_VIEW,
   "pipeline.events": LIVE_VIEW,
   "pipeline.adapters": MOVES_IN,
+  "pipeline.dense": MOVES_IN,
   "review.gate-2": "review approve ASSET ROUND STAGE --seed N does it",
   "review.winner": "review approve ASSET ROUND STAGE --try N does it",
   "review.images": "a person reviews images on the page until the decision commands exist",

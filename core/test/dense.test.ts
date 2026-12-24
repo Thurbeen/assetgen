@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { DryRun } from "../src/rental/dry-run.ts";
+import { readQueue } from "../src/runner/queue.ts";
+import { flatPng } from "./references/pictures.ts";
+import { cli, cliJson, makeWorld, type World } from "./runner/support.ts";
+
+const REVISION = "0123456789abcdef0123456789abcdef01234567";
+const PROJECT = {
+  name: "Fixture",
+  canvas: { width: 768, height: 1024, square_side: 1024, steps: 4 },
+  style: { concept: "plain test style", edit: "Redraw this subject." },
+  framing: "Entirely in frame, on a plain background.",
+  consistency: "Same subject, same design.",
+  front_phrases: ["facing the viewer"],
+  facing_redraws: 2,
+  pose: { humanoid: "A" },
+  kinds: { prop: { body: "object", views: ["back"] } },
+};
+
+async function listed(pictures = 3) {
+  const world = makeWorld();
+  const home = world.env.HOME ?? "";
+  const project = join(home, "project.json");
+  const list = join(home, "pictures.json");
+  const rows = await Promise.all(
+    Array.from({ length: pictures }, async (_, index) => {
+      const picture = `lantern-${index}.png`;
+      writeFileSync(join(home, picture), await flatPng(`#${(index + 16).toString(16)}5080`));
+      return { id: `lantern-${index}`, kind: "prop", picture };
+    }),
+  );
+  writeFileSync(project, JSON.stringify(PROJECT));
+  writeFileSync(list, JSON.stringify({ pictures: rows }));
+  return { world, home, project, list, rows };
+}
+
+const asked = (project: string, list: string) => [
+  "dense",
+  "queue",
+  "--project",
+  project,
+  "--list",
+  list,
+  "--revision",
+  REVISION,
+  "--hold",
+];
+
+const queueDense = (world: World, project: string, list: string, ...more: string[]) =>
+  cliJson<{ added: string; assets: string[] }>(world, ...asked(project, list), ...more);
+
+const refusedDense = (world: World, project: string, list: string, ...more: string[]) =>
+  cli(world, ...asked(project, list), ...more);
+
+test("dense queue holds a batch of both models for each picture and seed, and a dry run shows its machine and cost", async () => {
+  const { world, home, project, list } = await listed();
+
+  const queued = queueDense(world, project, list, "--seeds", "1,2");
+
+  assert.equal(queued.code, 0, queued.stderr);
+  assert.deepEqual(queued.report, { added: "dense-1", assets: ["lantern-0", "lantern-1", "lantern-2"] });
+  const [entry] = readQueue(world.store);
+  assert.equal(entry?.state, "stopped");
+  assert.deepEqual(
+    entry?.batch.stages.map(({ stage, needs, takes, gate, placement }) => ({ stage, needs, takes, gate, placement })),
+    [1, 2].flatMap((seed) => [
+      { stage: `trellis-2-seed-${seed}`, needs: [], takes: undefined, gate: "checks", placement: "rented" },
+      {
+        stage: `direct3d-v3-seed-${seed}`,
+        needs: [`trellis-2-seed-${seed}`],
+        takes: { [`trellis-2-seed-${seed}`]: ["coarse.glb"] },
+        gate: "checks",
+        placement: "rented",
+      },
+    ]),
+  );
+  assert.deepEqual(entry?.batch.stages[3]?.params, {
+    model: "direct3d-v3",
+    repository: "Comfy-Org/Direct3D-v3",
+    revision: "d6b7eb5bc6ca5909b14d58597931144b80558d91",
+    licence: "MIT; its DINOv3 image encoder: DINOv3 License",
+    seed: 2,
+    resolution: 1536,
+    triangles: 200_000,
+  });
+  const bytes = readFileSync(join(home, "lantern-0.png"));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const file = `references/${sha256.slice(0, 16)}.png`;
+  assert.deepEqual(entry?.batch.assets[0]?.inputs?.["direct3d-v3-seed-2"], { "picture.png": { file, sha256 } });
+  assert.deepEqual(readFileSync(join(world.store, "lantern-0", file)), bytes);
+  const rental = entry?.batch.workers.dense?.rental;
+  assert.deepEqual(rental?.secrets, undefined);
+  assert.ok((rental?.max_job_seconds ?? 0) > (rental?.startup_seconds ?? 0));
+  assert.match(rental?.command?.at(-1) ?? "", new RegExp(REVISION));
+
+  const dry = cliJson<DryRun>(world, "run", "--dry-run", "--batch", "dense-1");
+  const [machine] = dry.report.rentals;
+  assert.equal(machine?.gpu_type, "NVIDIA A40");
+  assert.equal(machine?.jobs, 12);
+  assert.equal(machine?.max_cost, 2);
+  assert.equal(dry.report.projected_cost.toFixed(2), "0.84");
+});
+
+test("dense queue takes the limit, the GPU, the resolution and the triangles it is given", async () => {
+  const { world, project, list } = await listed(1);
+  const options = ["--max-cost", "1.5", "--gpu", "NVIDIA L40S", "--resolution", "1024", "--triangles", "50000"];
+
+  assert.equal(queueDense(world, project, list, ...options).code, 0);
+
+  const batch = readQueue(world.store)[0]?.batch;
+  assert.equal(batch?.workers.dense?.rental?.max_cost, 1.5);
+  assert.equal(batch?.workers.dense?.rental?.gpu_type, "NVIDIA L40S");
+  assert.deepEqual(
+    batch?.stages.map(({ params }) => [params.seed, params.resolution, params.triangles]),
+    [
+      [1, 1024, 50_000],
+      [1, 1024, 50_000],
+    ],
+  );
+});
+
+for (const [what, options, says] of [
+  ["a resolution neither model has", ["--resolution", "2048"], /--resolution takes 1024 or 1536/],
+  ["a seed that is no whole number", ["--seeds", "1,x"], /--seeds takes whole numbers/],
+  ["the same seed twice", ["--seeds", "2,2"], /--seeds takes whole numbers/],
+  ["a triangle count of zero", ["--triangles", "0"], /--triangles takes a whole number/],
+  ["a limit of nothing", ["--max-cost", "0"], /--max-cost takes a number of USD above 0/],
+] as const)
+  test(`dense queue refuses ${what} and queues nothing`, async () => {
+    const { world, project, list } = await listed(1);
+
+    const refused = refusedDense(world, project, list, ...options);
+
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stderr, says);
+    assert.deepEqual(readQueue(world.store), []);
+  });
+
+test("a list whose picture is not the pinned one, or that is too long, queues nothing and copies nothing", async () => {
+  const { world, project, list, rows } = await listed(11);
+  assert.notEqual(refusedDense(world, project, list).code, 0);
+
+  writeFileSync(list, JSON.stringify({ pictures: [{ ...rows[0], sha256: "0".repeat(64) }] }));
+  const changed = refusedDense(world, project, list);
+
+  assert.notEqual(changed.code, 0);
+  assert.match(changed.stderr, /lantern-0: lantern-0\.png is [0-9a-f]{64}, the list pins 0{64}/);
+  assert.deepEqual(readQueue(world.store), []);
+  assert.equal(existsSync(join(world.store, "lantern-0")), false);
+});
+
+test("an agent cannot queue dense shapes over its cap, only hold them for a person", async () => {
+  const { world, project, list } = await listed(1);
+  world.env.FLEET_TASK = "made-up-task";
+  const unheld = asked(project, list).filter((option) => option !== "--hold");
+
+  const refused = cli(world, ...unheld);
+
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.stderr, /agent cap/);
+  assert.deepEqual(readQueue(world.store), []);
+  assert.equal(queueDense(world, project, list).code, 0);
+});

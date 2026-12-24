@@ -32,6 +32,7 @@ export type FakeBehaviour = {
   tell_secrets: boolean;
   refuse_secret_delete: boolean;
   lose_secret_answer: boolean;
+  worker_port?: number;
 };
 
 export type FakePodView = {
@@ -339,7 +340,7 @@ function addPod(body: Record<string, unknown>): Pod {
 function podDocument(pod: Pod, withRuntime: boolean) {
   const ports = pod.ports.map((port) => ({
     private: Number(port.split("/")[0]),
-    public: pod.workerPort ?? null,
+    public: behaviour.worker_port ?? pod.workerPort ?? null,
     type: port.split("/")[1] ?? "tcp",
     ip: HOST,
   }));

@@ -10,6 +10,13 @@
 - A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
 - `thurcast board show --text` says where each asset is.
 
+## Dense shapes on a rented GPU
+
+Two stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
+
+- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`.
+- `thurcast batch run BATCH --dry-run --text` prints the projected cost. Give it to the person: releasing and starting it is their decision, as for final images in [images.md](images.md).
+
 ## One asset in a work folder, without a project
 
 This loads the real models on this machine's GPU. Use it only when the person asks for one model outside a project. Concept images for ideas of a project are `thurcast asset create`, in [images.md](images.md).

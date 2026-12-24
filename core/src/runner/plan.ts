@@ -280,9 +280,21 @@ function planAsset(
       else if (upstream?.kind !== "done") blockedBy ??= `${need} is not produced yet`;
       else if (RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]])
         blockedBy ??= `${need} is ${upstream.record.state}, its gate needs ${GATE_NEEDS[gate]}`;
-      else
-        for (const [path, sha256] of Object.entries(upstream.record.outputs))
-          inputs.push({ name: `${need}/${fileWithinRound(path)}`, file: path, sha256 });
+      else {
+        const produced = Object.entries(upstream.record.outputs).map(([path, sha256]) => ({
+          output: fileWithinRound(path),
+          file: path,
+          sha256,
+        }));
+        const taken = own(definition.takes ?? {}, need);
+        const absent = taken?.find((name) => !produced.some(({ output }) => output === name));
+        if (absent !== undefined) {
+          blockedBy ??= `${need} has no output ${absent}`;
+          blockedByFailure = true;
+        }
+        for (const { output, file, sha256 } of produced)
+          if (!taken || taken.includes(output)) inputs.push({ name: `${need}/${output}`, file, sha256 });
+      }
     }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
     for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
