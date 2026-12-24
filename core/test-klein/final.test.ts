@@ -305,6 +305,22 @@ test("a pick at gate 1 leaves a held rental alone and queues its own batch", asy
   assert.deepEqual(heldAs(), before);
 });
 
+test("a preview sent back after its final image was queued rents nothing", async (t) => {
+  const { world, project, provider } = await previewed(t);
+  pick(world, "walker");
+  queueFinal(world, project);
+  recordReview(world.store, {
+    asset: "walker",
+    round: "r1",
+    stage: "preview",
+    decision: "redo",
+    comment: "another hat",
+    by: "a person",
+  });
+  cli(world, "run");
+  assert.deepEqual((await provider.state()).created, []);
+});
+
 test("a prompt is drawn as written when asked, and rewritten otherwise", async (t) => {
   const { world, project } = await previewed(t);
   pick(world, "walker");

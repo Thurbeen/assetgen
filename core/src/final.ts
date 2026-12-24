@@ -72,6 +72,7 @@ const finalModelOf = (project: ProjectConfig): FinalModel => project.workflow?.m
 
 type Source = {
   asset: KleinAsset;
+  previewRound?: string;
   redrawn: PinnedPictures;
   samples: PinnedPictures;
   size?: { width?: number; height?: number };
@@ -97,6 +98,7 @@ function pickedPreviewOf(store: string, reviews: Review[], asset: string): Sourc
   const subjects = described.subject === undefined ? 0 : 1;
   return {
     asset: described,
+    previewRound: round,
     redrawn: {
       [`${PREVIEW_STAGE}/${designFile(design)}`]: { file, sha256 },
       ...Object.fromEntries(pictures.slice(0, subjects)),
@@ -131,7 +133,7 @@ export const listedSources = (images: ListedImage[]): Source[] =>
   }));
 
 function finalAsset(project: ProjectConfig, source: Source, asWritten: boolean): Batch["assets"][number] {
-  const { asset, size } = source;
+  const { asset, previewRound, size } = source;
   const inputs = { ...source.redrawn, ...source.samples };
   const redrawn = Object.keys(source.redrawn).length as 0 | 1 | 2;
   const model = finalModelOf(project);
@@ -160,6 +162,7 @@ function finalAsset(project: ProjectConfig, source: Source, asWritten: boolean):
     id: asset.id,
     kind: asset.kind,
     brief: previewBriefOf(asset),
+    ...(previewRound === undefined ? {} : { approved: [{ stage: PREVIEW_STAGE, round: previewRound }] }),
     ...(Object.keys(inputs).length ? { inputs: { [FINAL_STAGE]: inputs } } : {}),
     params: { [FINAL_STAGE]: params },
   };

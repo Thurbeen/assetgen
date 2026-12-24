@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { startTimeoutMs } from "../../src/rental/settings.ts";
+import { chmodSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
+import { startTimeoutMs } from "../../src/rental/settings.ts";
 import type { DryRun } from "../../src/rental/dry-run.ts";
 import { rentalsReport } from "../../src/rentals-report.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
@@ -155,6 +157,21 @@ test("a machine whose runner was killed is stopped by the provider, and costs no
   assert.equal(record?.deleted_at, null);
   const dayLater = Date.now() + 24 * SECONDS_PER_HOUR * 1000;
   assert.ok(rentalsReport(world.store, dayLater).spent < PRICE_PER_HOUR / 10);
+});
+
+test("a machine whose start cannot be recorded is deleted at once", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { start_delay_ms: 1500 });
+  writeSettings(world, enabled(provider));
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+  const runner = cliStart(world, "run");
+  await until(async () => (await provider.state()).pods.length === 1, "the machine to exist");
+  const records = join(world.store, "_pipeline", "rentals", "instances");
+  await until(() => instanceRecords(world).some(({ id }) => id !== null), "the machine to be recorded");
+  chmodSync(records, 0o500);
+  t.after(() => chmodSync(records, 0o700));
+  await runner.exited;
+  assert.deepEqual((await provider.state()).pods, []);
 });
 
 test("a machine gets the start-up time its worker declares, unless a person set one", () => {

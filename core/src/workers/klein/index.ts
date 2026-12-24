@@ -28,7 +28,7 @@ export const JOBS_SENT_TOGETHER = 16;
 const KLEIN = "klein";
 const VIEWS = "views";
 const VIEWS_DRAW = "views-draw";
-const CONCEPT = "concept";
+export const CONCEPT = "concept";
 const CONCEPT_FINAL = "concept-final";
 const CONCEPT_FILE = "concept.png";
 

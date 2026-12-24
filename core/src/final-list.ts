@@ -47,15 +47,11 @@ function sourceOf(store: string, listFile: string, picture: string): string {
   return isAbsolute(picture) ? picture : resolve(dirname(listFile), picture);
 }
 
-async function pictureAt(path: string): Promise<Uint8Array | undefined> {
-  if (!PICTURES.has(extname(path).toLowerCase())) return undefined;
-  try {
-    const bytes = readFileSync(path);
-    await inspectImage(bytes);
-    return bytes;
-  } catch {
-    return undefined;
-  }
+async function pictureAt(path: string): Promise<Uint8Array> {
+  if (!PICTURES.has(extname(path).toLowerCase())) throw new Error("the name does not end like a picture's");
+  const bytes = readFileSync(path);
+  await inspectImage(bytes);
+  return bytes;
 }
 
 export async function readFinalList(
@@ -71,8 +67,9 @@ export async function readFinalList(
   const copies: Copy[] = [];
   const pinned = async (id: string, picture: string): Promise<PinnedFile> => {
     const from = sourceOf(store, listFile, picture);
-    const bytes = await pictureAt(from);
-    if (!bytes) throw new Refusal(`${id}: ${picture} is neither a ready idea nor a PNG, JPEG or WebP picture`);
+    const bytes = await pictureAt(from).catch((error: Error) => {
+      throw new Refusal(`${id}: ${picture} is neither a ready idea nor a usable PNG, JPEG or WebP: ${error.message}`);
+    });
     const sha256 = sha256Of(bytes);
     const file = `references/${sha256.slice(0, 16)}${extname(from).toLowerCase()}`;
     copies.push({ to: join(store, id, file), bytes });

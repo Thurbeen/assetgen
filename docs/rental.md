@@ -128,7 +128,7 @@ flowchart LR
 - **Deletion.** The instance is deleted once no job of its batch can start, after `idleWindowSeconds`. An instance the provider will not delete keeps counting as spend and makes `run` exit 1.
 - **Interruption.** RunPod's API has no spot instances. Any loss of the instance fails the job it ran; the next `run` rents again, and the job keys mean only that job runs again.
 - **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
-- **Local batches.** A run asks the provider nothing unless the queue holds a rented stage or an instance has no deletion on record.
+- **Local batches.** A run asks the provider nothing unless the queue holds a rented stage, an instance has no deletion on record, or a secret made for one is still to delete.
 
 ## The watchdog
 

@@ -573,8 +573,12 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const left = await deleteByName(provider, record.name).catch((failure: unknown) =>
         failure instanceof ProviderError ? undefined : Promise.reject(failure),
       );
+      const { secrets } = record;
       await forgetSecrets(record);
+      const answered = !(error instanceof ProviderError) || error.status !== undefined;
+      if (secrets && !answered) record.secrets = secrets;
       if (left === undefined) {
+        writeInstance(store, record);
         trouble(
           `the creation of ${record.name} failed and the provider could not be asked whether it exists: run thurcast rentals watchdog`,
         );
@@ -583,43 +587,52 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       close(record, "refused", left === 0 ? record.created_at : undefined);
       return { passed: error.message, record };
     }
-    record.id = instance.id;
-    if (instance.pricePerHour > 0) record.price_per_hour = instance.pricePerHour;
-    const stopTaken = isNoLaterThan(instance.stopAt, stopAt);
-    if (stopTaken) record.stop_at = stopAt;
-    save(record);
-    if (!stopTaken) {
-      await remove(record, "refused");
-      return {
-        held: `the instance ${instance.id} was deleted: ${provider.name} did not take the stop time ${stopAt}, so nothing would stop it if this machine died`,
-        record,
-      };
-    }
-    if (stopping) {
-      await remove(record, "stopped");
-      return { held: "the runner was stopped", record };
-    }
+    try {
+      record.id = instance.id;
+      if (instance.pricePerHour > 0) record.price_per_hour = instance.pricePerHour;
+      const stopTaken = isNoLaterThan(instance.stopAt, stopAt);
+      if (stopTaken) record.stop_at = stopAt;
+      save(record);
+      if (!stopTaken) {
+        await remove(record, "refused");
+        return {
+          held: `the instance ${instance.id} was deleted: ${provider.name} did not take the stop time ${stopAt}, so nothing would stop it if this machine died`,
+          record,
+        };
+      }
+      if (stopping) {
+        await remove(record, "stopped");
+        return { held: "the runner was stopped", record };
+      }
 
-    const started = await untilTheWorkerAnswers(group, account, record, instance, spec.port, probePath);
-    await forgetSecrets(record);
-    if ("problem" in started) {
-      await remove(record, started.ended);
-      return { held: started.problem, record };
+      const started = await untilTheWorkerAnswers(group, account, record, instance, spec.port, probePath);
+      if ("problem" in started) {
+        await remove(record, started.ended);
+        return { held: started.problem, record };
+      }
+      await forgetSecrets(record);
+      record.running_at = new Date().toISOString();
+      save(record);
+      const session: Session = {
+        group,
+        account,
+        record,
+        id: instance.id,
+        url: started.url,
+        given: new AbortController(),
+      };
+      sessions.set(idOf(group), session);
+      releasedRecords.delete(idOf(group));
+      deleteAtItsLimit(session);
+      return { url: started.url, pollMs: spec.poll_ms };
+    } catch (error) {
+      await provider
+        .deleteInstance(instance.id)
+        .catch((failure: Error) =>
+          trouble(`the rented instance ${record.name} (${instance.id}) could not be deleted: ${failure.message}`),
+        );
+      throw error;
     }
-    record.running_at = new Date().toISOString();
-    save(record);
-    const session: Session = {
-      group,
-      account,
-      record,
-      id: instance.id,
-      url: started.url,
-      given: new AbortController(),
-    };
-    sessions.set(idOf(group), session);
-    releasedRecords.delete(idOf(group));
-    deleteAtItsLimit(session);
-    return { url: started.url, pollMs: spec.poll_ms };
   }
 
   async function sweepIn(
@@ -644,6 +657,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         );
       else if (missingSetting(rentals) === undefined && mustAsk())
         trouble(`the provider of account ${account} was not asked which instances exist: ${error.message}`);
+      const left = records.filter((record) => accountOf(record) === account).flatMap(({ secrets = [] }) => secrets);
+      if (left.length > 0) trouble(`account ${account} still keeps the secrets ${left.join(", ")}: ${error.message}`);
       return [];
     }
     const states = batchStates();

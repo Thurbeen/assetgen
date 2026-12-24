@@ -8,7 +8,7 @@ import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./run
 import { recordReview } from "./runner/reviews.ts";
 import { missingSetting, readSettings } from "./rental/settings.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
-import { type BatchA, batchA } from "./workers/klein/index.ts";
+import { type BatchA, batchA, CONCEPT } from "./workers/klein/index.ts";
 import { type Brief, kleinAssetOf } from "./workers/klein/designs.ts";
 import type { ProjectConfig } from "./project/index.ts";
 
@@ -43,10 +43,14 @@ function refuseAnUnconfirmedReplace(store: string, { asset, round, design, repla
   );
 }
 
+const drawsConcepts = ({ batch }: QueueEntry) => batch.stages.some(({ stage }) => stage === CONCEPT);
+
 const batchAOf = (entry: QueueEntry, asset: string) =>
-  entry.batch.assets.find(
-    (spec) => spec.id === asset && (spec.approved ?? []).some((approval) => approval.stage === PREVIEW_STAGE),
-  );
+  drawsConcepts(entry)
+    ? entry.batch.assets.find(
+        (spec) => spec.id === asset && (spec.approved ?? []).some((approval) => approval.stage === PREVIEW_STAGE),
+      )
+    : undefined;
 
 const pinsOf = (spec: Batch["assets"][number] | undefined) =>
   Object.values(spec?.inputs ?? {}).flatMap((byName) => Object.values(byName).map((pin) => pin.sha256));
