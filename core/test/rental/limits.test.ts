@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { startTimeoutMs } from "../../src/rental/settings.ts";
 import { test } from "node:test";
 import type { DryRun } from "../../src/rental/dry-run.ts";
 import { rentalsReport } from "../../src/rentals-report.ts";
@@ -154,4 +155,10 @@ test("a machine whose runner was killed is stopped by the provider, and costs no
   assert.equal(record?.deleted_at, null);
   const dayLater = Date.now() + 24 * SECONDS_PER_HOUR * 1000;
   assert.ok(rentalsReport(world.store, dayLater).spent < PRICE_PER_HOUR / 10);
+});
+
+test("a machine gets the start-up time its worker declares, unless a person set one", () => {
+  assert.equal(startTimeoutMs({}, 60), 600_000);
+  assert.equal(startTimeoutMs({}, 900), 900_000);
+  assert.equal(startTimeoutMs({ startTimeoutSeconds: 120 }, 900), 120_000);
 });

@@ -22,6 +22,8 @@ node src/cli.ts final report --store ~/assets --batch final-1
 
 Without `--list`, it draws every asset with a picked preview, or each `--asset ID`. The batch limit (`--max-cost`) is 2 USD and the GPU (`--gpu`) an NVIDIA A40 unless told otherwise. The machine clones the public repository at the pushed commit `--revision`, this checkout's when absent.
 
+FLUX 3 comes with a second model that rewrites each prompt into a full scene description. Its authors advise to keep it, and the text it wrote is in the job's metrics as `captions`. `--as-written` leaves it out and draws each prompt as it is: use it when the prompts already describe the whole picture and nothing may be added.
+
 An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With `--hold` it queues the batch stopped, which rents nothing: a person presses Release on that run, then Start a run, on the Pipeline page. An agent's own release is capped as before.
 
 ## The list
@@ -45,7 +47,7 @@ An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With
 | `width`, `height` | optional, 256 to 2048 in steps of 16: they win over the project's canvas |
 | `seed` | optional, 1 when absent |
 
-A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. An unknown field is refused.
+A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. An unknown field is refused, and so is one picture given twice in a row. Nothing is copied from a list that is refused.
 
 A kind that is animated always gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. Any other kind keeps the subject's silhouette.
 

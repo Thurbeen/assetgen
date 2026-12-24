@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import Type, { type Static } from "typebox";
 import { parse } from "./contract.ts";
+import { inspectImage } from "./references/images.ts";
 import { readLibrary, referencePath, sha256Of } from "./references/library.ts";
 import { writeFileAtomic } from "./runner/files.ts";
 import { Refusal } from "./runner/queue.ts";
@@ -46,7 +47,21 @@ function sourceOf(store: string, listFile: string, picture: string): string {
   return isAbsolute(picture) ? picture : resolve(dirname(listFile), picture);
 }
 
-export function readFinalList(store: string, listFile: string): { images: ListedImage[]; keepPictures: () => void } {
+async function pictureAt(path: string): Promise<Uint8Array | undefined> {
+  if (!PICTURES.has(extname(path).toLowerCase())) return undefined;
+  try {
+    const bytes = readFileSync(path);
+    await inspectImage(bytes);
+    return bytes;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readFinalList(
+  store: string,
+  listFile: string,
+): Promise<{ images: ListedImage[]; keepPictures: () => void }> {
   let listed: unknown;
   try {
     listed = JSON.parse(readFileSync(listFile, "utf8"));
@@ -54,22 +69,31 @@ export function readFinalList(store: string, listFile: string): { images: Listed
     throw new Refusal(`cannot read the list ${listFile}: ${(error as Error).message}`);
   }
   const copies: Copy[] = [];
-  const pinned = (id: string, picture: string): PinnedPictures => {
+  const pinned = async (id: string, picture: string): Promise<PinnedFile> => {
     const from = sourceOf(store, listFile, picture);
-    const type = extname(from).toLowerCase();
-    if (!PICTURES.has(type) || !existsSync(from))
-      throw new Refusal(`${id}: ${picture} is neither a ready idea nor a PNG, JPEG or WebP file`);
-    const bytes = readFileSync(from);
+    const bytes = await pictureAt(from);
+    if (!bytes) throw new Refusal(`${id}: ${picture} is neither a ready idea nor a PNG, JPEG or WebP picture`);
     const sha256 = sha256Of(bytes);
-    const file = `references/${sha256.slice(0, 16)}${type}`;
+    const file = `references/${sha256.slice(0, 16)}${extname(from).toLowerCase()}`;
     copies.push({ to: join(store, id, file), bytes });
-    return { [file]: { file, sha256 } };
+    return { file, sha256 };
   };
-  const images = parse(FinalList, listed, listFile).images.map((row) => ({
-    row,
-    subject: row.subject === undefined ? {} : pinned(row.id, row.subject),
-    styles: Object.assign({}, ...(row.styles ?? []).map((style) => pinned(row.id, style))) as PinnedPictures,
-  }));
+  const images: ListedImage[] = [];
+  for (const row of parse(FinalList, listed, listFile).images) {
+    const asked = [...(row.subject === undefined ? [] : [row.subject]), ...(row.styles ?? [])];
+    const pins: PinnedPictures = {};
+    for (const picture of asked) {
+      const pin = await pinned(row.id, picture);
+      if (Object.hasOwn(pins, pin.file)) throw new Refusal(`${row.id}: ${picture} is given twice`);
+      pins[pin.file] = pin;
+    }
+    const subjects = row.subject === undefined ? 0 : 1;
+    images.push({
+      row,
+      subject: Object.fromEntries(Object.entries(pins).slice(0, subjects)),
+      styles: Object.fromEntries(Object.entries(pins).slice(subjects)),
+    });
+  }
   return {
     images,
     keepPictures: () => {

@@ -16,6 +16,8 @@ export type FakeBehaviour = {
   cut_input_transfers: number;
   ignore_stop_at: boolean;
   tell_secrets: boolean;
+  refuse_secret_delete: boolean;
+  lose_secret_answer: boolean;
 };
 
 export type FakePodView = {
@@ -90,6 +92,8 @@ const behaviour: FakeBehaviour = {
   cut_input_transfers: 0,
   ignore_stop_at: false,
   tell_secrets: false,
+  refuse_secret_delete: false,
+  lose_secret_answer: false,
 };
 const pods = new Map<string, Pod>();
 const secrets = new Map<string, { name: string; value: string }>();
@@ -360,9 +364,17 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
       return problem(response, 422, "Unprocessable Entity", `${name} is not a name for the secret ${value}`);
     const id = randomBytes(6).toString("hex");
     secrets.set(id, { name, value });
+    if (behaviour.lose_secret_answer) return problem(response, 500, "Internal Server Error", `${value} may be kept`);
     return send(response, 201, { id, name, createdAt: new Date().toISOString() });
   }
   const secretId = path.match(/^\/account\/secrets\/([^/]+)$/)?.[1];
+  if (request.method === "GET" && path === "/account/secrets") {
+    const asked = url.searchParams.get("name")?.toLowerCase();
+    const listed = [...secrets].map(([id, { name }]) => ({ id, name, createdAt: new Date().toISOString() }));
+    return send(response, 200, { secrets: listed.filter(({ name }) => !asked || name.toLowerCase() === asked) });
+  }
+  if (request.method === "DELETE" && secretId && behaviour.refuse_secret_delete)
+    return problem(response, 500, "Internal Server Error", "try again");
   if (request.method === "DELETE" && secretId)
     return secrets.delete(secretId) ? send(response, 204) : problem(response, 404, "Not Found", "resource not found");
   if (request.method === "GET" && path === "/pods") return send(response, 200, listPage(url));

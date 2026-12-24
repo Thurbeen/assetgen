@@ -232,7 +232,8 @@ export const RentalInstance = Type.Object(
     }),
     secrets: Type.Optional(
       Type.Array(Type.String(), {
-        description: "the ids of the provider's secrets made for this instance and not deleted yet; never their values",
+        description:
+          "the names of the provider's secrets made for this instance and not deleted yet; never their values",
       }),
     ),
     stop_at: Type.Optional(

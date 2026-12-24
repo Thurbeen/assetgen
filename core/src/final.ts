@@ -64,13 +64,14 @@ export const FINAL_MODELS: Record<FinalModel, FinalModelPin> = {
   },
 };
 
+const AS_WRITTEN: keyof typeof KLEIN_VARIANTS = "large-as-written";
+
 const DEFAULT_FINAL_MODEL: FinalModel = "flux-3-image-klein";
 
 const finalModelOf = (project: ProjectConfig): FinalModel => project.workflow?.models?.final ?? DEFAULT_FINAL_MODEL;
 
 type Source = {
   asset: KleinAsset;
-  previewRound?: string;
   redrawn: PinnedPictures;
   samples: PinnedPictures;
   size?: { width?: number; height?: number };
@@ -96,7 +97,6 @@ function pickedPreviewOf(store: string, reviews: Review[], asset: string): Sourc
   const subjects = described.subject === undefined ? 0 : 1;
   return {
     asset: described,
-    previewRound: round,
     redrawn: {
       [`${PREVIEW_STAGE}/${designFile(design)}`]: { file, sha256 },
       ...Object.fromEntries(pictures.slice(0, subjects)),
@@ -130,8 +130,8 @@ export const listedSources = (images: ListedImage[]): Source[] =>
     },
   }));
 
-function finalAsset(project: ProjectConfig, source: Source): Batch["assets"][number] {
-  const { asset, previewRound, size } = source;
+function finalAsset(project: ProjectConfig, source: Source, asWritten: boolean): Batch["assets"][number] {
+  const { asset, size } = source;
   const inputs = { ...source.redrawn, ...source.samples };
   const redrawn = Object.keys(source.redrawn).length as 0 | 1 | 2;
   const model = finalModelOf(project);
@@ -140,7 +140,7 @@ function finalAsset(project: ProjectConfig, source: Source): Batch["assets"][num
     ...canvasOf(asset, project, "final"),
     ...size,
     model,
-    variant,
+    variant: asWritten ? AS_WRITTEN : variant,
     steps,
     seed: asset.seed,
     draws: [
@@ -160,7 +160,6 @@ function finalAsset(project: ProjectConfig, source: Source): Batch["assets"][num
     id: asset.id,
     kind: asset.kind,
     brief: previewBriefOf(asset),
-    ...(previewRound === undefined ? {} : { approved: [{ stage: PREVIEW_STAGE, round: previewRound }] }),
     ...(Object.keys(inputs).length ? { inputs: { [FINAL_STAGE]: inputs } } : {}),
     params: { [FINAL_STAGE]: params },
   };
@@ -220,9 +219,13 @@ function nextRound(store: string): string {
   for (let n = 1; ; n += 1) if (!taken.has(`final-${n}`)) return `final-${n}`;
 }
 
-export type FinalRequest = FinalRental & { project: ProjectConfig; sources: Source[] };
+export type FinalRequest = FinalRental & {
+  project: ProjectConfig;
+  sources: Source[];
+  asWritten: boolean;
+};
 
-export function finalBatch(store: string, { project, sources, ...rental }: FinalRequest): Batch {
+export function finalBatch(store: string, { project, sources, asWritten, ...rental }: FinalRequest): Batch {
   const name = nextRound(store);
   return parseBatch(
     {
@@ -234,7 +237,7 @@ export function finalBatch(store: string, { project, sources, ...rental }: Final
         [WORKER]: kleinWorker({ image: WORKER_IMAGE_DIGEST, rental: finalRental(finalModelOf(project), rental) }),
       },
       stages: [{ stage: FINAL_STAGE, worker: WORKER, needs: [], params: {}, gate: "owner", placement: "rented" }],
-      assets: refusingInWords(() => sources.map((source) => finalAsset(project, source))),
+      assets: refusingInWords(() => sources.map((source) => finalAsset(project, source, asWritten))),
     },
     "the final images",
   );

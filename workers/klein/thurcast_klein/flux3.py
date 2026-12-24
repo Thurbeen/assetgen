@@ -10,6 +10,7 @@ from PIL import Image
 from .model import Canvas, Drawing, Loads, Variant
 
 TOOLS = ("torch", "diffusers", "transformers", "accelerate", "pillow")
+UPSAMPLER = "prompt_upsampler"
 UPSAMPLER_COMPONENTS = ("prompt_upsampler", "prompt_upsampler_processor")
 
 
@@ -33,6 +34,7 @@ class Flux3Klein:
     def __init__(self, name: str) -> None:
         self._name = name
         self._pipe: Any = None
+        self._loaded: Variant | None = None
         self._loads: Loads = {"encoder": 0, "denoiser": 0}
         self._captions: list[str] = []
 
@@ -55,13 +57,20 @@ class Flux3Klein:
             raise ValueError(f"this worker draws with {self._name}, the job asks for {variant.model}")
 
     def load(self, variant: Variant) -> None:
-        if self._pipe is not None:
+        if self._loaded == variant:
             return
-        from diffusers import ComponentsManager, ModularPipeline
+        if self._loaded is not None:
+            raise ValueError("this worker already holds the model for another variant: queue the variants apart")
+        from diffusers.modular_pipelines.components_manager import ComponentsManager
+        from diffusers.modular_pipelines.modular_pipeline import ModularPipeline
 
         pin = MODELS[self._name]
         manager = ComponentsManager()
         pipe = ModularPipeline.from_pretrained(pin.repo, revision=pin.revision, components_manager=manager)
+        if not variant.rewrites_prompts:
+            blocks = pipe.blocks
+            blocks.sub_blocks.pop(UPSAMPLER)
+            pipe = type(pipe)(blocks, pin.repo, components_manager=manager, revision=pin.revision)
         pipe.load_components(
             dtype={"vae": torch.float32, "default": getattr(torch, variant.dtype)},
             revision={**dict.fromkeys(UPSAMPLER_COMPONENTS, pin.upsampler_revision), "default": pin.revision},
@@ -73,6 +82,7 @@ class Flux3Klein:
         os.environ.pop("HF_TOKEN", None)
         self._loads["denoiser"] += 1
         self._pipe = pipe
+        self._loaded = variant
 
     def draw(self, variant: Variant, canvas: Canvas, drawings: Sequence[Drawing]) -> list[Image.Image]:
         torch.cuda.reset_peak_memory_stats()
@@ -90,7 +100,8 @@ class Flux3Klein:
                 output=["images", "prompt"],
             )
             images.append(drawn["images"][0])
-            self._captions.append(drawn["prompt"])
+            if variant.rewrites_prompts:
+                self._captions.append(drawn["prompt"])
         return images
 
     def captions(self) -> list[str]:

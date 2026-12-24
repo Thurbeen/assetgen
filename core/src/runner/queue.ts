@@ -101,13 +101,18 @@ export function writeEntry(store: string, entry: QueueEntry) {
   writeJsonAtomic(entryPath(store, entry.batch.name), parseQueueEntry(entry, entryPath(store, entry.batch.name)));
 }
 
-export function addToQueue(store: string, document: unknown, source = "the batch", stop?: Stop): QueueEntry {
+export function queueableBatch(store: string, document: unknown, source = "the batch"): Batch {
   assertRunnerStore(store);
   const batch = parseBatch(document, source);
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch ${batch.name} is refused: ${problems.join("; ")}`);
   if (existsSync(entryPath(store, batch.name)))
     throw new Refusal(`batch ${batch.name} is already in the queue; give the new one another name`);
+  return batch;
+}
+
+export function addToQueue(store: string, document: unknown, source?: string, stop?: Stop): QueueEntry {
+  const batch = queueableBatch(store, document, source);
   mkdirSync(queueDir(store), { recursive: true });
   const entry: QueueEntry = {
     version: 2,

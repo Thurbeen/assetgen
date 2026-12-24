@@ -33,7 +33,7 @@ A batch loads each model once: the text encoder encodes every prompt alone and l
 | --- | --- | --- |
 | `default` | 7500 MiB | int8 text encoder, nf4 transformer, float16, tiled VAE. Runs on an 8 GB card. |
 | `full` | 13312 MiB | no quantisation, bfloat16. The figure is the model card's; no card here fits it. |
-| `large` | 45000 MiB | FLUX 3 Image Klein, bfloat16, for [final images](final-images.md) on a rented GPU. Its server runs with `--model flux-3-image-klein` and serves no other model. |
+| `large` | 45000 MiB | FLUX 3 Image Klein, bfloat16, for [final images](final-images.md) on a rented GPU. Its server runs with `--model flux-3-image-klein` and serves no other model. `large-as-written` is the same without the prompt rewriter. |
 
 On a card no variant fits, the job fails before the worker is asked.
 

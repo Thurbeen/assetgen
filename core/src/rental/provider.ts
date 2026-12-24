@@ -41,8 +41,8 @@ export class ProviderError extends Error {
 export type GpuOffer = { id: string; vramMib: number };
 
 export interface ProviderSecrets {
-  create(name: string, value: string): Promise<string>;
-  delete(id: string): Promise<void>;
+  create(name: string, value: string): Promise<void>;
+  delete(name: string): Promise<void>;
   reference(name: string): string;
 }
 

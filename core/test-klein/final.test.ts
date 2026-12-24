@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { type FinalReport, FINAL_MODELS } from "../src/final.ts";
@@ -28,6 +28,7 @@ import { PROFILE, PYTHON, run, WORKER_DIR, world as emptyWorld } from "./support
 
 const A40 = "NVIDIA A40";
 const REVISION = "0123456789abcdef0123456789abcdef01234567";
+const DIGEST = `sha256:${"0".repeat(64)}`;
 const TOKEN = "hf_made_up_for_this_test";
 const PROJECT = {
   ...PROFILE,
@@ -175,6 +176,16 @@ test("a concept is made straight from a list: a file or an idea as subject, or w
   assert.match(refusedFor({ subject: "gone.png" }), /scout: gone.png is neither a ready idea nor/);
   assert.match(refusedFor({ width: 900 }), /width/);
   assert.match(refusedFor({ kind: "unknown" }), /kind unknown is not in the project/);
+  assert.match(refusedFor({ subject: "scout.png", styles: ["scout.png"] }), /scout: scout.png is given twice/);
+  mkdirSync(join(folder, "folder.png"));
+  writeFileSync(join(folder, "words.png"), "not a picture");
+  for (const subject of ["folder.png", "words.png"])
+    assert.match(refusedFor({ subject }), new RegExp(`scout: ${subject} is neither a ready idea nor`));
+  const pictured = { ...scout, subject: "scout.png" };
+  assert.match(queueRefused(world, project, "--list", listed([pictured, pictured])), /scout/);
+  world.env.FLEET_TASK = "made-up-task";
+  assert.match(refusedFor({ subject: "scout.png" }), /agent cap/);
+  delete world.env.FLEET_TASK;
   assert.equal(existsSync(join(world.store, "scout")), false);
 
   const queued = queueFinal(
@@ -238,6 +249,72 @@ test("the token reaches the machine as a secret of the provider and nothing else
   assert.match(ran.stdout, /failed .*the machine said \*\*\*/);
   for (const file of filesUnder(world.store)) assert.equal(readFileSync(file).includes(TOKEN), false, file);
   assert.doesNotMatch(ran.stdout + ran.stderr + JSON.stringify(queued), new RegExp(TOKEN));
+});
+
+test("a secret the provider would not delete is deleted by the next run or watchdog", async (t) => {
+  const { world, project, provider } = await previewed(t);
+  await provider.behave({ refuse_secret_delete: true });
+  pick(world, "walker");
+  queueFinal(world, project);
+  const first = cli(world, "run");
+  assert.match(first.stderr, /secret .* could not be deleted/);
+  const { pods, secrets } = await provider.state();
+  assert.deepEqual([pods.length, secrets.length], [0, 1]);
+
+  await provider.behave({ refuse_secret_delete: false });
+  assert.equal(cli(world, "rentals", "watchdog").code, 0);
+  assert.deepEqual((await provider.state()).secrets, []);
+});
+
+test("a secret whose creation was never answered is found by its name and deleted", async (t) => {
+  const { world, project, provider } = await previewed(t);
+  await provider.behave({ lose_secret_answer: true });
+  pick(world, "walker");
+  queueFinal(world, project);
+  const ran = cli(world, "run");
+  const { created, secrets } = await provider.state();
+  assert.deepEqual([created, secrets], [[], []]);
+  assert.doesNotMatch(ran.stdout + ran.stderr, new RegExp(TOKEN));
+});
+
+test("a pick at gate 1 leaves a held rental alone and queues its own batch", async (t) => {
+  const { world, project } = await previewed(t);
+  pick(world, "walker");
+  const { report } = queueFinal(world, project, "--hold");
+  const heldAs = () => readQueue(world.store).find(({ batch }) => batch.name === report.added);
+  const before = heldAs();
+  const { queued } = pickDesign(world.store, {
+    asset: "walker",
+    round: "r1",
+    design: 2,
+    by: "owner",
+    profile: PROJECT,
+    batchA: {
+      name: "a1",
+      project: "Fixture",
+      rental: {
+        image: `ghcr.io/example/klein-worker@${DIGEST}`,
+        gpu_type: A40,
+        port: 8188,
+        startup_seconds: 60,
+        seconds_per_job: 30,
+      },
+    },
+  });
+  assert.notEqual(queued?.batch.name, report.added);
+  assert.deepEqual(heldAs(), before);
+});
+
+test("a prompt is drawn as written when asked, and rewritten otherwise", async (t) => {
+  const { world, project } = await previewed(t);
+  pick(world, "walker");
+  const variantOf = (...more: string[]) => {
+    const { report } = queueFinal(world, project, "--hold", ...more);
+    const batch = readQueue(world.store).find((entry) => entry.batch.name === report.added)?.batch;
+    return batch?.assets.map(({ params }) => (params.final as KleinParams).variant);
+  };
+  assert.deepEqual(variantOf(), ["large"]);
+  assert.deepEqual(variantOf("--as-written"), ["large-as-written"]);
 });
 
 test("with no token nothing is rented, and the run says where to save it", async (t) => {

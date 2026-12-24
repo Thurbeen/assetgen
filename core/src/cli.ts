@@ -48,12 +48,13 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   rentals watchdog   delete every rented instance of this store that outlived the batch
                      that created it
   final queue --project FILE [--list FILE | --asset ID...] [--gpu TYPE] [--max-cost USD]
-              [--revision SHA] [--hold]
+              [--revision SHA] [--as-written] [--hold]
                      queue one rented batch of concept images: one per row of the list, or
                      else one per picked preview (of each --asset, or all of them).
                      docs/final-images.md has the list format, the default GPU and limit;
                      the machine runs the worker of the pushed commit SHA, this checkout's
-                     when absent. --hold queues it stopped, over any agent cap: nothing
+                     when absent. The model's own rewriter expands each prompt first;
+                     --as-written draws them as they are. --hold queues it stopped, over any agent cap: nothing
                      runs until it is released, by resume or on the Pipeline page
   final report --batch NAME
                      each final image with its preview, seed, reviewer and measured cost
@@ -111,6 +112,7 @@ function options() {
         list: { type: "string" },
         revision: { type: "string" },
         hold: { type: "boolean", default: false },
+        "as-written": { type: "boolean", default: false },
         base: { type: "string" },
         by: { type: "string" },
         reason: { type: "string" },
@@ -281,7 +283,7 @@ async function main(): Promise<number> {
   }
   if (command === "final" && rest.length === 1 && rest[0] === "queue") {
     const { queueFinalImages } = await import("./final-cli.ts");
-    const queued = queueFinalImages(store as string, values, agentTask, refuse);
+    const queued = await queueFinalImages(store as string, values, agentTask, refuse);
     print(queued, () => [
       `added batch ${queued.added}: ${queued.assets.length} final images; run --dry-run --batch ${queued.added} shows what it would cost`,
     ]);

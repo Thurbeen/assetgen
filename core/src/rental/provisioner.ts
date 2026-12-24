@@ -270,17 +270,17 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   async function forgetSecrets(record: RentalInstance) {
     if (!record.secrets) return;
     const kept: string[] = [];
-    for (const id of record.secrets)
+    for (const name of record.secrets)
       try {
-        await providerOfRecord(record).secrets?.delete(id);
+        await providerOfRecord(record).secrets?.delete(name);
       } catch (error) {
         if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
-        kept.push(id);
-        trouble(`the secret ${id} made for ${record.name} could not be deleted from the provider: ${error.message}`);
+        kept.push(name);
+        trouble(`the secret ${name} could not be deleted from the provider: ${error.message}`);
       }
     record.secrets = kept;
     if (kept.length === 0) delete record.secrets;
-    save(record);
+    writeInstance(store, record);
   }
 
   async function secretEnv(provider: Provider, group: RentedGroup, record: RentalInstance) {
@@ -291,8 +291,9 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       if (!provider.secrets) throw new RentalRefusal(`${provider.name} keeps no secrets, and the worker needs one`);
       secretValues.add(value);
       const kept = `${record.name}-${variable}`.replace(NOT_A_SECRET_CHARACTER, "-");
-      record.secrets = [...(record.secrets ?? []), await provider.secrets.create(kept, value)];
-      save(record);
+      record.secrets = [...(record.secrets ?? []), kept];
+      writeInstance(store, record);
+      await provider.secrets.create(kept, value);
       references[variable] = provider.secrets.reference(kept);
     }
     return references;
@@ -325,7 +326,6 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   }
 
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
-    await forgetSecrets(record);
     try {
       if (record.id === null) await deleteByName(providerOfRecord(record), record.name);
       else await providerOfRecord(record).deleteInstance(record.id);
@@ -334,9 +334,11 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       trouble(
         `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run thurcast rentals watchdog`,
       );
+      await forgetSecrets(record);
       return false;
     }
     close(record, ended);
+    await forgetSecrets(record);
     return true;
   }
 
@@ -433,7 +435,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     port: number,
     probePath: string,
   ): Promise<{ url: string } | { problem: string; ended: InstanceEnd }> {
-    const deadline = Date.now() + startTimeoutMs(rentals);
+    const allowedMs = startTimeoutMs(rentals, group.spec.startup_seconds);
+    const deadline = Date.now() + allowedMs;
     for (;;) {
       if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
       const reached = ceilingsOf(group, account).find(({ ceiling, spent }) => spent() >= ceiling);
@@ -455,7 +458,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       if (now.status === "running" && url !== undefined && (await answers(`${url}${probePath}`))) return { url };
       if (Date.now() >= deadline)
         return {
-          problem: `the instance ${instance.id} did not start within ${rentals.startTimeoutSeconds ?? startTimeoutMs(rentals) / 1000} s`,
+          problem: `the instance ${instance.id} did not start within ${allowedMs / 1000} s`,
           ended: "start-timeout",
         };
       await sleep(pollMs(rentals));
@@ -566,11 +569,11 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         ...(spec.env === undefined && spec.secrets === undefined ? {} : { env: { ...spec.env, ...secrets } }),
       });
     } catch (error) {
-      await forgetSecrets(record);
       if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
       const left = await deleteByName(provider, record.name).catch((failure: unknown) =>
         failure instanceof ProviderError ? undefined : Promise.reject(failure),
       );
+      await forgetSecrets(record);
       if (left === undefined) {
         trouble(
           `the creation of ${record.name} failed and the provider could not be asked whether it exists: run thurcast rentals watchdog`,
@@ -673,15 +676,14 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         continue;
       }
       swept.push({ name: instance.name, id: instance.id, reason });
-      if (record) await forgetSecrets(record);
       if (record) closeNow({ ...record, id: record.id ?? instance.id }, "watchdog");
     }
     if (alone)
       for (const record of open)
-        if (!all.some((instance) => instance.name === record.name)) {
-          await forgetSecrets(record);
+        if (!all.some((instance) => instance.name === record.name))
           close(record, "watchdog", record.id === null ? record.created_at : undefined);
-        }
+    for (const record of readInstances(store))
+      if (record.secrets && record.deleted_at !== null && accountOf(record) === account) await forgetSecrets(record);
     return swept;
   }
 
@@ -694,7 +696,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
 
     isLive: (group: RentedGroup) => sessions.has(idOf(group)),
 
-    hasOpenRecords: (): boolean => readInstances(store).some((record) => record.deleted_at === null),
+    hasOpenRecords: (): boolean => readInstances(store).some((record) => record.deleted_at === null || record.secrets),
 
     deferredStages(group: RentedGroup, plans: StagePlan[]): Map<string, string> {
       const deferred = new Map<string, string>();
@@ -846,7 +848,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       batchStates: () => ReadonlyMap<string, BatchState>,
     ): Promise<Swept[]> {
       const records = readInstances(store);
-      const open = records.filter((record) => record.deleted_at === null);
+      const open = records.filter((record) => record.deleted_at === null || record.secrets);
       const [first] = orderedAccounts(rentals);
       const asked = new Set([...orderedAccounts(rentals).map((account) => account.id), ...open.map(accountOf)]);
       if (asked.size === 0 && mustAsk && missingSetting(rentals) === undefined)

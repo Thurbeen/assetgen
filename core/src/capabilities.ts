@@ -185,7 +185,7 @@ export const CAPABILITIES: Capability[] = [
     "Draw concept images on a rented GPU, from a list or from picked previews, and see their cost",
     {
       core: [
-        "final queue --project FILE [--list FILE] [--asset ID] [--gpu TYPE] [--hold] [--max-cost USD]",
+        "final queue --project FILE [--list FILE] [--asset ID] [--gpu TYPE] [--as-written] [--hold] [--max-cost USD]",
         "final report --batch NAME",
       ],
       limit: AGENT_CAP,

@@ -78,9 +78,6 @@ export function queueBatch(store: string, raw: unknown, file: string, agentTask:
   return addToQueue(store, batch, file);
 }
 
-export const queueForAPerson = (store: string, batch: Batch, source: string, reason: string) =>
-  addToQueue(store, batch, source, { reason, at: new Date().toISOString() });
-
 export function resumeCapped(store: string, name: string, agentTask: string | undefined) {
   const stopped = readQueue(store).find((entry) => entry.batch.name === name)?.batch;
   if (stopped) refuseOverAgentCap(store, stopped.stages, stopped.assets.length, agentTask);

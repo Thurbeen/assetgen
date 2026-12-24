@@ -184,8 +184,8 @@ export function providerFor(rentals: RentalSettings | undefined, env: NodeJS.Pro
 }
 
 export const idleWindowMs = (rentals: RentalSettings) => (rentals.idleWindowSeconds ?? 0) * 1000;
-export const startTimeoutMs = (rentals: RentalSettings) =>
-  (rentals.startTimeoutSeconds ?? DEFAULT_START_TIMEOUT_SECONDS) * 1000;
+export const startTimeoutMs = (rentals: RentalSettings, declaredSeconds: number) =>
+  (rentals.startTimeoutSeconds ?? Math.max(DEFAULT_START_TIMEOUT_SECONDS, declaredSeconds)) * 1000;
 export const maxInstanceSeconds = (rentals: RentalSettings) =>
   rentals.maxInstanceSeconds ?? DEFAULT_MAX_INSTANCE_SECONDS;
 export const pollMs = (rentals: RentalSettings) => rentals.pollMs ?? DEFAULT_POLL_MS;

@@ -46,7 +46,9 @@ const Pod = Type.Object({
   runtime: Type.Optional(Type.Union([Type.Object({ ports: Type.Optional(Type.Array(Port)) }), Type.Null()])),
 });
 
-const Secret = Type.Object({ id: Type.String({ minLength: 1 }) });
+const SecretList = Type.Object({
+  secrets: Type.Array(Type.Object({ id: Type.String({ minLength: 1 }), name: Type.String() })),
+});
 
 const ListedPod = Type.Object({ id: Type.String({ minLength: 1 }), name: Type.String() });
 
@@ -61,6 +63,8 @@ const GpuType = Type.Object({
 });
 
 const CatalogGpu = Type.Object({ id: Type.String({ minLength: 1 }), memory: Type.Number({ minimum: 0 }) });
+
+const SECRETS = "/account/secrets";
 
 export type RunpodOptions = ProviderOptions & { pageSize?: number };
 
@@ -197,13 +201,18 @@ export function runpod(options: RunpodOptions): Provider {
 
     secrets: {
       create: guarded(async (name: string, value: string) => {
-        const path = "/account/secrets";
-        return (await read(Secret, "POST", path, await call("POST", path, { name, value }))).id;
+        const response = await call("POST", SECRETS, { name, value });
+        if (!response.ok)
+          throw new ProviderError(`RunPod answered ${response.status} to POST ${SECRETS}`, response.status);
       }),
-      delete: guarded(async (id: string) => {
-        const path = `/account/secrets/${encodeURIComponent(id)}`;
-        const response = await call("DELETE", path);
-        if (!response.ok && response.status !== NOT_FOUND) throw await refusal("DELETE", path, response);
+      delete: guarded(async (name: string) => {
+        const listed = `${SECRETS}?name=${encodeURIComponent(name)}`;
+        const { secrets } = await read(SecretList, "GET", listed, await call("GET", listed));
+        for (const { id } of secrets.filter((secret) => secret.name === name)) {
+          const path = `${SECRETS}/${encodeURIComponent(id)}`;
+          const response = await call("DELETE", path);
+          if (!response.ok && response.status !== NOT_FOUND) throw await refusal("DELETE", path, response);
+        }
       }),
       reference: (name: string) => `{{ RUNPOD_SECRET_${name} }}`,
     },

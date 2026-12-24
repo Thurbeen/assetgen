@@ -27,7 +27,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | `rentals.agentCap` | `0` | The most one run that an agent starts may be estimated to cost on rented GPUs, in USD. A run over it, or a rented run with no cost history yet, is refused with the estimate and the cap named, and costs nothing. At `0` an agent never starts a rental on its own. Local runs are never capped. See [estimates](#estimates-and-the-agent-cap). |
 | `rentals.minComputeShare` | none | A batch whose compute share of its billed seconds is under this (0 to 1) opens a finding. |
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
-| `rentals.startTimeoutSeconds` | `600` | How long a new instance may take before its worker answers; past it, it is deleted. |
+| `rentals.startTimeoutSeconds` | `600`, or the worker's `startup_seconds` when that is longer | How long a new instance may take before its worker answers; past it, it is deleted. |
 | `rentals.maxInstanceSeconds` | 14400 | The most seconds an instance may exist. The provider is told to stop it then, the runner deletes it, and so does the watchdog. |
 | `rentals.pollMs` | `1000` | How often a starting instance is asked for its state. |
 | `rentals.baseUrl` | `https://api.runpod.io/v2` | Version 2 only: the API of the one RunPod account. The API key is sent to whatever URL is set here. |
@@ -114,7 +114,7 @@ flowchart LR
 
 - The batch, the instance record and the provenance hold the secret's name, never its value, and the runner masks the value in every result and error.
 - A run whose secret is not saved rents nothing and says so.
-- The account secret is deleted when the worker answers, and also when the machine fails or is deleted. The watchdog deletes one that a dead runner left.
+- The account secret is deleted when the worker answers, and also when the machine fails or is deleted. Its name is in the instance record before it is made, so the next run or the watchdog finds and deletes one that was left.
 - The account's own API key is never sent to a machine.
 
 ## What the runner does
