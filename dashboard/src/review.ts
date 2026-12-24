@@ -13,6 +13,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { fileIn } from "../../core/src/bulk.ts";
 import { promisify } from "node:util";
+import { type DrawnAs, drawnAs } from "../../core/src/references/create.ts";
 import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
 import type { Config, Notify } from "./config.ts";
 import { coverageRows, readJson, records, rigPoseViewOfFile, strings, VIEW_ORDER, viewOfFile } from "./monitor.ts";
@@ -319,7 +320,7 @@ function rigPoseImages(
   return { round: `${RIG_POSE_ROUND}${conceptRound}:${drawnIn.join("+")}`, views };
 }
 
-function rigPoseItems(config: Config, history: Map<string, Decision[]>): ReviewItem[] {
+function rigPoseItems(config: Config, history: Map<string, Decision[]>, drawn: Map<string, DrawnAs>): ReviewItem[] {
   return coverageRows(config).flatMap((row) => {
     const images = row.round ? rigPoseImages(config, row.id, row.round) : undefined;
     if (!images) return [];
@@ -337,7 +338,9 @@ function rigPoseItems(config: Config, history: Map<string, Decision[]>): ReviewI
       newest: Math.max(...Object.values(images.views).map((v) => statSync(fileIn(config.store, v.path)).mtimeMs)),
       ...(last ? { last } : {}),
       history: rigHistory,
-      ...(knowsKind(config, row.kind) ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind }) } : {}),
+      ...(knowsKind(config, row.kind)
+        ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind, ...drawn.get(row.id) }) }
+        : {}),
     };
     return [item];
   });
@@ -352,7 +355,8 @@ export function reviewState(config: Config) {
   );
   const history = new Map<string, Decision[]>();
   for (const entry of decisions(config)) history.set(entry.asset, [...(history.get(entry.asset) ?? []), entry]);
-  const rigPose = rigPoseItems(config, history);
+  const drawn = drawnAs(config.store);
+  const rigPose = rigPoseItems(config, history, drawn);
   for (const [asset, entries] of history)
     history.set(
       asset,
@@ -390,7 +394,9 @@ export function reviewState(config: Config) {
       newest: Math.max(...Object.values(views).map((v) => statSync(fileIn(config.store, v.path)).mtimeMs)),
       last: forRound.at(-1),
       history: assetHistory,
-      ...(knowsKind(config, row.kind) ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind }) } : {}),
+      ...(knowsKind(config, row.kind)
+        ? { rules: viewChecklist(config.project, { id: row.id, kind: row.kind, ...drawn.get(row.id) }) }
+        : {}),
     };
     const everyImageApproved = Object.values(views).every((v) => approved.still.has(v.sha));
     if (item.last?.decision === "approved" || (!item.last && everyImageApproved))

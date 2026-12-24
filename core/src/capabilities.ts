@@ -448,13 +448,14 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
-  "POST /api/proposals": '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID"}]}',
+  "POST /api/proposals":
+    '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn"}]}',
   "POST /api/proposals/create":
-    '{"rows":[{"id":"ID","name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID"}]}',
+    '{"rows":[{"id":"ID","name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn"}]}',
   "POST /api/proposals/edit":
-    '{"id":"ID","name?":"NAME","kind?":"KIND","prompt?":"TEXT","entries?":["ID"],"subject?":"ID","state?":"proposed|dismissed"}',
+    '{"id":"ID","name?":"NAME","kind?":"KIND","prompt?":"TEXT","entries?":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn","state?":"proposed|dismissed"}',
   "POST /api/assets/create":
-    '{"id":"ASSET","kind":"KIND","prompt":"TEXT","entries?":["ID"],"subject?":"ID","seed?":1,"designs?":3}',
+    '{"id":"ASSET","kind":"KIND","prompt":"TEXT","entries?":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn","seed?":1,"designs?":3}',
   "POST /api/direction/decide": '{"version":1,"decision":"confirmed|dismissed"}',
   "POST /api/direction/propose":
     '{"style":"TEXT","palette":[{"name":"NAME","hex":"#rrggbb"}],"do":["TEXT"],"dont":["TEXT"]}',

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileIn } from "../../core/src/bulk.ts";
 import { ContractError, parse } from "../../core/src/contract.ts";
-import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
+import { GENERIC_PROJECT, type ProjectConfig, usualPose } from "../../core/src/project/index.ts";
 import {
   assetsByEntry,
   createAsset,
@@ -125,6 +125,14 @@ function cannotCreateIn(store: string): string | null {
 
 export const origin = ({ config }: Asked, id: string) => refusing(() => ({ origin: originOf(config.store, id) }));
 
+const usualPosesOf = (project: ProjectConfig) =>
+  Object.fromEntries(
+    Object.keys(project.kinds).flatMap((kind) => {
+      const usual = usualPose(project, { id: "", kind });
+      return usual ? [[kind, usual]] : [];
+    }),
+  );
+
 export function library({ config }: Asked) {
   return refusing(() => {
     if (!existsSync(config.store)) throw new Refusal("this project's store folder cannot be found");
@@ -146,6 +154,7 @@ export function library({ config }: Asked) {
       missing: missingForStyle(config.store),
       writable: letsSomeoneIn(controlOf(config)),
       kinds: Object.keys(styleProject(config).kinds),
+      poses: usualPosesOf(styleProject(config)),
       cannot_create: cannotCreateIn(config.store),
       has_assets: hasAssets(config.store),
       limits: {

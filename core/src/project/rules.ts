@@ -1,6 +1,7 @@
+import type { SubjectPose } from "../schema/references.ts";
 import { type Body, type Kind, type ProjectConfig, parseProject, SIDES, type Side, type View } from "./schema.ts";
 
-export type ProjectAsset = { id: string; kind: string; prompt: string; subject?: string };
+export type ProjectAsset = { id: string; kind: string; prompt: string; subject?: string; pose?: SubjectPose };
 
 export type ViewRule = { camera: string; facing: string; prompt: string };
 
@@ -51,6 +52,16 @@ const POSES = {
     "Neutral rig-ready rest pose: standing still, every limb visible and apart from the body and from the other limbs, tail and wings clear of the body, not an action pose.",
 } as const;
 
+const ON_ALL_FOURS =
+  "Neutral rig-ready rest pose: standing still on all fours, four legs and no arms, the back level, every leg straight under the body and apart from the others, tail and wings clear of the body, not an action pose.";
+
+const REDRAWN = {
+  A: `standing straight and still on its two legs in an A pose: legs apart, both ${ARMS.A}`,
+  T: `standing straight and still on its two legs in a T pose: legs apart, both ${ARMS.T}`,
+  "four-legs":
+    "after it has come down onto all fours, standing like a bull or a horse: four legs and no arms, hooves or paws on the ground, the back level, the long body seen from the front behind the lowered head and the chest",
+} as const;
+
 const SHADOWS = {
   none: "No cast shadow on the ground or the background: the subject shows only its own shading.",
   ground: "A soft shadow on the ground right under the subject, and its own shading.",
@@ -94,7 +105,7 @@ export function kindOf(project: ProjectConfig, kind: string): Kind {
   return found;
 }
 
-type AssetRef = Pick<ProjectAsset, "id" | "kind">;
+type AssetRef = Pick<ProjectAsset, "id" | "kind" | "subject" | "pose">;
 
 const ownRules = (project: ProjectConfig, asset: string) =>
   project.assets && Object.hasOwn(project.assets, asset) ? project.assets[asset] : undefined;
@@ -121,11 +132,27 @@ export function poseRule(project: ProjectConfig, asset: AssetRef): string | unde
   const body = bodyOf(project, asset);
   if (!animated || body === "object") return undefined;
   if (body === "rider") return riderPose(project.pose.humanoid);
+  if (asset.pose === "four-legs") return ON_ALL_FOURS;
+  if (asset.pose === "two-legs") return POSES[project.pose.humanoid];
   return body === "humanoid" ? POSES[project.pose.humanoid] : POSES.creature;
 }
 
-const posedAsDrawn = (project: ProjectConfig, asset: ProjectAsset): string | undefined =>
-  asset.subject === undefined ? poseRule(project, asset) : undefined;
+export function usualPose(project: ProjectConfig, asset: AssetRef): SubjectPose | undefined {
+  const body = bodyOf(project, asset);
+  if (!kindOf(project, asset.kind).animated || body === "object" || body === "rider") return undefined;
+  return body === "humanoid" ? "two-legs" : "as-drawn";
+}
+
+export function redrawnPose(project: ProjectConfig, { pose }: Pick<ProjectAsset, "pose">): string | undefined {
+  if (pose === "two-legs") return REDRAWN[project.pose.humanoid];
+  return pose === "four-legs" ? REDRAWN[pose] : undefined;
+}
+
+const keepsItsPose = ({ subject, pose = subject === undefined ? undefined : "as-drawn" }: AssetRef) =>
+  pose === "as-drawn";
+
+const posedAsDrawn = (project: ProjectConfig, asset: AssetRef): string | undefined =>
+  keepsItsPose(asset) ? undefined : poseRule(project, asset);
 
 const joined = (...parts: (string | undefined)[]) =>
   parts
@@ -143,16 +170,20 @@ function flatRule(project: ProjectConfig, asset: AssetRef): string | undefined {
   return onAField(project, asset) ? FLAT_ON_A_FIELD : FLAT;
 }
 
-const frontRules = (project: ProjectConfig, asset: ProjectAsset) => [
+const frontRules = (project: ProjectConfig, asset: ProjectAsset, pose = posedAsDrawn(project, asset)) => [
   VIEW_RULES.front.prompt,
   flatRule(project, asset),
-  posedAsDrawn(project, asset),
+  pose,
   sentence(framingRule(project, asset)),
   shadowOf(project, asset),
 ];
 
 export const conceptPrompt = (project: ProjectConfig, asset: ProjectAsset, style = project.style.concept): string =>
-  joined(sentence(asset.prompt), ...frontRules(project, asset), style);
+  joined(
+    sentence(asset.prompt),
+    ...frontRules(project, asset, asset.subject === undefined ? posedAsDrawn(project, asset) : ""),
+    style,
+  );
 
 export const redrawPrompt = (project: ProjectConfig, asset: ProjectAsset, editStyle = project.style.edit): string =>
   joined(editStyle, sentence(asset.prompt), ...frontRules(project, asset));
@@ -233,7 +264,8 @@ const ruleEntry = (view: View): ViewRuleEntry => ({
 });
 
 export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChecklist {
-  const pose = poseRule(project, asset);
+  const pose = posedAsDrawn(project, asset);
+  const rigPose = poseRule(project, asset);
   const flat = flatRule(project, asset);
   const shadow = shadowOf(project, asset);
   const reason = ownRules(project, asset.id)?.reason;
@@ -249,7 +281,13 @@ export function viewChecklist(project: ProjectConfig, asset: AssetRef): ViewChec
     ...(shadow ? { shadow } : {}),
     ...(shadow && (project.shadow ?? "none") === "none" ? { shadow_on_approved: SHADOW_ON_APPROVED } : {}),
     ...(rigViews.length
-      ? { rig_pose: { views: rigViews.map(ruleEntry), ...(pose ? { pose } : {}), against: RIG_POSE_AGAINST } }
+      ? {
+          rig_pose: {
+            views: rigViews.map(ruleEntry),
+            ...(rigPose ? { pose: rigPose } : {}),
+            against: RIG_POSE_AGAINST,
+          },
+        }
       : {}),
     ...(reason ? { reason } : {}),
   };

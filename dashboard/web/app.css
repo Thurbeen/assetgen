@@ -7494,7 +7494,7 @@ div.stage-col {
   overflow: hidden;
   font-size: 12px;
 }
-.new-asset-subject[hidden] {
+:is(.new-asset-subject, .new-asset-pose)[hidden] {
   display: none;
 }
 .new-asset-why {

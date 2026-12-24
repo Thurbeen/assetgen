@@ -49,6 +49,7 @@ export const OPTIONS = {
   prompt: { type: "string" },
   use: { type: "string", multiple: true },
   subject: { type: "string" },
+  pose: { type: "string" },
   designs: { type: "string" },
   check: { type: "boolean", default: false },
   "confirm-empty": { type: "boolean", default: false },
@@ -563,7 +564,7 @@ Object.assign(COMMANDS, {
   },
   "asset create": {
     usage: "asset create NAME",
-    help: "queue the first designs of an asset, drawn with the direction in force: --kind, --prompt, and optionally --use ID (repeats) for other ready ideas than the pinned ones, --subject ID for the picture whose form and colours the asset keeps, --designs N, --seed N",
+    help: "queue the first designs of an asset, drawn with the direction in force: --kind, --prompt, and optionally --use ID (repeats) for other ready ideas than the pinned ones, --subject ID for the picture whose form and colours the asset keeps, --pose two-legs|four-legs|as-drawn for how a character or creature with a subject stands, --designs N, --seed N",
     ...onRoute("POST /api/assets/create", (operation, { args: [id], values, scope }) =>
       operation(scope(), {
         id,
@@ -571,6 +572,7 @@ Object.assign(COMMANDS, {
         prompt: values.prompt ?? "",
         ...(values.use === undefined ? {} : { entries: values.use }),
         ...(values.subject === undefined ? {} : { subject: values.subject }),
+        ...(values.pose === undefined ? {} : { pose: values.pose }),
         ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
         ...(values.designs === undefined ? {} : { designs: Number(values.designs) }),
       }),
@@ -587,7 +589,7 @@ Object.assign(COMMANDS, {
   },
   "asset propose": {
     usage: "asset propose [FILE]",
-    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID}], subject optional; only a person creates them, in the app',
+    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE}], subject and pose optional; only a person creates them, in the app',
     run: ({ args: [file], scope }: Call) =>
       ROUTES["POST /api/proposals"](scope(), file === undefined ? {} : { rows: json(file) }),
     line: ({ added }: { added: { name: string }[] }) =>
@@ -595,7 +597,7 @@ Object.assign(COMMANDS, {
   },
   "asset edit-proposal": {
     usage: "asset edit-proposal ID",
-    help: 'change a proposed asset: --name, --kind, --prompt, --use ID (repeats), --subject ID ("" for none)',
+    help: 'change a proposed asset: --name, --kind, --prompt, --use ID (repeats), --subject ID ("" for none), --pose two-legs|four-legs|as-drawn',
     ...onRoute("POST /api/proposals/edit", (operation, { args: [id], values, scope }) =>
       operation(scope(), {
         id,
@@ -604,6 +606,7 @@ Object.assign(COMMANDS, {
         ...(values.prompt === undefined ? {} : { prompt: values.prompt }),
         ...(values.use === undefined ? {} : { entries: values.use }),
         ...(values.subject === undefined ? {} : { subject: values.subject }),
+        ...(values.pose === undefined ? {} : { pose: values.pose }),
       }),
     ),
     line: ({ name }: { name: string }) => `${name} waits for a person`,

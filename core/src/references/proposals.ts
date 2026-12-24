@@ -6,7 +6,7 @@ import { kindOf, type ProjectConfig } from "../project/index.ts";
 import { readQueue, Refusal } from "../runner/queue.ts";
 import { LIMITS, Proposal, type ProposalEdit, type ProposedRow, type Reference } from "../schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
-import { chosen, createWhileHeld, refusingInWords, withSubject } from "./create.ts";
+import { chosen, createWhileHeld, poseOf, refusingInWords, withSubject } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 import { nameFrom, shortNameFrom } from "./names.ts";
 import { groupSource, readProposals, saveProposals } from "./proposals-file.ts";
@@ -67,12 +67,15 @@ const proposed = (row: ProposedRow, by: string, from?: string): Proposal => ({
 });
 
 function checked(store: string, project: ProjectConfig, wanted: Proposal, edit: ProposalEdit): Proposal {
-  const { subject, ...rest } = wanted;
-  const row = subject ? { ...rest, subject, entries: withSubject(rest.entries, subject) } : rest;
+  const { subject, pose, ...rest } = wanted;
+  const row = subject
+    ? { ...rest, subject, ...(pose ? { pose } : {}), entries: withSubject(rest.entries, subject) }
+    : rest;
   const valid = parse(Proposal, row, "the proposed asset");
   const clean = { ...valid, name: nameFrom(valid.name), prompt: tidied(valid.prompt) };
   if (!clean.prompt) throw new Refusal("the proposed asset needs a prompt: say what it is");
   if (edit.kind !== undefined) refusingInWords(() => kindOf(project, clean.kind));
+  if (edit.pose) poseOf(project, { ...clean, id: clean.name });
   if (edit.entries !== undefined || edit.subject) chosen(readLibrary(store), clean.entries, clean.subject);
   return clean;
 }
@@ -125,7 +128,14 @@ export const editProposal = (
     const proposals = readProposals(store);
     const before = openRow(proposals, id);
     const isSubjectLeftOut = !edit.subject && before.subject && edit.entries?.includes(before.subject) === false;
-    const wanted = { ...before, ...edit, ...(isSubjectLeftOut ? { subject: "" } : {}) };
+    const { pose: kept, ...others } = before;
+    const isAnotherKind = edit.kind !== undefined && edit.kind !== before.kind;
+    const wanted = {
+      ...others,
+      ...(kept && !isAnotherKind ? { pose: kept } : {}),
+      ...edit,
+      ...(isSubjectLeftOut ? { subject: "" } : {}),
+    };
     const isDecisionOnly = Object.keys(edit).every((field) => field === "state");
     const after = isDecisionOnly ? wanted : checked(store, project, wanted, edit);
     saveProposals(store, replacing(proposals, after));
@@ -139,9 +149,10 @@ const looksLike = (row: ProposedRow, shown: ProposedRow) =>
   row.kind === shown.kind &&
   row.prompt === shown.prompt &&
   row.subject === shown.subject &&
+  row.pose === shown.pose &&
   sameIdeas(row.entries, shown.entries);
 
-const queuedAs = (store: string, { name, kind, prompt, entries, subject }: ProposedRow) =>
+const queuedAs = (store: string, { name, kind, prompt, entries, subject, pose }: ProposedRow) =>
   readQueue(store).find(({ batch }) =>
     batch.assets.some(
       ({ id, kind: queued, brief }) =>
@@ -149,6 +160,7 @@ const queuedAs = (store: string, { name, kind, prompt, entries, subject }: Propo
         queued === kind &&
         brief?.prompt === prompt &&
         brief.subject === subject &&
+        (pose === undefined || brief.pose === pose) &&
         sameIdeas(brief.entries ?? [], entries),
     ),
   )?.batch.name;
@@ -163,12 +175,20 @@ export const createProposed = (
     const row = openRow(proposals, shown.id);
     if (row.state !== "proposed" || !looksLike(row, shown))
       throw new Refusal(`${row.name} changed since it was shown: look at it again`, { code: "changed" });
-    const { name, kind, prompt, entries, subject } = row;
+    const { name, kind, prompt, entries, subject, pose } = row;
     const isTwin = proposals.some(({ asset }) => asset === name);
     const batch =
       (isTwin ? undefined : queuedAs(store, row)) ??
-      (await createWhileHeld(store, project, { id: name, kind, prompt, entries, ...(subject ? { subject } : {}) }))
-        .batch;
+      (
+        await createWhileHeld(store, project, {
+          id: name,
+          kind,
+          prompt,
+          entries,
+          ...(subject ? { subject } : {}),
+          ...(pose ? { pose } : {}),
+        })
+      ).batch;
     const proposal: Proposal = { ...row, state: "created", asset: name };
     saveProposals(store, replacing(proposals, proposal));
     return { proposal, batch };

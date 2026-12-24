@@ -52,6 +52,10 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
             "description": "id of the one idea whose picture gives the form and the colours; the other pictures are style"
           },
+          "pose": {
+            "enum": ["two-legs", "four-legs", "as-drawn"],
+            "description": "how an animated asset with a subject stands: a rest pose to rig from, on two or on four legs, or the pose its subject has"
+          },
           "from": {
             "type": "string",
             "description": "the group or written idea it was proposed for, so it is not proposed twice"

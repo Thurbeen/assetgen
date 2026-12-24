@@ -8,6 +8,7 @@ import { createAsset, originOf } from "../src/references/create.ts";
 import { decideDirection, proposeDirection } from "../src/references/direction.ts";
 import { addReference, removeReference, sha256Of } from "../src/references/library.ts";
 import { SETTINGS_FILE } from "../src/rental/settings.ts";
+import type { NewAsset } from "../src/schema/references.ts";
 import { readQueue, writeEntry } from "../src/runner/queue.ts";
 import { recordReview } from "../src/runner/reviews.ts";
 import { animatedGif, flatPng } from "../test/references/pictures.ts";
@@ -121,6 +122,40 @@ test("the subject of an asset keeps its form and colours: drawn first, named by 
   const again = previewOf(world, "r1-2");
   assert.deepEqual(again.inputs, inputs);
   assert.match((again.params.draws as { prompt: string }[])[0]?.prompt ?? "", /^Redraw the figure of image 1/);
+});
+
+test("a character is drawn from its subject in a rest pose unless the asset keeps the subject's own", async () => {
+  const { world, still } = await directed();
+  const views: ["left"] = ["left"];
+  const kinds = {
+    ...PROFILE.kinds,
+    person: { body: "humanoid", animated: true, views },
+    beast: { body: "creature", animated: true, views },
+  } as const;
+  const drawnAs = async (id: string, kind: string, more: Partial<NewAsset> = {}) => {
+    await createAsset(
+      world.store,
+      { ...PROFILE, kinds },
+      { ...KETTLE, id, kind, entries: [], subject: still.id, ...more },
+    );
+    const [asset] = readQueue(world.store).find(({ batch }) => batch.name === `previews-${id}`)?.batch.assets ?? [];
+    const [draw] = (asset?.params.preview?.draws ?? []) as { prompt: string }[];
+    return { pose: asset?.brief?.pose, prompt: draw?.prompt ?? "" };
+  };
+  const guard = await drawnAs("guard", "person");
+  assert.equal(guard.pose, "two-legs", "a rest pose is the default, and saved, so a redo and the views follow it");
+  assert.match(guard.prompt, /^Redraw the figure of image 1 standing .*A pose/);
+  assert.doesNotMatch(guard.prompt, /same silhouette, pose/);
+  const dancer = await drawnAs("dancer", "person", { pose: "as-drawn" });
+  assert.equal(dancer.pose, "as-drawn");
+  assert.match(dancer.prompt, /the same silhouette, pose/);
+  const deer = await drawnAs("deer", "beast", { pose: "four-legs" });
+  assert.match(deer.prompt, /^Redraw the figure of image 1 .*onto all fours/);
+  assert.equal((await drawnAs("crab", "beast")).pose, "as-drawn", "nobody said how many legs it has");
+  assert.equal((await drawnAs("pot", "hero")).pose, undefined, "an object has no pose");
+  assert.equal(originOf(world.store, "deer")?.pose, "four-legs");
+  await assert.rejects(drawnAs("lid", "hero", { pose: "two-legs" }), /hero has no pose to choose/);
+  await assert.rejects(drawnAs("lone", "person", { pose: "two-legs", subject: "" }), /only an asset with a subject/);
 });
 
 test("a subject is a ready picture: a draft, a written idea and an unknown one are refused", async () => {

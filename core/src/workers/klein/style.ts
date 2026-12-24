@@ -21,7 +21,7 @@ const listed = (words: string[]) =>
 
 const noted = (note: string) => (note.trim() ? ` (${note.trim().replace(/[.!?]$/, "")})` : "");
 
-type Drawn = { subjectImage?: SubjectImage; styleImages?: StyleImage[] };
+type Drawn = { subjectImage?: SubjectImage; styleImages?: StyleImage[]; redrawnPose?: string | undefined };
 
 function styleClause(images: StyleImage[]): string {
   const samples = images.map(
@@ -37,8 +37,14 @@ function styleClause(images: StyleImage[]): string {
 
 const SUBJECT_GIVES: Take[] = ["palette", "shape"];
 
-const subjectClause = ({ colours, note }: SubjectImage) =>
-  `Redraw the figure of image 1${noted(note)}: the same silhouette, pose, number of legs and arms, body proportions, limb lengths, parts and features. Keep its colours in the same places${colours.length ? `: ${colours.join(", ")}` : ""}.`;
+const SAME_FORM =
+  ": the same silhouette, pose, number of legs and arms, body proportions, limb lengths, parts and features.";
+
+const inAnotherPose = (pose: string) =>
+  ` ${pose}. Keep its own build: the same head, body shape, thickness of the limbs, size of the hands and feet, parts and features.`;
+
+const subjectClause = ({ colours, note }: SubjectImage, pose: string | undefined) =>
+  `Redraw the figure of image 1${noted(note)}${pose ? inAnotherPose(pose) : SAME_FORM} Keep its colours in the same places${colours.length ? `: ${colours.join(", ")}` : ""}.`;
 
 function detailClause(images: StyleImage[]): string {
   if (!images.length) return "";
@@ -49,8 +55,9 @@ function detailClause(images: StyleImage[]): string {
   return [...samples, "Draw none of the objects or shapes the swatches show, and none of their colours."].join(" ");
 }
 
-export function withReferenceClauses(prompt: string, { subjectImage, styleImages = [] }: Drawn): string {
-  if (subjectImage) return [subjectClause(subjectImage), prompt, detailClause(styleImages)].filter(Boolean).join(" ");
+export function withReferenceClauses(prompt: string, { subjectImage, styleImages = [], redrawnPose }: Drawn): string {
+  if (subjectImage)
+    return [subjectClause(subjectImage, redrawnPose), prompt, detailClause(styleImages)].filter(Boolean).join(" ");
   return styleImages.length ? `${prompt} ${styleClause(styleImages)}` : prompt;
 }
 

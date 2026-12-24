@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { kindOf, type ProjectConfig } from "../project/index.ts";
+import { kindOf, type ProjectConfig, usualPose } from "../project/index.ts";
 import { copyFileAtomic, writeFileAtomic } from "../runner/files.ts";
 import { addToQueue, assertRunnerStore, readQueue, Refusal } from "../runner/queue.ts";
 import { NAME_PATTERN } from "../schema/common.ts";
-import type { NewAsset, Picture, Reference } from "../schema/references.ts";
+import type { NewAsset, Picture, Reference, SubjectPose } from "../schema/references.ts";
 import { PREVIEW_STAGE } from "../designs.ts";
 import type { Batch } from "../runner/schema.ts";
 import { previewBatch } from "../workers/klein/designs.ts";
@@ -51,7 +51,12 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
-export type Origin = { direction: number | null; subject: string | null; entries: { id: string; title?: string }[] };
+export type Origin = {
+  direction: number | null;
+  subject: string | null;
+  pose: SubjectPose | null;
+  entries: { id: string; title?: string }[];
+};
 
 export function originOf(store: string, asset: string): Origin | null {
   const brief = readQueue(store)
@@ -62,12 +67,24 @@ export function originOf(store: string, asset: string): Origin | null {
   return {
     direction: brief.direction ?? null,
     subject: brief.subject ?? null,
+    pose: brief.pose ?? null,
     entries: (brief.entries ?? []).map((id) => {
       const title = library.find((entry) => entry.id === id)?.title;
       return { id, ...(title === undefined ? {} : { title }) };
     }),
   };
 }
+
+export type DrawnAs = Pick<NewAsset, "subject" | "pose">;
+
+export const drawnAs = (store: string): Map<string, DrawnAs> =>
+  new Map(
+    readQueue(store).flatMap(({ batch }) =>
+      batch.assets.flatMap(({ id, brief }) =>
+        brief?.subject ? [[id, { subject: brief.subject, ...(brief.pose ? { pose: brief.pose } : {}) }] as const] : [],
+      ),
+    ),
+  );
 
 export const madeWith = (store: string, asset: string, project: ProjectConfig): boolean =>
   readQueue(store).some(
@@ -180,11 +197,22 @@ function leadingWith(store: string, subject: string | undefined): string[] {
   return subject ? leading.slice(0, MAX_STYLE_IMAGES - 1) : leading;
 }
 
+export function poseOf(
+  project: ProjectConfig,
+  { id, kind, subject, pose }: Pick<NewAsset, "id" | "kind" | "subject" | "pose">,
+): SubjectPose | undefined {
+  const usual = usualPose(project, { id, kind });
+  if (pose && !usual) throw new Refusal(`an asset of the kind ${kind} has no pose to choose`);
+  if (pose && !subject) throw new Refusal("only an asset with a subject has a pose to choose: name its subject");
+  return subject ? (pose ?? usual) : undefined;
+}
+
 export async function createWhileHeld(store: string, project: ProjectConfig, asked: NewAsset): Promise<Created> {
   assertRunnerStore(store);
   refuseABadName(store, asked.id);
   if (!asked.prompt.trim()) throw new Refusal("the asset needs a prompt: say what it is");
   refusingInWords(() => kindOf(project, asked.kind));
+  const pose = poseOf(project, asked);
   const confirmed = inForce(readDirections(store));
   const subject = asked.subject || undefined;
   const entries = chosen(readLibrary(store), asked.entries ?? leadingWith(store, subject), subject);
@@ -200,6 +228,7 @@ export async function createWhileHeld(store: string, project: ProjectConfig, ask
     ...(subject ? styleAroundASubject : styleInForce)(project, confirmed),
     ...(entries.length ? { entries: entries.map(({ id }) => id) } : {}),
     ...(subject ? { subject } : {}),
+    ...(pose ? { pose } : {}),
     ...(form ? { subjectImage: await subjectImageOf(store, form) } : {}),
     styleImages: form ? swatches.map(({ image }) => image) : others.map(styleImageOf),
   };

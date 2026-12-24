@@ -98,6 +98,13 @@ export const ReferenceEdit = Type.Partial(
 );
 export type ReferenceEdit = Static<typeof ReferenceEdit>;
 
+export const SUBJECT_POSES = ["two-legs", "four-legs", "as-drawn"] as const;
+export const SubjectPose = Type.Enum([...SUBJECT_POSES], {
+  description:
+    "how an animated asset with a subject stands: a rest pose to rig from, on two or on four legs, or the pose its subject has",
+});
+export type SubjectPose = Static<typeof SubjectPose>;
+
 export const NewAsset = Type.Object(
   {
     id: Type.String({ maxLength: LIMITS.assetName }),
@@ -105,6 +112,7 @@ export const NewAsset = Type.Object(
     prompt: text,
     entries: Type.Optional(Type.Array(text)),
     subject: Type.Optional(text),
+    pose: Type.Optional(SubjectPose),
     seed: Type.Optional(Type.Integer({ minimum: 0 })),
     designs: Type.Optional(Type.Integer({ minimum: 1 })),
   },
@@ -124,6 +132,7 @@ const rowFields = {
   prompt: Type.String({ maxLength: LIMITS.note, description: "what the asset is" }),
   entries: Type.Array(Name, { uniqueItems: true, description: "ids of the ready ideas it is drawn from" }),
   subject: Type.Optional(Type.String({ pattern: NAME_PATTERN, description: SUBJECT })),
+  pose: Type.Optional(SubjectPose),
 };
 export const ProposedRow = Type.Object(rowFields, closed);
 export type ProposedRow = Static<typeof ProposedRow>;

@@ -297,6 +297,31 @@ describe("the ideas of a project over the API and the command line", () => {
     assert.equal(none.body.subject, undefined, none.error);
   });
 
+  test("the pose of an asset with a subject goes through the API and the command line", async () => {
+    const form = (await send("/api/references/upload", await flatPng("#3c965a"))).body.id as string;
+    await send("/api/references/edit", { id: form, state: "ready" });
+    const posed = (id: string) => [
+      "asset",
+      "create",
+      id,
+      "--kind",
+      "creature",
+      "--prompt",
+      "A stag",
+      "--subject",
+      form,
+    ];
+    const made = await cli(...posed("stag"), "--pose", "four-legs");
+    assert.equal(made.code, 0, made.error);
+    type Origin = { origin: { pose: string | null } };
+    assert.equal((await read<Origin>("/api/asset/origin?id=stag")).origin.pose, "four-legs");
+    assert.notEqual((await cli(...posed("ibex"), "--pose", "sideways")).code, 0);
+    const lamp = { id: "lamp", kind: "prop", prompt: "A lamp", entries: [], subject: form, pose: "two-legs" };
+    assert.match(String((await send("/api/assets/create", lamp)).body.error), /no pose to choose/);
+    const { poses } = await read<{ poses: Record<string, string> }>("/api/references");
+    assert.deepEqual(poses, { character: "two-legs", creature: "as-drawn" });
+  });
+
   test("an agent drafts, groups and proposes; marking ready, pinning and confirming stay with a person", async () => {
     const agent = { ...fromThePage(), "x-thurcast-task": "painter" };
     const added = await send("/api/references", { title: "Fog", note: "Thin fog" }, agent);

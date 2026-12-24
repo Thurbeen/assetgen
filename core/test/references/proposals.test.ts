@@ -14,6 +14,7 @@ import { createAsset } from "../../src/references/create.ts";
 import { createProposed, editProposal, proposeAssets, proposeFromIdeas } from "../../src/references/proposals.ts";
 import { PROPOSALS_FILE, readProposals } from "../../src/references/proposals-file.ts";
 import { readQueue } from "../../src/runner/queue.ts";
+import type { ProposalEdit } from "../../src/schema/references.ts";
 import { makeWorld } from "../runner/support.ts";
 import { flatPng } from "./pictures.ts";
 
@@ -231,4 +232,22 @@ test("a row keeps its subject: set, carried into the asset, and cleared", async 
   await assert.rejects(createProposed(store, PROJECT, { id, name, kind, prompt, entries }), /changed since/);
   await createProposed(store, PROJECT, { id, name, kind, prompt, entries, subject: crate.id });
   assert.equal(readQueue(store)[0]?.batch.assets[0]?.brief?.subject, crate.id);
+});
+
+test("a row keeps the pose of its subject until its kind or its subject changes", async () => {
+  const { store, rope } = await dock();
+  const [row] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.ok(row);
+  const edit = (changes: ProposalEdit) => editProposal(store, PROJECT, row.id, changes);
+  assert.equal((await edit({ kind: "creature", subject: rope.id, pose: "four-legs" })).pose, "four-legs");
+  assert.equal((await edit({ prompt: "A walking rope" })).pose, "four-legs");
+  await assert.rejects(edit({ kind: "prop", pose: "four-legs" }), /no pose to choose/);
+  assert.equal((await edit({ kind: "character" })).pose, undefined, "another kind goes back to its usual pose");
+  await edit({ kind: "creature", pose: "four-legs" });
+  assert.equal((await edit({ subject: "" })).pose, undefined);
+  const { id, name, kind, prompt, entries } = await edit({ subject: rope.id, pose: "as-drawn" });
+  const shown = { id, name, kind, prompt, entries, subject: rope.id };
+  await assert.rejects(createProposed(store, PROJECT, shown), /changed since/);
+  await createProposed(store, PROJECT, { ...shown, pose: "as-drawn" });
+  assert.equal(readQueue(store)[0]?.batch.assets[0]?.brief?.pose, "as-drawn");
 });
