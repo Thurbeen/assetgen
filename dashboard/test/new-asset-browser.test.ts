@@ -159,7 +159,7 @@ describe("a new asset from chosen ideas", {
       assert.ok(await browser.evaluate(`${CREATE}.classList.contains("approve")`));
       assert.match(
         await browser.evaluate<string>(`${DIALOG}.querySelector('[role="alert"]').textContent`),
-        /not a runner store/,
+        /^This project's store cannot take new assets yet\. See Projects and storage$/,
       );
     } finally {
       renameSync(`${marker}.away`, marker);
@@ -312,6 +312,18 @@ describe("a new asset from chosen ideas", {
     writeFileSync(broken, "{}");
     await browser.evaluate(`document.querySelector('[data-action="new-asset"]').click()`);
     await browser.until("/broken\\.json/.test(document.body.textContent)", "the file that cannot be read");
+  });
+
+  test("on a phone Cancel and Create stay in sight while the ideas scroll, and the labels line up", async () => {
+    for (const hex of ["#19827d", "#c82828", "#325ac8", "#ebcd3c", "#9acd32", "#a0a0a0"]) await picture(hex, hex);
+    await browser.viewport(sized("phone-390"));
+    await openNew();
+    const shown = await browser.evaluate<{ scrolls: boolean; bottom: number; edge: number; left: number[] }>(
+      `(() => { const box = ${DIALOG}; const at = (e) => e.getBoundingClientRect(); return { scrolls: box.scrollHeight > box.clientHeight, bottom: at(${CREATE}).bottom, edge: at(box).bottom, left: [box.querySelector('[name="prompt"]').closest("label"), box.querySelector("legend")].map((e) => { const text = document.createRange(); text.selectNodeContents(e); return Math.round(text.getClientRects()[0].left); }) }; })()`,
+    );
+    assert.ok(shown.scrolls, "the ideas do not fit");
+    assert.ok(shown.bottom < shown.edge, `Create ends at ${shown.bottom}, the dialog at ${shown.edge}`);
+    assert.equal(shown.left[0], shown.left[1], "one left edge");
   });
 
   test("Start a run stays the only coral control on Assets, and the dialog fits a phone", async () => {

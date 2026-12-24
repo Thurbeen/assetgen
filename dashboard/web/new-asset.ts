@@ -1,3 +1,4 @@
+import { nameFrom, shortNameFrom } from "./names.ts";
 import { choose } from "./fleet-control.ts";
 import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
@@ -21,15 +22,7 @@ let opening = false;
 let creating = "";
 let origin: { asset: string; found: Origin | null } | undefined;
 
-export const nameFrom = (title: string) =>
-  title
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .replace(/[^\w.+-]+/g, "-")
-    .replace(/^[^A-Za-z0-9]+|-+$/g, "");
-
-const slugOf = ({ title }: Idea) =>
-  nameFrom(nameFrom(title).slice(0, ideaLibrary()?.limits.text.assetName)).toLowerCase();
+const slugOf = ({ title }: Idea) => shortNameFrom(title, ideaLibrary()?.limits.text.assetName ?? 0);
 
 export const startFrom = (idea: Idea): Start => ({ id: slugOf(idea), prompt: idea.note, entries: [idea.id] });
 
@@ -41,7 +34,12 @@ function tooMany(entries: string[]): string {
   return over > 0 ? `An image is drawn from at most ${most} pictures: untick ${over}.` : "";
 }
 
-const cannotCreate = () => blockedBy() || (ideaLibrary()?.cannot_create ?? "");
+export const cannotCreate = () =>
+  blockedBy()
+    ? esc(blockedBy())
+    : ideaLibrary()?.cannot_create
+      ? `This project's store cannot take new assets yet. <a href="${base}/settings/projects">See Projects and storage</a>`
+      : "";
 const countOf = (entries: string[]) =>
   `${entries.filter((id) => ideaOf(id)?.picture).length} of ${ideaLibrary()?.limits.style_images} pictures`;
 
@@ -53,22 +51,38 @@ function option(idea: Idea, ticked: boolean): string {
   return `<label><input type="checkbox" name="entries" value="${esc(id)}"${isPicture(idea) ? " data-picture" : ""}${ticked ? " checked" : ""}>${face}<span>${esc(title)}</span></label>`;
 }
 
-function form(asked: Asked, why: string, leftOut: number): string {
+function ideasField(entries: string[]): string {
   const ready = ideas().filter(({ state }) => state === "ready");
+  return `<fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
+    ready.length
+      ? `<div class="new-asset-ideas">${ready.map((idea) => option(idea, entries.includes(idea.id))).join("")}</div>`
+      : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
+  }</fieldset>`;
+}
+
+const reasonField = (html: string) => `<p class="new-asset-why" role="alert">${html}</p>`;
+
+function form(asked: Asked, why: string, leftOut: number): string {
   const direction = directionInForce();
   const most = ideaLibrary()?.limits.text.note;
   return `<h3 id="${HEADING}">New asset</h3>
     <div class="new-asset-two"><label>Name <input name="id" required maxlength="${ideaLibrary()?.limits.text.assetName}" autocomplete="off" spellcheck="false" placeholder="rope-coil" value="${esc(asked.id)}"></label>
     <label>Kind <select name="kind">${(ideaLibrary()?.kinds ?? []).map((kind) => `<option${kind === asked.kind ? " selected" : ""}>${esc(kind)}</option>`).join("")}</select></label></div>
     <label>What it is <textarea name="prompt" rows="3" required maxlength="${most}" placeholder="A coil of thick rope on a wooden post">${esc(asked.prompt)}</textarea></label>
-    <fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted" role="status">${countOf(asked.entries)}</span>` : ""}</legend>${
-      ready.length
-        ? `<div class="new-asset-ideas">${ready.map((idea) => option(idea, asked.entries.includes(idea.id))).join("")}</div>`
-        : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
-    }</fieldset>
+    ${ideasField(asked.entries)}
     ${leftOut ? `<p class="muted">${leftOut} ${leftOut === 1 ? "draft is" : "drafts are"} left out: a draft is never used.</p>` : ""}
     <p class="muted">Direction: ${direction ? `v${direction.version}, confirmed` : "none confirmed: the project's own style text is used"}. A picture lends its style, not its subject.</p>
-    <p class="new-asset-why" role="alert">${esc(why)}</p>`;
+    ${reasonField(why)}`;
+}
+
+export async function pickIdeas(name: string, entries: string[]): Promise<string[] | undefined> {
+  const why = tooMany(entries);
+  const answered = await choose(
+    `<h3 id="${HEADING}">Ideas ${esc(name)} comes from</h3>${ideasField(entries)}${reasonField(why)}`,
+    "Use these",
+    { className: "new-asset", labelledBy: HEADING, confirmDisabled: why !== "" },
+  );
+  return answered && read(new FormData(answered)).entries;
 }
 
 const read = (data: FormData): Asked => ({
@@ -84,12 +98,16 @@ function followTicks({ target }: Event) {
   const fields = dialog?.querySelector("form");
   if (!dialog || !fields) return;
   const { entries } = read(new FormData(fields));
-  const why = cannotCreate() || tooMany(entries);
+  const isCreating = fields.elements.namedItem("id") !== null;
+  const why = (isCreating && cannotCreate()) || tooMany(entries);
   const [count, reason, create] = [".new-asset-count", ".new-asset-why", 'button[value="ok"]'].map((part) =>
     dialog.querySelector(part),
   );
   if (count) count.textContent = countOf(entries);
-  if (reason) reason.textContent = why;
+  if (reason) {
+    reason.innerHTML = why;
+    if (why) reason.scrollIntoView({ block: "nearest" });
+  }
   if (create instanceof HTMLButtonElement) create.disabled = why !== "";
 }
 
@@ -136,7 +154,7 @@ async function askAndCreate(start: () => Start) {
   };
   for (let why = ""; ; ) {
     const off = cannotCreate() || tooMany(asked.entries);
-    const answered = await choose(form(asked, off || why, leftOut), "Create and draw previews", {
+    const answered = await choose(form(asked, off || esc(why), leftOut), "Create and draw previews", {
       className: "new-asset",
       labelledBy: HEADING,
       confirmDisabled: off !== "",
