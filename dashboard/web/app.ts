@@ -2590,7 +2590,7 @@ function countDecided(decided: { asset: string; label: string }[]) {
 }
 
 function forgetEmptyLists() {
-  const waiting = new Set((state.inbox?.groups ?? []).filter(({ items }) => items.length).map(({ label }) => label));
+  const waiting = new Set(waitingItems().map(({ label }) => label));
   for (const label of state.inboxDecided.keys()) if (!waiting.has(label)) state.inboxDecided.delete(label);
 }
 
@@ -2755,6 +2755,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
       await new Promise((done) => setTimeout(done, STAMP_MS));
   }
   state.inboxStamp = undefined;
+  forgetEmptyLists();
   moveOnFrom(asset, after?.asset);
 }
 
@@ -2810,6 +2811,7 @@ function decideSelected(decision: "approved" | "redo", comment = "") {
     }),
   );
   if (!images.length || !hold(images, comment, "grid", location.search)) return;
+  forgetEmptyLists();
   state.gridSelected.clear();
   state.gridNote = undefined;
   render();

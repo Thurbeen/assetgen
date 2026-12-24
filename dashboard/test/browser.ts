@@ -29,6 +29,7 @@ export function findChromium(): string | undefined {
 
 const CONTROL = 2;
 const REPLY_TIMEOUT_MS = 20_000;
+const HOLD_AND_WRITE_MS = 14_000;
 
 type Reply = { id?: number; result?: Record<string, unknown>; error?: { message: string }; sessionId?: string };
 
@@ -258,6 +259,14 @@ export class Browser {
     const point = await this.centre(selector);
     await this.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await this.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+
+  async decisionWritten() {
+    await this.until(
+      `!document.querySelector('[data-held]') && !Object.keys(localStorage).some((key) => key.startsWith("review-unconfirmed:"))`,
+      "the held decision to be written",
+      HOLD_AND_WRITE_MS,
+    );
   }
 
   async openRunAsset(asset: string) {

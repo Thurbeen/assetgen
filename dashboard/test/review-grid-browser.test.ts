@@ -12,7 +12,6 @@ const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONES = VIEWPORTS.filter((v) => v.name.startsWith("phone"));
 const ICONS = Array.from({ length: 40 }, (_, i) => `lamp_icon_${String(i + 1).padStart(2, "0")}`);
 const POSTERS = ["harbour_poster", "meadow_poster", "orchard_poster"];
-const SHIFT = 8;
 const HOLD_MS = 6000;
 const HOLD_MARGIN_MS = 1000;
 const STORED_WITHIN_MS = 5000;
