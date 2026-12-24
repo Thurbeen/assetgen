@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
+import { decidedBy, OWNER } from "../../core/src/decided-by.ts";
 import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
@@ -377,7 +378,7 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
         asset,
         round,
         seed: wholeNumber(request.seed, "seed"),
-        by: "owner",
+        by: decidedBy(agentTask),
         comment,
         batchB: batchBTemplate(config.batchB),
         ...(agentTask ? { agentTask } : {}),
@@ -387,11 +388,12 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
         asset,
         round,
         pick: wholeNumber(request.try, "try"),
-        by: "owner",
+        by: decidedBy(agentTask),
         comment,
         ...(agentTask ? { agentTask } : {}),
       }).review;
-    return recordReview(config.store, { asset, round, stage, decision, comment, by: "owner" });
+    const by = decision === "qa-passed" ? (agentTask ?? OWNER) : decidedBy(agentTask);
+    return recordReview(config.store, { asset, round, stage, decision, comment, by });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
@@ -423,7 +425,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       asset: text(request.asset, "asset"),
       round: text(request.round, "round"),
       design,
-      by: "owner",
+      by: decidedBy(agentTask),
       profile: pickProject(config, text(request.asset, "asset")),
       replace: request.replace === true,
       restore: request.restore === true,

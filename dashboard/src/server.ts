@@ -268,7 +268,7 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
   }
 }
 
-const OUTSIDE_THE_PAGE = "a request from outside the dashboard page, which counts as an agent's";
+const OUTSIDE_THE_PAGE = "an agent outside the dashboard page";
 
 function agentTaskOf(req: IncomingMessage): string | undefined {
   const named = headerOf(req, AGENT_TASK_HEADER);
