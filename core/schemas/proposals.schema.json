@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/proposals.schema.json",
+  "type": "object",
+  "required": ["version", "proposals"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "state", "name", "kind", "prompt", "entries", "proposed_by", "proposed_at"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+          },
+          "state": {
+            "enum": ["proposed", "created", "dismissed"]
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "maxLength": 80,
+            "description": "the asset's name once created"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "what the asset is"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+              "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+            },
+            "uniqueItems": true,
+            "description": "ids of the ready ideas it is drawn from"
+          },
+          "from": {
+            "type": "string",
+            "description": "the group or written idea it was proposed for, so it is not proposed twice"
+          },
+          "asset": {
+            "type": "string",
+            "description": "the asset created from it"
+          },
+          "proposed_by": {
+            "type": "string"
+          },
+          "proposed_at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Proposed assets",
+  "description": "_pipeline/proposals.json: the assets proposed from the ready ideas; only a person creates them"
+}

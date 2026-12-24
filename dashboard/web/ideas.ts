@@ -7,6 +7,7 @@ import {
   initIdeaDirection,
   loadDirection,
 } from "./idea-direction.ts";
+import { handleListAction, initIdeaList, listTab, listTabMark, loadList } from "./idea-list.ts";
 import {
   type Answer,
   blockedBy,
@@ -127,7 +128,7 @@ function clearTray() {
 
 function addFiles(files: Iterable<File>) {
   if (blockedBy()) return notify(blockedBy(), "error");
-  if (shownTab() === "direction") toBoard();
+  if (tabNow() !== "board") toBoard();
   const running = isSending();
   if (!running) clearTray();
   uploads.push(...[...files].map((file): Upload => ({ file, state: "waiting" })));
@@ -198,7 +199,13 @@ function markChosenReady() {
   void markReady(drafts, CHOOSE);
 }
 
-export const loadIdeasPage = async () => (await Promise.all([loadIdeas(), loadDirection()])).some(Boolean);
+export async function loadIdeasPage(): Promise<boolean> {
+  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
+  const failed = loads.find((load) => load.status === "rejected");
+  if (failed) throw failed.reason;
+  return false;
+}
 
 export async function refreshIdeasPage() {
   if (!isBusy() && (await loadIdeasPage())) redraw();
@@ -251,7 +258,7 @@ async function renameGroup(from: string) {
 
 export function initIdeas(options: {
   base: string;
-  toast: (message: string, tone?: string) => void;
+  toast: (message: string, tone?: string, action?: { label: string; run: () => void }) => void;
   render: () => void;
   navigate: (path: string) => void;
   onPage: () => boolean;
@@ -264,6 +271,7 @@ export function initIdeas(options: {
   notify = options.toast;
   toBoard = () => options.navigate(page);
   initIdeaDirection(options);
+  initIdeaList(options);
   initIdeaLibrary({ ...options, afterLoading: closeWhenGone });
   closePanel = () => {
     const was = openIdea();
@@ -346,7 +354,12 @@ const toggled = (set: Set<string>, value: string) => {
 };
 
 export function handleIdeasAction(action: string | undefined, target: HTMLElement): boolean {
-  if (handleIdeaPanelAction(action, target) || handleDirectionAction(action, target)) return true;
+  if (
+    handleIdeaPanelAction(action, target) ||
+    handleDirectionAction(action, target) ||
+    handleListAction(action, target)
+  )
+    return true;
   const group = target.closest<HTMLElement>("[data-group]")?.dataset.group ?? "";
   const value = target.closest<HTMLElement>("[data-value]")?.dataset.value ?? "";
   const actions: Record<string, () => void> = {
@@ -529,10 +542,16 @@ const reason = (why: string) => `<p id="ideas-off" class="action-reason muted">$
 const cannotAdd = (why: string) =>
   `<button type="button" class="btn approve main-action" data-action="ideas-add" disabled aria-describedby="ideas-off">Add ideas</button>${reason(why)}`;
 
-function tabs(shown: "board" | "direction"): string {
-  const tab = (id: typeof shown, label: string, mark: string) =>
+type Tab = "board" | "direction" | "assets";
+const tabNow = (): Tab => {
+  const asked = shownTab();
+  return asked === "direction" || asked === "assets" ? asked : "board";
+};
+
+function tabs(shown: Tab): string {
+  const tab = (id: Tab, label: string, mark: string) =>
     `<a data-nav href="${page}${id === "board" ? "" : `?tab=${id}`}"${id === shown ? ` aria-current="page"` : ""}>${label} ${mark}</a>`;
-  return `<nav class="settings-tabs idea-tabs" aria-label="Ideas views">${tab("board", "Board", `<span class="tab-mark">${ideas().length}</span>`)}${tab("direction", "Direction", directionTabMark())}</nav>`;
+  return `<nav class="settings-tabs idea-tabs" aria-label="Ideas views">${tab("board", "Board", `<span class="tab-mark">${ideas().length}</span>`)}${tab("direction", "Direction", directionTabMark())}${tab("assets", "Asset list", listTabMark())}</nav>`;
 }
 
 export function ideasPage(
@@ -544,9 +563,10 @@ export function ideasPage(
   const add = blocked ? cannotAdd(blocked) : ADD;
   if (isUnreadable()) return head(add);
   if (!ideaLibrary()) return `${head()}${waiting}`;
-  if (shownTab() === "direction") {
-    const { tools: act, body } = directionTab(page, waiting);
-    return `${head(act)}<p class="place-lead">${lead()}</p>${tabs("direction")}${body}${doorsTo("assets.direction")}`;
+  const shown = tabNow();
+  if (shown !== "board") {
+    const { tools: act, body } = shown === "direction" ? directionTab(page, waiting) : listTab(page, waiting);
+    return `${head(act)}<p class="place-lead">${lead()}</p>${tabs(shown)}${body}${doorsTo(shown === "direction" ? "assets.direction" : "assets.list")}`;
   }
   if (!ideas().length && !uploads.length)
     return `${head()}${tabs("board")}${emptyState(

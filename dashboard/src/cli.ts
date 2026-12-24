@@ -576,6 +576,35 @@ Object.assign(COMMANDS, {
     line: ({ batch, missing }: { batch: string; missing: string[] }) =>
       [`batch ${batch} queued`, ...missing.map((what) => `missing: ${what}`)].join("\n"),
   },
+  "asset proposals": {
+    usage: "asset proposals",
+    help: "the assets proposed for this project, with the ideas each comes from",
+    ...onRoute("GET /api/proposals", (operation, { scope }) => operation(scope())),
+    line: ({ proposals }: { proposals: { id: string; name: string; state: string }[] }) =>
+      proposals.map(({ id, name, state }) => `${id}  ${state}  ${name}`).join("\n") || "no asset proposed yet",
+  },
+  "asset propose": {
+    usage: "asset propose [FILE]",
+    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID]}]; only a person creates them, in the app',
+    run: ({ args: [file], scope }: Call) =>
+      ROUTES["POST /api/proposals"](scope(), file === undefined ? {} : { rows: json(file) }),
+    line: ({ added }: { added: { name: string }[] }) =>
+      added.length ? `proposed: ${added.map(({ name }) => name).join(", ")}` : "every ready idea already has a row",
+  },
+  "asset edit-proposal": {
+    usage: "asset edit-proposal ID",
+    help: "change a proposed asset: --name, --kind, --prompt, --use ID (repeats)",
+    ...onRoute("POST /api/proposals/edit", (operation, { args: [id], values, scope }) =>
+      operation(scope(), {
+        id,
+        ...(values.name === undefined ? {} : { name: values.name }),
+        ...(values.kind === undefined ? {} : { kind: values.kind }),
+        ...(values.prompt === undefined ? {} : { prompt: values.prompt }),
+        ...(values.use === undefined ? {} : { entries: values.use }),
+      }),
+    ),
+    line: ({ name }: { name: string }) => `${name} waits for a person`,
+  },
 } satisfies Record<string, Command>);
 
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];

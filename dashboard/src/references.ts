@@ -17,6 +17,14 @@ import {
   readDirections,
   waiting,
 } from "../../core/src/references/direction.ts";
+import {
+  createProposed,
+  editProposal,
+  type Shown,
+  proposeAssets,
+  proposeFromIdeas,
+} from "../../core/src/references/proposals.ts";
+import { readProposals } from "../../core/src/references/proposals-file.ts";
 import { draftDirection } from "../../core/src/references/draft.ts";
 import { MAX_FRAMES, MAX_PIXELS, MAX_REFERENCE_BYTES, MAX_SIDE } from "../../core/src/references/images.ts";
 import {
@@ -31,7 +39,15 @@ import {
   renameGroup,
 } from "../../core/src/references/library.ts";
 import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
-import { LIMITS, NewAsset, type Reference, REFERENCE_TYPES, ReferenceEdit } from "../../core/src/schema/references.ts";
+import {
+  LIMITS,
+  NewAsset,
+  ProposalEdit,
+  ProposedRow,
+  type Reference,
+  REFERENCE_TYPES,
+  ReferenceEdit,
+} from "../../core/src/schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../../core/src/workers/klein/style.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
@@ -46,7 +62,7 @@ const STATUS_OF: Record<string, number> = {
   "not-an-image": 415,
 };
 const CONFLICT = 409;
-const INPUTS = ["the entry", "the asset", "the direction"];
+const INPUTS = ["the entry", "the asset", "the direction", "the proposed asset"];
 
 const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
 const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
@@ -225,3 +241,58 @@ export function decide(asked: Asked, body: unknown) {
 
 export const newAsset = ({ config }: Asked, body: unknown) =>
   refusing(() => createAsset(config.store, styleProject(config), parse(NewAsset, body, "the asset")));
+
+export const proposals = ({ config }: Asked) => refusing(() => ({ proposals: readProposals(config.store) }));
+
+export function proposeList(asked: Asked, body: unknown) {
+  const { rows } = fieldsOf(body);
+  const { store } = asked.config;
+  const project = styleProject(asked.config);
+  if (rows === undefined) return refusing(() => proposeFromIdeas(store, project, by(asked)));
+  if (!Array.isArray(rows) || !rows.length) throw new Refused(400, "rows must be a list of proposed assets");
+  return refusing(() =>
+    proposeAssets(
+      store,
+      project,
+      rows.map((row) => parse(ProposedRow, row, "the proposed asset")),
+      by(asked),
+    ),
+  );
+}
+
+export function editProposed(asked: Asked, body: unknown) {
+  const { id, ...fields } = fieldsOf(body);
+  if (asked.agentTask && fields.state !== undefined)
+    throw new Refused(403, "only a person dismisses a proposed asset or takes it back", { code: "person-only" });
+  return refusing(() =>
+    editProposal(
+      asked.config.store,
+      styleProject(asked.config),
+      textIn({ id }, "id"),
+      parse(ProposalEdit, fields, "the proposed asset"),
+    ),
+  );
+}
+
+function shownIn(row: unknown): Shown {
+  const { id, ...rest } = fieldsOf(row);
+  return { id: textIn({ id }, "id"), ...parse(ProposedRow, rest, "the proposed asset") };
+}
+
+export async function createFromList(asked: Asked, body: unknown) {
+  const { rows } = fieldsOf(body);
+  if (asked.agentTask) throw new Refused(403, "only a person creates assets from the list", { code: "person-only" });
+  if (!Array.isArray(rows) || !rows.length)
+    throw new Refused(400, "rows must list each asset to create as it was shown");
+  const shown = await refusing(() => rows.map(shownIn));
+  const created = [];
+  const refused = [];
+  for (const row of shown)
+    try {
+      const { proposal, batch } = await createProposed(asked.config.store, styleProject(asked.config), row);
+      created.push({ ...proposal, batch });
+    } catch (error) {
+      refused.push({ id: row.id, error: error instanceof Error ? error.message : String(error) });
+    }
+  return { created, refused };
+}

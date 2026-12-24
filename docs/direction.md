@@ -59,3 +59,18 @@ Both queue the designs of [gate 1](image-worker.md#designs-and-gate-1). Without 
 The stills are copied into `<asset>/references/`, pinned by sha256, so a redo draws the same way after the idea is gone. The job's params record the prompt and the reference files, and the batch keeps the direction's version and the ids of the ideas. A text idea is kept as a link only: write what matters from it in the prompt. The image model reads 512 tokens, and what comes after is cut. A prompt estimated to be longer is refused; the estimate suits plain English, so keep rules short in other languages.
 
 A reference lends its style, not its subject: the prompt names what to take from each picture and forbids drawing the objects in it. This was checked by eye on klein 4B at one seed, with two references (a mushroom and a rocket) and two subjects (a chest and a kettle): no image drew either reference, and the kettle took their colours while the chest, whose prompt names its materials, barely changed. Look at the designs before a pick all the same.
+
+## The asset list
+
+The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. A person edits the rows, ticks the ones to make and creates them. Nothing is drawn before that.
+
+```sh
+thurcast asset propose
+thurcast asset propose rows.json
+thurcast asset proposals
+thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of thick rope"
+```
+
+Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`.
+
+An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.

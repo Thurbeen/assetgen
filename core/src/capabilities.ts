@@ -243,6 +243,13 @@ export const CAPABILITIES: Capability[] = [
     routes: ["POST /api/assets/create", "GET /api/asset/origin?id=ASSET"],
     limit: "needs a store the runner owns; at most three pictures lend their style to one image",
   }),
+  entry("assets.list", "assets", "Propose a list of assets from the ready ideas, edit it and create the ticked ones", {
+    pages: ["/ideas"],
+    file: "_pipeline/proposals.json",
+    commands: ["asset proposals", "asset propose [FILE]", "asset edit-proposal ID --name NAME --prompt TEXT"],
+    routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
+    limit: "an agent proposes and edits rows; only a person creates assets from the list or dismisses a row",
+  }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",
@@ -441,6 +448,10 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
+  "POST /api/proposals": '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"]}]}',
+  "POST /api/proposals/create": '{"rows":[{"id":"ID","name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"]}]}',
+  "POST /api/proposals/edit":
+    '{"id":"ID","name?":"NAME","kind?":"KIND","prompt?":"TEXT","entries?":["ID"],"state?":"proposed|dismissed"}',
   "POST /api/assets/create": '{"id":"ASSET","kind":"KIND","prompt":"TEXT","entries?":["ID"],"seed?":1,"designs?":3}',
   "POST /api/direction/decide": '{"version":1,"decision":"confirmed|dismissed"}',
   "POST /api/direction/propose":

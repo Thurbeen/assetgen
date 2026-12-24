@@ -1,5 +1,5 @@
 import Type, { type Static } from "typebox";
-import { Name, Sha256, StorePath, Timestamp, Version } from "./common.ts";
+import { NAME_PATTERN, Name, Sha256, StorePath, Timestamp, Version } from "./common.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -110,6 +110,50 @@ export const NewAsset = Type.Object(
   closed,
 );
 export type NewAsset = Static<typeof NewAsset>;
+
+const rowFields = {
+  name: Type.String({
+    pattern: NAME_PATTERN,
+    maxLength: LIMITS.assetName,
+    description: "the asset's name once created",
+  }),
+  kind: Type.String({ minLength: 1 }),
+  prompt: Type.String({ maxLength: LIMITS.note, description: "what the asset is" }),
+  entries: Type.Array(Name, { uniqueItems: true, description: "ids of the ready ideas it is drawn from" }),
+};
+export const ProposedRow = Type.Object(rowFields, closed);
+export type ProposedRow = Static<typeof ProposedRow>;
+
+export const ProposalEdit = Type.Partial(
+  Type.Object({ ...rowFields, state: Type.Enum(["proposed", "dismissed"]) }, closed),
+);
+export type ProposalEdit = Static<typeof ProposalEdit>;
+
+export const Proposal = Type.Object(
+  {
+    id: Name,
+    state: Type.Enum(["proposed", "created", "dismissed"]),
+    ...rowFields,
+    from: Type.Optional(
+      Type.String({ description: "the group or written idea it was proposed for, so it is not proposed twice" }),
+    ),
+    asset: Type.Optional(Type.String({ description: "the asset created from it" })),
+    proposed_by: Type.String(),
+    proposed_at: Timestamp,
+  },
+  closed,
+);
+export type Proposal = Static<typeof Proposal>;
+
+export const Proposals = Type.Object(
+  { version: Version(1), proposals: Type.Array(Proposal) },
+  {
+    ...closed,
+    title: "Proposed assets",
+    description: "_pipeline/proposals.json: the assets proposed from the ready ideas; only a person creates them",
+  },
+);
+export type Proposals = Static<typeof Proposals>;
 
 export const References = Type.Object(
   { version: Version(1), entries: Type.Array(Reference) },

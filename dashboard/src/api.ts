@@ -15,6 +15,10 @@ import {
   editEntry,
   library,
   newAsset,
+  proposals,
+  proposeList,
+  editProposed,
+  createFromList,
   origin,
   propose,
   removeEntry,
@@ -150,6 +154,9 @@ export const PERSONAL_WRITES = {
   "POST /api/direction/propose": (scope: Scope, body: unknown) => propose(scope, body),
   "POST /api/direction/decide": (scope: Scope, body: unknown) => decide(scope, body),
   "POST /api/assets/create": (scope: Scope, body: unknown) => newAsset(scope, body),
+  "POST /api/proposals": (scope: Scope, body: unknown) => proposeList(scope, body),
+  "POST /api/proposals/edit": (scope: Scope, body: unknown) => editProposed(scope, body),
+  "POST /api/proposals/create": (scope: Scope, body: unknown) => createFromList(scope, body),
 };
 
 export const ROUTES = {
@@ -165,6 +172,7 @@ export const ROUTES = {
   "GET /api/board": ({ config }: Scope) => board(config),
   "GET /api/steps": ({ config }: Scope) => steps(config),
   "GET /api/asset": timeline,
+  "GET /api/proposals": (scope: Scope) => proposals(scope),
   "GET /api/asset/origin": ({ config }: Scope, input: Input) => origin({ config }, String(input.id ?? "")),
   "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),
   "GET /api/settings/rental": ({ config, env }: Scope) => rentalState(config, env),

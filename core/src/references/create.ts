@@ -78,7 +78,7 @@ export function assetsByEntry(store: string): Map<string, string[]> {
   return new Map([...uses].map(([entry, assets]) => [entry, [...assets]]));
 }
 
-function chosen(library: Reference[], ids: string[]): Reference[] {
+export function chosen(library: Reference[], ids: string[]): Reference[] {
   const entries = [...new Set(ids)].map((id) => {
     const entry = library.find((candidate) => candidate.id === id);
     if (!entry) throw new Refusal(`no entry ${id} in the library`);
@@ -139,7 +139,7 @@ function refuseABadName(store: string, id: string) {
     throw new Refusal(`the batch ${batchNameOf(id)} is already in the queue for another asset: pick another name`);
 }
 
-function refused<Result>(work: () => Result): Result {
+export function refusingInWords<Result>(work: () => Result): Result {
   try {
     return work();
   } catch (error) {
@@ -148,41 +148,43 @@ function refused<Result>(work: () => Result): Result {
   }
 }
 
+export function createWhileHeld(store: string, project: ProjectConfig, asked: NewAsset): Created {
+  assertRunnerStore(store);
+  refuseABadName(store, asked.id);
+  if (!asked.prompt.trim()) throw new Refusal("the asset needs a prompt: say what it is");
+  refusingInWords(() => kindOf(project, asked.kind));
+  const confirmed = inForce(readDirections(store));
+  const entries = chosen(readLibrary(store), asked.entries ?? leadingEntries(store));
+  const samples = samplesOf(entries.filter(isUsable));
+  const asset: KleinAsset = {
+    id: asked.id,
+    kind: asked.kind,
+    prompt: asked.prompt.trim(),
+    seed: asked.seed ?? DEFAULT_SEED,
+    ...styleInForce(project, confirmed),
+    ...(entries.length ? { entries: entries.map(({ id }) => id) } : {}),
+  };
+  const batchOf = (styleImages: StyleImage[]) =>
+    previewBatch({
+      name: batchNameOf(asked.id),
+      project: project.name,
+      round: FIRST_ROUND,
+      profile: project,
+      assets: [{ ...asset, styleImages }],
+      ...(asked.designs === undefined ? {} : { designs: asked.designs }),
+    });
+  const batch = refusingInWords(() => batchOf(samples.map(styleImageOf)));
+  refuseALongPrompt(batch);
+  for (const sample of samples) copyInto(store, asked.id, sample);
+  const queued = addToQueue(store, batch, `the new asset ${asked.id}`);
+  return {
+    asset: asked.id,
+    batch: queued.batch.name,
+    direction: confirmed?.version ?? null,
+    entries: entries.map(({ id }) => id),
+    missing: missingForStyle(store),
+  };
+}
+
 export const createAsset = (store: string, project: ProjectConfig, asked: NewAsset): Promise<Created> =>
-  changingStyle(store, () => {
-    assertRunnerStore(store);
-    refuseABadName(store, asked.id);
-    if (!asked.prompt.trim()) throw new Refusal("the asset needs a prompt: say what it is");
-    refused(() => kindOf(project, asked.kind));
-    const confirmed = inForce(readDirections(store));
-    const entries = chosen(readLibrary(store), asked.entries ?? leadingEntries(store));
-    const samples = samplesOf(entries.filter(isUsable));
-    const asset: KleinAsset = {
-      id: asked.id,
-      kind: asked.kind,
-      prompt: asked.prompt.trim(),
-      seed: asked.seed ?? DEFAULT_SEED,
-      ...styleInForce(project, confirmed),
-      ...(entries.length ? { entries: entries.map(({ id }) => id) } : {}),
-    };
-    const batchOf = (styleImages: StyleImage[]) =>
-      previewBatch({
-        name: batchNameOf(asked.id),
-        project: project.name,
-        round: FIRST_ROUND,
-        profile: project,
-        assets: [{ ...asset, styleImages }],
-        ...(asked.designs === undefined ? {} : { designs: asked.designs }),
-      });
-    const batch = refused(() => batchOf(samples.map(styleImageOf)));
-    refuseALongPrompt(batch);
-    for (const sample of samples) copyInto(store, asked.id, sample);
-    const queued = addToQueue(store, batch, `the new asset ${asked.id}`);
-    return {
-      asset: asked.id,
-      batch: queued.batch.name,
-      direction: confirmed?.version ?? null,
-      entries: entries.map(({ id }) => id),
-      missing: missingForStyle(store),
-    };
-  });
+  changingStyle(store, () => createWhileHeld(store, project, asked));

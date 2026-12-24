@@ -7,6 +7,7 @@ import { lock } from "../runner/lock.ts";
 import { PIPELINE, Refusal } from "../runner/queue.ts";
 import { type Picture, Reference, type ReferenceEdit, References, type Take } from "../schema/references.ts";
 import { readJson } from "../store.ts";
+import { followRenamedGroup } from "./proposals-file.ts";
 import { EXTENSIONS, type Inspected, inspectImage } from "./images.ts";
 
 export const LIBRARY_FILE = `${PIPELINE}/references.json`;
@@ -204,6 +205,7 @@ export const renameGroup = (
     const members = entries.filter((entry) => entry.group === from);
     if (!from || !members.length) throw new Refusal(`no group ${from} in the library`, { code: "not-found" });
     if (draftsOnly) for (const member of members) refuseBeyondDrafts(member);
+    followRenamedGroup(store, from, group);
     save(
       store,
       entries.map((entry) => (entry.group === from ? { ...entry, group } : entry)),
