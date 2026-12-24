@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_PIPELINE } from "../../core/src/pipeline.ts";
@@ -188,6 +188,18 @@ describe("a dry run agrees with the run that follows it", () => {
     writeFileSync(entry, JSON.stringify({ ...held, state: "queued" }));
   }
 
+  function stopTheShape(at: Side, asset: string) {
+    const record = join(at.world.store, asset, "manifest.json");
+    const manifest = JSON.parse(readFileSync(record, "utf8"));
+    manifest.rounds.r1.stages.shape.state = "stopped";
+    writeFileSync(record, JSON.stringify(manifest));
+  }
+
+  const instancesOf = (at: Side) => join(at.world.store, "_pipeline", "rentals", "instances");
+  const settingsOf = (at: Side) => readFileSync(join(at.world.store, "_pipeline", "settings.json"), "utf8");
+  const rentedInstances = (at: Side) =>
+    readdirSync(instancesOf(at)).map((file) => JSON.parse(readFileSync(join(instancesOf(at), file), "utf8")));
+
   const twoMachines = (shape: object = {}) =>
     rentedBatch(
       "pair",
@@ -249,10 +261,7 @@ describe("a dry run agrees with the run that follows it", () => {
     writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES }));
     queueRented(at, limited("whole", 2));
     assert.equal(ran(at, "whole").ran, 2);
-    const record = join(at.world.store, "lantern", "manifest.json");
-    const manifest = JSON.parse(readFileSync(record, "utf8"));
-    manifest.rounds.r1.stages.shape.state = "stopped";
-    writeFileSync(record, JSON.stringify(manifest));
+    stopTheShape(at, "lantern");
     rmSync(join(at.world.store, "crate"), { recursive: true });
     queueRented(at, limited("both", 0.12));
     const plan = answer<DryRunReport>(at, "batch", "run", "both", "--dry-run");
@@ -290,6 +299,60 @@ describe("a dry run agrees with the run that follows it", () => {
     const none = answer<DryRunReport>(at, "batch", "run", "none", "--dry-run");
     assert.equal(none.jobs, 0);
     assert.match(none.would_refuse ?? "", /over the \$0\.1000 per hour it allows/);
+  });
+
+  const eitherMachine = (more: object = {}) =>
+    rentedWorker({
+      price_per_hour: 0.89,
+      fallback_gpus: [{ gpu_type: "NVIDIA A40", price_per_hour: 0.3 }],
+      ...more,
+    });
+  const hourly = (at: Side) => rentedInstances(at).map(({ price_per_hour }) => price_per_hour);
+
+  test("a refused machine does not lower the price shown for the next one", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { ceiling: 0.15 }));
+    const pair = twoMachines();
+    const workers = { first: rentedWorker({ price_per_hour: 0.89, max_cost: 0.01 }), second: eitherMachine() };
+    queueRented(at, { ...pair, workers });
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.deepEqual([plan.rentals[1]?.price_per_hour, plan.jobs], [0.89, 1]);
+    assert.equal(ran(at).ran, 1);
+    assert.deepEqual(hourly(at), [0.89]);
+  });
+
+  test("a stopped job leaves the price the remaining jobs can reach", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t)));
+    const either = (name: string, maxCost: number) =>
+      rentedBatch(name, ["lantern", "crate"], {}, { workers: { gpu: eitherMachine({ max_cost: maxCost }) } });
+    queueRented(at, either("whole", 2));
+    assert.equal(ran(at, "whole").ran, 2);
+    stopTheShape(at, "lantern");
+    rmSync(join(at.world.store, "crate"), { recursive: true });
+    queueRented(at, either("both", 0.12));
+    const [rental] = answer<DryRunReport>(at, "batch", "run", "both", "--dry-run").rentals;
+    assert.deepEqual([rental?.jobs, rental?.price_per_hour], [1, 0.89]);
+  });
+
+  test("a creation that never answered is not counted as spent", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES }));
+    queueRented(at, rentedBatch("first", ["crate"]));
+    assert.equal(ran(at).ran, 1);
+    const [record] = rentedInstances(at);
+    assert.ok(record);
+    const longAgo = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    const { stop_at: _, ...rest } = record;
+    writeFileSync(
+      join(instancesOf(at), `${record.name}.json`),
+      JSON.stringify({ ...rest, id: null, deleted_at: null, created_at: longAgo }),
+    );
+    writeSettings(at.world, { ...JSON.parse(settingsOf(at)).rentals, ceiling: 0.5 });
+    queueRented(at, rentedBatch("second", ["robot"]));
+    const plan = answer<DryRunReport>(at, "batch", "run", "second", "--dry-run");
+    assert.deepEqual([plan.spent, plan.jobs, plan.would_refuse], [0, 1, null]);
+    assert.equal(ran(at, "second").ran, 1);
   });
 
   test("a GPU another program holds is a wait, not a refusal", async () => {
