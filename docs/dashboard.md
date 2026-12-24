@@ -155,7 +155,7 @@ A project with no asset shows three steps on its Ideas page, each read from the 
 
 | Step | Done when | Page | From a terminal |
 | --- | --- | --- | --- |
-| Add ideas | one idea is ready | `/ideas` | `thurcast reference add` adds a draft; a person marks it ready |
+| Add ideas | one idea is ready | `/ideas` | `thurcast idea add` adds a draft; a person marks it ready |
 | Confirm the direction | a direction is in force | `/ideas?tab=direction` | `thurcast direction draft` and `direction propose`; a person confirms |
 | Create the first assets | the project has an asset | `/ideas?tab=assets` | `thurcast asset propose`; a person creates from the list. `thurcast asset create` queues one asset |
 

@@ -12,7 +12,7 @@ Thurcast turns ideas into concept images and concept images into game-ready 3D m
 - Type `thurcast`. When it is not on the PATH, run `uv tool install --editable <checkout of the thurcast repository>` once, or type `uv run thurcast` inside that checkout.
 - Every command prints JSON when stdout is not a terminal; add `--text` for the lines a person reads, which are shorter. The work-folder commands of [references/stages.md](references/stages.md) always print JSON and take no `--text`. With JSON, an error is `{"error": "..."}` on stderr.
 - Exit codes: 0 done, 1 refused (the error says why and usually what to do), 2 wrong usage, 3 a crash.
-- `thurcast capabilities --json` lists everything the tool can do with its command, and `thurcast <noun> <verb> --help` explains one. `thurcast asset --help` shows only the work-folder commands.
+- `thurcast capabilities --json` lists everything the tool can do with its command, and `thurcast <noun> <verb> --help` explains one. `thurcast --help` lists every noun with its verbs.
 - Commands act on the first project of the config; `--project ID` picks another. `thurcast project list` gives the ids.
 - Use only these commands. Never edit the files of the store, never call the page's HTTP routes, and never use `node core/src/cli.ts` unless a reference here names it. A reference says so when a step has no command yet: then the page, or the person, does it.
 
