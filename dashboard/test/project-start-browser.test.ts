@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
@@ -30,6 +30,7 @@ describe("starting a project", {
   const root = tempDir("project-start");
   const skipped = tempDir("skipped");
   const used = makeWorld().store;
+  const gone = tempDir("gone");
   const press = (action: string) => browser.clickAt(`[data-action="${action}"]`);
   const step = (name: string) =>
     browser.evaluate(
@@ -49,11 +50,13 @@ describe("starting a project", {
         projects: [
           { id: "skipped", name: "Skipped", store: skipped },
           { id: "used", name: "Used", store: used },
+          { id: "gone", name: "Gone", store: gone },
         ],
         fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
       }),
     );
     ({ server, base } = await startDashboard(["--config", config]));
+    rmSync(gone, { recursive: true });
     browser = await Browser.launch(chromium as string);
     await browser.open(`${base}/p/used/ideas`, "document.querySelector('main h1')");
     await browser.evaluate(`localStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
@@ -77,6 +80,10 @@ describe("starting a project", {
     await browser.type(store);
     await browser.clickAt('.wizard-form [type="submit"]');
     await browser.until(`location.pathname === "/p/meadow/ideas" && ${STRIP}`, "Ideas of the new project");
+    await browser.clickAt('.side-nav a[href$="/pipeline"]');
+    await browser.until("document.querySelector('.start-next a')", "Pipeline pointing to Ideas");
+    await browser.clickAt(".start-next a");
+    await browser.until(STRIP, "Ideas again");
     assert.deepEqual(await browser.evaluate(DONE), []);
     assert.equal(await browser.evaluate(NOW), "Add ideas");
     assert.equal(await coral(), 1);
@@ -129,6 +136,13 @@ describe("starting a project", {
       ],
     );
     assert.equal(await coral(), 1);
+    await browser.clickAt(".start-steps a");
+    await browser.until(
+      "/nothing has run yet/.test(document.querySelector('.start-next')?.textContent)",
+      "the queued assets",
+    );
+    await browser.clickAt('.side-nav a[href$="/ideas"]');
+    await browser.until(STRIP, "the last word again");
     await press("start-hide");
     await browser.until(`!${STRIP}`, "the strip gone");
     await browser.open(`${base}/p/meadow/ideas`, "document.querySelector('.idea-card')");
@@ -151,6 +165,24 @@ describe("starting a project", {
 
   test("a project that already has an asset never shows the steps", async () => {
     await browser.open(`${base}/p/used/ideas`, "document.querySelector('.idea-card')");
+    assert.equal(await browser.evaluate(`${STRIP} === null`), true);
+  });
+
+  test("a direction that could not be read is not shown as missing", async () => {
+    await browser.send("Network.enable");
+    await browser.send("Network.setBlockedURLs", { urls: ["*/api/direction"] });
+    await browser.evaluate(`localStorage.removeItem("thurcast-start-skipped:/p/skipped/ideas")`);
+    await browser.open(`${base}/p/skipped/ideas`, "document.querySelector('.idea-tabs')");
+    assert.equal(await browser.evaluate(`${STRIP} === null`), true);
+    await browser.send("Network.setBlockedURLs", { urls: [] });
+  });
+
+  test("a project whose store folder is gone says so and is not started over", async () => {
+    await browser.open(`${base}/p/gone/ideas`, "document.querySelector('main .action-reason')");
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('main').textContent"),
+      /store folder cannot be found/,
+    );
     assert.equal(await browser.evaluate(`${STRIP} === null`), true);
   });
 

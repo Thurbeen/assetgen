@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileIn } from "../../core/src/bulk.ts";
 import { ContractError, parse } from "../../core/src/contract.ts";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
@@ -50,7 +50,7 @@ import {
   ReferenceEdit,
 } from "../../core/src/schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../../core/src/workers/klein/style.ts";
-import type { Config } from "./config.ts";
+import { type Config, libraryControl } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 
 type Asked = { config: Config; agentTask?: string };
@@ -67,9 +67,9 @@ const INPUTS = ["the entry", "the asset", "the direction", "the proposed asset"]
 
 const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
 const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
-const takesWrites = ({ fleet }: Config) => {
-  const control = fleet?.control;
-  return control !== undefined && Boolean(control.logins.length || control.secretFile || control.appToken);
+const takesWrites = (config: Config) => {
+  const control = libraryControl(config);
+  return Boolean(control.logins.length || control.secretFile || control.appToken);
 };
 const styleProject = (config: Config) => config.project ?? GENERIC_PROJECT;
 
@@ -131,6 +131,7 @@ export const origin = ({ config }: Asked, id: string) => refusing(() => ({ origi
 
 export function library({ config }: Asked) {
   return refusing(() => {
+    if (!existsSync(config.store)) throw new Refusal("this project's store folder cannot be found");
     const entries = readLibrary(config.store);
     const versions = readDirections(config.store);
     const assets = assetsByEntry(config.store);

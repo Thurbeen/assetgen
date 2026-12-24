@@ -24,6 +24,7 @@ function stub(folder: string, name: string, script: string) {
   chmodSync(join(folder, name), 0o755);
 }
 
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const shown = (text: string) => `document.querySelector("#wizard")?.textContent.includes(${JSON.stringify(text)})`;
 
 describe("the onboarding wizard in a browser", {
@@ -102,6 +103,15 @@ describe("the onboarding wizard in a browser", {
         const savedStep = () => (existsSync(progressFile) ? JSON.parse(readFileSync(progressFile, "utf8")) : undefined);
         for (let i = 0; savedStep()?.step !== "project" && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
         assert.deepEqual(savedStep(), { step: "project", skipped: ["harness"] });
+        await browser.evaluate("document.querySelector('[data-goto=\"done\"]').click()");
+        await browser.until(shown("No project yet"), "the last step without a project");
+        assert.deepEqual(
+          await browser.evaluate("[...document.querySelectorAll('#wizard .btn.approve')].map((b) => b.textContent)"),
+          ["Create a project"],
+        );
+        await browser.evaluate("document.querySelector('.wizard-actions [data-goto=\"project\"]').click()");
+        await browser.until(`document.querySelector('[name="name"]')`, "the project form again");
+        await later(300);
         await browser.open(`${base}/welcome`, `document.querySelector('[name="name"]')`);
         assert.ok(await browser.evaluate<boolean>(shown("skipped")), "a reload resumes at the saved step");
 
@@ -116,6 +126,10 @@ describe("the onboarding wizard in a browser", {
           `location.pathname === "/p/lantern-grove/ideas" && document.querySelector(".start-steps")`,
           "Ideas of the new project",
         );
+        await browser.evaluate("document.querySelector('#idea-text').focus()");
+        await browser.type("A lamp on a mooring post");
+        await browser.evaluate("document.querySelector('#idea-save').click()");
+        await browser.until("document.querySelector('.idea-card')", "the first idea, saved with the launch token");
         await snapshot(viewport, "4-ideas");
 
         const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));

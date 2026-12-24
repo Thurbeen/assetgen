@@ -70,6 +70,9 @@ function storeEntries(store: string) {
   }
 }
 
+export const holdsAnAsset = (store: string): boolean =>
+  storeEntries(store).some((entry) => mayHoldManifest(join(store, entry.name)));
+
 export function listAssets(store: string): string[] {
   return storeEntries(store)
     .filter((entry) => mayHoldManifest(join(store, entry.name)))

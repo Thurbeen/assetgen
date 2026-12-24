@@ -1,4 +1,4 @@
-import { directionInForce } from "./idea-direction.ts";
+import { directionInForce, isDirectionKnown } from "./idea-direction.ts";
 import { ideaLibrary, ideas, redraw } from "./idea-library.ts";
 
 let base = "";
@@ -45,7 +45,7 @@ const queued = () =>
 
 export function startSteps(): string {
   if (ideaLibrary()?.has_assets) return hasStarted ? queued() : "";
-  hasStarted = localStorage.getItem(skippedKey()) === null;
+  hasStarted = isDirectionKnown() && localStorage.getItem(skippedKey()) === null;
   return hasStarted ? steps() : "";
 }
 

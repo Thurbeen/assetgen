@@ -21,6 +21,7 @@ type Detection = {
   progress: Progress;
   fleet: Fleet;
   harnesses: Harness[];
+  hasProject: boolean;
   project: { profiles: string[]; bulkRoot: string | null };
 };
 
@@ -189,7 +190,10 @@ function projectStep(project: Detection["project"]): string {
   </form>`;
 }
 
-function doneStep(): string {
+function doneStep(hasProject: boolean): string {
+  if (!hasProject)
+    return `<p>No project yet. The dashboard opens once there is one.</p>
+    <div class="wizard-actions"><button class="btn approve" type="button" data-goto="project">Create a project</button></div>`;
   return `<p>Setup is done. A project you create opens on its Ideas page. GPU rentals stay off until you turn them on in Settings.</p>
     <div class="wizard-actions"><button class="btn" type="button" data-goto="project">Create a project</button><a class="btn approve" href="/">Open the dashboard</a></div>`;
 }
@@ -206,7 +210,7 @@ function body(d: Detection): string {
   if (progress.step === "fleet") return fleetStep(d.fleet);
   if (progress.step === "harness") return harnessStep(d.harnesses);
   if (progress.step === "project") return projectStep(d.project);
-  return doneStep();
+  return doneStep(d.hasProject);
 }
 
 function render() {
@@ -241,6 +245,7 @@ async function createProject(data: FormData) {
       store: value("store"),
       bulk: value("bulk"),
     })) as { home: string };
+    if (detection) detection.hasProject = true;
     await goTo("done");
     location.assign(home);
   } catch (error) {

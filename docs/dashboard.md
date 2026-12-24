@@ -159,7 +159,9 @@ A project with no asset shows three steps on its Ideas page, each read from the 
 | Confirm the direction | a direction is in force | `/ideas?tab=direction` | `thurcast direction draft` and `direction propose`; a person confirms |
 | Create the first assets | the project has an asset | `/ideas?tab=assets` | `thurcast asset propose`; a person creates from the list. `thurcast asset create` queues one asset |
 
-None is required: assets can be created without an idea or a direction, and the page says what is missing. Skip for now opens Pipeline, and this browser does not show the steps for that project again. Creating queues the previews; Start a run on Pipeline draws them. `GET /api/references` answers `has_assets`, and [Ideas and artistic direction](direction.md) lists each file, command and route.
+Adding, marking and creating need one of the callers in [Fleet actions and terminals](#fleet-actions-and-terminals). In a config with no `fleet` block, that is the desktop app alone.
+
+No step is required: assets can be created without an idea or a direction, and the page says what is missing. Skip for now opens Pipeline, and this browser does not show the steps for that project again. Creating queues the previews; Start a run on Pipeline draws them. `GET /api/references` answers `has_assets`, and [Ideas and artistic direction](direction.md) lists each file, command and route.
 
 ## Settings
 

@@ -11,7 +11,7 @@ import { previewBatch } from "../workers/klein/designs.ts";
 import { PROMPT_TOKENS, promptTokens } from "../workers/klein/length.ts";
 import type { KleinParams } from "../workers/klein/schema.ts";
 import type { KleinAsset } from "../workers/klein/index.ts";
-import { listAssets } from "../store.ts";
+import { holdsAnAsset } from "../store.ts";
 import { MAX_STYLE_IMAGES, type StyleImage } from "../workers/klein/style.ts";
 import { inForce, readDirections, styleInForce } from "./direction.ts";
 import { changingStyle, readLibrary, referencePath } from "./library.ts";
@@ -72,7 +72,7 @@ export const madeWith = (store: string, asset: string, project: ProjectConfig): 
   );
 
 export const hasAssets = (store: string): boolean =>
-  existsSync(store) && (listAssets(store).length > 0 || readQueue(store).some(({ batch }) => batch.assets.length > 0));
+  readQueue(store).some(({ batch }) => batch.assets.length > 0) || holdsAnAsset(store);
 
 export function assetsByEntry(store: string): Map<string, string[]> {
   const uses = new Map<string, Set<string>>();

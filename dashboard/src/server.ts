@@ -11,7 +11,16 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
 import { envVar } from "../../core/src/compat.ts";
-import { type Config, configPath, type Dashboard, DEFAULT_TITLE, type FleetControl, loadDashboard } from "./config.ts";
+import {
+  appOnly,
+  type Config,
+  configPath,
+  libraryControl,
+  type Dashboard,
+  DEFAULT_TITLE,
+  type FleetControl,
+  loadDashboard,
+} from "./config.ts";
 import { agentAccess, agentTaskKind, fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
 import { audit, caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
@@ -363,12 +372,11 @@ type PersonAction = (
   agentTask: string | undefined,
 ) => Promise<unknown>;
 
-function personOf(what: string, config: Config, req: IncomingMessage, res: ServerResponse) {
+function personOf(what: string, control: FleetControl | undefined, req: IncomingMessage, res: ServerResponse) {
   if (headerOf(req, "x-thurcast-fleet") !== "1") {
     sendJson(res, 403, { error: `a ${what} request must come from the dashboard page` });
     return undefined;
   }
-  const control = config.fleet?.control;
   const who = control && caller(req, control);
   if (control && who) return { control, who };
   sendJson(res, 401, {
@@ -380,7 +388,7 @@ function personOf(what: string, config: Config, req: IncomingMessage, res: Serve
 
 async function personRoute(what: string, config: Config, req: IncomingMessage, res: ServerResponse, act: PersonAction) {
   if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  const person = personOf(what, config, req, res);
+  const person = personOf(what, config.fleet?.control, req, res);
   if (!person) return;
   await postJson(req, res, async (body) => act(person.control, person.who, body, agentTaskOf(req)));
 }
@@ -397,7 +405,7 @@ type PersonalWrite = keyof typeof PERSONAL_WRITES;
 const isPersonalWrite = (route: string): route is PersonalWrite => Object.hasOwn(PERSONAL_WRITES, route);
 
 async function personalWrite(route: PersonalWrite, scope: Scope, url: URL, req: IncomingMessage, res: ServerResponse) {
-  const person = personOf("Library", scope.config, req, res);
+  const person = personOf("Library", libraryControl(scope.config), req, res);
   if (!person) return;
   const write = async (body: unknown) => {
     const record = (code: number) => audit(person.control, person.who, route, namedIn(scope, body), code);
@@ -482,16 +490,6 @@ function sendStatic(res: ServerResponse, path: string): boolean {
   return true;
 }
 
-const appOnly = (env: NodeJS.ProcessEnv): FleetControl => ({
-  orchestration: false,
-  terminal: false,
-  terminalInput: false,
-  templates: {},
-  appToken: envVar(env, "APP_TOKEN"),
-  logins: [],
-  actionsPerMinute: 0,
-});
-
 async function onboardingRoute(
   dashboard: Dashboard | undefined,
   configFile: string,
@@ -513,7 +511,10 @@ async function onboardingRoute(
     return sendJson(res, 403, { error: "an onboarding request must come from the dashboard page" });
   const title = dashboard?.title ?? DEFAULT_TITLE;
   if (req.method === "GET" && path === "/api/onboarding")
-    return sendJson(res, 200, await detect(title, configFile, process.env));
+    return sendJson(res, 200, {
+      ...(await detect(title, configFile, process.env)),
+      hasProject: dashboard !== undefined,
+    });
   if (req.method === "POST" && path === "/api/onboarding/progress")
     return await postJson(req, res, async (body) => saveProgress(configFile, body));
   if (req.method === "POST" && path === "/api/onboarding/project")

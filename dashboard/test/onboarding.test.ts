@@ -187,6 +187,17 @@ describe("creating the first project through the wizard", () => {
     assert.equal(homePage.status, 200);
     const root_ = await fetch(`${base}/`, { redirect: "manual" });
     assert.equal(root_.headers.get("location"), "/p/meadow/pipeline");
+
+    const idea = { title: "Lamp", note: "A lamp" };
+    const add = (headers: Record<string, string>) =>
+      fetch(`${base}/p/meadow/api/references`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: base, "X-Thurcast-Fleet": "1", ...headers },
+        body: JSON.stringify(idea),
+      });
+    assert.equal((await add({})).status, 401);
+    assert.equal((await add({ "X-Thurcast-Secret": "another token" })).status, 401);
+    assert.equal((await add({ "X-Thurcast-Secret": TOKEN })).status, 200);
   });
 
   test("refuses a store inside an existing store, an id already listed, and a folder that is not empty", async () => {

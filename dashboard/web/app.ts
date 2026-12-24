@@ -806,9 +806,9 @@ async function loadPage(force: boolean) {
   if (r === "ideas") await Promise.all([loadIdeasPage(), loadCapabilities().catch(() => undefined)]);
   if (r === "capabilities") await loadCapabilities();
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
-  if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
   if (r === "workflow")
-    [state.stages, state.inbox] = await Promise.all([
+    [state.start, state.stages, state.inbox] = await Promise.all([
+      getJson<StartReport>("/api/start"),
       getJson<PipelineState>("/api/pipeline"),
       getJson<Inbox>("/api/inbox").catch(() => state.inbox),
       loadCapabilities().catch(() => undefined),
