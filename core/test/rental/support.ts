@@ -189,6 +189,7 @@ export function instanceRecords(world: World): {
   created_at: string;
   running_at: string | null;
   deleted_at: string | null;
+  stop_at?: string;
   price_per_hour: number;
   jobs: number;
   transfers?: { files: number; bytes: number; retries: number };

@@ -747,9 +747,13 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         );
         return { held: `no instance was created: ${error.message}`, record };
       }
-      if (!answered) {
-        if (left === 0) writeInstance(store, record);
-        else close(record, "refused");
+      if (!answered && !(error instanceof OutOfStock)) {
+        if (left === 0) {
+          writeInstance(store, Object.assign(record, { stop_at: stopAt }));
+          trouble(
+            `the creation of ${record.name} had no answer and no machine of that name is listed yet: the next run looks again, and so does thurcast rentals watchdog`,
+          );
+        } else close(record, "refused");
         return { held: `no instance was created: ${error.message}`, record };
       }
       if ((error instanceof OutOfStock && left === 0) || isTooSoon) {

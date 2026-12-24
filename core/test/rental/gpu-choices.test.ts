@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { storeSecret } from "../../src/rental/keychain.ts";
 import type { DryRun } from "../../src/rental/dry-run.ts";
@@ -177,6 +179,13 @@ test("no other type is asked for after a creation without an answer, and the mac
   assert.equal(cliJson<RunReport>(world, "run").code, 1);
   assert.equal((await provider.state()).created.length, 1);
   assert.equal(instanceRecords(world)[0]?.deleted_at, null);
+  assert.ok(instanceRecords(world)[0]?.stop_at);
+  const day = 86_400_000;
+  const path = join(world.store, "_pipeline", "rentals", "instances", `${instanceRecords(world)[0]?.name}.json`);
+  const kept = JSON.parse(readFileSync(path, "utf8"));
+  const earlier = (at: string) => new Date(Date.parse(at) - day).toISOString();
+  writeFileSync(path, JSON.stringify({ ...kept, created_at: earlier(kept.created_at), stop_at: undefined }));
+  assert.equal(cliJson<DryRun>(world, "run", "--dry-run").report.spent, 0);
   await provider.behave({ lists_nothing: false });
   cli(world, "rentals", "watchdog");
   assert.deepEqual((await provider.state()).pods, []);
@@ -209,4 +218,13 @@ test("a dry run refuses when no account has enough left", async (t) => {
   });
   assert.match(cliJson<DryRun>(world, "run", "--dry-run").report.would_refuse ?? "", /account/);
   assert.equal(cliJson<RunReport>(world, "run").code, 1);
+});
+
+test("no stock is waited for whatever the status of the answer", async (t) => {
+  const { world, provider } = await choosing(t, []);
+  await provider.behave({ refuse_create: { status: 500, detail: "There are no longer any instances available" } });
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => (waitOf(world)?.attempts ?? 0) >= 2, "two rounds of attempts");
+  await provider.behave({ refuse_create: null });
+  assert.equal(await run.exited, 0);
 });

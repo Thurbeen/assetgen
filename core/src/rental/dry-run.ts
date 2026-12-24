@@ -12,7 +12,8 @@ import {
   usd,
 } from "./budget.ts";
 import { accountOfRecord, orderedAccounts } from "./accounts.ts";
-import { costOfSeconds, readInstances, spent, spentByGroup, spentIn } from "./ledger.ts";
+import { costOf, costOfSeconds, readInstances, spentIn } from "./ledger.ts";
+import type { RentalInstance } from "./schema.ts";
 import { plansOfGroup, rentedGroupsOf } from "./provisioner.ts";
 import { missingSetting, readSettings, SETTINGS_FILE } from "./settings.ts";
 
@@ -40,6 +41,8 @@ export type DryRun = {
   would_refuse: string | null;
 };
 
+const isLookedForFirst = ({ id, deleted_at }: RentalInstance) => id === null && deleted_at === null;
+
 export function dryRun(store: string, only?: string): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
   const entries = queueAsRun(store).filter((entry) =>
@@ -57,15 +60,17 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
   let overBatchLimit: string | undefined;
   let overEveryPrice: string | undefined;
   let overEveryAccount: string | undefined;
-  const spentSoFar = spent(store, Date.now());
+  const now = Date.now();
+  const records = readInstances(store).filter((record) => !isLookedForFirst(record));
+  const costOfAll = (some: RentalInstance[]) => some.reduce((sum, record) => sum + costOf(record, now), 0);
+  const spentSoFar = costOfAll(records);
   const leftInAnAccount = (named: string | undefined) =>
     Math.max(
       ...orderedAccounts(rentals)
         .filter(({ id, enabled }) => (named === undefined ? enabled : id === named))
         .map(
           ({ id, ceiling }) =>
-            (ceiling ?? Infinity) -
-            spentIn(readInstances(store), (record) => accountOfRecord(record, rentals), id, Date.now()),
+            (ceiling ?? Infinity) - spentIn(records, (record) => accountOfRecord(record, rentals), id, now),
         ),
     );
   for (const { batch } of entries) {
@@ -86,7 +91,9 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
       };
       const count = spec.gpu_count ?? 1;
       const seconds = projectedSeconds(spec, jobs);
-      const batchSpent = spentByGroup(store, batch.name, group.worker, Date.now());
+      const batchSpent = costOfAll(
+        records.filter((record) => record.batch === batch.name && record.worker === group.worker),
+      );
       const prices = gpuChoicesOf(spec).map(priceOf);
       const highest = spec.max_price_per_hour ?? Infinity;
       if (prices.every((price) => price > highest))
