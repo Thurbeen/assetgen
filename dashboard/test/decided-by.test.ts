@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { ROUTES, type Scope } from "../src/api.ts";
+import { loadDashboard } from "../src/config.ts";
 import { readReviews } from "../../core/src/runner/plan.ts";
 import { batch, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 
@@ -44,4 +46,31 @@ test("a decision typed on the command line is recorded as the owner's through th
     crate: "owner, through session evening chat",
     stool: "owner, through an agent on the command line",
   });
+});
+
+test("a decision from the page stays the owner's, and one from outside it names the caller", async () => {
+  const at = reviewedProject(["anvil", "crate"]);
+  const dashboard = loadDashboard(at.config, undefined);
+  const scope = { dashboard, config: dashboard.projects[0], env: at.world.env } as Scope;
+  const review = (asset: string, from: Scope) =>
+    ROUTES["POST /api/stage-reviews"](from, { asset, round: "r1", stage: "concept", decision: "approved" });
+  await review("anvil", scope);
+  await review("crate", { ...scope, agentTask: "an agent outside the dashboard page" });
+  assert.deepEqual(decidedBy(at), {
+    anvil: "owner",
+    crate: "owner, through an agent outside the dashboard page",
+  });
+});
+
+test("a session name that could pass for something else is refused as wrong usage", () => {
+  const at = reviewedProject(["anvil"]);
+  const { FLEET_TASK: _, ...clean } = at.world.env;
+  const done = spawnSync(
+    process.execPath,
+    [CLI, "review", "approve", "anvil", "r1", "concept", "--session", "chat\nowner", "--config", at.config, "--json"],
+    { env: clean, encoding: "utf8" },
+  );
+  assert.equal(done.status, 2, done.stderr);
+  assert.match(done.stderr, /--session takes a name/);
+  assert.deepEqual(decidedBy(at), {});
 });

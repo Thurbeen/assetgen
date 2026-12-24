@@ -143,9 +143,14 @@ const review = (decision: string) =>
 
 const COMMAND_LINE = "an agent on the command line";
 
+const SESSION_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
+
 function agentTaskOf(env: NodeJS.ProcessEnv, session?: string) {
+  const name = session?.trim();
+  if (name && !SESSION_NAME.test(name))
+    throw new Usage("--session takes a name of up to 60 letters, digits, spaces, dots, dashes or underscores");
   if (env.FLEET_TASK) return `Fleet Task ${env.FLEET_TASK}`;
-  return session?.trim() ? `session ${session.trim()}` : COMMAND_LINE;
+  return name ? `session ${name}` : COMMAND_LINE;
 }
 
 const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
@@ -668,7 +673,8 @@ ${helpOf(Object.values(COMMANDS))}
   --project ID    the project to act on; default: the first one listed
   --json          print JSON; the default when stdout is not a terminal
   --text          print the lines a person reads, also when stdout is not a terminal; --json wins over it
-  --session NAME  the chat or session a decision comes from; it is recorded as "owner, through session NAME"
+  --session NAME  the chat or session this call comes from: a decision is recorded as "owner, through session NAME";
+                  under FLEET_TASK the Task's name is used instead
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config

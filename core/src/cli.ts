@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { decidedBy } from "./decided-by.ts";
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { envVar, NAME } from "./compat.ts";
+import { decidedBy } from "./decided-by.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
 import { openRentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";

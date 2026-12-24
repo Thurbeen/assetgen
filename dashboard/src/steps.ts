@@ -1,7 +1,7 @@
-import { decidedBy } from "../../core/src/decided-by.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
+import { decidedBy, OWNER } from "../../core/src/decided-by.ts";
 import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
@@ -392,7 +392,8 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
         comment,
         ...(agentTask ? { agentTask } : {}),
       }).review;
-    return recordReview(config.store, { asset, round, stage, decision, comment, by: decidedBy(agentTask) });
+    const by = decision === "qa-passed" ? (agentTask ?? OWNER) : decidedBy(agentTask);
+    return recordReview(config.store, { asset, round, stage, decision, comment, by });
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
