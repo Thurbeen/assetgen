@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { decidedBy } from "./decided-by.ts";
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { envVar, NAME } from "./compat.ts";
@@ -318,7 +319,7 @@ async function main(): Promise<number> {
       asset,
       round,
       seed,
-      by: values.by ?? "owner",
+      by: values.by ?? decidedBy(agentTask),
       batchB: readBatchFile(template) as BatchBTemplate,
       ...(agentTask ? { agentTask } : {}),
     });
@@ -370,7 +371,7 @@ async function main(): Promise<number> {
       asset,
       round,
       pick: values.try === undefined ? undefined : Number(values.try),
-      by: values.by ?? "owner",
+      by: values.by ?? decidedBy(agentTask),
       ...(agentTask ? { agentTask } : {}),
     });
     print({ approved: asset, winner, queued: queued.batch.name }, () => [

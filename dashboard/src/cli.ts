@@ -57,6 +57,7 @@ export const OPTIONS = {
   round: { type: "string" },
   check: { type: "boolean", default: false },
   "wait-for-gpu": { type: "boolean" },
+  session: { type: "string" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -140,9 +141,12 @@ const review = (decision: string) =>
     }),
   );
 
-const COMMAND_LINE = "a request from the command line, which counts as an agent's";
+const COMMAND_LINE = "an agent on the command line";
 
-const agentTaskOf = (env: NodeJS.ProcessEnv) => (env.FLEET_TASK ? `Fleet Task ${env.FLEET_TASK}` : COMMAND_LINE);
+function agentTaskOf(env: NodeJS.ProcessEnv, session?: string) {
+  if (env.FLEET_TASK) return `Fleet Task ${env.FLEET_TASK}`;
+  return session?.trim() ? `session ${session.trim()}` : COMMAND_LINE;
+}
 
 const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
 
@@ -664,6 +668,7 @@ ${helpOf(Object.values(COMMANDS))}
   --project ID    the project to act on; default: the first one listed
   --json          print JSON; the default when stdout is not a terminal
   --text          print the lines a person reads, also when stdout is not a terminal; --json wins over it
+  --session NAME  the chat or session a decision comes from; it is recorded as "owner, through session NAME"
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config
@@ -683,7 +688,7 @@ function scopeOf(values: Values): () => Scope {
       ? dashboard.projects.find((project) => project.id === values.project)
       : dashboard.projects[0];
     if (!config) throw new Usage(`no project ${values.project} in the dashboard config`);
-    scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(process.env) };
+    scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(process.env, values.session) };
     return scope;
   };
 }
