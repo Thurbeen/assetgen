@@ -502,7 +502,14 @@ type WorkflowGraph = Omit<GraphData, "nodes"> & {
   rentals: { ceiling: number | null; spent: number; remaining: number | null; warning: boolean };
 };
 type RunFilter = "all" | "review" | "failed" | "running";
-type Pending = { asset: string; round: string; body: Record<string, unknown>; timer: number; label: string };
+type Pending = {
+  bar?: HTMLElement;
+  asset: string;
+  round: string;
+  body: Record<string, unknown>;
+  timer: number;
+  label: string;
+};
 
 type HeldImage = {
   item: InboxItem;
@@ -512,6 +519,7 @@ type HeldImage = {
   try?: number;
 };
 type Held = {
+  note?: string;
   images: HeldImage[];
   comment: string;
   from: "grid" | "one";
@@ -519,7 +527,7 @@ type Held = {
   timer: number;
   bar: HTMLElement;
 };
-type NotRecorded = { asset: string; error: string };
+type NotRecorded = { asset: string; error: string; unanswered?: true };
 
 const UNDO_MS = 10_000;
 const HOLD_MS = 6000;
@@ -935,6 +943,7 @@ function onRoute() {
   if (route() === "settings") openSettingsPage();
   if (route() !== shownRoute) {
     closeDoors();
+    defaultModes.clear();
     state.findingsShown = FINDINGS_PAGE;
     state.runAssetsShown = RUN_ASSETS_PAGE;
     state.runAssetsOpen.clear();
@@ -2505,7 +2514,7 @@ function decide(kind: "approve" | "comment") {
   state.reviewView = "front";
   const next = reviewQueue()[state.reviewIndex + 1];
   if (openAsset() !== null && next) showAsset(next.asset, next.round);
-  toast(`${pending.label}: ${item.asset}`, "", {
+  pending.bar = toast(`${pending.label}: ${item.asset}`, "", {
     label: "Undo",
     run: () => {
       clearTimeout(pending.timer);
@@ -2524,7 +2533,7 @@ function undo() {
   clearTimeout(pending.timer);
   state.pending = undefined;
   showAsset(pending.asset, pending.round);
-  toasts.replaceChildren();
+  pending.bar?.remove();
   toast(`Undone: ${pending.asset}`);
   render();
 }
@@ -2592,6 +2601,7 @@ function countDecided(decided: { asset: string; label: string }[]) {
 function forgetEmptyLists() {
   const waiting = new Set(waitingItems().map(({ label }) => label));
   for (const label of state.inboxDecided.keys()) if (!waiting.has(label)) state.inboxDecided.delete(label);
+  for (const label of defaultModes.keys()) if (!waiting.has(label)) defaultModes.delete(label);
 }
 
 const imageCount = (n: number) => `${n} ${n === 1 ? "image" : "images"}`;
@@ -2622,10 +2632,16 @@ function bulkBody(images: HeldImage[], comment: string): string {
 }
 
 const MOST_BYTES_SENT_ON_LEAVING = 60_000;
+const bytesOf = (images: HeldImage[], comment: string) => new Blob([bulkBody(images, comment)]).size;
+
+function survivesLeaving(): boolean {
+  const sending = [...state.writing].map(({ images, comment }) => bytesOf(images, comment));
+  return sending.reduce((sum, bytes) => sum + bytes, 0) <= MOST_BYTES_SENT_ON_LEAVING;
+}
 
 function hold(images: HeldImage[], comment: string, from: Held["from"], search: string): boolean {
-  if (new Blob([bulkBody(images, comment)]).size > MOST_BYTES_SENT_ON_LEAVING) {
-    toast(`${imageCount(images.length)} are too many for one decision: select fewer.`, "error");
+  if (bytesOf(images, comment) > MOST_BYTES_SENT_ON_LEAVING) {
+    toast("This decision is too large to send at once: select fewer images or shorten the note.", "error");
     return false;
   }
   void writeHeld();
@@ -2642,35 +2658,34 @@ function undoHeld() {
   clearTimeout(held.timer);
   held.bar.remove();
   state.held = undefined;
-  putBack(held, held.images);
+  if (held.from === "grid") selectAgain(held, held.images);
   if (route() === "inbox") history.replaceState(null, "", `${location.pathname}${held.search}`);
   announcer.textContent = "Undone.";
   render();
 }
 
-function putBack(held: Held, images: HeldImage[]) {
-  if (held.from !== "grid") return;
-  for (const { item } of images) state.gridSelected.add(tileKey(item));
-  if (held.comment) state.gridNote ??= held.comment;
+function selectAgain(held: Held, images: HeldImage[]) {
+  state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
+  state.gridNote = held.note;
 }
 
-const UNCONFIRMED_KEY = `review-unconfirmed:${PROJECT_ID}`;
+const UNCONFIRMED_KEY = `review-unconfirmed:${PROJECT_ID}:`;
 
-function rememberUnconfirmed() {
-  const keys = [...state.writing].flatMap(({ images }) => images.map(({ item }) => tileKey(item)));
-  if (keys.length) localStorage.setItem(UNCONFIRMED_KEY, JSON.stringify(keys));
-  else localStorage.removeItem(UNCONFIRMED_KEY);
+function rememberUnconfirmed(images: HeldImage[]): string {
+  const key = `${UNCONFIRMED_KEY}${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  localStorage.setItem(key, JSON.stringify(images.map(({ item }) => tileKey(item))));
+  return key;
 }
 
 async function reportUnconfirmed() {
-  const kept = localStorage.getItem(UNCONFIRMED_KEY);
-  if (!kept) return;
-  const keys = JSON.parse(kept) as string[];
-  const { groups } = await getJson<Inbox>("/api/inbox");
-  localStorage.removeItem(UNCONFIRMED_KEY);
+  const kept = Object.keys(localStorage).filter((key) => key.startsWith(UNCONFIRMED_KEY));
+  if (!kept.length) return;
+  const sent = kept.flatMap((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
+  const { groups } = await getJson<Inbox>("/api/inbox?settled=1");
+  for (const key of kept) localStorage.removeItem(key);
   const waiting = new Set(groups.flatMap(({ items }) => items.map(tileKey)));
-  const lost = keys.filter((key) => waiting.has(key)).length;
-  if (lost) toastNotRecorded(lost, keys.length, "the page closed before the dashboard answered");
+  const lost = sent.filter((key) => waiting.has(key)).length;
+  if (lost) toastNotRecorded(lost, sent.length, "the page closed before the dashboard answered");
 }
 
 function toastNotRecorded(lost: number, sent: number, reason: string) {
@@ -2684,18 +2699,18 @@ function toastNotRecorded(lost: number, sent: number, reason: string) {
 }
 
 async function sendHeld({ images, comment }: Held): Promise<NotRecorded[]> {
-  const allFailed = (error: string) => images.map(({ item }) => ({ asset: item.asset, error }));
+  const allFailed = (error: string): NotRecorded[] => images.map(({ item }) => ({ asset: item.asset, error }));
   try {
     const res = await fetch(`${BASE}/api/stage-reviews/bulk`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: bulkBody(images, comment),
-      keepalive: true,
+      keepalive: survivesLeaving(),
     });
     const answer = (await res.json().catch(() => ({}))) as { failed?: NotRecorded[]; error?: string };
     return res.ok && answer.failed ? answer.failed : allFailed(answer.error ?? `the dashboard answered ${res.status}`);
   } catch {
-    return allFailed("this page could not reach the dashboard");
+    return allFailed("this page could not reach the dashboard").map((image) => ({ ...image, unanswered: true }));
   }
 }
 
@@ -2706,21 +2721,26 @@ async function writeHeld() {
   held.bar.remove();
   state.held = undefined;
   state.writing.add(held);
-  rememberUnconfirmed();
-  const failed = await sendHeld(held);
-  const lost = new Set(failed.map(({ asset }) => asset));
-  const recorded = held.images.filter(({ item }) => !lost.has(item.asset));
+  const unconfirmed = rememberUnconfirmed(held.images);
+  const answered = await sendHeld(held);
+  const refused = new Set(answered.map(({ asset }) => asset));
+  const recorded = held.images.filter(({ item }) => !refused.has(item.asset));
   leaveInbox(recorded.map(({ item }) => item));
   for (const { item } of recorded) forgetNotes(`${item.asset}|${item.round}|${item.stage}`);
   await refreshReview().catch(() => undefined);
   state.writing.delete(held);
-  rememberUnconfirmed();
+  localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
+  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(({ asset }) => asset)));
+  const failed = answered.filter(({ asset, unanswered }) => !unanswered || waiting.has(asset));
   if (failed.length) {
-    putBack(
-      held,
-      held.images.filter(({ item }) => lost.has(item.asset)),
-    );
+    const lost = new Set(failed.map(({ asset }) => asset));
+    const choosing = state.gridSelected.size > 0 || state.gridNote !== undefined;
+    if (held.from === "grid" && !choosing)
+      selectAgain(
+        held,
+        held.images.filter(({ item }) => lost.has(item.asset)),
+      );
     toastNotRecorded(failed.length, held.images.length, failed[0].error);
   }
   render();
@@ -2811,6 +2831,7 @@ function decideSelected(decision: "approved" | "redo", comment = "") {
     }),
   );
   if (!images.length || !hold(images, comment, "grid", location.search)) return;
+  if (state.held) state.held.note = state.gridNote;
   forgetEmptyLists();
   state.gridSelected.clear();
   state.gridNote = undefined;
@@ -4258,7 +4279,7 @@ function designPicks(
 }
 
 const redoDesigns = (asset: string, key: string, busy: boolean) =>
-  `<textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
+  `<textarea id="step-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change in the designs of ${esc(asset)}" placeholder="What to change, to draw new designs">${esc(state.stepNotes[key] ?? "")}</textarea>
     <div class="row"><button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} None of these: draw new designs</button></div>`;
 
 function picksAgain(asset: string, run: Run, step: Step): boolean {
@@ -4292,7 +4313,7 @@ function stepActions(
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
-    <textarea data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
+    <textarea id="step-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
     ${around(`<button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
     <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>`)}</div>`;
 }
@@ -5129,11 +5150,13 @@ function reviewMode(listed: Listed, queue: InboxItem[]): ReviewMode {
   return kept === "one" || kept === "grid" ? kept : defaultMode(listed, queue);
 }
 
-function needsAChoice(runs: Map<string, Run[]>, item: InboxItem): boolean {
+function needsOneByOne(runs: Map<string, Run[]>, item: InboxItem): boolean {
   if (item.stage === IMAGE_REVIEW_STAGE) return false;
   const run = runs.get(item.asset)?.find((r) => r.batch === item.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
   if (!run || !step) return false;
+  const made = run.steps.find((s) => s.kind === "stage" && s.stage === item.stage);
+  if (!made?.outputs.some((file) => file.media === "image" && file.url)) return true;
   const decidedElsewhere = Boolean(state.steps?.live) && step.gate === "owner";
   const picksADesign =
     step.stage === PREVIEW_STAGE && step.gate === "owner" && designRoundsOf(item.asset, run, step).length > 0;
@@ -5142,7 +5165,7 @@ function needsAChoice(runs: Map<string, Run[]>, item: InboxItem): boolean {
 
 function canShowGrid(queue: InboxItem[]): boolean {
   const runs = new Map(state.steps?.assets.map((asset) => [asset.id, asset.runs]));
-  return !queue.some((item) => needsAChoice(runs, item));
+  return !queue.some((item) => needsOneByOne(runs, item));
 }
 
 const modeSwitch = (mode: ReviewMode) =>

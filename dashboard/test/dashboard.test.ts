@@ -627,6 +627,38 @@ describe("thurcast dashboard", () => {
     assert.ok(review.commented.some((i) => i.asset === "idol"));
   });
 
+  test("a bulk decision on images approves or comments, and names what it could not record", async () => {
+    const { toReview } = await get<{ toReview: { asset: string; round: string }[] }>("/api/review");
+    const [first, second] = toReview;
+    assert.ok(first && second);
+    const bulk = async (decision: string, assets: { asset: string; round: string }[], comment = "") =>
+      (
+        await fetch(`${base}/api/stage-reviews/bulk`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", origin: base },
+          body: JSON.stringify({
+            groups: assets.map(({ asset, round }) => ({ decision, round, stage: "image review", assets: [asset] })),
+            comment,
+          }),
+        })
+      ).json() as Promise<{ recorded: number; failed: { asset: string; error: string }[] }>;
+    const approved = await bulk("approved", [first, { asset: "no-such-asset", round: "r1" }]);
+    assert.equal(approved.recorded, 1);
+    assert.deepEqual(
+      approved.failed.map(({ asset }) => asset),
+      ["no-such-asset"],
+    );
+    assert.equal((await bulk("redo", [second], "make it taller")).recorded, 1);
+    const written = decisions().slice(-2);
+    assert.deepEqual(
+      written.map(({ asset, decision, comment }) => [asset, decision, comment]),
+      [
+        [first.asset, "approved", ""],
+        [second.asset, "comment", "make it taller"],
+      ],
+    );
+  });
+
   test("malformed decisions are refused with 400 and write nothing", async () => {
     const before = readFileSync(decisionsPath(), "utf8");
     for (const body of [

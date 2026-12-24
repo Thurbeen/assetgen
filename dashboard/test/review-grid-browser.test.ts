@@ -12,6 +12,9 @@ const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONES = VIEWPORTS.filter((v) => v.name.startsWith("phone"));
 const ICONS = Array.from({ length: 40 }, (_, i) => `lamp_icon_${String(i + 1).padStart(2, "0")}`);
 const POSTERS = ["harbour_poster", "meadow_poster", "orchard_poster"];
+const PAINTINGS = ["barn_view", "mill_view"];
+const CHECKED = ["cart_sheet", "sled_sheet"];
+const WAITING = ICONS.length + POSTERS.length + CHECKED.length;
 const HOLD_MS = 6000;
 const HOLD_MARGIN_MS = 1000;
 const STORED_WITHIN_MS = 5000;
@@ -40,6 +43,8 @@ describe("Review decides many images at once in a grid", {
 }, () => {
   let browser: Browser;
   let world: ReturnType<typeof makeWorld>;
+  let picture: (name: string, width: number, height: number) => string;
+  let drawn: (name: string, file: string) => ReturnType<typeof stage>;
   let dashboard: { server: ChildProcess; base: string };
   const page = (path: string) => `${dashboard.base}/p/demo${path}`;
   const open = (path = "/review", ready = GRID) => browser.open(page(path), ready);
@@ -84,17 +89,19 @@ describe("Review decides many images at once in a grid", {
   before(async () => {
     world = makeWorld();
     const pictures = tempDir("review-grid-pictures");
-    const picture = (name: string, width: number, height: number) => {
+    picture = (name: string, width: number, height: number) => {
       const file = join(pictures, `${name}.png`);
       writeFileSync(file, markedPng(width, height));
       return file;
     };
-    const drawn = (name: string, file: string) =>
+    drawn = (name: string, file: string) =>
       stage(name, { gate: "owner", params: { files: [], copies: { [`${name}.png`]: file } } });
     const icon = picture("icon", 512, 512);
     const poster = picture("poster", 513, 256);
     assert.equal(addBatch(world, batch(world, "icons-1", ICONS, [drawn("concept", icon)])).code, 0);
     assert.equal(addBatch(world, batch(world, "posters-1", POSTERS, [drawn("final", poster)])).code, 0);
+    const checked = stage("sheet", { gate: "qa", params: { files: [], copies: { "sheet.png": icon } } });
+    assert.equal(addBatch(world, batch(world, "sheets-1", CHECKED, [checked])).code, 0);
     assert.equal(cli(world, "run").code, 0);
     const config = join(tempDir("dashboard-review-grid"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
@@ -116,7 +123,7 @@ describe("Review decides many images at once in a grid", {
   test("images of 512 px or less open in the grid, a wider one opens one by one", async () => {
     await open();
     assert.equal((await tiles()).length, ICONS.length);
-    assert.match(await text(".topbar"), /43 waiting for you/);
+    assert.match(await text(".topbar"), new RegExp(`${WAITING} waiting for you`));
     await browser.evaluate(
       `[...document.querySelectorAll('[data-gate-tab]')].find((b) => b.querySelector("em").textContent === "3").click()`,
     );
@@ -166,15 +173,60 @@ describe("Review decides many images at once in a grid", {
     assert.equal((await shown()).widths[1], 96, "the size is remembered");
   });
 
-  test("selecting and live updates keep every tile in place", async () => {
+  const listOf = async (asset: string) => {
+    const { groups } = (await (await fetch(page("/api/inbox"))).json()) as {
+      groups: { label: string; items: { asset: string }[] }[];
+    };
+    const label = groups.find(({ items }) => items.some((item) => item.asset === asset))?.label ?? "";
+    return `/review?${new URLSearchParams({ list: label })}`;
+  };
+
+  test("the grid passes QA for a list that waits for QA", async () => {
+    await open(await listOf(CHECKED[0] as string));
+    assert.deepEqual(await pick(2), CHECKED);
+    await browser.key("a");
+    const written = await untilRecorded(CHECKED, HOLD_MS + STORED_WITHIN_MS);
+    assert.deepEqual(
+      written.map(({ decision }) => decision),
+      ["qa-passed", "qa-passed"],
+    );
+  });
+
+  test("only the page may send many decisions at once", async () => {
+    const answer = await fetch(page("/api/stage-reviews/bulk"), {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-thurcast-task": "lamp-builder" },
+      body: JSON.stringify({
+        groups: [{ decision: "redo", round: "r1", stage: "concept", assets: ICONS }],
+        comment: "x",
+      }),
+    });
+    assert.equal(answer.status, 403);
+    assert.deepEqual(recorded(ICONS), []);
+  });
+
+  test("the selection survives a decision made elsewhere, with every tile in place", async () => {
+    await open();
+    await browser.evaluate("document.querySelectorAll('.rv-tile').forEach((t) => { t.kept = true; })");
+    const assets = await pick(2);
+    const elsewhere = (await tiles()).at(-1) as string;
+    const answer = await fetch(page("/api/stage-reviews"), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: dashboard.base },
+      body: JSON.stringify({ asset: elsewhere, round: "r1", stage: "concept", decision: "approved" }),
+    });
+    assert.equal(answer.status, 200);
+    await browser.until(`!document.querySelector(${JSON.stringify(tile(elsewhere))})`, "the live update", 15_000);
+    assert.deepEqual(await selected(), assets);
+    assert.equal(await browser.evaluate("[...document.querySelectorAll('.rv-tile')].every((t) => t.kept)"), true);
+  });
+
+  test("selecting and resizing keep every tile in place", async () => {
     await open();
     await browser.evaluate("document.querySelectorAll('.rv-tile').forEach((t) => { t.kept = true; })");
     await pick(2);
     await browser.clickAt(`${button("review-size")}[data-size="48"]`);
-    assert.equal(
-      await browser.evaluate<number>("[...document.querySelectorAll('.rv-tile')].filter((t) => t.kept).length"),
-      ICONS.length,
-    );
+    assert.equal(await browser.evaluate("[...document.querySelectorAll('.rv-tile')].every((t) => t.kept)"), true);
     assert.equal((await selected()).length, 2);
   });
 
@@ -194,9 +246,10 @@ describe("Review decides many images at once in a grid", {
     assert.equal(await text(button("grid-redo")), "Ask for a redo of 3");
     await browser.clickAt(tile(first));
     assert.deepEqual(await selected(), ICONS.slice(1, 3));
-    assert.equal(await text(button("grid-all")), `Select all ${ICONS.length}`);
+    const all = await tiles();
+    assert.equal(await text(button("grid-all")), `Select all ${all.length}`);
     await browser.clickAt(button("grid-all"));
-    assert.equal((await selected()).length, ICONS.length);
+    assert.deepEqual(await selected(), all);
     assert.deepEqual(await browser.evaluate(CORAL_BUTTONS), ["grid-approve"]);
     await browser.key("Escape");
     assert.deepEqual(await selected(), []);
@@ -307,6 +360,100 @@ describe("Review decides many images at once in a grid", {
     assert.equal((await untilRecorded([asset], HOLD_MS + STORED_WITHIN_MS))[0]?.decision, "approved");
   });
 
+  const NOTE_ONE = "document.querySelector('.inbox-detail textarea')";
+
+  test("a redo note being typed keeps the cursor when the held decision is written", async () => {
+    await open();
+    const [first, second] = await tiles();
+    await open(`/review?asset=${first}`, ONE);
+    await browser.key("a");
+    await browser.until(
+      `document.querySelector('.inbox-detail h2')?.textContent === ${JSON.stringify(second)}`,
+      "the next image",
+    );
+    await browser.key("r");
+    await browser.until(`document.activeElement === ${NOTE_ONE}`, "the note");
+    await browser.type("Draw ");
+    await browser.decisionWritten();
+    await browser.key("a");
+    assert.equal(await browser.evaluate(HELD), null, "a letter of the note is not a shortcut");
+    assert.equal(await browser.evaluate(`document.activeElement === ${NOTE_ONE}`), true);
+    assert.equal(await browser.evaluate(`${NOTE_ONE}.value`), "Draw a");
+  });
+
+  test("one by one, a redo is held and undone with its note, then written", async () => {
+    const heading = "document.querySelector('.inbox-detail h2')?.textContent";
+    await open();
+    const asset = (await tiles())[0] as string;
+    await open(`/review?asset=${asset}`, ONE);
+    await browser.clickAt(button("step-redo"));
+    await browser.until(`document.activeElement === ${NOTE_ONE}`, "the note, not an error");
+    assert.equal(await browser.evaluate("document.querySelector('.toast.error')"), null);
+    await browser.type("Make it rounder");
+    await browser.clickAt(button("step-redo"));
+    await browser.confirm("the redo");
+    await browser.until(`${HELD} && ${heading} !== ${JSON.stringify(asset)}`, "the next image");
+    await browser.key("z");
+    await browser.until(`${heading} === ${JSON.stringify(asset)}`, "the image to come back");
+    assert.equal(await browser.evaluate(`${NOTE_ONE}.value`), "Make it rounder");
+    await browser.clickAt(button("step-redo"));
+    await browser.confirm("the redo again");
+    const [written] = await untilRecorded([asset], HOLD_MS + STORED_WITHIN_MS);
+    assert.deepEqual([written?.decision, written?.comment], ["redo", "Make it rounder"]);
+  });
+
+  test("a failed redo does not join the images selected since", async () => {
+    await open();
+    const redone = await pick(2);
+    await breakPosts("Promise.reject(new TypeError('offline'))");
+    await browser.key("r");
+    await browser.type("Thinner outline");
+    await browser.clickAt(button("grid-redo"));
+    await browser.confirm("the redo");
+    await browser.until(HELD, "the bar");
+    const since = await pick(1);
+    await browser.until("document.querySelector('.toast.error')", "the error", HOLD_MS + STORED_WITHIN_MS);
+    assert.deepEqual(await selected(), since);
+    assert.ok((await tiles()).includes(redone[0] as string));
+  });
+
+  test("Undo after an approval gives back the redo note that was open", async () => {
+    await open();
+    await pick(1);
+    await browser.key("r");
+    await browser.type("Half a thought");
+    await browser.clickAt(button("grid-approve"));
+    await browser.until(HELD, "the bar");
+    await browser.evaluate("document.querySelector('[data-held] button').click()");
+    assert.equal(await browser.evaluate(`${NOTE}?.value`), "Half a thought");
+  });
+
+  test("a decision too large to send while the page closes is refused before it is held", async () => {
+    await open();
+    const assets = await pick(1);
+    await browser.key("r");
+    await browser.evaluate(
+      `(() => { ${NOTE}.value = "x".repeat(61000); ${NOTE}.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+    );
+    await browser.clickAt(button("grid-redo"));
+    await browser.confirm("the redo");
+    await browser.until("document.querySelector('.toast.error')", "the refusal");
+    assert.match(await text(".toast.error"), /shorten the note/);
+    assert.equal(await browser.evaluate(HELD), null);
+    assert.deepEqual(await selected(), assets);
+  });
+
+  test("leaving Review for another place keeps the hold and its Undo", async () => {
+    await open();
+    const assets = await pick(1);
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await browser.evaluate(`document.querySelector('#side a[href$="/pipeline"]').click()`);
+    await browser.until("location.pathname.endsWith('/pipeline')", "Pipeline");
+    assert.match(await text("[data-held]"), /Undo/);
+    assert.equal((await untilRecorded(assets, HOLD_MS + STORED_WITHIN_MS)).length, 1);
+  });
+
   test("a reload during the hold writes the decision", async () => {
     await open();
     const assets = await pick(3);
@@ -380,6 +527,28 @@ describe("Review decides many images at once in a grid", {
     assert.ok(assets.every((asset) => recorded([asset]).length === 0));
   });
 
+  test("small images that reach a list emptied of large ones open in the grid", async () => {
+    await open(await listOf(POSTERS[0] as string), ONE);
+    for (let left = POSTERS.length; left > 0; left--) {
+      await browser.until(`${ONE} && !document.querySelector('.rv-stamp.show')`, "a poster");
+      const shown = await text(".inbox-detail h2");
+      await browser.key("a");
+      await browser.until(
+        `document.querySelector('.inbox-detail h2')?.textContent !== ${JSON.stringify(shown)}`,
+        "the next one",
+      );
+    }
+    const small = ["pear_badge", "plum_badge"];
+    const file = picture("badge", 128, 128);
+    assert.equal(addBatch(world, batch(world, "badges-1", small, [drawn("final", file)])).code, 0);
+    assert.equal(cli(world, "run").code, 0);
+    const list = new URLSearchParams((await listOf(small[0] as string)).split("?")[1]).get("list");
+    const tab = `document.querySelector('[data-gate-tab][data-list="${list}"]')`;
+    await browser.until(tab, "the list again", 15_000);
+    await browser.evaluate(`${tab}.click()`);
+    await browser.until(`document.querySelector('.rv-tile[data-asset="pear_badge"]')`, "the badges in the grid");
+  });
+
   for (const viewport of PHONES)
     test(`at ${viewport.width} wide three columns, a tap selects and the buttons stay above the menu`, async () => {
       await browser.viewport(viewport);
@@ -418,4 +587,14 @@ describe("Review decides many images at once in a grid", {
       assert.equal(await browser.evaluate("document.querySelector('.toast.error')"), null);
       assert.ok((await placed()).sideways <= 0);
     });
+
+  test("a list with an image that cannot be shown stays one by one", async () => {
+    const unseen = stage("final", { gate: "owner", params: { files: ["notes.txt"] } });
+    assert.equal(addBatch(world, batch(world, "paintings-1", PAINTINGS, [unseen])).code, 0);
+    assert.equal(cli(world, "run").code, 0);
+    await open();
+    await browser.clickAt(`${button("review-mode")}[data-mode="grid"]`);
+    await open(await listOf(PAINTINGS[0] as string), ONE);
+    assert.equal(await browser.evaluate("document.querySelectorAll('.rv-tile, [data-action=review-mode]').length"), 0);
+  });
 });

@@ -179,7 +179,7 @@ Each account's key is its own keychain entry; the older single key lives under `
 
 ## Review page
 
-Review lists the images that wait for you, one tab per gate, and says "N waiting for you". The switch **One by one / Grid** (key `G`) changes the view, and the browser remembers it per project. Until you choose, a list opens in the grid when every image in it is 512 px or smaller on both sides, and one by one otherwise. A link to one asset (`/review?asset=ID`) always opens that asset one by one. A list where a decision needs a choice (a design, a seed or a shape try) has no grid.
+Review lists the images that wait for you, one tab per gate, and says "N waiting for you". The switch **One by one / Grid** (key `G`) changes the view, and the browser remembers it per project. Until you choose, a list opens in the grid when every image in it is 512 px or smaller on both sides, and one by one otherwise. A link to one asset (`/review?asset=ID`) always opens that asset one by one. A list has no grid when a decision in it needs a choice (a design, a seed or a shape try) or an item has no picture.
 
 The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll.
 
@@ -196,7 +196,7 @@ The grid shows every waiting image of the list. Each tile shows the image large 
 
 A redo of several images takes one note, which each image gets, and one confirmation with the estimate for the whole selection. Nothing is sent before you confirm.
 
-After Approve or Ask for a redo, in both views, the images leave the list and a bar offers Undo for 6 seconds. The decision is written when the bar closes or when you make the next decision. Undo puts the images back, selected as they were. Picking a design is written at once: its history has Restore.
+After Approve or Ask for a redo, in both views, the images leave the list and a bar offers Undo for 6 seconds. The decision is written when the bar closes or when you make the next decision. Undo puts the images back, selected as they were, with the note. Picking a design is written at once: its history has Restore.
 
 ```mermaid
 stateDiagram-v2
@@ -208,9 +208,9 @@ stateDiagram-v2
   Sent --> Waiting: it fails, with an error that counts the images
 ```
 
-Closing, reloading or hiding the page during the 6 seconds writes the decision; it does not drop it. When a write fails, only the images that were not recorded come back, and an error that stays until you close it says how many. When the page closed before the dashboard answered, the next visit checks the list and shows the same error for the images that still wait. A browser sends at most 64 KiB from a page that closes, so a selection whose decision is larger than that is refused before anything is held.
+Closing, reloading or hiding the page during the 6 seconds writes the decision; it does not drop it. When a write fails, only the images that were not recorded come back, and an error that stays until you close it says how many. When the page closed before the dashboard answered, the next visit checks the list and shows the same error for the images that still wait. A browser sends at most 64 KiB from a page that closes, so a decision larger than 60,000 bytes is refused before anything is held.
 
-The page sends every decision of a selection in one request, `POST /api/stage-reviews/bulk`, and gets back the images that were refused, each with its reason. `POST /api/stage-reviews/bulk/estimate` takes the same body and records nothing. `GET /api/inbox` gives each item the `width` and `height` in pixels of its largest PNG sides, or `null` when they are unknown.
+The page sends every decision of a selection in one request, `POST /api/stage-reviews/bulk`, and gets back the images that were refused, each with its reason. `POST /api/stage-reviews/bulk/estimate` takes the same body and records nothing. Only the page may send many decisions at once: an agent gets 403 and sends them one at a time, so the rental cap applies to each. `GET /api/inbox?settled=1` answers once the decisions being written are recorded. `GET /api/inbox` gives each item the `width` and `height` in pixels of its largest PNG sides, or `null` when they are unknown.
 
 ## Review decisions
 
