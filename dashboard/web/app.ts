@@ -289,6 +289,8 @@ type InboxItem = {
   gate: string;
   width: number | null;
   height: number | null;
+  earlier?: { round: string; note: string; pictures: string[] };
+  subject?: { picture: string } | { text: string };
 };
 type InboxGroup = {
   stage: string;
@@ -627,6 +629,8 @@ const state = {
   drafts: {} as Record<string, { text: string }>,
   reviewView: "front",
   inboxView: 0,
+  compared: undefined as { item: string; source: Source } | undefined,
+  filmAt: undefined as string | undefined,
   inboxStamp: undefined as string | undefined,
   inboxStamped: false,
   held: undefined as Held | undefined,
@@ -666,6 +670,7 @@ const BASE = location.pathname.match(/^\/p\/[^/]+/)?.[0] ?? "";
 const smallIn = (base: string, path: string, width: 160 | 320 | 640) =>
   `${base}/thumb/${path.split("/").map(encodeURIComponent).join("/")}?w=${width}`;
 const small = (path: string, width: 160 | 320 | 640) => smallIn(BASE, path, width);
+const fileUrl = (path: string) => `${BASE}/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 const img = (path: string) => `${BASE}/img/${path.split("/").map(encodeURIComponent).join("/")}`;
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
@@ -1365,6 +1370,7 @@ function render() {
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
   patch(regions.main, views[r]());
   showGrid(keepGrid);
+  keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
   dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"), keepTurntable);
   const run =
@@ -1554,6 +1560,7 @@ function filters(): URLSearchParams {
 }
 
 function pickInInbox(asset: string) {
+  state.compared = undefined;
   state.inboxView = 0;
   const params = filters();
   params.set("asset", asset);
@@ -2596,6 +2603,7 @@ function stepInboxView(delta: number) {
   const listed = listedInInbox();
   const count = listed ? inboxPictures(listed.item).length : 0;
   if (count < 2) return;
+  state.compared = undefined;
   state.inboxView = (state.inboxView + delta + count) % count;
   render();
 }
@@ -2811,6 +2819,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   const after = neighbourOf(listed);
   const params = filters();
   params.set("asset", asset);
+  state.compared = undefined;
   state.inboxStamp = asset;
   state.inboxStamped = image.decision !== "redo";
   if (hold([{ ...image, label: listed.label }], comment, "one", `?${params}`)) {
@@ -3137,6 +3146,8 @@ document.addEventListener("click", (event) => {
     handlePipelineAction(action, target)
   )
     return;
+  if (event.detail > 0 && target.closest(".rv-decide, .rv-film, .rv-source, [data-action=inbox-view]"))
+    regions.main.focus({ preventScroll: true });
   const box = state.lightbox;
   switch (action) {
     case "style-propose":
@@ -3147,7 +3158,13 @@ document.addEventListener("click", (event) => {
     case "inbox-pick":
       if (state.inboxStamp) return;
       return pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
+    case "compare": {
+      const source = target.closest<HTMLElement>("[data-compare]")?.dataset.compare as Source;
+      if (event.detail === 0) compareWith(state.compared?.source === source ? undefined : source);
+      return;
+    }
     case "inbox-view":
+      state.compared = undefined;
       state.inboxView = Number(target.closest<HTMLElement>("[data-index]")?.dataset.index ?? 0);
       return render();
     case "inbox-approve-images":
@@ -3334,6 +3351,50 @@ document.addEventListener("click", (event) => {
   }
 });
 
+const LONGEST_CLICK_MS = 350;
+let comparePress: { source: Source; again: boolean; at: number } | undefined;
+let comparesWithKey = false;
+
+document.addEventListener("pointerdown", (event) => {
+  const source = (event.target as Element).closest?.<HTMLElement>("[data-compare]")?.dataset.compare as Source;
+  if (!source || event.button !== 0) return;
+  comparePress = { source, again: state.compared?.source === source, at: event.timeStamp };
+  compareWith(source);
+});
+
+document.addEventListener("pointerup", (event) => {
+  if (!comparePress) return;
+  const { source, again, at } = comparePress;
+  comparePress = undefined;
+  const isClick =
+    event.timeStamp - at < LONGEST_CLICK_MS &&
+    (event.target as Element).closest?.<HTMLElement>("[data-compare]")?.dataset.compare === source;
+  compareWith(isClick && !again ? source : undefined);
+});
+
+function endCompareHeld() {
+  if (!comparePress && !comparesWithKey) return;
+  comparePress = undefined;
+  comparesWithKey = false;
+  compareWith(undefined);
+}
+document.addEventListener("pointercancel", endCompareHeld);
+window.addEventListener("blur", endCompareHeld);
+document.addEventListener("keyup", (event) => {
+  if (event.key.toLowerCase() === "c" && comparesWithKey) endCompareHeld();
+});
+
+function compareWhileHeld() {
+  const thumbnail = regions.main.querySelector<HTMLElement>("[data-compare]");
+  if (!thumbnail) return;
+  comparesWithKey = true;
+  compareWith(thumbnail.dataset.compare as Source);
+}
+
+document.addEventListener("contextmenu", (event) => {
+  if ((event.target as Element).closest?.("[data-compare]")) event.preventDefault();
+});
+
 document.addEventListener("dblclick", (event) => {
   const tile = (event.target as HTMLElement).closest<HTMLElement>(".rv-tile");
   if (tile) pickInInbox(tile.dataset.asset ?? "");
@@ -3432,6 +3493,7 @@ document.addEventListener("keydown", (event) => {
 function inboxKey(event: KeyboardEvent, typing: boolean) {
   const target = event.target as HTMLElement;
   if (event.key === "Escape" && target.id === "grid-note") return target.blur();
+  if (event.key === "Escape" && state.compared) return compareWith(undefined);
   if (typing || event.repeat || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
   if (state.inboxStamp) return;
   const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail :is(${selector})`)?.click();
@@ -3440,6 +3502,8 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
     event.preventDefault();
     return pickInInbox(tile.dataset.asset ?? "");
   }
+  const control = target.closest("button, a, summary");
+  if (event.key === " " && control) return;
   const both: Record<string, () => void> = {
     g: () => document.querySelector<HTMLElement>('[data-action=review-mode][aria-pressed="false"]')?.click(),
     z: undoHeld,
@@ -3456,6 +3520,8 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
       if (note) note.focus();
       else press("[data-action=inbox-redo-images]");
     },
+    c: compareWhileHeld,
+    " ": () => document.querySelector<HTMLElement>(".rv-zoom")?.click(),
     ArrowRight: () => stepInboxItem(1),
     ArrowLeft: () => stepInboxItem(-1),
   };
@@ -4393,7 +4459,7 @@ function stepActions(
   asset: string,
   run: Run,
   step: Step,
-  around = (buttons: string) => `<div class="row">${buttons}</div>`,
+  around = (note: string, buttons: string) => `${note}<div class="row">${buttons}</div>`,
 ): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
@@ -4407,9 +4473,11 @@ function stepActions(
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
-    <textarea id="step-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>
-    ${around(`<button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
-    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>`)}</div>`;
+    ${around(
+      `<textarea id="step-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>`,
+      `<button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
+    <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>`,
+    )}</div>`;
 }
 
 const isPoint = (point: unknown): point is [number, number] =>
@@ -5146,25 +5214,31 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
 }
 
 const RUNNER_AWAY = "The runner is not reachable, so nothing can be decided now.";
-const approveWithoutRunner = `<div class="rv-decide"><button type="button" class="btn approve main-action" data-action="step-approve" disabled aria-describedby="runner-away">${icon("approve", "sm")} Approve</button></div><p class="note" id="runner-away">${RUNNER_AWAY}</p>`;
+const approveWithoutRunner = `<div class="rv-dock"><div class="rv-decide"><button type="button" class="btn approve main-action" data-action="step-approve" disabled aria-describedby="runner-away">${icon("approve", "sm")} Approve</button></div><p class="note" id="runner-away">${RUNNER_AWAY}</p></div>`;
 
 function inboxDetail(item: InboxItem, label: string): string {
   const top = `<p class="mono inbox-gate">${esc(label)} · round ${esc(item.round)}</p><h2>${esc(item.asset)}</h2>`;
+  const sources = sourcesPanel(item);
   if (item.stage === IMAGE_REVIEW_STAGE)
-    return `${top}<p>Its drawn views wait for your approval or a comment.</p><div class="row"><button type="button" class="btn approve" data-action="inbox-approve-images">${icon("approve", "sm")} Approve</button><button type="button" class="btn reject" data-action="inbox-redo-images">${icon("comment", "sm")} Ask for a redo</button></div>`;
+    return `${top}${sources}<p>Its drawn views wait for your approval or a comment.</p><div class="rv-dock"><div class="rv-decide"><button type="button" class="btn approve" data-action="inbox-approve-images">${icon("approve", "sm")} Approve</button><button type="button" class="btn reject" data-action="inbox-redo-images">${icon("comment", "sm")} Ask for a redo</button></div></div>`;
   const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
   const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
   if (!run || !step)
-    return `${top}${state.steps?.runner === false ? approveWithoutRunner : waitingFor("review", "Loading…")}`;
+    return `${top}${sources}${state.steps?.runner === false ? approveWithoutRunner : waitingFor("review", "Loading…")}`;
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
   const node = next && state.workflow?.nodes.find((n) => n.stage === next.stage);
   const nextText = `<div class="inbox-next-text"><b>${next ? `Then: ${esc(next.label)}` : "Then: this run is done"}</b>${node?.estimate ? `<span class="mono note" data-estimate>${esc(estimateText(node.estimate))}</span>` : `<span class="note">Nothing else runs after this decision.</span>`}</div>`;
-  const actions = stepActions(item.asset, run, step, (buttons) => `<div class="rv-decide">${buttons}</div>`);
+  const actions = stepActions(
+    item.asset,
+    run,
+    step,
+    (note, buttons) => `<div class="rv-dock">${note}<div class="rv-decide">${buttons}</div></div>`,
+  );
   const doors = doorsOf(item.stage === PREVIEW_STAGE ? ["review.inbox", "review.pick"] : ["review.stage"], {
     project: state.summary?.project.id,
     fill: { ASSET: item.asset, ROUND: item.round, STAGE: item.stage },
   });
-  return `${top}<div class="inbox-next">${nextText}</div>${actions || approveWithoutRunner}${doorsPanel(doors, "The same decision for an agent")}`;
+  return `${top}${sources}<div class="inbox-next">${nextText}</div>${actions || approveWithoutRunner}${doorsPanel(doors, "The same decision for an agent")}`;
 }
 
 const qaBacklog = (review: { waitingQa: unknown[]; openFindings: unknown[] }) =>
@@ -5178,11 +5252,11 @@ const caughtUp = (sentence = "Nothing waits for you: a decision lands here when 
     href: ROUTE_PATH.workflow,
   });
 
-const QUEUE_ROWS = 8;
 const STAMP_MS = 650;
 const IMAGE_REVIEW_STAGE = "image review";
 
 type Picture = { view: string; url: string; path: string };
+type Source = "earlier" | "subject";
 type Listed = { item: InboxItem; label: string };
 
 function inboxPictures(item: InboxItem): Picture[] {
@@ -5353,14 +5427,6 @@ function gateQueue(listed: Listed): InboxItem[] {
     .map(({ item }) => item);
 }
 
-function queueWindow(queue: InboxItem[], at: number): InboxItem[] {
-  const first = Math.max(0, Math.min(at - Math.floor(QUEUE_ROWS / 2), queue.length - QUEUE_ROWS));
-  return queue.slice(first, first + QUEUE_ROWS);
-}
-
-const pictureOrMark = (picture: Picture | undefined, alt: string) =>
-  picture ? `<img loading="lazy" src="${esc(picture.url)}" alt="${esc(alt)}">` : icon("review");
-
 function gateTabs(shown: string): string {
   const labels = [...new Set((state.inbox?.groups ?? []).map(({ label }) => label))];
   return `<div class="rv-gates" role="group" aria-label="Gates">${labels
@@ -5450,37 +5516,106 @@ function settledList(label: string, list: "decided" | "failed"): string {
   return rows.length ? listRows(name, rows) : nothingIn(list, label);
 }
 
+const thumbnailOf = (path: string) => (path.endsWith(".png") ? small(path, 160) : fileUrl(path));
+
+const shownPicture = (pictures: Picture[]): Picture | undefined =>
+  pictures[Math.min(state.inboxView, Math.max(pictures.length - 1, 0))];
+
+function sourcePath({ earlier, subject }: InboxItem, source: Source, shown: Picture | undefined): string | undefined {
+  if (source === "subject") return subject && "picture" in subject ? subject.picture : undefined;
+  const isSameView = (path: string) => path.split("/").at(-1) === shown?.path.split("/").at(-1);
+  return earlier?.pictures.find(isSameView) ?? earlier?.pictures[0];
+}
+
+const comparedWith = (item: InboxItem): Source | undefined =>
+  state.compared?.item === tileKey(item) ? state.compared.source : undefined;
+
+function sourcesPanel(item: InboxItem): string {
+  const { earlier, subject } = item;
+  if (!earlier && !subject) return "";
+  const shown = shownPicture(inboxPictures(item));
+  const thumbnail = (source: Source, label: string) => {
+    const path = sourcePath(item, source, shown);
+    return path
+      ? `<button type="button" class="rv-source" data-action="compare" data-compare="${source}" aria-pressed="${comparedWith(item) === source}"><img loading="lazy" draggable="false" src="${esc(thumbnailOf(path))}" alt=""><span>${esc(label)}</span></button>`
+      : "";
+  };
+  const thumbnails = [
+    ...(earlier ? [thumbnail("earlier", `Round ${earlier.round}`)] : []),
+    thumbnail("subject", "Subject"),
+  ].join("");
+  const asked = earlier
+    ? `<div class="rv-earlier"><p><b>Round ${esc(item.round)} asked:</b> ${esc(earlier.note)}</p></div>`
+    : "";
+  const described =
+    subject && "text" in subject ? `<p class="rv-subject"><b>Subject</b> <span>${esc(subject.text)}</span></p>` : "";
+  return `<div class="rv-sources">${asked}${thumbnails ? `<div class="rv-source-row">${thumbnails}</div>` : ""}${described}</div>`;
+}
+
+function stagePicture(item: InboxItem, pictures: Picture[]): string {
+  const shown = shownPicture(pictures);
+  const source = comparedWith(item);
+  const other = source && sourcePath(item, source, shown);
+  if (!shown && !other) return icon("review");
+  const label = other
+    ? `${source === "earlier" ? `Earlier round ${item.earlier?.round}` : "Subject"}, not the image to decide`
+    : `${shown?.view} · round ${item.round}`;
+  lightboxGroups.inbox = other
+    ? [{ src: fileUrl(other), label: `${item.asset} · ${label}` }]
+    : pictures.map(({ url, view }) => ({ src: url, label: `${item.asset} · round ${item.round} · ${view}` }));
+  const index = other || !shown ? 0 : pictures.indexOf(shown);
+  return `<button type="button" class="rv-zoom" data-lightbox="inbox" data-index="${index}" aria-label="Show it at full size"><img draggable="false" src="${esc(other ? fileUrl(other) : shown?.url)}" alt="${esc(`${item.asset} ${other ? label : shown?.view}`)}"></button><span class="tag mono${other ? " rv-comparing" : ""}">${esc(label)}</span>`;
+}
+
 function inboxStage(item: InboxItem, pictures: Picture[]): string {
-  const at = Math.min(state.inboxView, Math.max(pictures.length - 1, 0));
-  const shown = pictures[at];
+  const shown = shownPicture(pictures);
   const stamp = state.inboxStamped && state.inboxStamp === item.asset ? " show" : "";
   const others = pictures
     .map((p, i) =>
-      i === at
+      p === shown
         ? ""
         : `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="Show the ${esc(p.view)} view"><img src="${esc(p.url)}" alt=""><span class="tag mono">${esc(p.view)}</span></button>`,
     )
     .join("");
   const dots =
     pictures.length > 1
-      ? `<div class="rv-dots" role="group" aria-label="Views">${pictures.map((p, i) => `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="${esc(p.view)}" aria-pressed="${i === at}"></button>`).join("")}</div>`
+      ? `<div class="rv-dots" role="group" aria-label="Views">${pictures.map((p, i) => `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="${esc(p.view)}" aria-pressed="${p === shown}"></button>`).join("")}</div>`
       : "";
-  return `<div class="rv-stage" data-swipe="inbox">${pictureOrMark(shown, `${item.asset} ${shown?.view ?? ""}`)}${shown ? `<span class="tag mono">${esc(shown.view)} · round ${esc(item.round)}</span>` : ""}<span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+  return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div><span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
 }
 
-function inboxFilm(listed: Listed, queue: InboxItem[]): string {
-  const at = queue.indexOf(listed.item);
-  const more = queue.length - QUEUE_ROWS;
-  return `<div class="rv-film" data-gate-stage="${esc(listed.item.stage)}">${queueWindow(queue, at)
-    .map(
-      (item) =>
-        `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${pictureOrMark(inboxPictures(item)[0], "")}</button>`,
-    )
-    .join(
-      "",
-    )}<span class="rv-keys note">${more > 0 ? `${more} more in this gate · ` : ""}<kbd>←</kbd> <kbd>→</kbd> to move · <kbd>A</kbd> approve · <kbd>R</kbd> ask for a redo · <kbd>Z</kbd> undo · <kbd>G</kbd> grid</span></div>`;
+function compareWith(source: Source | undefined) {
+  const item = listedInInbox()?.item;
+  const frame = regions.main.querySelector<HTMLElement>(".rv-shown");
+  if (!item || !frame || state.inboxStamp) return;
+  state.compared = source && { item: tileKey(item), source };
+  frame.innerHTML = stagePicture(item, inboxPictures(item));
+  for (const thumbnail of regions.main.querySelectorAll<HTMLElement>("[data-compare]"))
+    thumbnail.setAttribute("aria-pressed", String(thumbnail.dataset.compare === source));
+  painted.delete(regions.main);
 }
+
+function inboxFilm(listed: Listed, queue: InboxItem[]): string {
+  return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
+    .map((item) => {
+      const [picture] = inboxPictures(item);
+      return `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
+    })
+    .join("")}</div>${ONE_BY_ONE_KEYS}`;
+}
+
+const ONE_BY_ONE_KEYS = `<p class="rv-keys note"><kbd>←</kbd> <kbd>→</kbd> to move · hold <kbd>C</kbd> to compare · <kbd>Space</kbd> full size · <kbd>A</kbd> approve · <kbd>R</kbd> ask for a redo · <kbd>Z</kbd> undo · <kbd>G</kbd> grid</p>`;
+
+function keepCurrentInFilm() {
+  const current = regions.main.querySelector<HTMLElement>('.rv-film .inbox-item[aria-pressed="true"]');
+  const film = current?.parentElement;
+  if (current && film && state.filmAt !== current.dataset.asset)
+    film.scrollLeft = current.offsetLeft - film.offsetLeft - (film.clientWidth - current.offsetWidth) / 2;
+  state.filmAt = current?.dataset.asset;
+}
+
+const sizeText = ({ width, height }: InboxItem) => (width && height ? ` · ${width} × ${height} px` : "");
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
@@ -5508,7 +5643,7 @@ function inboxView(): string {
   const pictures = inboxPictures(picked.item);
   return `${top}<div class="rv">
     ${inboxStage(picked.item, pictures)}
-    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}</p>${inboxDetail(picked.item, picked.label)}</section>
+    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}${sizeText(picked.item)}</p>${inboxDetail(picked.item, picked.label)}</section>
   </div>${inboxFilm(listed, queue)}
   ${agentNote}`;
 }

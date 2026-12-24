@@ -67,12 +67,12 @@ describe("Review shows one decision at a time on a lit stage", {
     dashboard?.server.kill();
   });
 
-  test("at 1440x900 the first gate lists 8 pictured items and the stage takes a third of the screen", async () => {
+  test("at 1440x900 the first gate lists every item with its picture and the stage takes a third of the screen", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page("/review"), "document.querySelector('.rv-stage img')?.complete");
     await browser.until(
-      `[...document.querySelectorAll('.inbox-item img')].every((i) => i.complete && i.naturalWidth > 0)`,
-      "every queue picture loads",
+      `[...document.querySelectorAll('.inbox-item img')].filter((i) => i.getBoundingClientRect().left < innerWidth).every((i) => i.complete && i.naturalWidth > 0)`,
+      "every queue picture in view loads",
     );
     const shown = await browser.evaluate<{ items: number; pictured: number; gates: string[]; pressed: string }>(`({
       items: document.querySelectorAll('.inbox-item').length,
@@ -80,8 +80,8 @@ describe("Review shows one decision at a time on a lit stage", {
       gates: [...document.querySelectorAll('[data-gate-tab]')].map((b) => b.textContent.trim()),
       pressed: document.querySelector('[data-gate-tab][aria-pressed="true"]')?.textContent.trim() ?? "",
     })`);
-    assert.equal(shown.items, 8);
-    assert.equal(shown.pictured, 8);
+    assert.equal(shown.items, WAITING.length);
+    assert.equal(shown.pictured, WAITING.length);
     assert.equal(shown.gates.length, 2, JSON.stringify(shown.gates));
     assert.match(shown.pressed, /60$/);
     const area = await browser.evaluate<number>(
@@ -119,7 +119,7 @@ describe("Review shows one decision at a time on a lit stage", {
     await browser.key("a");
     await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
     await browser.until(
-      `document.querySelector('.inbox-detail h2') && !document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]') && document.querySelectorAll('.inbox-item').length === 8`,
+      `document.querySelector('.inbox-detail h2') && !document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]') && document.querySelectorAll('.inbox-item').length === ${WAITING.length - 1}`,
       "it leaves and the next decision shows",
     );
     const next = await name();
@@ -282,13 +282,13 @@ describe("Review shows one decision at a time on a lit stage", {
     );
   });
 
-  test("at 360 wide the film strip shows on the first screen under the decision, with the agent doors left to the desktop", async () => {
+  test("at 360 wide the film strip shows on the first screen over the decision, with the agent doors left to the desktop", async () => {
     await browser.viewport(PHONE);
-    await browser.open(page("/review"), "document.querySelector('.rv-film .inbox-item img')");
+    await browser.open(page(`/review?asset=${WAITING.at(-1)}`), "document.querySelector('.rv-film .inbox-item img')");
     const film = await browser.evaluate<{
       bottom: number;
       hit: boolean;
-      underDecision: boolean;
+      overDecision: boolean;
       doors: boolean;
       progress: boolean;
     }>(`(() => {
@@ -299,12 +299,12 @@ describe("Review shows one decision at a time on a lit stage", {
       return {
         bottom: r.bottom,
         hit: current.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
-        underDecision: r.top >= approve.bottom,
+        overDecision: r.bottom <= approve.top,
         doors: visible(document.querySelector('.inbox-detail .agents-fold')),
         progress: visible(document.querySelector('.rv-prog')),
       };
     })()`);
-    assert.ok(film.bottom <= PHONE.height && film.hit && film.underDecision, JSON.stringify(film));
+    assert.ok(film.bottom <= PHONE.height && film.hit && film.overDecision, JSON.stringify(film));
     assert.equal(film.doors, false);
     assert.equal(film.progress, true);
     await browser.tap(".inbox-detail [data-action=step-redo]");
