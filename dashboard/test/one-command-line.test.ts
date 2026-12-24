@@ -12,10 +12,12 @@ import {
   rentedBatch,
   rentedWorker,
   startProvider,
+  writeAccountSettings,
   writeSettings,
 } from "../../core/test/rental/support.ts";
 import { crateManifest } from "../../core/test/fixture-store.ts";
 import { tryLock } from "../../core/src/runner/lock.ts";
+import type { Batch } from "../../core/src/runner/schema.ts";
 import { batch, stage, started, tempDir } from "../../core/test/runner/support.ts";
 import type { DryRunReport } from "../src/dry-run.ts";
 import type { Status } from "../src/status.ts";
@@ -160,11 +162,8 @@ describe("a dry run agrees with the run that follows it", () => {
   test("a rented batch that is refused is a problem of that batch and stops no other", () => {
     const at = emptyProject();
     queueLocal(at, "props", ["lantern"]);
-    answer(at, "batch", "add", fileOf("shapes.json", rentedBatch("shapes", ["crate"])), "--hold");
+    queueRented(at, rentedBatch("shapes", ["crate"]));
     writeSettings(at.world, { enabled: false, agentCap: 9 } as Parameters<typeof writeSettings>[1]);
-    const entry = join(at.world.store, "_pipeline", "queue", "shapes.json");
-    const { stop: _, ...held } = JSON.parse(readFileSync(entry, "utf8"));
-    writeFileSync(entry, JSON.stringify({ ...held, state: "queued" }));
     const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
     assert.deepEqual([plan.jobs, plan.would_refuse], [1, null]);
     assert.match(plan.problems.join("\n"), /batch shapes is refused: .*rentals\.enabled is not true/);
@@ -175,14 +174,74 @@ describe("a dry run agrees with the run that follows it", () => {
   test("a batch over its limit starts none of its rented jobs and says why", async (t) => {
     const at = emptyProject();
     writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, agentCap: 9 } as object));
-    const file = fileOf("dear.json", limited("dear", 0.01));
-    answer(at, "batch", "add", file, "--hold");
-    const entry = join(at.world.store, "_pipeline", "queue", "dear.json");
-    const { stop: _, ...held } = JSON.parse(readFileSync(entry, "utf8"));
-    writeFileSync(entry, JSON.stringify({ ...held, state: "queued" }));
+    queueRented(at, limited("dear", 0.01));
     const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
     assert.equal(plan.jobs, 0);
     assert.match(plan.would_refuse ?? "", /the limit of batch dear is \$0\.0100/);
+  });
+
+  function queueRented(at: Side, content: Batch) {
+    at.world.env.RUNPOD_API_KEY = "test-key";
+    answer(at, "batch", "add", fileOf(`${content.name}.json`, content), "--hold");
+    const entry = join(at.world.store, "_pipeline", "queue", `${content.name}.json`);
+    const { stop: _, ...held } = JSON.parse(readFileSync(entry, "utf8"));
+    writeFileSync(entry, JSON.stringify({ ...held, state: "queued" }));
+  }
+
+  const twoMachines = (shape: object = {}) =>
+    rentedBatch(
+      "pair",
+      ["crate"],
+      {},
+      {
+        workers: { first: rentedWorker(shape), second: rentedWorker() },
+        stages: ["shape", "skin"].map((name, at) =>
+          stage(name, { worker: at === 0 ? "first" : "second", placement: "rented" }),
+        ),
+      },
+    );
+
+  test("the limit of one machine stops that machine only", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES }));
+    queueRented(at, twoMachines({ max_cost: 0.01 }));
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.deepEqual([plan.stages.map((each) => each.stage), plan.would_refuse], [["skin"], null]);
+    assert.match(plan.problems.join("\n"), /batch pair rents no machine for shape: the limit of batch pair is/);
+    assert.equal(ran(at).ran, 1);
+  });
+
+  test("machines over the ceiling only together are a warning, since a run counts what each one really cost", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, ceiling: 0.1 }));
+    queueRented(at, twoMachines());
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.deepEqual([plan.jobs, plan.would_refuse, plan.problems.length], [2, null, 1]);
+    assert.match(plan.problems[0] ?? "", /together.*the later ones may be refused/);
+    assert.equal(ran(at).ran, 2);
+  });
+
+  test("the ceiling of the only account is a refusal", async (t) => {
+    const at = emptyProject();
+    const { url } = await startProvider(t);
+    const account = { id: "main", provider: "runpod", label: "Main", baseUrl: url, ceiling: 0.01, enabled: true };
+    writeAccountSettings(at.world, { enabled: true, ceiling: 5, prices: PRICES, accounts: [account] });
+    queueRented(at, rentedBatch("shapes", ["crate"]));
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.equal(plan.jobs, 0);
+    assert.match(plan.would_refuse ?? "", /the ceiling of account main is \$0\.0100/);
+    assert.equal(ran(at).ran, 0);
+  });
+
+  test("a job stopped in another batch is not planned", () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern"]);
+    assert.equal(ran(at).ran, 1);
+    const record = join(at.world.store, "lantern", "manifest.json");
+    const manifest = JSON.parse(readFileSync(record, "utf8"));
+    manifest.rounds.r1.stages.concept.state = "stopped";
+    writeFileSync(record, JSON.stringify(manifest));
+    assert.deepEqual([answer<DryRunReport>(at, "batch", "run", "--dry-run").jobs, ran(at).ran], [0, 0]);
   });
 
   test("a GPU another program holds is a wait, not a refusal", async () => {
@@ -235,6 +294,7 @@ describe("a flag, a project or a store a command cannot use is never passed over
       ["batch", "run", "--dry-run"],
       ["rental", "spend"],
       ["rental", "watchdog"],
+      ["final", "report", "final-1"],
     ]) {
       const { code, error } = refusal(at, ...words);
       assert.equal(code, 1, error);

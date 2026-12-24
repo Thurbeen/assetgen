@@ -99,7 +99,7 @@ export const CORE_COMMANDS: Record<string, Command> = {
     help: "each final image of BATCH with its picture, preview, seed and reviewer, the measured cost and the model's licence",
     run: ({ args: [batch], scope }): LocatedReport => {
       const { config } = scope();
-      const report = finalReport(config.store, batch as string);
+      const report = finalReport(storeOf(scope()), batch as string);
       return {
         ...report,
         images: report.images.map((image) => ({ ...image, picture: absolute(config, image.file) })),

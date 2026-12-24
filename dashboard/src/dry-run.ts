@@ -1,10 +1,13 @@
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { usd } from "../../core/src/estimate.ts";
-import { overCeiling } from "../../core/src/rental/budget.ts";
-import { type DryRun, dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
-import { rentedGroupOf } from "../../core/src/rental/provisioner.ts";
-import { agentCapOf } from "../../core/src/rental/settings.ts";
+import { batchLimitName, overCeiling } from "../../core/src/rental/budget.ts";
+import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
+import { rentedGroupOf, rentedGroupsOf } from "../../core/src/rental/provisioner.ts";
+import type { RentalSettings } from "../../core/src/rental/schema.ts";
+import { agentCapOf, missingSetting, readSettings } from "../../core/src/rental/settings.ts";
+import { accountOfRecord, orderedAccounts } from "../../core/src/rental/accounts.ts";
+import { readInstances, spent, spentByGroup, spentIn } from "../../core/src/rental/ledger.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../../core/src/runner/plan.ts";
@@ -50,7 +53,7 @@ function stagesToStart(store: string, entry: QueueEntry, labels: Labels): StageT
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const held = stagesHeldAfter(batch);
   const runnable = planBatch(store, batch, manifests, decisions).filter(
-    (plan) => plan.kind === "runnable" && !held.has(plan.stage),
+    (plan) => plan.kind === "runnable" && plan.previous?.state !== "stopped" && !held.has(plan.stage),
   );
   return batch.stages.flatMap(({ stage }) => {
     const assets = [...new Set(runnable.filter((plan) => plan.stage === stage).map((plan) => plan.asset))];
@@ -62,19 +65,55 @@ function stagesToStart(store: string, entry: QueueEntry, labels: Labels): StageT
   });
 }
 
-function rentalOf(store: string, name: string): Pick<DryRun, "rentals" | "would_refuse"> {
+function rentalsOf(store: string, name: string): { rentals: PlannedRental[]; unpriced?: string } {
   try {
-    return dryRun(store, name).report;
+    return { rentals: dryRun(store, name).report.rentals };
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
-    return { rentals: [], would_refuse: error.message };
+    return { rentals: [], unpriced: error.message };
   }
+}
+
+function accountsRefuse(store: string, settings: RentalSettings, cost: number, named: string | undefined) {
+  const accounts = orderedAccounts(settings).filter(({ id, enabled }) =>
+    named === undefined ? enabled : id === named,
+  );
+  if (accounts.length === 0)
+    return named ? `no account ${named} is in rentals.accounts` : "no rental account is enabled";
+  const spentBy = (id: string) =>
+    spentIn(readInstances(store), (record) => accountOfRecord(record, settings), id, Date.now());
+  const refusals = accounts.map(({ id, enabled, ceiling }) => {
+    if (!enabled) return `account ${id} is disabled`;
+    if (ceiling === undefined) return undefined;
+    return overCeiling({ name: `the ceiling of account ${id}`, ceiling, spent: spentBy(id), projected: cost });
+  });
+  return refusals.includes(undefined) ? undefined : refusals.join("; ");
+}
+
+function rentalRefusal(store: string, batch: Batch, rental: PlannedRental): string | undefined {
+  const settings = readSettings(store).rentals;
+  const missing = missingSetting(settings);
+  if (missing || !settings) return missing;
+  const { worker, max_cost, projected_cost: projected } = rental;
+  const limits = [
+    { name: "rentals.ceiling", ceiling: settings.ceiling, spent: spent(store, Date.now()) },
+    {
+      name: batchLimitName(batch.name),
+      ceiling: max_cost ?? undefined,
+      spent: spentByGroup(store, batch.name, worker, Date.now()),
+    },
+  ];
+  const over = limits.flatMap(({ ceiling, ...limit }) =>
+    ceiling === undefined ? [] : (overCeiling({ ...limit, ceiling, projected }) ?? []),
+  );
+  const account = rentedGroupsOf(batch).find((group) => group.worker === worker)?.account;
+  return over[0] ?? accountsRefuse(store, settings, projected, account);
 }
 
 function planOf(store: string, entry: QueueEntry, labels: Labels): BatchPlan {
   const { batch } = entry;
   const refusals = entryProblems(store, batch);
-  const { rentals, would_refuse: rentalRefusal } = rentalOf(store, batch.name);
+  const { rentals, unpriced } = rentalsOf(store, batch.name);
   if (refusals.length)
     return {
       stages: [],
@@ -82,13 +121,20 @@ function planOf(store: string, entry: QueueEntry, labels: Labels): BatchPlan {
       problems: [`batch ${batch.name} is refused: ${refusals.join("; ")}`],
       usesTheGpu: false,
     };
+  const refused = rentals.flatMap((rental) => {
+    const why = rentalRefusal(store, batch, rental);
+    return why ? [{ stages: rental.stages, why }] : [];
+  });
   const starts = stagesToStart(store, entry, labels).filter(
-    ({ stage }) => !rentalRefusal || placeOf(batch, stage) !== "rented",
+    ({ stage }) => !refused.some(({ stages }) => stages.includes(stage)),
   );
   return {
     stages: starts,
     rentals,
-    problems: rentalRefusal ? [`batch ${batch.name} rents nothing: ${rentalRefusal}`] : [],
+    problems: [
+      ...refused.map(({ stages, why }) => `batch ${batch.name} rents no machine for ${stages.join(", ")}: ${why}`),
+      ...(unpriced ? [`the cost of batch ${batch.name} is not known: ${unpriced}`] : []),
+    ],
     usesTheGpu: starts.some(({ stage }) => ["local", "auto"].includes(placeOf(batch, stage))),
   };
 }
@@ -117,12 +163,17 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
   const stages = stopped.length ? [] : plans.flatMap((plan) => plan.stages);
   const rentals = plans.flatMap((plan) => plan.rentals);
   const projected = rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
-  const { spent, ceiling, enabled } = rentalsReport(store);
-  const overTogether = enabled && ceiling !== null && rentals.length > 1 && overCeiling({ ceiling, spent, projected });
+  const { spent: spentSoFar, ceiling, enabled } = rentalsReport(store);
+  const eachFits = ceiling !== null && rentals.every((rental) => spentSoFar + rental.projected_cost <= ceiling);
+  const overTogether = enabled && eachFits && overCeiling({ ceiling, spent: spentSoFar, projected });
   const gpuIsHeld = plans.some((plan) => plan.usesTheGpu) && isHeld(envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME);
   const problems = [
     ...plans.flatMap((plan) => plan.problems),
-    ...(overTogether ? [`the rented batches together: ${overTogether}`] : []),
+    ...(overTogether
+      ? [
+          `the machines together project ${usd(projected)}, over the ceiling of ${usd(ceiling)}: the later ones may be refused`,
+        ]
+      : []),
     ...(gpuIsHeld ? [GPU_IS_HELD] : []),
   ];
   const nothingStarts =
@@ -135,7 +186,7 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
     stages,
     rentals,
     projected_cost: projected,
-    spent,
+    spent: spentSoFar,
     ceiling,
     agent_cap: agentCapOf(store),
     rentals_on: enabled,

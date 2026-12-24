@@ -269,7 +269,9 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
         ...standOf(name, run, batch, { rows, waiting, waits, held, runnerWorks }),
       };
     })
-    .filter(({ standing, stages }) => standing !== "done" && (standing === "refused" || stages.total > 0))
+    .filter(
+      ({ standing, stages }) => standing !== "done" && (["refused", "on hold"].includes(standing) || stages.total > 0),
+    )
     .sort((a, b) => STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing));
   const { rentals } = report;
   const { cap, problems } = agentCap(config.store);
