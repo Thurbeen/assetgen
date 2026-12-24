@@ -68,6 +68,8 @@ export type GrantState = {
 
 export type Starter = { kind: "person"; who: string } | { kind: "agent"; name: string };
 
+export const UNKNOWN_STARTER: Starter = { kind: "agent", name: "an unknown starter" };
+
 export type Asked = { record: string; batch: string; projected: number; startedBy: Starter; agentCap: number };
 
 export type Allowed =
@@ -95,9 +97,18 @@ export const readGrants = (store: string): Grant[] =>
     .map((path) => parse(Grant, readJson(path), path))
     .sort((a, b) => a.granted_at.localeCompare(b.granted_at));
 
+function readUse(path: string): GrantUse | undefined {
+  try {
+    return parse(GrantUse, readJson(path), path);
+  } catch (error) {
+    if (!existsSync(path)) return undefined;
+    throw error;
+  }
+}
+
 const usesOf = (store: string, id: string): GrantUse[] =>
   jsonIn(usesDir(store, id))
-    .map((path) => parse(GrantUse, readJson(path), path))
+    .flatMap((path) => readUse(path) ?? [])
     .sort((a, b) => a.at.localeCompare(b.at) || a.record.localeCompare(b.record));
 
 const writeGrant = (store: string, grant: Grant) =>
@@ -208,12 +219,14 @@ export function askToRent(store: string, asked: Asked, now = Date.now()): Allowe
 
 const usesNamed = (store: string, record: string) =>
   readGrants(store)
-    .map((grant) => ({ id: grant.id, path: usePath(store, grant.id, record) }))
-    .filter(({ path }) => existsSync(path))
-    .map(({ id, path }) => ({ id, path, use: parse(GrantUse, readJson(path), path) }));
+    .map(({ id }) => ({ id, path: usePath(store, id, record) }))
+    .flatMap(({ id, path }) => {
+      const use = readUse(path);
+      return use ? [{ id, path, use }] : [];
+    });
 
 export function giveBack(store: string, record: string) {
-  for (const { path, use } of usesNamed(store, record)) if (use.cost === undefined) rmSync(path);
+  for (const { path, use } of usesNamed(store, record)) if (use.cost === undefined) rmSync(path, { force: true });
 }
 
 export function settle(store: string, record: string, cost: number) {

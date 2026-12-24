@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   type Asked,
@@ -141,4 +143,48 @@ test("a new grant ends the one before it: budgets do not add up", async () => {
   await giveGrant(store, { amount: 2, hours: 1, by: "robin", ceilingLeft: 20 }, NOON + HOUR);
   const state = grantState(store, NOON + HOUR);
   assert.deepEqual([state?.amount, state?.left, state?.standing], [2, 2, "active"]);
+});
+
+const ALLOWANCE = join(import.meta.dirname, "..", "..", "src", "rental", "allowance.ts");
+
+function inAnotherProcess(verb: "settle" | "giveBack", store: string, records: string[]): Promise<number | null> {
+  const each = verb === "settle" ? "settle(store, record, 0.5)" : "giveBack(store, record)";
+  const script = `import { ${verb} } from ${JSON.stringify(ALLOWANCE)};
+const [store, ...records] = process.argv.slice(1);
+for (const record of records) ${each};`;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script, store, ...records], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  return new Promise((resolve) => child.once("exit", resolve));
+}
+
+async function storeWithUses(records: string[]) {
+  const store = await storeWithGrant(5);
+  for (const record of records) askToRent(store, ask(record, 0.01), NOON);
+  return store;
+}
+
+const MANY = Array.from({ length: 150 }, (_, n) => `m${n}`);
+
+test("processes that give the same uses back at once all finish, and every use is gone", async () => {
+  const store = await storeWithUses(MANY);
+  const ended = await Promise.all([1, 2, 3, 4].map(() => inAnotherProcess("giveBack", store, MANY)));
+  assert.deepEqual(ended, [0, 0, 0, 0]);
+  assert.deepEqual(grantState(store, NOON)?.uses, []);
+});
+
+test("processes that settle uses while others give them back all finish, and leave no broken use", async () => {
+  const store = await storeWithUses(MANY);
+  const verbs = ["settle", "giveBack", "settle", "giveBack"] as const;
+  assert.deepEqual(await Promise.all(verbs.map((verb) => inAnotherProcess(verb, store, MANY))), [0, 0, 0, 0]);
+  assert.equal(grantState(store, NOON)?.reserved, 0);
+  assert.ok(grantState(store, NOON)?.uses.every(({ cost }) => cost === 0.5));
+});
+
+test("a use whose file is gone settles and is given back as done", async () => {
+  const store = await storeWithUses(["m1"]);
+  giveBack(store, "m1");
+  giveBack(store, "m1");
+  settle(store, "m1", 0.5);
+  assert.deepEqual(grantState(store, NOON)?.uses, []);
 });
