@@ -403,6 +403,10 @@ esac
   test("a reconnect in a window left for another client leaves it the size it took meanwhile", async () => {
     await openLive();
     await fitted("on opening");
+    await browser.until(
+      `${TERM}.buffer.active.getLine(0)?.translateToString().startsWith("row 1 ")`,
+      "the first screen",
+    );
     await browser.clickAt(PANE);
     await browser.until(FOCUSED, "focus after a click");
     await browser.evaluate(`document.hasFocus = () => false`);
