@@ -22,6 +22,7 @@ The app's own commands work on the asset store the dashboard and the desktop app
   thurcast project list|show|create
   thurcast batch list|add|run|stop|resume
   thurcast gate list|pick|repick|restore
+  thurcast sheet previews|compare|asset
   thurcast review approve|redo|pass
   thurcast estimate pick|redo
   thurcast run list|show
@@ -54,6 +55,7 @@ APP_NOUNS = (
     "project",
     "batch",
     "gate",
+    "sheet",
     "review",
     "estimate",
     "settings",
