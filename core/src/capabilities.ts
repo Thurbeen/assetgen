@@ -195,11 +195,7 @@ export const CAPABILITIES: Capability[] = [
       "review redo ASSET ROUND STAGE --comment TEXT",
       "review pass ASSET ROUND STAGE",
     ],
-    routes: [
-      "POST /api/stage-reviews",
-      "POST /api/stage-reviews/bulk",
-      "POST /api/stage-reviews/bulk/estimate",
-    ],
+    routes: ["POST /api/stage-reviews", "POST /api/stage-reviews/bulk", "POST /api/stage-reviews/bulk/estimate"],
   }),
   entry(
     "pipeline.final",

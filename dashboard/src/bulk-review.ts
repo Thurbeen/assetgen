@@ -14,7 +14,9 @@ const isText = (value: unknown): value is string => typeof value === "string";
 const isGroup = (value: unknown): value is Group => {
   const group = (value ?? {}) as Record<string, unknown>;
   return (
-    [group.decision, group.round, group.stage].every(isText) && Array.isArray(group.assets) && group.assets.every(isText)
+    [group.decision, group.round, group.stage].every(isText) &&
+    Array.isArray(group.assets) &&
+    group.assets.every(isText)
   );
 };
 

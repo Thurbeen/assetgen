@@ -511,7 +511,14 @@ type HeldImage = {
   seed?: number;
   try?: number;
 };
-type Held = { images: HeldImage[]; comment: string; from: "grid" | "one"; search: string; timer: number; bar: HTMLElement };
+type Held = {
+  images: HeldImage[];
+  comment: string;
+  from: "grid" | "one";
+  search: string;
+  timer: number;
+  bar: HTMLElement;
+};
 type NotRecorded = { asset: string; error: string };
 
 const UNDO_MS = 10_000;
@@ -2791,9 +2798,7 @@ async function askOnce(ask: () => Promise<boolean>): Promise<boolean> {
 
 function selectedInGrid(): Listed[] {
   const listed = listedInInbox();
-  return waitingItems().filter(
-    ({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)),
-  );
+  return waitingItems().filter(({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)));
 }
 
 function decideSelected(decision: "approved" | "redo", comment = "") {
@@ -3045,8 +3050,7 @@ document.addEventListener("click", (event) => {
       const item = listed && imageItem(listed);
       if (state.inboxStamp) return;
       if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
-      if (action === "inbox-approve-images")
-        return void decideShown({ item: listed.item, decision: "approved" });
+      if (action === "inbox-approve-images") return void decideShown({ item: listed.item, decision: "approved" });
       state.reviewKey = reviewKey(item);
       return navigate(ROUTE_PATH.review);
     }
@@ -5080,9 +5084,7 @@ function waitingItems(): Listed[] {
   const waits = ({ asset, round }: InboxItem) =>
     (!decided.has(asset) || state.inboxStamp === asset) &&
     !(state.pending?.asset === asset && state.pending.round === round);
-  return (state.inbox?.groups ?? []).flatMap((g) =>
-    g.items.filter(waits).map((item) => ({ item, label: g.label })),
-  );
+  return (state.inbox?.groups ?? []).flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
 function listedInInbox(): Listed | undefined {
@@ -5179,7 +5181,13 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   const items = new Map(queue.map((item) => [tileKey(item), item]));
   for (const key of state.gridSelected) if (!items.has(key)) state.gridSelected.delete(key);
   const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
-  dockGrid(slot, queue.map((item) => ({ key: tileKey(item), asset: item.asset })), state.gridSelected, pictureOf, kept);
+  dockGrid(
+    slot,
+    queue.map((item) => ({ key: tileKey(item), asset: item.asset })),
+    state.gridSelected,
+    pictureOf,
+    kept,
+  );
   patch(gridBar, gridBarHtml(queue));
 }
 
@@ -5488,9 +5496,7 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
     const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
     forgetNotes(key);
-    toast(
-      `${holder.dataset.stage} of ${asset}: design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}`,
-    );
+    toast(`${holder.dataset.stage} of ${asset}: design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}`);
     state.steps = await getJson<StepsReport>("/api/steps");
     if (route() === "workflow") state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
     [state.inbox, state.summary] = await Promise.all([getJson<Inbox>("/api/inbox"), getJson<Summary>("/api/summary")]);

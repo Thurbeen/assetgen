@@ -51,7 +51,8 @@ describe("Review decides many images at once in a grid", {
   const recorded = (assets: string[]) => entries().filter(({ asset }) => assets.includes(asset));
   const untilRecorded = async (assets: string[], timeoutMs = STORED_WITHIN_MS) => {
     const deadline = Date.now() + timeoutMs;
-    while (recorded(assets).length < assets.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    while (recorded(assets).length < assets.length && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 50));
     return recorded(assets);
   };
   const tiles = () =>
@@ -255,7 +256,10 @@ describe("Review decides many images at once in a grid", {
     assert.equal((await untilRecorded(first, HOLD_MS / 2)).length, 2);
     assert.deepEqual(recorded(next), []);
     await browser.key("z");
-    await browser.until(`document.querySelector(${JSON.stringify(tile(next[0] as string))})`, "only the last is undone");
+    await browser.until(
+      `document.querySelector(${JSON.stringify(tile(next[0] as string))})`,
+      "only the last is undone",
+    );
   });
 
   test("a bulk redo asks for one note and confirms one summed estimate before anything is sent", async () => {
@@ -385,7 +389,13 @@ describe("Review decides many images at once in a grid", {
       await browser.tap(tile(asset));
       await browser.until(`document.querySelector(${JSON.stringify(tile(asset))}).ariaPressed === "true"`, "the tap");
       const placed = () =>
-        browser.evaluate<{ columns: number; sideways: number; inReach: boolean[]; menuTop: number; low: number }>(`(() => {
+        browser.evaluate<{
+          columns: number;
+          sideways: number;
+          inReach: boolean[];
+          menuTop: number;
+          low: number;
+        }>(`(() => {
           const box = (selector) => document.querySelector(selector).getBoundingClientRect();
           const reach = (selector) => { const e = document.querySelector(selector); const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); };
           return {
