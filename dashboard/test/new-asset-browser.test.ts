@@ -276,6 +276,35 @@ describe("a new asset from chosen ideas", {
     assert.match(await browser.evaluate<string>("location.pathname"), /\/ideas$/);
   });
 
+  test("a long title gives a name the server takes, and focus returns after the board changed behind the dialog", async () => {
+    const long = await picture(`${"weathered harbour ".repeat(6)}`.trim(), "#19827d", { note: "A post" });
+    await openPage(`/ideas?idea=${long.id}`, "document.querySelector('.idea-panel')");
+    const button = `document.querySelector('.idea-panel [data-action="new-asset"]')`;
+    await browser.evaluate(`${button}.focus(); ${button}.click()`);
+    await browser.until(DIALOG, "the dialog");
+    const name = await browser.evaluate<string>(`${DIALOG}.querySelector('[name="id"]').value`);
+    assert.ok(name.length <= 80, `${name.length} characters`);
+    assert.match(name, /[a-z]$/);
+    await picture("Two", "#c82828");
+    await browser.until("document.querySelectorAll('.idea-card').length === 2", "the board to change");
+    await browser.key("Escape");
+    await browser.until(`!${DIALOG}`, "the dialog to close");
+    await browser.until(`document.activeElement === ${button}`, "focus back on the button");
+  });
+
+  test("New asset says what it waits for while a creation is slow", async () => {
+    await openNew();
+    await delayed("assets/create", 2500);
+    await create("kettle", "A round kettle");
+    const waits =
+      "[...document.querySelectorAll('.toast')].filter((toast) => /Creating kettle/.test(toast.textContent)).length";
+    await browser.until(`${waits} === 1`, "the first sign");
+    await browser.evaluate(`document.querySelector('[data-action="new-asset"]').click()`);
+    await browser.until(`${waits} === 2`, "the sign again");
+    assert.equal(await browser.evaluate(`Boolean(${DIALOG})`), false);
+    await browser.until("location.search.includes('asset=kettle')", "the kettle");
+  });
+
   test("an unreadable queue is named as the reason", async () => {
     await openPage("/gallery", `document.querySelector('[data-action="new-asset"]')`);
     const broken = join(store, "_pipeline", "queue", "broken.json");

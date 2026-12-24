@@ -18,6 +18,7 @@ let openAsset: (asset: string) => void = () => {};
 let render: () => void = () => {};
 let inspected: () => string | null = () => null;
 let opening = false;
+let creating = "";
 let origin: { asset: string; found: Origin | null } | undefined;
 
 export const nameFrom = (title: string) =>
@@ -27,7 +28,8 @@ export const nameFrom = (title: string) =>
     .replace(/[^\w.+-]+/g, "-")
     .replace(/^[^A-Za-z0-9]+|-+$/g, "");
 
-const slugOf = (idea: Idea) => nameFrom(idea.title).toLowerCase();
+const slugOf = ({ title }: Idea) =>
+  nameFrom(nameFrom(title).slice(0, ideaLibrary()?.limits.text.assetName)).toLowerCase();
 
 export const startFrom = (idea: Idea): Start => ({ id: slugOf(idea), prompt: idea.note, entries: [idea.id] });
 
@@ -95,13 +97,23 @@ const problemWith = ({ id, prompt }: Asked) =>
   !id ? "Give the asset a name with letters or digits." : !prompt ? "Say what the asset is." : "";
 
 export async function openNewAsset(start: () => Start) {
+  if (creating) notify(creating);
   if (opening) return;
   opening = true;
   try {
     await askAndCreate(start);
   } finally {
     opening = false;
+    creating = "";
   }
+}
+
+function focusTheOpener() {
+  if (document.activeElement !== document.body) return;
+  const button = '[data-action="new-asset"]';
+  (
+    document.querySelector<HTMLElement>(`.idea-panel ${button}`) ?? document.querySelector<HTMLElement>(button)
+  )?.focus();
 }
 
 async function askAndCreate(start: () => Start) {
@@ -129,11 +141,12 @@ async function askAndCreate(start: () => Start) {
       labelledBy: HEADING,
       confirmDisabled: off !== "",
     });
-    if (!answered) return;
+    if (!answered) return focusTheOpener();
     asked = read(new FormData(answered));
     why = problemWith(asked);
     if (why) continue;
-    notify(`Creating ${asked.id}…`);
+    creating = `Creating ${asked.id}…`;
+    notify(creating);
     const askedOn = location.href;
     const { body, status, why: refused } = await write<Created>("/api/assets/create", asked);
     if (body) {
@@ -141,6 +154,7 @@ async function askAndCreate(start: () => Start) {
       if (location.href === askedOn) openAsset(body.asset);
       return;
     }
+    creating = "";
     why = status === 0 ? LOST_ANSWER : refused;
   }
 }
