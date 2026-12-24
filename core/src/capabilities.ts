@@ -390,9 +390,16 @@ export const CAPABILITIES: Capability[] = [
   entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
     pages: ["/settings/rental"],
     file: "_pipeline/settings.json: rentals.enabled, rentals.ceiling",
-    commands: ["settings set rentals off"],
+    commands: ["settings set rentals off", "rental on", "rental ceiling USD", "rental agent-cap USD"],
     routes: ["POST /api/settings/rentals"],
-    limit: "switched on only in the app",
+    limit:
+      "an agent switches rentals off only; on, the ceiling and the agent cap are the person's, on the page or typed in a terminal",
+  }),
+  entry("rental.grant", "rental", "Grant agents a budget for rented machines until a time, and revoke it", {
+    file: "_pipeline/rentals/grants/",
+    commands: ["rental grant USD --hours N", "rental revoke", "status"],
+    limit:
+      "only a person grants or revokes, typed in a terminal and confirmed; refused inside a Fleet Task, with --session and without a terminal",
   }),
   entry("rental.key", "rental", "Save, remove or test the rental provider's key", {
     pages: [],

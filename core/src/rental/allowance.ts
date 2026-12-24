@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import Type, { type Static } from "typebox";
+import { NAME } from "../compat.ts";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
 import { Timestamp, Version } from "../schema/common.ts";
@@ -179,7 +180,9 @@ export function revokeGrant(store: string, by: string, now = Date.now()): Grant 
   return revoked;
 }
 
-const ASK_A_PERSON = "a person can start the run on the page";
+export const GRANT_USAGE = `${NAME} rental grant USD --hours N`;
+
+const ASK_A_PERSON = `a person can start the run on the page, or grant a budget by typing ${GRANT_USAGE}`;
 
 function refusalOf(grant: Grant | undefined, others: GrantUse[], projected: number, now: number): string | undefined {
   if (!grant) return `no budget is granted; ${ASK_A_PERSON}`;

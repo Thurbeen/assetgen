@@ -1,5 +1,6 @@
 import { envVar, NAME } from "../../core/src/compat.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
+import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import type { Config } from "./config.ts";
@@ -55,6 +56,7 @@ export type Status = {
     ceiling: number | null;
     remaining: number | null;
     agent_cap: number | null;
+    grant: GrantState | null;
     machines_up: MachineUp[];
     unreadable_records: number;
   };
@@ -107,6 +109,15 @@ function runningStage({ asset, run, step }: Placed): RunningStage {
   };
 }
 
+function grantOf(store: string, problems: string[]): GrantState | null {
+  try {
+    return grantState(store) ?? null;
+  } catch (error) {
+    problems.push(`the budget granted to agents cannot be read: ${(error as Error).message}`);
+    return null;
+  }
+}
+
 function agentCap(store: string): { cap: number | null; problems: string[] } {
   try {
     return { cap: agentCapOf(store), problems: [] };
@@ -132,6 +143,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   );
   const { rentals } = report;
   const { cap, problems } = agentCap(config.store);
+  const grant = grantOf(config.store, problems);
   return {
     project: config.id,
     store: config.store,
@@ -147,6 +159,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
       ceiling: rentals.ceiling,
       remaining: rentals.remaining,
       agent_cap: cap,
+      grant,
       machines_up: rentals.instances
         .filter((instance) => instance.state !== "deleted")
         .map(({ name, batch, gpu_type, state, cost, forgotten }) => ({
@@ -193,6 +206,11 @@ function runningRow(each: RunningStage, now: Date): string {
   return row("running", `${each.batch}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${cost}`);
 }
 
+const budgetLine = ({ standing, left, amount, expires_at }: GrantState) =>
+  standing === "active"
+    ? `${usd(left)} left of ${usd(amount)} granted until ${expires_at}; revoke it with: ${NAME} rental revoke`
+    : `${standing}: ${usd(left)} was left of ${usd(amount)}; agents rent nothing over the agent cap`;
+
 export function statusLines(found: Status, now = new Date()): string[] {
   const { spend } = found;
   const lines = [
@@ -220,5 +238,6 @@ export function statusLines(found: Status, now = new Date()): string[] {
   const ceiling = spend.ceiling === null ? "no ceiling" : `ceiling ${usd(spend.ceiling)}`;
   const cap = spend.agent_cap === null ? "agent cap unknown" : `agent cap ${usd(spend.agent_cap)} per run`;
   lines.push(row("spend", `rentals ${spend.rentals}, ${usd(spend.spent)} spent, ${ceiling}, ${cap}`));
+  if (spend.grant) lines.push(row("budget", budgetLine(spend.grant)));
   return lines;
 }

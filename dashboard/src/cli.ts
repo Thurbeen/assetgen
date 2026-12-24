@@ -21,6 +21,7 @@ import { savePipelineFor } from "./pipeline.ts";
 import { proposeReady, rowsIn } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
+import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
@@ -78,6 +79,7 @@ export const OPTIONS = {
   "any-gpu": { type: "boolean" },
   "max-price": { type: "string" },
   "max-cost": { type: "string" },
+  hours: { type: "string" },
   revision: { type: "string" },
   "as-written": { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
@@ -95,6 +97,7 @@ const TAKEN_BY: Record<string, string[]> = {
   "any-gpu": ["final queue"],
   "max-price": ["final queue"],
   "max-cost": ["final queue"],
+  hours: ["rental grant"],
   revision: ["final queue"],
   "as-written": ["final queue"],
 };
@@ -817,7 +820,7 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS);
+Object.assign(COMMANDS, CORE_COMMANDS, PERSON_COMMANDS);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 

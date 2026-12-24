@@ -95,6 +95,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
       ceiling: null,
       remaining: null,
       agent_cap: 0,
+      grant: null,
       machines_up: [],
       unreadable_records: 0,
     });
