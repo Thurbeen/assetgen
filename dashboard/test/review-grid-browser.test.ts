@@ -327,8 +327,11 @@ describe("Review decides many images at once in a grid", {
     assert.match(await text("dialog[open] h3"), /3 images/);
     assert.equal(await browser.evaluate("document.querySelectorAll('dialog[open] [data-estimate]').length"), 1);
     assert.match(await text("dialog[open] [data-estimate]"), /local GPU · about .* · \$0\.00/);
-    await browser.evaluate(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
-    await browser.until(`!${DIALOG}`, "the dialog to close");
+    await browser.evaluate(`new Promise((answered) => {
+      const dialog = document.querySelector("dialog[open]");
+      dialog.addEventListener("close", () => setTimeout(answered));
+      dialog.querySelector('button[value="cancel"]').click();
+    })`);
     assert.equal(await browser.evaluate(HELD), null);
     assert.deepEqual(await selected(), assets, "cancel keeps the selection");
     await browser.clickAt(button("grid-redo"));
