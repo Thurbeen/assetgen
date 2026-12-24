@@ -21,10 +21,14 @@ export type IdeaEdit = Partial<Pick<Idea, "title" | "state" | "group" | "takes" 
 type Library = {
   entries: Idea[];
   writable: boolean;
+  leading: string[];
+  kinds: string[];
+  cannot_create: string | null;
   limits: {
     bytes: number;
     types: string[];
     pinned: number;
+    style_images: number;
     text: Record<"title" | "note" | "group" | "source" | "style" | "rule" | "rules" | "colours" | "colourName", number>;
   };
 };

@@ -237,9 +237,10 @@ export const CAPABILITIES: Capability[] = [
     limit: "only a person confirms or dismisses a direction",
   }),
   entry("assets.create", "assets", "Queue the first designs of a new asset, drawn from the ready ideas", {
+    pages: ["/assets", "/ideas"],
     file: "_pipeline/queue/previews-ASSET.json",
     commands: ["asset create NAME --kind KIND --prompt TEXT --use ID"],
-    routes: ["POST /api/assets/create"],
+    routes: ["POST /api/assets/create", "GET /api/asset/origin?id=ASSET"],
     limit: "needs a store the runner owns; at most three pictures lend their style to one image",
   }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {

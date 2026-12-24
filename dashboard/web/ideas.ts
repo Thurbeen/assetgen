@@ -31,6 +31,7 @@ import {
 import { askGroup, confirmRemoval, handleIdeaPanelAction, ideaPanel, initIdeaPanel } from "./idea-panel.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
+import { openNewAsset, startFrom } from "./new-asset.ts";
 
 type Added = Idea & { duplicate?: boolean };
 type Upload = { file: File; state: "waiting" | "sending" | "added" | "known" | "refused"; why?: string };
@@ -225,6 +226,18 @@ async function removeChosen() {
     await changeAll(ids, removeIdea, "removed", CHOOSE);
 }
 
+function newAssetFrom(target: HTMLElement) {
+  const opened = target.closest(".idea-panel") ? openIdea() : null;
+  const selected = target.closest(".idea-bar") ? visiblyChosen() : undefined;
+  void openNewAsset(() => {
+    const idea = ideaOf(opened);
+    if (idea) return startFrom(idea);
+    if (!selected) return {};
+    const entries = selected.filter((id) => ideaOf(id)?.state === "ready");
+    return { entries, leftOut: selected.length - entries.length };
+  });
+}
+
 async function renameGroup(from: string) {
   const to = await askGroup(`Rename ${from}`, "Rename", {
     value: from,
@@ -367,6 +380,7 @@ export function handleIdeasAction(action: string | undefined, target: HTMLElemen
       redraw();
     },
     "ideas-pick": () => toggled(chosen, target.closest<HTMLElement>("[data-idea]")?.dataset.idea ?? ""),
+    "new-asset": () => newAssetFrom(target),
     "ideas-chosen-group": () => void groupChosen(),
     "ideas-chosen-ready": markChosenReady,
     "ideas-chosen-remove": () => void removeChosen(),
@@ -496,7 +510,7 @@ function chosenBar(): string {
   const off = working || !count ? " disabled" : "";
   const act = (action: string, label: string) =>
     `<button type="button" class="btn" data-action="ideas-chosen-${action}"${off}>${label}</button>`;
-  return `<div class="idea-bar" role="group" aria-label="Selected ideas"><b role="status">${working ? "Working…" : `${count} selected`}</b>${act("group", "Group…")}${act("ready", "Mark ready")}${act("remove", "Remove")}</div>`;
+  return `<div class="idea-bar" role="group" aria-label="Selected ideas"><b role="status">${working ? "Working…" : `${count} selected`}</b><button type="button" class="btn" data-action="new-asset"${off}>New asset…</button>${act("group", "Group…")}${act("ready", "Mark ready")}${act("remove", "Remove")}</div>`;
 }
 
 function lead(): string {

@@ -52,7 +52,9 @@ thurcast asset create teapot --kind prop --prompt "A round teapot"
 thurcast asset create teapot --kind prop --prompt "A round teapot" --use 1f0c2a9b7d3e
 ```
 
-It queues the designs of [gate 1](image-worker.md#designs-and-gate-1). Without `--use`, the image is drawn from the pinned pictures of the direction in force; at most three stills go to the model, one per picture first. Without any idea or direction the asset is still created, and the answer lists what is missing. A project with no `project_config` uses the built-in kinds `character`, `creature`, `prop` and `icon`.
+In the dashboard, New asset does the same from the Assets page, from an idea's panel and from a selection on the board. It offers ready ideas only, with the leading ones ticked. The asset's panel then shows which ideas it came from and the direction it was drawn with.
+
+Both queue the designs of [gate 1](image-worker.md#designs-and-gate-1). Without `--use`, the image is drawn from the pinned pictures of the direction in force; at most three stills go to the model, one per picture first. Without any idea or direction the asset is still created, and the answer lists what is missing. A project with no `project_config` uses the built-in kinds `character`, `creature`, `prop` and `icon`.
 
 The stills are copied into `<asset>/references/`, pinned by sha256, so a redo draws the same way after the idea is gone. The job's params record the prompt and the reference files, and the batch keeps the direction's version and the ids of the ideas. A text idea is kept as a link only: write what matters from it in the prompt. The image model reads 512 tokens, and what comes after is cut. A prompt estimated to be longer is refused; the estimate suits plain English, so keep rules short in other languages.
 

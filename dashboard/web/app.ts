@@ -57,6 +57,7 @@ import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools,
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
+import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
@@ -751,6 +752,8 @@ async function load(force = false) {
 async function loadPage(force: boolean) {
   const r = route();
   void loadTimeline(force);
+  const inspected = galleryAsset();
+  if (inspected) void loadOrigin(inspected).catch(() => undefined);
   if (r === "qa" && (force || !state.findings))
     state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if (ASSET_ROUTES.includes(r)) void loadCapabilities().catch(() => undefined);
@@ -1933,8 +1936,9 @@ function galleryView(): string {
     return `${head()}${emptyState(
       "gallery",
       "No assets yet",
-      "This project has no asset: list the ones you want in a batch and start a run.",
+      "This project has no asset: create one here, or list the ones you want in a batch and start a run.",
       { label: "Start a run", href: ROUTE_PATH.workflow },
+      NEW_ASSET,
     )}`;
   const tiles = assetTiles();
   const shown = tiles.slice(0, assetsShown);
@@ -1951,7 +1955,7 @@ function galleryView(): string {
     state.timelineOf === galleryAsset() &&
     typeof state.timeline === "object" &&
     allAssets().some((a) => a.asset === galleryAsset());
-  return `${head(`<span class="sr-only" role="status">${tiles.length} of ${total} assets shown</span>${reviewsFromPanel ? "" : startRunButton()}`)}
+  return `${head(`<span class="sr-only" role="status">${tiles.length} of ${total} assets shown</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
   ${assetFilters(allAssets(), total)}
   <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
 }
@@ -2067,7 +2071,7 @@ function galleryAssetView(): string {
     return `${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
   if (timeline === "missing")
     return boardRow(id)
-      ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${assetStages(id)}${assetAgents(id)}</article>`
+      ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${cameFrom(id)}${assetStages(id)}${assetAgents(id)}</article>`
       : `${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
   if (!timeline)
     return boardRow(id)
@@ -2095,7 +2099,7 @@ function galleryAssetView(): string {
       <div class="meta">${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span></div></div>
       ${asset ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
     </div>
-    ${assetStages(id)}
+    ${cameFrom(id)}${assetStages(id)}
     <details class="fold asset-rounds"><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
     ${assetAgents(id)}
   </article>`;
@@ -3130,6 +3134,15 @@ initRental({ base: BASE, toast, refresh: render });
 initSettingsPages({ base: BASE, toast, refresh: () => void load(true) });
 initPipeline({ base: BASE, toast, render });
 initCapabilities({ base: BASE, toast, render, pageLink });
+initNewAsset({
+  base: BASE,
+  toast,
+  render,
+  openAsset: (asset) => {
+    navigate(routeHref("gallery", { asset }));
+    void load(true);
+  },
+});
 initIdeas({
   base: BASE,
   toast,
@@ -4428,6 +4441,7 @@ async function copyStartCommands(target: HTMLElement) {
   toast(copied ? "Commands copied" : "Could not copy the commands", copied ? undefined : "error");
 }
 
+const NEW_ASSET = `<button type="button" class="btn" data-action="new-asset">New asset</button>`;
 const startRunButton = (tone = "approve") =>
   `<button type="button" class="btn ${tone} start-run" data-action="start-run">Start a run</button>`;
 

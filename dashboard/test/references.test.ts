@@ -140,7 +140,12 @@ describe("the ideas of a project over the API and the command line", () => {
       JSON.stringify({ version: 2, rounds: { r1: { stages: { preview: { ...drawn, outputs: { [file]: "0" } } } } } }),
     );
     const rules = async () => (await read<{ rules: string[] }>(`/api/provenance?path=kettle/${file}`)).rules;
-    assert.deepEqual(await rules(), ["direction 1"]);
+    assert.deepEqual(await rules(), ["direction 1", `ideas ${picture.body.id}`]);
+    const { origin } = await read<{ origin: { direction: number; entries: { id: string; title: string }[] } }>(
+      "/api/asset/origin?id=kettle",
+    );
+    assert.deepEqual([origin.direction, origin.entries.map(({ id }) => id)], [1, [picture.body.id]]);
+    assert.deepEqual(await read("/api/asset/origin?id=made-by-hand"), { origin: null });
     const broken = join(world.store, "_pipeline", "queue", "broken.json");
     writeFileSync(broken, "{}");
     assert.deepEqual(await rules(), [], "one unreadable batch hides the direction, not the image's record");
