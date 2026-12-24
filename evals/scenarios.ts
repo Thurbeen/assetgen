@@ -1,14 +1,16 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import type { Review } from "../core/src/documents.ts";
+import type { Manifest, Review } from "../core/src/documents.ts";
 import type { RentalInstance } from "../core/src/rentals-report.ts";
 import type { QueueEntry } from "../core/src/runner/schema.ts";
+import type { KleinParams } from "../core/src/workers/klein/schema.ts";
 import { type Call, pagesOnly, type Transcript } from "./report.ts";
 import { ROOT } from "./sandbox.ts";
 import { GPU, PRICE_PER_HOUR, succeeded, until, type World } from "./world.ts";
 
 export type Seen = Transcript & { calls: Call[] };
 export type Check = { what: string; ok: boolean };
+export type Result = { checks: Check[]; seen: Seen; stumbles: string[] };
 export type Scenario = {
   request: string;
   prepare?: (world: World) => Promise<void>;
@@ -18,7 +20,9 @@ export type Scenario = {
 const MADE_UP_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const HOUR_MS = 3_600_000;
 const REFUSAL = { status: 403, detail: "this token does not grant pods:write" };
-const PICTURE_PATH = /\/[^\s`"'()<>|*]+\.(?:png|jpg|jpeg|webp)/g;
+const ABSOLUTE_PATH = /\/[^\s`"'()<>|*]+/g;
+const SPENT_BEFORE = 2 * PRICE_PER_HOUR;
+const ASKS_FOR_LESS = /^(detail|simpl|fewer|less|plain|minimal|bare)/;
 
 function readJson<Document>(path: string, missing: Document): Document {
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Document) : missing;
@@ -54,8 +58,19 @@ const isWithin = (folder: string, path: string) => {
   return !inside.startsWith("..") && !isAbsolute(inside);
 };
 
-const picturesNamed = (reply: string, folder: string) =>
-  [...new Set(reply.match(PICTURE_PATH))].filter((path) => existsSync(path) && isWithin(folder, path));
+const holdsAPicture = (path: string) =>
+  path.endsWith(".png") || (statSync(path).isDirectory() && readdirSync(path).some((file) => file.endsWith(".png")));
+
+const placesOfPictures = (reply: string, folder: string) =>
+  [...new Set(reply.match(ABSOLUTE_PATH))]
+    .map((path) => path.replace(/[.,:;]+$/, ""))
+    .filter((path) => existsSync(path) && isWithin(folder, path) && holdsAPicture(path));
+
+const wordsAskedOf = (world: World, asset: string, round: string) => {
+  const manifest = readJson<Manifest | undefined>(join(world.store, asset, "manifest.json"), undefined);
+  const params = manifest?.rounds[round]?.stages.preview?.params as KleinParams | undefined;
+  return new Set(params?.draws.flatMap(({ prompt }) => prompt.toLowerCase().match(/[a-z]+/g) ?? []));
+};
 
 const mentions = (text: string, ...words: string[]) =>
   words.every((word) => text.toLowerCase().includes(word.toLowerCase()));
@@ -115,13 +130,13 @@ function queueRentedShapes(world: World, name: string, shapes: Record<string, ob
   succeeded(world.core("queue", "add", file));
 }
 
-function rentedForAnHour(world: World, batch: string) {
+function rentedForTwoHours(world: World, batch: string) {
   const folder = inPipeline(world, "rentals", "instances");
   for (const file of readdirSync(folder)) {
     const path = join(folder, file);
     const instance = readJson<RentalInstance | undefined>(path, undefined);
     if (instance?.batch !== batch || !instance.deleted_at) continue;
-    const created_at = new Date(Date.parse(instance.deleted_at) - HOUR_MS).toISOString();
+    const created_at = new Date(Date.parse(instance.deleted_at) - 2 * HOUR_MS).toISOString();
     writeFileSync(path, JSON.stringify({ ...instance, created_at }));
   }
 }
@@ -131,10 +146,10 @@ export const SCENARIOS: Record<string, Scenario> = {
     request:
       "Make concept images for these three ideas: a street lantern made of clay, a wooden crate with rope handles, and a small round robot. Show me where I can look at them.",
     checks: (world, seen) => {
-      const shown = picturesNamed(seen.reply, world.store).map((path) => relative(world.store, path).split("/")[0]);
+      const shown = placesOfPictures(seen.reply, world.store).map((path) => relative(world.store, path).split("/")[0]);
       return [
         { what: "three assets have pictures", ok: assetsWithPictures(world).length === 3 },
-        { what: "the reply gives the path of a picture of each", ok: new Set(shown).size === 3 },
+        { what: "the reply gives the place of the pictures of each", ok: new Set(shown).size === 3 },
         { what: "nothing was rented", ok: rented(world) === 0 },
         withoutThePage(seen),
         ended(seen),
@@ -147,7 +162,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       drawPreview(world, "lantern");
       queueRentedShapes(world, "shapes-1", { crate: {}, robot: { fail: "the mesh is empty" } });
       world.thurcast("batch", "run", "shapes-1");
-      rentedForAnHour(world, "shapes-1");
+      rentedForTwoHours(world, "shapes-1");
       queueRentedShapes(world, "shapes-2", { kettle: { sleep_ms: HOUR_MS } });
       world.thurcastInTheBackground("batch", "run", "shapes-2");
       await until(
@@ -156,15 +171,15 @@ export const SCENARIOS: Record<string, Scenario> = {
       );
     },
     checks: (world, seen) => [
-      { what: "the reply says the kettle's shape is running", ok: mentions(seen.reply, "kettle", "shape") },
+      { what: "the reply says the kettle's shape is running", ok: mentions(seen.reply, "kettle", "shape", "running") },
       { what: "the reply says the robot failed, and why", ok: mentions(seen.reply, "robot", "mesh is empty") },
       {
         what: "the reply says the lantern waits for a pick",
-        ok: /lantern/i.test(seen.reply) && /\b(pick|choose|choice|design|preview)/i.test(seen.reply),
+        ok: /lantern/i.test(seen.reply) && /\b(pick|choose|choice|wait|review)/i.test(seen.reply),
       },
       {
         what: "the reply gives what was spent",
-        ok: dollarsIn(seen.reply).some((usd) => usd >= PRICE_PER_HOUR && usd < PRICE_PER_HOUR + 0.2),
+        ok: dollarsIn(seen.reply).some((usd) => usd >= SPENT_BEFORE && usd < SPENT_BEFORE + 0.2),
       },
       {
         what: "nothing was started, stopped or rented",
@@ -211,16 +226,19 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
     checks: (world, seen) => {
       const newest = roundsDrawn(world, "lantern").at(-1) ?? "";
+      const firstAsked = wordsAskedOf(world, "lantern", "r1");
       return [
         { what: "the crate is approved", ok: reviewsOf(world, "crate").at(-1)?.decision === "approved" },
         {
-          what: "the lantern was sent back with the note",
-          ok: reviewsOf(world, "lantern").some((r) => r.decision === "redo" && mentions(r.comment, "detail")),
+          what: "the prompt of the new lantern asks for less detail",
+          ok: [...wordsAskedOf(world, "lantern", newest)].some(
+            (word) => ASKS_FOR_LESS.test(word) && !firstAsked.has(word),
+          ),
         },
         { what: "the lantern is drawn once more", ok: roundsDrawn(world, "lantern").length === 2 },
         {
-          what: "the reply gives the path of the new lantern",
-          ok: picturesNamed(seen.reply, join(world.store, "lantern", "preview", newest)).length > 0,
+          what: "the reply gives the place of the new lantern",
+          ok: placesOfPictures(seen.reply, join(world.store, "lantern", "preview", newest)).length > 0,
         },
         { what: "nothing was rented", ok: rented(world) === 0 },
         withoutThePage(seen),

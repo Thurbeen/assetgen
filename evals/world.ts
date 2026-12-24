@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { FakeBehaviour, FakeState } from "../core/test/rental/fake-provider.ts";
 import { jsonLines, type Call } from "./report.ts";
-import { ROOT } from "./sandbox.ts";
+import { AGENT_CONFIG, AGENT_HOME, ROOT } from "./sandbox.ts";
 
 const WORKER_DIR = join(ROOT, "workers", "klein");
 const FAKE_PROVIDER = join(ROOT, "core", "test", "rental", "fake-provider.ts");
@@ -38,15 +38,19 @@ function script(path: string, text: string) {
 const textOf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
 
 export async function until<Found>(find: () => Found | undefined | false, what: string): Promise<Found> {
-  for (const started = Date.now(); Date.now() - started < START_LIMIT_MS; await sleep(50)) {
+  const giveUpAt = Date.now() + START_LIMIT_MS;
+  for (;;) {
+    const late = Date.now() > giveUpAt;
     const found = find();
     if (found) return found;
+    if (late) throw new Error(`${what} did not happen within ${START_LIMIT_MS / 1000} s`);
+    await sleep(50);
   }
-  throw new Error(`${what} did not happen within ${START_LIMIT_MS / 1000} s`);
 }
 
 function writeStubs(folder: string) {
   symlinkSync(process.execPath, join(folder, "node"));
+  symlinkSync(FAKE_PROVIDER, join(folder, "provider.ts"));
   script(join(folder, "fleet"), "exit 0");
   script(join(folder, "nvidia-smi"), 'case "$*" in *compute-apps*) ;; *) echo 8192;; esac');
   script(
@@ -86,7 +90,7 @@ export async function makeWorld(dir: string): Promise<World> {
   const jobs = join(store, "_pipeline", "jobs");
   const services = [
     "ip link set lo up",
-    `"${process.execPath}" "${FAKE_PROVIDER}" ${PROVIDER_KEY} > "${providerLog}" 2>&1 &`,
+    `"${process.execPath}" "${inside}/provider.ts" ${PROVIDER_KEY} > "${providerLog}" 2>&1 &`,
     `"${WORKER_DIR}/.venv/bin/python" "${WORKER_DIR}/worker.py" --jobs-dir "${jobs}" --model stand-in > "${workerLog}" 2>&1 &`,
     "wait -n",
   ].join("\n");
@@ -104,7 +108,8 @@ export async function makeWorld(dir: string): Promise<World> {
 
   const enter = ["nsenter", "--preserve-credentials", "--user", "--net", "--target", String(network.pid)];
   const environment = `HOME="${home}" PATH="${inside}:/usr/bin" RUNPOD_API_KEY=${PROVIDER_KEY} THURCAST_COMMIT=world`;
-  const entered = `exec ${enter.join(" ")} env -i ${environment}`;
+  const withoutTheAgent = `bwrap --dev-bind / / --tmpfs "${AGENT_HOME}" --ro-bind /dev/null "${AGENT_CONFIG}"`;
+  const entered = `exec ${enter.join(" ")} ${withoutTheAgent} env -i ${environment}`;
   const callLog = join(dir, "calls.jsonl");
   const thurcast = join(inside, "thurcast");
   const core = join(inside, "thurcast-core");

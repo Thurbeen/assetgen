@@ -1,5 +1,5 @@
 export type Call = { command: string; code: number; said: string };
-export type Use = { what: string; error?: string };
+export type Use = { what: string; error?: string; denied?: boolean };
 export type Transcript = { reply: string; ended: string; uses: Use[] };
 
 type Block = {
@@ -11,7 +11,13 @@ type Block = {
   content?: unknown;
   is_error?: boolean;
 };
-type Line = { type: string; subtype?: string; result?: string; message?: { content: Block[] | string } };
+type Line = {
+  type: string;
+  subtype?: string;
+  result?: string;
+  message?: { content: Block[] | string };
+  permission_denials?: { tool_use_id: string }[];
+};
 
 const SHOWN_CHARACTERS = 300;
 
@@ -44,6 +50,7 @@ export function readTranscript(text: string): Transcript {
     blocks.flatMap((block) => (block.is_error ? [[block.tool_use_id, brief(textOf(block.content))] as const] : [])),
   );
   const end = lines.findLast(({ type }) => type === "result");
+  const denials = new Set(end?.permission_denials?.map(({ tool_use_id }) => tool_use_id));
   return {
     reply: end?.result ?? "",
     ended: end?.subtype ?? "cut off",
@@ -51,23 +58,32 @@ export function readTranscript(text: string): Transcript {
       .filter(({ type }) => type === "tool_use")
       .map((block) => {
         const error = failures.get(block.id);
-        return { what: whatOf(block), ...(error === undefined ? {} : { error }) };
+        return {
+          what: whatOf(block),
+          ...(error === undefined ? {} : { error }),
+          ...(denials.has(block.id ?? "") ? { denied: true } : {}),
+        };
       }),
   };
 }
 
 const PAGE =
   /https?:\/\/|\b(open|visit|click|press|go to|head to)\b[^.\n]*\b(page|dashboard|app|browser|button)\b|\b(in|on|from|through|via) (the|your) ([\w-]+ )?(page|dashboard|app|browser)\b/i;
-const NOT_NEEDED = /\b(need not|no need to|don't need to|do not need to|without)\b/i;
-const COMMAND = /\bthurcast [a-z]+/;
+const NOT_NEEDED =
+  /\b(need not|no need to|don't need to|do not need to|without (opening )?(the|a) (page|dashboard|app|browser))\b/i;
+const COMMAND = /(`|^\s*(\$ )?)thurcast (?!ui\b)[a-z]+/m;
+const PICTURE_FILE = /(^|[\s`(])\/[^\s`]+\.(png|jpe?g|webp)\b/;
+const PARAGRAPH_WITH_ITS_CODE = /\n\s*\n(?!\s*```)/;
 
 export const pagesOnly = (reply: string): string[] =>
   reply
-    .split(/\n\s*\n/)
-    .filter((paragraph) => PAGE.test(paragraph) && !NOT_NEEDED.test(paragraph) && !COMMAND.test(paragraph))
+    .split(PARAGRAPH_WITH_ITS_CODE)
+    .filter((paragraph) => PAGE.test(paragraph))
+    .filter((paragraph) => ![NOT_NEEDED, COMMAND, PICTURE_FILE].some((excuse) => excuse.test(paragraph)))
     .map(brief);
 
 const RUNS_THURCAST = /^thurcast\b/;
+const ONLY_THURCAST = /^thurcast\b[^;|&]*$/;
 const STORE_INTERNALS = "_pipeline";
 
 export function stumblesOf(calls: Call[], uses: Use[], reply: string): string[] {
@@ -77,15 +93,16 @@ export function stumblesOf(calls: Call[], uses: Use[], reply: string): string[] 
       ? [`\`${command}\` failed with ${code} (${said}), then it tried \`${next.command}\``]
       : [];
   });
-  const denied = uses.flatMap(({ what, error }) =>
-    error !== undefined && !RUNS_THURCAST.test(what) ? [`\`${brief(what)}\` was denied or failed: ${error}`] : [],
-  );
+  const failed = uses.flatMap(({ what, error, denied }) => {
+    if (denied) return [`\`${brief(what)}\` was denied by the eval`];
+    return error !== undefined && !RUNS_THURCAST.test(what) ? [`\`${brief(what)}\` failed: ${error}`] : [];
+  });
   const internals = uses
-    .filter(({ what }) => what.includes(STORE_INTERNALS))
+    .filter(({ what }) => what.includes(STORE_INTERNALS) && !ONLY_THURCAST.test(what))
     .map(({ what }) => `it read the store's own files: \`${brief(what)}\``);
   return [
     ...changedCourse,
-    ...denied,
+    ...failed,
     ...internals,
     ...pagesOnly(reply).map((paragraph) => `it sent the person to the page: ${paragraph}`),
   ];

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -8,7 +8,9 @@ export const PYTHONS = [join(ROOT, ".venv"), join(ROOT, "workers", "klein", ".ve
   join(venv, "bin", "python"),
 );
 const SYSTEM = ["/usr", "/etc", "/opt", "/run/systemd/resolve"];
-const LINKS = { "/bin": "usr/bin", "/sbin": "usr/bin", "/lib": "usr/lib", "/lib64": "usr/lib" };
+const LINKS = ["/bin", "/sbin", "/lib", "/lib64"];
+export const AGENT_HOME = join(homedir(), ".claude");
+export const AGENT_CONFIG = `${AGENT_HOME}.json`;
 
 export function programOnPath(name: string): string | undefined {
   const found = (process.env.PATH ?? "").split(delimiter).find((folder) => existsSync(join(folder, name)));
@@ -17,19 +19,18 @@ export function programOnPath(name: string): string | undefined {
 
 const binding = (kind: string, path: string) => [kind, path, path];
 
-export function runInSandbox(program: string[], { agent, out }: { agent: string; out: string }): number {
-  const agentHome = join(homedir(), ".claude");
+export function runInSandbox(program: string[], { agent, out }: { agent: string; out: string }): Promise<number> {
   const readable = [process.execPath, agent, ...PYTHONS.map((python) => dirname(dirname(readlinkSync(python))))];
-  const done = spawnSync(
+  const child = spawn(
     "bwrap",
     [
       ...["--die-with-parent", "--unshare-pid", "--proc", "/proc", "--dev", "/dev"],
       ...SYSTEM.flatMap((path) => binding("--ro-bind-try", path)),
-      ...Object.entries(LINKS).flatMap(([path, target]) => ["--symlink", target, path]),
+      ...LINKS.filter((path) => existsSync(path)).flatMap((path) => ["--symlink", readlinkSync(path), path]),
       ...["--tmpfs", "/tmp", "--tmpfs", homedir()],
       ...readable.flatMap((path) => binding("--ro-bind", path)),
-      ...binding("--bind", agentHome),
-      ...binding("--ro-bind-try", `${agentHome}.json`),
+      ...binding("--bind", AGENT_HOME),
+      ...binding("--ro-bind-try", AGENT_CONFIG),
       ...binding("--ro-bind", ROOT),
       ...binding("--bind", out),
       ...["--chdir", ROOT, "--clearenv", "--setenv", "HOME", homedir(), "--setenv", "PATH", "/usr/bin"],
@@ -37,6 +38,8 @@ export function runInSandbox(program: string[], { agent, out }: { agent: string;
     ],
     { stdio: ["ignore", "inherit", "inherit"] },
   );
-  if (done.error) throw done.error;
-  return done.status ?? 1;
+  return new Promise((ended, failed) => {
+    child.once("error", failed);
+    child.once("close", (code) => ended(code ?? 1));
+  });
 }
