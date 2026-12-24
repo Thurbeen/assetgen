@@ -65,6 +65,7 @@ import {
   listSwitch,
   nothingIn,
   progressBar,
+  listsHolding,
   REVIEW_LISTS,
   type ReviewCounts,
   type ReviewList,
@@ -5424,16 +5425,13 @@ function failedList(images: FailedImage[]): string[] {
   });
 }
 
-function settledLink(asset: string | null): string {
-  for (const { label, decided, failed } of state.inbox?.groups ?? [])
-    for (const [list, images] of [
-      ["decided", decided],
-      ["failed", failed],
-    ] as const)
-      if (images.some((image) => image.asset === asset))
-        return `<a class="btn" data-nav href="${esc(routeHref("inbox", { list: label, show: list }))}">Show it in ${list === "decided" ? "Decided" : "Failed"}</a>`;
-  return "";
-}
+const settledLinks = (asset: string | null): string =>
+  listsHolding(state.inbox?.groups ?? [], asset)
+    .map(
+      ({ label, list }) =>
+        `<a class="btn" data-nav href="${esc(routeHref("inbox", { list: label, show: list }))}">Show it in ${esc(label)}, ${list === "decided" ? "Decided" : "Failed"}</a>`,
+    )
+    .join("");
 
 function settledList(label: string, list: "decided" | "failed"): string {
   const groups = groupsOf(label);
@@ -5490,7 +5488,7 @@ function inboxView(): string {
   const listed = listedInInbox();
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
   if (!listed || !picked)
-    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p>${settledLink(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p>${settledLinks(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
   const queue = gateQueue(listed);
   const offersGrid = canShowGrid(queue);
   const mode = offersGrid ? reviewMode(listed, queue) : "one";

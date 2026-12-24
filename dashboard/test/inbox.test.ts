@@ -26,9 +26,9 @@ function inboxOf(store: string, more: object = {}) {
   return { groups, total, waiting: named("items"), decided: named("decided"), failed: named("failed") };
 }
 
-function decide(world: World, asset: string, decision: "approved" | "redo", comment = "") {
-  const outputs = readManifestJson(world, asset).rounds.r1?.stages.concept?.outputs ?? {};
-  review(world, [{ asset, stage: "concept", decision, outputs, comment }]);
+function decide(world: World, asset: string, decision: "approved" | "redo", comment = "", at = "concept") {
+  const outputs = readManifestJson(world, asset).rounds.r1?.stages[at]?.outputs ?? {};
+  review(world, [{ asset, stage: at, decision, outputs, comment }]);
 }
 
 test("a decided image stays listed when its batch is refused", () => {
@@ -42,6 +42,14 @@ test("a decided image stays listed when its batch is refused", () => {
   const refused = inboxOf(world.store);
   assert.deepEqual(refused.waiting, [], "the batch is refused");
   assert.deepEqual(refused.decided, ["lamp concept"]);
+});
+
+test("a redo on a stage that no person reviews adds nothing to Review", () => {
+  const world = makeWorld();
+  addBatch(world, batch(world, "icons-1", ["lamp"], [stage("polish")]));
+  assert.equal(cli(world, "run").code, 0);
+  decide(world, "lamp", "redo", "smoother", "polish");
+  assert.deepEqual(inboxOf(world.store).groups, []);
 });
 
 test("a redo is decided until it runs, failed once its run failed, and waiting once it is drawn", () => {

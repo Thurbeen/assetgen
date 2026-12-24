@@ -235,15 +235,16 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
   const gateLabels = new Map(
     rows.filter(({ step }) => isDecidedByAPerson(step)).map(({ step }) => [step.stage, step.label]),
   );
+  const reported = new Set(rows.map(({ step }) => step.stage));
   const isForAPerson = (stage: string) => {
     const covering = stages[gateAt(stage)];
-    return covering ? covering.decides !== "agent" : gateLabels.has(stage);
+    return covering ? covering.decides !== "agent" : gateLabels.has(stage) || !reported.has(stage);
   };
   for (const row of failed) {
     const { stage } = row.step;
     if (isForAPerson(stage)) groupOf(stage, gateLabels.get(stage) ?? stage).failed.push(failedImage(row));
   }
-  const decided = decidedImages(config, report, failed).filter(({ stage }) => gateAt(stage) < 0 || isForAPerson(stage));
+  const decided = decidedImages(config, report, failed).filter(({ stage }) => isForAPerson(stage));
   for (const image of decided) groupOf(image.stage, gateLabels.get(image.stage) ?? image.stage).decided.push(image);
   const listed = new Set([...waiting, ...decided.map(({ asset }) => asset)]);
   for (const item of [...review.approved, ...review.commented, ...review.rigPose]) {

@@ -24,6 +24,13 @@ export type ReviewCounts = { decided: number; waiting: number; failed: number };
 export const REVIEW_LISTS = ["waiting", "decided", "failed"] as const;
 export type ReviewList = (typeof REVIEW_LISTS)[number];
 
+type Listed = { label: string; decided: { asset: string }[]; failed: { asset: string }[] };
+
+export const listsHolding = (groups: Listed[], asset: string | null) =>
+  (["failed", "decided"] as const).flatMap((list) =>
+    groups.filter((group) => group[list].some((image) => image.asset === asset)).map(({ label }) => ({ label, list })),
+  );
+
 const LIST_NAMES: Record<ReviewList, string> = { waiting: "To decide", decided: "Decided", failed: "Failed" };
 const NOTHING: Record<ReviewList, (label: string) => string> = {
   waiting: (label) => `Nothing waits for you in ${label}.`,
