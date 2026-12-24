@@ -125,14 +125,14 @@ test("a machine reserved before a revoke still settles, so a running machine end
 test("a grant needs an amount, an expiry and a store ceiling, and is never above what is left of it", async () => {
   const { store } = makeWorld();
   const refused = (asked: Parameters<typeof giveGrant>[1], message: RegExp) =>
-    assert.rejects(
-      giveGrant(store, asked, NOON),
-      (error) => error instanceof GrantRefusal && message.test(error.message),
+    assert.throws(
+      () => giveGrant(store, asked, NOON),
+      (error: unknown) => error instanceof GrantRefusal && message.test(error.message),
     );
-  await refused({ amount: 0, hours: 8, by: "robin", ceilingLeft: 20 }, /an amount in USD above 0/);
-  await refused({ amount: 5, hours: 0, by: "robin", ceilingLeft: 20 }, /needs an expiry/);
-  await refused({ amount: 5, hours: 8, by: "robin", ceilingLeft: null }, /no rental ceiling/);
-  await refused({ amount: 5, hours: 8, by: "robin", ceilingLeft: 3 }, /above the \$3\.0000 left of the store ceiling/);
+  refused({ amount: 0, hours: 8, by: "robin", ceilingLeft: 20 }, /an amount in USD above 0/);
+  refused({ amount: 5, hours: 0, by: "robin", ceilingLeft: 20 }, /needs an expiry/);
+  refused({ amount: 5, hours: 8, by: "robin", ceilingLeft: null }, /no rental ceiling/);
+  refused({ amount: 5, hours: 8, by: "robin", ceilingLeft: 3 }, /above the \$3\.0000 left of the store ceiling/);
   assert.equal(grantState(store, NOON), undefined);
 });
 
