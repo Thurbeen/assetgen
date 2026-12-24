@@ -43,13 +43,14 @@ An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With
 | `kind` | a kind of the [project config](project-config.md) |
 | `prompt` | up to 4000 characters |
 | `subject` | optional: the picture whose design is kept |
+| `pose` | optional, for an animated kind: `two-legs`, `four-legs` or `as-drawn`, as for [a subject](direction.md#pose-of-a-subject) |
 | `styles` | optional: up to 3 pictures that lend material and level of detail |
 | `width`, `height` | optional, 256 to 2048 in steps of 16: they win over the project's canvas |
 | `seed` | optional, 1 when absent |
 
 A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. An unknown field is refused, and so is one picture given twice in a row. Nothing is copied from a list that is refused.
 
-A kind that is animated always gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. Any other kind keeps the subject's silhouette.
+An animated kind gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. `as-drawn` leaves the pose to the subject and the prompt. A picked preview keeps the pose of its brief. Any other kind keeps the subject's silhouette.
 
 ## The model and its licence
 

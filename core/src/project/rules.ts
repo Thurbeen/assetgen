@@ -231,8 +231,8 @@ const SAME_POSE = "Keep its silhouette.";
 const FINAL_POSE =
   "The figure is whole and seen straight from the front, with the right number of limbs and each one complete. A weapon or held item stays clear of the body and hides none of it.";
 
-const POSE_CORRECTED =
-  "Where the first image shows another pose or view, change the pose and the view and keep the design.";
+const inThePose = (pose: string | undefined) =>
+  `Change the pose and the view of the first image and keep the design${pose ? `: draw it ${pose}` : ""}.`;
 
 const ORIGINAL =
   "The second image is the original of this subject: take a detail from it where the first image lost it.";
@@ -247,13 +247,17 @@ const sampleRules = ({ redrawn, samples }: FinalReferences) =>
     return `Take only the ${lent} and level of detail from the ${ORDINALS[redrawn + at]} image, and none of its objects.`;
   });
 
+const restPoseOf = (project: ProjectConfig, asset: AssetRef) =>
+  usualPose(project, asset) === "two-legs" ? "two-legs" : undefined;
+
 export function finalPrompt(
   project: ProjectConfig,
   asset: ProjectAsset,
   references: FinalReferences,
   style = references.redrawn ? project.style.edit : project.style.concept,
 ): string {
-  const pose = poseRule(project, asset);
+  const stands = asset.pose ?? restPoseOf(project, asset);
+  const pose = stands === "as-drawn" ? undefined : poseRule(project, asset);
   const redraws = references.redrawn > 0;
   return joined(
     redraws ? FINAL_IMAGE : undefined,
@@ -262,7 +266,7 @@ export function finalPrompt(
     VIEW_RULES.front.prompt,
     flatRule(project, asset),
     ...(pose ? [pose, FINAL_POSE] : []),
-    redraws ? (pose ? POSE_CORRECTED : SAME_POSE) : undefined,
+    redraws ? (pose ? inThePose(redrawnPose(project, { ...(stands ? { pose: stands } : {}) })) : SAME_POSE) : undefined,
     sentence(framingRule(project, asset)),
     shadowOf(project, asset),
     ...sampleRules(references),

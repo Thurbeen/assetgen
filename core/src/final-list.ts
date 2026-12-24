@@ -7,6 +7,7 @@ import { readLibrary, referencePath, sha256Of } from "./references/library.ts";
 import { writeFileAtomic } from "./runner/files.ts";
 import { Refusal } from "./runner/queue.ts";
 import { Name } from "./schema/common.ts";
+import { SubjectPose } from "./schema/references.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
 const closed = { additionalProperties: false } as const;
@@ -19,6 +20,7 @@ const FinalRow = Type.Object(
     kind: Type.String({ minLength: 1, description: "a kind of the project config: it decides the rest pose" }),
     prompt: Type.String({ minLength: 1, maxLength: 4000 }),
     subject: Type.Optional(Picture),
+    pose: Type.Optional(SubjectPose),
     styles: Type.Optional(Type.Array(Picture, { maxItems: 3 })),
     width: Type.Optional(Side),
     height: Type.Optional(Side),

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { designFile, pickedBy, PREVIEW_STAGE } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { specOf } from "./gate-1.ts";
-import { finalPrompt, type ProjectConfig } from "./project/index.ts";
+import { finalPrompt, type ProjectConfig, usualPose } from "./project/index.ts";
 import { costOf, readInstances } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
 import { refusingInWords } from "./references/create.ts";
@@ -123,7 +123,13 @@ const DEFAULT_SEED = 1;
 
 export const listedSources = (images: ListedImage[]): Source[] =>
   images.map(({ row, subject, styles }) => ({
-    asset: { id: row.id, kind: row.kind, prompt: row.prompt.trim(), seed: row.seed ?? DEFAULT_SEED },
+    asset: {
+      id: row.id,
+      kind: row.kind,
+      prompt: row.prompt.trim(),
+      seed: row.seed ?? DEFAULT_SEED,
+      ...(row.pose ? { pose: row.pose } : {}),
+    },
     redrawn: subject,
     samples: styles,
     size: {
@@ -134,6 +140,8 @@ export const listedSources = (images: ListedImage[]): Source[] =>
 
 function finalAsset(project: ProjectConfig, source: Source, asWritten: boolean): Batch["assets"][number] {
   const { asset, previewRound, size } = source;
+  if (asset.pose && !usualPose(project, asset))
+    throw new Refusal(`${asset.id}: an asset of the kind ${asset.kind} has no pose to choose`);
   const inputs = { ...source.redrawn, ...source.samples };
   const redrawn = Object.keys(source.redrawn).length as 0 | 1 | 2;
   const model = finalModelOf(project);

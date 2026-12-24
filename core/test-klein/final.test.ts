@@ -216,7 +216,7 @@ test("a concept is made straight from a list: a file or an idea as subject, or w
       .digest("hex");
   assert.deepEqual(drawn.inputs.sort(), [sha256Of("scout.png"), sha256Of("clay.png")].sort());
   const said = drawn.params.draws[0]?.prompt ?? "";
-  assert.match(said, /first image.*A clay scout.*A pose.*change the pose.*second image/);
+  assert.match(said, /first image.*A clay scout.*A pose.*Change the pose.*second image/);
   assert.doesNotMatch(said, /silhouette/);
   assert.deepEqual(recordOf("guard").inputs, [figure.picture?.stills[0]?.sha256]);
   const icon = recordOf("blue-lamp").params;
@@ -227,6 +227,37 @@ test("a concept is made straight from a list: a file or an idea as subject, or w
     report.images.map(({ preview }) => preview),
     [null, null, null],
   );
+});
+
+test("the pose chosen for a subject reaches the final prompt, from a list and from a picked preview", async (t) => {
+  const { world, project, figure } = await previewed(t);
+  const list = join(project, "..", "poses.json");
+  const row = { prompt: "A clay animal", subject: figure.id };
+  const images = [
+    { ...row, id: "two", kind: "beast", pose: "two-legs" },
+    { ...row, id: "four", kind: "beast", pose: "four-legs" },
+    { ...row, id: "drawn", kind: "beast", pose: "as-drawn" },
+    { ...row, id: "usual", kind: "walker" },
+  ];
+  const promptsOf = (name: string) =>
+    Object.fromEntries(
+      readQueue(world.store)
+        .flatMap(({ batch }) => (batch.name === name ? batch.assets : []))
+        .map(({ id, params }) => [id, (params.final as KleinParams).draws[0]?.prompt ?? ""]),
+    );
+  writeFileSync(list, JSON.stringify({ images }));
+  const { two, four, drawn, usual } = promptsOf(queueFinal(world, project, "--list", list).report.added);
+  for (const prompt of [two, usual]) assert.match(prompt ?? "", /draw it standing straight and still on its two legs/);
+  assert.match(four ?? "", /draw it after it has come down onto all fours.*/);
+  assert.doesNotMatch(drawn ?? "", /rest pose|A pose|change the pose/i);
+  assert.match(drawn ?? "", /Keep its silhouette/);
+
+  pick(world, "walker");
+  const { walker } = promptsOf(queueFinal(world, project).report.added);
+  assert.match(walker ?? "", /draw it standing straight and still on its two legs/);
+
+  writeFileSync(list, JSON.stringify({ images: [{ ...row, id: "lit", kind: "icon", pose: "two-legs" }] }));
+  assert.match(queueRefused(world, project, "--list", list), /kind icon has no pose to choose/);
 });
 
 test("the token reaches the machine as a secret of the provider and nothing else, even when the machine prints it", async (t) => {
