@@ -588,14 +588,14 @@ const described = ({ title, group, note, source, tag, take }: Values) => ({
 const DESCRIBED = "--title, --group, --note, --source, --tag and --take (the last two repeat)";
 
 Object.assign(COMMANDS, {
-  "reference list": {
-    usage: "reference list",
+  "idea list": {
+    usage: "idea list",
     help: "the project's ideas: images, GIFs, assets and text, drafts and ready, their groups and limits",
     ...onRoute("GET /api/references", (operation, { scope }) => operation(scope())),
     line: ({ entries }: { entries: EntryLine[] }) => entries.map(entryLine).join("\n") || "no idea yet",
   },
-  "reference add": {
-    usage: "reference add [FILE]",
+  "idea add": {
+    usage: "idea add [FILE]",
     help: `add a PNG, JPEG, WebP or GIF, or with no file a text idea in --note; it is a draft. Also ${DESCRIBED}`,
     run: ({ args: [file], values, scope }: Call) =>
       file
@@ -603,30 +603,30 @@ Object.assign(COMMANDS, {
         : ROUTES["POST /api/references"](scope(), described(values)),
     line: entryLine,
   },
-  "reference add-asset": {
-    usage: "reference add-asset ASSET",
+  "idea add-asset": {
+    usage: "idea add-asset ASSET",
     help: "add the newest picture of an asset of this project, as a draft",
     ...onRoute("POST /api/references", (operation, { args: [asset], values, scope }) =>
       operation(scope(), { ...described(values), asset }),
     ),
     line: entryLine,
   },
-  "reference edit": {
-    usage: "reference edit ID",
+  "idea edit": {
+    usage: "idea edit ID",
     help: `change a draft: ${DESCRIBED}; only a person marks it ready or pins it, in the app`,
     ...onRoute("POST /api/references/edit", (operation, { args: [id], values, scope }) =>
       operation(scope(), { ...described(values), id }),
     ),
     line: entryLine,
   },
-  "reference remove": {
-    usage: "reference remove ID",
+  "idea remove": {
+    usage: "idea remove ID",
     help: "remove a draft and its files; assets drawn from it keep their own copy",
     ...onRoute("POST /api/references/remove", (operation, { args: [id], scope }) => operation(scope(), { id })),
     line: ({ removed }: { removed: string }) => `removed ${removed}`,
   },
-  "reference group": {
-    usage: "reference group FROM TO",
+  "idea group": {
+    usage: "idea group FROM TO",
     help: 'rename a group of ideas; TO "" dissolves it',
     ...onRoute("POST /api/references/group", (operation, { args: [from, to], scope }) =>
       operation(scope(), { from, to }),
@@ -704,6 +704,15 @@ Object.assign(COMMANDS, {
 } satisfies Record<string, Command>);
 Object.assign(COMMANDS, CORE_COMMANDS);
 
+const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
+
+function currentWords([noun = "", ...rest]: string[]): string[] {
+  const current = Object.hasOwn(RENAMED_NOUNS, noun) ? RENAMED_NOUNS[noun] : undefined;
+  if (!current) return noun ? [noun, ...rest] : [];
+  console.error(`${NAME}: ${NAME} ${noun} is deprecated, use ${NAME} ${current}`);
+  return [current, ...rest];
+}
+
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];
 
 const helpOf = (commands: Command[]) =>
@@ -769,7 +778,8 @@ export async function main(argv: string[]): Promise<number> {
       EXIT_USAGE,
     );
   }
-  const { values, positionals } = parsed;
+  const { values } = parsed;
+  const positionals = currentWords(parsed.positionals);
   const asJson = values.json || (!values.text && !process.stdout.isTTY);
   const [noun = "", verb = ""] = positionals;
   const name = Object.hasOwn(COMMANDS, noun) ? noun : `${noun} ${verb}`;

@@ -16,21 +16,8 @@ Every command prints JSON on stdout, so a script or an agent can drive it.
 
 The asset commands also answer without `asset` (thurcast new ...) until the next release.
 
-The app's own commands work on the asset store the dashboard and the desktop app show;
-`thurcast <noun> --help` lists each noun's verbs:
-
-  thurcast status
-  thurcast project list|show|create
-  thurcast batch list|add|run|stop|resume
-  thurcast gate list|pick|repick|restore
-  thurcast sheet previews|compare|asset
-  thurcast review approve|redo|pass
-  thurcast estimate pick|redo
-  thurcast run list|show
-  thurcast settings get|set
-  thurcast rental spend|watchdog|provider|account|order
-  thurcast final queue|report
-  thurcast store verify
+The app's own commands work on the asset store the dashboard and the desktop app show. Each is listed
+below with its verbs, and `thurcast <noun> --help` says what each verb does.
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png, from rig_pose*.png over the concept view each stands for),
@@ -44,6 +31,7 @@ import json
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from . import asset, compat, profiles, runner
@@ -55,26 +43,27 @@ def legacy_main() -> None:
     main()
 
 
-APP_NOUNS = (
-    "status",
-    "project",
-    "batch",
-    "gate",
-    "sheet",
-    "review",
-    "estimate",
-    "settings",
-    "pipeline",
-    "board",
-    "capabilities",
-    "rental",
-    "final",
-    "store",
-    "reference",
-    "direction",
-)
+APP_COMMANDS = {
+    "capabilities": (),
+    "status": (),
+    "project": ("list", "show", "create"),
+    "batch": ("list", "add", "run", "stop-waiting", "stop", "resume", "stop-after", "only", "rerun-params", "rerun"),
+    "pipeline": ("show", "save", "check"),
+    "board": ("show",),
+    "gate": ("list", "pick", "repick", "restore"),
+    "review": ("approve", "redo", "pass"),
+    "estimate": ("pick", "redo", "only"),
+    "sheet": ("previews", "compare", "asset"),
+    "settings": ("get", "set"),
+    "idea": ("list", "add", "add-asset", "edit", "remove", "group"),
+    "direction": ("show", "draft", "propose"),
+    "final": ("queue", "report"),
+    "rental": ("spend", "watchdog", "provider", "account", "order"),
+    "store": ("verify",),
+}
 APP_RUN_VERBS = ("list", "show")
 APP_ASSET_VERBS = ("create", "proposals", "propose", "edit-proposal")
+RENAMED_NOUNS = ("reference",)
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
 
@@ -111,7 +100,8 @@ def app_command(argv: list[str]) -> bool:
     noun, verb = (positionals(argv) + ["", ""])[:2]
     asks_help = any(word in ("--help", "-h") for word in argv)
     return (
-        noun in APP_NOUNS
+        noun in APP_COMMANDS
+        or noun in RENAMED_NOUNS
         or (noun == "asset" and verb in APP_ASSET_VERBS)
         or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
     )
@@ -141,12 +131,15 @@ def main(argv=None) -> None:
         sys.exit(f"thurcast: {error}")
 
 
+class WholeWords(argparse.RawDescriptionHelpFormatter):
+    def _split_lines(self, text: str, width: int) -> list[str]:
+        return textwrap.wrap(text, width, break_on_hyphens=False)
+
+
 def command(argv=None) -> None:
-    parser = argparse.ArgumentParser(
-        prog="thurcast", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(prog="thurcast", description=__doc__, formatter_class=WholeWords)
     commands = parser.add_subparsers(dest="command", required=True)
-    assets = commands.add_parser("asset", help="make and tune one asset in a work folder").add_subparsers(
+    assets = commands.add_parser("asset", help=", ".join((*ASSET_COMMANDS, *APP_ASSET_VERBS))).add_subparsers(
         dest="asset_command", required=True
     )
 
@@ -191,6 +184,9 @@ def command(argv=None) -> None:
     shape_guide.add_argument("dir", type=Path)
     shape_guide.add_argument("--proxy", choices=["mesh", "slab"], default="mesh")
 
+    for verb in APP_ASSET_VERBS:
+        assets.add_parser(verb, help=f"an app command: {compat.NAME} asset {verb} --help")
+
     commands.add_parser("profiles", help="list profiles and their params")
 
     setup = commands.add_parser("setup", help="fetch the TripoSG code and every model's weights")
@@ -200,7 +196,12 @@ def command(argv=None) -> None:
     ui.add_argument("--work", type=Path, default=Path("work"))
     ui.add_argument("--port", type=int, default=7860)
 
+    for noun, verbs in {**APP_COMMANDS, "run": APP_RUN_VERBS}.items():
+        commands.add_parser(noun, help=", ".join(verbs) or f"an app command: {compat.NAME} {noun} --help")
+
     args = parser.parse_args(argv)
+    if args.command in (*APP_COMMANDS, "run") or getattr(args, "asset_command", None) in APP_ASSET_VERBS:
+        parser.error(f"write the app command first, without a bare --: {compat.NAME} <noun> <verb>")
     if args.command == "asset":
         args.command = args.asset_command
     log = lambda line: print(line, end="", file=sys.stderr)

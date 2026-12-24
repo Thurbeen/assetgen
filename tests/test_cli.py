@@ -75,6 +75,7 @@ def test_run_list_is_the_app_command_and_run_dir_is_the_old_asset_run():
     assert not cli.app_command(["asset", "run", "work/kettle"])
     assert cli.app_command(["run", "--json", "list"])
     assert cli.app_command(["asset", "create", "kettle", "--kind", "prop"])
+    assert cli.app_command(["idea", "add", "lamp.png"])
     assert cli.app_command(["reference", "add", "lamp.png"])
     assert cli.app_command(["direction", "show"])
     assert not cli.app_command(["asset", "new", "create"])
@@ -109,11 +110,51 @@ def test_capabilities_is_the_app_command_an_agent_runs_first():
     assert cli.app_command(["capabilities", "--json"])
 
 
-def test_every_command_of_the_app_command_line_is_forwarded_to_it():
+def app_commands() -> list[str]:
     folder = ROOT / "dashboard" / "src"
     source = (folder / "cli.ts").read_text()
     tables = source[source.index("export const COMMANDS") :] + (folder / "core-commands.ts").read_text()
     commands = re.findall(r'^  "?([a-z]+(?: [a-z-]+)?)"?: \{', tables, re.MULTILINE)
     commands += re.findall(r'^COMMANDS\["([a-z -]+)"\]', source, re.MULTILINE)
     assert {"asset create", "final queue"} <= set(commands)
-    assert [command for command in commands if not cli.app_command(command.split())] == []
+    return commands
+
+
+def test_every_command_of_the_app_command_line_is_forwarded_to_it():
+    assert [command for command in app_commands() if not cli.app_command(command.split())] == []
+
+
+def test_the_python_table_holds_the_nouns_and_verbs_of_the_app_and_no_other():
+    verbs: dict[str, tuple[str, ...]] = {}
+    for noun, *verb in map(str.split, app_commands()):
+        verbs[noun] = (*verbs.get(noun, ()), *verb)
+    listed = {**cli.APP_COMMANDS, "asset": cli.APP_ASSET_VERBS, "run": cli.APP_RUN_VERBS}
+    assert {noun: set(found) for noun, found in listed.items()} == {noun: set(found) for noun, found in verbs.items()}
+
+
+def test_the_top_help_lists_every_noun_with_its_verbs():
+    listed = " ".join(thurcast("--help").stdout.split())
+    asset = (*cli.ASSET_COMMANDS, *cli.APP_ASSET_VERBS)
+    for noun, verbs in {**cli.APP_COMMANDS, "run": cli.APP_RUN_VERBS, "asset": asset}.items():
+        assert f" {noun} {', '.join(verbs)}" in listed, noun
+
+
+@pytest.mark.parametrize("words", [["--", "status"], ["asset", "--", "create"], ["--", "run"]])
+def test_an_app_command_that_is_not_forwarded_is_wrong_usage(words):
+    assert thurcast(*words).returncode == 2
+
+
+def test_the_asset_help_lists_the_verbs_of_the_pipeline_and_of_the_app():
+    done = thurcast("asset", "--help")
+    assert done.returncode == 0
+    for verb in ("new", "stage", *(name.split()[1] for name in app_commands() if name.startswith("asset "))):
+        assert re.search(rf"^    {verb}( |$)", done.stdout, re.MULTILINE), verb
+
+
+@pytest.mark.parametrize("words", [["idea", "list"], ["reference", "list"]])
+def test_ideas_answer_to_their_name_and_to_the_former_one(words, tmp_path):
+    config = tmp_path / "dashboard.json"
+    config.write_text(json.dumps({"projects": [{"id": "demo", "name": "Demo", "store": str(tmp_path)}]}))
+    done = thurcast(*words, "--config", str(config), "--text")
+    assert (done.returncode, done.stdout) == (0, "no idea yet\n"), done.stderr
+    assert done.stderr.count("is deprecated, use thurcast idea") == (words[0] == "reference")

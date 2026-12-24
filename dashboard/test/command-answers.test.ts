@@ -128,7 +128,7 @@ describe("errors name the fix", () => {
   test("asset propose with no ready idea says so and what makes one ready", () => {
     const at = emptyProject();
     assert.match(lines(at, "asset", "propose"), /no idea yet: thurcast \S+ add/);
-    answer(at, "reference", "add", "--title", "Robot", "--note", "A robot");
+    answer(at, "idea", "add", "--title", "Robot", "--note", "A robot");
     assert.match(lines(at, "asset", "propose"), /no idea is ready: 1 draft waits.*a person marks/i);
   });
 
