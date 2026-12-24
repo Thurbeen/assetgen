@@ -1,5 +1,7 @@
 import { readDirections, waiting } from "../../core/src/references/direction.ts";
 import { createHash } from "node:crypto";
+import { NAME } from "../../core/src/compat.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
 import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
 import type { Config, Dashboard } from "./config.ts";
@@ -25,6 +27,7 @@ import {
   renameEntries,
   uploadEntry,
 } from "./references.ts";
+import { commandIn } from "./scope.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
 import { status } from "./status.ts";
@@ -141,10 +144,32 @@ export function start(dashboard: Dashboard) {
   };
 }
 
-function timeline({ config }: Scope, input: Input) {
-  const found = assetTimeline(config, typeof input.id === "string" ? input.id : "");
-  if (!found) throw new Refused(404, "not found");
+const queuedKind = (store: string, id: string) =>
+  readQueue(store)
+    .flatMap(({ batch }) => batch.assets)
+    .findLast((asset) => asset.id === id)?.kind;
+
+const listedKind = (config: Config, id: string) =>
+  queuedKind(config.store, id) ?? steps(config).assets.find((asset) => asset.id === id)?.kind;
+
+function timeline({ dashboard, config }: Scope, input: Input) {
+  const id = typeof input.id === "string" ? input.id : "";
+  const found = assetTimeline(config, id) ?? assetTimeline(config, id, listedKind(config, id));
+  if (!found)
+    throw new Refused(
+      404,
+      `no asset ${id} in this project: ${commandIn({ dashboard, config }, "run list")} shows every asset`,
+    );
   return found;
+}
+
+async function pick({ config, agentTask }: Scope, body: unknown) {
+  const picked = await designPick(config, body, agentTask);
+  if (picked.batch !== null || config.batchA) return picked;
+  return {
+    ...picked,
+    waiting: `project ${config.id} names no batch A template: set its batch_a in the dashboard config, as docs/dashboard.md says, then pick again (${NAME} settings get names the file)`,
+  };
 }
 
 export const PERSONAL_WRITES = {
@@ -181,7 +206,7 @@ export const ROUTES = {
   "GET /api/settings/rental": ({ config, env }: Scope) => rentalState(config, env),
   "GET /api/estimate": ({ config }: Scope, input: Input) =>
     runEstimate(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
-  "POST /api/designs/pick": ({ config, agentTask }: Scope, body: unknown) => designPick(config, body, agentTask),
+  "POST /api/designs/pick": pick,
   "POST /api/stage-reviews": ({ config, agentTask }: Scope, body: unknown) => stageReview(config, body, agentTask),
   "GET /api/stages/rerun": ({ config }: Scope, input: Input) =>
     rerunParams(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),

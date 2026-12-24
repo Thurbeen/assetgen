@@ -86,7 +86,9 @@ describe("gate 1 with no rental to run batch A", () => {
     const queuedBefore = readQueue(world.store).map((entry) => entry.batch.name);
     const picked = await pickAt(base, "kettle", 2);
     assert.equal(picked.status, 200, await picked.clone().text());
-    assert.deepEqual(await picked.json(), { batch: null, waiting: "batch A waits for a rental" });
+    const { batch, waiting } = (await picked.json()) as { batch: null; waiting: string };
+    assert.equal(batch, null);
+    assert.match(waiting, /project demo names no batch A template: set its batch_a in the dashboard config/);
     assert.deepEqual(
       readQueue(world.store).map((entry) => entry.batch.name),
       queuedBefore,

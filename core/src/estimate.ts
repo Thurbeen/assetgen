@@ -175,13 +175,27 @@ export function queueStarts(history: History, steps: QueuedStep[], now: number):
 
 export const usd = (amount: number) => `$${amount.toFixed(2)}`;
 
+const CENTS = 2;
+const FINEST_DIGITS = 6;
+
+function amountsThatDiffer(one: number, other: number): [string, string] {
+  let digits = CENTS;
+  while (digits < FINEST_DIGITS && one.toFixed(digits) === other.toFixed(digits)) digits += 1;
+  return [`$${one.toFixed(digits)}`, `$${other.toFixed(digits)}`];
+}
+
+export const AGENT_CAP_REFUSED = "nothing ran and it cost $0.00";
+export const OVER_THE_AGENT_CAP = "is over the agent cap of";
+
 export function capRefusal(run: RunEstimate | null, cap: number, dearest = 0): string | undefined {
   if (run === null || run.runsOn === "local") return undefined;
   if (run.cost === null)
-    return `refused: the run rents a GPU and has no cost history yet, so it cannot be held under the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
+    return `refused: the run rents a GPU and has no cost history yet, so it cannot be held under the agent cap of ${usd(cap)}; ${AGENT_CAP_REFUSED}`;
   const cost = Math.max(run.cost, dearest);
-  if (cost > cap)
-    return `refused: the run's estimate of ${usd(cost)} is over the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
+  if (cost > cap) {
+    const [estimated, allowed] = amountsThatDiffer(cost, cap);
+    return `refused: the run's estimate of ${estimated} ${OVER_THE_AGENT_CAP} ${allowed}; ${AGENT_CAP_REFUSED}`;
+  }
   return undefined;
 }
 

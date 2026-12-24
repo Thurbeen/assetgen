@@ -39,7 +39,7 @@ The files other tools write or read:
 
 | Key | The file |
 | --- | --- |
-| `project_config`, `batch_a`, `batch_b` | The [project config](project-config.md) and the batch templates a pick at [gate 1](image-worker.md#designs-and-gate-1) and an approval at [gate 2](pipeline.md#gate-2) queue. A relative path is read from the private profile folder (`$THURCAST_PROFILES`, else `~/.config/thurcast/profiles`). Without `batch_a`, a pick is recorded and batch A waits for a rental. |
+| `project_config`, `batch_a`, `batch_b` | The [project config](project-config.md) and the batch templates a pick at [gate 1](image-worker.md#designs-and-gate-1) and an approval at [gate 2](pipeline.md#gate-2) queue. A relative path is read from the private profile folder (`$THURCAST_PROFILES`, else `~/.config/thurcast/profiles`). Without `batch_a`, a pick is recorded, no batch is queued, and the answer says to set it and pick again. |
 | `progress.coverage` | Written by a live store's generator: `rows` of `id`, `kind`, `status`, `round` (a round plus single-view rounds, such as `r1+r1-top`) and the `present` views. In a single-view round, `views/<round>/concept_<view>.png` wins over `concept.png`. |
 | `progress.manifests`, `progress.done` | `<name>.json` with `round` and `assets` (`id`, `views`, `description`, optionally `accent`), and `<name>.done` once it ran. |
 | `progress.running`, `driver`, `driver_env`, `queue_file` | A regular expression on process command lines whose group 1 names the manifest running now; the process that runs the queue and its environment variable that lists it; the queue file read when the driver is not running. |
