@@ -1,16 +1,23 @@
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { usd } from "../../core/src/estimate.ts";
-import { batchLimitName, overCeiling } from "../../core/src/rental/budget.ts";
+import { batchLimitName, overCeiling, projectedSeconds } from "../../core/src/rental/budget.ts";
 import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
-import { rentedGroupOf, rentedGroupsOf } from "../../core/src/rental/provisioner.ts";
+import { plansOfGroup, rentedGroupOf, rentedGroupsOf } from "../../core/src/rental/provisioner.ts";
 import type { RentalSettings } from "../../core/src/rental/schema.ts";
 import { agentCapOf, missingSetting, readSettings } from "../../core/src/rental/settings.ts";
 import { accountOfRecord, orderedAccounts } from "../../core/src/rental/accounts.ts";
-import { readInstances, spent, spentByGroup, spentIn } from "../../core/src/rental/ledger.ts";
+import { costOfSeconds, readInstances, spent, spentByGroup, spentIn } from "../../core/src/rental/ledger.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
-import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../../core/src/runner/plan.ts";
+import {
+  applyReviews,
+  entryProblems,
+  loadManifests,
+  planBatch,
+  readReviews,
+  type StagePlan,
+} from "../../core/src/runner/plan.ts";
 import { assertRunnerStore, Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
 import type { Batch, QueueEntry } from "../../core/src/runner/schema.ts";
 import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
@@ -36,7 +43,13 @@ export type DryRunReport = {
 };
 
 type Labels = Record<string, string>;
-type BatchPlan = { stages: StageToStart[]; rentals: PlannedRental[]; problems: string[]; usesTheGpu: boolean };
+type BatchPlan = {
+  stages: StageToStart[];
+  rentals: PlannedRental[];
+  fitting: PlannedRental[];
+  problems: string[];
+  usesTheGpu: boolean;
+};
 
 const PLACES = {
   cpu: "on this machine's CPU",
@@ -47,14 +60,17 @@ const PLACES = {
 const placeOf = (batch: Batch, stage: string) =>
   executorOf(batch.stages.find((each) => each.stage === stage) as Batch["stages"][number]).place;
 
-function stagesToStart(store: string, entry: QueueEntry, labels: Labels): StageToStart[] {
-  const { batch } = entry;
+const isStopped = (plan: StagePlan) => plan.kind === "runnable" && plan.previous?.state === "stopped";
+
+function plansOf(store: string, entry: QueueEntry): StagePlan[] {
   const manifests = loadManifests(store, [entry]);
   const { decisions } = applyReviews(store, manifests, readReviews(store));
-  const held = stagesHeldAfter(batch);
-  const runnable = planBatch(store, batch, manifests, decisions).filter(
-    (plan) => plan.kind === "runnable" && plan.previous?.state !== "stopped" && !held.has(plan.stage),
-  );
+  const held = stagesHeldAfter(entry.batch);
+  return planBatch(store, entry.batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
+}
+
+function stagesToStart(batch: Batch, plans: StagePlan[], labels: Labels): StageToStart[] {
+  const runnable = plans.filter((plan) => plan.kind === "runnable" && !isStopped(plan));
   return batch.stages.flatMap(({ stage }) => {
     const assets = [...new Set(runnable.filter((plan) => plan.stage === stage).map((plan) => plan.asset))];
     if (assets.length === 0) return [];
@@ -72,6 +88,16 @@ function rentalsOf(store: string, name: string): { rentals: PlannedRental[]; unp
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
     return { rentals: [], unpriced: error.message };
   }
+}
+
+function withoutStoppedJobs(batch: Batch, plans: StagePlan[], rental: PlannedRental): PlannedRental[] {
+  const group = rentedGroupsOf(batch).find(({ worker }) => worker === rental.worker);
+  const jobs = rental.jobs - (group ? plansOfGroup(group, plans).filter(isStopped).length : 0);
+  if (!group || jobs === rental.jobs) return [rental];
+  if (jobs === 0) return [];
+  const seconds = projectedSeconds(group.spec, jobs);
+  const cost = costOfSeconds(rental.price_per_hour * rental.gpu_count, seconds);
+  return [{ ...rental, jobs, projected_seconds: seconds, projected_cost: cost }];
 }
 
 function accountsRefuse(store: string, settings: RentalSettings, cost: number, named: string | undefined) {
@@ -113,27 +139,34 @@ function rentalRefusal(store: string, batch: Batch, rental: PlannedRental): stri
 function planOf(store: string, entry: QueueEntry, labels: Labels): BatchPlan {
   const { batch } = entry;
   const refusals = entryProblems(store, batch);
-  const { rentals, unpriced } = rentalsOf(store, batch.name);
+  const { rentals: wholeRentals, unpriced } = rentalsOf(store, batch.name);
   if (refusals.length)
     return {
       stages: [],
-      rentals,
+      rentals: wholeRentals,
+      fitting: [],
       problems: [`batch ${batch.name} is refused: ${refusals.join("; ")}`],
       usesTheGpu: false,
     };
+  const plans = plansOf(store, entry);
+  const rentals =
+    entry.state === "stopped"
+      ? wholeRentals
+      : wholeRentals.flatMap((rental) => withoutStoppedJobs(batch, plans, rental));
   const refused = rentals.flatMap((rental) => {
     const why = rentalRefusal(store, batch, rental);
-    return why ? [{ stages: rental.stages, why }] : [];
+    return why ? [{ rental, stages: rental.stages, why }] : [];
   });
-  const starts = stagesToStart(store, entry, labels).filter(
+  const starts = stagesToStart(batch, plans, labels).filter(
     ({ stage }) => !refused.some(({ stages }) => stages.includes(stage)),
   );
   return {
     stages: starts,
     rentals,
+    fitting: rentals.filter((rental) => !refused.some((each) => each.rental === rental)),
     problems: [
       ...refused.map(({ stages, why }) => `batch ${batch.name} rents no machine for ${stages.join(", ")}: ${why}`),
-      ...(unpriced ? [`the cost of batch ${batch.name} is not known: ${unpriced}`] : []),
+      ...(unpriced ? [`the cost of batch ${batch.name} is not known, so no limit was checked: ${unpriced}`] : []),
     ],
     usesTheGpu: starts.some(({ stage }) => ["local", "auto"].includes(placeOf(batch, stage))),
   };
@@ -154,6 +187,8 @@ const stoppedText = (scope: Scope, { batch: { name }, stop }: QueueEntry) =>
 const GPU_IS_HELD = "another program holds this machine's GPU: a job that needs it waits until it is free";
 const RUNNER_WORKS = "another runner is working on this store: wait for it to end";
 
+const sumOf = (rentals: PlannedRental[]) => rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
+
 export function dryRunOf(scope: Scope, only?: string): DryRunReport {
   const store = storeOf(scope);
   assertRunnerStore(store);
@@ -162,16 +197,17 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
   const stopped = entries.filter(({ state }) => state === "stopped").map((entry) => stoppedText(scope, entry));
   const stages = stopped.length ? [] : plans.flatMap((plan) => plan.stages);
   const rentals = plans.flatMap((plan) => plan.rentals);
-  const projected = rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
+  const projected = sumOf(rentals);
   const { spent: spentSoFar, ceiling, enabled } = rentalsReport(store);
-  const eachFits = ceiling !== null && rentals.every((rental) => spentSoFar + rental.projected_cost <= ceiling);
-  const overTogether = enabled && eachFits && overCeiling({ ceiling, spent: spentSoFar, projected });
+  const fitting = sumOf(plans.flatMap((plan) => plan.fitting));
+  const overTogether =
+    enabled && ceiling !== null && overCeiling({ ceiling, spent: spentSoFar, projected: fitting }) !== undefined;
   const gpuIsHeld = plans.some((plan) => plan.usesTheGpu) && isHeld(envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME);
   const problems = [
     ...plans.flatMap((plan) => plan.problems),
     ...(overTogether
       ? [
-          `the machines together project ${usd(projected)}, over the ceiling of ${usd(ceiling)}: the later ones may be refused`,
+          `the machines that fit one by one project ${usd(fitting)} together, with ${usd(spentSoFar)} spent of a ceiling of ${usd(ceiling)}: the later ones may be refused`,
         ]
       : []),
     ...(gpuIsHeld ? [GPU_IS_HELD] : []),

@@ -270,7 +270,8 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
       };
     })
     .filter(
-      ({ standing, stages }) => standing !== "done" && (["refused", "on hold"].includes(standing) || stages.total > 0),
+      ({ name, standing, stages }) =>
+        standing !== "done" && (standing === "refused" || held.has(name) || stages.total > 0),
     )
     .sort((a, b) => STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing));
   const { rentals } = report;

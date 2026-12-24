@@ -28,7 +28,7 @@ The projected cost counts 300 s of start-up and, for every image, the time of th
 
 FLUX 3 comes with a second model that rewrites each prompt into a full scene description. Its authors advise to keep it, and the text it wrote is in the job's metrics as `captions`. `--as-written` leaves it out and draws each prompt as it is: use it when the prompts already describe the whole picture and nothing may be added.
 
-An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With `--hold` it queues the batch on hold, which rents nothing, and `thurcast status` shows it so: a person presses Release on that run, then Start a run, on the Pipeline page. An agent's own release is capped as before.
+An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With `--hold` it queues the batch on hold, which rents nothing, and `thurcast status` shows it so: a person presses Release on that run on the Activity page, then Start a run on the Pipeline page. An agent's own release is capped as before.
 
 ## The list
 

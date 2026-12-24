@@ -60,7 +60,7 @@ Every command line call counts as an agent's, as a call from outside the dashboa
 
 | Command | What it answers |
 | --- | --- |
-| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key, so it cannot say that a key is missing or a GPU is out of stock. It rents nothing and writes nothing. |
+| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key or a worker's secrets, so it cannot say that one is missing or a GPU is out of stock. It rents nothing and writes nothing. |
 | `thurcast batch add FILE --hold` | Queues a batch on hold, over any agent cap. Nothing of it runs until `thurcast batch resume BATCH`, which is held to the agent cap when an agent calls it. |
 | `thurcast final queue`, `thurcast final report BATCH` | [Final images](final-images.md) of the project. |
 | `thurcast rental spend` | What rented machines cost against the ceiling, per account and per machine, and the machines with no deletion on record. |

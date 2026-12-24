@@ -244,6 +244,32 @@ describe("a dry run agrees with the run that follows it", () => {
     assert.deepEqual([answer<DryRunReport>(at, "batch", "run", "--dry-run").jobs, ran(at).ran], [0, 0]);
   });
 
+  test("a stopped job adds nothing to the cost its batch is held to", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES }));
+    queueRented(at, limited("whole", 2));
+    assert.equal(ran(at, "whole").ran, 2);
+    const record = join(at.world.store, "lantern", "manifest.json");
+    const manifest = JSON.parse(readFileSync(record, "utf8"));
+    manifest.rounds.r1.stages.shape.state = "stopped";
+    writeFileSync(record, JSON.stringify(manifest));
+    rmSync(join(at.world.store, "crate"), { recursive: true });
+    queueRented(at, limited("both", 0.12));
+    const plan = answer<DryRunReport>(at, "batch", "run", "both", "--dry-run");
+    assert.deepEqual([plan.rentals[0]?.jobs, plan.jobs, plan.would_refuse], [1, 1, null]);
+    assert.equal(ran(at, "both").ran, 1);
+  });
+
+  test("a machine too dear for the ceiling does not hide that the others together are over it", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, ceiling: 0.12 }));
+    queueRented(at, rentedBatch("large", ["lantern", "crate", "robot"]));
+    queueRented(at, twoMachines());
+    const { problems } = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.match(problems.join("\n"), /batch large rents no machine/);
+    assert.match(problems.join("\n"), /together.*the later ones may be refused/);
+  });
+
   test("a GPU another program holds is a wait, not a refusal", async () => {
     const at = emptyProject();
     queueLocal(at, "props", ["lantern"]);

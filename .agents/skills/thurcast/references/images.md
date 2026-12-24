@@ -31,7 +31,7 @@ Final images are drawn by a stronger model on a rented machine, so they cost mon
 
 1. `thurcast final queue [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. Without `--list` it takes the picked previews. Always pass `--hold`.
 2. `thurcast batch run BATCH --dry-run --text` prints the projected cost against each limit. Give it to the person.
-3. Releasing and starting it is the person's decision: they press Release, then Start a run, on the Pipeline page. `thurcast batch resume BATCH` does it only under the agent cap.
+3. Releasing and starting it is the person's decision: they press Release on the Activity page, then Start a run on the Pipeline page. `thurcast batch resume BATCH` does it only under the agent cap.
 4. `thurcast final report BATCH` lists each image with its absolute path, preview, seed, reviewer and measured cost.
 
 Every final image is reviewed by a person before it is shown or shared. That review has no command yet: `status` lists it as `review its images`, and the person does it on the Review page.
