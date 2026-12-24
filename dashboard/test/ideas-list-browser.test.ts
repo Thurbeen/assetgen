@@ -152,6 +152,28 @@ describe("the Asset list tab", {
     assert.deepEqual([brief?.subject, brief?.entries], [rope.id, [rope.id, crate.id]]);
   });
 
+  test("a creature's row carries the pose chosen with its subject into the asset", async () => {
+    const { rope } = await dock();
+    await proposeFromIdeas(store, GENERIC_PROJECT, by);
+    await editProposal(store, GENERIC_PROJECT, rowOf("dock-props").id, { kind: "creature", subject: rope.id });
+    await openList(`${ROWS} === 2`);
+    const row = `.list-row[data-row="${rowOf("dock-props").id}"]`;
+    const says = (words: string) =>
+      browser.until(`document.querySelector('${row}').textContent.includes(${JSON.stringify(words)})`, words);
+    await says("Subject: Rope. Keep the subject's pose");
+    await browser.clickAt(`${row} [data-action="list-ideas"]`);
+    await browser.until("document.querySelector('dialog[open] [name=\"pose\"]')?.checkVisibility()", "the pose field");
+    await browser.evaluate(`document.querySelector('dialog[open] [name="pose"]').value = "four-legs"`);
+    await browser.clickAt('dialog[open] button[value="ok"]');
+    await says("Subject: Rope. Rest pose on four legs");
+    await browser.clickAt(field("storm-lamp", "tick"));
+    await press("list-create");
+    await browser.until("document.querySelector('dialog[open]')", "the question");
+    await browser.clickAt('dialog[open] button[value="ok"]');
+    await browser.until(`document.querySelector('.list-row a[href*="asset=dock-props"]')`, "the asset");
+    assert.equal(readQueue(store)[0]?.batch.assets[0]?.brief?.pose, "four-legs");
+  });
+
   test("proposing again adds only new ideas and keeps an edited row", async () => {
     await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);

@@ -4,13 +4,23 @@ import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
 import { esc } from "./labels.ts";
 
-type Drawn = { entries: string[]; subject?: string };
-type Asked = Drawn & { id: string; kind: string; prompt: string };
+type Drawn = { id: string; kind: string; entries: string[]; subject?: string; pose?: string };
+type Asked = Drawn & { prompt: string };
 type Start = Partial<Asked> & { leftOut?: number };
 type Created = { asset: string; batch: string; direction: number | null };
-type Origin = { direction: number | null; subject: string | null; entries: { id: string; title?: string }[] };
+type Origin = {
+  direction: number | null;
+  subject: string | null;
+  pose: string | null;
+  entries: { id: string; title?: string }[];
+};
 
 const USUAL_KIND = "prop";
+const POSES: Record<string, string> = {
+  "two-legs": "Rest pose on two legs",
+  "four-legs": "Rest pose on four legs",
+  "as-drawn": "Keep the subject's pose",
+};
 const HEADING = "new-asset-heading";
 const LOST_ANSWER = "The dashboard gave no answer. The asset may exist already: look on Assets before you try again.";
 
@@ -66,13 +76,31 @@ const subjectOptions = (entries: string[], subject = ""): string =>
 const subjectField = ({ entries, subject }: Drawn) =>
   `<label class="new-asset-subject"${picturesIn(entries).length ? "" : " hidden"}>Subject <select name="subject">${subjectOptions(entries, subject)}</select><span class="muted">The asset keeps the form and colours of its subject. The other pictures and the direction give the detail and finish.</span></label>`;
 
-function ideasField({ entries, subject }: Drawn): string {
+type Posed = { id: string; kind: string };
+
+export const usualPoseOf = ({ id, kind }: Posed): string | undefined =>
+  (ideaLibrary()?.own_poses[id] ?? ideaLibrary()?.poses)?.[kind];
+
+function poseField({ id, kind, subject, pose }: Drawn): string {
+  const usual = usualPoseOf({ id, kind });
+  const chosen = pose ?? usual;
+  const off = subject && usual ? "" : " hidden";
+  const options = Object.entries(POSES).map(
+    ([value, name]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${name}</option>`,
+  );
+  return `<label class="new-asset-pose" data-id="${esc(id)}" data-kind="${esc(kind)}" data-usual="${usual ?? ""}"${off}>Pose <select name="pose"${off ? " disabled" : ""}>${options.join("")}</select><span class="muted">A rest pose is easier to rig and animate. With more than four legs, or none, keep the subject's pose.</span></label>`;
+}
+
+export const poseName = (pose: string | null | undefined): string => (pose && POSES[pose]) || "";
+
+function ideasField(drawn: Drawn): string {
+  const { entries } = drawn;
   const ready = ideas().filter(({ state }) => state === "ready");
   return `<fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
     ready.length
       ? `<div class="new-asset-ideas">${ready.map((idea) => option(idea, entries.includes(idea.id))).join("")}</div>`
       : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
-  }</fieldset>${subjectField({ entries, ...(subject ? { subject } : {}) })}`;
+  }</fieldset>${subjectField(drawn)}${poseField(drawn)}`;
 }
 
 const reasonField = (html: string) => `<p class="new-asset-why" role="alert">${html}</p>`;
@@ -90,32 +118,56 @@ function form(asked: Asked, why: string, leftOut: number): string {
     ${reasonField(why)}`;
 }
 
-export async function pickIdeas(name: string, drawn: Drawn): Promise<Drawn | undefined> {
+export async function pickIdeas(drawn: Drawn): Promise<Omit<Drawn, "id" | "kind"> | undefined> {
   const why = tooMany(drawn.entries);
   const answered = await choose(
-    `<h3 id="${HEADING}">Ideas ${esc(name)} comes from</h3>${ideasField(drawn)}${reasonField(why)}`,
+    `<h3 id="${HEADING}">Ideas ${esc(drawn.id)} comes from</h3>${ideasField(drawn)}${reasonField(why)}`,
     "Use these",
     { className: "new-asset", labelledBy: HEADING, confirmDisabled: why !== "" },
   );
   if (!answered) return undefined;
-  const { entries, subject } = read(new FormData(answered));
-  return { entries, ...(subject ? { subject } : {}) };
+  const { entries, subject, pose } = read(new FormData(answered));
+  return { entries, ...(subject ? { subject } : {}), ...(pose ? { pose } : {}) };
 }
 
 function read(data: FormData): Asked {
   const entries = data.getAll("entries").map(String);
   const subject = String(data.get("subject") ?? "");
+  const pose = String(data.get("pose") ?? "");
   return {
     id: nameFrom(String(data.get("id") ?? "")),
     kind: String(data.get("kind") ?? ""),
     prompt: String(data.get("prompt") ?? "").trim(),
     entries,
-    ...(entries.includes(subject) ? { subject } : {}),
+    ...(entries.includes(subject) ? { subject, ...(pose ? { pose } : {}) } : {}),
   };
 }
 
-function followTicks({ target }: Event) {
-  if (!(target instanceof HTMLInputElement) || target.name !== "entries") return;
+function followPose(fields: HTMLFormElement) {
+  const field = fields.querySelector<HTMLElement>(".new-asset-pose");
+  const select = field?.querySelector("select");
+  if (!field || !select) return;
+  const shown = { id: field.dataset.id ?? "", kind: field.dataset.kind ?? "" };
+  const {
+    id = shown.id,
+    kind = shown.kind,
+    subject,
+  } = Object.fromEntries(new FormData(fields)) as Record<string, string>;
+  const usual = usualPoseOf({ id: nameFrom(id), kind });
+  if (usual && usual !== field.dataset.usual) select.value = usual;
+  if (usual) field.dataset.usual = usual;
+  field.hidden = select.disabled = !subject || !usual;
+}
+
+function followChoices({ target }: Event) {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+  const fields = target.closest<HTMLFormElement>("dialog.new-asset form");
+  if (!fields) return;
+  if (target instanceof HTMLInputElement && target.name === "entries") followTicks(target);
+  followPose(fields);
+}
+
+function followTicks(target: HTMLInputElement) {
   const dialog = target.closest("dialog.new-asset");
   const fields = dialog?.querySelector("form");
   if (!dialog || !fields) return;
@@ -216,11 +268,11 @@ export async function loadOrigin(asset: string) {
 export function cameFrom(asset: string): string {
   const found = origin?.asset === asset ? origin.found : null;
   if (!found) return "";
-  const { direction, subject, entries } = found;
+  const { direction, subject, pose, entries } = found;
   const links = entries.map(({ id, title }) =>
     title === undefined
       ? `<li class="muted">An idea removed since</li>`
-      : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a>${id === subject ? `<span class="muted">subject: its form and colours</span>` : ""}</li>`,
+      : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a>${id === subject ? `<span class="muted">subject: its form and colours${pose ? `. ${poseName(pose)}` : ""}</span>` : ""}</li>`,
   );
   return `<section class="came-from" aria-label="Came from"><h2>Came from</h2>${links.length ? `<ul>${links.join("")}</ul>` : `<p class="muted">No idea: its description alone.</p>`}<p class="muted">Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.${links.length ? " The pictures were copied into the asset, so a later change on the board does not alter it." : ""}</p></section>`;
 }
@@ -233,5 +285,5 @@ export function initNewAsset(options: {
   inspected: () => string | null;
 }) {
   ({ base, toast: notify, render, openAsset, inspected } = options);
-  document.addEventListener("change", followTicks);
+  document.addEventListener("change", followChoices);
 }

@@ -366,6 +366,10 @@
               "subject": {
                 "type": "string",
                 "description": "the one of these entries whose picture gives the form and the colours"
+              },
+              "pose": {
+                "enum": ["two-legs", "four-legs", "as-drawn"],
+                "description": "how an animated asset with a subject stands: a rest pose to rig from, on two or on four legs, or the pose its subject has"
               }
             },
             "additionalProperties": false,

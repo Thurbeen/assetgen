@@ -1,6 +1,7 @@
 import Type, { type Static } from "typebox";
 import { FORMER_EVENT_NAME, FORMER_NAME, NAME } from "../compat.ts";
 import { FreeForm, MapOf, Name, Sha256, StorePath, Timestamp, Version } from "../schema/common.ts";
+import { SubjectPose } from "../schema/references.ts";
 import { RentalAccountId, RentalSpec } from "../rental/schema.ts";
 import { Stop, Tool, WorkerImage } from "../schema/store-v2.ts";
 
@@ -153,6 +154,7 @@ const BatchAsset = Type.Object(
           subject: Type.Optional(
             Type.String({ description: "the one of these entries whose picture gives the form and the colours" }),
           ),
+          pose: Type.Optional(SubjectPose),
         },
         {
           ...closed,

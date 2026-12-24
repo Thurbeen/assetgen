@@ -6,12 +6,14 @@ import { test } from "node:test";
 import { ContractError } from "../src/contract.ts";
 import {
   conceptPrompt,
+  type ProjectAsset,
   type ProjectConfig,
   poseRule,
   readProject,
   redrawPrompt,
   rigPosePrompt,
   rigPoseViews,
+  usualPose,
   viewChecklist,
   viewPrompt,
   viewsOf,
@@ -84,11 +86,37 @@ test("a redrawn concept keeps the front view rule, the pose and the framing", ()
   );
 });
 
-test("an asset with a subject keeps the subject's pose in every draw; its rig pose is still asked for apart", () => {
+const everyPrompt = (asset: ProjectAsset) => [
+  redrawPrompt(project, asset),
+  viewPrompt(project, asset, "left"),
+  rigPosePrompt(project, asset, "front"),
+];
+
+test("an asset that keeps its subject's pose is never asked for another, except in its rig pose", () => {
   const gnome = { id: "tom", kind: "gnome", prompt: "A gnome with a lantern", subject: "0123456789ab" };
-  for (const drawn of [conceptPrompt(project, gnome), redrawPrompt(project, gnome), viewPrompt(project, gnome, "back")])
-    assert.doesNotMatch(drawn, /A pose/);
-  assert.match(rigPosePrompt(project, gnome, "front"), /A pose/);
+  for (const asset of [gnome, { ...gnome, pose: "as-drawn" as const }]) {
+    const [redraw, view, rig] = everyPrompt(asset);
+    for (const drawn of [conceptPrompt(project, asset), redraw, view]) assert.doesNotMatch(drawn ?? "", /A pose/);
+    assert.match(rig ?? "", /A pose/);
+    const checklist = viewChecklist(project, asset);
+    assert.equal(checklist.pose, undefined, "a reviewer is not told to look for a pose nobody asked for");
+    assert.match(checklist.rig_pose?.pose ?? "", /A pose/);
+  }
+});
+
+test("the redraw, the views, the rig pose and the checklist all ask for the rest pose the asset was drawn in", () => {
+  const deer = { id: "deer", kind: "snail", prompt: "A deer", subject: "0123456789ab", pose: "four-legs" as const };
+  for (const prompt of everyPrompt(deer)) assert.match(prompt, /on all fours/);
+  const checklist = viewChecklist(project, deer);
+  assert.match(checklist.pose ?? "", /on all fours/);
+  assert.equal(checklist.rig_pose?.pose, checklist.pose);
+  const gnome = { id: "tom", kind: "gnome", prompt: "A gnome", subject: "0123456789ab", pose: "two-legs" as const };
+  for (const prompt of everyPrompt(gnome)) assert.match(prompt, /A pose/);
+});
+
+test("only an animated body has a pose to choose: two legs by default, any other body keeps its subject's", () => {
+  const usual = (kind: string) => usualPose(project, { id: "one", kind });
+  assert.deepEqual(["gnome", "snail", "statue", "planter"].map(usual), ["two-legs", "as-drawn", undefined, undefined]);
 });
 
 test("project rules prints the checklist of one asset as JSON", () => {
@@ -102,6 +130,13 @@ test("project rules prints the checklist of one asset as JSON", () => {
     ["front", "back", "left", "right"],
   );
   assert.equal(checklist.reason, "thin: nothing to see from above");
+  const posed = [CLI, "project", "rules", written(project), "deer", "snail", "--pose", "four-legs"];
+  const ofDeer = spawnSync(process.execPath, posed, { encoding: "utf8" });
+  assert.match(JSON.parse(ofDeer.stdout || "{}").pose ?? ofDeer.stderr, /on all fours/);
+  const wrong = [CLI, "project", "rules", written(project), "deer", "snail", "--bad"];
+  const refused = spawnSync(process.execPath, wrong, { encoding: "utf8" });
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /^usage:/);
 });
 
 test("project prompts prints the concept, redraw and view prompts of one asset as JSON", () => {

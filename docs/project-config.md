@@ -58,7 +58,7 @@ An animated asset must be rig-ready, in its source image and in every view:
 | creature | standing still, every limb visible and apart from the body and the other limbs, tail and wings clear of the body, no action pose |
 | rider | the rider in the humanoid pose, the mount in its rest pose, each with its own skeleton |
 
-An object, or a kind that is not animated, gets no pose rule. An asset's own `body` picks the row: a four-legged asset of an animated humanoid kind gets the creature pose.
+An object, or a kind that is not animated, gets no pose rule. An asset's own `body` picks the row: a four-legged asset of an animated humanoid kind gets the creature pose. An asset with a [subject](direction.md#pose-of-a-subject) has a pose of its own, kept in its brief: pass it to `project rules` and `project prompts` as `--pose`.
 
 ## Rig-pose images
 

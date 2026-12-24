@@ -1,11 +1,13 @@
 import type { RentalSpec } from "../../rental/schema.ts";
 import { GATE_2_STAGE } from "../../seeds.ts";
+import type { SubjectPose } from "../../schema/references.ts";
 import type { Batch, Gate, Placement, Worker } from "../../runner/schema.ts";
 import {
   conceptPrompt,
   kindOf,
   type ProjectConfig,
   redrawPrompt,
+  redrawnPose,
   type Side,
   sidesOf,
   viewPrompt,
@@ -46,6 +48,7 @@ export type KleinAsset = {
   direction?: number;
   entries?: string[];
   subject?: string;
+  pose?: SubjectPose;
   subjectImage?: SubjectImage;
   styleImages?: StyleImage[];
 };
@@ -70,7 +73,10 @@ export function canvasOf(
 }
 
 export const conceptDraw = (asset: KleinAsset, profile: ProjectConfig): Pick<Draw, "prompt" | "references"> => ({
-  prompt: withReferenceClauses(conceptPrompt(profile, asset, asset.style), asset),
+  prompt: withReferenceClauses(conceptPrompt(profile, asset, asset.style), {
+    ...asset,
+    redrawnPose: redrawnPose(profile, asset),
+  }),
   references: Object.keys(styleReferences(asset)),
 });
 

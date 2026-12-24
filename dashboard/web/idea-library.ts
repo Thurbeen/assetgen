@@ -23,6 +23,8 @@ type Library = {
   writable: boolean;
   leading: string[];
   kinds: string[];
+  poses: Record<string, string>;
+  own_poses: Record<string, Record<string, string>>;
   cannot_create: string | null;
   has_assets: boolean;
   limits: {

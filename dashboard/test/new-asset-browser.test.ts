@@ -53,10 +53,13 @@ describe("a new asset from chosen ideas", {
     const root = tempDir("new-asset");
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
     const config = join(root, "dashboard.json");
+    const project = join(root, "project.json");
+    const assets = { horse: { body: "creature" }, cart: { body: "object" } };
+    writeFileSync(project, JSON.stringify({ ...GENERIC_PROJECT, assets }));
     writeFileSync(
       config,
       JSON.stringify({
-        projects: [{ id: "orchard", name: "Orchard", store }],
+        projects: [{ id: "orchard", name: "Orchard", store, project_config: project }],
         fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
       }),
     );
@@ -138,6 +141,39 @@ describe("a new asset from chosen ideas", {
     );
     const text = await browser.evaluate<string>("document.querySelector('.came-from').textContent");
     assert.doesNotMatch(text, /Worn brass\s*subject/);
+  });
+
+  test("a character or creature with a subject says how it stands: a rest pose, or its subject's own", async () => {
+    const form = await picture("Clay stag", "#7a48b8");
+    const POSE = `${DIALOG}.querySelector('[name="pose"]')`;
+    const set = (field: string, value: string) =>
+      browser.evaluate(
+        `(() => { const field = ${DIALOG}.querySelector('[name="${field}"]'); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+      );
+    const pose = () => browser.evaluate(`${POSE}.checkVisibility() ? ${POSE}.value : "hidden"`);
+    await openNew();
+    await set("kind", "character");
+    assert.equal(await pose(), "hidden", "without a subject the project's own pose rule holds");
+    await browser.evaluate(`${DIALOG}.querySelector('[value="${form.id}"][name="entries"]').click()`);
+    await set("subject", form.id);
+    assert.equal(await pose(), "two-legs");
+    await set("id", "horse");
+    assert.equal(await pose(), "as-drawn", "the project says this one is no humanoid");
+    await set("id", "cart");
+    assert.equal(await pose(), "hidden");
+    await set("id", "");
+    await set("kind", "prop");
+    assert.equal(await pose(), "hidden");
+    await set("kind", "creature");
+    assert.equal(await pose(), "as-drawn");
+    await set("pose", "four-legs");
+    await create("stag", "A clay stag");
+    await browser.until("location.search.includes('asset=stag')", "the new asset to open");
+    assert.equal(queued().find(({ brief }) => brief?.subject === form.id)?.brief?.pose, "four-legs");
+    await browser.until(
+      `/Rest pose on four legs/.test(document.querySelector('.came-from')?.textContent)`,
+      "the pose in Came from",
+    );
   });
 
   test("a fourth picture is refused with a sentence, and a written idea does not count as one", async () => {

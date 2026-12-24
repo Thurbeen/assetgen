@@ -64,7 +64,7 @@ For each asset, a picture is either style or the subject. Style is the default, 
 
 | | Subject | Style pictures and direction |
 | --- | --- | --- |
-| Give | silhouette, proportions, parts, pose, colours | materials, paint, light, detail and finish |
+| Give | silhouette, proportions, parts, colours, and the pose when it is kept | materials, paint, light, detail and finish |
 | Sent to the image model as | the still, first, with its main colours named in the prompt when its background is plain | a swatch: the still in greyscale, cut into tiles and shuffled |
 | Left out | | the direction's palette, and what a picture's `palette` and `shape` would lend |
 
@@ -76,11 +76,29 @@ The subject's colours win over the direction's palette, here and when a picked d
 
 The colours are read from what differs from the background. A near-white figure on white loses its body colour in that list, and a gap the figure encloses adds the background's colour. Put the figure on a plain background of a clearly different colour. With scenery, or a figure that fills the frame, no colour is named and the prompt only asks to keep them.
 
-The figure also keeps the subject's pose, so the project's rig-ready pose is not asked for: draw the subject in the pose you want, or use the [rig pose](rig.md) step later.
-
 With no subject, a reference lends its style, not what it shows: the prompt names what to take from each picture and forbids drawing the objects in it. The model does not always obey: two objects lent their style only, but a style picture of a whole armoured figure gave its body to all three assets drawn with it. Choose style pictures that show an object or a surface, or give the asset a subject, and look at the designs before a pick.
 
 A subject was checked on klein 4B at 4 steps, with three flat figures (a thin one, a round one on four legs, a broad one), one detailed style picture, a direction with other colours, and three seeds each. All nine images kept the outline, the number of limbs and the main colours, and gained the detail. Small parts still drift: horns, eyes, hands or a head can take another of the subject's colours, and round hands can grow fingers. With the subject ticked as style instead, the same figures were lost. 8 steps in place of 4 kept the form less well in the one case tried.
+
+### Pose of a subject
+
+A character or creature with a subject has a pose. A rest pose is easier to rig and animate.
+
+| Pose | `--pose` | Usual for |
+| --- | --- | --- |
+| Rest pose on two legs, `A` or `T` as the project says | `two-legs` | a `humanoid` body |
+| Rest pose on four legs | `four-legs` | |
+| Keep the subject's pose | `as-drawn` | a `creature` body, because nothing says how many legs it has |
+
+```sh
+thurcast asset create stag --kind creature --prompt "A stag" --subject 5b1e9c40d2f7 --pose four-legs
+```
+
+The Pose field appears in New asset and in Change once a subject is chosen. It is saved with the asset: the redraw, the side views, the [rig pose](rig.md) and the review checklist follow it. With `as-drawn`, the views keep the picked image's pose, and only the rig pose step asks for a rest pose. Another kind or another subject puts a row of the list back to its usual pose. Objects, riders and still kinds have no pose to choose, and an asset without a subject keeps the [pose rule](project-config.md) of its body.
+
+The rest poses were checked on klein 4B at 4 steps with four flat figures in action poses (a sprinting robot, a lunging brute, a galloping deer, a beast rearing on its hind legs) and four seeds each. All 16 images stood in the rest pose with the right number of limbs. Side and back views drawn from one image of the robot, the deer and the beast kept it. A new pose costs some likeness: thin limbs get thicker, round fists become hands, colours move between parts, and the beast's back still sloped in the side view.
+
+There is no rest pose for more than four legs or for none, because no wording tried gave one: a crab kept its claws raised, in the rig pose step too, and a snake stayed coiled. Draw such a subject at rest.
 
 ## The asset list
 
