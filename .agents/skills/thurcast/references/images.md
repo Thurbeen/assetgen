@@ -1,0 +1,37 @@
+# Previews, the lead design and final images
+
+## First designs of an asset
+
+`thurcast asset create NAME --kind KIND --prompt "what it is" [--use ID]... [--subject ID] [--pose two-legs|four-legs|as-drawn] [--designs N] [--seed N]`
+
+- It queues a batch that draws the designs with the direction in force, and prints the batch name and what is missing for the style.
+- `--use` names ready ideas that lend their style; without it the pinned ones are used. `--subject` names the one ready picture whose form and colours the asset keeps: name the subject in the prompt and leave the style to the direction. With a subject, a character is drawn in a rest pose on two legs; `--pose four-legs` is for a four-legged creature and `--pose as-drawn` keeps the pose of the subject.
+- An idea that is still a draft is refused: see [direct.md](direct.md).
+- Then run the batch: `thurcast batch run BATCH`. Previews are drawn on this machine and cost nothing.
+
+## Show the designs and record the pick
+
+1. `thurcast sheet previews [ASSET...] [--round ROUND]` writes one PNG with a row per asset and a numbered cell per design, and prints its absolute path. Show that file in the chat. The legend in `cells` gives the round each design is in and the path of each original.
+2. Ask which design leads, naming a cell by its asset and number, as in "lantern 2". "The second one" must name an asset and a design: say what you understood.
+3. `thurcast estimate pick ASSET ROUND DESIGN` says what the pick would start and what it costs. Tell the person when it is not free.
+4. `thurcast gate pick ASSET ROUND DESIGN` records the pick. When rentals are off, the pick is recorded and the next batch waits.
+5. To change a pick that already started: `thurcast gate repick ASSET ROUND DESIGN` stops the batch of the old pick and keeps its outputs. `thurcast gate restore ASSET ROUND DESIGN` makes an earlier pick current again.
+
+## Redo a design with a change
+
+"Redo the lantern with less detail" is a new round of previews with a changed prompt, beside the old one:
+
+1. `thurcast batch rerun-params ASSET preview` shows the params of the last round.
+2. `thurcast batch rerun ASSET preview --set KEY=VALUE` queues the new round with the edit laid over them; the same params are refused. Put the change in the prompt param it shows, in the words of the person.
+3. `thurcast batch run BATCH`, then show the new round beside the old one: `thurcast sheet compare ASSET ROUND ROUND`.
+
+## Final images on a rented GPU
+
+Final images are drawn by a stronger model on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued and reported with the second command line, from the repository's `core` folder, until `thurcast` has these commands:
+
+- `node src/cli.ts final queue --store STORE --project PROJECT.json [--list FILE | --asset ID...] --max-cost USD --hold` queues the batch on hold, which rents nothing.
+- `node src/cli.ts run --dry-run --store STORE --batch BATCH` prints the projected cost. Give it to the person.
+- Releasing and starting it is the person's decision.
+- `node src/cli.ts final report --store STORE --batch BATCH` lists each image with its preview, seed, reviewer and measured cost.
+
+Every final image is reviewed by a person before it is shown or shared ([review.md](review.md)).
