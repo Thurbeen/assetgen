@@ -176,7 +176,14 @@ export function cliStartWith(world: World, env: NodeJS.ProcessEnv, ...args: stri
     stdio: "ignore",
   });
   const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
-  return { child, exited };
+  child.unref();
+  return {
+    child,
+    get exited() {
+      child.ref();
+      return exited;
+    },
+  };
 }
 
 const isAlive = (pid: number) => {
