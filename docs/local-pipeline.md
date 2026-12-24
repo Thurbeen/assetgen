@@ -62,13 +62,13 @@ Every command line call counts as an agent's, as a call from outside the dashboa
 | --- | --- |
 | `thurcast sheet previews [ASSET...] [--round ROUND]` | A row per asset and a numbered cell per design, from its newest preview round or from `ROUND`. Without `ASSET`, every asset that has one. |
 | `thurcast sheet compare ASSET ROUND ROUND` | Two preview rounds of one asset side by side, a row per design. |
-| `thurcast sheet asset ASSET` | The newest pictures of one asset after its previews, by stage and view. Turntable frames and mattes are left out. |
+| `thurcast sheet asset ASSET` | The newest picture of each stage and view of one asset after its previews, with its round; a stage sent back for a redo shows its last picture until the new one is drawn. Turntable frames and mattes are left out. |
 
 A sheet is at most 2048 px wide, four cells to a row. More than 8000 px of height is refused, with a command that asks for less. The file goes in `~/.cache/thurcast/sheets` (under `$XDG_CACHE_HOME` when it is set), which keeps the newest 50; the store is never written.
 
 The answer gives the sheet's absolute path and size, a legend (`cells`: asset, round, design or stage and view, and the absolute path of the original), and `left_out`, the assets with no preview to show. A picture that cannot be decoded keeps its cell, marked `unreadable`. The answer holds no link to the dashboard: the host and port are arguments of the server, not part of the config.
 
-`thurcast run list` and `thurcast gate list` give each file's absolute path as `file`, beside its store-relative `path`.
+`thurcast run list` and `thurcast gate list` give each file's absolute path as `file`, beside its store-relative `path`; a file missing on this machine has no `file`.
 
 ## Profiles
 

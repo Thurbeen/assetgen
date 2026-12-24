@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { before, describe, test } from "node:test";
 import { type Colour, encodeRgb, filled } from "../../core/src/image/pixels.ts";
@@ -110,6 +110,8 @@ function checkFiles(sheet: Sheet) {
   for (const { file } of sheet.cells) assert.ok(isAbsolute(file) && existsSync(file), file);
 }
 
+const MANY = Array.from({ length: 16 }, (_, at) => `many-${at + 1}`);
+
 const named = ({ cells }: Sheet) => cells.map(({ asset, round, design }) => `${asset}-${round}-${design}`);
 
 describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 }, () => {
@@ -149,17 +151,43 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
         [stage("preview", { gate: "owner", params: { files: ["design-1.png"] } })],
       ),
     );
+    queue(
+      batch(
+        world,
+        "make-kettle",
+        ["kettle"],
+        [stage("concept", { params: { files: [], copies: { "concept.png": picture("lantern-front") } } })],
+      ),
+    );
+    queue(
+      previews(
+        "previews-many",
+        "r1",
+        MANY.map((id) => ({
+          id,
+          kind: "prop",
+          params: { preview: { files: [], copies: { "design-1.png": picture("crate-r1-1") } } },
+        })),
+      ),
+    );
     await json("batch", "run");
+    await json("review", "redo", "kettle", "r1", "concept", "--comment", "rounder");
+    queue(batch(world, "make-barrow", ["barrow"], [stage("concept")]));
+    queue(previews("previews-stopped", "r1", [{ id: "ladder", kind: "prop", params: {} }]));
+    await json("batch", "stop", "previews-stopped", "--reason", "later");
+    rmSync(join(world.store, "many-1", "preview", "r1", "design-1.png"));
     queue(previews("previews-robot", "r1", [{ id: "robot", kind: "prop", params: {} }]));
   });
 
   test("previews shows a cell per design of each asset's newest round", async () => {
-    const sheet = await json<Sheet>("sheet", "previews");
+    const sheet = await json<Sheet>("sheet", "previews", "bucket", "crate", "lantern");
     checkFiles(sheet);
     const drawn = ["crate-r1-1", "crate-r1-2", "lantern-r2-1", "lantern-r2-2"];
     assert.deepEqual(named(sheet).sort(), ["bucket-r1-1", ...drawn]);
     assert.deepEqual(shownColours(sheet), drawn);
-    assert.deepEqual(sheet.left_out, ["robot"]);
+    const second = await json<Sheet>("sheet", "previews", "--round", "r2");
+    assert.deepEqual(named(second), ["lantern-r2-1", "lantern-r2-2"]);
+    assert.ok(second.left_out.includes("robot") && second.left_out.includes("crate"));
   });
 
   test("previews takes several assets and a round", async () => {
@@ -195,6 +223,22 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
     assert.deepEqual(shownColours(sheet), ["lantern-back", "lantern-front", "lantern-render"]);
   });
 
+  test("asset keeps showing a picture whose redo is not drawn yet", async () => {
+    const sheet = await json<Sheet>("sheet", "asset", "kettle");
+    assert.deepEqual(
+      sheet.cells.map(({ stage, view, round }) => [stage, view, round]),
+      [["concept", "front", "r1"]],
+    );
+  });
+
+  test("a sheet too tall for a chat is refused with a command that fits and keeps the round", async () => {
+    const error = await refused("sheet", "previews", ...MANY, "--round", "r1");
+    const hint = /thurcast (sheet previews .* --round r1)$/.exec(error)?.[1];
+    assert.ok(hint, error);
+    const sheet = await json<Sheet>(...hint.split(" "));
+    assert.ok(sheet.cells.length > 8 && sheet.height <= 8000);
+  });
+
   test("a picture that cannot be read keeps its cell and says so", async () => {
     const sheet = await json<Sheet>("sheet", "previews", "bucket");
     assert.deepEqual(
@@ -205,7 +249,11 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
   });
 
   test("the lines carry the facts of the JSON", async () => {
-    for (const args of [["previews"], ["compare", "lantern", "r1", "r2"], ["asset", "lantern"]]) {
+    for (const args of [
+      ["previews", "--round", "r2"],
+      ["compare", "lantern", "r1", "r2"],
+      ["asset", "lantern"],
+    ]) {
       const sheet = await json<Sheet>("sheet", ...args);
       const lines = COMMANDS[`sheet ${args[0]}`]?.line(sheet as never) ?? "";
       for (const fact of [sheet.sheet, `${sheet.width}x${sheet.height}`, ...sheet.left_out])
@@ -229,6 +277,10 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
     assert.match(await refused("sheet", "compare", "lantern", "r1", "r9"), /r2, r1.*thurcast sheet compare lantern/);
     assert.match(await refused("sheet", "asset", "crate"), /thurcast sheet previews crate/);
     assert.match(await refused("sheet", "asset", "barrel"), /thurcast run list/);
+    assert.match(await refused("sheet", "asset", "barrow"), /thurcast batch run make-barrow/);
+    assert.match(await refused("sheet", "previews", "ladder"), /thurcast batch resume previews-stopped/);
+    assert.match(await refused("sheet", "compare", "lantern", "r2", "r9"), /thurcast sheet compare lantern r2 r1/);
+    assert.match(await refused("sheet", "compare", "crate", "r1", "r9"), /thurcast sheet previews crate/);
   });
 
   test("--help explains the three forms, and a wrong form is a usage error", async () => {
@@ -263,6 +315,11 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
       assert.equal(file, join(world.store, path));
       assert.ok(existsSync(file), file);
     }
+    const missing = gates[0]?.waiting.find(({ asset }) => asset === "many-1")?.pictures;
+    assert.deepEqual(
+      missing?.map(({ file }) => file),
+      [undefined],
+    );
     assert.ok(COMMANDS["gate list"]?.line(gates as never).includes(waiting?.pictures[0]?.file as string));
     assert.ok(COMMANDS["run list"]?.line({ assets } as never).includes(listed[0]?.file as string));
   });

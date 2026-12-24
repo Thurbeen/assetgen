@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import { fileIn } from "../../core/src/bulk.ts";
-import type { StepFile } from "../../core/src/steps.ts";
+import { fileIn, placeOf } from "../../core/src/bulk.ts";
+import type { AssetSteps, StepFile } from "../../core/src/steps.ts";
 import type { Config } from "./config.ts";
 import { reportOf, type steps, type workflow } from "./steps.ts";
 
@@ -10,8 +10,10 @@ type LocatedFile = StepFile & { file?: string };
 
 const located =
   (config: Config) =>
-  (output: StepFile & { place?: string }): LocatedFile =>
-    output.path && output.place !== "missing" ? { ...output, file: absolute(config, output.path) } : output;
+  (output: StepFile): LocatedFile =>
+    output.path && placeOf(config.store, output.path) !== "missing"
+      ? { ...output, file: absolute(config, output.path) }
+      : output;
 
 export function locatedSteps(config: Config, report: ReturnType<typeof steps>) {
   const locate = located(config);
@@ -50,26 +52,26 @@ export function stepLines({ assets }: Pick<LocatedSteps, "assets">): string {
 type Gates = ReturnType<typeof workflow>["gates"];
 type Position = Gates[number]["waiting"][number];
 
-function picturesWaiting(config: Config, { asset, batch, stage }: Position) {
-  const run = reportOf(config)
-    .assets.find(({ id }) => id === asset)
-    ?.runs.find((candidate) => candidate.batch === batch);
+function picturesWaiting(config: Config, assets: AssetSteps[], { asset, batch, stage }: Position) {
+  const run = assets.find(({ id }) => id === asset)?.runs.find((candidate) => candidate.batch === batch);
   const step = run?.steps.find((candidate) => candidate.kind === "stage" && candidate.stage === stage);
-  return (step?.outputs ?? [])
-    .filter(({ media }) => media === "image")
-    .map(({ name, path }) => ({ name, path, file: absolute(config, path) }));
+  return (step?.outputs ?? []).filter(({ media }) => media === "image").map(located(config));
 }
 
-export const picturedGates = (config: Config, gates: Gates) =>
-  gates.map((gate) => ({
+export function picturedGates(config: Config, gates: Gates) {
+  const { assets } = gates.some(({ waiting }) => waiting.length) ? reportOf(config) : { assets: [] };
+  return gates.map((gate) => ({
     ...gate,
-    waiting: gate.waiting.map((position) => ({ ...position, pictures: picturesWaiting(config, position) })),
+    waiting: gate.waiting.map((position) => ({ ...position, pictures: picturesWaiting(config, assets, position) })),
   }));
+}
 
 export const gateLines = (gates: ReturnType<typeof picturedGates>): string =>
   gates
     .flatMap(({ id, waiting }) => [
       `${id}: ${waiting.map(({ asset }) => asset).join(", ") || "none waiting"}`,
-      ...waiting.flatMap(({ asset, pictures }) => pictures.map(({ file }) => `  ${asset}  ${file}`)),
+      ...waiting.flatMap(({ asset, pictures }) =>
+        pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
+      ),
     ])
     .join("\n");

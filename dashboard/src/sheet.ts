@@ -5,8 +5,9 @@ import { cacheRoot, NAME } from "../../core/src/compat.ts";
 import { DESIGN_OUTPUT, PREVIEW_STAGE } from "../../core/src/designs.ts";
 import { drawSheet, MOST_COLUMNS, type SheetGroup, sheetSize } from "../../core/src/image/sheet.ts";
 import { writeFileAtomic } from "../../core/src/runner/files.ts";
+import { loadManifest } from "../../core/src/runner/plan.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
-import type { AssetSteps, PreviewRound, StepFile } from "../../core/src/steps.ts";
+import { type AssetSteps, mediaOf, type PreviewRound, type StepFile } from "../../core/src/steps.ts";
 import type { Config } from "./config.ts";
 import { viewOfFile } from "./monitor.ts";
 import { absolute } from "./pictures.ts";
@@ -25,6 +26,7 @@ type LegendCell = (DesignCell | ViewCell) & { unreadable?: true };
 export type Sheet = { sheet: string; width: number; height: number; cells: LegendCell[]; left_out: string[] };
 
 const command = (...words: string[]) => `${NAME} ${words.join(" ")}`;
+const READ_PATHS = `read their paths with ${command("run list --json")}`;
 
 function assetNamed(assets: AssetSteps[], id: string): AssetSteps {
   const found = assets.find((asset) => asset.id === id);
@@ -32,24 +34,28 @@ function assetNamed(assets: AssetSteps[], id: string): AssetSteps {
   return found;
 }
 
-function withoutPreviews(asset: AssetSteps): Refusal {
-  const queued = asset.runs.find((run) =>
-    run.steps.some((step) => step.kind === "stage" && step.stage === PREVIEW_STAGE && step.state !== "done"),
-  );
-  const next = queued
-    ? `draw it with ${command("batch run", queued.batch)}`
-    : `see ${command("sheet asset", asset.id)}`;
-  return new Refusal(`${asset.id} has no preview picture yet: ${next}`);
+function nextCommand(asset: AssetSteps, isWanted: (stage: string) => boolean): string {
+  for (const { batch, state, steps } of asset.runs) {
+    const open = steps.find((step) => step.kind === "stage" && isWanted(step.stage) && step.state !== "done");
+    if (!open) continue;
+    if (state === "stopped") return `its batch is stopped, release it with ${command("batch resume", batch)}`;
+    if (open.state === "failed") return `${open.stage} failed, read why with ${command("run list --json")}`;
+    if (open.state === "running") return `${open.stage} is running, follow it with ${command("batch list")}`;
+    return `draw it with ${command("batch run", batch)}`;
+  }
+  return `see its stages with ${command("run list --json")}`;
 }
 
-function previewRound(asset: AssetSteps, round: string | undefined, fix: (known: string) => string): PreviewRound {
+const isPreview = (stage: string) => stage === PREVIEW_STAGE;
+
+function previewRound(asset: AssetSteps, round: string | undefined, fix: (known: string[]) => string): PreviewRound {
   const rounds = asset.previews ?? [];
   const newest = rounds[0];
-  if (!newest) throw withoutPreviews(asset);
+  if (!newest) throw new Refusal(`${asset.id} has no preview picture yet: ${nextCommand(asset, isPreview)}`);
   const found = round === undefined ? newest : rounds.find((each) => each.round === round);
   if (found) return found;
-  const known = rounds.map((each) => each.round).join(", ");
-  throw new Refusal(`${asset.id} has no preview round ${round}, only ${known}: try ${fix(newest.round)}`);
+  const known = rounds.map((each) => each.round);
+  throw new Refusal(`${asset.id} has no preview round ${round}, only ${known.join(", ")}: try ${fix(known)}`);
 }
 
 const designOf = (file: StepFile) => Number(DESIGN_OUTPUT.exec(file.path)?.[1]);
@@ -68,6 +74,8 @@ function keepNewest(folder: string) {
   for (const { path } of byAge.slice(SHEETS_KEPT)) rmSync(path, { force: true });
 }
 
+const fits = (columns: number, groups: SheetGroup<Cell>[]) => sheetSize({ columns, groups }).height <= TALLEST;
+
 async function made(
   form: string,
   columns: number,
@@ -75,8 +83,7 @@ async function made(
   tooTall: string,
   leftOut: string[] = [],
 ): Promise<Sheet> {
-  if (sheetSize({ columns, groups }).height > TALLEST)
-    throw new Refusal(`these pictures do not fit one sheet: ${tooTall}`);
+  if (!fits(columns, groups)) throw new Refusal(`these pictures do not fit one sheet: ${tooTall}`);
   const { png, width, height, unreadable } = await drawSheet({ columns, groups });
   const folder = join(cacheRoot(), "sheets");
   const sheet = join(folder, `${form}-${createHash("sha256").update(png).digest("hex").slice(0, 12)}.png`);
@@ -103,16 +110,19 @@ export function previewSheet(config: Config, named: string[], round: string | un
     );
   }
   const groups = chosen.map((asset) => {
-    const preview = previewRound(asset, round, (known) => command("sheet previews", asset.id, "--round", known));
+    const preview = previewRound(asset, round, ([newest = ""]) =>
+      command("sheet previews", asset.id, "--round", newest),
+    );
     return { title: `${asset.id}  ${preview.round}`, cells: designCells(config, asset.id, preview) };
   });
   const columns = Math.min(MOST_COLUMNS, Math.max(...groups.map(({ cells }) => cells.length)));
-  const first = chosen.slice(0, Math.ceil(chosen.length / 2)).map(({ id }) => id);
+  const fitting = chosen.filter((_, at) => fits(columns, groups.slice(0, at + 1))).map(({ id }) => id);
+  const fewer = command("sheet previews", ...fitting, ...(round === undefined ? [] : ["--round", round]));
   return made(
     "previews",
     columns,
     groups,
-    `name fewer assets, as in ${command("sheet previews", ...first)}`,
+    fitting.length ? `name fewer assets, as in ${fewer}` : READ_PATHS,
     named.length ? [] : assets.filter((asset) => !has(asset)).map(({ id }) => id),
   );
 }
@@ -120,7 +130,10 @@ export function previewSheet(config: Config, named: string[], round: string | un
 export function compareSheet(config: Config, id: string, rounds: [string, string]): Promise<Sheet> {
   const asset = assetNamed(reportOf(config).assets, id);
   const [left, right] = rounds.map((round, at) => {
-    const fix = (known: string) => command("sheet compare", id, ...rounds.with(at, known));
+    const fix = (known: string[]) => {
+      const other = known.find((each) => each !== rounds[1 - at]);
+      return other ? command("sheet compare", id, ...rounds.with(at, other)) : command("sheet previews", id);
+    };
     return designCells(config, id, previewRound(asset, round, fix)).map((cell) => ({
       ...cell,
       label: `${cell.round}  ${cell.design}`,
@@ -136,42 +149,43 @@ export function compareSheet(config: Config, id: string, rounds: [string, string
   );
 }
 
-const viewLabel = (file: StepFile) => viewOfFile(basename(file.path)) ?? basename(file.path).replace(/\.\w+$/, "");
+type Recorded = { stage: string; round: string; path: string };
+
+function recordedPictures(config: Config, runner: boolean, asset: AssetSteps): Recorded[] {
+  const recorded = runner
+    ? Object.entries(loadManifest(config.store, asset.id)?.rounds ?? {}).flatMap(([round, { stages }]) =>
+        Object.entries(stages).flatMap(([stage, { outputs }]) =>
+          Object.keys(outputs).map((path) => ({ stage, round, path: `${asset.id}/${path}` })),
+        ),
+      )
+    : asset.runs.flatMap((run) =>
+        run.steps.flatMap(({ stage, round = run.round, outputs }) =>
+          outputs.map(({ path }) => ({ stage, round, path })),
+        ),
+      );
+  return recorded.filter(
+    ({ stage, path }) => !isPreview(stage) && mediaOf(path) === "image" && !NOT_A_VIEW.test(basename(path)),
+  );
+}
+
+const viewIn = (path: string) => viewOfFile(basename(path)) ?? basename(path).replace(/\.\w+$/, "");
 
 export function assetSheet(config: Config, id: string): Promise<Sheet> {
-  const asset = assetNamed(reportOf(config).assets, id);
-  const newest = new Map<string, (Cell & ViewCell)[]>();
-  for (const step of asset.runs.flatMap((run) => run.steps)) {
-    if (step.kind !== "stage" || step.stage === PREVIEW_STAGE) continue;
-    const pictures = step.outputs.filter(({ media, path }) => media === "image" && !NOT_A_VIEW.test(basename(path)));
-    if (!pictures.length) continue;
-    newest.set(
-      step.stage,
-      pictures.map((file) => {
-        const view = viewLabel(file);
-        const label = `${step.stage}  ${view}`;
-        return {
-          asset: id,
-          round: step.round ?? "",
-          stage: step.stage,
-          view,
-          file: absolute(config, file.path),
-          label,
-        };
-      }),
-    );
+  const report = reportOf(config);
+  const asset = assetNamed(report.assets, id);
+  const newest = new Map<string, Cell & ViewCell>();
+  for (const { stage, round, path } of recordedPictures(config, report.runner, asset)) {
+    const view = viewIn(path);
+    const label = `${stage}  ${view}  ${round}`;
+    newest.set(`${stage}/${view}`, { asset: id, round, stage, view, file: absolute(config, path), label });
   }
-  const cells = [...newest.values()].flat();
+  const cells = [...newest.values()];
   if (!cells.length) {
-    if (!asset.previews) throw withoutPreviews(asset);
-    throw new Refusal(`${id} has no picture past its previews yet: see ${command("sheet previews", id)}`);
+    if (asset.previews)
+      throw new Refusal(`${id} has no picture past its previews yet: see ${command("sheet previews", id)}`);
+    throw new Refusal(`${id} has no picture yet: ${nextCommand(asset, () => true)}`);
   }
-  return made(
-    "asset",
-    Math.min(MOST_COLUMNS, cells.length),
-    [{ title: id, cells }],
-    `read their paths with ${command("run list --json")}`,
-  );
+  return made("asset", Math.min(MOST_COLUMNS, cells.length), [{ title: id, cells }], READ_PATHS);
 }
 
 const cellLine = (cell: LegendCell) => {
