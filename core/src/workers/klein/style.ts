@@ -38,7 +38,7 @@ function styleClause(images: StyleImage[]): string {
 const SUBJECT_GIVES: Take[] = ["palette", "shape"];
 
 const subjectClause = ({ colours, note }: SubjectImage) =>
-  `Redraw the figure of image 1${noted(note)}: the same silhouette, pose, number of legs and arms, body proportions, limb lengths, parts and features. Keep its colours in the same places: ${colours.join(", ")}.`;
+  `Redraw the figure of image 1${noted(note)}: the same silhouette, pose, number of legs and arms, body proportions, limb lengths, parts and features. Keep its colours in the same places${colours.length ? `: ${colours.join(", ")}` : ""}.`;
 
 function detailClause(images: StyleImage[]): string {
   if (!images.length) return "";

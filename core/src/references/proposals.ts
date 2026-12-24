@@ -124,7 +124,8 @@ export const editProposal = (
   changingStyle(store, () => {
     const proposals = readProposals(store);
     const before = openRow(proposals, id);
-    const wanted = { ...before, ...edit };
+    const isSubjectLeftOut = !edit.subject && before.subject && edit.entries?.includes(before.subject) === false;
+    const wanted = { ...before, ...edit, ...(isSubjectLeftOut ? { subject: "" } : {}) };
     const isDecisionOnly = Object.keys(edit).every((field) => field === "state");
     const after = isDecisionOnly ? wanted : checked(store, project, wanted, edit);
     saveProposals(store, replacing(proposals, after));

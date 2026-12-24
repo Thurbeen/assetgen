@@ -222,7 +222,10 @@ test("a row keeps its subject: set, carried into the asset, and cleared", async 
   assert.equal(row.subject, undefined, "every picture is style until someone says otherwise");
   const edited = await editProposal(store, PROJECT, row.id, { subject: rope.id });
   assert.equal(edited.subject, rope.id);
-  assert.deepEqual((await editProposal(store, PROJECT, row.id, { entries: [crate.id] })).entries, [rope.id, crate.id]);
+  assert.deepEqual(edited.entries, [rope.id, crate.id]);
+  const without = await editProposal(store, PROJECT, row.id, { entries: [crate.id] });
+  assert.deepEqual([without.subject, without.entries], [undefined, [crate.id]], "ideas without the subject clear it");
+  await editProposal(store, PROJECT, row.id, { subject: rope.id });
   assert.equal((await editProposal(store, PROJECT, row.id, { subject: "" })).subject, undefined);
   const { id, name, kind, prompt, entries } = await editProposal(store, PROJECT, row.id, { subject: crate.id });
   await assert.rejects(createProposed(store, PROJECT, { id, name, kind, prompt, entries }), /changed since/);

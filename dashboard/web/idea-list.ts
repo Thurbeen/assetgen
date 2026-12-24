@@ -327,8 +327,10 @@ function listRow(row: Row): string {
   const limits = ideaLibrary()?.limits.text;
   const refusal = notCreated.get(id);
   const why = [
-    ...FIELDS.flatMap((field) => refusals.get(`${id} ${field}`) ?? []),
-    ...(refusal?.cause === causeOf(row) ? [refusal.why] : []),
+    ...new Set([
+      ...FIELDS.flatMap((field) => refusals.get(`${id} ${field}`) ?? []),
+      ...(refusal?.cause === causeOf(row) ? [refusal.why] : []),
+    ]),
   ].join(" ");
   const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
   return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>

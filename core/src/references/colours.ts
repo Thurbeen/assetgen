@@ -5,6 +5,9 @@ const PALETTE_SIZE = 6;
 const LEAST_DISTANCE = 60;
 const CHANNEL_STEP = 32;
 const SAME_COLOUR = 24;
+const SUBJECT_SIDE = 256;
+const PLAIN_BORDER = 0.9;
+const LEAST_FIGURE = 0.05;
 
 type Colour = [red: number, green: number, blue: number];
 
@@ -78,24 +81,39 @@ export async function mainColours(paths: string[]): Promise<NamedColour[]> {
   return named(mostUsed(samples.flatMap(({ pixels }) => pixels)));
 }
 
-function insideOneColour({ pixels, width, height }: Raster): Colour[] {
-  return pixels.filter((pixel, at) => {
-    const [x, y] = [at % width, Math.floor(at / width)];
-    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) return false;
-    return [at - 1, at + 1, at - width, at + width].every(
-      (beside) => distance(pixels[beside] as Colour, pixel) <= SAME_COLOUR,
-    );
-  });
+function neighboursOf({ width, height }: Raster, at: number): number[] {
+  const [x, y] = [at % width, Math.floor(at / width)];
+  return [
+    ...(x > 0 ? [at - 1] : []),
+    ...(x < width - 1 ? [at + 1] : []),
+    ...(y > 0 ? [at - width] : []),
+    ...(y < height - 1 ? [at + width] : []),
+  ];
 }
 
-const borderOf = ({ pixels, width, height }: Raster): Colour[] =>
-  pixels.filter((_, at) => at < width || at >= width * (height - 1) || at % width === 0 || at % width === width - 1);
+const isLike = (a: Colour | undefined, b: Colour | undefined) =>
+  a !== undefined && b !== undefined && distance(a, b) <= SAME_COLOUR;
+
+const borderOf = (raster: Raster): number[] =>
+  [...raster.pixels.keys()].filter((at) => neighboursOf(raster, at).length < 4);
+
+function plainBackground(raster: Raster): Set<number> | undefined {
+  const { pixels } = raster;
+  const border = borderOf(raster);
+  const [colour] = mostUsed(border.map((at) => pixels[at] as Colour));
+  const reached = new Set(border.filter((at) => isLike(pixels[at], colour)));
+  if (reached.size < border.length * PLAIN_BORDER) return undefined;
+  for (const at of reached)
+    for (const beside of neighboursOf(raster, at)) if (isLike(pixels[beside], colour)) reached.add(beside);
+  return reached;
+}
 
 export async function subjectColours(path: string): Promise<NamedColour[]> {
-  const raster = await rasterOf(path);
-  const [background] = mostUsed(borderOf(raster));
-  const apart = (pixels: Colour[]) =>
-    pixels.filter((pixel) => background && distance(pixel, background) >= LEAST_DISTANCE);
-  const candidates = [apart(insideOneColour(raster)), apart(raster.pixels), raster.pixels];
-  return named(mostUsed(candidates.find(({ length }) => length > 0) ?? []));
+  const raster = await rasterOf(path, SUBJECT_SIDE);
+  const { pixels } = raster;
+  const background = plainBackground(raster);
+  if (!background || pixels.length - background.size < pixels.length * LEAST_FIGURE) return [];
+  const isInsideOneColour = (at: number) =>
+    neighboursOf(raster, at).every((beside) => isLike(pixels[beside], pixels[at]));
+  return named(mostUsed(pixels.filter((_, at) => !background.has(at) && isInsideOneColour(at))));
 }
