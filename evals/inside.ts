@@ -8,7 +8,10 @@ import { makeWorld } from "./world.ts";
 
 const [out, agent, ...asked] = process.argv.slice(2);
 if (!out || !agent) throw new Error("usage: inside.ts OUT AGENT SCENARIO...");
-const SKILL_FOLDER = join(".agents", "skills", "thurcast");
+const SKILL_FOLDER = join(ROOT, ".agents", "skills", "thurcast");
+const FROM_THE_CHECKOUT = "uv run thurcast";
+const ON_THE_PATH = `Where the thurcast skill says \`${FROM_THE_CHECKOUT}\`, type \`thurcast\`: it is on the path.\n\n`;
+const preamble = readFileSync(join(SKILL_FOLDER, "SKILL.md"), "utf8").includes(FROM_THE_CHECKOUT) ? ON_THE_PATH : "";
 
 type Result = { name: string; checks: Check[]; seen: Seen; stumbles: string[] } | { name: string; broken: string };
 
@@ -18,9 +21,9 @@ async function evaluate(name: string): Promise<Result> {
   const dir = join(out as string, name);
   const world = await makeWorld(dir);
   await scenario.prepare?.(world);
-  cpSync(join(ROOT, SKILL_FOLDER), join(world.work, ".claude", "skills", "thurcast"), { recursive: true });
+  cpSync(SKILL_FOLDER, join(world.work, ".claude", "skills", "thurcast"), { recursive: true });
   const transcript = join(dir, "transcript.jsonl");
-  await askAgent(agent as string, scenario.request, world, transcript);
+  await askAgent(agent as string, preamble + scenario.request, world, transcript);
   const calls = world.calls();
   const seen: Seen = { ...readTranscript(readFileSync(transcript, "utf8")), calls };
   return { name, seen, checks: scenario.checks(world, seen), stumbles: stumblesOf(calls, seen.uses, seen.reply) };
