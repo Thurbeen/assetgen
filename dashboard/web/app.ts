@@ -2666,14 +2666,18 @@ function undoHeld() {
 
 function selectAgain(held: Held, images: HeldImage[]) {
   state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
-  state.gridNote = held.note;
+  state.gridNote ??= held.note;
 }
 
 const UNCONFIRMED_KEY = `review-unconfirmed:${PROJECT_ID}:`;
 
 function rememberUnconfirmed(images: HeldImage[]): string {
   const key = `${UNCONFIRMED_KEY}${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  localStorage.setItem(key, JSON.stringify(images.map(({ item }) => tileKey(item))));
+  try {
+    localStorage.setItem(key, JSON.stringify(images.map(({ item }) => tileKey(item))));
+  } catch (error) {
+    console.warn("a decision lost while the page closes will not be reported", error);
+  }
   return key;
 }
 
@@ -2727,9 +2731,13 @@ async function writeHeld() {
   const recorded = held.images.filter(({ item }) => !refused.has(item.asset));
   leaveInbox(recorded.map(({ item }) => item));
   for (const { item } of recorded) forgetNotes(`${item.asset}|${item.round}|${item.stage}`);
-  await refreshReview().catch(() => undefined);
+  const unanswered = answered.some((image) => image.unanswered);
+  const refreshed = await refreshReview(unanswered ? "/api/inbox?settled=1" : "/api/inbox").then(
+    () => true,
+    () => false,
+  );
   state.writing.delete(held);
-  localStorage.removeItem(unconfirmed);
+  if (refreshed || !unanswered) localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
   const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(({ asset }) => asset)));
   const failed = answered.filter(({ asset, unanswered }) => !unanswered || waiting.has(asset));
@@ -2751,9 +2759,9 @@ function leaveInbox(items: InboxItem[]) {
   for (const group of state.inbox?.groups ?? []) group.items = group.items.filter((item) => !gone.has(tileKey(item)));
 }
 
-async function refreshReview() {
+async function refreshReview(inbox = "/api/inbox") {
   [state.inbox, state.steps, state.review, state.summary] = await Promise.all([
-    getJson<Inbox>("/api/inbox"),
+    getJson<Inbox>(inbox),
     getJson<StepsReport>("/api/steps"),
     getJson<Review>("/api/review"),
     getJson<Summary>("/api/summary"),

@@ -428,6 +428,30 @@ describe("Review decides many images at once in a grid", {
     assert.equal(await browser.evaluate(`${NOTE}?.value`), "Half a thought");
   });
 
+  test("Undo keeps a redo note typed since the decision", async () => {
+    await open();
+    await pick(1);
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await pick(1);
+    await browser.key("r");
+    await browser.type("Typed since");
+    await browser.evaluate("document.querySelector('[data-held] button').click()");
+    assert.equal(await browser.evaluate(`${NOTE}?.value`), "Typed since");
+  });
+
+  test("a browser that cannot store the reminder still sends the decision", async () => {
+    await open();
+    const assets = await pick(1);
+    await browser.evaluate(
+      "Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }",
+    );
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await browser.evaluate("dispatchEvent(new Event('pagehide'))");
+    assert.equal((await untilRecorded(assets, STORED_WITHIN_MS)).length, 1);
+  });
+
   test("a decision too large to send while the page closes is refused before it is held", async () => {
     await open();
     const assets = await pick(1);
@@ -596,5 +620,28 @@ describe("Review decides many images at once in a grid", {
     await browser.clickAt(`${button("review-mode")}[data-mode="grid"]`);
     await open(await listOf(PAINTINGS[0] as string), ONE);
     assert.equal(await browser.evaluate("document.querySelectorAll('.rv-tile, [data-action=review-mode]').length"), 0);
+  });
+
+  test("an answer lost while the server still records is not told as a loss", async () => {
+    await open();
+    const all = await tiles();
+    await breakPosts(`(async () => {
+      const waiting = async () => (await (await window.realFetch("${page("/api/inbox")}")).json()).total;
+      const before = await waiting();
+      window.realFetch(url, options);
+      while ((await waiting()) === before);
+      throw new TypeError("offline");
+    })()`);
+    await browser.clickAt(button("grid-all"));
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await browser.evaluate("dispatchEvent(new Event('pagehide'))");
+    await untilRecorded(all, STORED_WITHIN_MS);
+    await browser.until(
+      "!Object.keys(localStorage).some((key) => key.startsWith('review-unconfirmed'))",
+      "the write to settle",
+      15_000,
+    );
+    assert.equal(await browser.evaluate("document.querySelector('.toast.error')"), null);
   });
 });
