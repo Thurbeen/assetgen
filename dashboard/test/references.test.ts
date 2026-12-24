@@ -243,6 +243,7 @@ describe("the ideas of a project over the API and the command line", () => {
       ["/api/references/remove", { id: { toString: 1 } }],
       ["/api/direction/propose", { style: "x", palette: [{ name: "a", hex: "red" }], do: [], dont: [] }],
       ["/api/assets/create", { id: "a", kind: "prop", prompt: 3 }],
+      ["/api/assets/create", { id: "n".repeat(260), kind: "prop", prompt: "A pot" }],
     ] as const) {
       const answer = await send(path, body);
       assert.equal(answer.status, 400, `${path} ${JSON.stringify(answer.body)}`);

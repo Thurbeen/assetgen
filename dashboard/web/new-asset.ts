@@ -9,16 +9,21 @@ type Created = { asset: string; batch: string; direction: number | null };
 type Origin = { direction: number | null; entries: { id: string; title?: string }[] };
 
 const USUAL_KIND = "prop";
+const HEADING = "new-asset-heading";
+const LOST_ANSWER = "The dashboard gave no answer. The asset may exist already: look on Assets before you try again.";
 
 let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
 let openAsset: (asset: string) => void = () => {};
 let render: () => void = () => {};
+let inspected: () => string | null = () => null;
+let opening = false;
 let origin: { asset: string; found: Origin | null } | undefined;
 
 export const nameFrom = (title: string) =>
   title
     .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .replace(/[^\w.+-]+/g, "-")
     .replace(/^[^A-Za-z0-9]+|-+$/g, "");
 
@@ -50,11 +55,11 @@ function form(asked: Asked, why: string, leftOut: number): string {
   const ready = ideas().filter(({ state }) => state === "ready");
   const direction = directionInForce();
   const most = ideaLibrary()?.limits.text.note;
-  return `<h3>New asset</h3>
-    <div class="new-asset-two"><label>Name <input name="id" required autocomplete="off" spellcheck="false" placeholder="rope-coil" value="${esc(asked.id)}"></label>
+  return `<h3 id="${HEADING}">New asset</h3>
+    <div class="new-asset-two"><label>Name <input name="id" required maxlength="${ideaLibrary()?.limits.text.assetName}" autocomplete="off" spellcheck="false" placeholder="rope-coil" value="${esc(asked.id)}"></label>
     <label>Kind <select name="kind">${(ideaLibrary()?.kinds ?? []).map((kind) => `<option${kind === asked.kind ? " selected" : ""}>${esc(kind)}</option>`).join("")}</select></label></div>
     <label>What it is <textarea name="prompt" rows="3" required maxlength="${most}" placeholder="A coil of thick rope on a wooden post">${esc(asked.prompt)}</textarea></label>
-    <fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted">${countOf(asked.entries)}</span>` : ""}</legend>${
+    <fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted" role="status">${countOf(asked.entries)}</span>` : ""}</legend>${
       ready.length
         ? `<div class="new-asset-ideas">${ready.map((idea) => option(idea, asked.entries.includes(idea.id))).join("")}</div>`
         : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
@@ -90,11 +95,24 @@ const problemWith = ({ id, prompt }: Asked) =>
   !id ? "Give the asset a name with letters or digits." : !prompt ? "Say what the asset is." : "";
 
 export async function openNewAsset(start: () => Start) {
+  if (opening) return;
+  opening = true;
+  try {
+    await askAndCreate(start);
+  } finally {
+    opening = false;
+  }
+}
+
+async function askAndCreate(start: () => Start) {
   const loaded = await Promise.all([loadIdeas(), loadDirection()]).then(
-    () => true,
+    (changed) => {
+      if (changed.some(Boolean)) render();
+      return true;
+    },
     () => false,
   );
-  if (!loaded || !ideaLibrary()) return notify("The ideas could not be read. Try again.", "error");
+  if (!loaded || !ideaLibrary()) return notify(blockedBy() || "The ideas could not be read. Try again.", "error");
   const { leftOut = 0, ...given } = start();
   const kinds = ideaLibrary()?.kinds ?? [];
   let asked: Asked = {
@@ -108,25 +126,31 @@ export async function openNewAsset(start: () => Start) {
     const off = cannotCreate() || tooMany(asked.entries);
     const answered = await choose(form(asked, off || why, leftOut), "Create and draw previews", {
       className: "new-asset",
+      labelledBy: HEADING,
       confirmDisabled: off !== "",
     });
     if (!answered) return;
     asked = read(new FormData(answered));
     why = problemWith(asked);
     if (why) continue;
-    const { body, why: refused } = await write<Created>("/api/assets/create", asked);
+    notify(`Creating ${asked.id}…`);
+    const askedOn = location.href;
+    const { body, status, why: refused } = await write<Created>("/api/assets/create", asked);
     if (body) {
       notify(`${body.asset} created. Its previews are queued.`);
-      return openAsset(body.asset);
+      if (location.href === askedOn) openAsset(body.asset);
+      return;
     }
-    why = refused;
+    why = status === 0 ? LOST_ANSWER : refused;
   }
 }
 
 export async function loadOrigin(asset: string) {
   const res = await fetch(`${base}/api/asset/origin?id=${encodeURIComponent(asset)}`);
   if (!res.ok) return;
-  origin = { asset, found: ((await res.json()) as { origin: Origin | null }).origin };
+  const answer = { asset, found: ((await res.json()) as { origin: Origin | null }).origin };
+  if (inspected() !== asset || JSON.stringify(answer) === JSON.stringify(origin)) return;
+  origin = answer;
   render();
 }
 
@@ -139,7 +163,7 @@ export function cameFrom(asset: string): string {
       ? `<li class="muted">An idea removed since</li>`
       : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a></li>`,
   );
-  return `<section class="came-from" aria-label="Came from"><h2>Came from</h2>${links.length ? `<ul>${links.join("")}</ul>` : `<p class="muted">No idea: its description alone.</p>`}<p class="muted">Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}. The pictures were copied into the asset, so a later change on the board does not alter it.</p></section>`;
+  return `<section class="came-from" aria-label="Came from"><h2>Came from</h2>${links.length ? `<ul>${links.join("")}</ul>` : `<p class="muted">No idea: its description alone.</p>`}<p class="muted">Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.${links.length ? " The pictures were copied into the asset, so a later change on the board does not alter it." : ""}</p></section>`;
 }
 
 export function initNewAsset(options: {
@@ -147,7 +171,8 @@ export function initNewAsset(options: {
   toast: (message: string, tone?: string) => void;
   render: () => void;
   openAsset: (asset: string) => void;
+  inspected: () => string | null;
 }) {
-  ({ base, toast: notify, render, openAsset } = options);
+  ({ base, toast: notify, render, openAsset, inspected } = options);
   document.addEventListener("change", followTicks);
 }

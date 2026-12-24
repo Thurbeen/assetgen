@@ -3138,6 +3138,7 @@ initNewAsset({
   base: BASE,
   toast,
   render,
+  inspected: galleryAsset,
   openAsset: (asset) => {
     navigate(routeHref("gallery", { asset }));
     void load(true);

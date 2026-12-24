@@ -178,7 +178,7 @@ function dialog(html: string, className = ""): HTMLDialogElement {
   return el;
 }
 
-export type ChooseOptions = { className?: string; confirmDisabled?: boolean };
+export type ChooseOptions = { className?: string; labelledBy?: string; confirmDisabled?: boolean };
 
 export function choose(
   html: string,
@@ -190,6 +190,7 @@ export function choose(
       `${html}<div class="fleet-dialog-actions"><button class="btn ghost" type="button" value="cancel">Cancel</button><button class="btn approve" value="ok"${options.confirmDisabled ? " disabled" : ""}>${esc(confirm)}</button></div>`,
       options.className,
     );
+    if (options.labelledBy) el.setAttribute("aria-labelledby", options.labelledBy);
     el.querySelector("button[value=cancel]")?.addEventListener("click", () => el.close("cancel"));
     el.addEventListener("close", () =>
       resolve(el.returnValue === "ok" ? (el.querySelector("form") ?? undefined) : undefined),

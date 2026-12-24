@@ -48,17 +48,6 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
-type Brief = NonNullable<Batch["assets"][number]["brief"]>;
-type Drawn = { asset: string; stage: string; round: string };
-
-export const briefOf = (store: string, { asset, stage, round }: Drawn): Brief | undefined =>
-  readQueue(store)
-    .filter(({ batch }) => batch.round === round || round.startsWith(`${batch.round}-`))
-    .flatMap(({ batch }) => (batch.stages.some((spec) => spec.stage === stage) ? batch.assets : []))
-    .find(({ id, brief }) => id === asset && brief)?.brief;
-
-export const directionOf = (store: string, drawn: Drawn): number | null => briefOf(store, drawn)?.direction ?? null;
-
 export type Origin = { direction: number | null; entries: { id: string; title?: string }[] };
 
 export function originOf(store: string, asset: string): Origin | null {

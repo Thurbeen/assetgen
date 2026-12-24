@@ -29,7 +29,10 @@ type Library = {
     types: string[];
     pinned: number;
     style_images: number;
-    text: Record<"title" | "note" | "group" | "source" | "style" | "rule" | "rules" | "colours" | "colourName", number>;
+    text: Record<
+      "title" | "note" | "group" | "source" | "style" | "rule" | "rules" | "colours" | "colourName" | "assetName",
+      number
+    >;
   };
 };
 export type Answer<Body = Idea> = { body?: Body; status: number; why: string };

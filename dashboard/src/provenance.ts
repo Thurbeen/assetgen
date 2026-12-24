@@ -1,4 +1,4 @@
-import { briefOf } from "../../core/src/references/create.ts";
+import { briefOf } from "../../core/src/gate-1.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PIPELINE } from "../../core/src/runner/queue.ts";

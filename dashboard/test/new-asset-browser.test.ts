@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
+import { createAsset } from "../../core/src/references/create.ts";
 import { DIRECTION_FILE, decideDirection, proposeDirection } from "../../core/src/references/direction.ts";
 import { addReference, readLibrary, removeReference } from "../../core/src/references/library.ts";
 import { MARKER, readQueue } from "../../core/src/runner/queue.ts";
@@ -193,6 +195,94 @@ describe("a new asset from chosen ideas", {
     await browser.until(DIALOG, "the dialog for the selection");
     assert.deepEqual((await browser.evaluate<string[]>(TICKED)).sort(), ["Ember", "Street lamp"]);
     assert.match(await browser.evaluate<string>(`${DIALOG}.textContent`), /1 draft is left out/);
+  });
+
+  const delayed = (part: string, ms: number) =>
+    browser.evaluate(
+      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes(${JSON.stringify(part)})) await new Promise((done) => setTimeout(done, ${ms})); return answer; }; })()`,
+    );
+  const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  test("the board shows an idea the dialog was first to read", async () => {
+    const one = await picture("One", "#19827d");
+    await openPage(`/ideas?idea=${one.id}`, "document.querySelector('.idea-panel')");
+    await picture("Two", "#c82828");
+    await browser.evaluate(`document.querySelector('.idea-panel [data-action="new-asset"]').click()`);
+    await browser.until(DIALOG, "the dialog");
+    await browser.key("Escape");
+    await browser.until("document.querySelectorAll('.idea-card').length === 2", "both ideas on the board");
+  });
+
+  test("a late answer about another asset leaves the open one's origin in place", async () => {
+    for (const id of ["cup", "pan"])
+      await createAsset(store, GENERIC_PROJECT, { id, kind: "prop", prompt: "A pot", entries: [] });
+    await openPage("/gallery", "document.querySelectorAll('.gallery-grid a').length >= 2");
+    await delayed("origin?id=cup", 1500);
+    const open = (id: string) =>
+      browser.evaluate(`document.querySelector('.gallery-grid a[href*="asset=${id}"]').click()`);
+    await open("cup");
+    await browser.until("location.search.includes('asset=cup')", "the cup");
+    await open("pan");
+    await browser.until("document.querySelector('.came-from')", "the pan's origin");
+    await later(2000);
+    assert.match(await browser.evaluate<string>("location.search"), /asset=pan/);
+    assert.ok(await browser.evaluate("document.querySelector('.came-from')"));
+    assert.doesNotMatch(
+      await browser.evaluate<string>("document.querySelector('.came-from').textContent"),
+      /pictures were copied/,
+      "no picture was used",
+    );
+  });
+
+  test("two clicks open one dialog, which has a name", async () => {
+    await openPage("/gallery", `document.querySelector('[data-action="new-asset"]')`);
+    await delayed("/api/references", 300);
+    const click = `document.querySelector('[data-action="new-asset"]').click();`;
+    await browser.evaluate(click + click);
+    await browser.until(DIALOG, "the dialog");
+    await later(500);
+    assert.equal(await browser.evaluate("document.querySelectorAll('dialog[open]').length"), 1);
+    assert.equal(
+      await browser.evaluate(`document.getElementById(${DIALOG}.getAttribute("aria-labelledby"))?.textContent`),
+      "New asset",
+    );
+  });
+
+  test("a lost answer says the asset may exist, and a name is cleaned without breaking accents", async () => {
+    const pot = await picture("Théière en étain", "#19827d", { note: "A pewter pot" });
+    await openPage(`/ideas?idea=${pot.id}`, "document.querySelector('.idea-panel')");
+    await browser.evaluate(
+      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes("assets/create")) throw new TypeError("lost"); return answer; }; })()`,
+    );
+    await browser.evaluate(`document.querySelector('.idea-panel [data-action="new-asset"]').click()`);
+    await browser.until(DIALOG, "the dialog");
+    assert.equal(await browser.evaluate(`${DIALOG}.querySelector('[name="id"]').value`), "theiere-en-etain");
+    await browser.clickAt('dialog.new-asset button[value="ok"]');
+    await browser.until(
+      `/may exist already/.test(${DIALOG}?.querySelector('[role="alert"]')?.textContent)`,
+      "the reason",
+    );
+    assert.equal(queued().length, 1);
+  });
+
+  test("a slow creation says it is under way and does not pull back a person who moved on", async () => {
+    await openNew();
+    await delayed("assets/create", 1500);
+    await create("kettle", "A round kettle");
+    await browser.until("/Creating kettle/.test(document.body.textContent)", "a sign that it is under way");
+    await browser.evaluate(`document.querySelector('a[data-nav][href$="/ideas"]').click()`);
+    await browser.until("/kettle created/.test(document.body.textContent)", "the outcome");
+    await later(300);
+    assert.match(await browser.evaluate<string>("location.pathname"), /\/ideas$/);
+  });
+
+  test("an unreadable queue is named as the reason", async () => {
+    await openPage("/gallery", `document.querySelector('[data-action="new-asset"]')`);
+    const broken = join(store, "_pipeline", "queue", "broken.json");
+    mkdirSync(join(store, "_pipeline", "queue"), { recursive: true });
+    writeFileSync(broken, "{}");
+    await browser.evaluate(`document.querySelector('[data-action="new-asset"]').click()`);
+    await browser.until("/broken\\.json/.test(document.body.textContent)", "the file that cannot be read");
   });
 
   test("Start a run stays the only coral control on Assets, and the dialog fits a phone", async () => {

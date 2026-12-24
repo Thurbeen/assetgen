@@ -19,6 +19,7 @@ export const LIMITS = {
   rules: 12,
   colours: 12,
   colourName: 40,
+  assetName: 80,
 } as const;
 
 export const Take = Type.Enum([...TAKES], { description: "what to take from the reference" });
@@ -99,7 +100,7 @@ export type ReferenceEdit = Static<typeof ReferenceEdit>;
 
 export const NewAsset = Type.Object(
   {
-    id: text,
+    id: Type.String({ maxLength: LIMITS.assetName }),
     kind: text,
     prompt: text,
     entries: Type.Optional(Type.Array(text)),
