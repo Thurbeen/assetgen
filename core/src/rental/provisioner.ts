@@ -76,6 +76,8 @@ type Ceiling = { name: string; ceiling: number; spent: () => number };
 
 const IDLE_CHECK_MS = 50;
 const WAIT_CHECK_MS = 250;
+const DELETE_ATTEMPTS = 4;
+const DELETE_RETRY_PAUSE_MS = 500;
 const STOPPED_WAITING = "the wait was stopped";
 const WORKER_PROBE_TIMEOUT_MS = 5000;
 const DEFAULT_CLOUD = "SECURE";
@@ -337,6 +339,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     return named.length;
   }
 
+  const undeleted = new Set<RentalInstance>();
+
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
     try {
       if (record.id === null) await deleteByName(providerOfRecord(record), record.name);
@@ -346,9 +350,11 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       trouble(
         `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run thurcast rentals watchdog`,
       );
+      undeleted.add(record);
       await forgetSecrets(record);
       return false;
     }
+    undeleted.delete(record);
     close(record, ended);
     await forgetSecrets(record);
     return true;
@@ -501,9 +507,13 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       const unreadable = readTheSettingsAgain();
       if (unreadable) return refused(group, `no instance was created: ${unreadable}`);
       const tried = await rentNow(group, jobs, probePath, asked);
-      if (!("tryAgain" in tried)) return tried;
-      if (!mayWait) return refused(group, tried.tryAgain, tried.record);
-      if (attempts === 1) for (const session of [...sessions.values()]) await release(session, "drained");
+      if (!("tryAgain" in tried)) {
+        if ("held" in tried) takesTheStop();
+        return tried;
+      }
+      if (!mayWait || takesTheStop()) return refused(group, tried.tryAgain, tried.record);
+      const kept = await deleteEveryMachine();
+      if (kept) return refused(group, `${tried.tryAgain}; the run does not wait while ${kept} may still be billed`);
       const until = since + gpuWaitSeconds(rentals) * 1000;
       const wait = { ...firstWait(group, since), until: new Date(until).toISOString(), attempts };
       waits.set(idOf(group), wait);
@@ -523,6 +533,15 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         return refused(group, `no ${group.spec.gpu_type} was rented: ${ended}`, tried.record);
       }
     }
+  }
+
+  async function deleteEveryMachine(): Promise<string | undefined> {
+    for (const session of [...sessions.values()]) await release(session, "drained");
+    for (let attempt = 1; undeleted.size > 0 && attempt < DELETE_ATTEMPTS; attempt += 1) {
+      await sleep(DELETE_RETRY_PAUSE_MS * attempt);
+      for (const record of [...undeleted]) await remove(record, "drained");
+    }
+    return undeleted.size === 0 ? undefined : [...undeleted].map(({ name }) => name).join(", ");
   }
 
   function readTheSettingsAgain(): string | undefined {
@@ -681,9 +700,12 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       });
     } catch (error) {
       if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
-      const left = await deleteByName(provider, record.name).catch((failure: unknown) =>
-        failure instanceof ProviderError ? undefined : Promise.reject(failure),
-      );
+      const isOutOfStock = error instanceof OutOfStock && isAnswer(error);
+      const left = isOutOfStock
+        ? 0
+        : await deleteByName(provider, record.name).catch((failure: unknown) =>
+            failure instanceof ProviderError ? undefined : Promise.reject(failure),
+          );
       const { secrets } = record;
       await forgetSecrets(record);
       const answered = !(error instanceof ProviderError) || isAnswer(error);
@@ -695,7 +717,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         );
         return { held: `no instance was created: ${error.message}`, record };
       }
-      if (error instanceof OutOfStock && left === 0) {
+      if (isOutOfStock) {
         if (earlier) writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
         else close(record, "refused", record.created_at);
         return { passed: error.message, why: "out of stock", record };

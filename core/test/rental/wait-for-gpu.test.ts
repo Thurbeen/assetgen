@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { StepsReport } from "../../src/steps.ts";
@@ -249,4 +249,30 @@ test("a dry run leaves a stopped batch out unless it is asked for by name", asyn
     cliJson<DryRun>(world, "run", "--dry-run", ...only).report.rentals.map(({ batch }) => batch);
   assert.deepEqual(planned(), ["b2"]);
   assert.deepEqual(planned("--batch", "b1"), ["b1"]);
+});
+
+test("no run waits while an idle machine cannot be deleted, and one refusal to delete it is tried again", async (t) => {
+  const stuck = await twoBatches(t, { idleWindowSeconds: 600 });
+  await stuck.provider.behave({ refuse_create: NO_STOCK, refuse_delete: true });
+  assert.equal(await stuck.run.exited, 1);
+  assert.equal(waitsFor(stuck.world, "b2"), false);
+
+  const once = await twoBatches(t, { idleWindowSeconds: 600 });
+  await once.provider.behave({ refuse_create: NO_STOCK, refuse_deletes: 1 });
+  await until(() => waitsFor(once.world, "b2"), "the second batch to wait");
+  assert.deepEqual((await once.provider.state()).pods, []);
+  assert.equal(cli(once.world, "rentals", "stop-waiting").code, 0);
+  await once.run.exited;
+});
+
+test("a stop asked for during an attempt that fails for another reason does not reach the next batch", async (t) => {
+  const { world, provider, run } = await waiting(t, { gpuRetrySeconds: 1 });
+  addBatch(world, rentedBatch("b2", ["barrel"]));
+  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, create_delay_ms: 1000 });
+  const before = await asked(provider);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  cli(world, "rentals", "stop-waiting");
+  await run.exited;
+  assert.ok((await asked(provider)) > before);
+  assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
 });

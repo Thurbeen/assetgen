@@ -144,6 +144,7 @@ const RentalSettings = Type.Object(
     gpuWaitSeconds: Type.Optional(
       Type.Unsafe<number>({
         ...Seconds,
+        maximum: 604800,
         description:
           "the longest a run started on the dashboard, or with --wait-for-gpu, waits for a GPU type the provider has none of; 43200 when absent",
       }),

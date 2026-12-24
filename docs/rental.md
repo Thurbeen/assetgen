@@ -145,7 +145,7 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 ```
 
 - Two answers of RunPod are waited for: no instances are available, and the free machine lacks the resources for the pod. Any other refusal ends the wait, as it ends a run. A price RunPod does not answer for a moment (no connection, 429 or 5xx) is asked again. With two accounts or more, one that refuses for another reason is left out for the rest of the wait.
-- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. Before each attempt the settings, the price, the ceilings and the batch limit are read again, and one that no longer allows the machine ends the wait.
+- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings and what is left of the batch limit. One that no longer allows the machine ends the wait.
 - One attempt runs at a time, so a wait ends with one machine at most. The attempts share one instance record and publish one `thurcast.rental.waiting` event.
 - **Stop waiting** on the Activity page, or `rentals stop-waiting`, ends it. The batch stays in the queue and the next run asks again. Once a machine is found there is no wait to stop, and the page shows the machine instead.
 - The run is a process of its own. A restart of the dashboard leaves it waiting, and one that was killed is shown as ended.
