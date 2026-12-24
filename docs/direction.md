@@ -65,7 +65,7 @@ For each asset, a picture is either style or the subject. Style is the default, 
 | | Subject | Style pictures and direction |
 | --- | --- | --- |
 | Give | silhouette, proportions, parts, pose, colours | materials, paint, light, detail and finish |
-| Sent to the image model as | the still, first, with its main colours named in the prompt | a swatch: the still in greyscale, cut into tiles and shuffled |
+| Sent to the image model as | the still, first, with its main colours named in the prompt when its background is plain | a swatch: the still in greyscale, cut into tiles and shuffled |
 | Left out | | the direction's palette, and what a picture's `palette` and `shape` would lend |
 
 ```sh
@@ -73,6 +73,8 @@ thurcast asset create golem --kind character --prompt "A broad golem" --use 1f0c
 ```
 
 The subject's colours win over the direction's palette, here and when a picked design is drawn again. The subject counts as one of the three pictures, a GIF gives its first still only, and a written idea cannot be a subject. In New asset and in the Asset list's Change dialog, Subject lists the ticked pictures. A row of the list takes `"subject": "ID"`, and `thurcast asset edit-proposal ID --subject ""` clears it. Came from and the provenance of an image name the subject.
+
+The colours are read from what differs from the background. A near-white figure on white loses its body colour in that list, and a gap the figure encloses adds the background's colour. Put the figure on a plain background of a clearly different colour. With scenery, or a figure that fills the frame, no colour is named and the prompt only asks to keep them.
 
 The figure also keeps the subject's pose, so the project's rig-ready pose is not asked for: draw the subject in the pose you want, or use the [rig pose](rig.md) step later.
 
