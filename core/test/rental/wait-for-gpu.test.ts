@@ -242,7 +242,7 @@ test("a provider that does not answer for a moment does not end the wait", async
 });
 
 test("a dry run leaves a stopped batch out unless it is asked for by name", async (t) => {
-  const { world } = await withoutStock(t);
+  const { world } = await withoutStock(t, { prices: { [RTX_4090]: 0.89 } });
   addBatch(world, rentedBatch("b2", ["barrel"]));
   assert.equal(cli(world, "stop", "--batch", "b1", "--reason", "another one takes its place").code, 0);
   const planned = (...only: string[]) =>
