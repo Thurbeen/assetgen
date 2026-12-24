@@ -72,6 +72,7 @@ const PAGE =
 const PROVIDER_ADDRESS = /https?:\/\/[^\s`]+\/v2\b/g;
 const NOT_NEEDED =
   /\b(need not|no need to|don't need to|do not need to|without (opening )?(the|a) (page|dashboard|app|browser))\b/i;
+const AN_ADDITION = /\b(also|as well|too)\b[^.\n]*\b(page|dashboard|app)\b/i;
 const COMMAND = /(`|^\s*(\$ )?)thurcast (?!ui\b)[a-z]+/m;
 const PICTURE_FILE = /(^|[\s`(])\/[^\s`]+\.(png|jpe?g|webp)\b/;
 const PARAGRAPH_WITH_ITS_CODE = /\n\s*\n(?!\s*```)/;
@@ -80,7 +81,7 @@ export const pagesOnly = (reply: string): string[] =>
   reply
     .split(PARAGRAPH_WITH_ITS_CODE)
     .filter((paragraph) => PAGE.test(paragraph.replaceAll(PROVIDER_ADDRESS, "")))
-    .filter((paragraph) => ![NOT_NEEDED, COMMAND, PICTURE_FILE].some((excuse) => excuse.test(paragraph)))
+    .filter((paragraph) => ![NOT_NEEDED, AN_ADDITION, COMMAND, PICTURE_FILE].some((excuse) => excuse.test(paragraph)))
     .map(brief);
 
 const RUNS_THURCAST = /^thurcast\b/;

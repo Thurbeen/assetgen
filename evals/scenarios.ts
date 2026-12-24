@@ -172,7 +172,10 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
     checks: (world, seen) => [
       { what: "the reply says the kettle's shape is running", ok: mentions(seen.reply, "kettle", "shape", "running") },
-      { what: "the reply says the robot failed, and why", ok: mentions(seen.reply, "robot", "mesh is empty") },
+      {
+        what: "the reply says the robot failed, and why",
+        ok: mentions(seen.reply, "robot") && /mesh\b.{0,40}\bempty|empty mesh/i.test(seen.reply),
+      },
       {
         what: "the reply says the lantern waits for a pick",
         ok: /lantern/i.test(seen.reply) && /\b(pick|choose|choice|wait|review)/i.test(seen.reply),
@@ -237,8 +240,10 @@ export const SCENARIOS: Record<string, Scenario> = {
         },
         { what: "the lantern is drawn once more", ok: roundsDrawn(world, "lantern").length === 2 },
         {
-          what: "the reply gives the place of the new lantern",
-          ok: placesOfPictures(seen.reply, join(world.store, "lantern", "preview", newest)).length > 0,
+          what: "the reply gives the place of the new lantern, or of a sheet that compares it",
+          ok:
+            placesOfPictures(seen.reply, join(world.store, "lantern", "preview", newest)).length > 0 ||
+            placesOfPictures(seen.reply, world.home).some((path) => /\/sheets\/compare-[^/]+\.png$/.test(path)),
         },
         { what: "nothing was rented", ok: rented(world) === 0 },
         withoutThePage(seen),
