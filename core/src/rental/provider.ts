@@ -8,6 +8,7 @@ export type Instance = {
   status: InstanceStatus;
   pricePerHour: number;
   createdAt: string;
+  stopAt: string | null;
   endpoints: Record<number, string>;
 };
 
@@ -17,6 +18,9 @@ export type InstanceRequest = {
   gpuType: string;
   gpuCount: number;
   port: number;
+  stopAt: string;
+  command?: string[];
+  minRamGb?: number;
   diskGb?: number;
   cloud?: Cloud;
   volume?: { id: string; path: string };

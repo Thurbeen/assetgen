@@ -28,7 +28,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | `rentals.minComputeShare` | none | A batch whose compute share of its billed seconds is under this (0 to 1) opens a finding. |
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
 | `rentals.startTimeoutSeconds` | `600` | How long a new instance may take before its worker answers; past it, it is deleted. |
-| `rentals.maxInstanceSeconds` | none | The watchdog deletes an instance older than this, even while its runner still runs. Set it: below the budget ceiling, it is the only limit on a job that hangs. |
+| `rentals.maxInstanceSeconds` | 14400 | The most seconds an instance may exist. The provider is told to stop it then, the runner deletes it, and so does the watchdog. |
 | `rentals.pollMs` | `1000` | How often a starting instance is asked for its state. |
 | `rentals.baseUrl` | `https://api.runpod.io/v2` | Version 2 only: the API of the one RunPod account. The API key is sent to whatever URL is set here. |
 | `rentals.prices` | none | USD per hour for one GPU, by RunPod GPU type id. Read only by the dry run. |
@@ -103,10 +103,13 @@ A stage with `"placement": "rented"` runs on a rented instance. Its worker in th
 
 - **Whole batch first.** No instance is created while a job of the stage still waits on a local stage, another worker or an approval. One instance then serves every job of the stage.
 - **Budget guard.** Spend is each instance's seconds, from just before creation to deletion, times its price; an instance with no deletion on record counts up to now. Creation is refused when spent plus projected (`startup_seconds + jobs × seconds_per_job`) passes the ceiling; the jobs stay `waiting` and `run` exits 1. Once an instance answers, a timer deletes it when the remaining budget runs out, whatever the runner is doing. Each timer counts only its own instance, so two instances kept alive together by an idle window can pass the ceiling.
+- **Batch limit.** `max_cost` in a worker's `rental` block is the most its instances may cost for that batch, over every run of it. Creation is refused past it, and the timer deletes the instance when it is reached, whatever is left under the store's ceiling.
+- **Maximum age.** No instance lives longer than `rentals.maxInstanceSeconds`, 4 hours when it is absent. Its jobs that did not run wait for the next `run`.
+- **A stop that needs no runner.** Every instance is created with a stop time: its maximum age, or the moment the money left under the ceilings and the batch limit runs out, whichever is first. RunPod stops the pod at that time (`stopAt`) even when the runner and its machine are dead. A stopped pod is not billed for its GPU, and spend stops counting two minutes after the stop time. An instance whose provider does not confirm the stop time is deleted before any job is sent.
 - **Transfers.** Inputs go up and outputs come back over HTTP, each checked against its sha256 and tried three times. A job whose outputs do not come back whole fails and nothing of it is kept.
 - **Deletion.** The instance is deleted once no job of its batch can start, after `idleWindowSeconds`. An instance the provider will not delete keeps counting as spend and makes `run` exit 1.
 - **Interruption.** RunPod's API has no spot instances. Any loss of the instance fails the job it ran; the next `run` rents again, and the job keys mean only that job runs again.
-- **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance running until the next `run` or the watchdog deletes it.
+- **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
 - **Local batches.** A run asks the provider nothing unless the queue holds a rented stage or an instance has no deletion on record.
 
 ## The watchdog
@@ -126,7 +129,7 @@ Every instance is named `thurcast-<store id>-<batch>-<worker>-<time>`, and its r
 node src/cli.ts run --dry-run --store ~/assets [--batch NAME]
 ```
 
-It prints, per batch and worker, the instance it would create, the projected seconds and cost, and what is already spent of the ceiling. It reads prices from `rentals.prices` and asks the provider nothing, so it works with rentals disabled. A GPU type the table does not list is an error.
+It prints, per batch and worker, the instance it would create, the projected seconds and cost, and what is already spent of the ceiling. It reads prices from `rentals.prices`, else from `price_per_hour` in the worker's `rental` block, and asks the provider nothing, so it works with rentals disabled. A GPU type neither lists is an error.
 
 ## The utilisation record
 

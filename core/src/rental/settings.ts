@@ -26,6 +26,7 @@ export const SETTINGS_FILE = "_pipeline/settings.json";
 
 const DEFAULT_START_TIMEOUT_SECONDS = 600;
 const DEFAULT_POLL_MS = 1000;
+const DEFAULT_MAX_INSTANCE_SECONDS = 4 * 3600;
 
 export class RentalRefusal extends Error {}
 
@@ -185,6 +186,8 @@ export function providerFor(rentals: RentalSettings | undefined, env: NodeJS.Pro
 export const idleWindowMs = (rentals: RentalSettings) => (rentals.idleWindowSeconds ?? 0) * 1000;
 export const startTimeoutMs = (rentals: RentalSettings) =>
   (rentals.startTimeoutSeconds ?? DEFAULT_START_TIMEOUT_SECONDS) * 1000;
+export const maxInstanceSeconds = (rentals: RentalSettings) =>
+  rentals.maxInstanceSeconds ?? DEFAULT_MAX_INSTANCE_SECONDS;
 export const pollMs = (rentals: RentalSettings) => rentals.pollMs ?? DEFAULT_POLL_MS;
 
 export const agentCapOf = (store: string): number => readSettings(store).rentals?.agentCap ?? 0;

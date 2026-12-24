@@ -24,6 +24,7 @@ export function fakeProvider(options: ProviderOptions): Provider {
         status: "running",
         pricePerHour: CONTRACT_GPU.secure * request.gpuCount,
         createdAt: new Date().toISOString(),
+        stopAt: request.stopAt,
         endpoints: { [request.port]: `${options.baseUrl}/instances/${id}` },
       };
       instances.set(id, instance);

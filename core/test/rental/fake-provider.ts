@@ -14,6 +14,7 @@ export type FakeBehaviour = {
   prices: Record<string, { secure: number; community: number }>;
   cut_transfers: number;
   cut_input_transfers: number;
+  ignore_stop_at: boolean;
 };
 
 export type FakePodView = {
@@ -59,7 +60,20 @@ type Pod = FakePodView & {
 const API_KEY = process.argv[2] ?? "test-key";
 const IDLE_CONNECTION_KEPT_MS = 10 * 60 * 1000;
 const HOST = "127.0.0.1";
-const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
+const MAX_TIMER_MS = 2 ** 31 - 1;
+const CREATE_FIELDS = new Set([
+  "name",
+  "image",
+  "gpu",
+  "cloud",
+  "ports",
+  "disk",
+  "env",
+  "mounts",
+  "dataCenterIds",
+  "stopAt",
+  "args",
+]);
 
 const behaviour: FakeBehaviour = {
   start_delay_ms: 0,
@@ -70,6 +84,7 @@ const behaviour: FakeBehaviour = {
   prices: {},
   cut_transfers: 0,
   cut_input_transfers: 0,
+  ignore_stop_at: false,
 };
 const pods = new Map<string, Pod>();
 const state: Omit<FakeState, "pods"> = {
@@ -239,6 +254,14 @@ function addPod(body: Record<string, unknown>): Pod {
   };
   pods.set(pod.id, pod);
   if (!behaviour.never_start) setTimeout(() => start(pod), behaviour.start_delay_ms);
+  if (body["stopAt"] !== undefined && !behaviour.ignore_stop_at)
+    setTimeout(
+      () => {
+        stopWorker(pod);
+        pod.status = "EXITED";
+      },
+      Math.min(Date.parse(String(body["stopAt"])) - Date.now(), MAX_TIMER_MS),
+    ).unref();
   return pod;
 }
 
@@ -262,6 +285,7 @@ function podDocument(pod: Pod, withRuntime: boolean) {
     env: {},
     createdAt: pod.createdAt,
     startedAt: pod.startedAt,
+    stopAt: behaviour.ignore_stop_at ? null : (pod.body["stopAt"] ?? null),
     runtime:
       withRuntime && pod.status === "RUNNING"
         ? { uptime: 1, gpus: [], cpu: { util: 0 }, memory: { util: 0 }, ports }
@@ -277,6 +301,8 @@ function createProblems(body: Record<string, unknown>): string[] {
   if (typeof body["image"] !== "string") problems.push("image: required unless templateId is set");
   const gpu = body["gpu"] as { id?: unknown } | undefined;
   if (typeof gpu?.id !== "string") problems.push("gpu.id: required");
+  if (body["stopAt"] !== undefined && !(Date.parse(String(body["stopAt"])) > Date.now()))
+    problems.push("stopAt: must be in the future");
   return problems;
 }
 

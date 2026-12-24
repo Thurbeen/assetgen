@@ -12,6 +12,7 @@ const request = {
   gpuType: RTX_4090,
   gpuCount: 1,
   port: 8188,
+  stopAt: new Date(Date.now() + 3_600_000).toISOString(),
 };
 
 async function untilRunning(provider: ReturnType<typeof runpod>, id: string) {

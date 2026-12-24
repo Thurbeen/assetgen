@@ -151,6 +151,29 @@
                 "minimum": 0,
                 "description": "the estimate of the seconds one job takes, for the projected cost"
               },
+              "price_per_hour": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the listed price of one GPU when the batch was built, in USD per hour, for the projected cost of a dry run when rentals.prices has none; a run asks the provider"
+              },
+              "max_cost": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "the most this worker's instances may cost for the batch, in USD, over every run of it; only the ceilings of the store and the account apply when absent"
+              },
+              "command": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "description": "the command the container starts with; the image's own when absent"
+              },
+              "min_ram_gb": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "the least system memory of the instance; any when absent"
+              },
               "disk_gb": {
                 "type": "integer",
                 "minimum": 1

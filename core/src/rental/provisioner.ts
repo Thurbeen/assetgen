@@ -4,7 +4,7 @@ import type { StagePlan } from "../runner/plan.ts";
 import { ensureStoreId, storeIdOf } from "../runner/queue.ts";
 import type { Batch, BatchState } from "../runner/schema.ts";
 import { JobFailure, type Transferred } from "../runner/transport.ts";
-import { overCeiling, projectedSeconds, usd } from "./budget.ts";
+import { batchLimitName, overCeiling, projectedSeconds, usd } from "./budget.ts";
 import { accountKey, accountOfRecord, accountsOf, orderedAccounts } from "./accounts.ts";
 import {
   billedSeconds,
@@ -13,6 +13,7 @@ import {
   readInstance,
   readInstances,
   spent,
+  spentByGroup,
   spentIn,
   writeInstance,
 } from "./ledger.ts";
@@ -22,6 +23,7 @@ import type { GpuSample, RentalAccount, RentalInstance, RentalSettings, RentalSp
 import {
   connect,
   idleWindowMs,
+  maxInstanceSeconds,
   missingSetting,
   pollMs,
   providerOf,
@@ -59,9 +61,13 @@ type Session = {
   url: string;
   given: AbortController;
   idleSince?: number;
-  ceilingTimer?: NodeJS.Timeout;
-  ceilingReason?: string;
+  limitTimer?: NodeJS.Timeout;
+  limitReason?: string;
 };
+
+const INTERRUPTING = new Set<InstanceEnd>(["interrupted", "stopped", "max-age"]);
+
+type Ceiling = { name: string; ceiling: number; spent: () => number };
 
 const IDLE_CHECK_MS = 50;
 const WORKER_PROBE_TIMEOUT_MS = 5000;
@@ -115,6 +121,9 @@ const idOf = (group: RentedGroup) => `${group.batch.name}/${group.worker}`;
 const instancePrefix = (storeId: string) => `thurcast-${storeId}-`;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const MS_PER_HOUR = 3_600_000;
+
+const isNoLaterThan = (taken: string | null, asked: string) =>
+  taken !== null && Date.parse(taken) <= Date.parse(asked) + 1000;
 
 async function answers(url: string): Promise<boolean> {
   try {
@@ -184,17 +193,41 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   const providerOfRecord = (record: RentalInstance) => providerIn(accountOf(record));
   const spentBy = (account: string) => spentIn(readInstances(store), accountOf, account, Date.now());
 
-  const ceilingsOf = (account: RentalAccount) => [
+  const ceilingsOverEveryAccount = ({ batch, worker, spec }: RentedGroup): Ceiling[] => [
     { name: "rentals.ceiling", ceiling: rentals.ceiling ?? 0, spent: () => spent(store, Date.now()) },
+    ...(spec.max_cost === undefined
+      ? []
+      : [
+          {
+            name: batchLimitName(batch.name),
+            ceiling: spec.max_cost,
+            spent: () => spentByGroup(store, batch.name, worker, Date.now()),
+          },
+        ]),
+  ];
+
+  const ceilingsOf = (group: RentedGroup, account: RentalAccount): Ceiling[] => [
+    ...ceilingsOverEveryAccount(group),
     ...(account.ceiling === undefined
       ? []
       : [{ name: `the ceiling of account ${account.id}`, ceiling: account.ceiling, spent: () => spentBy(account.id) }]),
   ];
 
-  const overAny = (account: RentalAccount, projected: number): string | undefined =>
-    ceilingsOf(account)
+  const overAny = (ceilings: Ceiling[], projected: number): string | undefined =>
+    ceilings
       .map(({ name, ceiling, spent }) => overCeiling({ name, ceiling, spent: spent(), projected }))
       .find((over) => over !== undefined);
+
+  const nearestCeiling = (group: RentedGroup, account: RentalAccount, pricePerHour: number) =>
+    ceilingsOf(group, account)
+      .map(({ name, ceiling, spent }) => ({
+        name,
+        ceiling,
+        leftMs: pricePerHour === 0 ? Infinity : Math.max(0, ((ceiling - spent()) / pricePerHour) * MS_PER_HOUR),
+      }))
+      .reduce((soonest, each) => (each.leftMs < soonest.leftMs ? each : soonest));
+
+  const oldestAt = (record: RentalInstance) => Date.parse(record.created_at) + maxInstanceSeconds(rentals) * 1000;
 
   const rentalEvent = (subject: string, batch: string, state: string, data: object): RunnerEvent => ({
     type: `thurcast.rental.${state}`,
@@ -311,7 +344,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     await remove(session.record, ended);
     note(
       session.group,
-      ended === "drained" ? "drained" : ended === "interrupted" || ended === "stopped" ? "interrupted" : "refused",
+      ended === "drained" ? "drained" : INTERRUPTING.has(ended) ? "interrupted" : "refused",
       session.record,
       reason,
     );
@@ -321,41 +354,41 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     if (sessions.get(idOf(session.group)) !== session) return Promise.resolve();
     sessions.delete(idOf(session.group));
     releasedRecords.set(idOf(session.group), session.record);
-    clearTimeout(session.ceilingTimer);
+    clearTimeout(session.limitTimer);
     const released = deleteAndNote(session, ended, reason);
     releasing.add(released);
     return released.finally(() => releasing.delete(released));
   }
 
-  function deleteAtTheCeiling(session: Session) {
-    const price = session.record.price_per_hour;
-    const [first, ...others] = ceilingsOf(session.account).map(({ name, ceiling, spent }) => ({
-      name,
-      ceiling,
-      leftMs: price === 0 ? Infinity : ((ceiling - spent()) / price) * MS_PER_HOUR,
-    }));
-    const nearest = others.reduce(
-      (soonest, each) => (each.leftMs < soonest.leftMs ? each : soonest),
-      first ?? { name: "", ceiling: 0, leftMs: Infinity },
-    );
-    const { name, ceiling, leftMs } = nearest;
-    if (leftMs > MAX_TIMER_MS) return;
-    session.ceilingTimer = setTimeout(
-      () => {
-        const reason = `${name} ${usd(ceiling)} was reached: the instance ${session.id} was deleted, with any job it was running`;
-        session.ceilingReason = reason;
-        endedIn.set(idOf(session.group), reason);
-        session.given.abort();
-        void release(session, "budget", reason).catch((error: unknown) =>
-          trouble(`the instance ${session.id} was not deleted at the ceiling: ${(error as Error).message}`),
-        );
-      },
-      Math.max(leftMs, 0),
-    );
+  const tooOld = (id: string) =>
+    `the instance ${id} reached its maximum age of ${maxInstanceSeconds(rentals)} s: it was deleted, with any job it was running`;
+
+  function deleteAtItsLimit(session: Session) {
+    const { name, ceiling, leftMs } = nearestCeiling(session.group, session.account, session.record.price_per_hour);
+    const ageLeftMs = Math.max(0, oldestAt(session.record) - Date.now());
+    const [ended, reason]: [InstanceEnd, string] =
+      ageLeftMs < leftMs
+        ? ["max-age", tooOld(session.id)]
+        : [
+            "budget",
+            `${name} ${usd(ceiling)} was reached: the instance ${session.id} was deleted, with any job it was running`,
+          ];
+    const limitInMs = Math.min(ageLeftMs, leftMs);
+    if (limitInMs > MAX_TIMER_MS) return;
+    session.limitTimer = setTimeout(() => {
+      session.limitReason = reason;
+      endedIn.set(idOf(session.group), reason);
+      session.given.abort();
+      void release(session, ended, reason).catch((error: unknown) =>
+        trouble(`the instance ${session.id} was not deleted at its limit: ${(error as Error).message}`),
+      );
+    }, limitInMs);
   }
 
   async function untilTheWorkerAnswers(
+    group: RentedGroup,
     account: RentalAccount,
+    record: RentalInstance,
     instance: Instance,
     port: number,
     probePath: string,
@@ -363,12 +396,13 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     const deadline = Date.now() + startTimeoutMs(rentals);
     for (;;) {
       if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
-      const reached = ceilingsOf(account).find(({ ceiling, spent }) => spent() >= ceiling);
+      const reached = ceilingsOf(group, account).find(({ ceiling, spent }) => spent() >= ceiling);
       if (reached)
         return {
           problem: `${reached.name} ${usd(reached.ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
           ended: "budget",
         };
+      if (Date.now() >= oldestAt(record)) return { problem: tooOld(instance.id), ended: "max-age" };
       const now = await providerIn(account.id)
         .getInstance(instance.id)
         .catch((error: unknown) => (error instanceof ProviderError ? instance : Promise.reject(error)));
@@ -437,9 +471,9 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     }
     const seconds = projectedSeconds(spec, jobs);
     const projected = costOfSeconds(pricePerHour, seconds);
-    const overStore = overCeiling({ ceiling: rentals.ceiling ?? 0, spent: spent(store, Date.now()), projected });
-    if (overStore) return { stop: overStore };
-    const overAccount = overAny(account, projected);
+    const overEverywhere = overAny(ceilingsOverEveryAccount(group), projected);
+    if (overEverywhere) return { stop: overEverywhere };
+    const overAccount = overAny(ceilingsOf(group, account), projected);
     if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain` };
 
     const record: RentalInstance = {
@@ -468,6 +502,9 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       close(record, "stopped", record.created_at);
       return { held: "the runner was stopped", record };
     }
+    const stopAt = new Date(
+      Math.min(oldestAt(record), Date.now() + nearestCeiling(group, account, pricePerHour).leftMs),
+    ).toISOString();
     let instance: Instance;
     try {
       instance = await provider.createInstance({
@@ -476,6 +513,9 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         gpuType: spec.gpu_type,
         gpuCount: count,
         port: spec.port,
+        stopAt,
+        ...(spec.command === undefined ? {} : { command: spec.command }),
+        ...(spec.min_ram_gb === undefined ? {} : { minRamGb: spec.min_ram_gb }),
         ...(spec.disk_gb === undefined ? {} : { diskGb: spec.disk_gb }),
         ...(spec.cloud === undefined ? {} : { cloud: spec.cloud }),
         ...(spec.volume === undefined ? {} : { volume: spec.volume }),
@@ -497,13 +537,22 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     }
     record.id = instance.id;
     if (instance.pricePerHour > 0) record.price_per_hour = instance.pricePerHour;
+    const stopTaken = isNoLaterThan(instance.stopAt, stopAt);
+    if (stopTaken) record.stop_at = stopAt;
     save(record);
+    if (!stopTaken) {
+      await remove(record, "refused");
+      return {
+        held: `the instance ${instance.id} was deleted: ${provider.name} did not take the stop time ${stopAt}, so nothing would stop it if this machine died`,
+        record,
+      };
+    }
     if (stopping) {
       await remove(record, "stopped");
       return { held: "the runner was stopped", record };
     }
 
-    const started = await untilTheWorkerAnswers(account, instance, spec.port, probePath);
+    const started = await untilTheWorkerAnswers(group, account, record, instance, spec.port, probePath);
     if ("problem" in started) {
       await remove(record, started.ended);
       return { held: started.problem, record };
@@ -520,7 +569,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     };
     sessions.set(idOf(group), session);
     releasedRecords.delete(idOf(group));
-    deleteAtTheCeiling(session);
+    deleteAtItsLimit(session);
     return { url: started.url, pollMs: spec.poll_ms };
   }
 
@@ -554,7 +603,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       (storeId !== undefined && name.startsWith(instancePrefix(storeId))) ||
       everyOpen.some((record) => record.name === name);
     const swept: Swept[] = [];
-    const maxSeconds = rentals.maxInstanceSeconds;
+    const maxSeconds = maxInstanceSeconds(rentals);
     for (const instance of all.filter(({ name }) => ours(name))) {
       const record = records.find((known) => known.name === instance.name);
       const age = (Date.now() - Date.parse(record?.created_at ?? instance.createdAt)) / 1000;
@@ -566,7 +615,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
             ? "its record says it was deleted"
             : states.get(record.batch) !== "running"
               ? `its batch ${record.batch} is not running`
-              : maxSeconds !== undefined && age > maxSeconds
+              : age > maxSeconds
                 ? `it is older than rentals.maxInstanceSeconds (${maxSeconds} s)`
                 : undefined;
       if (reason === undefined) continue;
@@ -635,8 +684,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       try {
         return await run(session.given.signal);
       } catch (error) {
-        if (session.ceilingReason === undefined) throw error;
-        throw new JobFailure(session.ceilingReason);
+        if (session.limitReason === undefined) throw error;
+        throw new JobFailure(session.limitReason);
       }
     },
 
@@ -647,7 +696,10 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const session = sessions.get(idOf(group));
       const ofGroup = plansOfGroup(group, plans);
       if (session) {
-        const over = overAny(session.account, costOfSeconds(session.record.price_per_hour, group.spec.seconds_per_job));
+        const over = overAny(
+          ceilingsOf(group, session.account),
+          costOfSeconds(session.record.price_per_hour, group.spec.seconds_per_job),
+        );
         if (!over) return { url: session.url, pollMs: group.spec.poll_ms };
         const reason = `the instance ${session.id} was deleted before the next job: ${over}`;
         await release(session, "budget", reason);
@@ -687,7 +739,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       const instance = await providerIn(session.account.id)
         .getInstance(session.id)
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
-      if (session.ceilingReason !== undefined) return session.ceilingReason;
+      if (session.limitReason !== undefined) return session.limitReason;
       const status = instance === "unreachable" ? "the provider cannot be reached" : (instance?.status ?? "deleted");
       if (status === "running" && (await answers(session.url))) return undefined;
       const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? "its worker stopped answering" : status}); the next run rents again and repeats only the job it was running`;

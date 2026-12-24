@@ -42,6 +42,7 @@ const Pod = Type.Object({
   status: Type.Enum(Object.keys(STATUS)),
   cost: Type.Number({ minimum: 0 }),
   createdAt: Type.String(),
+  stopAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   runtime: Type.Optional(Type.Union([Type.Object({ ports: Type.Optional(Type.Array(Port)) }), Type.Null()])),
 });
 
@@ -71,6 +72,7 @@ function instanceOf(pod: Static<typeof Pod>): Instance {
     status: STATUS[pod.status] ?? "failed",
     pricePerHour: pod.cost,
     createdAt: pod.createdAt,
+    stopAt: pod.stopAt ?? null,
     endpoints,
   };
 }
@@ -80,15 +82,42 @@ function listedInstanceOf(listed: Static<typeof ListedPod>): Instance {
     return instanceOf(parse(Pod, listed, "a listed pod"));
   } catch (error) {
     if (!(error instanceof ContractError)) throw error;
-    return { id: listed.id, name: listed.name, status: "failed", pricePerHour: 0, createdAt: "", endpoints: {} };
+    return {
+      id: listed.id,
+      name: listed.name,
+      status: "failed",
+      pricePerHour: 0,
+      createdAt: "",
+      stopAt: null,
+      endpoints: {},
+    };
   }
 }
 
-const createBody = ({ name, image, gpuType, gpuCount, port, diskGb, cloud, volume, env }: InstanceRequest) => ({
+const createBody = ({
   name,
   image,
-  gpu: { id: gpuType, count: gpuCount },
+  gpuType,
+  gpuCount,
+  port,
+  stopAt,
+  command,
+  minRamGb,
+  diskGb,
+  cloud,
+  volume,
+  env,
+}: InstanceRequest) => ({
+  name,
+  image,
+  gpu: {
+    id: gpuType,
+    count: gpuCount,
+    ...(minRamGb === undefined ? {} : { minRamPerGpu: Math.ceil(minRamGb / gpuCount) }),
+  },
   ports: [`${port}/tcp`],
+  stopAt,
+  ...(command === undefined ? {} : { args: JSON.stringify({ cmd: command }) }),
   ...(cloud === undefined ? {} : { cloud }),
   ...(diskGb === undefined ? {} : { disk: diskGb }),
   ...(env === undefined ? {} : { env }),

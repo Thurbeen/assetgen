@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { legacyAccountId, orderedAccounts } from "./rental/accounts.ts";
+import { billedSeconds, costOfSeconds } from "./rental/ledger.ts";
 import { readSettings as readRentalSettings } from "./rental/settings.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
@@ -49,8 +50,6 @@ export type RentalsReport = {
   accounts: AccountSpend[];
 };
 
-const SECONDS_PER_HOUR = 3600;
-
 type Raw = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is Raw => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -82,10 +81,12 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
   const price = number(raw.price_per_hour);
   const runningAt = textOrNull(raw.running_at);
   const deletedAt = textOrNull(raw.deleted_at);
+  const stopAt = text(raw.stop_at);
   if (!name || !batch || !createdAt || price === undefined || runningAt === undefined || deletedAt === undefined)
     return undefined;
-  if ([createdAt, runningAt, deletedAt].some((at) => at !== null && Number.isNaN(Date.parse(at)))) return undefined;
-  const seconds = Math.max(0, ((deletedAt === null ? now : Date.parse(deletedAt)) - Date.parse(createdAt)) / 1000);
+  if ([createdAt, runningAt, deletedAt, stopAt ?? null].some((at) => at !== null && Number.isNaN(Date.parse(at))))
+    return undefined;
+  const seconds = billedSeconds({ created_at: createdAt, deleted_at: deletedAt, stop_at: stopAt }, now);
   const state: RentalState = deletedAt !== null ? "deleted" : runningAt === null ? "starting" : "running";
   return {
     name,
@@ -103,7 +104,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     deleted_at: deletedAt,
     state,
     seconds,
-    cost: (price * seconds) / SECONDS_PER_HOUR,
+    cost: costOfSeconds(price, seconds),
     jobs: number(raw.jobs) ?? 0,
     forgotten: state !== "deleted" && !runningBatches.has(batch),
     transfers: transfersOf(raw.transfers),
