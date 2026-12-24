@@ -205,7 +205,7 @@ describe("Review shows one decision at a time on a lit stage", {
     assert.ok(shown.approveFirst && shown.nextAbove, JSON.stringify(shown));
   });
 
-  test("a progress bar counts the gate's decided items out of its total and moves as the user decides", async () => {
+  test("a progress bar counts the gate's decided items out of its total and moves when a decision is written", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
     const progress = () =>
@@ -216,10 +216,20 @@ describe("Review shows one decision at a time on a lit stage", {
     const waiting = await browser.evaluate<string>(
       `document.querySelector('[data-gate-tab][aria-pressed="true"] em').textContent`,
     );
-    assert.deepEqual(await progress(), { now: "0", max: waiting, label: `0 of ${waiting} decided` });
+    const total = String(WAITING.length);
+    const decided = WAITING.length - Number(waiting);
+    assert.deepEqual(await progress(), { now: `${decided}`, max: total, label: `${decided} of ${total} decided` });
     await browser.key("a");
-    await browser.until(`document.querySelector('.rv-prog')?.getAttribute('aria-valuenow') === '1'`, "one decided");
-    assert.deepEqual(await progress(), { now: "1", max: waiting, label: `1 of ${waiting} decided` });
+    await browser.decisionWritten();
+    await browser.until(
+      `document.querySelector('.rv-prog')?.getAttribute('aria-valuenow') === '${decided + 1}'`,
+      "one more decided",
+    );
+    assert.deepEqual(await progress(), {
+      now: `${decided + 1}`,
+      max: total,
+      label: `${decided + 1} of ${total} decided`,
+    });
   });
 
   test("Tab from the redo note reaches Approve before Redo", async () => {
@@ -234,7 +244,7 @@ describe("Review shows one decision at a time on a lit stage", {
     assert.equal(await focused(), "step-redo");
   });
 
-  test("a gate that empties starts its progress again when a new batch reaches it", async () => {
+  test("a gate that empties keeps its decided images in its progress when a new batch reaches it", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(
       page(`/review?asset=${LATER[0]}`),
@@ -251,6 +261,7 @@ describe("Review shows one decision at a time on a lit stage", {
         `${asset} decided`,
       );
     }
+    await browser.decisionWritten();
     const fresh = ["mug", "jar", "pan"];
     assert.equal(addBatch(world, batch(world, "fresh", fresh, [drawn("shape")])).code, 0);
     assert.equal(cli(world, "run").code, 0);
@@ -267,7 +278,7 @@ describe("Review shows one decision at a time on a lit stage", {
     );
     assert.equal(
       await browser.evaluate<string>("document.querySelector('.rv-prog').getAttribute('aria-label')"),
-      "0 of 3 decided",
+      `${LATER.length} of ${LATER.length + fresh.length} decided`,
     );
   });
 

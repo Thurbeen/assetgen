@@ -14,7 +14,6 @@ const ICONS = Array.from({ length: 40 }, (_, i) => `lamp_icon_${String(i + 1).pa
 const POSTERS = ["harbour_poster", "meadow_poster", "orchard_poster"];
 const PAINTINGS = ["barn_view", "mill_view"];
 const CHECKED = ["cart_sheet", "sled_sheet"];
-const WAITING = ICONS.length + POSTERS.length + CHECKED.length;
 const HOLD_MS = 6000;
 const HOLD_MARGIN_MS = 1000;
 const STORED_WITHIN_MS = 5000;
@@ -123,7 +122,7 @@ describe("Review decides many images at once in a grid", {
   test("images of 512 px or less open in the grid, a wider one opens one by one", async () => {
     await open();
     assert.equal((await tiles()).length, ICONS.length);
-    assert.match(await text(".topbar"), new RegExp(`${WAITING} waiting for you`));
+    assert.match(await text(".rv-counts"), new RegExp(`: 0 decided, ${ICONS.length} waiting for you, 0 failed$`));
     await browser.evaluate(
       `[...document.querySelectorAll('[data-gate-tab]')].find((b) => b.querySelector("em").textContent === "3").click()`,
     );

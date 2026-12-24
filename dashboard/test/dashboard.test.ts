@@ -625,6 +625,14 @@ describe("thurcast dashboard", () => {
     const review = await get<{ toReview: { asset: string }[]; commented: { asset: string }[] }>("/api/review");
     assert.ok(!review.toReview.some((i) => i.asset === "idol"));
     assert.ok(review.commented.some((i) => i.asset === "idol"));
+    type Decided = { asset: string; decision: string; by: string | null; picture: string | null; note: string };
+    const { groups } = await get<{ groups: { decided: Decided[] }[] }>("/api/inbox");
+    const idol = groups.flatMap(({ decided }) => decided).filter(({ asset }) => asset === "idol");
+    assert.deepEqual(
+      idol.map(({ decision, by }) => [decision, by]),
+      [["redo", null]],
+    );
+    assert.ok(idol[0]?.note && idol[0].picture?.startsWith("idol/"), JSON.stringify(idol));
   });
 
   test("a bulk decision on images approves or comments, and names what it could not record", async (t) => {
