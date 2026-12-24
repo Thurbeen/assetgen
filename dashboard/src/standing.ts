@@ -102,9 +102,9 @@ export type RefusedStart = {
 const CAUSES: [RefusalCause, RegExp][] = [
   ["other", /may still be billed/],
   ["stopped", /the wait was stopped|the runner was stopped/],
+  ["agent cap", /may not rent this/],
   ["no stock", /no longer any instances available|does not have the resources|none was free/],
   ["limit", /ceiling/],
-  ["agent cap", /may not rent this/],
   ["key", /answered 40[13]\b|\bkey\b|secret/i],
   ["batch limit", /the limit of batch|the batch allows/],
 ];

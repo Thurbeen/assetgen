@@ -4494,7 +4494,7 @@ const REFUSED_WORDS: Record<RefusedStart["cause"], (gpu: string) => string> = {
   limit: () => "it would go over a spending limit.",
   "batch limit": () =>
     "it would go over the limit written in this batch. Another run ends the same way unless the price falls.",
-  "agent cap": () => "an agent started this run, and it may not rent at this price.",
+  "agent cap": () => "an agent started this run, and it was not allowed to rent.",
   key: () => "a key is missing, or is not allowed to do this.",
   other: (gpu) => `RunPod did not rent out ${gpu}.`,
 };
