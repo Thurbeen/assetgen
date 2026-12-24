@@ -56,6 +56,18 @@ Output is JSON when stdout is not a terminal or with `--json`, else lines for a 
 
 Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. A decision typed on the command line (a pick, an approval, a redo) is therefore recorded as `owner, through Fleet Task NAME`, `owner, through session NAME` with `--session NAME`, or `owner, through an agent on the command line`; only a decision made on the page is recorded as `owner`, and a QA pass is recorded under the caller's own name. Since every call counts as an agent's, a run that would rent is refused at `rentals.agentCap`, exactly as the route refuses it, and only the app switches rentals on. A dashboard that is already running picks up a moved storage root at its next start. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
 
+### Paid batches and checks
+
+| Command | What it answers |
+| --- | --- |
+| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key or a worker's secrets, so it cannot say that one is missing or a GPU is out of stock. It rents nothing and writes nothing. |
+| `thurcast batch add FILE --hold` | Queues a batch on hold, over any agent cap. Nothing of it runs until `thurcast batch resume BATCH`, which is held to the agent cap when an agent calls it. |
+| `thurcast final queue`, `thurcast final report BATCH` | [Final images](final-images.md) of the project. |
+| `thurcast rental spend` | What rented machines cost against the ceiling, per account and per machine, and the machines with no deletion on record. |
+| `thurcast rental watchdog` | Deletes the rented machines of this store that outlived their batch. It exits 1 when the provider could not be asked. |
+| `thurcast store verify` | Whether every file a manifest names still has its hash. |
+| `thurcast pipeline check FILE` | The errors and warnings of a pipeline file. It saves nothing. |
+
 ### Pictures in a chat
 
 `thurcast sheet` draws one PNG that an agent can show in its chat, so a person can choose without opening the dashboard:

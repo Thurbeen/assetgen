@@ -6,12 +6,15 @@ Rentals spend the person's money. Four limits apply: the switch (rentals on or o
 
 - `thurcast status --text`: the `spend` line gives rentals on or off, what was spent, the ceiling and the agent cap; `running` lines give the cost so far of a rented stage; `machine up` lines list rented machines that still exist.
 - `thurcast rental account list --text` gives each account with what it spent against its own ceiling.
+- `thurcast rental spend --text` gives the cost per account and per machine, and names each machine with no deletion on record.
 
 ## Before anything that rents
 
 - `thurcast estimate pick ASSET ROUND DESIGN`, `thurcast estimate redo ASSET STAGE`, `thurcast estimate only ASSET STAGE` say where it would run, about how long and what it costs.
 - Tell the person the estimate before you start it.
-- No estimate command exists for `thurcast batch run BATCH` of a batch that was added from a file, nor for an approval with `--seed` or `--try`. From the repository's `core` folder, `node src/cli.ts run --dry-run --store STORE --batch BATCH` prints the projected cost of a queued batch and rents nothing; STORE is the `store` of `thurcast status --json`.
+- `thurcast batch run [BATCH] --dry-run --text` says what a queued batch would start, what it would rent and cost against each limit, and what would refuse it. It rents, starts and writes nothing. It does not look for the rental key or a worker's secrets, and asks the provider nothing.
+- To prepare a paid batch: `thurcast batch add FILE --hold` queues it on hold, over any agent cap. Give the person its dry run; they release it.
+- No estimate command exists for an approval with `--seed` or `--try`: say so.
 - A refusal that names the agent cap, the ceiling or the switch is final for you: report it with the estimate, and say that the person can start that run or change the limit. Every call of `thurcast` counts as an agent's.
 
 ## Accounts
@@ -21,7 +24,7 @@ Rentals spend the person's money. Four limits apply: the switch (rentals on or o
 - Only when the person asks: `thurcast rental account add ID --provider PROVIDER [--label TEXT] [--ceiling USD]`, `thurcast rental account remove ID`, `thurcast rental account enable ID`, `thurcast rental account disable ID`. A ceiling is the person's number, never yours.
 - `thurcast rental order ID...` sets the order the accounts are asked in. Change it only when asked.
 - `thurcast settings set rentals off` switches rentals off. Do it at once when asked, or when a machine is forgotten: it stops new rentals and deletes nothing.
-- A forgotten machine keeps costing until it is deleted. From the repository's `core` folder, `node src/cli.ts rentals watchdog --store STORE` deletes machines past their limit and reports each; tell the person and run it when they agree.
+- A forgotten machine keeps costing until it is deleted. `thurcast rental watchdog` deletes the machines no run uses any more and reports each; tell the person and run it when they agree.
 - Never read, print or ask for a key. A person stores one with `thurcast rental account key ID`, which reads it on stdin.
 
 ## After a refusal by the provider

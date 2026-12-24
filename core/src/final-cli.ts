@@ -1,11 +1,12 @@
 import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
 import { readFinalList } from "./final-list.ts";
-import { readProject } from "./project/index.ts";
+import { type ProjectConfig, readProject } from "./project/index.ts";
 import { refuseBatchOverAgentCap } from "./estimate.ts";
+import { heldForRelease } from "./runner/hold.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
 
 export type FinalOptions = {
-  project?: string | undefined;
+  project?: string | ProjectConfig | undefined;
   list?: string | undefined;
   asset?: string[] | undefined;
   gpu?: string | undefined;
@@ -33,7 +34,7 @@ export async function queueFinalImages(
   if (options.list !== undefined && options.asset) return refuse("final queue takes --list or --asset, not both");
   const listed = options.list === undefined ? undefined : await readFinalList(store, options.list);
   const batch = finalBatch(store, {
-    project: readProject(options.project),
+    project: typeof options.project === "string" ? readProject(options.project) : options.project,
     sources: listed ? listedSources(listed.images) : pickedPreviews(store, options.asset ?? []),
     revision: options.revision ?? publishedCommit(),
     maxCost,
@@ -45,11 +46,6 @@ export async function queueFinalImages(
   if (!options.hold) refuseBatchOverAgentCap(store, batch, agentTask);
   queueableBatch(store, batch);
   listed?.keepPictures();
-  const entry = addToQueue(
-    store,
-    batch,
-    "the final images",
-    options.hold ? { reason: "it rents a GPU: a person releases it", at: new Date().toISOString() } : undefined,
-  );
+  const entry = addToQueue(store, batch, "the final images", options.hold ? heldForRelease() : undefined);
   return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id) };
 }
