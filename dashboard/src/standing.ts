@@ -1,3 +1,4 @@
+import { batchesOnHold, HELD_FOR_RELEASE } from "../../core/src/runner/hold.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { PREVIEW_STAGE } from "../../core/src/designs.ts";
 import type { RentalWait } from "../../core/src/rental/schema.ts";
@@ -22,7 +23,7 @@ export type BatchStanding = { name: string; standing: Standing; stages: StageCou
 export type NextStep =
   "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun" | "machine";
 export type BatchRow = BatchStanding & {
-  step?: NextStep | undefined;
+  step?: NextStep;
   later?: string;
   refusal?: RefusedStart;
   failedCheck?: { asset: string; stage: string; count: number };
@@ -102,9 +103,9 @@ const CAUSES: [RefusalCause, RegExp][] = [
   ["other", /may still be billed/],
   ["stopped", /the wait was stopped|the runner was stopped/],
   ["no stock", /no longer any instances available|does not have the resources|none was free/],
-  ["batch limit", /the limit of batch|the batch allows/],
   ["limit", /ceiling/],
   ["key", /answered 40[13]\b|\bkey\b|secret/i],
+  ["batch limit", /the limit of batch|the batch allows/],
 ];
 
 export const causeOf = (said: string): RefusalCause => CAUSES.find(([, words]) => words.test(said))?.[0] ?? "other";
@@ -148,6 +149,7 @@ type Seen = {
   waiting: Waiting[];
   waits: RentalWait[];
   machines: Machine[];
+  held: Set<string>;
   runnerWorks: boolean;
 };
 
@@ -163,8 +165,6 @@ const queued = (name: string, runnerWorks: boolean): Stand => ({
 
 function settingFor(refusal: RefusedStart): Omit<Stand, "standing"> {
   if (refusal.mayBeUp) return { refusal, step: "machine" };
-  if (refusal.cause === "batch limit")
-    return { refusal, step: undefined, later: "The limit is part of the batch: another run ends the same way." };
   if (refusal.cause === "limit") return { refusal, step: "limits" };
   if (refusal.cause === "key") return { refusal, step: "keys" };
   return refusal.said.includes("rentals.") ? { refusal, step: "rental settings" } : { refusal };
@@ -202,8 +202,15 @@ function machineStand(name: string, wait: RentalWait, { machines, runnerWorks }:
 }
 
 function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Stand {
-  const { rows, waiting, waits, machines, runnerWorks } = seen;
+  const { rows, waiting, waits, machines, held, runnerWorks } = seen;
   const chips = batch.map(({ step }) => step.chip);
+  if (held.has(name))
+    return {
+      standing: "on hold",
+      reason: [HELD_FOR_RELEASE, run.refusal].filter(Boolean).join("; "),
+      next: resumeOf(name),
+      ...releaseNow(run, batch, runnerWorks),
+    };
   if (run.refusal)
     return {
       standing: "refused",
@@ -260,7 +267,10 @@ export const rowsOf = (report: Report): Placed[] => report.assets.flatMap(latest
 export const decisionsIn = (rows: Placed[]): Waiting[] =>
   rows.filter((row) => waitsForADecision(rows, row)).map(decisionOf);
 
-export function batchStandings(report: Report, runnerWorks: boolean): BatchRow[] {
+export const heldIn = (report: Report, store: string): Set<string> =>
+  "reason" in report ? new Set() : batchesOnHold(store);
+
+export function batchStandings(report: Report, runnerWorks: boolean, held: Set<string>): BatchRow[] {
   const rows = rowsOf(report);
   const waiting = decisionsIn(rows);
   const waits = "waits" in report ? report.waits : [];
@@ -271,9 +281,12 @@ export function batchStandings(report: Report, runnerWorks: boolean): BatchRow[]
       return {
         name,
         stages: stageCounts(rows, batch),
-        ...standOf(name, run, batch, { rows, waiting, waits, machines: report.rentals.instances, runnerWorks }),
+        ...standOf(name, run, batch, { rows, waiting, waits, machines: report.rentals.instances, held, runnerWorks }),
       };
     })
-    .filter(({ standing, stages }) => standing !== "done" && (standing === "refused" || stages.total > 0))
+    .filter(
+      ({ name, standing, stages }) =>
+        standing !== "done" && (standing === "refused" || held.has(name) || stages.total > 0),
+    )
     .sort((a, b) => STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing));
 }

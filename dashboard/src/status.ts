@@ -7,6 +7,7 @@ import { IMAGE_REVIEW, inbox } from "./inbox.ts";
 import {
   type BatchStanding,
   batchStandings,
+  heldIn,
   decisionsIn,
   isFailed,
   isFailedCheck,
@@ -119,7 +120,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const rows = rowsOf(report);
   const decisions = decisionsIn(rows);
   const waiting = [...decisions, ...imagesToReview(config, decisions), ...directionToConfirm(config.store)];
-  const batches = batchStandings(report, runnerWorks).map(
+  const batches = batchStandings(report, runnerWorks, heldIn(report, config.store)).map(
     ({ name, standing, stages, reason, next }): BatchStanding => ({
       name,
       standing,

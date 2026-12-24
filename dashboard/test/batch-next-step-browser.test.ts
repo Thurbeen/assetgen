@@ -178,7 +178,7 @@ test("a machine that starts is shown as running, and one that ended before its f
   assert.equal(await browser.evaluate(`${ROW}.querySelector(".btn")`), null);
   run.child.kill("SIGTERM");
   await run.exited;
-  await browser.until(`/No job was done/.test(${textOf(ROW)})`, "the end");
+  await browser.until(`/No further job was done/.test(${textOf(ROW)})`, "the end");
   const text = await browser.evaluate<string>(textOf(ROW));
   assert.match(text, /cost \$\d+\.\d\d/);
   assert.doesNotMatch(text, /Nothing was charged|did not rent out/);
@@ -260,9 +260,9 @@ test("a limit written in the batch is not blamed on the settings", { skip }, asy
   await open();
   assert.match(
     await browser.evaluate<string>(textOf(rowOf("b2"))),
-    /limit written in this batch\. Nothing was charged/,
+    /limit written in this batch\..* unless the price falls\. Nothing was charged/,
   );
-  assert.equal(await browser.evaluate(`${rowOf("b2")}.querySelector(".btn")`), null);
+  assert.equal(await browser.evaluate(textOf(`${rowOf("b2")}.querySelector(".btn")`)), "Try again");
 });
 
 test("a batch queued behind another is not told to wait for the next run", { skip }, async (t) => {
@@ -278,4 +278,26 @@ test("a batch queued behind another is not told to wait for the next run", { ski
   writeFileSync(go, "");
   await run.exited;
   assert.equal(started(world).length, 2);
+});
+
+test("a limit of the batch on one GPU type does not hide what the settings refuse on another", { skip }, async (t) => {
+  const { world, browser, open } = await activity(
+    t,
+    {
+      prices: { "NVIDIA GeForce RTX 4090": { secure: 5, community: 5 }, "NVIDIA A40": { secure: 0.4, community: 0.4 } },
+    },
+    { ceiling: 0.0001 },
+  );
+  const spec = rentedBatch("b2", ["lantern"]);
+  Object.assign(spec.workers["gpu"]?.rental ?? {}, {
+    max_price_per_hour: 1,
+    fallback_gpus: [{ gpu_type: "NVIDIA A40" }],
+  });
+  assert.equal(addBatch(world, spec).code, 0);
+  cli(world, "run", "--batch", "b2");
+  await open();
+  const text = await browser.evaluate<string>(textOf(rowOf("b2")));
+  assert.match(text, /the batch allows/);
+  assert.match(text, /over a spending limit/);
+  assert.match(text, /Open the spending limits/);
 });

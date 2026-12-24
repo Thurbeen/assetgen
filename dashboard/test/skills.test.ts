@@ -12,11 +12,9 @@ const LIVE_VIEW = "a live view of the page; status says once what runs and wheth
 const FLEET = "agents are started and steered with fleet, not with this tool";
 
 const WITHOUT_A_COMMAND: Record<string, string> = {
-  "pipeline.check": MOVES_IN,
   "pipeline.gpu": LIVE_VIEW,
   "pipeline.events": LIVE_VIEW,
   "pipeline.adapters": MOVES_IN,
-  "pipeline.final": MOVES_IN,
   "review.gate-2": "review approve ASSET ROUND STAGE --seed N does it",
   "review.winner": "review approve ASSET ROUND STAGE --try N does it",
   "review.images": "a person reviews images on the page until the decision commands exist",
@@ -24,7 +22,6 @@ const WITHOUT_A_COMMAND: Record<string, string> = {
   "review.palette": "the palette is edited on the page",
   "assets.files": "sheet, run list and gate list give the pictures and their absolute paths",
   "assets.provenance": "run list gives the inputs and outputs of each step",
-  "assets.verify": MOVES_IN,
   "assets.check": MOVES_IN,
   "agents.list": FLEET,
   "agents.spawn": FLEET,
@@ -32,8 +29,6 @@ const WITHOUT_A_COMMAND: Record<string, string> = {
   "agents.terminal": FLEET,
   "rental.key": "rental account key reads a key that only a person types",
   "rental.secret": MOVES_IN,
-  "rental.spend": "status and rental account list give the spend; the rest moves in",
-  "rental.watchdog": MOVES_IN,
   "storage.init": "project create marks the store",
   "projects.rules": MOVES_IN,
 };

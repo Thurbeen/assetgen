@@ -5,21 +5,21 @@ import { envVar, NAME } from "./compat.ts";
 import { decidedBy } from "./decided-by.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
-import { openRentals, rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
+import { rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
-import { runnerLockName, tryLock } from "./runner/lock.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
 import { checkPipeline, PipelineRefused, pipelineOf, savePipeline } from "./pipeline.ts";
 import { pipelineLines } from "./pipeline-cli.ts";
-import { assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
+import { assertRunnerStore, initStore, Refusal } from "./runner/queue.ts";
 import { queueBatch, resumeCapped, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
 import { BULK_ROOT_VARIABLE, bulkRootInConfig, projectsConfigFile, useBulkRoot } from "./bulk.ts";
 import { reportLines, verifyStore } from "./verify.ts";
+import { watchdog, watchdogLines } from "./watchdog.ts";
 
 const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
        node core/src/cli.ts check mesh|uv|texture|silhouette|lod ...   (check --help)
@@ -201,26 +201,6 @@ function readBatchFile(path: string): unknown {
   }
 }
 
-async function watchdog(store: string): Promise<number> {
-  assertRunnerStore(store);
-  const rentals = openRentals({ store, env: process.env, warn: (message) => console.error(`thurcast: ${message}`) });
-  const alone = await tryLock(runnerLockName(store), `watchdog pid ${process.pid}`);
-  try {
-    const deleted = await rentals.sweep(
-      "release" in alone,
-      { mustAsk: true },
-      () => new Map(readQueue(store).map((entry) => [entry.batch.name, entry.state])),
-    );
-    print({ deleted }, () => [
-      ...deleted.map((instance) => `deleted ${instance.name} (${instance.id}): ${instance.reason}`),
-      `${deleted.length} instances deleted`,
-    ]);
-    return rentals.troubled ? EXIT_FAILED : 0;
-  } finally {
-    if ("release" in alone) await alone.release();
-  }
-}
-
 async function main(): Promise<number> {
   if (command === "verify" && rest.length === 0) {
     const report = await verifyStore(store as string).catch((error: unknown) => {
@@ -290,7 +270,11 @@ async function main(): Promise<number> {
     if (stopped.length === 0) console.error("thurcast: no run waits for a machine");
     return stopped.length ? 0 : EXIT_FAILED;
   }
-  if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
+  if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") {
+    const watched = await watchdog(store as string, process.env, (message) => console.error(`thurcast: ${message}`));
+    print(watched, () => watchdogLines(watched));
+    return watched.ok ? 0 : EXIT_FAILED;
+  }
   if (command === "run" && rest.length === 0) {
     const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`), {
       waitForGpu: values["wait-for-gpu"],

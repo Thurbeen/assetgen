@@ -28,6 +28,9 @@ The app's own commands work on the asset store the dashboard and the desktop app
   thurcast estimate pick|redo
   thurcast run list|show
   thurcast settings get|set
+  thurcast rental spend|watchdog|provider|account|order
+  thurcast final queue|report
+  thurcast store verify
 
 Stages, in order: concept (text or image -> concept.png), views (-> concept_back|left|right.png),
 cutout (-> cutout*.png, from rig_pose*.png over the concept view each stands for),
@@ -65,6 +68,8 @@ APP_NOUNS = (
     "board",
     "capabilities",
     "rental",
+    "final",
+    "store",
     "reference",
     "direction",
 )
@@ -74,7 +79,19 @@ ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
 
 
-APP_SWITCHES = ("--json", "--text", "--help", "-h", "--check", "--confirm-empty")
+APP_SWITCHES = (
+    "--json",
+    "--text",
+    "--help",
+    "-h",
+    "--check",
+    "--confirm-empty",
+    "--wait-for-gpu",
+    "--dry-run",
+    "--hold",
+    "--any-gpu",
+    "--as-written",
+)
 APP_CRASHED = 3
 
 

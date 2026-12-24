@@ -6,17 +6,23 @@ import { capabilityLines, CORE_CLI } from "../../core/src/capabilities.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
+import { queueOnHold } from "../../core/src/runner/hold.ts";
 import { queueBatch, runLines, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { SHAPE_STAGE } from "../../core/src/seeds.ts";
+import type { RunReport } from "../../core/src/runner/runner.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
 import { configPath, loadDashboard } from "./config.ts";
+import { CORE_COMMANDS } from "./core-commands.ts";
+import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
+import { jsonFile } from "./input.ts";
 import { Refused } from "./review.ts";
 import { gateLines, locatedSteps, picturedGates, stepLines } from "./pictures.ts";
+import { commandIn } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { type Status, statusLines } from "./status.ts";
@@ -58,11 +64,34 @@ export const OPTIONS = {
   check: { type: "boolean", default: false },
   "wait-for-gpu": { type: "boolean" },
   session: { type: "string" },
+  "dry-run": { type: "boolean" },
+  hold: { type: "boolean" },
+  list: { type: "string" },
+  asset: { type: "string", multiple: true },
+  gpu: { type: "string" },
+  "any-gpu": { type: "boolean" },
+  "max-price": { type: "string" },
+  "max-cost": { type: "string" },
+  revision: { type: "string" },
+  "as-written": { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
+
+const TAKEN_BY: Record<string, string[]> = {
+  "dry-run": ["batch run"],
+  hold: ["batch add", "final queue"],
+  list: ["final queue"],
+  asset: ["final queue"],
+  gpu: ["final queue"],
+  "any-gpu": ["final queue"],
+  "max-price": ["final queue"],
+  "max-cost": ["final queue"],
+  revision: ["final queue"],
+  "as-written": ["final queue"],
+};
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
 
@@ -70,7 +99,7 @@ class Usage extends Error {}
 
 type Call = { args: string[]; values: Values; scope: () => Scope };
 
-type Command = {
+export type Command = {
   usage: string;
   help: string;
   route?: Route;
@@ -86,14 +115,6 @@ const arity = (usage: string) => {
 };
 
 const store = (call: Call) => call.scope().config.store;
-
-const json = (path: string): unknown => {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    throw new Refusal(`cannot read the file ${path}: ${(error as Error).message}`);
-  }
-};
 
 function fileBytes(path: string): Uint8Array {
   try {
@@ -207,23 +228,31 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch add": {
     usage: "batch add FILE",
-    help: "check a batch file and put it in the queue",
+    help: "check a batch file and put it in the queue; --hold queues it on hold, over any agent cap: nothing of it runs until it is released with batch resume, which is held to the agent cap",
     run: (call) => {
       const file = call.args[0] as string;
-      const entry = queueBatch(store(call), json(file), file, call.scope().agentTask);
+      if (call.values.hold) {
+        const { batch, state } = queueOnHold(store(call), jsonFile(file), file);
+        return { added: batch.name, state, release: commandIn(call.scope(), `batch resume ${batch.name}`) };
+      }
+      const entry = queueBatch(store(call), jsonFile(file), file, call.scope().agentTask);
       return { added: entry.batch.name, state: entry.state };
     },
-    line: (result: { added: string; state: string }) => `batch ${result.added}: ${result.state}`,
+    line: ({ added, state, release }: { added: string; state: string; release?: string }) =>
+      `batch ${added}: ${release ? `on hold, ${release} releases it` : state}`,
   },
   "batch run": {
     usage: "batch run [BATCH]",
-    help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them; with --wait-for-gpu the run waits for a GPU type the provider has none of",
-    run: (call) =>
-      runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
-        waitForGpu: call.values["wait-for-gpu"] ?? false,
-      }),
-    line: (result: Awaited<ReturnType<typeof runLocally>>) => runLines(result).join("\n"),
-    failed: (result: Awaited<ReturnType<typeof runLocally>>) => !result.ok,
+    help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them; with --wait-for-gpu the run waits for a GPU type the provider has none of; --dry-run says what would start, what it would rent and cost against each limit, and what would refuse it, and does none of it",
+    run: (call): DryRunReport | ReturnType<typeof runLocally> =>
+      call.values["dry-run"]
+        ? dryRunOf(call.scope(), call.args[0])
+        : runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
+            waitForGpu: call.values["wait-for-gpu"] ?? false,
+          }),
+    line: (result: DryRunReport | RunReport) =>
+      ("dry_run" in result ? dryRunLines(result) : runLines(result)).join("\n"),
+    failed: (result: DryRunReport | RunReport) => "ok" in result && !result.ok,
   },
   "batch stop-waiting": {
     usage: "batch stop-waiting",
@@ -307,7 +336,7 @@ export const COMMANDS: Record<string, Command> = {
       if (values.base !== undefined && !/^(0|[1-9][0-9]*)$/.test(values.base))
         throw new Usage("--base needs a version number");
       const base = values.base === undefined ? pipelineOf(config.store, config.project).version : Number(values.base);
-      return savePipelineFor(config, { pipeline: json(file), base });
+      return savePipelineFor(config, { pipeline: jsonFile(file), base });
     },
     line: (result: { version: number }) => `pipeline version ${result.version} saved`,
   },
@@ -606,7 +635,7 @@ Object.assign(COMMANDS, {
   "direction propose": {
     usage: "direction propose FILE",
     help: 'propose a direction, a JSON file as "direction draft" prints it; only a person confirms it, in the app',
-    run: ({ args: [file], scope }: Call) => ROUTES["POST /api/direction/propose"](scope(), json(file as string)),
+    run: ({ args: [file], scope }: Call) => ROUTES["POST /api/direction/propose"](scope(), jsonFile(file as string)),
     line: ({ version }: { version: number }) => `direction ${version} waits for a person`,
   },
   "asset create": {
@@ -638,7 +667,7 @@ Object.assign(COMMANDS, {
     usage: "asset propose [FILE]",
     help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE}], subject and pose optional; only a person creates them, in the app',
     run: ({ args: [file], scope }: Call) =>
-      ROUTES["POST /api/proposals"](scope(), file === undefined ? {} : { rows: json(file) }),
+      ROUTES["POST /api/proposals"](scope(), file === undefined ? {} : { rows: jsonFile(file) }),
     line: ({ added }: { added: { name: string }[] }) =>
       added.length ? `proposed: ${added.map(({ name }) => name).join(", ")}` : "every ready idea already has a row",
   },
@@ -659,6 +688,7 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
+Object.assign(COMMANDS, CORE_COMMANDS);
 
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];
 
@@ -739,6 +769,13 @@ export async function main(argv: string[]): Promise<number> {
   }
   const [fewest, most] = arity(command.usage);
   if (args.length < fewest || args.length > most) return fail(asJson, `usage: ${NAME} ${command.usage}`, EXIT_USAGE);
+  const strayFlag = Object.keys(values).find((flag) => TAKEN_BY[flag] && !TAKEN_BY[flag].includes(name));
+  if (strayFlag)
+    return fail(
+      asJson,
+      `${name} does not take --${strayFlag}: it is for ${TAKEN_BY[strayFlag]?.join(" and ")}`,
+      EXIT_USAGE,
+    );
   try {
     const result = await command.run({ args, values, scope: scopeOf(values) });
     console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));

@@ -40,7 +40,7 @@ import {
   noStates,
   stepChip,
 } from "../../core/src/workflow-graph.ts";
-import { batchStandings } from "./standing.ts";
+import { batchStandings, heldIn } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { newestPicture, Refused } from "./review.ts";
@@ -154,7 +154,7 @@ function stepsOf(config: Config, report: StepsReport) {
 
 const withBatches = (config: Config, report: StepsReport, runnerWorks: boolean) => {
   const shown = stepsOf(config, report);
-  return { ...shown, batches: batchStandings(shown, runnerWorks) };
+  return { ...shown, batches: batchStandings(shown, runnerWorks, heldIn(shown, config.store)) };
 };
 
 const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));

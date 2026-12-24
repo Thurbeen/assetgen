@@ -4076,7 +4076,8 @@ const REFUSED_WORDS: Record<RefusedStart["cause"], (gpu: string) => string> = {
   "no stock": (gpu) => `RunPod did not have ${gpu} free.`,
   stopped: () => "it was stopped.",
   limit: () => "it would go over a spending limit.",
-  "batch limit": () => "it would go over the limit written in this batch.",
+  "batch limit": () =>
+    "it would go over the limit written in this batch. Another run ends the same way unless the price falls.",
   key: () => "a key is missing, or is not allowed to do this.",
   other: (gpu) => `RunPod did not rent out ${gpu}.`,
 };
@@ -4100,7 +4101,7 @@ function refusedText(name: string, refusal: RefusedStart): string {
   const { cause, gpu_type, others, attempts, at, cost, mayBeUp, said } = refusal;
   const open = state.fullAnswersOpen.has(name) ? " open" : "";
   const hadAMachine = mayBeUp || cost !== undefined;
-  const began = hadAMachine ? "No job was done" : "Not started";
+  const began = hadAMachine ? "No further job was done" : "Not started";
   const why = hadAMachine
     ? (LOST_WORDS[cause] ?? "the machine did not start in time, or was lost.")
     : REFUSED_WORDS[cause](gpuNames(gpu_type, others));
