@@ -397,11 +397,10 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
   function refused(group: RentedGroup, said: string, record?: RentalInstance): { held: string } {
     const reason = masked(said);
     endedIn.set(idOf(group), reason);
-    const cost = record ? costOf(record, Date.now()) : 0;
     writeWait(store, {
       ...(waits.get(idOf(group)) ?? firstWait(group, Date.now())),
       ended: reason,
-      ...(cost > 0 ? { cost } : {}),
+      ...(record ? { instance: record.name } : {}),
     });
     if (!record)
       publish(

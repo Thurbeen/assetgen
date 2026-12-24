@@ -358,8 +358,8 @@ export const RentalWait = Type.Object(
     ended: Type.Optional(
       Type.String({ description: "why no machine was rented; absent while the run still waits for one" }),
     ),
-    cost: Type.Optional(
-      Type.Number({ minimum: 0, description: "USD, when a machine was rented and ended before it did a job" }),
+    instance: Type.Optional(
+      Type.String({ description: "the record of the last machine asked for; its cost and its end are there" }),
     ),
   },
   { ...closed, description: "a batch that has no rented machine: the wait for one, or why there is none" },

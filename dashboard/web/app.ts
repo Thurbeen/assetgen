@@ -422,13 +422,14 @@ type RentalWait = {
   ended?: string;
 };
 type RefusedStart = {
-  cause: "stopped" | "limit" | "no stock" | "key" | "other";
+  cause: "stopped" | "limit" | "batch limit" | "no stock" | "key" | "other";
   gpu_type: string;
   others: number;
   attempts: number;
   at: string;
   said: string;
   cost?: number;
+  mayBeUp?: true;
 };
 type BatchStanding = {
   name: string;
@@ -445,10 +446,10 @@ type BatchStanding = {
     | "done";
   stages: { done: number; failed: number; total: number };
   reason?: string;
-  step?: "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun";
+  step?: "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun" | "machine";
   later?: string;
   refusal?: RefusedStart;
-  failedCheck?: { asset: string; stage: string };
+  failedCheck?: { asset: string; stage: string; count: number };
 };
 type StepsReport = {
   runner: boolean;
@@ -4075,20 +4076,35 @@ const REFUSED_WORDS: Record<RefusedStart["cause"], (gpu: string) => string> = {
   "no stock": (gpu) => `RunPod did not have ${gpu} free.`,
   stopped: () => "it was stopped.",
   limit: () => "it would go over a spending limit.",
+  "batch limit": () => "it would go over the limit written in this batch.",
   key: () => "a key is missing, or is not allowed to do this.",
   other: (gpu) => `RunPod did not rent out ${gpu}.`,
 };
 
-function chargedText({ cause, cost }: RefusedStart): string {
-  if (cost !== undefined) return ` The machine that was started cost ${usd(cost)}.`;
+const LOST_WORDS: Partial<Record<RefusedStart["cause"], string>> = {
+  stopped: "it was stopped.",
+  limit: "a spending limit was reached.",
+  "batch limit": "the limit written in this batch was reached.",
+};
+
+const A_CENT = 0.01;
+const costText = (cost: number) => (cost < A_CENT ? `less than ${usd(A_CENT)}` : usd(cost));
+
+function chargedText({ cause, cost, mayBeUp }: RefusedStart): string {
+  if (mayBeUp) return " A machine may still be up and billed.";
+  if (cost !== undefined) return ` The machine that was started cost ${costText(cost)}.`;
   return cause === "other" ? "" : " Nothing was charged.";
 }
 
 function refusedText(name: string, refusal: RefusedStart): string {
-  const { cause, gpu_type, others, attempts, at, cost, said } = refusal;
+  const { cause, gpu_type, others, attempts, at, cost, mayBeUp, said } = refusal;
   const open = state.fullAnswersOpen.has(name) ? " open" : "";
-  const began = cost === undefined ? "Not started" : "Ended before its first job";
-  return `<p>${began}: ${esc(REFUSED_WORDS[cause](gpuNames(gpu_type, others)))}${esc(chargedText(refusal))}</p>
+  const hadAMachine = mayBeUp || cost !== undefined;
+  const began = hadAMachine ? "No job was done" : "Not started";
+  const why = hadAMachine
+    ? (LOST_WORDS[cause] ?? "the machine did not start in time, or was lost.")
+    : REFUSED_WORDS[cause](gpuNames(gpu_type, others));
+  return `<p>${began}: ${esc(why)}${esc(chargedText(refusal))}</p>
     <p class="note">Tried ${counted(attempts, "time", "times")}, last at ${esc(clock(at))}.</p>
     <details class="fold" data-fold="fullAnswer" data-batch="${esc(name)}"${open}><summary data-action="full-answer" data-batch="${esc(name)}">Full answer</summary><p class="mono">${esc(said)}</p></details>`;
 }
@@ -4113,6 +4129,7 @@ function nextForBatch({ name, standing, step, later, failedCheck }: BatchStandin
     limits: () => settingsLink("Open the spending limits"),
     keys: () => settingsLink("Open the rental keys"),
     "rental settings": () => settingsLink("Open the rental settings"),
+    machine: () => `<a class="btn" href="${ROUTE_PATH.machine}#rentals" data-nav>Open the rented machines</a>`,
     rerun: () =>
       `<a class="btn" href="${esc(assetHref(failedCheck?.asset, "gallery"))}" data-nav>Open ${esc(failedCheck?.asset ?? "the asset")}</a>`,
   };
@@ -4120,9 +4137,12 @@ function nextForBatch({ name, standing, step, later, failedCheck }: BatchStandin
 }
 
 function failedText({ stages, failedCheck }: BatchStanding): string {
-  if (failedCheck)
-    return `<p>The check of ${esc(failedCheck.stage)} did not pass for ${esc(failedCheck.asset)}. A new run does not repeat it: change its settings there and queue it again.</p>`;
-  return `<p>${counted(stages.failed, "job", "jobs")} failed. The next run tries again.</p>`;
+  const jobs = stages.failed - (failedCheck?.count ?? 0);
+  const others = (failedCheck?.count ?? 0) - 1;
+  const checks = failedCheck
+    ? `<p>The check of ${esc(failedCheck.stage)} did not pass for ${esc(failedCheck.asset)}${others > 0 ? `, and ${counted(others, "other check", "other checks")} did not pass` : ""}. A new run does not repeat it: change its settings on the page of the asset and queue it again.</p>`
+    : "";
+  return `${jobs > 0 ? `<p>${counted(jobs, "job", "jobs")} failed. The next run tries again.</p>` : ""}${checks}`;
 }
 
 function batchText(batch: BatchStanding, wait: RentalWait | undefined): string {

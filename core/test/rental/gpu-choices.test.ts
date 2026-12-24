@@ -166,7 +166,7 @@ test("a stop pressed while one type is asked for keeps the next from being rente
   const { world, provider } = await choosing(t, [CHEAP, MIDDLE, DEAR]);
   const run = cliStart(world, "run", "--wait-for-gpu");
   await until(() => waitOf(world) !== undefined, "the wait");
-  await provider.behave({ create_delay_ms: 1500, sold_out: [CHEAP] });
+  await provider.behave({ create_delay_ms: 8000, sold_out: [CHEAP] });
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
   assert.equal(await run.exited, 1);

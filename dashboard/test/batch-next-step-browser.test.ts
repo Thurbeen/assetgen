@@ -178,10 +178,10 @@ test("a machine that starts is shown as running, and one that ended before its f
   assert.equal(await browser.evaluate(`${ROW}.querySelector(".btn")`), null);
   run.child.kill("SIGTERM");
   await run.exited;
-  await browser.until(`/Ended before its first job/.test(${textOf(ROW)})`, "the end");
+  await browser.until(`/No job was done/.test(${textOf(ROW)})`, "the end");
   const text = await browser.evaluate<string>(textOf(ROW));
   assert.match(text, /cost \$\d+\.\d\d/);
-  assert.doesNotMatch(text, /Nothing was charged/);
+  assert.doesNotMatch(text, /Nothing was charged|did not rent out/);
 });
 
 test("Release keeps the focus on its own batch", { skip }, async (t) => {
@@ -227,4 +227,55 @@ test("each row offers only a step that can work", { skip }, async (t) => {
   assert.match(await browser.evaluate<string>(textOf(ROW)), /Release/);
   writeFileSync(go, "");
   await run.exited;
+});
+
+test("a machine that could not be deleted is not shown as ended", { skip }, async (t) => {
+  const { world, browser, open } = await activity(
+    t,
+    { never_start: true, refuse_delete: true },
+    { startTimeoutSeconds: 1 },
+  );
+  cli(world, "run");
+  await open();
+  const text = await browser.evaluate<string>(textOf(ROW));
+  assert.match(text, /A machine may still be up and billed/);
+  assert.doesNotMatch(text, /cost|Nothing was charged|Try again/);
+  assert.equal(await browser.evaluate(textOf(`${ROW}.querySelector(".btn")`)), "Open the rented machines");
+});
+
+test("a small cost is not shown as zero", { skip }, async (t) => {
+  const { world, browser, open } = await activity(t, { never_start: true }, { startTimeoutSeconds: 1 });
+  cli(world, "run");
+  await open();
+  const text = await browser.evaluate<string>(textOf(ROW));
+  assert.match(text, /did not start in time, or was lost\. The machine that was started cost less than \$0\.01/);
+});
+
+test("a limit written in the batch is not blamed on the settings", { skip }, async (t) => {
+  const { world, browser, open } = await activity(t, {});
+  const spec = rentedBatch("b2", ["lantern"]);
+  Object.assign(spec.workers["gpu"]?.rental ?? {}, { max_price_per_hour: 0.1 });
+  addBatch(world, spec);
+  cli(world, "run", "--batch", "b2");
+  await open();
+  assert.match(
+    await browser.evaluate<string>(textOf(rowOf("b2"))),
+    /limit written in this batch\. Nothing was charged/,
+  );
+  assert.equal(await browser.evaluate(`${rowOf("b2")}.querySelector(".btn")`), null);
+});
+
+test("a batch queued behind another is not told to wait for the next run", { skip }, async (t) => {
+  const { world, browser, open } = await activity(t, {});
+  assert.equal(cli(world, "stop", "--batch", "b1", "--reason", "on hold").code, 0);
+  const go = join(tempDir("first"), "go");
+  addBatch(world, batch(world, "first", ["bell"], [stage("train", { params: { hold_until_file: go } })]));
+  addBatch(world, batch(world, "second", ["lamp"], [stage("train")]));
+  const run = cliStart(world, "run");
+  await until(() => started(world).length === 1, "the first job");
+  await open();
+  assert.match(await browser.evaluate<string>(textOf(rowOf("second"))), /in this run or in the next one/);
+  writeFileSync(go, "");
+  await run.exited;
+  assert.equal(started(world).length, 2);
 });
