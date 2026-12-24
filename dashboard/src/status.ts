@@ -3,6 +3,7 @@ import { PREVIEW_STAGE } from "../../core/src/designs.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import type { RentalWait } from "../../core/src/rental/schema.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
+import { batchesOnHold, HELD_FOR_RELEASE } from "../../core/src/runner/hold.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import type { Config } from "./config.ts";
 import { IMAGE_REVIEW, inbox } from "./inbox.ts";
@@ -161,7 +162,7 @@ function stageCounts(rows: Placed[], batch: Placed[]): StageCounts {
 }
 
 type Stand = Omit<BatchStanding, "name" | "stages">;
-type Seen = { rows: Placed[]; waiting: Waiting[]; waits: RentalWait[]; runnerWorks: boolean };
+type Seen = { rows: Placed[]; waiting: Waiting[]; waits: RentalWait[]; held: Set<string>; runnerWorks: boolean };
 
 const RUNNER_ENDED = /^the runner ended/;
 
@@ -178,8 +179,14 @@ function machineStand(name: string, wait: RentalWait, runnerWorks: boolean): Sta
 }
 
 function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Stand {
-  const { rows, waiting, waits, runnerWorks } = seen;
+  const { rows, waiting, waits, held, runnerWorks } = seen;
   const chips = batch.map(({ step }) => step.chip);
+  if (held.has(name))
+    return {
+      standing: "on hold",
+      reason: [HELD_FOR_RELEASE, run.refusal].filter(Boolean).join("; "),
+      next: resumeOf(name),
+    };
   if (run.refusal) return { standing: "refused", reason: run.refusal };
   if (run.stop)
     return {
@@ -251,6 +258,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const decisions = rows.filter((row) => waitsForADecision(rows, row)).map(decisionOf);
   const waiting = [...decisions, ...imagesToReview(config, decisions), ...directionToConfirm(config.store)];
   const waits = "waits" in report ? report.waits : [];
+  const held = "reason" in report ? new Set<string>() : batchesOnHold(config.store);
   const runs = new Map(report.assets.flatMap((asset) => asset.runs).map((run) => [run.batch, run]));
   const batches = [...runs]
     .map(([name, run]): BatchStanding => {
@@ -258,7 +266,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
       return {
         name,
         stages: stageCounts(rows, batch),
-        ...standOf(name, run, batch, { rows, waiting, waits, runnerWorks }),
+        ...standOf(name, run, batch, { rows, waiting, waits, held, runnerWorks }),
       };
     })
     .filter(({ standing, stages }) => standing !== "done" && (standing === "refused" || stages.total > 0))

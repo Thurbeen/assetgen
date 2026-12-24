@@ -6,19 +6,21 @@
 flowchart LR
   L[a list: prompt, subject, styles] --> Q[final queue]
   P[picked previews] --> Q
-  Q --> D[run --dry-run: projected cost]
-  D --> R[run: one rented machine draws the batch]
+  Q --> D[batch run --dry-run: projected cost]
+  D --> R[batch run: one rented machine draws the batch]
   R --> X[machine deleted]
   R --> G[owner gate: a person reviews each image]
 ```
 
 ```sh
-cd core
-node src/cli.ts final queue --store ~/assets --project project.json --list images.json --max-cost 2
-node src/cli.ts run --dry-run --store ~/assets --batch final-1
-node src/cli.ts run --store ~/assets --batch final-1
-node src/cli.ts final report --store ~/assets --batch final-1
+uv run thurcast final queue --list images.json --max-cost 2 --hold
+uv run thurcast batch run final-1 --dry-run
+uv run thurcast batch resume final-1
+uv run thurcast batch run final-1
+uv run thurcast final report final-1
 ```
+
+The commands act on the first project of the dashboard config, or on `--project ID`, with its store and its project config (the generic one when it names none). `node core/src/cli.ts final queue --store PATH --project FILE` does the same on a store no dashboard config names.
 
 Without `--list`, it draws every asset with a picked preview, or each `--asset ID`. A preview sent back afterwards holds its final image; another pick does not, so stop the old batch and queue a new one. The batch limit (`--max-cost`) is 2 USD and the GPU (`--gpu`) an NVIDIA A40 unless told otherwise. `--any-gpu` asks instead for every listed type that holds the model, the cheapest first, and `--max-price` leaves out those above a price per hour. The images are the same model, prompts and seeds on each type. A 32 GB card is listed only for prompts drawn as written without reference pictures, up to 1152×1120: that is what was measured (24 GB).
 
@@ -26,7 +28,7 @@ The projected cost counts 300 s of start-up and, for every image, the time of th
 
 FLUX 3 comes with a second model that rewrites each prompt into a full scene description. Its authors advise to keep it, and the text it wrote is in the job's metrics as `captions`. `--as-written` leaves it out and draws each prompt as it is: use it when the prompts already describe the whole picture and nothing may be added.
 
-An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With `--hold` it queues the batch stopped, which rents nothing: a person presses Release on that run, then Start a run, on the Pipeline page. An agent's own release is capped as before.
+An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With `--hold` it queues the batch on hold, which rents nothing, and `thurcast status` shows it so: a person presses Release on that run, then Start a run, on the Pipeline page. An agent's own release is capped as before.
 
 ## The list
 
@@ -68,8 +70,8 @@ Attribution is asked of those who distribute the model or a derivative of it. Th
 The weights are gated. Accept the licence on the model's page, make a read-only Hugging Face token, and save it from a file:
 
 ```sh
-node src/cli.ts secret save huggingface < ~/path/to/token-file
-node src/cli.ts secret check huggingface    # yes or no
+node core/src/cli.ts secret save huggingface < ~/path/to/token-file
+node core/src/cli.ts secret check huggingface    # yes or no
 ```
 
 The token stays in the OS keychain. [Secrets on a rented machine](rental.md#secrets-on-a-rented-machine) says how it reaches the machine.

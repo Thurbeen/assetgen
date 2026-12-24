@@ -110,10 +110,10 @@ def test_capabilities_is_the_app_command_an_agent_runs_first():
 
 
 def test_every_command_of_the_app_command_line_is_forwarded_to_it():
-    source = (Path(__file__).parent.parent / "dashboard" / "src" / "cli.ts").read_text()
-    commands = re.findall(
-        r'^  "?([a-z]+(?: [a-z-]+)?)"?: \{', source[source.index("export const COMMANDS") :], re.MULTILINE
-    )
+    folder = ROOT / "dashboard" / "src"
+    source = (folder / "cli.ts").read_text()
+    tables = source[source.index("export const COMMANDS") :] + (folder / "core-commands.ts").read_text()
+    commands = re.findall(r'^  "?([a-z]+(?: [a-z-]+)?)"?: \{', tables, re.MULTILINE)
     commands += re.findall(r'^COMMANDS\["([a-z -]+)"\]', source, re.MULTILINE)
-    assert "asset create" in commands
+    assert {"asset create", "final queue"} <= set(commands)
     assert [command for command in commands if not cli.app_command(command.split())] == []

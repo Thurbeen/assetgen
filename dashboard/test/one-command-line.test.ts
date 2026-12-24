@@ -1,0 +1,298 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { describe, test } from "node:test";
+import { DEFAULT_PIPELINE } from "../../core/src/pipeline.ts";
+import {
+  creations,
+  enabled,
+  PRICE_PER_HOUR,
+  projectedCost,
+  RTX_4090,
+  rentedBatch,
+  rentedWorker,
+  startProvider,
+  writeSettings,
+} from "../../core/test/rental/support.ts";
+import { crateManifest } from "../../core/test/fixture-store.ts";
+import { batch, stage, started } from "../../core/test/runner/support.ts";
+import type { DryRunReport } from "../src/dry-run.ts";
+import type { Status } from "../src/status.ts";
+import {
+  answer,
+  emptyProject,
+  fileOf,
+  lines,
+  projectWithRules,
+  refusal,
+  type Side,
+  snapshot,
+  thurcast,
+} from "./command-support.ts";
+
+const REVISION = "0123456789abcdef0123456789abcdef01234567";
+const PRICES = { [RTX_4090]: PRICE_PER_HOUR };
+
+const queueLocal = (at: Side, name: string, assets: string[]) =>
+  answer(at, "batch", "add", fileOf(`${name}.json`, batch(at.world, name, assets, [stage("concept")])));
+
+const limited = (name: string, maxCost: number) =>
+  rentedBatch(name, ["lantern", "crate"], {}, { workers: { gpu: rentedWorker({ max_cost: maxCost }) } });
+
+const instance = (name: string, more: object) => ({
+  version: 2,
+  name,
+  provider: "runpod",
+  account: "runpod",
+  id: `pod-${name}`,
+  batch: "b1",
+  round: "r1",
+  worker: "gpu",
+  stages: ["shape"],
+  gpu_type: RTX_4090,
+  gpu_count: 1,
+  price_per_hour: 0.6,
+  projected_seconds: 60,
+  created_at: new Date(Date.now() - 3_600_000).toISOString(),
+  running_at: new Date(Date.now() - 3_500_000).toISOString(),
+  deleted_at: null,
+  jobs: 1,
+  sampled: { model_load: 0, compute: 0, waiting: 0 },
+  ...more,
+});
+
+function recordInstances(at: Side, records: ReturnType<typeof instance>[]) {
+  const folder = join(at.world.store, "_pipeline", "rentals", "instances");
+  mkdirSync(folder, { recursive: true });
+  for (const record of records) writeFileSync(join(folder, `${record.name}.json`), JSON.stringify(record));
+}
+
+describe("batch run --dry-run says what a run would do and does none of it", () => {
+  test("local jobs are named with where they run, and nothing is written", () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern", "crate"]);
+    const before = snapshot(at.world.store);
+
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+
+    assert.deepEqual(
+      plan.stages.map(({ stage, assets, where }) => ({ stage, assets, where })),
+      [{ stage: "concept", assets: ["lantern", "crate"], where: "on this machine's GPU" }],
+    );
+    assert.equal(plan.jobs, 2);
+    assert.deepEqual(plan.rentals, []);
+    assert.equal(plan.would_refuse, null);
+    assert.match(
+      lines(at, "batch", "run", "--dry-run"),
+      /would start\s+concept: lantern, crate, on this machine's GPU/,
+    );
+    assert.deepEqual(snapshot(at.world.store), before);
+    assert.deepEqual(started(at.world), []);
+  });
+
+  test("a named batch is planned alone", () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern"]);
+    queueLocal(at, "machines", ["robot"]);
+    const plan = answer<DryRunReport>(at, "batch", "run", "machines", "--dry-run");
+    assert.equal(plan.batch, "machines");
+    assert.deepEqual(
+      plan.stages.map(({ assets }) => assets),
+      [["robot"]],
+    );
+    const missing = refusal(at, "batch", "run", "robots", "--dry-run");
+    assert.equal(missing.code, 1);
+    assert.match(missing.error, /no batch named robots is in the queue.*thurcast batch list/);
+  });
+
+  test("a rented batch shows its GPU, its cost, every limit and what is spent, and rents nothing", async (t) => {
+    const at = emptyProject();
+    const provider = await startProvider(t);
+    writeSettings(at.world, enabled(provider, { prices: PRICES, ceiling: 5 }));
+    answer(at, "batch", "add", fileOf("shapes.json", limited("shapes", 2)), "--hold");
+    answer(at, "batch", "add", fileOf("dear.json", limited("dear", 0.01)), "--hold");
+    recordInstances(at, [instance("old", { deleted_at: new Date().toISOString() })]);
+    const before = snapshot(at.world.store);
+
+    const plan = answer<DryRunReport>(at, "batch", "run", "shapes", "--dry-run");
+
+    assert.deepEqual(
+      plan.rentals.map(({ batch, gpu_type, jobs, max_cost }) => ({ batch, gpu_type, jobs, max_cost })),
+      [{ batch: "shapes", gpu_type: RTX_4090, jobs: 2, max_cost: 2 }],
+    );
+    assert.equal(plan.projected_cost, projectedCost(2));
+    assert.equal(plan.ceiling, 5);
+    assert.ok(Math.abs(plan.spent - 0.6) < 0.01, String(plan.spent));
+    assert.match(plan.would_refuse ?? "", /shapes is on hold.*thurcast batch resume shapes/);
+    const said = lines(at, "batch", "run", "shapes", "--dry-run");
+    assert.match(
+      said,
+      /would rent\s+NVIDIA GeForce RTX 4090 for shapes: 2 jobs of shape, about \$0\.16, batch limit \$2\.00/,
+    );
+    assert.match(said, /spend\s+\$0\.60 spent, ceiling \$5\.00/);
+    assert.match(
+      answer<DryRunReport>(at, "batch", "run", "dear", "--dry-run").problems.join("\n"),
+      /the limit of batch dear is \$0\.0100/,
+    );
+    assert.deepEqual(snapshot(at.world.store), before);
+    assert.deepEqual(creations(await provider.state()), []);
+  });
+});
+
+describe("batch add --hold queues a batch that only a release starts", () => {
+  test("status shows it on hold with the command that releases it, and a run leaves it alone", () => {
+    const at = emptyProject();
+    const file = fileOf("props.json", batch(at.world, "props", ["lantern"], [stage("concept")]));
+    assert.deepEqual(answer(at, "batch", "add", file, "--hold"), {
+      added: "props",
+      state: "stopped",
+      release: "thurcast batch resume props",
+    });
+    assert.deepEqual(answer<Status>(at, "status").batches, [
+      {
+        name: "props",
+        stages: { done: 0, failed: 0, total: 1 },
+        standing: "on hold",
+        reason: "queued on hold: a person releases it",
+        next: "thurcast batch resume props",
+      },
+    ]);
+    answer(at, "batch", "run");
+    assert.deepEqual(started(at.world), []);
+    answer(at, "batch", "resume", "props");
+    answer(at, "batch", "run");
+    assert.deepEqual(started(at.world), ["lantern/concept"]);
+  });
+
+  test("a batch over the agent cap is refused, held it is queued, and an agent cannot release it", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES }));
+    const file = fileOf("shapes.json", rentedBatch("shapes", ["crate"]));
+    assert.equal(refusal(at, "batch", "add", file).code, 1);
+    assert.match(lines(at, "batch", "add", file, "--hold"), /batch shapes: on hold.*thurcast batch resume shapes/);
+    assert.match(refusal(at, "batch", "resume", "shapes").error, /agent cap/);
+  });
+});
+
+describe("final images are queued and reported on the project of the config", () => {
+  const listed = [{ id: "blue-lantern", kind: "hero", prompt: "A blue clay lantern", width: 512, height: 512 }];
+
+  test("final queue --hold prepares the paid batch and final report reads it", () => {
+    const at = projectWithRules();
+    const list = fileOf("images.json", { images: listed });
+    const queued = answer<{ added: string; assets: string[]; release: string }>(
+      at,
+      ...["final", "queue", "--list", list, "--revision", REVISION, "--max-cost", "1.5", "--hold"],
+    );
+    assert.deepEqual(queued, { added: "final-1", assets: ["blue-lantern"], release: "thurcast batch resume final-1" });
+    assert.equal(answer<Status>(at, "status").batches[0]?.standing, "on hold");
+    const plan = answer<DryRunReport>(at, "batch", "run", "final-1", "--dry-run");
+    assert.deepEqual(
+      plan.rentals.map(({ gpu_type, max_cost }) => [gpu_type, max_cost]),
+      [["NVIDIA A40", 1.5]],
+    );
+    const report = answer<{ missing: string[]; cost: number }>(at, "final", "report", "final-1");
+    assert.deepEqual(report.missing, ["blue-lantern"]);
+    assert.equal(report.cost, 0);
+    assert.match(lines(at, "final", "report", "final-1"), /blue-lantern\s+not drawn/);
+  });
+
+  test("a drawn image is reported by its absolute path", () => {
+    const at = projectWithRules();
+    const list = fileOf("images.json", { images: listed });
+    answer(at, "final", "queue", "--list", list, "--revision", REVISION, "--hold");
+    const folder = join(at.world.store, "blue-lantern");
+    mkdirSync(folder, { recursive: true });
+    const drawn = crateManifest();
+    const final = { ...drawn.rounds.r1.stages.concept, outputs: { "final/final-1/final.png": "1".repeat(64) } };
+    const rounds = { "final-1": { ...drawn.rounds.r1, stages: { final } } };
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ ...drawn, id: "blue-lantern", rounds }));
+    const { images } = answer<{ images: { picture: string }[] }>(at, "final", "report", "final-1");
+    assert.deepEqual(
+      images.map(({ picture }) => picture),
+      [join(folder, "final/final-1/final.png")],
+    );
+    assert.ok(isAbsolute(images[0]?.picture ?? ""));
+  });
+
+  test("wrong flags are wrong usage, and an unknown batch is refused", () => {
+    const at = projectWithRules();
+    assert.equal(refusal(at, "final", "queue", "--max-cost", "none").code, 2);
+    const unknown = refusal(at, "final", "report", "final-9");
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.error, /no batch of final images is named final-9/);
+  });
+});
+
+describe("rental spend and rental watchdog", () => {
+  test("spend is shown against the ceiling, per account and per machine, with the machines not deleted on record", () => {
+    const at = emptyProject();
+    writeSettings(at.world, { enabled: true, ceiling: 5 });
+    recordInstances(at, [instance("old", { deleted_at: new Date().toISOString() }), instance("up", {})]);
+
+    const spend = answer<{ spent: number; ceiling: number; not_deleted: string[]; accounts: { spent: number }[] }>(
+      at,
+      ...["rental", "spend"],
+    );
+    assert.equal(spend.ceiling, 5);
+    assert.ok(Math.abs(spend.spent - 1.2) < 0.01, String(spend.spent));
+    assert.deepEqual(spend.not_deleted, ["up"]);
+
+    const said = lines(at, "rental", "spend");
+    assert.match(said, /spend\s+rentals on, \$1\.20 spent of \$5\.00, \$3\.80 remains/);
+    assert.match(said, /machine\s+old\s+NVIDIA GeForce RTX 4090 for b1, \$0\.60, deleted/);
+    assert.match(said, /not deleted\s+up .*thurcast rental watchdog/);
+  });
+
+  test("the watchdog deletes the machine a dead run left and nothing of anyone else", async (t) => {
+    const at = emptyProject();
+    const provider = await startProvider(t);
+    writeSettings(at.world, enabled(provider));
+    at.world.env.RUNPOD_API_KEY = "test-key";
+    await provider.seedPod("someone-else");
+    await provider.seedPod("up");
+    recordInstances(at, [instance("up", {})]);
+
+    const swept = answer<{ ok: boolean; deleted: { name: string }[] }>(at, "rental", "watchdog");
+
+    assert.deepEqual([swept.ok, swept.deleted.map(({ name }) => name)], [true, ["up"]]);
+    assert.deepEqual(
+      (await provider.state()).pods.map(({ name }) => name),
+      ["someone-else"],
+    );
+    assert.deepEqual(answer<{ not_deleted: string[] }>(at, "rental", "spend").not_deleted, []);
+  });
+
+  test("a watchdog that cannot ask the provider prints its report and exits 1", () => {
+    const at = emptyProject();
+    writeSettings(at.world, { enabled: true, ceiling: 5, baseUrl: "http://127.0.0.1:9/v2" });
+    at.world.env.RUNPOD_API_KEY = "test-key";
+    recordInstances(at, [instance("up", {})]);
+    const done = thurcast(at, "rental", "watchdog", "--json");
+    assert.equal(done.code, 1);
+    assert.equal(JSON.parse(done.stdout).ok, false);
+    assert.match(done.stderr, /no deletion on record/);
+  });
+});
+
+describe("store verify and pipeline check", () => {
+  test("store verify passes a sound store and exits 1 when a file changed", () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern"]);
+    answer(at, "batch", "run");
+    assert.equal(answer<{ ok: boolean }>(at, "store", "verify").ok, true);
+    const [file] = Object.keys(snapshot(join(at.world.store, "lantern"))).filter((name) => name !== "manifest.json");
+    writeFileSync(join(at.world.store, "lantern", file ?? ""), "changed");
+    const broken = thurcast(at, "store", "verify", "--text");
+    assert.equal(broken.code, 1);
+    assert.match(broken.stdout, /mismatch\s+lantern\//);
+  });
+
+  test("pipeline check reads a file without a project and exits 1 on an error", () => {
+    const at = { ...emptyProject(), config: "/nonexistent/dashboard.json" };
+    assert.deepEqual(answer(at, "pipeline", "check", fileOf("pipeline.json", DEFAULT_PIPELINE)), { problems: [] });
+    const wrong = thurcast(at, "pipeline", "check", fileOf("wrong.json", { stages: "none" }), "--json");
+    assert.equal(wrong.code, 1);
+    assert.equal(JSON.parse(wrong.stdout).problems[0].level, "error");
+  });
+});

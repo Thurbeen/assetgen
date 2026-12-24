@@ -61,6 +61,7 @@ export const CAPABILITIES: Capability[] = [
   }),
   entry("pipeline.check", "pipeline", "Check a pipeline file for errors without saving it", {
     pages: PIPELINE_PAGES,
+    commands: ["pipeline check FILE"],
     core: ["pipeline check FILE"],
     routes: ["POST /api/pipeline/check"],
   }),
@@ -96,7 +97,7 @@ export const CAPABILITIES: Capability[] = [
   entry("pipeline.queue", "pipeline", "Queue a batch of assets, or list the queue", {
     pages: ["/pipeline"],
     file: "_pipeline/queue/BATCH.json",
-    commands: ["batch add FILE", "batch list"],
+    commands: ["batch add FILE [--hold]", "batch list"],
     core: ["queue add FILE", "queue"],
   }),
   entry("pipeline.run", "pipeline", "Run every job of the queued batches that can start", {
@@ -201,6 +202,10 @@ export const CAPABILITIES: Capability[] = [
     "pipeline",
     "Draw concept images on a rented GPU, from a list or from picked previews, and see their cost",
     {
+      commands: [
+        "final queue [--list FILE] [--asset ID] [--gpu TYPE] [--as-written] [--hold] [--max-cost USD]",
+        "final report BATCH",
+      ],
       core: [
         "final queue --project FILE [--list FILE] [--asset ID] [--gpu TYPE] [--as-written] [--hold] [--max-cost USD]",
         "final report --batch NAME",
@@ -295,6 +300,7 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/provenance?path=PATH"],
   }),
   entry("assets.verify", "assets", "Check every file a manifest names against its hash", {
+    commands: ["store verify"],
     core: ["verify"],
   }),
   entry("assets.check", "assets", "Measure a model or an image against the game's budgets", {
@@ -421,9 +427,11 @@ export const CAPABILITIES: Capability[] = [
   entry("rental.spend", "rental", "See what rented GPUs cost and which are still alive", {
     pages: ["/activity"],
     file: "_pipeline/rentals/",
+    commands: ["rental spend", "batch run [BATCH] --dry-run"],
     core: ["rentals", "run --dry-run"],
   }),
   entry("rental.watchdog", "rental", "Delete every rented GPU that outlived its batch", {
+    commands: ["rental watchdog"],
     core: ["rentals watchdog"],
   }),
   entry("storage.show", "storage", "See the settings: rentals, the ceiling, the key and the folders", {
