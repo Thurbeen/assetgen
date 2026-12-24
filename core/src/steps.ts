@@ -23,6 +23,8 @@ import { jobsSentTogether } from "./runner/transport.ts";
 import { PIPELINE } from "./runner/queue.ts";
 import { queueAsRun } from "./runner/stage-settings.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
+import type { RentalWait } from "./rental/schema.ts";
+import { readWaits } from "./rental/waiting.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
@@ -90,7 +92,7 @@ export type PreviewRound = { round: string; designs: StepFile[] };
 export type AssetSteps = { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] };
 
 export type StepsReport =
-  | { store: string; runner: true; live: false; assets: AssetSteps[]; rentals: RentalsReport }
+  | { store: string; runner: true; live: false; assets: AssetSteps[]; rentals: RentalsReport; waits: RentalWait[] }
   | { store: string; runner: false; live: true; assets: AssetSteps[]; rentals: RentalsReport }
   | { store: string; runner: false; live: false; reason: string; assets: []; rentals: RentalsReport };
 
@@ -438,5 +440,9 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
     const picks = picksOf(asset.id, reviews, manifests.get(asset.id));
     if (picks.length) asset.picks = picks;
   }
-  return { store, runner: true, live: false, assets: [...assets.values()], rentals };
+  const over = new Set(
+    entries.filter(({ state }) => ["done", "stopped"].includes(state)).map(({ batch }) => batch.name),
+  );
+  const waits = readWaits(store).filter((wait) => !over.has(wait.batch));
+  return { store, runner: true, live: false, assets: [...assets.values()], rentals, waits };
 }

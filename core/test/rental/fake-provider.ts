@@ -5,16 +5,19 @@ import type { AddressInfo } from "node:net";
 
 export type FakeBehaviour = {
   forbidden_reads: string[];
-  refuse_create?: { status: number; detail: string };
+  refuse_create?: { status: number; detail: string } | null;
   start_delay_ms: number;
   never_start: boolean;
   interrupt_on_post?: number;
   interrupt_status: "EXITED" | "ERROR" | "TERMINATED";
   refuse_delete: boolean;
+  refuse_deletes: number;
+  create_delay_ms: number;
   delete_delay_ms: number;
   prices: Record<string, { secure: number; community: number }>;
   cut_transfers: number;
   cut_input_transfers: number;
+  prices_down: boolean;
   ignore_stop_at: boolean;
   silent_posts: number;
   lost_post_answers: number;
@@ -92,10 +95,13 @@ const behaviour: FakeBehaviour = {
   never_start: false,
   interrupt_status: "EXITED",
   refuse_delete: false,
+  refuse_deletes: 0,
+  create_delay_ms: 0,
   delete_delay_ms: 0,
   prices: {},
   cut_transfers: 0,
   cut_input_transfers: 0,
+  prices_down: false,
   ignore_stop_at: false,
   silent_posts: 0,
   lost_post_answers: 0,
@@ -379,6 +385,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     const problems = createProblems(body);
     if (problems.length)
       return problem(response, 422, "Unprocessable Entity", "the body does not match the contract", problems);
+    await new Promise((resolve) => setTimeout(resolve, behaviour.create_delay_ms));
     if (behaviour.refuse_create)
       return problem(response, behaviour.refuse_create.status, "Refused", behaviour.refuse_create.detail);
     state.created.push(body);
@@ -413,6 +420,10 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   if (request.method === "DELETE" && podId) {
     const pod = pods.get(podId);
     if (!pod) return problem(response, 404, "Not Found", "resource not found");
+    if (behaviour.refuse_deletes > 0) {
+      behaviour.refuse_deletes -= 1;
+      return problem(response, 500, "Internal Server Error", "the fake refuses to delete once");
+    }
     if (behaviour.refuse_delete) return problem(response, 500, "Internal Server Error", "the fake refuses to delete");
     await new Promise((resolve) => setTimeout(resolve, behaviour.delete_delay_ms));
     stopWorker(pod);
@@ -427,6 +438,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     );
   if (request.method === "GET" && gpuId) {
     const id = decodeURIComponent(gpuId);
+    if (behaviour.prices_down) return problem(response, 503, "Service Unavailable", "try again");
     const price = behaviour.prices[id];
     return price
       ? send(response, 200, { id, name: id, manufacturer: "NVIDIA", memory: 24, secure: true, community: true, price })

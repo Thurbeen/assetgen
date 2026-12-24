@@ -101,6 +101,12 @@ export const CAPABILITIES: Capability[] = [
     limit:
       "rentals run only when the store's settings allow them; the route is for a person only and refuses while a runner or a GPU stage runs or past the ceiling",
   }),
+  entry("pipeline.stop-waiting", "pipeline", "End the wait of a run for a rented machine", {
+    pages: ["/activity"],
+    commands: ["batch stop-waiting"],
+    core: ["rentals stop-waiting"],
+    routes: ["POST /api/runs/stop-waiting"],
+  }),
   entry("pipeline.stop", "pipeline", "Stop a batch, keeping its job folders", {
     pages: ["/activity"],
     commands: ["batch stop BATCH --reason TEXT"],
@@ -507,6 +513,7 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/pipeline/check":
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
   "POST /api/runs/start": '{"dry_run?":true}',
+  "POST /api/runs/stop-waiting": "{}",
   "POST /api/settings/fleet": '{"name":"orchestration|terminal_view|terminal_input","on":true}',
   "POST /api/settings/rental/accounts":
     '{"id":"ID","provider":"PROVIDER","label?":"TEXT","baseUrl?":"URL","ceiling?":25}',

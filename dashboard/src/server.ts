@@ -615,6 +615,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, async (body) => ROUTES["POST /api/stages/only"](scope, body));
       if (req.method === "POST" && path === "/api/batches/stop-after")
         return await postJson(req, res, async (body) => ROUTES["POST /api/batches/stop-after"](scope, body));
+      if (req.method === "POST" && path === "/api/runs/stop-waiting")
+        return await postJson(req, res, async () => ROUTES["POST /api/runs/stop-waiting"](scope));
       if (req.method === "POST" && path === "/api/batches/resume")
         return await postJson(req, res, async (body) => ROUTES["POST /api/batches/resume"](scope, body));
       if (req.method === "POST" && path === "/api/pipeline/check")

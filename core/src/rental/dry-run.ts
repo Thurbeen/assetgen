@@ -32,7 +32,9 @@ export type DryRun = {
 
 export function dryRun(store: string, only?: string): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
-  const entries = queueAsRun(store).filter((entry) => only === undefined || entry.batch.name === only);
+  const entries = queueAsRun(store).filter((entry) =>
+    only === undefined ? entry.state !== "stopped" : entry.batch.name === only,
+  );
   if (only !== undefined && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);
   for (const entry of entries) {
     const problems = entryProblems(store, entry.batch, { rentalGate: false });

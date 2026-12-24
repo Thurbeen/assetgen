@@ -41,6 +41,17 @@
           "minimum": 0,
           "description": "how long a new instance may take to answer before it is deleted; 600 when absent"
         },
+        "gpuWaitSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 604800,
+          "description": "the longest a run started on the dashboard, or with --wait-for-gpu, waits for a GPU type the provider has none of; 43200 when absent"
+        },
+        "gpuRetrySeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how long such a run pauses before it asks the provider again; 60 when absent"
+        },
         "maxInstanceSeconds": {
           "type": "number",
           "minimum": 0,
