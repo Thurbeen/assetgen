@@ -1,4 +1,4 @@
-import { DEFAULT_RESOLUTION, DEFAULT_TRIANGLES, denseBatch } from "./dense.ts";
+import { DEFAULT_RESOLUTION, DEFAULT_TRIANGLES, denseBatch, projectedCost } from "./dense.ts";
 import { readDenseList } from "./dense-list.ts";
 import { refuseOverAgentCap } from "./estimate.ts";
 import { DEFAULT_MAX_COST, publishedCommit } from "./final.ts";
@@ -55,7 +55,7 @@ export async function queueDenseShapes(
     revision: options.revision ?? publishedCommit(),
     ...(options.gpu === undefined ? {} : { gpu: options.gpu }),
   });
-  if (!options.hold) refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  if (!options.hold) refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask, projectedCost(batch));
   queueableBatch(store, batch);
   keepPictures();
   const entry = addToQueue(
