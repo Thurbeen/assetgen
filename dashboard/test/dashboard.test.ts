@@ -627,7 +627,9 @@ describe("thurcast dashboard", () => {
     assert.ok(review.commented.some((i) => i.asset === "idol"));
   });
 
-  test("a bulk decision on images approves or comments, and names what it could not record", async () => {
+  test("a bulk decision on images approves or comments, and names what it could not record", async (t) => {
+    const before = readFileSync(decisionsPath(), "utf8");
+    t.after(() => writeFileSync(decisionsPath(), before));
     const { toReview } = await get<{ toReview: { asset: string; round: string }[] }>("/api/review");
     const [first, second] = toReview;
     assert.ok(first && second);

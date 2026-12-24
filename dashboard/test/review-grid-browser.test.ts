@@ -428,16 +428,52 @@ describe("Review decides many images at once in a grid", {
     assert.equal(await browser.evaluate(`${NOTE}?.value`), "Half a thought");
   });
 
-  test("Undo keeps a redo note typed since the decision", async () => {
+  test("Undo keeps a redo note typed since the decision, on the images it was typed for", async () => {
     await open();
-    await pick(1);
+    const [approved] = await pick(1);
     await browser.key("a");
     await browser.until(HELD, "the bar");
-    await pick(1);
+    const since = await pick(1);
     await browser.key("r");
     await browser.type("Typed since");
     await browser.evaluate("document.querySelector('[data-held] button').click()");
     assert.equal(await browser.evaluate(`${NOTE}?.value`), "Typed since");
+    assert.deepEqual(await selected(), since);
+    assert.ok((await tiles()).includes(approved as string));
+  });
+
+  test("Undo of a redo gives its note back over an empty one", async () => {
+    await open();
+    const redone = await pick(1);
+    await browser.key("r");
+    await browser.type("Thinner outline");
+    await browser.clickAt(button("grid-redo"));
+    await browser.confirm("the redo");
+    await browser.until(HELD, "the bar");
+    await pick(1);
+    await browser.key("r");
+    await browser.evaluate("document.querySelector('[data-held] button').click()");
+    assert.equal(await browser.evaluate(`${NOTE}?.value`), "Thinner outline");
+    assert.deepEqual(await selected(), redone);
+  });
+
+  test("with the dashboard gone, the page says it cannot tell, and the next visit does", async () => {
+    await open();
+    await pick(2);
+    await breakPosts("Promise.reject(new TypeError('offline'))");
+    await browser.evaluate(`(() => {
+      const fetchOf = window.fetch;
+      window.fetch = (url, options) =>
+        String(url).includes("settled") ? Promise.reject(new TypeError("offline")) : fetchOf(url, options);
+    })()`);
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await browser.evaluate("dispatchEvent(new Event('pagehide'))");
+    await browser.until("document.querySelector('.toast.error')", "the error");
+    assert.match(await text(".toast.error"), /could not check whether 2 images were recorded/);
+    await open();
+    await browser.until("document.querySelector('.toast.error')", "the verdict");
+    assert.match(await text(".toast.error"), /2 images were not recorded/);
   });
 
   test("a browser that cannot store the reminder still sends the decision", async () => {

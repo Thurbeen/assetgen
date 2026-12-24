@@ -196,7 +196,7 @@ The grid shows every waiting image of the list. Each tile shows the image large 
 
 A redo of several images takes one note, which each image gets, and one confirmation with the estimate for the whole selection. Nothing is sent before you confirm.
 
-After Approve or Ask for a redo, in both views, the images leave the list and a bar offers Undo for 6 seconds. The decision is written when the bar closes or when you make the next decision. Undo puts the images back, selected as they were, with the note. Picking a design is written at once: its history has Restore.
+After Approve or Ask for a redo, in both views, the images leave the list and a bar offers Undo for 6 seconds. The decision is written when the bar closes or when you make the next decision. Undo puts the images back, selected as they were, with the note. When you have typed another note since, your selection and that note stay instead. Picking a design is written at once: its history has Restore.
 
 ```mermaid
 stateDiagram-v2
@@ -208,7 +208,7 @@ stateDiagram-v2
   Sent --> Waiting: it fails, with an error that counts the images
 ```
 
-Closing, reloading or hiding the page during the 6 seconds writes the decision; it does not drop it. When a write fails, only the images that were not recorded come back, and an error that stays until you close it says how many. When the page closed before the dashboard answered, the next visit checks the list and shows the same error for the images that still wait. A browser sends at most 64 KiB from a page that closes, so a decision larger than 60,000 bytes is refused before anything is held.
+Closing, reloading or hiding the page during the 6 seconds writes the decision; it does not drop it. When a write fails, only the images that were not recorded come back, and an error that stays until you close it says how many. When the dashboard does not answer at all, the error says that the page could not check, and the next visit does. When the page closed before the dashboard answered, the next visit checks the list and shows the same error for the images that still wait. A browser sends at most 64 KiB from a page that closes, so a decision larger than 60,000 bytes is refused before anything is held.
 
 The page sends every decision of a selection in one request, `POST /api/stage-reviews/bulk`, and gets back the images that were refused, each with its reason. `POST /api/stage-reviews/bulk/estimate` takes the same body and records nothing. Only the page may send many decisions at once: an agent gets 403 and sends them one at a time, so the rental cap applies to each. `GET /api/inbox?settled=1` answers once the decisions being written are recorded. `GET /api/inbox` gives each item the `width` and `height` in pixels of its largest PNG sides, or `null` when they are unknown.
 

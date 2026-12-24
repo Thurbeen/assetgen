@@ -2658,7 +2658,7 @@ function undoHeld() {
   clearTimeout(held.timer);
   held.bar.remove();
   state.held = undefined;
-  if (held.from === "grid") selectAgain(held, held.images);
+  if (held.from === "grid" && !state.gridNote) selectAgain(held, held.images);
   if (route() === "inbox") history.replaceState(null, "", `${location.pathname}${held.search}`);
   announcer.textContent = "Undone.";
   render();
@@ -2666,7 +2666,7 @@ function undoHeld() {
 
 function selectAgain(held: Held, images: HeldImage[]) {
   state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
-  state.gridNote ??= held.note;
+  state.gridNote = held.note;
 }
 
 const UNCONFIRMED_KEY = `review-unconfirmed:${PROJECT_ID}:`;
@@ -2692,13 +2692,18 @@ async function reportUnconfirmed() {
   if (lost) toastNotRecorded(lost, sent.length, "the page closed before the dashboard answered");
 }
 
+function toastUntilClosed(message: string) {
+  toast(message, "error", { label: "Close", icon: "close", run: () => undefined }, Number.POSITIVE_INFINITY);
+}
+
 function toastNotRecorded(lost: number, sent: number, reason: string) {
   const count = lost === sent ? imageCount(lost) : `${lost} of ${imageCount(sent)}`;
-  toast(
-    `${count} ${lost === 1 ? "was" : "were"} not recorded: ${reason}. Decide again.`,
-    "error",
-    { label: "Close", icon: "close", run: () => undefined },
-    Number.POSITIVE_INFINITY,
+  toastUntilClosed(`${count} ${lost === 1 ? "was" : "were"} not recorded: ${reason}. Decide again.`);
+}
+
+function toastUnknown(sent: number) {
+  toastUntilClosed(
+    `The dashboard does not answer: this page could not check whether ${imageCount(sent)} ${sent === 1 ? "was" : "were"} recorded. Reload to check.`,
   );
 }
 
@@ -2737,7 +2742,8 @@ async function writeHeld() {
     () => false,
   );
   state.writing.delete(held);
-  if (refreshed || !unanswered) localStorage.removeItem(unconfirmed);
+  const unknown = unanswered && !refreshed;
+  if (!unknown) localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
   const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(({ asset }) => asset)));
   const failed = answered.filter(({ asset, unanswered }) => !unanswered || waiting.has(asset));
@@ -2749,7 +2755,8 @@ async function writeHeld() {
         held,
         held.images.filter(({ item }) => lost.has(item.asset)),
       );
-    toastNotRecorded(failed.length, held.images.length, failed[0].error);
+    if (unknown) toastUnknown(failed.length);
+    else toastNotRecorded(failed.length, held.images.length, failed[0].error);
   }
   render();
 }
