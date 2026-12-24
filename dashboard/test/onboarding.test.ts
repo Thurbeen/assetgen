@@ -161,7 +161,7 @@ describe("creating the first project through the wizard", () => {
     assert.deepEqual(progress, { step: "project", skipped: ["fleet"] });
   });
 
-  test("writes the store marker and the projects list, and the new project's Pipeline answers", async () => {
+  test("writes the store marker and the projects list, and the new project's Ideas page answers", async () => {
     const store = join(root, "synced", "meadow");
     const bulk = join(root, "bulk", "meadow");
     const created = await post(base, "/api/onboarding/project", {
@@ -172,7 +172,7 @@ describe("creating the first project through the wizard", () => {
       bulk,
     });
     assert.equal(created.status, 200);
-    assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/pipeline" });
+    assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/ideas" });
 
     const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
     assert.deepEqual(config, {

@@ -196,3 +196,11 @@ test("a list that cannot be read refuses a group's new name whole", async () => 
   await assert.rejects(renameGroup(store, "Dock props", "Harbour"));
   assert.ok(readLibrary(store).some(({ group }) => group === "Dock props"));
 });
+
+test("a long title gives a short name that ends at a whole word", async () => {
+  const { store } = await dock();
+  await addReference(store, { title: "Every prop looks repaired at least once", note: "Patches", state: "ready", by });
+  await addReference(store, { title: "Unpronounceablelighthousekeeper", note: "A keeper", state: "ready", by });
+  const names = (await proposeFromIdeas(store, PROJECT, by)).added.map(({ name }) => name);
+  assert.deepEqual(names.slice(2), ["every-prop-looks", "unpronounceablelighthous"]);
+});

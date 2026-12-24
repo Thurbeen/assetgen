@@ -24,6 +24,7 @@ type Library = {
   leading: string[];
   kinds: string[];
   cannot_create: string | null;
+  has_assets: boolean;
   limits: {
     bytes: number;
     types: string[];

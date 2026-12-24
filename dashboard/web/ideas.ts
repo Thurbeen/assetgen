@@ -31,6 +31,7 @@ import {
 } from "./idea-library.ts";
 import { askGroup, confirmRemoval, handleIdeaPanelAction, ideaPanel, initIdeaPanel } from "./idea-panel.ts";
 import { ICONS } from "./icons.ts";
+import { handleStartAction, initIdeaStart, startSteps } from "./idea-start.ts";
 import { esc } from "./labels.ts";
 import { openNewAsset, startFrom } from "./new-asset.ts";
 
@@ -271,6 +272,7 @@ export function initIdeas(options: {
   notify = options.toast;
   toBoard = () => options.navigate(page);
   initIdeaDirection(options);
+  initIdeaStart(options);
   initIdeaList(options);
   initIdeaLibrary({ ...options, afterLoading: closeWhenGone });
   closePanel = () => {
@@ -357,7 +359,8 @@ export function handleIdeasAction(action: string | undefined, target: HTMLElemen
   if (
     handleIdeaPanelAction(action, target) ||
     handleDirectionAction(action, target) ||
-    handleListAction(action, target)
+    handleListAction(action, target) ||
+    handleStartAction(action)
   )
     return true;
   const group = target.closest<HTMLElement>("[data-group]")?.dataset.group ?? "";
@@ -564,12 +567,13 @@ export function ideasPage(
   if (isUnreadable()) return head(add);
   if (!ideaLibrary()) return `${head()}${waiting}`;
   const shown = tabNow();
+  const start = startSteps();
   if (shown !== "board") {
     const { tools: act, body } = shown === "direction" ? directionTab(page, waiting) : listTab(page, waiting);
-    return `${head(act)}<p class="place-lead">${lead()}</p>${tabs(shown)}${body}${doorsTo(shown === "direction" ? "assets.direction" : "assets.list")}`;
+    return `${head(act)}<p class="place-lead">${lead()}</p>${start}${tabs(shown)}${body}${doorsTo(shown === "direction" ? "assets.direction" : "assets.list")}`;
   }
   if (!ideas().length && !uploads.length)
-    return `${head()}${tabs("board")}${emptyState(
+    return `${head()}${start}${tabs("board")}${emptyState(
       "ideas",
       "Start with what you have",
       "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and nothing is drawn from a draft.",
@@ -577,5 +581,5 @@ export function ideasPage(
       blocked ? reason(blocked) : inForm(),
     )}`;
   const open = ideaOf(openIdea());
-  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${tabs("board")}${blocked ? "" : composer()}${tray()}${tools()}${groups(matching())}${chosenBar()}${doorsTo("assets.ideas")}</div>${open ? ideaPanel(open, face(open)) : ""}`;
+  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${start}${tabs("board")}${blocked ? "" : composer()}${tray()}${tools()}${groups(matching())}${chosenBar()}${doorsTo("assets.ideas")}</div>${open ? ideaPanel(open, face(open)) : ""}`;
 }

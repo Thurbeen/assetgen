@@ -58,7 +58,7 @@ describe("the onboarding wizard in a browser", {
   };
 
   for (const viewport of SIZES)
-    test(`walks every step to the new project's Pipeline at ${viewport.name} size`, async () => {
+    test(`walks every step to the new project's Ideas at ${viewport.name} size`, async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "thurcast-wizard-")));
       const home = join(root, "home");
       const bin = join(root, "bin");
@@ -112,9 +112,11 @@ describe("the onboarding wizard in a browser", {
         assert.deepEqual(await smallTargets(), []);
         await snapshot(viewport, "3-project");
         await click('.wizard-form [type="submit"]');
-        await browser.until(shown("Open Pipeline"), "the done step");
-        assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
-        await snapshot(viewport, "4-done");
+        await browser.until(
+          `location.pathname === "/p/lantern-grove/ideas" && document.querySelector(".start-steps")`,
+          "Ideas of the new project",
+        );
+        await snapshot(viewport, "4-ideas");
 
         const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
         assert.deepEqual(config.projects, [
@@ -125,8 +127,6 @@ describe("the onboarding wizard in a browser", {
             store: join(root, "synced", "lantern-grove"),
           },
         ]);
-        await click(".wizard-actions a.btn");
-        await browser.until(`location.pathname === "/p/lantern-grove/pipeline"`, "Pipeline of the new project");
         await browser.open(`${base}/p/lantern-grove/settings#project`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
@@ -138,6 +138,7 @@ describe("the onboarding wizard in a browser", {
             `document.querySelector('[aria-current="step"]')?.textContent.includes("Done")`,
           ),
         );
+        assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
       } finally {
         server.kill("SIGKILL");
         rmSync(root, { recursive: true, force: true });

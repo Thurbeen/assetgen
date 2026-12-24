@@ -5,6 +5,7 @@ import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
 import {
   assetsByEntry,
   createAsset,
+  hasAssets,
   leadingEntries,
   missingForStyle,
   originOf,
@@ -149,6 +150,7 @@ export function library({ config }: Asked) {
       writable: takesWrites(config),
       kinds: Object.keys(styleProject(config).kinds),
       cannot_create: cannotCreateIn(config.store),
+      has_assets: hasAssets(config.store),
       limits: {
         bytes: MAX_REFERENCE_BYTES,
         frames: MAX_FRAMES,
