@@ -4,21 +4,12 @@ import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { kindOf, type ProjectConfig } from "../project/index.ts";
 import { readQueue, Refusal } from "../runner/queue.ts";
-import {
-  LIMITS,
-  Proposal,
-  type ProposalEdit,
-  Proposals,
-  type ProposedRow,
-  type Reference,
-} from "../schema/references.ts";
+import { LIMITS, Proposal, type ProposalEdit, type ProposedRow, type Reference } from "../schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
 import { chosen, createWhileHeld, refusingInWords } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 import { shortNameFrom } from "./names.ts";
-import { groupSource, MAX_PROPOSALS, PROPOSALS_FILE, readProposals, saveProposals } from "./proposals-file.ts";
-
-export { MAX_PROPOSALS, PROPOSALS_FILE, readProposals };
+import { groupSource, readProposals, saveProposals } from "./proposals-file.ts";
 
 const ID_BYTES = 6;
 const USUAL_KIND = "prop";

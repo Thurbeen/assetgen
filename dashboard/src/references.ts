@@ -23,8 +23,8 @@ import {
   type Shown,
   proposeAssets,
   proposeFromIdeas,
-  readProposals,
 } from "../../core/src/references/proposals.ts";
+import { readProposals } from "../../core/src/references/proposals-file.ts";
 import { draftDirection } from "../../core/src/references/draft.ts";
 import { MAX_FRAMES, MAX_PIXELS, MAX_REFERENCE_BYTES, MAX_SIDE } from "../../core/src/references/images.ts";
 import {

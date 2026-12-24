@@ -3,13 +3,8 @@ import { test } from "node:test";
 import { GENERIC_PROJECT } from "../../src/project/index.ts";
 import { addReference, editReference, removeReference, renameGroup } from "../../src/references/library.ts";
 import { createAsset } from "../../src/references/create.ts";
-import {
-  createProposed,
-  editProposal,
-  proposeAssets,
-  proposeFromIdeas,
-  readProposals,
-} from "../../src/references/proposals.ts";
+import { createProposed, editProposal, proposeAssets, proposeFromIdeas } from "../../src/references/proposals.ts";
+import { readProposals } from "../../src/references/proposals-file.ts";
 import { readQueue } from "../../src/runner/queue.ts";
 import { makeWorld } from "../runner/support.ts";
 import { flatPng } from "./pictures.ts";
