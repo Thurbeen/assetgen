@@ -507,7 +507,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         if ("held" in tried) takesTheStop();
         return tried;
       }
-      if (!mayWait || takesTheStop()) return refused(group, tried.tryAgain, tried.record);
+      if (!mayWait) return refused(group, tried.tryAgain, tried.record);
+      if (takesTheStop()) return refused(group, notRented(group, STOPPED_WAITING), tried.record);
       const kept = await deleteEveryMachine();
       if (kept) return refused(group, `${tried.tryAgain}; the run does not wait while ${kept} may still be billed`);
       const until = since + gpuWaitSeconds(rentals) * 1000;
@@ -526,7 +527,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       const ended = await pauseBeforeTheNextAttempt(until);
       if (ended) {
         mayWait = false;
-        return refused(group, `no ${group.spec.gpu_type} was rented: ${ended}`, tried.record);
+        return refused(group, notRented(group, ended), tried.record);
       }
     }
   }
@@ -552,6 +553,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       return (error as Error).message;
     }
   }
+
+  const notRented = ({ spec }: RentedGroup, why: string) => `no ${spec.gpu_type} was rented: ${why}`;
 
   function takesTheStop(): boolean {
     if (!isAskedToStopWaiting(store)) return false;
