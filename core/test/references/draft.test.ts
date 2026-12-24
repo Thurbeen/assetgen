@@ -65,9 +65,9 @@ test("a draft gives up colours before it gives up the style or the rules in forc
   assert.equal((await proposeDirection(store, draft, "owner")).version, 2);
 });
 
-for (const [what, style] of [
-  ["a blank style text", "  "],
-  ["a long style text with no spaces inside", ` ${"wood".repeat(300)}`],
+for (const { what, style } of [
+  { what: "a blank style text", style: "  " },
+  { what: "a long style text with no spaces inside", style: ` ${"wood".repeat(300)}` },
 ])
   test(`${what} still gives a draft that can be proposed`, async () => {
     const { store } = makeWorld();
