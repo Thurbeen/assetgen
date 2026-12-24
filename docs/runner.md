@@ -138,7 +138,7 @@ node src/cli.ts stop --batch turns-1 --reason "the card is needed for something 
 node src/cli.ts resume --batch turns-1 --store ~/assets
 ```
 
-- `stop` marks the batch's running stages `stopped` with the reason. A batch that has not started a stage can be stopped too, so another one can take its place. `stop` kills nothing and keeps every job folder. It is refused while a runner holds the store, and for a batch that is done.
+- `stop` marks the batch's running stages `stopped` with the reason. A batch that has not started a stage can be stopped too, so another one can take its place. `stop` kills nothing and keeps every job folder. It is refused while a runner holds the store, and for a batch that is done or already stopped.
 - `run` starts no job of a stopped batch or a stopped record, and lists them under `waiting`.
 - `resume` sets them back to `queued`; the next `run` starts them in a fresh job folder. A stage record is shared by every batch that asks for the same job, so resuming one batch frees the record for all of them.
 

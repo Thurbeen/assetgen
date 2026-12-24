@@ -203,3 +203,19 @@ test("a batch that never started can be stopped, a run then starts none of its j
   assert.notEqual(settled.code, 0);
   assert.match(settled.stderr, /batch b1 is done: nothing to stop/);
 });
+
+for (const state of ["failed", "refused"])
+  test(`a ${state} batch, which the next run would try again, can be stopped`, () => {
+    const world = makeWorld();
+    addBatch(world, batch(world, "b1", ["lantern"], [stage("train")]));
+    const path = join(world.store, "_pipeline", "queue", "b1.json");
+    const entry = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...entry, state, refusal: "rentals are off" }));
+
+    const stop = cli(world, "stop", "--batch", "b1", "--reason", REASON);
+
+    assert.equal(stop.code, 0, stop.stderr);
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).refusal, undefined);
+    assert.equal(cli(world, "run").code, 0);
+    assert.deepEqual(started(world), []);
+  });
