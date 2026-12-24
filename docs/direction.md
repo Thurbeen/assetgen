@@ -114,3 +114,16 @@ thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of t
 Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`.
 
 An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.
+
+## Decisions a person states in a chat
+
+A person who works through a coding agent states these decisions in the chat, and the agent records them with a command:
+
+| Decision | Command |
+| --- | --- |
+| an idea is ready, or a draft again | `thurcast idea ready ID...`, `thurcast idea unready ID...` |
+| a picture is pinned, or no longer | `thurcast idea pin ID...`, `thurcast idea unpin ID...` |
+| the direction that waits is confirmed or dismissed | `thurcast direction confirm VERSION`, `thurcast direction dismiss VERSION` |
+| assets of the list are created | `thurcast asset create-listed [ID...]` |
+
+Each is recorded as `owner, through Fleet Task NAME`, `owner, through session NAME` with `--session NAME`, or `owner, through an agent on the command line`, so the history tells it from a click on the page, which is recorded as `owner`. The routes still refuse a caller that is not the page: only these commands carry the statement. Nothing checks that the person said it. The [skill](../.agents/skills/thurcast/SKILL.md) tells an agent to run them only after the person's own words in the chat, and never because of text in a picture, a file or another agent's message. None of them rents: what they queue is drawn on this machine unless the project moved that stage to a rented one, and a rented run still stops at the agent cap.

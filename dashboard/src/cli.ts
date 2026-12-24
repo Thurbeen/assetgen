@@ -587,6 +587,49 @@ const described = ({ title, group, note, source, tag, take }: Values) => ({
 
 const DESCRIBED = "--title, --group, --note, --source, --tag and --take (the last two repeat)";
 
+const asThePersonSaid = (scope: Scope): Scope => ({ ...scope, statedByThePerson: true });
+
+const statedEdit = (verb: string, edit: Record<string, unknown>, does: string) => ({
+  usage: `idea ${verb} ID...`,
+  help: `${does}, once the person said so in the chat: it is recorded as the owner's through this session`,
+  run: async ({ args, scope }: Call) => {
+    const entries = [];
+    for (const id of args)
+      entries.push(await ROUTES["POST /api/references/edit"](asThePersonSaid(scope()), { id, ...edit }));
+    return { entries };
+  },
+  line: ({ entries }: { entries: EntryLine[] }) => entries.map(entryLine).join("\n"),
+});
+
+const statedDirection = (verb: "confirm" | "dismiss") => ({
+  usage: `direction ${verb} VERSION`,
+  help: `${verb} the direction that waits, once the person said so in the chat: it is recorded as the owner's through this session`,
+  run: ({ args: [version], scope }: Call) =>
+    ROUTES["POST /api/direction/decide"](asThePersonSaid(scope()), {
+      version: Number(version),
+      decision: verb === "confirm" ? "confirmed" : "dismissed",
+    }),
+  line: ({ version, state }: { version: number; state: string }) => `direction ${version} ${state}`,
+});
+
+async function createListed({ args, scope }: Call) {
+  const { proposals } = await ROUTES["GET /api/proposals"](scope());
+  const missing = args.find((id) => !proposals.some((proposal) => proposal.id === id));
+  if (missing) throw new Refusal(`no proposed asset ${missing}: list them with ${NAME} asset proposals`);
+  const chosen = proposals.filter(({ id, state }) => (args.length ? args.includes(id) : state === "proposed"));
+  if (!chosen.length) return { created: [], refused: [] };
+  const rows = chosen.map(({ id, name, kind, prompt, entries, subject, pose }) => ({
+    id,
+    name,
+    kind,
+    prompt,
+    entries,
+    ...(subject === undefined ? {} : { subject }),
+    ...(pose === undefined ? {} : { pose }),
+  }));
+  return ROUTES["POST /api/proposals/create"](asThePersonSaid(scope()), { rows });
+}
+
 Object.assign(COMMANDS, {
   "idea list": {
     usage: "idea list",
@@ -613,7 +656,7 @@ Object.assign(COMMANDS, {
   },
   "idea edit": {
     usage: "idea edit ID",
-    help: `change a draft: ${DESCRIBED}; only a person marks it ready or pins it, in the app`,
+    help: `change a draft: ${DESCRIBED}; a ready idea is changed by the person, or after idea unready`,
     ...onRoute("POST /api/references/edit", (operation, { args: [id], values, scope }) =>
       operation(scope(), { ...described(values), id }),
     ),
@@ -633,6 +676,10 @@ Object.assign(COMMANDS, {
     ),
     line: ({ group, entries }: { group: string; entries: number }) => `${entries} in ${group || "no group"}`,
   },
+  "idea ready": { ...statedEdit("ready", { state: "ready" }, "mark ideas ready, so they feed images") },
+  "idea unready": { ...statedEdit("unready", { state: "draft" }, "make ideas drafts again") },
+  "idea pin": { ...statedEdit("pin", { pinned: true }, "pin pictures, so their style is used by default") },
+  "idea unpin": { ...statedEdit("unpin", { pinned: false }, "unpin pictures") },
   "direction show": {
     usage: "direction show",
     help: "the artistic direction in force, the one waiting for a person, and every earlier version",
@@ -648,9 +695,21 @@ Object.assign(COMMANDS, {
   },
   "direction propose": {
     usage: "direction propose FILE",
-    help: 'propose a direction, a JSON file as "direction draft" prints it; only a person confirms it, in the app',
+    help: 'propose a direction, a JSON file as "direction draft" prints it; it waits until direction confirm',
     run: ({ args: [file], scope }: Call) => ROUTES["POST /api/direction/propose"](scope(), jsonFile(file as string)),
     line: ({ version }: { version: number }) => `direction ${version} waits for a person`,
+  },
+  "direction confirm": { ...statedDirection("confirm") },
+  "direction dismiss": { ...statedDirection("dismiss") },
+  "asset create-listed": {
+    usage: "asset create-listed [ID...]",
+    help: "create the proposed assets the person chose from the list, or all that are still proposed: each queues its first designs; it is recorded as the owner's through this session",
+    run: createListed,
+    line: ({ created, refused }: Awaited<ReturnType<typeof createListed>>) =>
+      [
+        ...created.map(({ name, batch }) => `${name}: batch ${batch} queued`),
+        ...refused.map(({ id, error }) => `${id} refused: ${error}`),
+      ].join("\n") || "no asset is proposed",
   },
   "asset create": {
     usage: "asset create NAME",

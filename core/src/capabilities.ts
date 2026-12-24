@@ -244,6 +244,10 @@ export const CAPABILITIES: Capability[] = [
       "idea add [FILE] --title TEXT",
       "idea add-asset ASSET",
       "idea edit ID --note TEXT",
+      "idea ready ID...",
+      "idea unready ID...",
+      "idea pin ID...",
+      "idea unpin ID...",
       "idea remove ID",
       "idea group FROM TO",
     ],
@@ -256,19 +260,27 @@ export const CAPABILITIES: Capability[] = [
       "POST /api/references/remove",
       "POST /api/references/group",
     ],
-    limit: "an agent changes drafts only: a person marks an idea ready and pins it; a write needs the dashboard secret",
+    limit:
+      "an agent changes drafts only; ready and pinned are the person's decisions, made on the page or recorded by idea ready and idea pin once the person said so in a chat; a write needs the dashboard secret",
   }),
   entry("assets.direction", "assets", "Propose and confirm the artistic direction new assets are drawn with", {
     pages: ["/ideas"],
     file: "_pipeline/direction.json",
-    commands: ["direction show", "direction draft", "direction propose FILE"],
+    commands: [
+      "direction show",
+      "direction draft",
+      "direction propose FILE",
+      "direction confirm VERSION",
+      "direction dismiss VERSION",
+    ],
     routes: [
       "GET /api/direction",
       "GET /api/direction/draft",
       "POST /api/direction/propose",
       "POST /api/direction/decide",
     ],
-    limit: "only a person confirms or dismisses a direction",
+    limit:
+      "confirming or dismissing is the person's decision, made on the page or recorded by direction confirm and direction dismiss once the person said so in a chat; the route refuses any other caller",
   }),
   entry("assets.create", "assets", "Queue the first designs of a new asset, drawn from the ready ideas", {
     pages: ["/assets", "/ideas"],
@@ -280,9 +292,15 @@ export const CAPABILITIES: Capability[] = [
   entry("assets.list", "assets", "Propose a list of assets from the ready ideas, edit it and create the ticked ones", {
     pages: ["/ideas"],
     file: "_pipeline/proposals.json",
-    commands: ["asset proposals", "asset propose [FILE]", "asset edit-proposal ID --name NAME --prompt TEXT"],
+    commands: [
+      "asset proposals",
+      "asset propose [FILE]",
+      "asset edit-proposal ID --name NAME --prompt TEXT",
+      "asset create-listed [ID...]",
+    ],
     routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
-    limit: "an agent proposes and edits rows; only a person creates assets from the list or dismisses a row",
+    limit:
+      "an agent proposes and edits rows; creating assets from the list is the person's decision, made on the page or recorded by asset create-listed once the person said so in a chat",
   }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
