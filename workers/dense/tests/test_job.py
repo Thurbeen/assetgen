@@ -2,6 +2,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, cast
 from unittest import mock
@@ -11,8 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "klein"))
 from PIL import Image
 
 from thurcast_dense import comfy
-from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, fetch_source
+from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, fetch_source, started
+from thurcast_dense.graph import Asked, workflow_of
 from thurcast_dense.job import Planned, place_inputs
+from thurcast_dense.stand_in import stand_in
 
 ORIENTATION = 0x0112
 TURNED_A_QUARTER = 6
@@ -39,6 +42,13 @@ class Jobs(unittest.TestCase):
         self.assertFalse(cut_out)
         with Image.open(folders.picture) as placed:
             self.assertEqual(placed.size, (100, 200))
+
+    def test_a_job_waits_until_comfyui_listens_before_it_is_posted(self) -> None:
+        registers_after_seconds = 0.5
+        late = stand_in(["--listens-after", str(registers_after_seconds)])
+        with started(late, Folders(self.folder)) as running, ThreadPoolExecutor() as pool:
+            ran = pool.submit(running.run, workflow_of(Asked("trellis-2", 1, 1024, 10, True)))
+            self.assertIn("mesh.glb", ran.result(timeout=10).files)
 
     def test_a_mesh_that_came_out_empty_says_so(self) -> None:
         process = cast(subprocess.Popen[bytes], None)

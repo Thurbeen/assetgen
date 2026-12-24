@@ -27,6 +27,7 @@ EXIT_SECONDS = 5
 LOG_TAIL_CHARACTERS = 400
 OUT_OF_MEMORY = ("OutOfMemory", "ran out of memory", "out of memory")
 SAMPLER_NODE = "KSampler"
+LISTENER_IS_REGISTERED = "status"
 
 type Command = Callable[["Folders", int], list[str]]
 
@@ -165,8 +166,10 @@ class Comfy:
         except (OSError, websocket.WebSocketException) as error:
             raise ComfyFailed(f"ComfyUI took no listener: {error}{self._how_it_ended()}") from error
         try:
+            told = self._events(events)
+            next(kind for kind, _ in told if kind == LISTENER_IS_REGISTERED)
             prompt = self.ask("/prompt", {"prompt": flow.graph, "client_id": client})["prompt_id"]
-            return self._follow(events, prompt, flow)
+            return self._follow(told, prompt, flow)
         finally:
             events.close()
 
@@ -186,11 +189,11 @@ class Comfy:
             elif not message:
                 raise self._lost()
 
-    def _follow(self, events: Any, prompt: str, flow: Workflow) -> Ran:
+    def _follow(self, told: Iterator[tuple[str, dict[str, Any]]], prompt: str, flow: Workflow) -> Ran:
         ran = Ran()
         running: str | None = None
         since = stepped = time.monotonic()
-        for kind, data in self._events(events):
+        for kind, data in told:
             if data.get("prompt_id") != prompt:
                 continue
             now = time.monotonic()

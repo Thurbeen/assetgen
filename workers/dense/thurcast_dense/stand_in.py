@@ -15,7 +15,7 @@ from typing import Any
 
 from PIL import Image
 
-from .comfy import HOST, SAMPLER_NODE, Command, Folders
+from .comfy import HOST, LISTENER_IS_REGISTERED, SAMPLER_NODE, Command, Folders
 from .graph import Graph
 from .interface import problems_of, read_snapshot
 
@@ -70,7 +70,8 @@ def glb(triangles: int) -> bytes:
 
 
 class StandIn:
-    def __init__(self, root: Path, fault: str, mesh_mib: int) -> None:
+    def __init__(self, root: Path, fault: str, mesh_mib: int, listens_after: float) -> None:
+        self._listens_after = listens_after
         self._folders = Folders(root)
         self._faulty, _, self._fault = fault.partition("=")
         self._full_triangles = (mesh_mib << 20) // TRIANGLE_BYTES or SMALL_FULL_MESH_TRIANGLES
@@ -82,7 +83,9 @@ class StandIn:
         return problems_of(graph, self._interface)
 
     def listen(self, listener: Any) -> None:
+        time.sleep(self._listens_after)
         self._listener = listener
+        self.tell(LISTENER_IS_REGISTERED)
 
     def tell(self, kind: str, **data: Any) -> None:
         payload = json.dumps({"type": kind, "data": {"prompt_id": self._prompt, **data}}).encode()
@@ -187,8 +190,9 @@ def main(arguments: list[str]) -> None:
     parser.add_argument("port", type=int)
     parser.add_argument("--fault", default="")
     parser.add_argument("--mesh-mib", type=int, default=0)
+    parser.add_argument("--listens-after", type=float, default=0.0)
     options = parser.parse_args(arguments)
-    model = StandIn(options.root, options.fault, options.mesh_mib)
+    model = StandIn(options.root, options.fault, options.mesh_mib, options.listens_after)
     ThreadingHTTPServer((HOST, options.port), handler_of(model)).serve_forever()
 
 
