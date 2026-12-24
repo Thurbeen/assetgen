@@ -116,7 +116,7 @@ const SLOWEST_UPLOAD_BYTES_PER_MS = 100;
 const requestTimeoutMs = () => Number(envVar(process.env, "REQUEST_TIMEOUT_MS")) || DEFAULT_REQUEST_TIMEOUT_MS;
 
 const withinMs = (limitMs: number, signal?: AbortSignal) =>
-  AbortSignal.any([AbortSignal.timeout(limitMs), ...(signal ? [signal] : [])]);
+  AbortSignal.any([AbortSignal.timeout(Math.ceil(limitMs)), ...(signal ? [signal] : [])]);
 
 type Asked = { signal?: AbortSignal | undefined; init?: RequestInit; arrived?: () => Promise<boolean> };
 
