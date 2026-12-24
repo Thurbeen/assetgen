@@ -183,4 +183,21 @@ describe("a rig-pose image sits beside the approved concept and is reviewed on i
     };
     assert.equal(summary.counts.rigPoseToReview, 1, "only ann waits: a commented rig pose waits for its redraw");
   });
+
+  test("a redrawn rig pose comes back with the comment and the pictures it was made on", async () => {
+    const redrawn = "rig-pose/rp2/rig_pose.png";
+    mkdirSync(dirname(join(store, "tom", redrawn)), { recursive: true });
+    writeFileSync(join(store, "tom", redrawn), "sha-rig-2");
+    const manifest = JSON.parse(readFileSync(join(store, "tom", "manifest.json"), "utf8"));
+    manifest.rounds.rp2 = { stages: { "rig-pose": { files: { [redrawn]: "sha-rig-2" } } } };
+    writeJson(join(store, "tom", "manifest.json"), manifest);
+    const { groups } = (await (await fetch(`${base}/p/garden/api/inbox`)).json()) as {
+      groups: { items: { asset: string; earlier?: object }[] }[];
+    };
+    assert.deepEqual(groups.flatMap(({ items }) => items).find(({ asset }) => asset === "tom")?.earlier, {
+      round: "rig-pose:c1:rp1",
+      note: "arms too low",
+      pictures: ["tom/rig-pose/rp1/rig_pose.png", "tom/rig-pose/rp1/rig_pose_left.png"],
+    });
+  });
 });

@@ -271,6 +271,17 @@ describe("Review one by one shows what a decision needs", {
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-held]').length"), 0);
   });
 
+  test("Space presses Approve when the keyboard put the focus there", async () => {
+    await open(FILLERS[0] as string);
+    await browser.evaluate(`${NOTE_FIELD}.focus()`);
+    await browser.key("Tab");
+    await space();
+    await browser.until(`document.querySelector('.inbox-detail h2').textContent === "${FILLERS[1]}"`, "the next image");
+    assert.equal(await browser.evaluate(NO_VIEWER), true);
+    await browser.key("z");
+    await browser.until(`document.querySelector('.inbox-detail h2').textContent === "${FILLERS[0]}"`, "the undo");
+  });
+
   test("the strip holds the whole list and keeps the shown image in view", async () => {
     await open(REDONE);
     assert.equal(await browser.evaluate("document.querySelectorAll('.inbox-item').length"), ALL.length);

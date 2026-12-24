@@ -159,7 +159,7 @@ test("the earlier round is the one the redo was asked on, for each stage that sh
   assert.deepEqual(earlier, { round: "r1", note: "larger letters", pictures: ["lamp/poster/r1/poster.png"] });
 });
 
-test("a redo answered by another batch is the earlier round, until the older image is approved after all", () => {
+test("a redo answered by another batch is the earlier round", () => {
   const world = makeWorld();
   redoAnsweredByAnotherBatch(world);
   const owned = join(world.store, "_pipeline", "queue", "b-second.json");
@@ -170,9 +170,21 @@ test("a redo answered by another batch is the earlier round, until the older ima
       .replace('"gate": "checks"', '"gate": "owner"'),
   );
   assert.equal(itemOf(world, "anvil").earlier?.note, "too dark");
-  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
-  review(world, [{ asset: "anvil", stage: "concept", decision: "approved", outputs }]);
-  assert.equal(itemOf(world, "anvil").earlier, undefined);
+});
+
+test("a new draw is not an answer to a redo that an approval settled", () => {
+  const world = makeWorld();
+  const drawn = (tone: string) => stage("concept", { gate: "owner", params: { files: ["concept.png"], tone } });
+  addBatch(world, batch(world, "icons-1", ["lamp"], [drawn("warm")]));
+  cli(world, "run");
+  decide(world, "lamp", "redo", "too dark");
+  cli(world, "run");
+  const outputs = readManifestJson(world, "lamp").rounds["r1-2"]?.stages.concept?.outputs ?? {};
+  review(world, [{ asset: "lamp", round: "r1-2", stage: "concept", decision: "approved", outputs }]);
+  addBatch(world, batch(world, "icons-2", ["lamp"], [drawn("cold")], { round: "r5" }));
+  cli(world, "run");
+  const { round, earlier } = itemOf(world, "lamp");
+  assert.deepEqual([round, earlier], ["r5", undefined]);
 });
 
 test("a store that another program writes lists its decided and failed images too", () => {

@@ -3146,6 +3146,7 @@ document.addEventListener("click", (event) => {
     handlePipelineAction(action, target)
   )
     return;
+  if (event.detail > 0 && target.closest(".rv-decide, .rv-film")) regions.main.focus({ preventScroll: true });
   const box = state.lightbox;
   switch (action) {
     case "style-propose":
@@ -3501,7 +3502,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
     return pickInInbox(tile.dataset.asset ?? "");
   }
   const control = target.closest("button, a, summary");
-  if (event.key === " " && control && !control.closest(".rv-decide, .rv-film")) return;
+  if (event.key === " " && control) return;
   const both: Record<string, () => void> = {
     g: () => document.querySelector<HTMLElement>('[data-action=review-mode][aria-pressed="false"]')?.click(),
     z: undoHeld,

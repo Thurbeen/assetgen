@@ -305,10 +305,11 @@ function rigPoseImages(
   config: Config,
   asset: string,
   conceptRound: string,
+  drawnRounds?: string[],
 ): { round: string; views: Record<string, View> } | undefined {
   const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
   const found: Record<string, View> = {};
-  for (const [round, entry] of Object.entries(rounds))
+  for (const [round, entry] of Object.entries(rounds).filter(([name]) => drawnRounds?.includes(name) ?? true))
     for (const [file, sha] of Object.entries(filesOfRound(entry))) {
       const view = rigPoseViewOfFile(basename(file));
       if (view && existsSync(fileIn(config.store, `${asset}/${file}`)))
@@ -319,6 +320,13 @@ function rigPoseImages(
   const views = Object.fromEntries(shown.map((view) => [view, found[view] as View]));
   const drawnIn = [...new Set(Object.values(views).map((view) => view.round))];
   return { round: `${RIG_POSE_ROUND}${conceptRound}:${drawnIn.join("+")}`, views };
+}
+
+export function viewsDecided(config: Config, decision: Decision): Record<string, View> {
+  const { asset, round } = decision;
+  if (!isRigPose(decision)) return currentViews(config, asset, round, strings(decision.views));
+  const drawnRounds = round.slice(round.lastIndexOf(":") + 1).split("+");
+  return rigPoseImages(config, asset, round, drawnRounds)?.views ?? {};
 }
 
 function rigPoseItems(config: Config, history: Map<string, Decision[]>, drawn: Map<string, DrawnAs>): ReviewItem[] {

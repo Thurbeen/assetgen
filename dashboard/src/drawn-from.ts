@@ -27,17 +27,16 @@ export const picturesIn = (store: string, paths: string[]) =>
 const recordOf = ({ manifest, round, stage }: Drawn) => manifest?.rounds[round]?.stages[stage];
 
 function redoAnsweredBy(drawn: Drawn): Review | undefined {
-  const { reviews, round, manifest } = drawn;
-  const latest = new Map(reviews.map((review) => [review.round, review]));
-  const redos = reviews.filter(
-    (review) => review.decision === "redo" && review.round !== round && latest.get(review.round) === review,
-  );
+  const { round, manifest } = drawn;
+  const others = drawn.reviews.filter((review) => review.round !== round);
   const comments = recordOf(drawn)?.params.redo_comments;
-  const answered = Array.isArray(comments) ? String(comments.at(-1)) : undefined;
+  if (Array.isArray(comments)) {
+    const answered = String(comments.at(-1));
+    return others.findLast(({ decision, comment }) => decision === "redo" && answered.includes(comment));
+  }
   const createdAt = Date.parse(manifest?.rounds[round]?.created_at ?? "");
-  return redos.findLast(({ comment, at }) =>
-    answered === undefined ? Date.parse(at) < createdAt : answered.includes(comment),
-  );
+  const last = others.findLast(({ at }) => Date.parse(at) < createdAt);
+  return last?.decision === "redo" ? last : undefined;
 }
 
 function earlierRound(drawn: Drawn): EarlierRound | undefined {

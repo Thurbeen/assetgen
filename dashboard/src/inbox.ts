@@ -6,7 +6,7 @@ import { readQueue } from "../../core/src/runner/queue.ts";
 import type { Config } from "./config.ts";
 import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
-import { currentViews, type Decision, type ReviewItem, reviewState } from "./review.ts";
+import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
 
@@ -169,10 +169,10 @@ const decidedInImageReview = (config: Config, { asset, round, views, last }: Rev
       ]
     : [];
 
-function earlierInImageReview(config: Config, { asset, round, history }: ReviewItem): DrawnFrom {
+function earlierInImageReview(config: Config, { round, history }: ReviewItem): DrawnFrom {
   const before = history.at(-1);
   if (!before || before.decision === "approved" || before.round === round) return {};
-  const views = Object.values(currentViews(config, asset, before.round, before.views));
+  const views = Object.values(viewsDecided(config, before));
   const pictures = picturesIn(
     config.store,
     views.map(({ path }) => path),
