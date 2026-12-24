@@ -20,7 +20,7 @@ node src/cli.ts run --store ~/assets --batch final-1
 node src/cli.ts final report --store ~/assets --batch final-1
 ```
 
-Without `--list`, it draws every asset with a picked preview, or each `--asset ID`. The batch limit (`--max-cost`) is 2 USD and the GPU (`--gpu`) an NVIDIA A40 unless told otherwise. The machine clones the public repository at the pushed commit `--revision`, this checkout's when absent.
+Without `--list`, it draws every asset with a picked preview, or each `--asset ID`. A preview sent back afterwards holds its final image; another pick does not, so stop the old batch and queue a new one. The batch limit (`--max-cost`) is 2 USD and the GPU (`--gpu`) an NVIDIA A40 unless told otherwise. The machine clones the public repository at the pushed commit `--revision`, this checkout's when absent.
 
 FLUX 3 comes with a second model that rewrites each prompt into a full scene description. Its authors advise to keep it, and the text it wrote is in the job's metrics as `captions`. `--as-written` leaves it out and draws each prompt as it is: use it when the prompts already describe the whole picture and nothing may be added.
 
@@ -50,7 +50,7 @@ An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With
 
 A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. An unknown field is refused, and so is one picture given twice in a row. Nothing is copied from a list that is refused.
 
-An animated kind gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. `as-drawn` leaves the pose to the subject and the prompt. A picked preview keeps the pose of its brief. Any other kind keeps the subject's silhouette.
+An animated kind gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. `as-drawn` leaves the pose to the subject and the prompt. A creature without a `pose` gets the general rest pose here, while an asset created from a subject keeps its subject's. A picked preview keeps the pose of its brief. Any other kind keeps the subject's silhouette.
 
 ## The model and its licence
 

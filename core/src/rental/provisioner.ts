@@ -575,7 +575,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       );
       const { secrets } = record;
       await forgetSecrets(record);
-      const answered = !(error instanceof ProviderError) || error.status !== undefined;
+      const answered = !(error instanceof ProviderError) || (error.status !== undefined && error.status < 500);
       if (secrets && !answered) record.secrets = secrets;
       if (left === undefined) {
         writeInstance(store, record);
@@ -626,11 +626,20 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       deleteAtItsLimit(session);
       return { url: started.url, pollMs: spec.poll_ms };
     } catch (error) {
-      await provider
-        .deleteInstance(instance.id)
-        .catch((failure: Error) =>
-          trouble(`the rented instance ${record.name} (${instance.id}) could not be deleted: ${failure.message}`),
+      const notDone = (what: string) => (failure: unknown) => {
+        trouble(
+          `the rented instance ${record.name} (${instance.id}) could not be ${what}: ${(failure as Error).message}`,
         );
+        return false;
+      };
+      const deleted = await provider.deleteInstance(instance.id).then(() => true, notDone("deleted"));
+      await forgetSecrets(record).catch(notDone("rid of its secrets"));
+      if (deleted)
+        try {
+          close(record, "interrupted");
+        } catch (failure) {
+          notDone("recorded as deleted")(failure);
+        }
       throw error;
     }
   }
@@ -658,7 +667,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       else if (missingSetting(rentals) === undefined && mustAsk())
         trouble(`the provider of account ${account} was not asked which instances exist: ${error.message}`);
       const left = records.filter((record) => accountOf(record) === account).flatMap(({ secrets = [] }) => secrets);
-      if (left.length > 0) trouble(`account ${account} still keeps the secrets ${left.join(", ")}: ${error.message}`);
+      if (left.length > 0)
+        warn(masked(`account ${account} still keeps the secrets ${left.join(", ")}: ${error.message}`));
       return [];
     }
     const states = batchStates();

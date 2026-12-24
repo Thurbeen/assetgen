@@ -216,7 +216,7 @@ test("a concept is made straight from a list: a file or an idea as subject, or w
       .digest("hex");
   assert.deepEqual(drawn.inputs.sort(), [sha256Of("scout.png"), sha256Of("clay.png")].sort());
   const said = drawn.params.draws[0]?.prompt ?? "";
-  assert.match(said, /first image.*A clay scout.*A pose.*Change the pose.*second image/);
+  assert.match(said, /first image.*A clay scout.*A pose.*change it and keep the design.*second image/);
   assert.doesNotMatch(said, /silhouette/);
   assert.deepEqual(recordOf("guard").inputs, [figure.picture?.stills[0]?.sha256]);
   const icon = recordOf("blue-lamp").params;
@@ -250,11 +250,15 @@ test("the pose chosen for a subject reaches the final prompt, from a list and fr
   for (const prompt of [two, usual]) assert.match(prompt ?? "", /draw it standing straight and still on its two legs/);
   assert.match(four ?? "", /draw it after it has come down onto all fours.*/);
   assert.doesNotMatch(drawn ?? "", /rest pose|A pose|change the pose/i);
-  assert.match(drawn ?? "", /Keep its silhouette/);
+  assert.match(drawn ?? "", /Keep its pose\./);
+  assert.doesNotMatch(drawn ?? "", /silhouette/);
 
   pick(world, "walker");
-  const { walker } = promptsOf(queueFinal(world, project).report.added);
+  pick(world, "beast");
+  const { walker, beast } = promptsOf(queueFinal(world, project).report.added);
   assert.match(walker ?? "", /draw it standing straight and still on its two legs/);
+  for (const prompt of [walker, beast])
+    assert.match(prompt ?? "", /Where the first image shows another pose or view, change it and keep the design/);
 
   writeFileSync(list, JSON.stringify({ images: [{ ...row, id: "lit", kind: "icon", pose: "two-legs" }] }));
   assert.match(queueRefused(world, project, "--list", list), /kind icon has no pose to choose/);
@@ -435,7 +439,10 @@ test("a final image waits for a person: its review is recorded for that image", 
 test("the worker pins the model the core names", () => {
   const pinned = spawnSync(
     PYTHON,
-    ["-c", "from thurcast_klein.flux3_pins import MODELS; print({k: f'{p.repo}@{p.revision}' for k, p in MODELS.items()})"],
+    [
+      "-c",
+      "from thurcast_klein.flux3_pins import MODELS; print({k: f'{p.repo}@{p.revision}' for k, p in MODELS.items()})",
+    ],
     { cwd: WORKER_DIR, encoding: "utf8" },
   );
   for (const [name, { repo, revision }] of Object.entries(FINAL_MODELS))

@@ -226,13 +226,15 @@ export const rigPosePrompt = (project: ProjectConfig, asset: ProjectAsset, view:
 const FINAL_IMAGE =
   "Redraw the subject of the first image, once, as a finished high-detail image: the same design, proportions, parts and colours in the same places.";
 
-const SAME_POSE = "Keep its silhouette.";
+const SAME_FORM = "Keep its silhouette.";
+
+const SAME_POSE = "Keep its pose.";
 
 const FINAL_POSE =
   "The figure is whole and seen straight from the front, with the right number of limbs and each one complete. A weapon or held item stays clear of the body and hides none of it.";
 
 const inThePose = (pose: string | undefined) =>
-  `Change the pose and the view of the first image and keep the design${pose ? `: draw it ${pose}` : ""}.`;
+  `Where the first image shows another pose or view, change it and keep the design${pose ? `: draw it ${pose}` : ""}.`;
 
 const ORIGINAL =
   "The second image is the original of this subject: take a detail from it where the first image lost it.";
@@ -266,7 +268,13 @@ export function finalPrompt(
     VIEW_RULES.front.prompt,
     flatRule(project, asset),
     ...(pose ? [pose, FINAL_POSE] : []),
-    redraws ? (pose ? inThePose(redrawnPose(project, { ...(stands ? { pose: stands } : {}) })) : SAME_POSE) : undefined,
+    redraws
+      ? pose
+        ? inThePose(redrawnPose(project, { ...(stands ? { pose: stands } : {}) }))
+        : stands === "as-drawn"
+          ? SAME_POSE
+          : SAME_FORM
+      : undefined,
     sentence(framingRule(project, asset)),
     shadowOf(project, asset),
     ...sampleRules(references),
