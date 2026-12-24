@@ -111,6 +111,8 @@ test("the instance is created with the worker's image, GPU type, port and volume
       cloud: "COMMUNITY",
       volume: { id: "vol-1", path: "/weights" },
       env: { HF_HOME: "/weights/hf" },
+      command: ["bash", "-c", "serve"],
+      min_ram_gb: 96,
     });
   addBatch(world, batch);
 
@@ -121,11 +123,13 @@ test("the instance is created with the worker's image, GPU type, port and volume
   assert.equal(run.report.rentals[0]?.outcome, "refused");
   assert.match(run.report.rentals[0]?.reason ?? "", /did not start within 0\.2 s/);
   assert.equal(state.requests.find((request) => request.method === "POST")?.status, 201);
-  const [{ name, ...created } = { name: "" }] = state.created;
+  const [{ name, stopAt, ...created } = { name: "", stopAt: "" }] = state.created;
+  assert.ok(Date.parse(String(stopAt)) > Date.now());
   assert.match(String(name), /^thurcast-[0-9a-f]{12}-b1-gpu-/);
   assert.deepEqual(created, {
     image: "ghcr.io/example/shape:1",
-    gpu: { id: RTX_4090, count: 2 },
+    gpu: { id: RTX_4090, count: 2, minRamPerGpu: 48 },
+    args: '{"cmd":["bash","-c","serve"]}',
     cloud: "COMMUNITY",
     ports: ["8188/tcp"],
     disk: 40,
@@ -265,16 +269,18 @@ test("the next run deletes the instance a killed runner left before it rents aga
   assert.equal(stateOf(world, "anvil"), "checked");
 });
 
-test("an instance older than rentals.maxInstanceSeconds is deleted by the watchdog while its runner still runs", async (t) => {
+test("an instance older than rentals.maxInstanceSeconds is deleted by the watchdog while its runner hangs", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t);
-  writeSettings(world, enabled(provider, { maxInstanceSeconds: 0.2 }));
-  addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 3000 }));
+  writeSettings(world, enabled(provider, { maxInstanceSeconds: 2 }));
+  addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 60_000 }));
   const runner = cliStart(world, "run");
   await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  runner.child.kill("SIGSTOP");
+  await new Promise((resolve) => setTimeout(resolve, 2000));
 
   const watchdog = cliJson<{ deleted: { name: string; reason: string }[] }>(world, "rentals", "watchdog");
+  runner.child.kill("SIGCONT");
 
   assert.match(watchdog.report.deleted[0]?.reason ?? "", /older than rentals\.maxInstanceSeconds/);
   assert.deepEqual((await provider.state()).pods, []);

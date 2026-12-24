@@ -13,6 +13,7 @@ const request = {
   gpuType: CONTRACT_GPU.id,
   gpuCount: 1,
   port: 8188,
+  stopAt: new Date(Date.now() + 3_600_000).toISOString(),
 };
 
 async function untilRunning(provider: Provider, id: string) {
@@ -38,6 +39,7 @@ export function providerContract(name: string, start: (t: TestContext) => Promis
     const provider = await connect(t);
     const created = await provider.createInstance(request);
     assert.equal(created.name, request.name);
+    assert.equal(Date.parse(created.stopAt ?? ""), Date.parse(request.stopAt));
     const running = await untilRunning(provider, created.id);
     assert.match(running.endpoints[request.port] ?? "", /^https?:\/\//);
     assert.ok((await provider.listInstances()).some((instance) => instance.id === created.id));

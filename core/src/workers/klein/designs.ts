@@ -42,7 +42,7 @@ export const previewParams = (
 type BatchAsset = Batch["assets"][number];
 export type Brief = NonNullable<BatchAsset["brief"]>;
 
-const briefOf = ({
+export const briefOf = ({
   id: _id,
   kind: _kind,
   styleImages: _drawnFrom,

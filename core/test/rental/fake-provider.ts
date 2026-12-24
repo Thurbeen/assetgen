@@ -14,6 +14,10 @@ export type FakeBehaviour = {
   prices: Record<string, { secure: number; community: number }>;
   cut_transfers: number;
   cut_input_transfers: number;
+  ignore_stop_at: boolean;
+  tell_secrets: boolean;
+  refuse_secret_delete: boolean;
+  lose_secret_answer: boolean;
 };
 
 export type FakePodView = {
@@ -30,6 +34,8 @@ export type FakeState = {
   pods: FakePodView[];
   requests: { method: string; path: string; status: number }[];
   created: Record<string, unknown>[];
+  booted: Record<string, string>[];
+  secrets: string[];
   posts: { pod: string; asset: string; stage: string; job_key: string }[];
   completed: { pod: string; asset: string; stage: string; job_key: string }[];
   transfers: { pod: string; job_key: string; file: string; whole: boolean }[];
@@ -48,6 +54,7 @@ type FakeJob = {
 type Pod = FakePodView & {
   createdAt: string;
   startedAt: string | null;
+  environment?: Record<string, string>;
   ports: string[];
   worker?: Server;
   workerPort?: number;
@@ -59,7 +66,20 @@ type Pod = FakePodView & {
 const API_KEY = process.argv[2] ?? "test-key";
 const IDLE_CONNECTION_KEPT_MS = 10 * 60 * 1000;
 const HOST = "127.0.0.1";
-const CREATE_FIELDS = new Set(["name", "image", "gpu", "cloud", "ports", "disk", "env", "mounts", "dataCenterIds"]);
+const MAX_TIMER_MS = 2 ** 31 - 1;
+const CREATE_FIELDS = new Set([
+  "name",
+  "image",
+  "gpu",
+  "cloud",
+  "ports",
+  "disk",
+  "env",
+  "mounts",
+  "dataCenterIds",
+  "stopAt",
+  "args",
+]);
 
 const behaviour: FakeBehaviour = {
   start_delay_ms: 0,
@@ -70,11 +90,17 @@ const behaviour: FakeBehaviour = {
   prices: {},
   cut_transfers: 0,
   cut_input_transfers: 0,
+  ignore_stop_at: false,
+  tell_secrets: false,
+  refuse_secret_delete: false,
+  lose_secret_answer: false,
 };
 const pods = new Map<string, Pod>();
-const state: Omit<FakeState, "pods"> = {
+const secrets = new Map<string, { name: string; value: string }>();
+const state: Omit<FakeState, "pods" | "secrets"> = {
   requests: [],
   created: [],
+  booted: [],
   posts: [],
   completed: [],
   transfers: [],
@@ -140,6 +166,8 @@ function finishJob(pod: Pod, job: FakeJob): object {
     tool_versions: {},
     gpu_samples: job.params.samples ?? [],
   };
+  if (behaviour.tell_secrets)
+    return { ...common, status: "failed", outputs: {}, error: `the machine said ${pod.environment?.["HF_TOKEN"]}` };
   if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
   const missing = Object.entries(job.inputs ?? {}).find(
     ([name, input]) => sha256(pod.inputs.get(`${job.job_key}/${name}`) ?? Buffer.alloc(0)) !== input.sha256,
@@ -207,8 +235,20 @@ function workerOf(pod: Pod): Server {
   });
 }
 
+const SECRET_REFERENCE = /^\{\{ RUNPOD_SECRET_(.+) \}\}$/;
+
+function environmentOf(pod: Pod): Record<string, string> {
+  const resolved = Object.entries((pod.body["env"] ?? {}) as Record<string, string>).map(([variable, value]) => {
+    const name = SECRET_REFERENCE.exec(value)?.[1];
+    return [variable, name ? ([...secrets.values()].find((secret) => secret.name === name)?.value ?? "") : value];
+  });
+  return Object.fromEntries(resolved);
+}
+
 function start(pod: Pod) {
   if (!pods.has(pod.id) || pod.status !== "PROVISIONING") return;
+  pod.environment = environmentOf(pod);
+  state.booted.push(pod.environment);
   const worker = workerOf(pod);
   worker.listen(0, HOST, () => {
     pod.worker = worker;
@@ -239,6 +279,14 @@ function addPod(body: Record<string, unknown>): Pod {
   };
   pods.set(pod.id, pod);
   if (!behaviour.never_start) setTimeout(() => start(pod), behaviour.start_delay_ms);
+  if (body["stopAt"] !== undefined && !behaviour.ignore_stop_at)
+    setTimeout(
+      () => {
+        stopWorker(pod);
+        pod.status = "EXITED";
+      },
+      Math.min(Date.parse(String(body["stopAt"])) - Date.now(), MAX_TIMER_MS),
+    ).unref();
   return pod;
 }
 
@@ -262,6 +310,7 @@ function podDocument(pod: Pod, withRuntime: boolean) {
     env: {},
     createdAt: pod.createdAt,
     startedAt: pod.startedAt,
+    stopAt: behaviour.ignore_stop_at ? null : (pod.body["stopAt"] ?? null),
     runtime:
       withRuntime && pod.status === "RUNNING"
         ? { uptime: 1, gpus: [], cpu: { util: 0 }, memory: { util: 0 }, ports }
@@ -277,6 +326,8 @@ function createProblems(body: Record<string, unknown>): string[] {
   if (typeof body["image"] !== "string") problems.push("image: required unless templateId is set");
   const gpu = body["gpu"] as { id?: unknown } | undefined;
   if (typeof gpu?.id !== "string") problems.push("gpu.id: required");
+  if (body["stopAt"] !== undefined && !(Date.parse(String(body["stopAt"])) > Date.now()))
+    problems.push("stopAt: must be in the future");
   return problems;
 }
 
@@ -307,6 +358,25 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     state.created.push(body);
     return send(response, 201, podDocument(addPod(body), false));
   }
+  if (request.method === "POST" && path === "/account/secrets") {
+    const { name, value } = JSON.parse(await bodyOf(request)) as { name: string; value: string };
+    if (!/^[a-zA-Z_][a-zA-Z0-9_.\-/]*$/.test(name) || /^runpod/i.test(name))
+      return problem(response, 422, "Unprocessable Entity", `${name} is not a name for the secret ${value}`);
+    const id = randomBytes(6).toString("hex");
+    secrets.set(id, { name, value });
+    if (behaviour.lose_secret_answer) return problem(response, 500, "Internal Server Error", `${value} may be kept`);
+    return send(response, 201, { id, name, createdAt: new Date().toISOString() });
+  }
+  const secretId = path.match(/^\/account\/secrets\/([^/]+)$/)?.[1];
+  if (request.method === "GET" && path === "/account/secrets") {
+    const asked = url.searchParams.get("name")?.toLowerCase();
+    const listed = [...secrets].map(([id, { name }]) => ({ id, name, createdAt: new Date().toISOString() }));
+    return send(response, 200, { secrets: listed.filter(({ name }) => !asked || name.toLowerCase() === asked) });
+  }
+  if (request.method === "DELETE" && secretId && behaviour.refuse_secret_delete)
+    return problem(response, 500, "Internal Server Error", "try again");
+  if (request.method === "DELETE" && secretId)
+    return secrets.delete(secretId) ? send(response, 204) : problem(response, 404, "Not Found", "resource not found");
   if (request.method === "GET" && path === "/pods") return send(response, 200, listPage(url));
   if (request.method === "GET" && podId) {
     const pod = pods.get(podId);
@@ -343,6 +413,7 @@ async function control(request: IncomingMessage, response: ServerResponse, path:
   if (path === "/_fake/state") {
     const view: FakeState = {
       ...state,
+      secrets: [...secrets.values()].map(({ name }) => name),
       pods: [...pods.values()].map(({ id, name, status, image, gpu, cost, body }) => ({
         id,
         name,

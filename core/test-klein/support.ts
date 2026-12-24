@@ -10,8 +10,8 @@ import { runQueue, type RunReport } from "../src/runner/runner.ts";
 import type { Batch } from "../src/runner/schema.ts";
 import { capture, idleGpu, makeWorld, type World } from "../test/runner/support.ts";
 
-const WORKER_DIR = join(import.meta.dirname, "..", "..", "workers", "klein");
-const PYTHON = process.env.THURCAST_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
+export const WORKER_DIR = join(import.meta.dirname, "..", "..", "workers", "klein");
+export const PYTHON = process.env.THURCAST_KLEIN_PYTHON ?? join(WORKER_DIR, ".venv", "bin", "python");
 const LISTENING = /listening on (http:\S+)/;
 
 const started: ChildProcess[] = [];

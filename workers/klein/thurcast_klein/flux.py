@@ -210,6 +210,9 @@ class Flux2Klein:
         image: Image.Image = processor.postprocess(decoded, output_type="pil")[0]
         return image
 
+    def captions(self) -> list[str]:
+        return []
+
     def peak_vram_mib(self) -> int:
         mebibytes: int = round(torch.cuda.max_memory_allocated() / 2**20)
         return mebibytes

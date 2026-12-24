@@ -1,0 +1,75 @@
+# Final images on a rented GPU
+
+`final queue` draws concept images with a stronger model than an 8 GB card can hold, on one GPU rented for the batch. An image starts from a list or from a preview picked at gate 1.
+
+```mermaid
+flowchart LR
+  L[a list: prompt, subject, styles] --> Q[final queue]
+  P[picked previews] --> Q
+  Q --> D[run --dry-run: projected cost]
+  D --> R[run: one rented machine draws the batch]
+  R --> X[machine deleted]
+  R --> G[owner gate: a person reviews each image]
+```
+
+```sh
+cd core
+node src/cli.ts final queue --store ~/assets --project project.json --list images.json --max-cost 2
+node src/cli.ts run --dry-run --store ~/assets --batch final-1
+node src/cli.ts run --store ~/assets --batch final-1
+node src/cli.ts final report --store ~/assets --batch final-1
+```
+
+Without `--list`, it draws every asset with a picked preview, or each `--asset ID`. A preview sent back afterwards holds its final image; another pick does not, so stop the old batch and queue a new one. The batch limit (`--max-cost`) is 2 USD and the GPU (`--gpu`) an NVIDIA A40 unless told otherwise. The machine clones the public repository at the pushed commit `--revision`, this checkout's when absent.
+
+FLUX 3 comes with a second model that rewrites each prompt into a full scene description. Its authors advise to keep it, and the text it wrote is in the job's metrics as `captions`. `--as-written` leaves it out and draws each prompt as it is: use it when the prompts already describe the whole picture and nothing may be added.
+
+An agent is held to the [agent cap](rental.md#estimates-and-the-agent-cap). With `--hold` it queues the batch stopped, which rents nothing: a person presses Release on that run, then Start a run, on the Pipeline page. An agent's own release is capped as before.
+
+## The list
+
+```json
+{
+  "images": [
+    { "id": "clay-scout", "kind": "character", "prompt": "A clay scout with a round hat", "subject": "scout-sheet.png", "styles": ["clay.png"], "width": 896, "height": 1120, "seed": 5 },
+    { "id": "blue-lamp", "kind": "icon", "prompt": "A blue clay lamp", "width": 512, "height": 512 }
+  ]
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `id` | the asset's name in the store |
+| `kind` | a kind of the [project config](project-config.md) |
+| `prompt` | up to 4000 characters |
+| `subject` | optional: the picture whose design is kept |
+| `pose` | optional, for an animated kind: `two-legs`, `four-legs` or `as-drawn`, as for [a subject](direction.md#pose-of-a-subject) |
+| `styles` | optional: up to 3 pictures that lend material and level of detail |
+| `width`, `height` | optional, 256 to 2048 in steps of 16: they win over the project's canvas |
+| `seed` | optional, 1 when absent |
+
+A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. An unknown field is refused, and so is one picture given twice in a row. Nothing is copied from a list that is refused.
+
+An animated kind gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. `as-drawn` leaves the pose to the subject and the prompt. A creature without a `pose` gets the general rest pose here, while an asset created from a subject keeps its subject's. A picked preview keeps the pose of its brief. Any other kind keeps the subject's silhouette.
+
+## The model and its licence
+
+`workflow.models.final` in the project config names the model. `flux-3-image-klein` is the only one today, under the [FLUX Kommunity License v1.0](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md). Read it before you use the images. What it asks of you:
+
+- Commercial use of the images only while you and your affiliates together earn less than US$5,000,000 a year. Above that, you need another licence from Black Forest Labs.
+- A review of every image for unlawful or infringing content before it is shown or shared. The stage's owner gate asks a person, and the review is recorded for that image.
+- A notice that an image was made with AI, where the law requires one.
+- No training of a similar model on the images. The [turn adapter](turn-adapter.md) data set leaves them out.
+
+Attribution is asked of those who distribute the model or a derivative of it. Thurcast distributes neither: the machine downloads the weights from Hugging Face.
+
+The weights are gated. Accept the licence on the model's page, make a read-only Hugging Face token, and save it from a file:
+
+```sh
+node src/cli.ts secret save huggingface < ~/path/to/token-file
+node src/cli.ts secret check huggingface    # yes or no
+```
+
+The token stays in the OS keychain. [Secrets on a rented machine](rental.md#secrets-on-a-rented-machine) says how it reaches the machine.
+
+If another model takes over, the next candidates are Qwen-Image-Edit-2511 (Apache-2.0) and HiDream-O1-Image (MIT).

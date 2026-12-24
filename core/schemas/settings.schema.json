@@ -44,7 +44,7 @@
         "maxInstanceSeconds": {
           "type": "number",
           "minimum": 0,
-          "description": "the watchdog deletes an instance older than this even while its runner runs; no age limit when absent"
+          "description": "the most seconds an instance may exist; 14400 when absent. The provider is told to stop it then, the runner deletes it, and so does the watchdog"
         },
         "pollMs": {
           "type": "integer",

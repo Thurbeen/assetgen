@@ -33,10 +33,11 @@ A batch loads each model once: the text encoder encodes every prompt alone and l
 | --- | --- | --- |
 | `default` | 7500 MiB | int8 text encoder, nf4 transformer, float16, tiled VAE. Runs on an 8 GB card. |
 | `full` | 13312 MiB | no quantisation, bfloat16. The figure is the model card's; no card here fits it. |
+| `large` | 45000 MiB | FLUX 3 Image Klein, bfloat16, for [final images](final-images.md) on a rented GPU. Its server runs with `--model flux-3-image-klein` and serves no other model. `large-as-written` is the same without the prompt rewriter. |
 
 On a card no variant fits, the job fails before the worker is asked.
 
-A job's `params.model` picks one of two pinned models, both Apache-2.0: `klein-4b` (distilled, 4 steps, guidance 1.0; home previews) and `klein-base-4b` (guidance 4.0; rented batch A, any job that names no model, and the [turn adapter](turn-adapter.md)). The repositories and revisions are in `thurcast_klein/flux.py`. The project config's `workflow.models` changes the model of the `previews` and `batch-a` stages. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either.
+A job of the worker's default server picks one of two pinned models with `params.model`, both Apache-2.0: `klein-4b` (distilled, 4 steps, guidance 1.0; home previews) and `klein-base-4b` (guidance 4.0; rented batch A, any job that names no model, and the [turn adapter](turn-adapter.md)). The repositories and revisions are in `thurcast_klein/flux.py`. The project config's `workflow.models` changes the model of the `previews`, `batch-a` and `final` stages. Both are 4B models of the same architecture, so an adapter trained on base 4B loads on either.
 
 The params schema is `core/schemas/klein-params.schema.json`.
 

@@ -1,0 +1,47 @@
+import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
+import { readFinalList } from "./final-list.ts";
+import { readProject } from "./project/index.ts";
+import { refuseOverAgentCap } from "./estimate.ts";
+import { addToQueue, queueableBatch } from "./runner/queue.ts";
+
+export type FinalOptions = {
+  project?: string | undefined;
+  list?: string | undefined;
+  asset?: string[] | undefined;
+  gpu?: string | undefined;
+  "max-cost"?: string | undefined;
+  revision?: string | undefined;
+  hold?: boolean | undefined;
+  "as-written"?: boolean | undefined;
+};
+
+export async function queueFinalImages(
+  store: string,
+  options: FinalOptions,
+  agentTask: string | undefined,
+  refuse: (message: string) => never,
+): Promise<{ added: string; assets: string[] }> {
+  if (!options.project) return refuse("final queue needs --project FILE");
+  const maxCost = Number(options["max-cost"] ?? DEFAULT_MAX_COST);
+  if (!(maxCost > 0 && Number.isFinite(maxCost))) return refuse("--max-cost takes a number of USD above 0");
+  if (options.list !== undefined && options.asset) return refuse("final queue takes --list or --asset, not both");
+  const listed = options.list === undefined ? undefined : await readFinalList(store, options.list);
+  const batch = finalBatch(store, {
+    project: readProject(options.project),
+    sources: listed ? listedSources(listed.images) : pickedPreviews(store, options.asset ?? []),
+    revision: options.revision ?? publishedCommit(),
+    maxCost,
+    asWritten: options["as-written"] ?? false,
+    ...(options.gpu === undefined ? {} : { gpu: options.gpu }),
+  });
+  if (!options.hold) refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  queueableBatch(store, batch);
+  listed?.keepPictures();
+  const entry = addToQueue(
+    store,
+    batch,
+    "the final images",
+    options.hold ? { reason: "it rents a GPU: a person releases it", at: new Date().toISOString() } : undefined,
+  );
+  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id) };
+}

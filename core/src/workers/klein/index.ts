@@ -16,14 +16,19 @@ import { type PinnedFile, type StyleImage, type SubjectImage, styleReferences, w
 import type { Draw, KleinModel, KleinParams, ViewsParams } from "./schema.ts";
 
 export const KLEIN_TOOL = { name: "klein", version: "1.0.0" };
-export const KLEIN_VARIANTS = { default: { min_vram_mib: 7500 }, full: { min_vram_mib: 13312 } };
+export const KLEIN_VARIANTS = {
+  default: { min_vram_mib: 7500 },
+  full: { min_vram_mib: 13312 },
+  large: { min_vram_mib: 45000 },
+  "large-as-written": { min_vram_mib: 45000 },
+};
 export const KLEIN_URL = "http://127.0.0.1:8188";
 export const JOBS_SENT_TOGETHER = 16;
 
 const KLEIN = "klein";
 const VIEWS = "views";
 const VIEWS_DRAW = "views-draw";
-const CONCEPT = "concept";
+export const CONCEPT = "concept";
 const CONCEPT_FINAL = "concept-final";
 const CONCEPT_FILE = "concept.png";
 

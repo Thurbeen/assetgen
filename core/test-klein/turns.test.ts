@@ -287,6 +287,26 @@ test("an asset to evaluate that has trained pairs is refused, since the adapter 
   assert.match(report.failed[0]?.error ?? "", /lantern is in evaluate and has trained pairs/);
 });
 
+test("an asset with an image its model's licence bars from training gives no pair", async () => {
+  isolate();
+  const world = makeWorld();
+  const source = sourceStore([
+    { id: "knight", kind: "prop", round: "r2", decision: "approved" },
+    { id: "lantern", kind: "prop", round: "r1", decision: "approved" },
+    { id: "barrel", kind: "prop", round: "r1", decision: "comment" },
+  ]);
+  const manifest = join(source.store, "knight", "manifest.json");
+  const drawn = JSON.parse(readFileSync(manifest, "utf8"));
+  const provenance = { model_revision: "black-forest-labs/flux-3-image-klein@0123" };
+  writeFileSync(manifest, JSON.stringify({ ...drawn, rounds: { "final-1": { stages: { final: { provenance } } } } }));
+
+  queue(world, turnBatch(source));
+  await run(world);
+
+  const { metrics } = recordOf(world, "turn-dataset");
+  assert.deepEqual(metrics.barred_by_licence, ["knight"]);
+});
+
 test("rendered pairs are refused when their id names a held-out or approved asset, repeats, or is not a plain name", async () => {
   const source = sourceStore([
     { id: "lantern", kind: "prop", round: "r1", decision: "approved" },

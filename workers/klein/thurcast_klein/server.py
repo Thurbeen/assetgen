@@ -22,6 +22,7 @@ from .model import VARIANTS, Loads, Model
 SCHEMAS = Path(__file__).resolve().parents[3] / "core" / "schemas"
 STAND_IN = "stand-in"
 FLUX = "flux2-klein-4b"
+FLUX_3 = "flux-3-image-klein"
 JOBS_PATH = "/jobs/"
 OUTPUTS_PART = "/outputs/"
 INPUTS_PART = "/inputs/"
@@ -270,6 +271,10 @@ def model_named(name: str) -> tuple[Model, Probe]:
         from .stand_in import StandIn
 
         return StandIn(), no_gpu
+    if name == FLUX_3:
+        from .flux3 import Flux3Klein
+
+        return Flux3Klein(name), nvidia_smi
     from .flux import Flux2Klein
 
     return Flux2Klein(), nvidia_smi
@@ -280,7 +285,7 @@ def main(arguments: list[str]) -> None:
     parser.add_argument("--jobs-dir", type=Path, required=True, help="where the runner's job folders are, by job key")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8188)
-    parser.add_argument("--model", choices=[FLUX, STAND_IN], default=FLUX)
+    parser.add_argument("--model", choices=[FLUX, FLUX_3, STAND_IN], default=FLUX)
     parser.add_argument("--schemas", type=Path, default=SCHEMAS, help="the folder of the core's JSON Schema files")
     parser.add_argument("--sample-seconds", type=float, default=1.0, help="the time between two GPU samples")
     options = parser.parse_args(arguments)

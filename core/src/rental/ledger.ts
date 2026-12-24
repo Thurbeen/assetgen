@@ -32,11 +32,15 @@ export function writeInstance(store: string, record: RentalInstance) {
   writeJsonAtomic(path, parse(RentalInstance, record, path));
 }
 
-export const billedSeconds = (record: RentalInstance, now: number): number =>
-  Math.max(
-    0,
-    ((record.deleted_at === null ? now : Date.parse(record.deleted_at)) - Date.parse(record.created_at)) / 1000,
-  );
+const PROVIDER_STOPS_WITHIN_MS = 2 * 60 * 1000;
+
+type Billed = { created_at: string; deleted_at: string | null; stop_at?: string | undefined };
+
+export function billedSeconds({ created_at, deleted_at, stop_at }: Billed, now: number): number {
+  const endedAt = deleted_at === null ? now : Date.parse(deleted_at);
+  const stoppedBy = stop_at === undefined ? Infinity : Date.parse(stop_at) + PROVIDER_STOPS_WITHIN_MS;
+  return Math.max(0, (Math.min(endedAt, stoppedBy) - Date.parse(created_at)) / 1000);
+}
 
 export const costOfSeconds = (pricePerHour: number, seconds: number): number =>
   (pricePerHour * seconds) / SECONDS_PER_HOUR;
@@ -53,3 +57,8 @@ export const spentIn = (
   account: string,
   now: number,
 ) => records.filter((record) => accountOf(record) === account).reduce((sum, record) => sum + costOf(record, now), 0);
+
+export const spentByGroup = (store: string, batch: string, worker: string, now: number): number =>
+  readInstances(store)
+    .filter((record) => record.batch === batch && record.worker === worker)
+    .reduce((sum, record) => sum + costOf(record, now), 0);

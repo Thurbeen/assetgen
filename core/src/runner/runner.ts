@@ -502,7 +502,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         .onTheInstance(group, async (signal) => {
           const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal };
           await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
-          const result = await runOnWorker(onTheInstance, run);
+          const answered = await runOnWorker(onTheInstance, run);
+          const result = JSON.parse(rentals.masked(JSON.stringify(answered))) as typeof answered;
           await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
           return result;
         })
@@ -515,9 +516,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       return await finish(job, dir, document, result, commit);
     })().catch(async (error: unknown): Promise<Outcome> => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
-      record(job, { state: "failed", error: error.message });
-      await publish(stageEvent(job, "failed", { error: error.message }));
-      return { state: "failed", error: error.message };
+      const said = rentals.masked(error.message);
+      record(job, { state: "failed", error: said });
+      await publish(stageEvent(job, "failed", { error: said }));
+      return { state: "failed", error: said };
     });
     if (outcome.state !== "held") rmSync(dir, { recursive: true, force: true });
     return outcome;

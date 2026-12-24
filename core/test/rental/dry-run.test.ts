@@ -62,6 +62,7 @@ test("a dry run prints what would be created and its cost from the price table, 
       projected_seconds: seconds,
       price_per_hour: PRICE_PER_HOUR,
       projected_cost: cost,
+      max_cost: null,
     },
   ]);
   assert.equal(cost.toFixed(4), "0.4747");

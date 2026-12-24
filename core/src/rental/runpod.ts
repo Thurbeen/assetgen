@@ -42,7 +42,12 @@ const Pod = Type.Object({
   status: Type.Enum(Object.keys(STATUS)),
   cost: Type.Number({ minimum: 0 }),
   createdAt: Type.String(),
+  stopAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   runtime: Type.Optional(Type.Union([Type.Object({ ports: Type.Optional(Type.Array(Port)) }), Type.Null()])),
+});
+
+const SecretList = Type.Object({
+  secrets: Type.Array(Type.Object({ id: Type.String({ minLength: 1 }), name: Type.String() })),
 });
 
 const ListedPod = Type.Object({ id: Type.String({ minLength: 1 }), name: Type.String() });
@@ -59,6 +64,8 @@ const GpuType = Type.Object({
 
 const CatalogGpu = Type.Object({ id: Type.String({ minLength: 1 }), memory: Type.Number({ minimum: 0 }) });
 
+const SECRETS = "/account/secrets";
+
 export type RunpodOptions = ProviderOptions & { pageSize?: number };
 
 function instanceOf(pod: Static<typeof Pod>): Instance {
@@ -71,6 +78,7 @@ function instanceOf(pod: Static<typeof Pod>): Instance {
     status: STATUS[pod.status] ?? "failed",
     pricePerHour: pod.cost,
     createdAt: pod.createdAt,
+    stopAt: pod.stopAt ?? null,
     endpoints,
   };
 }
@@ -80,15 +88,44 @@ function listedInstanceOf(listed: Static<typeof ListedPod>): Instance {
     return instanceOf(parse(Pod, listed, "a listed pod"));
   } catch (error) {
     if (!(error instanceof ContractError)) throw error;
-    return { id: listed.id, name: listed.name, status: "failed", pricePerHour: 0, createdAt: "", endpoints: {} };
+    return {
+      id: listed.id,
+      name: listed.name,
+      status: "failed",
+      pricePerHour: 0,
+      createdAt: "",
+      stopAt: null,
+      endpoints: {},
+    };
   }
 }
 
-const createBody = ({ name, image, gpuType, gpuCount, port, diskGb, cloud, volume, env }: InstanceRequest) => ({
+const createBody = ({
   name,
   image,
-  gpu: { id: gpuType, count: gpuCount },
+  gpuType,
+  gpuCount,
+  port,
+  stopAt,
+  command,
+  minRamGb,
+  minCuda,
+  diskGb,
+  cloud,
+  volume,
+  env,
+}: InstanceRequest) => ({
+  name,
+  image,
+  gpu: {
+    id: gpuType,
+    count: gpuCount,
+    ...(minRamGb === undefined ? {} : { minRamPerGpu: Math.ceil(minRamGb / gpuCount) }),
+    ...(minCuda === undefined ? {} : { minCudaVersion: minCuda }),
+  },
   ports: [`${port}/tcp`],
+  stopAt,
+  ...(command === undefined ? {} : { args: JSON.stringify({ cmd: command }) }),
   ...(cloud === undefined ? {} : { cloud }),
   ...(diskGb === undefined ? {} : { disk: diskGb }),
   ...(env === undefined ? {} : { env }),
@@ -161,6 +198,24 @@ export function runpod(options: RunpodOptions): Provider {
 
   return {
     name: "runpod",
+
+    secrets: {
+      create: guarded(async (name: string, value: string) => {
+        const response = await call("POST", SECRETS, { name, value });
+        if (!response.ok)
+          throw new ProviderError(`RunPod answered ${response.status} to POST ${SECRETS}`, response.status);
+      }),
+      delete: guarded(async (name: string) => {
+        const listed = `${SECRETS}?name=${encodeURIComponent(name)}`;
+        const { secrets } = await read(SecretList, "GET", listed, await call("GET", listed));
+        for (const { id } of secrets.filter((secret) => secret.name === name)) {
+          const path = `${SECRETS}/${encodeURIComponent(id)}`;
+          const response = await call("DELETE", path);
+          if (!response.ok && response.status !== NOT_FOUND) throw await refusal("DELETE", path, response);
+        }
+      }),
+      reference: (name: string) => `{{ RUNPOD_SECRET_${name} }}`,
+    },
 
     createInstance: guarded(async (request: InstanceRequest) =>
       instanceOf(await read(Pod, "POST", "/pods", await call("POST", "/pods", createBody(request)))),

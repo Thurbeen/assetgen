@@ -3,6 +3,8 @@ import type { RentalSpec } from "./schema.ts";
 export const projectedSeconds = (spec: RentalSpec, jobs: number): number =>
   spec.startup_seconds + jobs * spec.seconds_per_job;
 
+export const batchLimitName = (batch: string): string => `the limit of batch ${batch}`;
+
 export const usd = (amount: number): string => `$${amount.toFixed(4)}`;
 
 export function overCeiling({

@@ -1,6 +1,7 @@
 import Type, { type Static } from "typebox";
 import { MapOf, Name, NAME_PATTERN, Timestamp, Version } from "../schema/common.ts";
 import type { GpuSample as GpuSampleSchema } from "../schema/store-v2.ts";
+import { SecretName } from "./secrets.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -32,6 +33,41 @@ export const RentalSpec = Type.Object(
       ...Seconds,
       description: "the estimate of the seconds one job takes, for the projected cost",
     }),
+    price_per_hour: Type.Optional(
+      Type.Unsafe<number>({
+        ...Usd,
+        description:
+          "the listed price of one GPU when the batch was built, in USD per hour, for the projected cost of a dry run when rentals.prices has none; a run asks the provider",
+      }),
+    ),
+    max_cost: Type.Optional(
+      Type.Number({
+        exclusiveMinimum: 0,
+        description:
+          "the most this worker's instances may cost for the batch, in USD, over every run of it; only the ceilings of the store and the account apply when absent",
+      }),
+    ),
+    command: Type.Optional(
+      Type.Array(Type.String(), {
+        minItems: 1,
+        description: "the command the container starts with; the image's own when absent",
+      }),
+    ),
+    min_ram_gb: Type.Optional(
+      Type.Integer({ minimum: 1, description: "the least system memory of the instance; any when absent" }),
+    ),
+    min_cuda: Type.Optional(
+      Type.String({
+        pattern: "^\\d+\\.\\d+$",
+        description: "the least CUDA version of the host's driver, as major.minor; any when absent",
+      }),
+    ),
+    secrets: Type.Optional(
+      Type.Record(Type.String({ pattern: "^[A-Z][A-Z0-9_]*$" }), SecretName, {
+        description:
+          "environment variables of the instance whose values are read from the OS keychain when it is rented and passed as secrets of the provider; the batch holds only their names",
+      }),
+    ),
     disk_gb: Type.Optional(Type.Integer({ minimum: 1 })),
     cloud: Type.Optional(Cloud),
     volume: Type.Optional(
@@ -109,7 +145,7 @@ const RentalSettings = Type.Object(
       Type.Unsafe<number>({
         ...Seconds,
         description:
-          "the watchdog deletes an instance older than this even while its runner runs; no age limit when absent",
+          "the most seconds an instance may exist; 14400 when absent. The provider is told to stop it then, the runner deletes it, and so does the watchdog",
       }),
     ),
     pollMs: Type.Optional(
@@ -164,6 +200,7 @@ export const InstanceEnd = Type.Enum([
   "refused",
   "start-timeout",
   "budget",
+  "max-age",
   "stopped",
   "watchdog",
 ]);
@@ -193,6 +230,18 @@ export const RentalInstance = Type.Object(
     deleted_at: Type.Union([Timestamp, Type.Null()], {
       description: "null while the instance may still exist: it is billed until this is set",
     }),
+    secrets: Type.Optional(
+      Type.Array(Type.String(), {
+        description:
+          "the names of the provider's secrets made for this instance and not deleted yet; never their values",
+      }),
+    ),
+    stop_at: Type.Optional(
+      Type.Unsafe<string>({
+        ...Timestamp,
+        description: "when the provider stops the instance by itself; it is not billed for compute after that",
+      }),
+    ),
     ended: Type.Optional(InstanceEnd),
     jobs: Type.Integer({ minimum: 0, description: "jobs that ran to a result on the instance" }),
     sampled: Type.Object(

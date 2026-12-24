@@ -2,8 +2,8 @@ import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } fr
 import { stagesHeldAfter } from "../runner/queue.ts";
 import { Refusal } from "../runner/queue.ts";
 import { queueAsRun } from "../runner/stage-settings.ts";
-import { overCeiling, projectedSeconds, usd } from "./budget.ts";
-import { costOfSeconds, spent } from "./ledger.ts";
+import { batchLimitName, overCeiling, projectedSeconds, usd } from "./budget.ts";
+import { costOfSeconds, spent, spentByGroup } from "./ledger.ts";
 import { plansOfGroup, rentedGroupsOf } from "./provisioner.ts";
 import { missingSetting, readSettings, SETTINGS_FILE } from "./settings.ts";
 
@@ -18,6 +18,7 @@ export type PlannedRental = {
   projected_seconds: number;
   price_per_hour: number;
   projected_cost: number;
+  max_cost: number | null;
 };
 
 export type DryRun = {
@@ -41,6 +42,7 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const planned: PlannedRental[] = [];
   const lines: string[] = [];
+  let overBatchLimit: string | undefined;
   for (const { batch } of entries) {
     const held = stagesHeldAfter(batch);
     const plans = planBatch(store, batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
@@ -50,10 +52,10 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
         (plan) => plan.kind === "runnable" || (plan.kind === "waiting" && !plan.blockedByFailure),
       ).length;
       if (jobs === 0) continue;
-      const price = rentals?.prices?.[spec.gpu_type];
+      const price = rentals?.prices?.[spec.gpu_type] ?? spec.price_per_hour;
       if (price === undefined)
         throw new Refusal(
-          `rentals.prices has no price for ${spec.gpu_type} in ${SETTINGS_FILE}: a dry run reads its prices from that table and asks the provider nothing`,
+          `rentals.prices has no price for ${spec.gpu_type} in ${SETTINGS_FILE} and the batch lists none: a dry run reads its prices there and asks the provider nothing`,
         );
       const count = spec.gpu_count ?? 1;
       const seconds = projectedSeconds(spec, jobs);
@@ -69,10 +71,18 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
         projected_seconds: seconds,
         price_per_hour: price,
         projected_cost: cost,
+        max_cost: spec.max_cost ?? null,
       });
+      if (spec.max_cost !== undefined)
+        overBatchLimit ??= overCeiling({
+          name: batchLimitName(batch.name),
+          ceiling: spec.max_cost,
+          spent: spentByGroup(store, batch.name, group.worker, Date.now()),
+          projected: cost,
+        });
       lines.push(
         `batch ${batch.name}, worker ${group.worker}: would create 1 instance with ${count} × ${spec.gpu_type} (image ${spec.image}) for ${jobs} jobs of ${group.stages.join(", ")}: ` +
-          `${spec.startup_seconds} s start-up + ${jobs} × ${spec.seconds_per_job} s = ${seconds} s at ${count} × $${price} per hour = ${usd(cost)}`,
+          `${spec.startup_seconds} s start-up + ${jobs} × ${spec.seconds_per_job} s = ${seconds} s at ${count} × $${price} per hour = ${usd(cost)}${spec.max_cost === undefined ? "" : `, limited to ${usd(spec.max_cost)}`}`,
       );
     }
   }
@@ -82,6 +92,7 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
     planned.length === 0
       ? null
       : (missingSetting(rentals) ??
+        overBatchLimit ??
         (rentals?.ceiling === undefined
           ? undefined
           : overCeiling({ ceiling: rentals.ceiling, spent: spentSoFar, projected: total })) ??
