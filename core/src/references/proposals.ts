@@ -8,13 +8,15 @@ import { LIMITS, Proposal, type ProposalEdit, type ProposedRow, type Reference }
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
 import { chosen, createWhileHeld, refusingInWords } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
-import { shortNameFrom } from "./names.ts";
+import { nameFrom, shortNameFrom } from "./names.ts";
 import { groupSource, readProposals, saveProposals } from "./proposals-file.ts";
 
 const ID_BYTES = 6;
 const USUAL_KIND = "prop";
 const UNNAMED = "asset";
 const SUFFIX_ROOM = 4;
+
+const tidied = (text: string) => text.replaceAll("\r\n", "\n").trim();
 
 type Source = { from: string; title: string; about: string; ideas: Reference[] };
 
@@ -65,7 +67,8 @@ const proposed = (row: ProposedRow, by: string, from?: string): Proposal => ({
 });
 
 function checked(store: string, project: ProjectConfig, row: Proposal, edit: ProposalEdit): Proposal {
-  const clean = parse(Proposal, { ...row, prompt: row.prompt.trim() }, "the proposed asset");
+  const valid = parse(Proposal, row, "the proposed asset");
+  const clean = { ...valid, name: nameFrom(valid.name), prompt: tidied(valid.prompt) };
   if (!clean.prompt) throw new Refusal("the proposed asset needs a prompt: say what it is");
   if (edit.kind !== undefined) refusingInWords(() => kindOf(project, clean.kind));
   if (edit.entries !== undefined) chosen(readLibrary(store), clean.entries);
@@ -87,7 +90,7 @@ export const proposeFromIdeas = (store: string, project: ProjectConfig, by: stri
       if (proposals.some((row) => row.from === from || sameIdeas(row.entries, entries))) continue;
       const name = freeName(title, (wanted) => names.has(wanted) || existsSync(join(store, wanted)));
       names.add(name);
-      added.push(proposed({ name, kind, prompt: about.slice(0, LIMITS.note), entries }, by, from));
+      added.push(proposed({ name, kind, prompt: tidied(tidied(about).slice(0, LIMITS.note)), entries }, by, from));
     }
     if (added.length) saveProposals(store, [...proposals, ...added]);
     return { added };
@@ -134,10 +137,11 @@ const looksLike = (row: ProposedRow, shown: ProposedRow) =>
   row.prompt === shown.prompt &&
   sameIdeas(row.entries, shown.entries);
 
-const queuedAs = (store: string, { name, prompt, entries }: ProposedRow) =>
+const queuedAs = (store: string, { name, kind, prompt, entries }: ProposedRow) =>
   readQueue(store).find(({ batch }) =>
     batch.assets.some(
-      ({ id, brief }) => id === name && brief?.prompt === prompt && sameIdeas(brief.entries ?? [], entries),
+      ({ id, kind: queued, brief }) =>
+        id === name && queued === kind && brief?.prompt === prompt && sameIdeas(brief.entries ?? [], entries),
     ),
   )?.batch.name;
 
@@ -152,7 +156,10 @@ export const createProposed = (
     if (row.state !== "proposed" || !looksLike(row, shown))
       throw new Refusal(`${row.name} changed since it was shown: look at it again`, { code: "changed" });
     const { name, kind, prompt, entries } = row;
-    const batch = queuedAs(store, row) ?? createWhileHeld(store, project, { id: name, kind, prompt, entries }).batch;
+    const isTwin = proposals.some(({ asset }) => asset === name);
+    const batch =
+      (isTwin ? undefined : queuedAs(store, row)) ??
+      createWhileHeld(store, project, { id: name, kind, prompt, entries }).batch;
     const proposal: Proposal = { ...row, state: "created", asset: name };
     saveProposals(store, replacing(proposals, proposal));
     return { proposal, batch };

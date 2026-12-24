@@ -158,7 +158,7 @@ describe("the Asset list tab", {
     const name = field("storm-lamp", "name");
     await retype(name, "!!!");
     await browser.key("Tab");
-    await browser.until("document.querySelector('.list-row [role=\"alert\"]')", "the reason");
+    await browser.until("document.querySelector('.list-row .list-why')", "the reason");
     assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(name)}).value`), "!!!");
     await press("list-create");
     await browser.until("/Correct the marked/.test(document.body.textContent)", "why nothing is created");
@@ -187,7 +187,7 @@ describe("the Asset list tab", {
     await later(800);
     assert.equal(readQueue(store).length, 0);
     assert.equal(await browser.evaluate("document.querySelector('dialog[open]')"), null);
-    assert.ok(await browser.evaluate(`document.querySelector('.list-row[data-row="${id}"] [role="alert"]')`));
+    assert.ok(await browser.evaluate(`document.querySelector('.list-row[data-row="${id}"] .list-why')`));
   });
 
   test("an agent's change that was not on screen when Create was pressed is not created", async () => {
@@ -199,7 +199,7 @@ describe("the Asset list tab", {
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
     await browser.until(
-      `/changed since/.test(document.querySelector('.list-row[data-row="${id}"] [role="alert"]')?.textContent)`,
+      `/changed since/.test(document.querySelector('.list-row[data-row="${id}"] .list-why')?.textContent)`,
       "the reason",
     );
     assert.deepEqual(
@@ -223,7 +223,7 @@ describe("the Asset list tab", {
     );
     await retype(`.list-row[data-row="${id}"] [name="prompt"]`, "A lamp on a hook");
     await browser.clickAt(`.list-row[data-row="${id}"] [data-action="list-dismiss"]`);
-    await browser.until(`document.querySelector('.list-row[data-row="${id}"] [role="alert"]')`, "the reason");
+    await browser.until(`document.querySelector('.list-row[data-row="${id}"] .list-why')`, "the reason");
     await later(200);
     await browser.evaluate("window.fetch = window.real");
     await press("list-create");
@@ -231,6 +231,23 @@ describe("the Asset list tab", {
     await browser.clickAt('dialog[open] button[value="ok"]');
     await browser.until("document.querySelectorAll('.list-row a[href*=\"asset=\"]').length === 2", "both assets");
     assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
+  });
+
+  test("rows cannot be edited between pressing Create and the question", async () => {
+    await listed();
+    await slow("proposals/edit", 600);
+    const at = field("storm-lamp", "prompt");
+    await retype(at, "A lamp on a hook");
+    await press("list-create");
+    await browser.until(`document.querySelector(${JSON.stringify(at)}).disabled`, "the rows to be off");
+    await browser.until("document.querySelector('dialog[open]')", "the question");
+    await browser.key("Escape");
+    await browser.until(
+      `!document.querySelector('dialog[open]') && !document.querySelector(${JSON.stringify(at)}).disabled`,
+      "the rows back on",
+    );
+    assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
+    await browser.until(`document.activeElement === ${CREATE}`, "focus back on Create");
   });
 
   test("text put back as it was does not hide a later change", async () => {
@@ -299,7 +316,7 @@ describe("the Asset list tab", {
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
-    const why = `document.querySelector('.list-row[data-row="${id}"] [role="alert"]')`;
+    const why = `document.querySelector('.list-row[data-row="${id}"] .list-why')`;
     await browser.until(`/is a draft/.test(${why}?.textContent)`, "the reason");
     await editReference(store, lamp.id, { state: "ready" });
     await browser.until(`!${why}`, "the reason to leave");
@@ -321,10 +338,7 @@ describe("the Asset list tab", {
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until(
-      "/no entry/.test(document.querySelector('.list-row [role=\"alert\"]')?.textContent)",
-      "the reason",
-    );
+    await browser.until("/no entry/.test(document.querySelector('.list-row .list-why')?.textContent)", "the reason");
     assert.deepEqual(
       readProposals(store).map(({ state }) => state),
       ["created", "proposed"],

@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { GENERIC_PROJECT } from "../../src/project/index.ts";
-import { addReference, editReference, removeReference, renameGroup } from "../../src/references/library.ts";
+import {
+  addReference,
+  editReference,
+  readLibrary,
+  removeReference,
+  renameGroup,
+} from "../../src/references/library.ts";
 import { createAsset } from "../../src/references/create.ts";
 import { createProposed, editProposal, proposeAssets, proposeFromIdeas } from "../../src/references/proposals.ts";
-import { readProposals } from "../../src/references/proposals-file.ts";
+import { PROPOSALS_FILE, readProposals } from "../../src/references/proposals-file.ts";
 import { readQueue } from "../../src/runner/queue.ts";
 import { makeWorld } from "../runner/support.ts";
 import { flatPng } from "./pictures.ts";
@@ -143,4 +151,48 @@ test("a row whose asset was queued before the list could say so is marked create
   await createAsset(store, PROJECT, { id, kind, prompt, entries });
   const { proposal } = await createProposed(store, PROJECT, group);
   assert.deepEqual([proposal.state, proposal.asset, readQueue(store).length], ["created", id, 1]);
+});
+
+test("a row is stored as the page shows it, so it can be created from there", async () => {
+  const { store, crate } = await dock();
+  const row = { name: "crate-", kind: "prop", prompt: " One crate\r\non a pier ", entries: [crate.id] };
+  const [added] = (await proposeAssets(store, PROJECT, [row], by)).added;
+  assert.deepEqual([added?.name, added?.prompt], ["crate", "One crate\non a pier"]);
+  await addReference(store, { title: "Bell", note: `${"a".repeat(1998)} b`, group: "", state: "ready", by });
+  await addReference(store, { title: "Rope", note: `${"a".repeat(1992)} b\r\nc`, group: "Knots", state: "ready", by });
+  for (const { prompt } of (await proposeFromIdeas(store, PROJECT, by)).added) {
+    assert.equal(prompt, prompt.trim());
+    assert.doesNotMatch(prompt, /\r/);
+  }
+});
+
+test("a row of another kind or with other ideas than were shown is refused", async () => {
+  const { store, crate } = await dock();
+  const [group] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.ok(group);
+  await assert.rejects(createProposed(store, PROJECT, { ...group, kind: "character" }), /changed since/);
+  await assert.rejects(createProposed(store, PROJECT, { ...group, entries: [crate.id] }), /changed since/);
+});
+
+test("a queued asset stands for one row of the same kind only", async () => {
+  const { store, crate } = await dock();
+  const row = { name: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] };
+  const { added } = await proposeAssets(store, PROJECT, [row, row, { ...row, kind: "character" }], by);
+  const [first, twin, other] = added;
+  assert.ok(first && twin && other);
+  await assert.rejects(
+    createAsset(store, PROJECT, { id: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] }).then(() =>
+      createProposed(store, PROJECT, other),
+    ),
+    /already exists/,
+  );
+  assert.equal((await createProposed(store, PROJECT, first)).proposal.state, "created");
+  await assert.rejects(createProposed(store, PROJECT, twin), /already exists/);
+});
+
+test("a list that cannot be read refuses a group's new name whole", async () => {
+  const { store } = await dock();
+  writeFileSync(join(store, PROPOSALS_FILE), "{");
+  await assert.rejects(renameGroup(store, "Dock props", "Harbour"));
+  assert.ok(readLibrary(store).some(({ group }) => group === "Dock props"));
 });

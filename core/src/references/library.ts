@@ -205,11 +205,11 @@ export const renameGroup = (
     const members = entries.filter((entry) => entry.group === from);
     if (!from || !members.length) throw new Refusal(`no group ${from} in the library`, { code: "not-found" });
     if (draftsOnly) for (const member of members) refuseBeyondDrafts(member);
+    followRenamedGroup(store, from, group);
     save(
       store,
       entries.map((entry) => (entry.group === from ? { ...entry, group } : entry)),
     );
-    followRenamedGroup(store, from, group);
     return { group, entries: members.length };
   });
 

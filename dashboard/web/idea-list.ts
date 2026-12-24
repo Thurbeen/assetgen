@@ -95,6 +95,7 @@ async function saved(id: string, edit: Partial<Row>): Promise<boolean> {
     }
   }
   redraw();
+  if (!body) notify(why, "error");
   return body !== undefined;
 }
 
@@ -115,6 +116,7 @@ function saveField(row: Row, field: Field, text: string) {
   const value = cleaned(field, text);
   if (!value) {
     refusals.set(key, EMPTY[field] ?? "");
+    notify(EMPTY[field] ?? "", "error");
     return redraw();
   }
   if (typed.has(key)) typed.set(key, value);
@@ -147,12 +149,7 @@ async function dismiss(row: Row) {
   forget(row.id);
   redraw();
   focusOn(next ? `${rowSelector(next.id)} [name="name"]` : '[data-action="list-propose"]');
-  notify(`${row.name} dismissed.`, "", { label: "Undo", run: () => void takeBack(row) });
-}
-
-async function takeBack(row: Row) {
-  if (await save(row.id, { state: "proposed" })) return;
-  notify(`${row.name} is still dismissed: ${refusals.get(`${row.id} state`)}`, "error");
+  notify(`${row.name} dismissed.`, "", { label: "Undo", run: () => void save(row.id, { state: "proposed" }) });
 }
 
 async function changeIdeas(row: Row) {
@@ -210,13 +207,18 @@ async function askAndCreate() {
   const shown = ticked()
     .map(onScreen)
     .filter((row) => row !== undefined);
+  working = true;
+  redraw();
   await saveWhatIsTyped(shown);
+  working = false;
   if (shown.some(isUnsaved)) {
     redraw();
+    focusOn('[data-action="list-create"]');
     return notify("Correct the marked rows first, or untick them.", "error");
   }
   for (const { id } of shown) forget(id);
   redraw();
+  focusOn('[data-action="list-create"]');
   if (!shown.length || !(await choose(question(shown), "Create"))) return;
   working = true;
   redraw();
@@ -324,7 +326,7 @@ function listRow(row: Row): string {
     <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>
     ${from(row, off)}
     <div class="list-state"><span class="badge state-chip s-${chip[0]}">${chip[1]}</span>${asset ? `<a data-nav href="${base}/assets?asset=${encodeURIComponent(asset)}">Open</a>` : ""}</div>
-    ${made ? "" : `<button type="button" class="btn ghost icon list-dismiss" data-action="list-dismiss" aria-label="Dismiss ${esc(name)}"${off}><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg></button>`}${why ? `<p class="list-why" role="alert">${esc(why)}</p>` : ""}</li>`;
+    ${made ? "" : `<button type="button" class="btn ghost icon list-dismiss" data-action="list-dismiss" aria-label="Dismiss ${esc(name)}"${off}><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg></button>`}${why ? `<p class="list-why">${esc(why)}</p>` : ""}</li>`;
 }
 
 const reason = (html: string) => `<p id="list-off" class="action-reason muted">${html}</p>`;
