@@ -240,6 +240,7 @@ describe("the ideas of a project over the API and the command line", () => {
     const rows = [shown(edited.body)];
     for (const [path, body] of [
       ["/api/proposals/create", { rows }],
+      ["/api/proposals/create", { rows, statedByThePerson: true }],
       ["/api/proposals/edit", { id: row.id, state: "dismissed" }],
     ] as const) {
       const refused = await send(path, body, agent);

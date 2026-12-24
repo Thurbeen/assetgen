@@ -8,6 +8,7 @@ import { makeWorld, tempDir, type World } from "../../core/test/runner/support.t
 import { PERSONAL_WRITES, type Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { Refused } from "../src/review.ts";
+import { readStated } from "../src/stated.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const SESSION = ["--session", "evening chat"];
@@ -72,6 +73,22 @@ test("an agent marks ideas ready and pins one when the person said so, and the p
       ["draft", false],
     ],
   );
+
+  assert.deepEqual(
+    readStated(at.world.store).map(({ by, decision, named }) => [by, decision, named]),
+    [
+      [THROUGH, "idea ready", [lantern.id, crate.id]],
+      [THROUGH, "idea pin", [lantern.id]],
+      [THROUGH, "idea unpin", [lantern.id]],
+      [THROUGH, "idea unready", [crate.id]],
+    ],
+  );
+
+  const bare = thurcast<Idea>(at, "idea", "add", "--title", "No words yet");
+  const partly = run(at, "idea", "ready", crate.id, bare.id, lantern.id);
+  assert.equal(partly.code, 1, partly.stdout);
+  assert.match(partly.stderr, new RegExp(`${bare.id}: .*done before it: ${crate.id}; not tried: ${lantern.id}`));
+  assert.deepEqual(readStated(at.world.store).at(-1)?.named, [crate.id]);
 
   const edit = run(at, "idea", "edit", lantern.id, "--title", "Brass lantern");
   assert.equal(edit.code, 1, edit.stdout);
@@ -149,6 +166,18 @@ test("an agent creates the assets of the list the person chose, and only those",
     queued,
     answer.created.map(({ batch }) => batch),
   );
+
+  assert.deepEqual(
+    readStated(at.world.store)
+      .map(({ by, decision, named }) => [by, decision, named])
+      .at(-1),
+    [THROUGH, "asset create-listed", [first.id]],
+  );
+  const again = run(at, "asset", "create-listed", first.id);
+  assert.equal(again.code, 1, again.stdout);
+  assert.match(again.stderr, new RegExp(`${first.id} is created, not proposed: nothing was created`));
+  const notANumber = run(at, "direction", "confirm", "0x1");
+  assert.equal(notANumber.code, 2, notANumber.stdout);
 
   const unknown = run(at, "asset", "create-listed", "nothing-like-it");
   assert.equal(unknown.code, 1, unknown.stdout);

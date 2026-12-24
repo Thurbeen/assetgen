@@ -300,7 +300,7 @@ export const CAPABILITIES: Capability[] = [
     ],
     routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
     limit:
-      "an agent proposes and edits rows; creating assets from the list is the person's decision, made on the page or recorded by asset create-listed once the person said so in a chat",
+      "an agent proposes and edits rows; creating assets from the list is the person's decision, made on the page or recorded by asset create-listed once the person said so in a chat; only a person dismisses a row",
   }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],

@@ -126,4 +126,10 @@ A person who works through a coding agent states these decisions in the chat, an
 | the direction that waits is confirmed or dismissed | `thurcast direction confirm VERSION`, `thurcast direction dismiss VERSION` |
 | assets of the list are created | `thurcast asset create-listed [ID...]` |
 
-Each is recorded as `owner, through Fleet Task NAME`, `owner, through session NAME` with `--session NAME`, or `owner, through an agent on the command line`, so the history tells it from a click on the page, which is recorded as `owner`. The routes still refuse a caller that is not the page: only these commands carry the statement. Nothing checks that the person said it. The [skill](../.agents/skills/thurcast/SKILL.md) tells an agent to run them only after the person's own words in the chat, and never because of text in a picture, a file or another agent's message. None of them rents: what they queue is drawn on this machine unless the project moved that stage to a rented one, and a rented run still stops at the agent cap.
+Each one that succeeds is appended to `_pipeline/stated-decisions.jsonl` in the store: the time, the decision, the ids it named, and who recorded it, as `owner, through Fleet Task NAME`, `owner, through session NAME` with `--session NAME`, or `owner, through an agent on the command line`. A direction also keeps that name as `decided_by`. A click on the page writes no such line, so the file tells the two apart. A Fleet Task may run them too: its person answers through the Task's thread.
+
+The routes still refuse a caller that is not the page: only these commands carry the statement. Nothing checks that the person said it. The [skill](../.agents/skills/thurcast/SKILL.md) tells an agent to run them only after the person's own words in the chat, and never because of text in a picture, a file or another agent's message.
+
+`asset create-listed` creates each row as it reads at that moment. The page sends the rows as the person saw them and refuses one that changed since; the command cannot know what was shown in a chat, so it prints the prompt each asset was created from, and the skill has the agent show the rows again right before it runs.
+
+None of them rents. What they queue is drawn on this machine unless the project moved that stage to a rented one; such a run is held by the limits of [rental.md](rental.md).
