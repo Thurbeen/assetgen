@@ -258,7 +258,7 @@ describe("the Settings page with no identity configured", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("the actions answer 401 and the state says they are disabled", async () => {
+  test("the actions answer 403 and the state says they are disabled", async () => {
     const state = (await (await fetch(`${base}/p/default/api/settings`)).json()) as { rental: { canAct: boolean } };
     assert.equal(state.rental.canAct, false);
     const res = await fetch(`${base}/p/default/api/settings/rentals`, {
@@ -266,7 +266,7 @@ describe("the Settings page with no identity configured", () => {
       headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET },
       body: JSON.stringify({ enabled: true }),
     });
-    assert.equal(res.status, 401);
+    assert.equal(res.status, 403);
     assert.equal(existsSync(join(root, "store", "_pipeline", "settings.json")), false);
   });
 });

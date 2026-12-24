@@ -145,10 +145,12 @@ export const appOnly = (env: NodeJS.ProcessEnv): FleetControl => ({
   templates: {},
   appToken: envVar(env, "APP_TOKEN"),
   logins: [],
-  actionsPerMinute: 0,
+  actionsPerMinute: DEFAULT_ACTIONS_PER_MINUTE,
 });
 
-export const libraryControl = (config: Config): FleetControl => config.fleet?.control ?? appOnly(process.env);
+export const controlOf = (config: Config): FleetControl => config.fleet?.control ?? appOnly(process.env);
+export const letsSomeoneIn = ({ logins, secretFile, appToken }: FleetControl): boolean =>
+  Boolean(logins.length || secretFile || appToken);
 
 export type Dashboard = { title: string; projects: Config[]; configFile?: string; storeFromOutside?: boolean };
 

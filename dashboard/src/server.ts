@@ -15,7 +15,8 @@ import {
   appOnly,
   type Config,
   configPath,
-  libraryControl,
+  controlOf,
+  letsSomeoneIn,
   type Dashboard,
   DEFAULT_TITLE,
   type FleetControl,
@@ -377,8 +378,12 @@ function personOf(what: string, control: FleetControl | undefined, req: Incoming
     sendJson(res, 403, { error: `a ${what} request must come from the dashboard page` });
     return undefined;
   }
-  const who = control && caller(req, control);
-  if (control && who) return { control, who };
+  if (!control || !letsSomeoneIn(control)) {
+    sendJson(res, 403, { error: `${what} needs fleet.access in the dashboard config` });
+    return undefined;
+  }
+  const who = caller(req, control);
+  if (who) return { control, who };
   sendJson(res, 401, {
     error: "an allowed tailnet login or the dashboard secret is needed",
     code: "secret-required",
@@ -386,9 +391,15 @@ function personOf(what: string, control: FleetControl | undefined, req: Incoming
   return undefined;
 }
 
-async function personRoute(what: string, config: Config, req: IncomingMessage, res: ServerResponse, act: PersonAction) {
+async function personRoute(
+  what: string,
+  control: FleetControl | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+  act: PersonAction,
+) {
   if (req.method !== "POST") return send(res, 405, "text/plain", "method not allowed");
-  const person = personOf(what, config.fleet?.control, req, res);
+  const person = personOf(what, control, req, res);
   if (!person) return;
   await postJson(req, res, async (body) => act(person.control, person.who, body, agentTaskOf(req)));
 }
@@ -405,7 +416,7 @@ type PersonalWrite = keyof typeof PERSONAL_WRITES;
 const isPersonalWrite = (route: string): route is PersonalWrite => Object.hasOwn(PERSONAL_WRITES, route);
 
 async function personalWrite(route: PersonalWrite, scope: Scope, url: URL, req: IncomingMessage, res: ServerResponse) {
-  const person = personOf("Library", libraryControl(scope.config), req, res);
+  const person = personOf("Library", controlOf(scope.config), req, res);
   if (!person) return;
   const write = async (body: unknown) => {
     const record = (code: number) => audit(person.control, person.who, route, namedIn(scope, body), code);
@@ -442,7 +453,7 @@ const settingsRoute = (
   req: IncomingMessage,
   res: ServerResponse,
 ) =>
-  personRoute("Settings", config, req, res, (control, who, body, agentTask) =>
+  personRoute("Settings", config.fleet?.control, req, res, (control, who, body, agentTask) =>
     settingsAction(dashboard, config, control, who, action, body, process.env, agentTask),
   );
 
@@ -586,7 +597,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path.startsWith("/api/settings/"))
         return await settingsRoute(dashboard, config, path.slice("/api/settings/".length), req, res);
       if (req.method === "POST" && path === "/api/runs/start")
-        return await personRoute("Start a run", config, req, res, (control, who, body, agentTask) =>
+        return await personRoute("Start a run", controlOf(config), req, res, (control, who, body, agentTask) =>
           startRun(dashboard, config, control, who, body, agentTask),
         );
       const route = `${req.method} ${path}`;

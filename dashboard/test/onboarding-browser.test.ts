@@ -111,7 +111,7 @@ describe("the onboarding wizard in a browser", {
         );
         await browser.evaluate("document.querySelector('.wizard-actions [data-goto=\"project\"]').click()");
         await browser.until(`document.querySelector('[name="name"]')`, "the project form again");
-        await later(300);
+        for (let i = 0; savedStep()?.step !== "project" && i < 100; i++) await later(50);
         await browser.open(`${base}/welcome`, `document.querySelector('[name="name"]')`);
         assert.ok(await browser.evaluate<boolean>(shown("skipped")), "a reload resumes at the saved step");
 

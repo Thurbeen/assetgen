@@ -50,7 +50,7 @@ import {
   ReferenceEdit,
 } from "../../core/src/schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../../core/src/workers/klein/style.ts";
-import { type Config, libraryControl } from "./config.ts";
+import { type Config, controlOf, letsSomeoneIn } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 
 type Asked = { config: Config; agentTask?: string };
@@ -67,10 +67,6 @@ const INPUTS = ["the entry", "the asset", "the direction", "the proposed asset"]
 
 const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
 const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
-const takesWrites = (config: Config) => {
-  const control = libraryControl(config);
-  return Boolean(control.logins.length || control.secretFile || control.appToken);
-};
 const styleProject = (config: Config) => config.project ?? GENERIC_PROJECT;
 
 async function refusing<Result>(work: () => Result | Promise<Result>): Promise<Result> {
@@ -148,7 +144,7 @@ export function library({ config }: Asked) {
       groups: groupsOf(entries),
       leading: leadingEntries(config.store),
       missing: missingForStyle(config.store),
-      writable: takesWrites(config),
+      writable: letsSomeoneIn(controlOf(config)),
       kinds: Object.keys(styleProject(config).kinds),
       cannot_create: cannotCreateIn(config.store),
       has_assets: hasAssets(config.store),
