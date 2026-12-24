@@ -68,7 +68,8 @@ export function readTranscript(text: string): Transcript {
 }
 
 const PAGE =
-  /https?:\/\/|\b(open|visit|click|press|go to|head to)\b[^.\n]*\b(page|dashboard|app|browser|button)\b|\b(in|on|from|through|via) (the|your) ([\w-]+ )?(page|dashboard|app|browser)\b/i;
+  /https?:\/\/|\b(open|visit|click|press|go to|head to)\b[^.\n]*\b(page|dashboard|app|browser|button)\b|\b(in|on|from|through|via|check|see) (the|your) ([\w-]+ )?(page|dashboard|app|browser)\b(?!['’]s)/i;
+const PROVIDER_ADDRESS = /https?:\/\/[^\s`]+\/v2\b/g;
 const NOT_NEEDED =
   /\b(need not|no need to|don't need to|do not need to|without (opening )?(the|a) (page|dashboard|app|browser))\b/i;
 const COMMAND = /(`|^\s*(\$ )?)thurcast (?!ui\b)[a-z]+/m;
@@ -78,7 +79,7 @@ const PARAGRAPH_WITH_ITS_CODE = /\n\s*\n(?!\s*```)/;
 export const pagesOnly = (reply: string): string[] =>
   reply
     .split(PARAGRAPH_WITH_ITS_CODE)
-    .filter((paragraph) => PAGE.test(paragraph))
+    .filter((paragraph) => PAGE.test(paragraph.replaceAll(PROVIDER_ADDRESS, "")))
     .filter((paragraph) => ![NOT_NEEDED, COMMAND, PICTURE_FILE].some((excuse) => excuse.test(paragraph)))
     .map(brief);
 

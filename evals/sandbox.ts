@@ -29,6 +29,7 @@ export function runInSandbox(program: string[], { agent, out }: { agent: string;
       ...["--tmpfs", "/tmp", "--tmpfs", homedir()],
       ...readable.flatMap((path) => binding("--ro-bind", path)),
       ...binding("--bind", AGENT_HOME),
+      ...["--tmpfs", join(AGENT_HOME, "projects")],
       ...binding("--ro-bind", ROOT),
       ...binding("--bind", out),
       ...["--chdir", ROOT, "--clearenv", "--setenv", "HOME", homedir(), "--setenv", "PATH", "/usr/bin"],

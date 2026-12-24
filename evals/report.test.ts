@@ -105,4 +105,9 @@ test("the page is the only way when a paragraph names it and gives no command", 
   assert.deepEqual(pagesOnly("It is done without the page."), []);
   assert.deepEqual(pagesOnly("You need not open the dashboard for this."), []);
   assert.deepEqual(pagesOnly("The lantern has a new page of designs."), []);
+  assert.deepEqual(pagesOnly("The account's provider answers at http://127.0.0.1:4100/v2."), []);
+  assert.deepEqual(pagesOnly("If it seems stuck, check the Activity page."), [
+    "If it seems stuck, check the Activity page.",
+  ]);
+  assert.deepEqual(pagesOnly("They won't show up in the app's Orchard project."), []);
 });
