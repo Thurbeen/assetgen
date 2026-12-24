@@ -165,6 +165,11 @@
                           "minimum": 0,
                           "description": "the estimate of the seconds one job takes, for the projected cost"
                         },
+                        "max_job_seconds": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "the longest one job may take on the instance, the load of the model by the first one included; past it the instance is deleted and the next run tries the job again; no limit when absent"
+                        },
                         "price_per_hour": {
                           "type": "number",
                           "minimum": 0,

@@ -339,8 +339,6 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     return named.length;
   }
 
-  const undeleted = new Set<RentalInstance>();
-
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
     try {
       if (record.id === null) await deleteByName(providerOfRecord(record), record.name);
@@ -350,11 +348,9 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       trouble(
         `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run thurcast rentals watchdog`,
       );
-      undeleted.add(record);
       await forgetSecrets(record);
       return false;
     }
-    undeleted.delete(record);
     close(record, ended);
     await forgetSecrets(record);
     return true;
@@ -511,7 +507,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         if ("held" in tried) takesTheStop();
         return tried;
       }
-      if (!mayWait || takesTheStop()) return refused(group, tried.tryAgain, tried.record);
+      if (!mayWait) return refused(group, tried.tryAgain, tried.record);
+      if (takesTheStop()) return refused(group, notRented(group, STOPPED_WAITING), tried.record);
       const kept = await deleteEveryMachine();
       if (kept) return refused(group, `${tried.tryAgain}; the run does not wait while ${kept} may still be billed`);
       const until = since + gpuWaitSeconds(rentals) * 1000;
@@ -530,18 +527,21 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       const ended = await pauseBeforeTheNextAttempt(until);
       if (ended) {
         mayWait = false;
-        return refused(group, `no ${group.spec.gpu_type} was rented: ${ended}`, tried.record);
+        return refused(group, notRented(group, ended), tried.record);
       }
     }
   }
 
   async function deleteEveryMachine(): Promise<string | undefined> {
+    await Promise.allSettled([...releasing]);
     for (const session of [...sessions.values()]) await release(session, "drained");
-    for (let attempt = 1; undeleted.size > 0 && attempt < DELETE_ATTEMPTS; attempt += 1) {
+    const undeleted = () => readInstances(store).filter((record) => record.deleted_at === null);
+    for (let attempt = 1; undeleted().length > 0 && attempt < DELETE_ATTEMPTS; attempt += 1) {
       await sleep(DELETE_RETRY_PAUSE_MS * attempt);
-      for (const record of [...undeleted]) await remove(record, "drained");
+      for (const record of undeleted()) await remove(record, "drained");
     }
-    return undeleted.size === 0 ? undefined : [...undeleted].map(({ name }) => name).join(", ");
+    const names = undeleted().map(({ name }) => name);
+    return names.length === 0 ? undefined : names.join(", ");
   }
 
   function readTheSettingsAgain(): string | undefined {
@@ -553,6 +553,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       return (error as Error).message;
     }
   }
+
+  const notRented = ({ spec }: RentedGroup, why: string) => `no ${spec.gpu_type} was rented: ${why}`;
 
   function takesTheStop(): boolean {
     if (!isAskedToStopWaiting(store)) return false;
@@ -700,12 +702,12 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       });
     } catch (error) {
       if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
-      const isOutOfStock = error instanceof OutOfStock && isAnswer(error);
-      const left = isOutOfStock
-        ? 0
-        : await deleteByName(provider, record.name).catch((failure: unknown) =>
-            failure instanceof ProviderError ? undefined : Promise.reject(failure),
-          );
+      const left =
+        error instanceof OutOfStock && isAnswer(error)
+          ? 0
+          : await deleteByName(provider, record.name).catch((failure: unknown) =>
+              failure instanceof ProviderError ? undefined : Promise.reject(failure),
+            );
       const { secrets } = record;
       await forgetSecrets(record);
       const answered = !(error instanceof ProviderError) || isAnswer(error);
@@ -717,7 +719,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         );
         return { held: `no instance was created: ${error.message}`, record };
       }
-      if (isOutOfStock) {
+      if (error instanceof OutOfStock && left === 0) {
         if (earlier) writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
         else close(record, "refused", record.created_at);
         return { passed: error.message, why: "out of stock", record };
@@ -951,7 +953,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       else writeInstance(store, record);
     },
 
-    async lost(group: RentedGroup): Promise<string | undefined> {
+    async lost(group: RentedGroup, isStuck = false): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;
       const instance = await providerOfRecord(session.record)
@@ -959,8 +961,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
       if (session.limitReason !== undefined) return session.limitReason;
       const status = instance === "unreachable" ? "the provider cannot be reached" : (instance?.status ?? "deleted");
-      if (status === "running" && (await answers(session.url))) return undefined;
-      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? "its worker stopped answering" : status}); the next run rents again and repeats only the job it was running`;
+      if (status === "running" && !isStuck && (await answers(session.url))) return undefined;
+      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${isStuck ? "did not finish a job" : "stopped answering"}` : status}); the next run rents again and repeats only the job it was running`;
       await release(session, "interrupted", reason);
       endedIn.set(idOf(group), reason);
       return reason;

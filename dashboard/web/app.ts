@@ -4026,7 +4026,7 @@ function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string 
 
 function rentalWait(wait: RentalWait): string {
   if (wait.ended)
-    return `<div class="rental-wait ended" data-wait="${esc(wait.batch)}"><b>No machine for ${esc(wait.batch)}</b><p>${esc(wait.ended)}. Start a run to try again.</p></div>`;
+    return `<div class="rental-wait ended" data-wait="${esc(wait.batch)}"><b>No machine for ${esc(wait.batch)}</b><p>${esc(wait.ended.replace(/\.$/, ""))}. Start a run to try again.</p></div>`;
   const until = wait.until ? ` The wait ends ${esc(clock(wait.until))}.` : "";
   return `<div class="rental-wait" data-wait="${esc(wait.batch)}" role="status"><b>Waiting for an ${esc(wait.gpu_type)}</b><p>${esc(wait.batch)} starts by itself when one is free. Asked ${counted(wait.attempts, "time", "times")} since ${esc(clock(wait.since))}.${until} Nothing is charged while it waits.</p><button type="button" class="btn" data-action="stop-waiting">Stop waiting</button></div>`;
 }

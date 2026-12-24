@@ -45,6 +45,7 @@ import {
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
+  JobOverdue,
   type JobRun,
   jobsSentTogether,
   leftWorkerEnds,
@@ -507,9 +508,19 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         },
       };
       const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
+      const { max_job_seconds: longestSeconds } = group.spec;
+      const longest = longestSeconds === undefined ? {} : { longestSeconds };
       const result = await rentals
         .onTheInstance(group, async (signal) => {
-          const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal };
+          const run = {
+            dir,
+            job: document,
+            holdsGpu: false,
+            workers: job.batch.workers,
+            signal,
+            sentOnlyHere: true,
+            ...longest,
+          };
           await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
           const answered = await runOnWorker(onTheInstance, run);
           const result = JSON.parse(rentals.masked(JSON.stringify(answered))) as typeof answered;
@@ -518,7 +529,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         })
         .catch(async (error: unknown) => {
           rentals.transferFailed(group, transferred);
-          const lost = error instanceof JobFailure ? await rentals.lost(group) : undefined;
+          const lost = error instanceof JobFailure ? await rentals.lost(group, error instanceof JobOverdue) : undefined;
           throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
         });
       rentals.observe(group, result.gpu_samples ?? [], transferred);

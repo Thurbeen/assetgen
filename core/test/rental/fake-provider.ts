@@ -19,6 +19,11 @@ export type FakeBehaviour = {
   cut_input_transfers: number;
   prices_down: boolean;
   ignore_stop_at: boolean;
+  silent_posts: number;
+  lost_post_answers: number;
+  silent_questions: number;
+  silent_outputs: number;
+  never_finish: boolean;
   tell_secrets: boolean;
   refuse_secret_delete: boolean;
   lose_secret_answer: boolean;
@@ -99,6 +104,11 @@ const behaviour: FakeBehaviour = {
   cut_input_transfers: 0,
   prices_down: false,
   ignore_stop_at: false,
+  silent_posts: 0,
+  lost_post_answers: 0,
+  silent_questions: 0,
+  silent_outputs: 0,
+  never_finish: false,
   tell_secrets: false,
   refuse_secret_delete: false,
   lose_secret_answer: false,
@@ -199,6 +209,12 @@ function finishJob(pod: Pod, job: FakeJob): object {
 function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: string) {
   const bytes = pod.outputs.get(`${jobKey}/${decodeURIComponent(file)}`);
   if (!bytes) return send(response, 404, { error: "no such output" });
+  if (behaviour.silent_outputs > 0) {
+    behaviour.silent_outputs -= 1;
+    response.writeHead(200, { "content-type": "application/octet-stream" });
+    response.write(bytes.subarray(0, 1));
+    return;
+  }
   const whole = state.transfers.filter((transfer) => !transfer.whole).length >= behaviour.cut_transfers;
   state.transfers.push({ pod: pod.id, job_key: jobKey, file, whole });
   response.writeHead(200, { "content-type": "application/octet-stream" });
@@ -227,18 +243,30 @@ function workerOf(pod: Pod): Server {
       return receiveInput(pod, request, response, input[1] ?? "", decodeURIComponent(input[2] ?? ""));
     if (request.method === "POST" && request.url === "/jobs") {
       const job = JSON.parse(await bodyOf(request)) as FakeJob;
+      if (behaviour.silent_posts > 0) {
+        behaviour.silent_posts -= 1;
+        return;
+      }
       state.posts.push({ pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key });
       if (behaviour.interrupt_on_post === state.posts.length) {
         setTimeout(() => interrupt(pod), (job.params.sleep_ms ?? 0) / 2);
       }
       pod.jobs.set(job.job_key, { job, doneAt: Date.now() + (job.params.sleep_ms ?? 0) });
+      if (behaviour.lost_post_answers > 0) {
+        behaviour.lost_post_answers -= 1;
+        return;
+      }
       return send(response, 202, { job_key: job.job_key });
     }
     const output = request.url?.match(/^\/jobs\/([^/]+)\/outputs\/(.+)$/);
     if (request.method === "GET" && output) return sendOutput(pod, response, output[1] ?? "", output[2] ?? "");
+    if (behaviour.silent_questions > 0 && state.posts.length > 0) {
+      behaviour.silent_questions -= 1;
+      return;
+    }
     const known = pod.jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return send(response, 404, { error: "no such job" });
-    if (Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });
+    if (behaviour.never_finish || Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });
     send(response, 200, finishJob(pod, known.job));
   });
 }

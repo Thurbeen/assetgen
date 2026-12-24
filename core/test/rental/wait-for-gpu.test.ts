@@ -117,7 +117,7 @@ test("each attempt reads the settings and the price again", async (t) => {
   assert.match(waitOf(off.world)?.ended ?? "", /rentals.enabled/);
 
   const dearer = await waiting(t, { ceiling: 1 });
-  await dearer.provider.behave({ prices: { [RTX_4090]: { secure: 500, community: 500 } }, refuse_create: null });
+  await dearer.provider.behave({ prices: { [RTX_4090]: { secure: 500, community: 500 } } });
   assert.equal(await dearer.run.exited, 1);
   assert.match(waitOf(dearer.world)?.ended ?? "", /rentals.ceiling/);
   assert.equal((await dearer.provider.state()).created.length, 0);
@@ -275,4 +275,25 @@ test("a stop asked for during an attempt that fails for another reason does not 
   await run.exited;
   assert.ok((await asked(provider)) > before);
   assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
+});
+
+test("a machine a killed runner left is deleted before a run waits, even when the first deletion fails", async (t) => {
+  const { world, provider, run } = await twoBatches(t);
+  run.child.kill("SIGKILL");
+  await run.exited;
+  await provider.behave({ refuse_create: NO_STOCK, refuse_deletes: 1 });
+  const next = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => waitsFor(world, "b1"), "the wait");
+  assert.deepEqual((await provider.state()).pods, []);
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  await next.exited;
+});
+
+test("a stop pressed while the provider is being asked says that the wait was stopped", async (t) => {
+  const { world, provider, run } = await waiting(t);
+  await provider.behave({ create_delay_ms: 1000 });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  assert.equal(await run.exited, 1);
+  assert.match(waitOf(world)?.ended ?? "", /the wait was stopped/);
 });

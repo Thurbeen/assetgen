@@ -20,6 +20,7 @@ import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, parseJobResult } from "../documents.ts";
 import { readJson } from "../store.ts";
 import { IN_PROCESS_STAGES } from "../stages/index.ts";
+import { envVar } from "../compat.ts";
 import { own } from "./files.ts";
 import type { Batch, Worker } from "./schema.ts";
 
@@ -34,6 +35,7 @@ const LEFT_WORKER_POLL_MS = 50;
 const ZOMBIE = "Z";
 
 export class JobFailure extends Error {}
+export class JobOverdue extends JobFailure {}
 
 export type JobRun = {
   dir: string;
@@ -41,6 +43,8 @@ export type JobRun = {
   holdsGpu: boolean;
   workers: Batch["workers"];
   signal?: AbortSignal;
+  longestSeconds?: number;
+  sentOnlyHere?: boolean;
   cpuOnly?: boolean;
 };
 
@@ -105,18 +109,40 @@ async function runSubprocess(argv: string[], run: JobRun): Promise<JobResult> {
 
 type Answer = { status: number; body: string };
 
-async function request(url: string, init?: RequestInit): Promise<Answer> {
+const REQUEST_ATTEMPTS = 5;
+const REQUEST_RETRY_PAUSE_MS = 200;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const SLOWEST_UPLOAD_BYTES_PER_MS = 100;
+
+const requestTimeoutMs = () => Number(envVar(process.env, "REQUEST_TIMEOUT_MS")) || DEFAULT_REQUEST_TIMEOUT_MS;
+
+const withinMs = (limitMs: number, signal?: AbortSignal) =>
+  AbortSignal.any([AbortSignal.timeout(Math.ceil(limitMs)), ...(signal ? [signal] : [])]);
+
+type Sending = Pick<JobRun, "signal" | "sentOnlyHere">;
+
+type Asked = { signal?: AbortSignal | undefined; init?: RequestInit; arrived?: () => Promise<boolean> };
+
+async function answerOf(url: string, { signal, init }: Asked): Promise<Answer> {
+  const response = await fetch(url, { ...init, signal: withinMs(requestTimeoutMs(), signal) });
+  return { status: response.status, body: await response.text() };
+}
+
+async function request(url: string, asked: Asked = {}): Promise<Answer> {
   const because = (error: unknown) => {
     const cause = (error as Error).cause;
     return cause instanceof Error ? cause.message : (error as Error).message;
   };
-  const response = await fetch(url, init).catch((error: unknown) => {
-    throw new JobFailure(`cannot reach the worker at ${url}: ${because(error)}`);
-  });
-  const body = await response.text().catch((error: unknown) => {
-    throw new JobFailure(`cannot read the answer of ${url}: ${because(error)}`);
-  });
-  return { status: response.status, body };
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      if (attempt > 1 && (await asked.arrived?.())) return { status: 202, body: "" };
+      return await answerOf(url, asked);
+    } catch (error) {
+      if (asked.signal?.aborted || attempt === REQUEST_ATTEMPTS)
+        throw new JobFailure(`cannot reach the worker at ${url}: ${because(error)}`);
+    }
+    await sleep(REQUEST_RETRY_PAUSE_MS * attempt);
+  }
 }
 
 const jobsUrl = (url: string) => `${url.replace(/\/+$/, "")}/jobs`;
@@ -129,11 +155,13 @@ async function pollHttp(
   job: Job,
   unknownIsAnAnswer: boolean,
   signal?: AbortSignal,
+  longestSeconds = Number.POSITIVE_INFINITY,
 ): Promise<JobResult | undefined> {
+  const overdueAt = Date.now() + longestSeconds * 1000;
   const resultUrl = `${jobsUrl(url)}/${job.job_key}`;
   for (;;) {
     if (signal?.aborted) throw new JobFailure(`the wait for ${resultUrl} was given up`);
-    const polled = await request(resultUrl, signal ? { signal } : undefined);
+    const polled = await request(resultUrl, { signal });
     if (polled.status === 404 && unknownIsAnAnswer) return undefined;
     if (polled.status === 200) {
       try {
@@ -144,16 +172,24 @@ async function pollHttp(
       }
     }
     if (polled.status !== 202) throw new JobFailure(`GET ${resultUrl} answered ${polled.status}: ${tail(polled.body)}`);
+    if (Date.now() >= overdueAt) throw new JobOverdue(`the job did not end within ${longestSeconds} s`);
     await sleep(pollMs, undefined, signal ? { signal } : {}).catch(() => undefined);
   }
 }
 
-const postJson = async (url: string, body: unknown, signal?: AbortSignal) => {
+async function hasAnyOf(url: string, jobs: Job[], { signal, sentOnlyHere }: Sending = {}): Promise<boolean> {
+  for (const job of jobs) {
+    const { status } = await answerOf(`${jobsUrl(url)}/${job.job_key}`, { signal });
+    if (status === 202 || (status === 200 && sentOnlyHere)) return true;
+  }
+  return false;
+}
+
+const postJson = async (url: string, body: unknown, arrived: () => Promise<boolean>, signal?: AbortSignal) => {
   const posted = await request(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
+    signal,
+    arrived,
+    init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
   });
   if (posted.status < 200 || posted.status > 299)
     throw new JobFailure(`POST ${url} answered ${posted.status}: ${tail(posted.body)}`);
@@ -161,8 +197,13 @@ const postJson = async (url: string, body: unknown, signal?: AbortSignal) => {
 
 const batchesUrl = (url: string) => `${url.replace(/\/+$/, "")}/batches`;
 
-export async function resultOverHttp(url: string, pollMs: number, job: Job, signal?: AbortSignal): Promise<JobResult> {
-  const result = await pollHttp(url, pollMs, job, false, signal);
+export async function resultOverHttp(
+  url: string,
+  pollMs: number,
+  job: Job,
+  { signal, longestSeconds }: Pick<JobRun, "signal" | "longestSeconds"> = {},
+): Promise<JobResult> {
+  const result = await pollHttp(url, pollMs, job, false, signal, longestSeconds);
   if (!result) throw new JobFailure(`GET ${jobsUrl(url)}/${job.job_key} gave no result`);
   return result;
 }
@@ -208,15 +249,17 @@ export const jobsSentTogether = (worker: Worker): number =>
   worker.transport.kind === "http" ? (worker.transport.batch ?? 1) : 1;
 
 export async function sendTogether(url: string, jobs: Job[]): Promise<void> {
-  await postJson(batchesUrl(url), { jobs });
+  await postJson(batchesUrl(url), { jobs }, () => hasAnyOf(url, jobs));
 }
 
 export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): Promise<JobResult> {
   const { transport } = worker;
   if (transport.kind === "in-process") return runInProcess(transport.stage, run);
   if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
-  const sent = alreadySent ? Promise.resolve() : postJson(jobsUrl(transport.url), run.job, run.signal);
-  return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run.signal));
+  const sent = alreadySent
+    ? Promise.resolve()
+    : postJson(jobsUrl(transport.url), run.job, () => hasAnyOf(transport.url, [run.job], run), run.signal);
+  return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run));
 }
 
 export const TRANSFER_ATTEMPTS = 3;
@@ -226,11 +269,16 @@ export type Transferred = { files: number; bytes: number; retries: number };
 
 type Fetched = { sha256: string; bytes: number } | { problem: string };
 
-function hashing(): { hash: ReturnType<typeof createHash>; counted: { bytes: number }; through: Transform } {
+function hashing(onChunk: () => void): {
+  hash: ReturnType<typeof createHash>;
+  counted: { bytes: number };
+  through: Transform;
+} {
   const hash = createHash("sha256");
   const counted = { bytes: 0 };
   const through = new Transform({
     transform(chunk: Buffer, _encoding, done) {
+      onChunk();
       hash.update(chunk);
       counted.bytes += chunk.length;
       done(null, chunk);
@@ -246,18 +294,21 @@ async function fetchOutput(
   part: string,
   signal?: AbortSignal,
 ): Promise<Fetched> {
+  const silent = new AbortController();
+  const silence = setTimeout(() => silent.abort(new Error("the worker went silent")), requestTimeoutMs());
   try {
-    const response = await fetch(
-      `${jobsUrl(url)}/${jobKey}/outputs/${encodedPath(file)}`,
-      signal ? { signal } : undefined,
-    );
+    const response = await fetch(`${jobsUrl(url)}/${jobKey}/outputs/${encodedPath(file)}`, {
+      signal: AbortSignal.any([silent.signal, ...(signal ? [signal] : [])]),
+    });
     if (!response.ok || !response.body) return { problem: `the worker answered ${response.status}` };
-    const { hash, counted, through } = hashing();
+    const { hash, counted, through } = hashing(() => silence.refresh());
     await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), through, createWriteStream(part));
     return { sha256: hash.digest("hex"), bytes: counted.bytes };
   } catch (error) {
     if (signal?.aborted) throw new JobFailure(`the transfer of the output ${file} was given up`);
     return { problem: `the transfer broke: ${(error as Error).message}` };
+  } finally {
+    clearTimeout(silence);
   }
 }
 
@@ -317,17 +368,18 @@ async function sendInput(
   signal?: AbortSignal,
 ): Promise<Fetched> {
   try {
+    const body = readFileSync(from);
     const response = await fetch(`${jobsUrl(url)}/${jobKey}/inputs/${encodedPath(name)}`, {
       method: "PUT",
       headers: { "content-type": "application/octet-stream" },
-      body: readFileSync(from),
-      ...(signal ? { signal } : {}),
+      body,
+      signal: withinMs(requestTimeoutMs() + body.length / SLOWEST_UPLOAD_BYTES_PER_MS, signal),
     });
-    const body = await response.text();
-    if (!response.ok) return { problem: `the worker answered ${response.status}: ${tail(body)}` };
-    const kept = JSON.parse(body) as { sha256?: unknown; bytes?: unknown };
+    const answered = await response.text();
+    if (!response.ok) return { problem: `the worker answered ${response.status}: ${tail(answered)}` };
+    const kept = JSON.parse(answered) as { sha256?: unknown; bytes?: unknown };
     if (typeof kept.sha256 !== "string" || typeof kept.bytes !== "number")
-      return { problem: `the worker answered a body with no sha256 and bytes: ${tail(body)}` };
+      return { problem: `the worker answered a body with no sha256 and bytes: ${tail(answered)}` };
     return { sha256: kept.sha256, bytes: kept.bytes };
   } catch (error) {
     if (signal?.aborted) throw new JobFailure(`the transfer of the input ${name} was given up`);
