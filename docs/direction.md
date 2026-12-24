@@ -78,7 +78,7 @@ The figure also keeps the subject's pose, so the project's rig-ready pose is not
 
 With no subject, a reference lends its style, not what it shows: the prompt names what to take from each picture and forbids drawing the objects in it. That was checked by eye on klein 4B at one seed, with two references and two assets: no image drew either reference. Look at the designs before a pick all the same.
 
-RESULTS
+A subject was checked on klein 4B at 4 steps, with three flat figures (a thin one, a round one on four legs, a broad one), one detailed style picture, a direction with other colours, and three seeds each. All nine images kept the outline, the number of limbs and the main colours, and gained the detail. Small parts still drift: horns, eyes, hands or a head can take another of the subject's colours, and round hands can grow fingers. With the subject ticked as style instead, the same figures were lost. 8 steps in place of 4 kept the form less well in the one case tried.
 
 ## The asset list
 
