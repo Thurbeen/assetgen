@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -77,13 +77,16 @@ describe("the ideas of a project over the API and the command line", () => {
   const read = async <Body>(path: string) => (await (await fetch(`${base}${path}`)).json()) as Body;
   const library = () => read<Library>("/api/references");
 
-  function cli<Body>(...args: string[]) {
-    const done = spawnSync(process.execPath, [CLI, ...args, "--config", config, "--json"], {
-      env: world.env,
-      encoding: "utf8",
+  const cli = <Body>(...args: string[]) =>
+    new Promise<{ code: number; body: Body; error: string }>((done) => {
+      const command = execFile(
+        process.execPath,
+        [CLI, ...args, "--config", config, "--json"],
+        { env: world.env },
+        (_failed, stdout, error) =>
+          done({ code: command.exitCode ?? -1, body: (stdout ? JSON.parse(stdout) : {}) as Body, error }),
+      );
     });
-    return { code: done.status, body: (done.stdout ? JSON.parse(done.stdout) : {}) as Body, error: done.stderr };
-  }
 
   test("from an empty library to a first asset drawn from a confirmed direction", async () => {
     const empty = await library();
@@ -244,15 +247,15 @@ describe("the ideas of a project over the API and the command line", () => {
       [idea.body.id],
     );
 
-    const listed = cli<{ proposals: Row[] }>("asset", "proposals");
+    const listed = await cli<{ proposals: Row[] }>("asset", "proposals");
     assert.equal(listed.body.proposals.find(({ id }) => id === row.id)?.state, "created");
-    const again = cli<{ added: Row[] }>("asset", "propose");
+    const again = await cli<{ added: Row[] }>("asset", "propose");
     assert.deepEqual([again.code, again.body.added], [0, []], again.error);
     const file = join(root, "rows.json");
     writeFileSync(file, JSON.stringify([{ name: "bell", kind: "prop", prompt: "A bell", entries: [idea.body.id] }]));
-    const byHand = cli<{ added: Row[] }>("asset", "propose", file);
+    const byHand = await cli<{ added: Row[] }>("asset", "propose", file);
     assert.equal(byHand.body.added[0]?.name, "bell", byHand.error);
-    const renamed = cli<Row>("asset", "edit-proposal", byHand.body.added[0]?.id ?? "", "--name", "ship-bell");
+    const renamed = await cli<Row>("asset", "edit-proposal", byHand.body.added[0]?.id ?? "", "--name", "ship-bell");
     assert.equal(renamed.body.name, "ship-bell", renamed.error);
   });
 
@@ -305,27 +308,27 @@ describe("the ideas of a project over the API and the command line", () => {
   test("the command line adds, edits, groups and proposes as an agent does", async () => {
     const file = join(root, "shell.png");
     writeFileSync(file, await flatPng("#3366aa"));
-    const added = cli<Entry>("reference", "add", file, "--title", "Shell", "--group", "Beach", "--tag", "sea");
+    const added = await cli<Entry>("reference", "add", file, "--title", "Shell", "--group", "Beach", "--tag", "sea");
     assert.equal(added.code, 0, added.error);
     assert.deepEqual([added.body.title, added.body.state], ["Shell", "draft"]);
     const { id } = added.body;
-    const idea = cli<Entry>("reference", "add", "--title", "Dunes", "--note", "Low sun", "--group", "Beach");
+    const idea = await cli<Entry>("reference", "add", "--title", "Dunes", "--note", "Low sun", "--group", "Beach");
     assert.equal(idea.body.kind, "text");
-    assert.equal(cli("reference", "edit", id, "--take", "palette", "--note", "Only the blue").code, 0);
-    assert.deepEqual(cli("reference", "group", "Beach", "Shore").body, { group: "Shore", entries: 2 });
-    const listed = cli<Library>("reference", "list").body.entries.find((entry) => entry.id === id);
+    assert.equal((await cli("reference", "edit", id, "--take", "palette", "--note", "Only the blue")).code, 0);
+    assert.deepEqual((await cli("reference", "group", "Beach", "Shore")).body, { group: "Shore", entries: 2 });
+    const listed = (await cli<Library>("reference", "list")).body.entries.find((entry) => entry.id === id);
     assert.deepEqual([listed?.note, listed?.group], ["Only the blue", "Shore"]);
     const rules = join(root, "rules.json");
-    writeFileSync(rules, JSON.stringify(cli("direction", "draft").body));
-    assert.equal(cli<Direction>("direction", "propose", rules).body.state, "proposed");
-    assert.equal(cli<{ waiting: Direction }>("direction", "show").body.waiting.state, "proposed");
-    const refused = cli("asset", "create", "teapot", "--kind", "prop", "--prompt", "A teapot", "--use", id);
+    writeFileSync(rules, JSON.stringify((await cli("direction", "draft")).body));
+    assert.equal((await cli<Direction>("direction", "propose", rules)).body.state, "proposed");
+    assert.equal((await cli<{ waiting: Direction }>("direction", "show")).body.waiting.state, "proposed");
+    const refused = await cli("asset", "create", "teapot", "--kind", "prop", "--prompt", "A teapot", "--use", id);
     assert.equal(refused.code, 1);
     assert.match(refused.error, /is a draft/);
-    const created = cli<{ batch: string }>("asset", "create", "teapot", "--kind", "prop", "--prompt", "A teapot");
+    const created = await cli<{ batch: string }>("asset", "create", "teapot", "--kind", "prop", "--prompt", "A teapot");
     assert.equal(created.code, 0, created.error);
     assert.ok(existsSync(join(world.store, "_pipeline", "queue", `${created.body.batch}.json`)));
-    assert.deepEqual(cli("reference", "remove", id).body, { removed: id });
+    assert.deepEqual((await cli("reference", "remove", id)).body, { removed: id });
     assert.ok(!readFileSync(join(world.store, "_pipeline", "references.json"), "utf8").includes(id));
   });
 });
