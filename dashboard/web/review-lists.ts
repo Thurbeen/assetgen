@@ -2,7 +2,6 @@ import { esc } from "./labels.ts";
 
 export type DecidedImage = {
   asset: string;
-  batch: string;
   round: string;
   stage: string;
   picture: string | null;
@@ -66,7 +65,7 @@ export const decidedRow = (
   row(
     image.asset,
     shown.picture,
-    `<p class="rv-row-said"><b>${DECISIONS[image.decision]}</b>${image.by === null ? "" : ` by ${esc(image.by)}`} · ${esc(shown.when)}</p>${image.note ? `<p>${esc(image.note)}</p>` : ""}${image.waitsForARun ? `<p class="note">This redo waits for a run.</p>` : ""}`,
+    `<p class="rv-row-said"><b>${DECISIONS[image.decision]}</b>${image.by === null ? "" : ` by ${esc(image.by)}`} · ${esc(shown.when)}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>${image.note ? `<p>${esc(image.note)}</p>` : ""}${image.waitsForARun ? `<p class="note">This redo waits for a run.</p>` : ""}`,
     shown.actions,
     shown.note,
   );
@@ -82,5 +81,5 @@ export const failedRow = (image: FailedImage, shown: { picture: string; batch: s
 export const listRows = (label: string, rows: string[]) =>
   `<ul class="rv-rows" aria-label="${esc(label)}">${rows.join("")}</ul>`;
 
-export const redoNote = (key: string, asset: string, text: string) =>
-  `<textarea id="decided-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(asset)}" placeholder="What to change, for a redo">${esc(text)}</textarea>`;
+export const redoNote = (key: string, { asset, stage }: DecidedImage, text: string) =>
+  `<textarea id="decided-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(text)}</textarea>`;

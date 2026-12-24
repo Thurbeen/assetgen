@@ -5354,12 +5354,11 @@ const pictureOrMark = (picture: Picture | undefined, alt: string) =>
   picture ? `<img loading="lazy" src="${esc(picture.url)}" alt="${esc(alt)}">` : icon("review");
 
 function gateTabs(shown: string): string {
-  const counts = new Map((state.inbox?.groups ?? []).map(({ label }) => [label, 0]));
-  for (const { label } of waitingItems()) counts.set(label, (counts.get(label) ?? 0) + 1);
-  return `<div class="rv-gates" role="group" aria-label="Gates">${[...counts]
+  const labels = [...new Set((state.inbox?.groups ?? []).map(({ label }) => label))];
+  return `<div class="rv-gates" role="group" aria-label="Gates">${labels
     .map(
-      ([label, n]) =>
-        `<button type="button" data-gate-tab data-action="review-list" data-list="${esc(label)}" aria-pressed="${label === shown}">${esc(label)} <em>${n}</em></button>`,
+      (label) =>
+        `<button type="button" data-gate-tab data-action="review-list" data-list="${esc(label)}" aria-pressed="${label === shown}">${esc(label)} <em>${reviewCounts(label).waiting}</em></button>`,
     )
     .join("")}</div>`;
 }
@@ -5380,7 +5379,7 @@ function decidedActions(image: DecidedImage, key: string): string {
     return `<a class="btn ghost" data-nav href="${esc(routeHref("all", { asset: image.asset }))}">Open its image review</a>`;
   const cancel =
     state.redoOf === key ? `<button type="button" class="btn ghost" data-action="decided-cancel">Cancel</button>` : "";
-  return `${cancel}<button type="button" class="btn reject" data-action="decided-redo" data-key="${esc(key)}">${icon("comment", "sm")} Ask for a redo</button>`;
+  return `${cancel}<button type="button" class="btn reject" data-action="decided-redo" data-key="${esc(key)}" aria-label="Ask for a redo of ${esc(image.stage)} of ${esc(image.asset)}">${icon("comment", "sm")} Ask for a redo</button>`;
 }
 
 function decidedList(images: DecidedImage[]): string[] {
@@ -5391,7 +5390,7 @@ function decidedList(images: DecidedImage[]): string[] {
       picture: rowPicture(image.picture),
       when: clock(image.at),
       actions: decidedActions(image, key),
-      note: asks ? redoNote(key, image.asset, state.stepNotes[key] ?? "") : "",
+      note: asks ? redoNote(key, image, state.stepNotes[key] ?? "") : "",
     });
   });
 }
@@ -5423,6 +5422,17 @@ function failedList(images: FailedImage[]): string[] {
     const picture = made?.outputs.find(({ media }) => media === "image")?.path ?? null;
     return failedRow(image, { picture: rowPicture(picture), ...failedNext(image) });
   });
+}
+
+function settledLink(asset: string | null): string {
+  for (const { label, decided, failed } of state.inbox?.groups ?? [])
+    for (const [list, images] of [
+      ["decided", decided],
+      ["failed", failed],
+    ] as const)
+      if (images.some((image) => image.asset === asset))
+        return `<a class="btn" data-nav href="${esc(routeHref("inbox", { list: label, show: list }))}">Show it in ${list === "decided" ? "Decided" : "Failed"}</a>`;
+  return "";
 }
 
 function settledList(label: string, list: "decided" | "failed"): string {
@@ -5480,7 +5490,7 @@ function inboxView(): string {
   const listed = listedInInbox();
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
   if (!listed || !picked)
-    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p><a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p>${settledLink(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
   const queue = gateQueue(listed);
   const offersGrid = canShowGrid(queue);
   const mode = offersGrid ? reviewMode(listed, queue) : "one";

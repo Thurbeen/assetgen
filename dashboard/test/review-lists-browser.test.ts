@@ -174,6 +174,7 @@ describe("Review counts from the store and lists what is decided and what failed
     assert.deepEqual(await texts(".rv-row h2"), [REDONE, APPROVED_IN_A_CHAT, APPROVED]);
     const year = String(new Date().getFullYear() % 100);
     assert.match(await text(`${row(APPROVED)} .rv-row-said`), new RegExp(`^Approved by owner · .*${year}`));
+    assert.match(await text(row(APPROVED)), /final · round r1/);
     assert.match(await text(`${row(APPROVED_IN_A_CHAT)} .rv-row-said`), new RegExp(`^Approved by ${IN_A_CHAT} · `));
     assert.match(await text(row(REDONE)), new RegExp(`Redo by owner · .*${REDO_NOTE}.*waits for a run`));
     assert.doesNotMatch(await text(row(APPROVED)), /waits for a run/);
@@ -319,6 +320,12 @@ describe("Review counts from the store and lists what is decided and what failed
     );
   });
 
+  test("a link to a decided image leads to the list that holds it", async () => {
+    await browser.open(page(`/review?asset=${REDONE}`), "document.querySelector('.inbox-missing a[href*=\"show=\"]')");
+    await browser.clickAt('.inbox-missing a[href*="show="]');
+    await browser.until(`document.querySelector('${row(REDONE)}')`, "its row in Decided");
+  });
+
   test("a list with nothing in it says so in one sentence", async () => {
     await browser.open(
       page(`/review?${new URLSearchParams({ list: "Posters", show: "decided" })}`),
@@ -345,7 +352,7 @@ describe("Review counts from the store and lists what is decided and what failed
       });
     await browser.open(page("/review"), "document.querySelector('.empty-state')");
     assert.equal(await text(".rv-counts"), "Final images: 6 decided, 0 waiting for you, 2 failed");
-    assert.equal(await text('#side [data-entry="Review"] .count'), "");
+    await browser.until(`!document.querySelector('#side [data-entry="Review"] .count')?.textContent`, "no badge");
     await browser.clickAt('[data-gate-tab][data-list="Posters"]');
     await browser.until("document.querySelector('.rv-counts').textContent.startsWith('Posters')", "the posters");
     assert.equal(await text(".rv-counts"), "Posters: 2 decided, 0 waiting for you, 0 failed");

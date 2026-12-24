@@ -23,7 +23,6 @@ export type InboxItem = {
 };
 export type DecidedImage = {
   asset: string;
-  batch: string;
   round: string;
   stage: string;
   picture: string | null;
@@ -92,40 +91,58 @@ const failedCheck = (step: ReportStep) => step.kind === "gate" && step.checks.so
 const failedRows = (rows: Placed[]) =>
   rows.filter((row) => isFailed(rows, row) && (row.step.kind === "stage" || failedCheck(row.step)));
 
-function decidedImages(config: Config, report: Report, failed: Placed[]): { image: DecidedImage; label: string }[] {
+const imageOfReview = (config: Config, review: Review): DecidedImage => ({
+  asset: review.asset,
+  round: review.round,
+  stage: review.stage,
+  picture: pictureOf(
+    config,
+    Object.keys(review.outputs).map((path) => `${review.asset}/${path}`),
+    pickedBy(review),
+  ),
+  decision: review.decision,
+  by: review.by,
+  at: review.at,
+  note: review.comment,
+});
+
+const imageOfGate = (config: Config, { asset, run, step }: Placed): DecidedImage[] =>
+  step.decisions.slice(-1).map(({ decision, by, at, comment }) => ({
+    asset,
+    round: step.round ?? run.round,
+    stage: step.stage,
+    picture: pictureOf(
+      config,
+      imagesOf(run.steps, step.stage).map(({ path }) => path),
+    ),
+    decision,
+    by,
+    at,
+    note: comment,
+  }));
+
+function decidedImages(config: Config, report: Report, failed: Placed[]): DecidedImage[] {
   const rows = rowsOf(report);
   const waiting = waitingStages(report);
   const failedStages = new Set(failed.map(({ asset, step }) => imageKey(asset, step.stage)));
-  const stageRows = new Map(
-    rows.filter(({ step }) => step.kind === "stage").map((row) => [imageKey(row.asset, row.step.stage), row.step]),
+  const queued = new Set(
+    rows
+      .filter(({ step }) => step.kind === "stage" && step.state === "queued")
+      .map(({ asset, step }) => imageKey(asset, step.stage)),
   );
   const reviews = new Map(readReviews(config.store).map((review) => [imageKey(review.asset, review.stage), review]));
-  return rows
-    .filter(({ step }) => isDecidedByAPerson(step))
-    .flatMap(({ asset, run, step }) => {
-      const key = imageKey(asset, step.stage);
-      const review = reviews.get(key);
-      const last = review ?? step.decisions.at(-1);
-      const redoFailed = last?.decision === "redo" && failedStages.has(key);
-      if (!last || waiting.has(key) || redoFailed) return [];
-      const paths = review
-        ? Object.keys(review.outputs).map((path) => `${asset}/${path}`)
-        : imagesOf(run.steps, step.stage).map(({ path }) => path);
-      const waitsForARun = last.decision === "redo" && stageRows.get(key)?.state === "queued";
-      const image: DecidedImage = {
-        asset,
-        batch: run.batch,
-        round: review?.round ?? step.round ?? run.round,
-        stage: step.stage,
-        picture: pictureOf(config, paths, review && pickedBy(review)),
-        decision: last.decision,
-        by: last.by,
-        at: last.at,
-        note: last.comment,
-        ...(waitsForARun ? { waitsForARun } : {}),
-      };
-      return [{ image, label: step.label }];
-    });
+  const decidedElsewhere = rows.filter(
+    ({ asset, step }) => isDecidedByAPerson(step) && !reviews.has(imageKey(asset, step.stage)),
+  );
+  return [
+    ...[...reviews.values()].map((review) => imageOfReview(config, review)),
+    ...decidedElsewhere.flatMap((row) => imageOfGate(config, row)),
+  ].flatMap((image) => {
+    const key = imageKey(image.asset, image.stage);
+    const isRedo = image.decision === "redo";
+    if (waiting.has(key) || (isRedo && failedStages.has(key))) return [];
+    return [isRedo && queued.has(key) ? { ...image, waitsForARun: true } : image];
+  });
 }
 
 const decidedInImageReview = (config: Config, { asset, round, views, last }: ReviewItem): DecidedImage[] =>
@@ -133,7 +150,6 @@ const decidedInImageReview = (config: Config, { asset, round, views, last }: Rev
     ? [
         {
           asset,
-          batch: "",
           round,
           stage: IMAGE_REVIEW,
           picture: pictureOf(
@@ -214,17 +230,22 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
       ),
     });
   }
-  const failed = failedRows(rowsOf(report));
+  const rows = rowsOf(report);
+  const failed = failedRows(rows);
+  const gateLabels = new Map(
+    rows.filter(({ step }) => isDecidedByAPerson(step)).map(({ step }) => [step.stage, step.label]),
+  );
+  const isForAPerson = (stage: string) => {
+    const covering = stages[gateAt(stage)];
+    return covering ? covering.decides !== "agent" : gateLabels.has(stage);
+  };
   for (const row of failed) {
     const { stage } = row.step;
-    const own = row.run.steps.find((step) => step.stage === stage && isDecidedByAPerson(step));
-    const covering = stages[gateAt(stage)];
-    if (own || (covering && covering.decides !== "agent"))
-      groupOf(stage, own?.label ?? stage).failed.push(failedImage(row));
+    if (isForAPerson(stage)) groupOf(stage, gateLabels.get(stage) ?? stage).failed.push(failedImage(row));
   }
-  const decided = decidedImages(config, report, failed);
-  for (const { image, label } of decided) groupOf(image.stage, label).decided.push(image);
-  const listed = new Set([...waiting, ...decided.map(({ image }) => image.asset)]);
+  const decided = decidedImages(config, report, failed).filter(({ stage }) => gateAt(stage) < 0 || isForAPerson(stage));
+  for (const image of decided) groupOf(image.stage, gateLabels.get(image.stage) ?? image.stage).decided.push(image);
+  const listed = new Set([...waiting, ...decided.map(({ asset }) => asset)]);
   for (const item of [...review.approved, ...review.commented, ...review.rigPose]) {
     if (listed.has(item.asset)) continue;
     const images = decidedInImageReview(config, item);

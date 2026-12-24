@@ -5249,7 +5249,21 @@ body:has(.rv-bar) .toasts {
   .rv-stage {
     height: min(86vw, 36dvh);
   }
-  .rv-count,
+  .rv .inbox-detail {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rv .inbox-detail > * {
+    grid-column: 1 / -1;
+  }
+  .rv .inbox-detail > h2 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .rv .inbox-detail > .rv-count {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+  }
   .rv .inbox-gate {
     display: none;
   }
