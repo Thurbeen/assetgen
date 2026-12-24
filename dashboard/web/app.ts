@@ -800,6 +800,17 @@ async function getJson<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+let inboxAsked = 0;
+let inboxShown = 0;
+
+async function loadInbox() {
+  const asked = ++inboxAsked;
+  const inbox = await getJson<Inbox>("/api/inbox");
+  if (asked < inboxShown) return;
+  inboxShown = asked;
+  state.inbox = inbox;
+}
+
 async function loadTimeline(force: boolean) {
   const wanted = galleryAsset();
   if (wanted === null || (!force && state.timelineOf === wanted && state.timeline !== "failed")) return;
@@ -895,18 +906,18 @@ async function loadPage(force: boolean) {
   if (r === "capabilities") await loadCapabilities();
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow")
-    [state.start, state.stages, state.inbox] = await Promise.all([
+    [state.start, state.stages] = await Promise.all([
       getJson<StartReport>("/api/start").catch(() => state.start),
       getJson<PipelineState>("/api/pipeline"),
-      getJson<Inbox>("/api/inbox").catch(() => state.inbox),
+      loadInbox().catch(() => undefined),
       loadCapabilities().catch(() => undefined),
     ]);
   if (r === "inbox")
-    [state.inbox, state.review, state.steps, state.workflow] = await Promise.all([
-      getJson<Inbox>("/api/inbox"),
+    [state.review, state.steps, state.workflow] = await Promise.all([
       getJson<Review>("/api/review"),
       getJson<StepsReport>("/api/steps"),
       getJson<WorkflowGraph>("/api/workflow/graph"),
+      loadInbox(),
     ]);
   if (r === "workflow" && (force || !state.workflow))
     state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
@@ -2463,7 +2474,7 @@ async function commit(pending: Pending) {
   try {
     state.review = await getJson<Review>("/api/review");
     state.summary = await getJson<Summary>("/api/summary");
-    if (route() === "inbox") state.inbox = await getJson<Inbox>("/api/inbox");
+    if (route() === "inbox") await loadInbox();
   } catch {}
   render();
 }
@@ -2738,7 +2749,8 @@ async function writeHeld() {
   leaveInbox(recorded.map(({ item }) => item));
   for (const { item } of recorded) forgetNotes(`${item.asset}|${item.round}|${item.stage}`);
   const unanswered = answered.some((image) => image.unanswered);
-  const refreshed = await refreshReview(unanswered ? "/api/inbox?settled=1" : "/api/inbox").then(
+  const settled = unanswered ? getJson<Inbox>("/api/inbox?settled=1") : Promise.resolve();
+  const refreshed = await settled.then(refreshReview).then(
     () => true,
     () => false,
   );
@@ -2767,12 +2779,12 @@ function leaveInbox(items: InboxItem[]) {
   for (const group of state.inbox?.groups ?? []) group.items = group.items.filter((item) => !gone.has(tileKey(item)));
 }
 
-async function refreshReview(inbox = "/api/inbox") {
-  [state.inbox, state.steps, state.review, state.summary] = await Promise.all([
-    getJson<Inbox>(inbox),
+async function refreshReview() {
+  state.summary = await getJson<Summary>("/api/summary");
+  [state.steps, state.review] = await Promise.all([
     getJson<StepsReport>("/api/steps"),
     getJson<Review>("/api/review"),
-    getJson<Summary>("/api/summary"),
+    loadInbox(),
   ]);
 }
 
@@ -5540,7 +5552,8 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
     toast(`${holder.dataset.stage} of ${asset}: design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}`);
     state.steps = await getJson<StepsReport>("/api/steps");
     if (route() === "workflow") state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
-    [state.inbox, state.summary] = await Promise.all([getJson<Inbox>("/api/inbox"), getJson<Summary>("/api/summary")]);
+    state.summary = await getJson<Summary>("/api/summary");
+    await loadInbox();
   } catch (error) {
     toast(`Not recorded: ${(error as Error).message}`, "error");
   } finally {

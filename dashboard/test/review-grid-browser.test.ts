@@ -590,6 +590,37 @@ describe("Review decides many images at once in a grid", {
     assert.ok(assets.every((asset) => recorded([asset]).length === 0));
   });
 
+  test("images that arrive while a decision is written are not hidden by an older answer", async () => {
+    await open();
+    await pick(1);
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await browser.evaluate(`(() => {
+      const fetchOf = window.fetch;
+      window.fetch = async (url, options) => {
+        const answer = await fetchOf(url, options);
+        if (!String(url).endsWith("/api/inbox") || window.releaseOlder) return answer;
+        await new Promise((release) => { window.releaseOlder = release; });
+        return answer;
+      };
+    })()`);
+    await browser.until("window.releaseOlder", "the older answer", HOLD_MS + STORED_WITHIN_MS);
+    const file = picture("late", 128, 128);
+    assert.equal(
+      addBatch(world, batch(world, "late-1", ["fig_badge", "kiwi_badge"], [drawn("concept", file)])).code,
+      0,
+    );
+    assert.equal(cli(world, "run").code, 0);
+    const late = `document.querySelector('.rv-tile[data-asset="fig_badge"]')`;
+    await browser.until(late, "the new image", 15_000);
+    await browser.evaluate("window.releaseOlder()");
+    await browser.until(
+      "!Object.keys(localStorage).some((key) => key.startsWith('review-unconfirmed'))",
+      "the write to settle",
+    );
+    assert.equal(await browser.evaluate(`Boolean(${late})`), true);
+  });
+
   test("small images that reach a list emptied of large ones open in the grid", async () => {
     await open(await listOf(POSTERS[0] as string), ONE);
     for (let left = POSTERS.length; left > 0; left--) {
