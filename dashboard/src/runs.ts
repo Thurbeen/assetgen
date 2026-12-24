@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { envVar, NAME } from "../../core/src/compat.ts";
 import { dryRun } from "../../core/src/rental/dry-run.ts";
 import { rentedGroupOf } from "../../core/src/rental/provisioner.ts";
-import { readSettings } from "../../core/src/rental/settings.ts";
+import { gpuWaitSeconds, readSettings } from "../../core/src/rental/settings.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../../core/src/runner/plan.ts";
 import { Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
@@ -18,7 +18,7 @@ import { Refused } from "./review.ts";
 
 export type PlannedStage = { stage: string; label: string; assets: string[]; where: string };
 
-export type RentalEstimate = { projected: number; spent: number; ceiling: number | null };
+export type RentalEstimate = { projected: number; spent: number; ceiling: number | null; waitSeconds: number };
 
 export type RunPlan = {
   batches: number;
@@ -69,16 +69,18 @@ function stagesThatStart(store: string, labels: Record<string, string>): Queued 
 }
 
 function rentalEstimate(store: string): { estimate: RentalEstimate; refused: string | null } | null {
-  if (readSettings(store).rentals?.enabled !== true) return null;
+  const { rentals } = readSettings(store);
+  if (rentals?.enabled !== true) return null;
+  const waitSeconds = gpuWaitSeconds(rentals);
   try {
     const { report } = dryRun(store);
     return {
-      estimate: { projected: report.projected_cost, spent: report.spent, ceiling: report.ceiling },
+      estimate: { projected: report.projected_cost, spent: report.spent, ceiling: report.ceiling, waitSeconds },
       refused: report.would_refuse,
     };
   } catch (error) {
     if (error instanceof Refusal)
-      return { estimate: { projected: 0, spent: 0, ceiling: null }, refused: error.message };
+      return { estimate: { projected: 0, spent: 0, ceiling: null, waitSeconds }, refused: error.message };
     throw error;
   }
 }
@@ -114,6 +116,7 @@ function batchRunArgv(dashboard: Dashboard, config: Config, stamp: string): stri
     CLI,
     "batch",
     "run",
+    "--wait-for-gpu",
     ...(dashboard.configFile ? ["--config", dashboard.configFile] : []),
     ...(dashboard.storeFromOutside ? ["--store", config.store] : ["--project", config.id]),
   ];

@@ -33,6 +33,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   queue add FILE     check a batch file and put it in the queue
   run [--batch NAME] run every job of the queued batches that can start; a job whose
                      key already has a produced record is skipped
+  run --wait-for-gpu wait and ask again while the provider has no machine of the GPU type
   run --dry-run      print what a run would rent, on which GPU type and at what projected
                      cost from the rentals.prices table; creates nothing and runs no job
   status             the state of every stage of every asset of the queued batches
@@ -45,6 +46,8 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      in a fresh job folder
   rentals            what rented instances have cost against rentals.ceiling, and the
                      instances that have no deletion on record
+  rentals stop-waiting
+                     end the wait of a run that has no machine yet
   rentals watchdog   delete every rented instance of this store that outlived the batch
                      that created it
   final queue --project FILE [--list FILE | --asset ID...] [--gpu TYPE] [--max-cost USD]
@@ -117,6 +120,7 @@ function options() {
         by: { type: "string" },
         reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
+        "wait-for-gpu": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -275,9 +279,18 @@ async function main(): Promise<number> {
     print(status, () => rentalStatusLines(status));
     return 0;
   }
+  if (command === "rentals" && rest.length === 1 && rest[0] === "stop-waiting") {
+    const { stopWaiting } = await import("./rental/waiting.ts");
+    const stopped = stopWaiting(store as string);
+    print({ stopped }, () => stopped.map((batch) => `batch ${batch}: the run stops waiting for a machine`));
+    if (stopped.length === 0) console.error("thurcast: no run waits for a machine");
+    return stopped.length ? 0 : EXIT_FAILED;
+  }
   if (command === "rentals" && rest.length === 1 && rest[0] === "watchdog") return await watchdog(store as string);
   if (command === "run" && rest.length === 0) {
-    const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`));
+    const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`), {
+      waitForGpu: values["wait-for-gpu"],
+    });
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
   }

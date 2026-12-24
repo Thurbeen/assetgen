@@ -1,0 +1,278 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { StepsReport } from "../../src/steps.ts";
+import { stepsReport } from "../../src/steps.ts";
+import { addBatch, cli, cliJson, cliStart, until, type World } from "../runner/support.ts";
+import type { DryRun } from "../../src/rental/dry-run.ts";
+import type { RunReport } from "../../src/runner/runner.ts";
+import {
+  creations,
+  enabled,
+  fakeKeychain,
+  instanceRecords,
+  type Provider,
+  RTX_4090,
+  rentalWorld,
+  rentedBatch,
+  type RentalSettings,
+  startProvider,
+  writeAccountSettings,
+  writeSettings,
+} from "./support.ts";
+
+const NO_STOCK = {
+  status: 400,
+  detail:
+    "There are no longer any instances available with the requested specifications. Please refresh and try again.",
+};
+const SOON: RentalSettings = { gpuRetrySeconds: 0.05 };
+
+async function withoutStock(t: TestContext, more: RentalSettings = {}) {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { refuse_create: NO_STOCK });
+  writeSettings(world, enabled(provider, { ...SOON, ...more }));
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+  return { world, provider };
+}
+
+const asked = async (provider: Provider) => creations(await provider.state()).length;
+
+const waitOf = (world: World) => {
+  const report = stepsReport(world.store) as Extract<StepsReport, { runner: true }>;
+  return report.waits.find(({ batch }) => batch === "b1");
+};
+
+const rentalEvents = (world: World) =>
+  readFileSync(join(world.store, "_pipeline", "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => (JSON.parse(line) as { type: string }).type)
+    .filter((type) => type.startsWith("thurcast.rental."));
+
+async function waiting(t: TestContext, more: RentalSettings = {}) {
+  const { world, provider } = await withoutStock(t, more);
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(async () => (await asked(provider)) >= 4, "four attempts");
+  return { world, provider, run };
+}
+
+test("a run waits for a GPU type without stock, asks again, and rents one machine once there is one", async (t) => {
+  const { world, provider, run } = await waiting(t);
+  const wait = waitOf(world);
+  assert.equal(wait?.gpu_type, RTX_4090);
+  assert.equal(wait?.ended, undefined);
+  assert.ok((wait?.attempts ?? 0) >= 3);
+  assert.deepEqual(rentalEvents(world), [
+    "thurcast.rental.requested",
+    "thurcast.rental.deleted",
+    "thurcast.rental.waiting",
+  ]);
+  assert.equal(instanceRecords(world).length, 1);
+
+  await provider.behave({ refuse_create: null });
+  assert.equal(await run.exited, 0);
+
+  assert.equal((await provider.state()).created.length, 1);
+  assert.deepEqual((await provider.state()).pods, []);
+  assert.equal(instanceRecords(world).length, 1);
+  assert.equal(waitOf(world), undefined);
+});
+
+test("a free machine too small for the request is waited for as well", async (t) => {
+  const { world, provider } = await withoutStock(t);
+  await provider.behave({
+    refuse_create: {
+      status: 400,
+      detail: "This machine does not have the resources to deploy your pod. Please try a different machine",
+    },
+  });
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(async () => (await asked(provider)) >= 3, "three attempts");
+  await provider.behave({ refuse_create: null });
+  assert.equal(await run.exited, 0);
+  assert.equal((await provider.state()).created.length, 1);
+});
+
+test("a run that is not asked to wait ends at once and says why", async (t) => {
+  const { world, provider } = await withoutStock(t);
+  const run = cliJson<RunReport>(world, "run");
+  assert.equal(run.code, 1);
+  assert.equal(await asked(provider), 1);
+  assert.match(waitOf(world)?.ended ?? "", /no longer any instances available/);
+});
+
+test("any other refusal ends the wait", async (t) => {
+  const { world, provider, run } = await waiting(t);
+  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" } });
+  assert.equal(await run.exited, 1);
+  assert.match(waitOf(world)?.ended ?? "", /402.*insufficient balance/);
+});
+
+test("each attempt reads the settings and the price again", async (t) => {
+  const off = await waiting(t);
+  writeSettings(off.world, { ...enabled(off.provider, SOON), enabled: false });
+  assert.equal(await off.run.exited, 1);
+  assert.match(waitOf(off.world)?.ended ?? "", /rentals.enabled/);
+
+  const dearer = await waiting(t, { ceiling: 1 });
+  await dearer.provider.behave({ prices: { [RTX_4090]: { secure: 500, community: 500 } }, refuse_create: null });
+  assert.equal(await dearer.run.exited, 1);
+  assert.match(waitOf(dearer.world)?.ended ?? "", /rentals.ceiling/);
+  assert.equal((await dearer.provider.state()).created.length, 0);
+});
+
+test("the wait ends at its longest time", async (t) => {
+  const { world } = await withoutStock(t, { gpuWaitSeconds: 0.3 });
+  const run = cliJson<RunReport>(world, "run", "--wait-for-gpu");
+  assert.equal(run.code, 1);
+  assert.match(waitOf(world)?.ended ?? "", /no NVIDIA GeForce RTX 4090 was rented: none was free/);
+});
+
+test("a person stops the wait, and nothing is left", async (t) => {
+  const { world, provider, run } = await waiting(t);
+  const stop = cli(world, "rentals", "stop-waiting");
+  assert.equal(stop.code, 0, stop.stderr);
+  assert.equal(await run.exited, 1);
+  assert.match(waitOf(world)?.ended ?? "", /the wait was stopped/);
+  assert.equal((await provider.state()).created.length, 0);
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 1);
+
+  await provider.behave({ refuse_create: null });
+  assert.equal(cliJson<RunReport>(world, "run", "--wait-for-gpu").code, 0);
+});
+
+test("a runner killed while it waits is shown as ended", async (t) => {
+  const { world, run } = await waiting(t);
+  run.child.kill("SIGKILL");
+  await run.exited;
+  assert.match(waitOf(world)?.ended ?? "", /the runner ended/);
+});
+
+async function twoBatches(t: TestContext, more: RentalSettings = {}) {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  const settings = enabled(provider, { ...SOON, ...more });
+  writeSettings(world, settings);
+  addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 1000 }));
+  addBatch(world, rentedBatch("b2", ["barrel"], { sleep_ms: 10 }));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(async () => (await provider.state()).posts.length === 1, "the first batch's job");
+  return { world, provider, settings, run };
+}
+
+const waitsFor = (world: World, name: string) => {
+  const report = stepsReport(world.store) as Extract<StepsReport, { runner: true }>;
+  return report.waits.some(({ batch, ended }) => batch === name && ended === undefined);
+};
+
+test("no other machine is kept while a batch waits for one", async (t) => {
+  const { world, provider, run } = await twoBatches(t, { idleWindowSeconds: 600 });
+  await provider.behave({ refuse_create: NO_STOCK });
+  await until(() => waitsFor(world, "b2"), "the second batch to wait");
+  await until(async () => (await provider.state()).pods.length === 0, "the idle machine to be deleted");
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  assert.equal(await run.exited, 1);
+});
+
+test("rentals turned off while a batch runs keep the next one from renting, and the machine is still deleted", async (t) => {
+  const { world, provider, settings, run } = await twoBatches(t, { idleWindowSeconds: 1 });
+  writeSettings(world, { ...settings, enabled: false });
+  assert.equal(await run.exited, 1);
+  assert.equal((await provider.state()).created.length, 1);
+  assert.deepEqual((await provider.state()).pods, []);
+  assert.equal(instanceRecords(world)[0]?.deleted_at === null, false);
+});
+
+test("settings that cannot be read end the wait, and nothing is rented for any job", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { refuse_create: NO_STOCK });
+  const settings = enabled(provider, { gpuRetrySeconds: 0.3 });
+  writeSettings(world, settings);
+  addBatch(world, rentedBatch("b1", ["anvil", "barrel"]));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => waitOf(world) !== undefined, "the wait");
+  writeFileSync(join(world.store, "_pipeline", "settings.json"), "{ broken");
+  await provider.behave({ refuse_create: null });
+  assert.equal(await run.exited, 1);
+  assert.equal((await provider.state()).created.length, 0);
+  writeSettings(world, settings);
+  assert.match(waitOf(world)?.ended ?? "", /settings.json/);
+});
+
+test("once a machine is found the page no longer says it waits, and a stop is refused", async (t) => {
+  const { world, provider, run } = await waiting(t);
+  await provider.behave({ refuse_create: null, start_delay_ms: 2000 });
+  await until(async () => (await provider.state()).pods.length === 1, "a machine");
+  await until(() => waitOf(world) === undefined, "the wait to leave the report");
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 1);
+  assert.equal(await run.exited, 0);
+});
+
+test("an account that refuses for another reason is not asked again while another one has no stock", async (t) => {
+  const world = rentalWorld();
+  const soldOut = await startProvider(t, { refuse_create: NO_STOCK });
+  const broke = await startProvider(t, { refuse_create: { status: 402, detail: "insufficient balance" } });
+  const keychain = fakeKeychain(t, world.env);
+  const account = (id: string, provider: Provider) => {
+    keychain.seed(
+      ["service", "thurcast-test", "kind", "rental-account", "provider", "runpod", "account", id],
+      "test-key",
+    );
+    return { id, provider: "runpod", label: id, baseUrl: provider.url, enabled: true };
+  };
+  const accounts = [account("one", soldOut), account("two", broke)];
+  writeAccountSettings(world, { enabled: true, ceiling: 100, pollMs: 10, ...SOON, accounts, order: ["one", "two"] });
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(async () => (await asked(soldOut)) >= 6, "six attempts");
+  assert.equal(await asked(broke), 1);
+  assert.equal(instanceRecords(world).length, 2);
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  assert.equal(await run.exited, 1);
+});
+
+test("a provider that does not answer for a moment does not end the wait", async (t) => {
+  const { provider, run } = await waiting(t);
+  await provider.behave({ prices_down: true });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await provider.behave({ prices_down: false, refuse_create: null });
+  assert.equal(await run.exited, 0);
+});
+
+test("a dry run leaves a stopped batch out unless it is asked for by name", async (t) => {
+  const { world } = await withoutStock(t, { prices: { [RTX_4090]: 0.89 } });
+  addBatch(world, rentedBatch("b2", ["barrel"]));
+  assert.equal(cli(world, "stop", "--batch", "b1", "--reason", "another one takes its place").code, 0);
+  const planned = (...only: string[]) =>
+    cliJson<DryRun>(world, "run", "--dry-run", ...only).report.rentals.map(({ batch }) => batch);
+  assert.deepEqual(planned(), ["b2"]);
+  assert.deepEqual(planned("--batch", "b1"), ["b1"]);
+});
+
+test("no run waits while an idle machine cannot be deleted, and one refusal to delete it is tried again", async (t) => {
+  const stuck = await twoBatches(t, { idleWindowSeconds: 600 });
+  await stuck.provider.behave({ refuse_create: NO_STOCK, refuse_delete: true });
+  assert.equal(await stuck.run.exited, 1);
+  assert.equal(waitsFor(stuck.world, "b2"), false);
+
+  const once = await twoBatches(t, { idleWindowSeconds: 600 });
+  await once.provider.behave({ refuse_create: NO_STOCK, refuse_deletes: 1 });
+  await until(() => waitsFor(once.world, "b2"), "the second batch to wait");
+  assert.deepEqual((await once.provider.state()).pods, []);
+  assert.equal(cli(once.world, "rentals", "stop-waiting").code, 0);
+  await once.run.exited;
+});
+
+test("a stop asked for during an attempt that fails for another reason does not reach the next batch", async (t) => {
+  const { world, provider, run } = await waiting(t, { gpuRetrySeconds: 1 });
+  addBatch(world, rentedBatch("b2", ["barrel"]));
+  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, create_delay_ms: 1000 });
+  const before = await asked(provider);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  cli(world, "rentals", "stop-waiting");
+  await run.exited;
+  assert.ok((await asked(provider)) > before);
+  assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
+});

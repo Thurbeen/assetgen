@@ -29,6 +29,8 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
 | `rentals.startTimeoutSeconds` | `600`, or the worker's `startup_seconds` when that is longer | How long a new instance may take before its worker answers; past it, it is deleted. |
 | `rentals.maxInstanceSeconds` | 14400 | The most seconds an instance may exist. The provider is told to stop it then, the runner deletes it, and so does the watchdog. |
+| `rentals.gpuWaitSeconds` | 43200 | The longest a run waits for a GPU type the provider has none of. See [waiting for a machine](#waiting-for-a-machine). |
+| `rentals.gpuRetrySeconds` | 60 | How long a waiting run pauses before it asks the provider again. |
 | `rentals.pollMs` | `1000` | How often a starting instance is asked for its state. |
 | `rentals.baseUrl` | `https://api.runpod.io/v2` | Version 2 only: the API of the one RunPod account. The API key is sent to whatever URL is set here. |
 | `rentals.prices` | none | USD per hour for one GPU, by RunPod GPU type id. Read only by the dry run. |
@@ -130,6 +132,26 @@ flowchart LR
 - **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
 - **Local batches.** A run asks the provider nothing unless the queue holds a rented stage, an instance has no deletion on record, or a secret made for one is still to delete.
 
+## Waiting for a machine
+
+A provider can have no machine of the asked type free. A run started with **Start a run** on the dashboard, or with `run --wait-for-gpu`, then waits and asks again, so a person starts it once. Without the flag the run ends and says why.
+
+```text
+Start the run ─► ask for a machine ─► one is free ─► the batch runs
+                   ▲        │
+                   │        └─► none is free ─► "Waiting for an NVIDIA A40" on Activity
+                   └── after gpuRetrySeconds ──────┤
+                                                   └─► ends: Stop waiting, gpuWaitSeconds over, the runner stopped
+```
+
+- Two answers of RunPod are waited for: no instances are available, and the free machine lacks the resources for the pod. Any other refusal ends the wait, as it ends a run. A price RunPod does not answer for a moment (no connection, 429 or 5xx) is asked again. With two accounts or more, one that refuses for another reason is left out for the rest of the wait.
+- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings and what is left of the batch limit. One that no longer allows the machine ends the wait.
+- One attempt runs at a time, so a wait ends with one machine at most. The attempts share one instance record and publish one `thurcast.rental.waiting` event.
+- **Stop waiting** on the Activity page, or `rentals stop-waiting`, ends it. The batch stays in the queue and the next run asks again. Once a machine is found there is no wait to stop, and the page shows the machine instead.
+- The run is a process of its own. A restart of the dashboard leaves it waiting, and one that was killed is shown as ended.
+- The runner works on nothing else in the store while it waits.
+- `_pipeline/rentals/waits/<batch>--<worker>.json` holds what the page shows: since when, how many attempts, and why it ended. The next run clears it.
+
 ## The watchdog
 
 ```sh
@@ -159,7 +181,7 @@ A worker reports `gpu_samples` in its result: one per second with its utilisatio
 
 ## Events
 
-Each change of an instance record is published in the runner's [event stream](runner.md#events) as `thurcast.rental.requested`, `.starting`, `.running`, `.deleted` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
+Each change of an instance record is published in the runner's [event stream](runner.md#events) as `thurcast.rental.requested`, `.starting`, `.running`, `.deleted`, `.waiting` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
 
 ## RunPod
 

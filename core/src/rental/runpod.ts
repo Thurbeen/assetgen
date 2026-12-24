@@ -7,6 +7,7 @@ import {
   type InstanceRequest,
   type InstanceStatus,
   type Provider,
+  OutOfStock,
   ProviderError,
   type ProviderOptions,
 } from "./provider.ts";
@@ -65,6 +66,7 @@ const GpuType = Type.Object({
 const CatalogGpu = Type.Object({ id: Type.String({ minLength: 1 }), memory: Type.Number({ minimum: 0 }) });
 
 const SECRETS = "/account/secrets";
+const NO_STOCK = /\bno (longer any )?instances (currently )?available|machine does not have the resources to deploy/i;
 
 export type RunpodOptions = ProviderOptions & { pageSize?: number };
 
@@ -174,7 +176,8 @@ export function runpod(options: RunpodOptions): Provider {
           .filter((part) => typeof part === "string")
           .join(": ") || text;
     } catch {}
-    return new ProviderError(`RunPod answered ${response.status} to ${method} ${path}: ${said}`, response.status);
+    const Refused = method === "POST" && path === "/pods" && NO_STOCK.test(said) ? OutOfStock : ProviderError;
+    return new Refused(`RunPod answered ${response.status} to ${method} ${path}: ${said}`, response.status);
   }
 
   async function read<Schema extends TSchema>(

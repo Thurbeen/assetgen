@@ -12,6 +12,7 @@ import { queueRerun, queueStageOnly, rerunSource, resumeCapped } from "../../cor
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
+import { stopWaiting } from "../../core/src/rental/waiting.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
   estimate,
@@ -487,6 +488,12 @@ export function stopAfter(config: Config, body: unknown) {
   const batch = text(request.batch, "batch");
   const stage = request.stage === undefined ? SHAPE_STAGE : text(request.stage, "stage");
   return refusingAs409(() => holdAfter(config.store, batch, stage));
+}
+
+export function stopWaitingForAGpu({ store }: Config) {
+  const stopped = stopWaiting(store);
+  if (stopped.length === 0) throw new Refused(409, "no run waits for a machine");
+  return { stopped };
 }
 
 export function resumeRun(config: Config, body: unknown, agentTask?: string) {

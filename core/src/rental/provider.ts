@@ -38,6 +38,8 @@ export class ProviderError extends Error {
   }
 }
 
+export class OutOfStock extends ProviderError {}
+
 export type GpuOffer = { id: string; vramMib: number };
 
 export interface ProviderSecrets {
