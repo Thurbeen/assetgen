@@ -27,11 +27,11 @@ Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`. 
 - A failed stage or a batch the provider refused: `thurcast batch run BATCH` tries it again. Nothing already produced is redone: a job whose result exists is skipped.
 - A batch the provider refused: `status` keeps the reason on its `refused` line. Report it in the person's words (no balance, no machine free, a key without permission), and try again only after the cause is gone.
 - A stage that failed for its params: `thurcast batch rerun-params ASSET STAGE`, then `thurcast batch rerun ASSET STAGE --set key=value` ([stages.md](stages.md)).
-- `cannot reach the worker at http://127.0.0.1:8188`: the image worker of this machine is not running. Tell the person; `docs/image-worker.md` in the repository says how it is started.
+- `cannot reach the worker at http://127.0.0.1:8188`: the image worker of this machine is not running. The report adds a `fix` line that names the worker and the page. Tell the person; `docs/image-worker.md` in the repository says how it is started.
 
 ## More detail
 
 - `thurcast run list` lists every asset with its runs, steps, preview rounds and designs.
-- `thurcast run show ASSET` gives one asset's rounds, stages and reviews.
+- `thurcast run show ASSET` gives one asset's runs with the state of each step, its rounds, designs and reviews, also before its first run.
 - `thurcast board show --text` gives the count per stage and where each asset is.
 - `thurcast batch list --text` lists the queue.
