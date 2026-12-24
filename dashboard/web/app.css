@@ -6844,22 +6844,54 @@ div.stage-col {
   gap: 6px;
 }
 
-.rental-wait {
+.batch-rows,
+.start-run-held {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.batch-row {
+  --standing: var(--muted);
   display: grid;
   gap: 8px;
   justify-items: start;
-  margin: 0 0 16px;
   padding: 14px 16px;
+  border: 1px solid var(--standing);
   border-radius: 12px;
-  border: 1px solid var(--state-running-ink);
 }
-.rental-wait.ended {
-  border-color: var(--state-failed-ink);
-}
-.rental-wait p {
+.batch-row p {
   margin: 0;
   max-width: 75ch;
   overflow-wrap: anywhere;
+}
+.batch-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.batch-standing {
+  color: var(--standing);
+  font-weight: 600;
+}
+.batch-row[data-standing="running"] {
+  --standing: var(--state-running-ink);
+}
+.batch-row[data-standing="waiting for a machine"] {
+  --standing: var(--state-running-ink);
+  border-style: dashed;
+}
+.batch-row[data-standing="refused"],
+.batch-row[data-standing="failed"] {
+  --standing: var(--state-failed-ink);
+}
+.start-run-held li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .start-run-refusal {

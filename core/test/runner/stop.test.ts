@@ -219,3 +219,22 @@ for (const state of ["failed", "refused"])
     assert.equal(cli(world, "run").code, 0);
     assert.deepEqual(started(world), []);
   });
+
+test("a batch on hold is released while a run works, and the next run draws it", async () => {
+  const world = makeWorld();
+  const release = queueTraining(world);
+  addBatch(world, batch(world, "turns-2", ["anvil"], [stage("train")]));
+  assert.equal(cli(world, "stop", "--batch", "turns-2", "--reason", REASON).code, 0);
+  const runner = cliStart(world, "run");
+  await until(() => started(world).length === 1, "the job to start");
+
+  const released = cli(world, "resume", "--batch", "turns-2");
+  writeFileSync(release, "");
+  await runner.exited;
+
+  assert.equal(released.code, 0, released.stderr);
+  assert.deepEqual(started(world), ["lantern/train"]);
+  const next = cliJson<RunReport>(world, "run");
+  assert.equal(next.report.batches.find(({ name }) => name === "turns-2")?.state, "done");
+  assert.deepEqual(started(world), ["lantern/train", "anvil/train"]);
+});

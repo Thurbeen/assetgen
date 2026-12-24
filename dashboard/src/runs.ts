@@ -34,6 +34,7 @@ export type RunPlan = {
   rental: RentalEstimate | null;
   problems: string[];
   refused: string | null;
+  onHold: { batch: string; assets: number }[];
 };
 
 function whereItRuns(batch: Batch, stage: string): string {
@@ -124,7 +125,10 @@ export function runPlan(config: Config): RunPlan {
   const rental = rentalEstimate(store);
   const refused =
     lockRefusal(store) ?? rental?.refused ?? (jobs === 0 ? (problems[0] ?? "no job in the queue can start now") : null);
-  return { batches, jobs, stages, rental: rental?.estimate ?? null, problems, refused };
+  const onHold = queueAsRun(store)
+    .filter(({ state }) => state === "stopped")
+    .map(({ batch }) => ({ batch: batch.name, assets: batch.assets.length }));
+  return { batches, jobs, stages, rental: rental?.estimate ?? null, problems, refused, onHold };
 }
 
 const CLI = join(import.meta.dirname, "launch.mjs");
