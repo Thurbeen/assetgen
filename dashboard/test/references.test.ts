@@ -202,12 +202,58 @@ describe("the ideas of a project over the API and the command line", () => {
       ["/api/direction/propose", {}],
       ["/api/direction/decide", {}],
       ["/api/assets/create", {}],
+      ["/api/proposals", {}],
+      ["/api/proposals/edit", {}],
+      ["/api/proposals/create", {}],
     ] as const) {
       const locked = await send(path, body, noSecret);
       assert.deepEqual([locked.status, locked.body.code], [401, "secret-required"], path);
       assert.equal((await send(path, body, noHeader)).status, 403, path);
       assert.equal((await send(path, body, { ...fromThePage(), origin: "http://elsewhere.test" })).status, 403, path);
     }
+  });
+
+  test("an agent proposes and edits assets; creating them from the list and dismissing one stay with a person", async () => {
+    type Row = { id: string; version: number; name: string; state: string; proposed_by: string; asset?: string };
+    const agent = { ...fromThePage(), "x-thurcast-task": "painter" };
+    const idea = await send("/api/references", { title: "Mooring post", note: "A stout post", state: "ready" });
+    const proposed = await send<{ added: Row[] }>("/api/proposals", {}, agent);
+    const row = proposed.body.added.find(({ name }) => name === "mooring-post");
+    assert.ok(row, JSON.stringify(proposed.body));
+    assert.equal(row.proposed_by, "Fleet Task painter");
+    const edited = await send<Row>("/api/proposals/edit", { id: row.id, name: "old-post" }, agent);
+    assert.deepEqual([edited.status, edited.body.name, edited.body.version], [200, "old-post", 2]);
+
+    const rows = [{ id: row.id, version: edited.body.version }];
+    for (const [path, body] of [
+      ["/api/proposals/create", { rows }],
+      ["/api/proposals/edit", { id: row.id, state: "dismissed" }],
+    ] as const) {
+      const refused = await send(path, body, agent);
+      assert.deepEqual([refused.status, refused.body.code], [403, "person-only"], path);
+    }
+    type Made = { created: Row[]; refused: { id: string; error: string }[] };
+    const stale = await send<Made>("/api/proposals/create", { rows: [{ id: row.id, version: 1 }] });
+    assert.deepEqual([stale.body.created, stale.body.refused[0]?.id], [[], row.id]);
+    assert.match(stale.body.refused[0]?.error ?? "", /changed since/);
+    const made = await send<Made>("/api/proposals/create", { rows });
+    assert.deepEqual([made.body.refused, made.body.created[0]?.asset], [[], "old-post"]);
+    const { origin: from } = await read<{ origin: { entries: { id: string }[] } }>("/api/asset/origin?id=old-post");
+    assert.deepEqual(
+      from.entries.map(({ id }) => id),
+      [idea.body.id],
+    );
+
+    const listed = cli<{ proposals: Row[] }>("asset", "proposals");
+    assert.equal(listed.body.proposals.find(({ id }) => id === row.id)?.state, "created");
+    const again = cli<{ added: Row[] }>("asset", "propose");
+    assert.deepEqual([again.code, again.body.added], [0, []], again.error);
+    const file = join(root, "rows.json");
+    writeFileSync(file, JSON.stringify([{ name: "bell", kind: "prop", prompt: "A bell", entries: [idea.body.id] }]));
+    const byHand = cli<{ added: Row[] }>("asset", "propose", file);
+    assert.equal(byHand.body.added[0]?.name, "bell", byHand.error);
+    const renamed = cli<Row>("asset", "edit-proposal", byHand.body.added[0]?.id ?? "", "--name", "ship-bell");
+    assert.equal(renamed.body.name, "ship-bell", renamed.error);
   });
 
   test("an agent drafts, groups and proposes; marking ready, pinning and confirming stay with a person", async () => {
@@ -243,6 +289,11 @@ describe("the ideas of a project over the API and the command line", () => {
       ["/api/references/remove", { id: { toString: 1 } }],
       ["/api/direction/propose", { style: "x", palette: [{ name: "a", hex: "red" }], do: [], dont: [] }],
       ["/api/assets/create", { id: "a", kind: "prop", prompt: 3 }],
+      ["/api/proposals", { rows: "all" }],
+      ["/api/proposals", { rows: [{ name: "../up", kind: "prop", prompt: "x", entries: [] }] }],
+      ["/api/proposals/edit", { id: "a", state: "created" }],
+      ["/api/proposals/create", { rows: [] }],
+      ["/api/proposals/create", { rows: [{ id: "a" }] }],
       ["/api/assets/create", { id: "n".repeat(260), kind: "prop", prompt: "A pot" }],
     ] as const) {
       const answer = await send(path, body);

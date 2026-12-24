@@ -6,7 +6,7 @@ import { RentalBatch, RentalInstance, Settings } from "./rental/schema.ts";
 import * as StoreV1 from "./schema/store-v1.ts";
 import * as StoreV2 from "./schema/store-v2.ts";
 import { ProjectConfig } from "./project/schema.ts";
-import { Directions, References } from "./schema/references.ts";
+import { Directions, Proposals, References } from "./schema/references.ts";
 import { PipelineVersions } from "./schema/pipeline.ts";
 import { KleinParams } from "./workers/klein/schema.ts";
 
@@ -53,6 +53,7 @@ export const SCHEMAS = {
   adapters: AdapterRegistry,
   references: References,
   direction: Directions,
+  proposals: Proposals,
 } satisfies Record<string, TSchema>;
 
 const parser =

@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { GENERIC_PROJECT } from "../../src/project/index.ts";
+import { addReference, editReference, removeReference } from "../../src/references/library.ts";
+import {
+  createProposed,
+  editProposal,
+  proposeAssets,
+  proposeFromIdeas,
+  readProposals,
+} from "../../src/references/proposals.ts";
+import { readQueue } from "../../src/runner/queue.ts";
+import { makeWorld } from "../runner/support.ts";
+import { flatPng } from "./pictures.ts";
+
+const by = "owner";
+const PROJECT = GENERIC_PROJECT;
+
+async function dock() {
+  const { store } = makeWorld();
+  const picture = async (title: string, hex: string, more: object = {}) =>
+    addReference(store, { bytes: await flatPng(hex), title, state: "ready", group: "Dock props", by, ...more });
+  const crate = await picture("Crate", "#19827d", { note: "Chunky planks" });
+  const rope = await picture("Rope", "#c82828");
+  await picture("Unsure", "#325ac8", { state: "draft" });
+  await picture("Loose", "#ebcd3c", { group: "" });
+  const lamp = await addReference(store, { title: "Storm lamp", note: "A lamp with a red glass", state: "ready", by });
+  await addReference(store, { title: "Fog horn", note: "A brass horn", by });
+  return { store, picture, crate, rope, lamp };
+}
+
+test("a list has one row per group with a ready idea and one per ungrouped written idea", async () => {
+  const { store, crate, rope, lamp } = await dock();
+  const { added } = await proposeFromIdeas(store, PROJECT, by);
+  assert.deepEqual(
+    added.map(({ name, kind, prompt, entries, state }) => [name, kind, prompt, entries, state]),
+    [
+      ["dock-props", "prop", "Dock props: Chunky planks", [crate.id, rope.id], "proposed"],
+      ["storm-lamp", "prop", "A lamp with a red glass", [lamp.id], "proposed"],
+    ],
+  );
+  assert.equal(readQueue(store).length, 0, "nothing is created by proposing");
+});
+
+test("proposing again adds only what is new and keeps edited and dismissed rows", async () => {
+  const { store, picture } = await dock();
+  const { added } = await proposeFromIdeas(store, PROJECT, by);
+  const [group, lamp] = added;
+  assert.ok(group && lamp);
+  await editProposal(store, PROJECT, group.id, { name: "cargo", prompt: "A stack of crates" });
+  await editProposal(store, PROJECT, lamp.id, { state: "dismissed" });
+  await picture("Buoy", "#9acd32", { group: "Water" });
+  const again = await proposeFromIdeas(store, PROJECT, by);
+  assert.deepEqual(
+    again.added.map(({ name }) => name),
+    ["water"],
+  );
+  assert.deepEqual(
+    readProposals(store).map(({ name, state }) => [name, state]),
+    [
+      ["cargo", "proposed"],
+      ["storm-lamp", "dismissed"],
+      ["water", "proposed"],
+    ],
+  );
+  assert.deepEqual((await proposeFromIdeas(store, PROJECT, by)).added, []);
+});
+
+test("a group of many pictures is proposed with as many as an image can use, leading ones first", async () => {
+  const { store, picture } = await dock();
+  const lead = await picture("Lead", "#101010", { pinned: true });
+  await picture("Fifth", "#a0a0a0");
+  const [row] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.equal(row?.entries.length, 3);
+  assert.equal(row?.entries[0], lead.id);
+});
+
+test("names never clash with another row or an asset, and a title with no letter still gives one", async () => {
+  const { store } = makeWorld();
+  for (const title of ["Rope", "rope", "灯台"])
+    await addReference(store, { title, note: `About ${title}`, state: "ready", by });
+  const { added } = await proposeFromIdeas(store, PROJECT, by);
+  assert.deepEqual(
+    added.map(({ name }) => name),
+    ["rope", "rope-2", "asset"],
+  );
+});
+
+test("creating makes exactly the rows as they were shown, and a changed or created row is refused", async () => {
+  const { store, crate, rope } = await dock();
+  const [group, lamp] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.ok(group && lamp);
+  const { proposal, created } = await createProposed(store, PROJECT, group);
+  assert.deepEqual([proposal.state, proposal.asset, created.entries], ["created", "dock-props", [crate.id, rope.id]]);
+  assert.deepEqual(
+    readQueue(store).map(({ batch }) => batch.name),
+    ["previews-dock-props"],
+  );
+  await assert.rejects(createProposed(store, PROJECT, proposal), /already created/);
+  await assert.rejects(editProposal(store, PROJECT, group.id, { name: "other" }), /already created/);
+  await editProposal(store, PROJECT, lamp.id, { prompt: "A lamp with a blue glass" });
+  await assert.rejects(createProposed(store, PROJECT, lamp), /changed since/);
+  assert.equal(readQueue(store).length, 1);
+});
+
+test("a row whose idea is gone or a draft again is refused in words and stays proposed", async () => {
+  const { store, crate, lamp } = await dock();
+  const [group, light] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.ok(group && light);
+  await removeReference(store, lamp.id);
+  await editReference(store, crate.id, { state: "draft" });
+  await editProposal(store, PROJECT, group.id, { prompt: "Still editable" });
+  await assert.rejects(createProposed(store, PROJECT, light), /no entry/);
+  await assert.rejects(createProposed(store, PROJECT, { ...group, version: 2 }), /is a draft/);
+  assert.deepEqual(
+    readProposals(store).map(({ state }) => state),
+    ["proposed", "proposed"],
+  );
+});
+
+test("rows can be proposed by hand from ready ideas; drafts, unknown kinds and a fourth picture are refused", async () => {
+  const { store, crate } = await dock();
+  const row = { name: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] };
+  const { added } = await proposeAssets(store, PROJECT, [row], "Fleet Task painter");
+  assert.deepEqual([added[0]?.proposed_by, added[0]?.entries], ["Fleet Task painter", [crate.id]]);
+  await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, kind: "boat" }], by), /boat/);
+  await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, entries: ["missing"] }], by), /no entry/);
+  await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, name: "../up" }], by), /name/);
+  await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, prompt: " " }], by), /what it is/);
+  assert.equal(readProposals(store).length, 1);
+});
