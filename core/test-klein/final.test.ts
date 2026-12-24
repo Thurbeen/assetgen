@@ -435,7 +435,7 @@ test("a final image waits for a person: its review is recorded for that image", 
 test("the worker pins the model the core names", () => {
   const pinned = spawnSync(
     PYTHON,
-    ["-c", "from thurcast_klein.flux3 import MODELS; print({k: f'{p.repo}@{p.revision}' for k, p in MODELS.items()})"],
+    ["-c", "from thurcast_klein.flux3_pins import MODELS; print({k: f'{p.repo}@{p.revision}' for k, p in MODELS.items()})"],
     { cwd: WORKER_DIR, encoding: "utf8" },
   );
   for (const [name, { repo, revision }] of Object.entries(FINAL_MODELS))
