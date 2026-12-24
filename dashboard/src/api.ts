@@ -15,6 +15,7 @@ import {
   editEntry,
   library,
   newAsset,
+  origin,
   propose,
   removeEntry,
   renameEntries,
@@ -164,6 +165,7 @@ export const ROUTES = {
   "GET /api/board": ({ config }: Scope) => board(config),
   "GET /api/steps": ({ config }: Scope) => steps(config),
   "GET /api/asset": timeline,
+  "GET /api/asset/origin": ({ config }: Scope, input: Input) => origin({ config }, String(input.id ?? "")),
   "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),
   "GET /api/settings/rental": ({ config, env }: Scope) => rentalState(config, env),
   "GET /api/estimate": ({ config }: Scope, input: Input) =>

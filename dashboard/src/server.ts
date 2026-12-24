@@ -637,6 +637,8 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/events") return events(snapshot, req, res);
       if (path === "/api/asset")
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/asset/origin")
+        return await answer(res, () => ROUTES["GET /api/asset/origin"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/steps")
         return acceptsGzip(req)
           ? send(res, 200, "application/json; charset=utf-8", gzippedSteps(config), {

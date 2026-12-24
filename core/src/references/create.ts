@@ -48,13 +48,22 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
-type Drawn = { asset: string; stage: string; round: string };
+export type Origin = { direction: number | null; entries: { id: string; title?: string }[] };
 
-export const directionOf = (store: string, { asset, stage, round }: Drawn): number | null =>
-  readQueue(store)
-    .filter(({ batch }) => batch.round === round || round.startsWith(`${batch.round}-`))
-    .flatMap(({ batch }) => (batch.stages.some((spec) => spec.stage === stage) ? batch.assets : []))
-    .find(({ id, brief }) => id === asset && brief?.direction !== undefined)?.brief?.direction ?? null;
+export function originOf(store: string, asset: string): Origin | null {
+  const brief = readQueue(store)
+    .flatMap(({ batch }) => batch.assets)
+    .find(({ id, brief: found }) => id === asset && found)?.brief;
+  if (!brief) return null;
+  const library = readLibrary(store);
+  return {
+    direction: brief.direction ?? null,
+    entries: (brief.entries ?? []).map((id) => {
+      const title = library.find((entry) => entry.id === id)?.title;
+      return { id, ...(title === undefined ? {} : { title }) };
+    }),
+  };
+}
 
 export const madeWith = (store: string, asset: string, project: ProjectConfig): boolean =>
   readQueue(store).some(

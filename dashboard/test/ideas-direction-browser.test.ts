@@ -94,6 +94,10 @@ describe("the Direction tab", {
     await openTab(`document.querySelector('${button("draft")}')`);
     assert.equal(await browser.evaluate(`document.querySelector('${button("draft")}').disabled`), true);
     assert.match(await browser.evaluate<string>(MAIN), /Mark at least one idea ready/);
+    const gap = await browser.evaluate<number>(
+      `document.querySelector(".empty-state a").getBoundingClientRect().top - document.querySelector(".action-reason").getBoundingClientRect().top`,
+    );
+    assert.ok(gap > 0 && gap < 90, `the way to the board is right under the reason, not ${gap} px below`);
     assert.deepEqual(await browser.evaluate(CORAL), ["Draft a direction"]);
     assert.match(await browser.evaluate<string>(TAB), /none/);
   });

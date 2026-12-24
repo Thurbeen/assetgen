@@ -311,7 +311,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     assert.deepEqual(panel, { rerun: true, only: true, provenance: true });
   });
 
-  test("a project with no asset shows only the drawn empty state", async () => {
+  test("a project with no asset shows only New asset and the drawn empty state", async () => {
     const config = join(tempDir("dashboard-assets-empty"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "bare", name: "Bare", store: makeWorld().store }] }));
     const bare = await startDashboard(["--config", config]);
@@ -321,7 +321,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       const around = await browser.evaluate<string[]>(
         `[...document.querySelectorAll('#main :is(a, button, input, select, summary)')].filter((e) => !e.closest('.empty-state')).filter(${VISIBLE}).map((e) => e.textContent.trim() || e.id)`,
       );
-      assert.deepEqual(around, []);
+      assert.deepEqual(around, ["New asset"]);
     } finally {
       bare.server.kill();
     }

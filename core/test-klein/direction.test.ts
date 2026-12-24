@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pickDesign } from "../src/gate-1.ts";
-import { createAsset, directionOf } from "../src/references/create.ts";
+import { briefOf, pickDesign } from "../src/gate-1.ts";
+import { createAsset } from "../src/references/create.ts";
 import { decideDirection, proposeDirection } from "../src/references/direction.ts";
 import { addReference, removeReference } from "../src/references/library.ts";
 import { SETTINGS_FILE } from "../src/rental/settings.ts";
@@ -57,7 +57,7 @@ test("a new asset is drawn from the confirmed direction: real reference images, 
   });
   const [draw] = params.draws as { prompt: string; references: string[] }[];
   assert.deepEqual([...(draw?.references ?? [])].sort(), Object.keys(inputs).sort());
-  assert.equal(directionOf(world.store, { asset: "kettle", stage: "preview", round: "r1" }), 1);
+  assert.equal(briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1" })?.direction, 1);
   assert.ok(!("direction" in params), "a worker built before directions refuses a param it does not know");
   assert.match(draw?.prompt ?? "", /^A round kettle\..*Soft painted clay\. Palette: teal #1fb5a8\. Never: no text\./);
   assert.match(draw?.prompt ?? "", /style samples, not the subject.*Draw none of the objects/);
@@ -80,8 +80,8 @@ test("an asset keeps its references: a redo still draws after the library entry 
   });
   assert.deepEqual((await run(world)).failed, []);
   assert.deepEqual(previewOf(world, "r1-2").inputs, previewOf(world).inputs);
-  assert.equal(directionOf(world.store, { asset: "kettle", stage: "preview", round: "r1-2" }), 1);
-  assert.equal(directionOf(world.store, { asset: "kettle", stage: "retouch", round: "r1" }), null);
+  assert.equal(briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1-2" })?.direction, 1);
+  assert.equal(briefOf(world.store, { asset: "kettle", stage: "retouch", round: "r1" }), undefined);
 });
 
 test("the picked design goes on with the style and the version of the direction it was drawn with", async () => {
@@ -112,7 +112,7 @@ test("the picked design goes on with the style and the version of the direction 
     batchA: { name: "a1", project: "Fixture", rental },
   });
   const concept = picked.queued?.batch.assets[0]?.params.concept as { draws: { prompt: string }[] };
-  assert.equal(directionOf(world.store, { asset: "kettle", stage: "preview", round: "r1" }), 1);
+  assert.equal(briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1" })?.direction, 1);
   assert.match(concept.draws[0]?.prompt ?? "", /Soft painted clay/);
   assert.doesNotMatch(concept.draws[0]?.prompt ?? "", /Cold steel/);
 });
@@ -131,4 +131,24 @@ test("with an empty library an asset is still created, with the project's own st
   assert.deepEqual(inputs, {});
   assert.match((params.draws as { prompt: string }[])[0]?.prompt ?? "", /plain test style/);
   assert.ok(existsSync(join(world.store, "kettle", "preview", "r1", "design-1.png")));
+});
+
+test("an image of a round that also looks like a redo of another is traced to its own batch", async () => {
+  const { world } = await directed();
+  await createAsset(world.store, PROFILE, KETTLE);
+  const [first] = readQueue(world.store);
+  assert.ok(first);
+  const [asset] = first.batch.assets;
+  assert.ok(asset?.brief);
+  writeEntry(world.store, {
+    ...first,
+    batch: {
+      ...first.batch,
+      name: "previews-kettle-b",
+      round: "r1-b",
+      assets: [{ ...asset, brief: { ...asset.brief, direction: 2 } }],
+    },
+  });
+  assert.equal(briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1-b" })?.direction, 2);
+  assert.equal(briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1" })?.direction, 1);
 });

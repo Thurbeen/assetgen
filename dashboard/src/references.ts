@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { fileIn } from "../../core/src/bulk.ts";
 import { ContractError, parse } from "../../core/src/contract.ts";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
-import { assetsByEntry, createAsset, leadingEntries, missingForStyle } from "../../core/src/references/create.ts";
+import {
+  assetsByEntry,
+  createAsset,
+  leadingEntries,
+  missingForStyle,
+  originOf,
+} from "../../core/src/references/create.ts";
 import {
   decideDirection,
   inForce,
@@ -24,7 +30,7 @@ import {
   removeReference,
   renameGroup,
 } from "../../core/src/references/library.ts";
-import { Refusal } from "../../core/src/runner/queue.ts";
+import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import { LIMITS, NewAsset, type Reference, REFERENCE_TYPES, ReferenceEdit } from "../../core/src/schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../../core/src/workers/klein/style.ts";
 import type { Config } from "./config.ts";
@@ -95,6 +101,17 @@ const answered = async (config: Config, added: Promise<Added>) => {
   return { ...withUrls(config, entry), duplicate: duplicate === true };
 };
 
+function cannotCreateIn(store: string): string | null {
+  try {
+    assertRunnerStore(store);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+export const origin = ({ config }: Asked, id: string) => refusing(() => ({ origin: originOf(config.store, id) }));
+
 export function library({ config }: Asked) {
   return refusing(() => {
     const entries = readLibrary(config.store);
@@ -114,6 +131,8 @@ export function library({ config }: Asked) {
       leading: leadingEntries(config.store),
       missing: missingForStyle(config.store),
       writable: takesWrites(config),
+      kinds: Object.keys(styleProject(config).kinds),
+      cannot_create: cannotCreateIn(config.store),
       limits: {
         bytes: MAX_REFERENCE_BYTES,
         frames: MAX_FRAMES,

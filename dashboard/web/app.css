@@ -7429,5 +7429,87 @@ div.stage-col {
   }
 }
 .empty-state .action-reason {
+  flex: none;
   order: 0;
+}
+
+.fleet-dialog.new-asset {
+  max-width: min(640px, calc(100vw - 24px));
+}
+.new-asset-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 14px;
+}
+.new-asset fieldset {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 0;
+  border: 0;
+}
+.new-asset legend {
+  margin-bottom: 8px;
+}
+.new-asset-ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.fleet-dialog .new-asset-ideas label {
+  position: relative;
+  align-content: start;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--g2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.fleet-dialog .new-asset-ideas label:has(:checked) {
+  border-color: var(--proj);
+}
+.new-asset-ideas input {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.new-asset-ideas :is(img, .idea-words) {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 7px;
+  box-sizing: border-box;
+  object-fit: cover;
+}
+.new-asset-ideas .idea-words {
+  padding: 34px 8px 8px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.new-asset-why {
+  margin: 8px 0 0;
+  color: var(--state-failed-ink);
+  overflow-wrap: anywhere;
+}
+.came-from {
+  margin: 16px 0;
+}
+.came-from ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
