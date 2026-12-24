@@ -264,12 +264,15 @@ describe("Start a run", {
   test("without access control the dialog still opens, says why it cannot start, and keeps Copy commands", async () => {
     await browser.open(`${plainDashboard.base}/pipeline`, "document.querySelector('[data-action=\"start-run\"]')");
     await browser.evaluate(`document.querySelector('[data-action="start-run"]').click()`);
-    await browser.until(`document.querySelector('dialog[open] input[name="secret"]')`, "the secret prompt");
-    await browser.evaluate(`document.querySelector('dialog[open]').close()`);
     await browser.until(`document.querySelector('dialog[open].start-run .start-run-plan')`, "the Start a run plan");
+    assert.equal(
+      await browser.evaluate(`document.querySelector('input[name="secret"]')`),
+      null,
+      "no secret is asked for",
+    );
     const dialog = await browser.evaluate<Dialog>(readDialog);
     assert.equal(dialog.confirm, false);
-    assert.match(dialog.refusal, /the plan could not be read: .*dashboard secret/);
+    assert.match(dialog.refusal, /the plan could not be read: .*fleet\.access/);
     assert.doesNotMatch(dialog.text, /in the queue/);
     assert.equal(
       await browser.evaluate<boolean>(

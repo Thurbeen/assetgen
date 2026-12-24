@@ -21,9 +21,9 @@ type Detection = {
   progress: Progress;
   fleet: Fleet;
   harnesses: Harness[];
+  hasProject: boolean;
   project: { profiles: string[]; bulkRoot: string | null };
 };
-type Created = { id: string; name: string; home: string };
 
 const STEPS: { id: Step; label: string }[] = [
   { id: "fleet", label: "Fleet" },
@@ -39,7 +39,6 @@ const root = document.getElementById("wizard") as HTMLElement;
 let detection: Detection | undefined;
 let progress: Progress = { step: "fleet", skipped: [] };
 let checking = false;
-let created: Created | undefined;
 let problem: string | undefined;
 let form = { name: "", id: "", idEdited: false, profile: "", store: "", bulk: "", bulkEdited: false };
 
@@ -191,13 +190,12 @@ function projectStep(project: Detection["project"]): string {
   </form>`;
 }
 
-function doneStep(): string {
-  if (!created)
-    return `<p>No project was created in this session.</p>
-    <div class="wizard-actions"><button class="btn" type="button" data-goto="project">Create a project</button><a class="btn ghost" href="/">Open the dashboard</a></div>`;
-  return `<p>${state(true, "Ready")} The project <strong>${esc(created.name)}</strong> is set up. GPU rentals stay off; turn them on in Settings when you want them.</p>
-  <p>Next step: queue its first batch. Pipeline shows what runs, and Review what waits for you, once it is queued.</p>
-  <div class="wizard-actions"><a class="btn approve" href="${esc(created.home)}">Open Pipeline</a></div>`;
+function doneStep(hasProject: boolean): string {
+  if (!hasProject)
+    return `<p>No project yet. The dashboard opens once there is one.</p>
+    <div class="wizard-actions"><button class="btn approve" type="button" data-goto="project">Create a project</button></div>`;
+  return `<p>Setup is done. A project you create opens on its Ideas page. GPU rentals stay off until you turn them on in Settings.</p>
+    <div class="wizard-actions"><button class="btn" type="button" data-goto="project">Create a project</button><a class="btn approve" href="/">Open the dashboard</a></div>`;
 }
 
 function stepper(): string {
@@ -212,7 +210,7 @@ function body(d: Detection): string {
   if (progress.step === "fleet") return fleetStep(d.fleet);
   if (progress.step === "harness") return harnessStep(d.harnesses);
   if (progress.step === "project") return projectStep(d.project);
-  return doneStep();
+  return doneStep(d.hasProject);
 }
 
 function render() {
@@ -240,15 +238,16 @@ function renderLocked() {
 async function createProject(data: FormData) {
   const value = (key: string) => String(data.get(key) ?? "");
   try {
-    const answer = (await post("/api/onboarding/project", {
+    const { home } = (await post("/api/onboarding/project", {
       id: value("id"),
       name: value("name"),
       profile: value("profile"),
       store: value("store"),
       bulk: value("bulk"),
-    })) as { id: string; home: string };
-    created = { ...answer, name: value("name") };
+    })) as { home: string };
+    if (detection) detection.hasProject = true;
     await goTo("done");
+    location.assign(home);
   } catch (error) {
     problem = (error as Error).message;
     render();

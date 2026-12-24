@@ -14,7 +14,7 @@ import { groupSource, readProposals, saveProposals } from "./proposals-file.ts";
 const ID_BYTES = 6;
 const USUAL_KIND = "prop";
 const UNNAMED = "asset";
-const SUFFIX_ROOM = 4;
+const PROPOSED_NAME = 24;
 
 const tidied = (text: string) => text.replaceAll("\r\n", "\n").trim();
 
@@ -43,7 +43,7 @@ function drawnFrom(ideas: Reference[]): string[] {
 const sameIdeas = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
 
 function freeName(title: string, isTaken: (name: string) => boolean): string {
-  const wanted = shortNameFrom(title, LIMITS.assetName - SUFFIX_ROOM) || UNNAMED;
+  const wanted = shortNameFrom(title, PROPOSED_NAME) || UNNAMED;
   for (let n = 1; ; n += 1) {
     const name = n === 1 ? wanted : `${wanted}-${n}`;
     if (!isTaken(name)) return name;

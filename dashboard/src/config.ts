@@ -138,6 +138,20 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   };
 }
 
+export const appOnly = (env: NodeJS.ProcessEnv): FleetControl => ({
+  orchestration: false,
+  terminal: false,
+  terminalInput: false,
+  templates: {},
+  appToken: envVar(env, "APP_TOKEN"),
+  logins: [],
+  actionsPerMinute: DEFAULT_ACTIONS_PER_MINUTE,
+});
+
+export const controlOf = (config: Config): FleetControl => config.fleet?.control ?? appOnly(process.env);
+export const letsSomeoneIn = ({ logins, secretFile, appToken }: FleetControl): boolean =>
+  Boolean(logins.length || secretFile || appToken);
+
 export type Dashboard = { title: string; projects: Config[]; configFile?: string; storeFromOutside?: boolean };
 
 type RawDashboard = Raw & { projects?: Raw[]; bulk_root?: string };

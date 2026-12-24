@@ -190,6 +190,7 @@ describe("the shell, its navigation and its states", {
       };
       const empty = await firstUseText("empty");
       assert.match(empty, /no assets yet/);
+      assert.match(empty, /Start on Ideas/);
       assert.match(empty, /batch add/);
       const fresh = await firstUseText("fresh");
       assert.match(fresh, /nothing has run/);

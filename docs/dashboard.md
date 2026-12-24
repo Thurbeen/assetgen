@@ -147,7 +147,21 @@ A session has one size, shared by every client that shows it, and the client use
 
 ## Setup wizard
 
-With no config, no `--store` and no `THURCAST_STORE`, the server starts anyway and serves only the wizard at `/welcome`. It shows install and login commands to copy and never downloads or runs an installer or sees a credential. Its progress is kept in `onboarding.json` beside the config. Creating a project appends it to the config's `projects` list, written whole and renamed, and is refused when the folders overlap another project's, are not empty, or the config describes a single store.
+With no config, no `--store` and no `THURCAST_STORE`, the server starts anyway and serves only the wizard at `/welcome`. It shows install and login commands to copy and never downloads or runs an installer or sees a credential. Its progress is kept in `onboarding.json` beside the config. Creating a project appends it to the config's `projects` list, written whole and renamed, and is refused when the folders overlap another project's, are not empty, or the config describes a single store. The new project then opens on Ideas.
+
+## Starting a project
+
+A project with no asset shows three steps on its Ideas page, each read from the store:
+
+| Step | Done when | Page | From a terminal |
+| --- | --- | --- | --- |
+| Add ideas | one idea is ready | `/ideas` | `thurcast reference add` adds a draft; a person marks it ready |
+| Confirm the direction | a direction is in force | `/ideas?tab=direction` | `thurcast direction draft` and `direction propose`; a person confirms |
+| Create the first assets | the project has an asset | `/ideas?tab=assets` | `thurcast asset propose`; a person creates from the list. `thurcast asset create` queues one asset |
+
+Adding, marking, creating and starting a run need one of the callers in [Fleet actions and terminals](#fleet-actions-and-terminals). In a config with no `fleet` block, that is the desktop app alone.
+
+No step is required: assets can be created without an idea or a direction, and the page says what is missing. Skip for now opens Pipeline, and this browser does not show the steps for that project again. Creating queues the previews; Start a run on Pipeline draws them. `GET /api/references` answers `has_assets`, and [Ideas and artistic direction](direction.md) lists each file, command and route.
 
 ## Settings
 

@@ -161,7 +161,7 @@ describe("creating the first project through the wizard", () => {
     assert.deepEqual(progress, { step: "project", skipped: ["fleet"] });
   });
 
-  test("writes the store marker and the projects list, and the new project's Pipeline answers", async () => {
+  test("writes the store marker and the projects list, and the new project's Ideas page answers", async () => {
     const store = join(root, "synced", "meadow");
     const bulk = join(root, "bulk", "meadow");
     const created = await post(base, "/api/onboarding/project", {
@@ -172,7 +172,7 @@ describe("creating the first project through the wizard", () => {
       bulk,
     });
     assert.equal(created.status, 200);
-    assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/pipeline" });
+    assert.deepEqual(await created.json(), { id: "meadow", home: "/p/meadow/ideas" });
 
     const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
     assert.deepEqual(config, {
@@ -187,6 +187,27 @@ describe("creating the first project through the wizard", () => {
     assert.equal(homePage.status, 200);
     const root_ = await fetch(`${base}/`, { redirect: "manual" });
     assert.equal(root_.headers.get("location"), "/p/meadow/pipeline");
+
+    const idea = { title: "Lamp", note: "A lamp" };
+    const send = (path: string, body: object, headers: Record<string, string>) =>
+      fetch(`${base}/p/meadow${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: base, "X-Thurcast-Fleet": "1", ...headers },
+        body: JSON.stringify(body),
+      });
+    const add = (headers: Record<string, string>) => send("/api/references", idea, headers);
+    assert.equal((await add({})).status, 401);
+    assert.equal((await add({ "X-Thurcast-Secret": "another token" })).status, 401);
+    assert.equal((await add({ "X-Thurcast-Secret": TOKEN })).status, 200);
+
+    const app = { "X-Thurcast-Secret": TOKEN };
+    assert.equal((await send("/api/runs/start", { dry_run: true }, {})).status, 401);
+    assert.equal((await send("/api/runs/start", { dry_run: true }, app)).status, 200);
+    const nothingQueued = await send("/api/runs/start", {}, app);
+    assert.equal(nothingQueued.status, 409, "refused for the empty queue, not for the caller or the rate");
+    const rentals = await send("/api/settings/rentals", { enabled: true }, app);
+    assert.equal(rentals.status, 403, "a 401 would make the page drop a good token");
+    assert.match(((await rentals.json()) as { error: string }).error, /fleet\.access/);
   });
 
   test("refuses a store inside an existing store, an id already listed, and a folder that is not empty", async () => {

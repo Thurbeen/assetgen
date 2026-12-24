@@ -806,9 +806,9 @@ async function loadPage(force: boolean) {
   if (r === "ideas") await Promise.all([loadIdeasPage(), loadCapabilities().catch(() => undefined)]);
   if (r === "capabilities") await loadCapabilities();
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
-  if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
   if (r === "workflow")
-    [state.stages, state.inbox] = await Promise.all([
+    [state.start, state.stages, state.inbox] = await Promise.all([
+      getJson<StartReport>("/api/start").catch(() => state.start),
       getJson<PipelineState>("/api/pipeline"),
       getJson<Inbox>("/api/inbox").catch(() => state.inbox),
       loadCapabilities().catch(() => undefined),
@@ -3257,7 +3257,7 @@ const START_STATES: ChipState[] = ["waiting-for-you", "running", "queued", "bloc
 function projectState(p: StartProject): string {
   const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
   if (p.assets === 0)
-    return `<p class="start-next">This project has no assets yet, so every stage is empty. Add the assets your game needs: list them in a batch file, then run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
+    return `<p class="start-next">This project has no assets yet, so every stage is empty. <a data-nav href="${ROUTE_PATH.ideas}">Start on Ideas</a>: add what you have, confirm a direction, then create the first assets. Or list them in a batch file and run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
   if (p.neverRun === p.assets)
     return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --project ${p.id}`)} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)

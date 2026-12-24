@@ -18,7 +18,7 @@ Run `$ capabilities --json` first. It lists everything the tool can do, by area,
 The app commands act on the first project of the dashboard config; `--project ID` picks another, `--config FILE` another config.
 
 1. `$ project list`, then `$ project show` for its kinds and what waits for review.
-2. A new project: `$ project create <id> --name <name> --profile <profile> --store <empty folder>`.
+2. A new project: `$ project create <id> --name <name> --profile <profile> --store <empty folder>`. Then fill its ideas, as the next section says: a project with no asset shows a person the same three steps on its Ideas page (add ideas, confirm the direction, create the first assets).
 
 ## Ideas, direction and new assets
 

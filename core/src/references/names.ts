@@ -5,4 +5,11 @@ export const nameFrom = (title: string) =>
     .replace(/[^\w.+-]+/g, "-")
     .replace(/^[^A-Za-z0-9]+|-+$/g, "");
 
-export const shortNameFrom = (title: string, most: number) => nameFrom(nameFrom(title).slice(0, most)).toLowerCase();
+const LAST_WORD = /[-_.+][^-_.+]*$/;
+
+export function shortNameFrom(title: string, most: number): string {
+  const name = nameFrom(title).toLowerCase();
+  if (name.length <= most) return name;
+  const wordEnd = name.slice(0, most + 1).search(LAST_WORD);
+  return nameFrom(name.slice(0, wordEnd < most / 2 ? most : wordEnd));
+}

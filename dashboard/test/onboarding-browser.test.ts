@@ -24,6 +24,7 @@ function stub(folder: string, name: string, script: string) {
   chmodSync(join(folder, name), 0o755);
 }
 
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const shown = (text: string) => `document.querySelector("#wizard")?.textContent.includes(${JSON.stringify(text)})`;
 
 describe("the onboarding wizard in a browser", {
@@ -58,7 +59,7 @@ describe("the onboarding wizard in a browser", {
   };
 
   for (const viewport of SIZES)
-    test(`walks every step to the new project's Pipeline at ${viewport.name} size`, async () => {
+    test(`walks every step to the new project's Ideas at ${viewport.name} size`, async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "thurcast-wizard-")));
       const home = join(root, "home");
       const bin = join(root, "bin");
@@ -102,6 +103,15 @@ describe("the onboarding wizard in a browser", {
         const savedStep = () => (existsSync(progressFile) ? JSON.parse(readFileSync(progressFile, "utf8")) : undefined);
         for (let i = 0; savedStep()?.step !== "project" && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
         assert.deepEqual(savedStep(), { step: "project", skipped: ["harness"] });
+        await browser.evaluate("document.querySelector('[data-goto=\"done\"]').click()");
+        await browser.until(shown("No project yet"), "the last step without a project");
+        assert.deepEqual(
+          await browser.evaluate("[...document.querySelectorAll('#wizard .btn.approve')].map((b) => b.textContent)"),
+          ["Create a project"],
+        );
+        await browser.evaluate("document.querySelector('.wizard-actions [data-goto=\"project\"]').click()");
+        await browser.until(`document.querySelector('[name="name"]')`, "the project form again");
+        for (let i = 0; savedStep()?.step !== "project" && i < 100; i++) await later(50);
         await browser.open(`${base}/welcome`, `document.querySelector('[name="name"]')`);
         assert.ok(await browser.evaluate<boolean>(shown("skipped")), "a reload resumes at the saved step");
 
@@ -112,9 +122,15 @@ describe("the onboarding wizard in a browser", {
         assert.deepEqual(await smallTargets(), []);
         await snapshot(viewport, "3-project");
         await click('.wizard-form [type="submit"]');
-        await browser.until(shown("Open Pipeline"), "the done step");
-        assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
-        await snapshot(viewport, "4-done");
+        await browser.until(
+          `location.pathname === "/p/lantern-grove/ideas" && document.querySelector(".start-steps")`,
+          "Ideas of the new project",
+        );
+        await browser.evaluate("document.querySelector('#idea-text').focus()");
+        await browser.type("A lamp on a mooring post");
+        await browser.evaluate("document.querySelector('#idea-save').click()");
+        await browser.until("document.querySelector('.idea-card')", "the first idea, saved with the launch token");
+        await snapshot(viewport, "4-ideas");
 
         const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
         assert.deepEqual(config.projects, [
@@ -125,8 +141,6 @@ describe("the onboarding wizard in a browser", {
             store: join(root, "synced", "lantern-grove"),
           },
         ]);
-        await click(".wizard-actions a.btn");
-        await browser.until(`location.pathname === "/p/lantern-grove/pipeline"`, "Pipeline of the new project");
         await browser.open(`${base}/p/lantern-grove/settings#project`, `document.querySelector("[data-wizard]")`);
         await click("[data-wizard]");
         await browser.until(
@@ -138,6 +152,7 @@ describe("the onboarding wizard in a browser", {
             `document.querySelector('[aria-current="step"]')?.textContent.includes("Done")`,
           ),
         );
+        assert.ok(await browser.evaluate<boolean>(shown("GPU rentals stay off")));
       } finally {
         server.kill("SIGKILL");
         rmSync(root, { recursive: true, force: true });

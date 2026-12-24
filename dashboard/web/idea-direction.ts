@@ -53,6 +53,7 @@ let refused = "";
 let working = false;
 let notify: (message: string, tone?: string) => void = () => {};
 
+export const isDirectionKnown = () => found !== undefined;
 export const directionInForce = () => found?.in_force ?? undefined;
 export const directionTabMark = () =>
   found?.waiting
