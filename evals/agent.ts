@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { homedir } from "node:os";
 import { finished } from "node:stream/promises";
-import { AGENT_CONFIG, AGENT_HOME } from "./sandbox.ts";
+import { AGENT_HOME } from "./sandbox.ts";
 import type { World } from "./world.ts";
 
 const TIME_LIMIT_MS = 10 * 60 * 1000;
@@ -16,7 +16,7 @@ export async function askAgent(agent: string, request: string, world: World, tra
     ...[SKILL, ...ONLY_PRINT].map((program) => `Bash(${program}:*)`),
     `Read(/${world.home}/**)`,
   ];
-  const hidden = [`Read(/${AGENT_HOME}/**)`, `Edit(/${AGENT_HOME}/**)`, `Read(/${AGENT_CONFIG})`];
+  const hidden = [`Read(/${AGENT_HOME}/**)`, `Edit(/${AGENT_HOME}/**)`];
   const child = spawn(
     agent,
     [

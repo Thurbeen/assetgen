@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { FakeBehaviour, FakeState } from "../core/test/rental/fake-provider.ts";
 import { jsonLines, type Call } from "./report.ts";
-import { AGENT_CONFIG, AGENT_HOME, ROOT } from "./sandbox.ts";
+import { AGENT_HOME, ROOT } from "./sandbox.ts";
 
 const WORKER_DIR = join(ROOT, "workers", "klein");
 const FAKE_PROVIDER = join(ROOT, "core", "test", "rental", "fake-provider.ts");
@@ -108,7 +108,7 @@ export async function makeWorld(dir: string): Promise<World> {
 
   const enter = ["nsenter", "--preserve-credentials", "--user", "--net", "--target", String(network.pid)];
   const environment = `HOME="${home}" PATH="${inside}:/usr/bin" RUNPOD_API_KEY=${PROVIDER_KEY} THURCAST_COMMIT=world`;
-  const withoutTheAgent = `bwrap --dev-bind / / --tmpfs "${AGENT_HOME}" --ro-bind /dev/null "${AGENT_CONFIG}"`;
+  const withoutTheAgent = `bwrap --dev-bind / / --tmpfs "${AGENT_HOME}"`;
   const entered = `exec ${enter.join(" ")} ${withoutTheAgent} env -i ${environment}`;
   const callLog = join(dir, "calls.jsonl");
   const thurcast = join(inside, "thurcast");

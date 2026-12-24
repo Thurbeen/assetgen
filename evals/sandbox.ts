@@ -10,7 +10,6 @@ export const PYTHONS = [join(ROOT, ".venv"), join(ROOT, "workers", "klein", ".ve
 const SYSTEM = ["/usr", "/etc", "/opt", "/run/systemd/resolve"];
 const LINKS = ["/bin", "/sbin", "/lib", "/lib64"];
 export const AGENT_HOME = join(homedir(), ".claude");
-export const AGENT_CONFIG = `${AGENT_HOME}.json`;
 
 export function programOnPath(name: string): string | undefined {
   const found = (process.env.PATH ?? "").split(delimiter).find((folder) => existsSync(join(folder, name)));
@@ -30,7 +29,6 @@ export function runInSandbox(program: string[], { agent, out }: { agent: string;
       ...["--tmpfs", "/tmp", "--tmpfs", homedir()],
       ...readable.flatMap((path) => binding("--ro-bind", path)),
       ...binding("--bind", AGENT_HOME),
-      ...binding("--ro-bind-try", AGENT_CONFIG),
       ...binding("--ro-bind", ROOT),
       ...binding("--bind", out),
       ...["--chdir", ROOT, "--clearenv", "--setenv", "HOME", homedir(), "--setenv", "PATH", "/usr/bin"],
