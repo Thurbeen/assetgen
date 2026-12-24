@@ -27,6 +27,7 @@ import {
 } from "./references.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
+import { status } from "./status.ts";
 import {
   designPick,
   forgottenRentals,
@@ -166,6 +167,7 @@ export const ROUTES = {
   "GET /api/start": ({ dashboard }: Scope) => start(dashboard),
   "GET /api/summary": ({ dashboard, config }: Scope) => summary(dashboard, config),
   "GET /api/inbox": ({ config }: Scope) => inbox(config),
+  "GET /api/status": ({ config, env }: Scope) => status(config, env),
   "GET /api/workflow": ({ config }: Scope) => workflow(config),
   "GET /api/pipeline": ({ config }: Scope) => pipelineState(config),
   "POST /api/pipeline": ({ config }: Scope, body: unknown) => savePipelineFor(config, body),

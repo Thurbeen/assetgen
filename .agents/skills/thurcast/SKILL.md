@@ -7,11 +7,13 @@ description: Drive the thurcast pipeline from the command line - create a projec
 
 Every command below is `uv run thurcast`, run from the repository root; it is written `$` here. The app commands do what the dashboard and the desktop app do, through the same functions. Use only these commands: never call the app's HTTP routes or edit the store's files.
 
-Each command prints JSON on stdout when stdout is not a terminal, or with `--json`. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why) or a `batch run` whose report says `"ok": false`, 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
+Each command prints JSON on stdout when stdout is not a terminal, or with `--json`; `--text` prints the lines a person reads instead. With `--json`, an error is `{"error": "..."}` on stderr. Exit codes: 0 done, 1 refused (the app would refuse it too; the error says why) or a `batch run` whose report says `"ok": false`, 2 wrong usage or a config that cannot be read, 3 a crash. `--help` after any noun or command shows its usage.
 
 ## Start here
 
-Run `$ capabilities --json` first. It lists everything the tool can do, by area, each with the page a person uses, the file it writes, its command and its route. Pick the command from there.
+Run `$ status --text` first, and again whenever asked what runs, what waits, what failed or what it cost. It answers in one go: what runs and where, what waits for the person and the command that decides it, each failed stage with its error and the command that tries it again, each batch that is ready to start, on hold, stopped, waiting for a rented machine, or refused with the reason the provider gave, and what rentals cost against their limits. A refused or failed batch names the command that tries it again. Do not read queue files, event logs or process lists for this.
+
+Run `$ capabilities --json` to find a command. It lists everything the tool can do, by area, each with the page a person uses, the file it writes, its command and its route. Pick the command from there.
 
 ## A project
 

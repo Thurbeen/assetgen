@@ -19,6 +19,7 @@ The asset commands also answer without `asset` (thurcast new ...) until the next
 The app's own commands work on the asset store the dashboard and the desktop app show;
 `thurcast <noun> --help` lists each noun's verbs:
 
+  thurcast status
   thurcast project list|show|create
   thurcast batch list|add|run|stop|resume
   thurcast gate list|pick|repick|restore
@@ -52,6 +53,7 @@ def legacy_main() -> None:
 
 
 APP_NOUNS = (
+    "status",
     "project",
     "batch",
     "gate",
@@ -72,7 +74,7 @@ ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
 
 
-APP_SWITCHES = ("--json", "--help", "-h", "--check", "--confirm-empty")
+APP_SWITCHES = ("--json", "--text", "--help", "-h", "--check", "--confirm-empty")
 APP_CRASHED = 3
 
 
@@ -102,7 +104,7 @@ def run_app_command(argv: list[str]) -> None:
     node = shutil.which("node")
     if not node:
         error = "the app commands need Node on the path"
-        as_json = "--json" in argv or not sys.stdout.isatty()
+        as_json = "--json" in argv or ("--text" not in argv and not sys.stdout.isatty())
         print(json.dumps({"error": error}) if as_json else f"{compat.NAME}: {error}", file=sys.stderr)
         sys.exit(APP_CRASHED)
     code = subprocess.run([node, str(APP_CLI), *argv], check=False).returncode
