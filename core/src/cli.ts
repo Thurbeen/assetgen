@@ -311,6 +311,7 @@ async function main(): Promise<number> {
     const queued = await queueDenseShapes(store as string, values, agentTask, refuse);
     print(queued, () => [
       `added batch ${queued.added}: dense shapes of ${queued.assets.length} pictures; run --dry-run --batch ${queued.added} shows what it would cost`,
+      ...forecastLines(queued),
     ]);
     return 0;
   }

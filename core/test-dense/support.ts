@@ -91,7 +91,7 @@ export async function denseWorld(
     prices: { [A40]: { secure: price, community: price } },
     worker_port: worker.port,
   });
-  writeSettings(world, enabled(provider));
+  writeSettings(world, enabled(provider, { agentCap: 1e9 }));
   const queued = cliJson<{ added: string }>(
     world,
     "dense",

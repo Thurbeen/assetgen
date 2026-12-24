@@ -1,6 +1,6 @@
 import { DEFAULT_RESOLUTION, DEFAULT_TRIANGLES, denseBatch, projectedCost } from "./dense.ts";
 import { readDenseList } from "./dense-list.ts";
-import { refuseOverAgentCap } from "./estimate.ts";
+import { forecastStart, type StartForecast } from "./estimate.ts";
 import { DEFAULT_MAX_COST, publishedCommit } from "./final.ts";
 import { readProject } from "./project/index.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
@@ -32,7 +32,7 @@ export async function queueDenseShapes(
   options: DenseOptions,
   agentTask: string | undefined,
   refuse: (message: string) => never,
-): Promise<{ added: string; assets: string[] }> {
+): Promise<{ added: string; assets: string[] } & StartForecast> {
   if (!options.project) return refuse("dense queue needs --project FILE");
   if (!options.list) return refuse("dense queue needs --list FILE");
   const maxCost = Number(options["max-cost"] ?? DEFAULT_MAX_COST);
@@ -55,7 +55,9 @@ export async function queueDenseShapes(
     revision: options.revision ?? publishedCommit(),
     ...(options.gpu === undefined ? {} : { gpu: options.gpu }),
   });
-  if (!options.hold) refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask, projectedCost(batch));
+  const forecast = options.hold
+    ? {}
+    : forecastStart(store, batch.stages, batch.assets.length, agentTask, projectedCost(batch));
   queueableBatch(store, batch);
   keepPictures();
   const entry = addToQueue(
@@ -64,5 +66,5 @@ export async function queueDenseShapes(
     "the dense shapes",
     options.hold ? { reason: "it rents a GPU: a person releases it", at: new Date().toISOString() } : undefined,
   );
-  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id) };
+  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id), ...forecast };
 }

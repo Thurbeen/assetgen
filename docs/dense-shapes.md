@@ -21,7 +21,7 @@ node src/cli.ts dense queue --store ~/assets --project project.json --list pictu
 node src/cli.ts run --dry-run --store ~/assets --batch dense-1
 ```
 
-`--hold` queues the batch stopped, which rents nothing. A person presses Release on that run on the Activity page, then Start a run on the Pipeline page.
+`--hold` queues the batch stopped, which rents nothing. A person presses Release on that run on the Activity page, then Start a run on the Pipeline page. Without it an agent's batch is queued with a warning when it would be over the [agent cap](rental.md#estimates-and-the-agent-cap), and a run the agent starts rents nothing over it.
 
 | Option | Default |
 | --- | --- |
