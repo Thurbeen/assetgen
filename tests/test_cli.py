@@ -62,6 +62,11 @@ def test_the_old_asset_forms_still_work_and_say_they_moved(tmp_path):
     assert f"{NAME} show is deprecated, use {NAME} asset show" in done.stderr
 
 
+def test_sheet_is_an_app_command():
+    assert cli.app_command(["sheet", "previews", "lantern", "--round", "r1"])
+    assert cli.app_command(["sheet", "--help"])
+
+
 def test_run_list_is_the_app_command_and_run_dir_is_the_old_asset_run():
     assert cli.app_command(["run", "list"])
     assert cli.app_command(["run", "show", "kettle"])

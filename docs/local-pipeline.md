@@ -54,6 +54,22 @@ Output is JSON when stdout is not a terminal or with `--json`, else one short li
 
 Every command line call counts as an agent's, as a call from outside the dashboard page does: under `FLEET_TASK` it is named after that Task. So a run that would rent is refused at `rentals.agentCap`, exactly as the route refuses it, and only the app switches rentals on. A dashboard that is already running picks up a moved storage root at its next start. The [skill](../.agents/skills/thurcast/SKILL.md) teaches an agent to run the pipeline through these commands.
 
+### Pictures in a chat
+
+`thurcast sheet` draws one PNG that an agent can show in its chat, so a person can choose without opening the dashboard:
+
+| Command | The sheet |
+| --- | --- |
+| `thurcast sheet previews [ASSET...] [--round ROUND]` | A row per asset and a numbered cell per design, from its newest preview round or from `ROUND`. Without `ASSET`, every asset that has one. |
+| `thurcast sheet compare ASSET ROUND ROUND` | Two preview rounds of one asset side by side, a row per design. |
+| `thurcast sheet asset ASSET` | The newest picture of each stage and view of one asset after its previews, with its round; a stage sent back for a redo shows its last picture until the new one is drawn. Turntable frames and mattes are left out. |
+
+A sheet is at most 2048 px wide, four cells to a row. More than 8000 px of height is refused, with a command that asks for less. The file goes in `~/.cache/thurcast/sheets` (under `$XDG_CACHE_HOME` when it is set), which keeps the newest 50; the store is never written.
+
+The answer gives the sheet's absolute path and size, a legend (`cells`: asset, round, design or stage and view, and the absolute path of the original), and `left_out`, the assets with no preview to show. A picture that cannot be decoded keeps its cell, marked `unreadable`. The answer holds no link to the dashboard: the host and port are arguments of the server, not part of the config.
+
+`thurcast run list` and `thurcast gate list` give each file's absolute path as `file`, beside its store-relative `path`; a file missing on this machine has no `file`.
+
 ## Profiles
 
 A profile holds what one game needs. `generic` is the default; any other profile overrides parts of it. `subject` changes only the concept and views wording: one subject on a plain light grey background, with view prompts that fit any subject, not only characters.

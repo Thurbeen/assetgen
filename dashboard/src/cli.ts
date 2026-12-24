@@ -16,7 +16,9 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { Refused } from "./review.ts";
+import { gateLines, locatedSteps, picturedGates, stepLines } from "./pictures.ts";
 import { settingsAction } from "./settings.ts";
+import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -51,6 +53,7 @@ export const OPTIONS = {
   subject: { type: "string" },
   pose: { type: "string" },
   designs: { type: "string" },
+  round: { type: "string" },
   check: { type: "boolean", default: false },
   "wait-for-gpu": { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
@@ -76,7 +79,7 @@ type Command = {
 const arity = (usage: string) => {
   const words = usage.split(" ").slice(2);
   const fewest = words.filter((word) => !word.startsWith("[")).length;
-  return [fewest, words.some((word) => word.endsWith("...")) ? Infinity : words.length] as const;
+  return [fewest, words.some((word) => /\.\.\.\]?$/.test(word)) ? Infinity : words.length] as const;
 };
 
 const store = (call: Call) => call.scope().config.store;
@@ -314,10 +317,9 @@ export const COMMANDS: Record<string, Command> = {
   },
   "gate list": {
     usage: "gate list",
-    help: "every gate and the assets waiting at it",
-    ...onRoute("GET /api/workflow", (operation, { scope }) => operation(scope()).gates),
-    line: (result: { id: string; waiting: { asset: string }[] }[]) =>
-      result.map((gate) => `${gate.id}: ${gate.waiting.map((w) => w.asset).join(", ") || "none waiting"}`).join("\n"),
+    help: "every gate and the assets waiting at it, with the absolute path of each picture to judge",
+    ...onRoute("GET /api/workflow", (operation, { scope }) => picturedGates(scope().config, operation(scope()).gates)),
+    line: gateLines,
   },
   "gate pick": {
     usage: "gate pick ASSET ROUND DESIGN",
@@ -381,16 +383,34 @@ export const COMMANDS: Record<string, Command> = {
   },
   "run list": {
     usage: "run list",
-    help: "every run of every asset and the state of its steps",
-    ...onRoute("GET /api/steps", (operation, { scope }) => operation(scope())),
-    line: (result: { assets: { id: string; runs: unknown[] }[] }) =>
-      result.assets.map((asset) => `${asset.id}: ${asset.runs.length} runs`).join("\n"),
+    help: "every run of every asset and the state of its steps, with the absolute path of each file",
+    ...onRoute("GET /api/steps", (operation, { scope }) => locatedSteps(scope().config, operation(scope()))),
+    line: stepLines,
   },
   "run show": {
     usage: "run show ASSET",
     help: "the timeline of one asset: its rounds, stages and reviews",
     ...onRoute("GET /api/asset", (operation, { args: [id], scope }) => operation(scope(), { id } as Input)),
     line: () => "use --json to read the timeline",
+  },
+  "sheet previews": {
+    usage: "sheet previews [ASSET...]",
+    help: "one PNG of the preview designs, a row per asset and a numbered cell per design of its newest round, or of --round ROUND; without ASSET, every asset that has one",
+    run: ({ args, values, scope }) => previewSheet(scope().config, args, values.round),
+    line: sheetLines,
+  },
+  "sheet compare": {
+    usage: "sheet compare ASSET ROUND ROUND",
+    help: "one PNG of two preview rounds of an asset, side by side, a row per design",
+    run: ({ args: [asset, left, right], scope }) =>
+      compareSheet(scope().config, asset as string, [left as string, right as string]),
+    line: sheetLines,
+  },
+  "sheet asset": {
+    usage: "sheet asset ASSET",
+    help: "one PNG of the newest pictures of an asset after its previews: concept, views and renders, by stage and view",
+    run: ({ args: [asset], scope }) => assetSheet(scope().config, asset as string),
+    line: sheetLines,
   },
   "settings get": {
     usage: "settings get",

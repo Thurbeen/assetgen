@@ -54,9 +54,11 @@ A project's stages are its own: their names, order, gates, steps, machine and li
 Before a pick or a redo, read what it would cost: `$ estimate pick <asset> <round> <design>` or `$ estimate redo <asset> <stage>`. A run that would rent more than `rentals.agentCap` is refused for an agent, and every call from this command line counts as an agent's. When that happens, report the refusal to the person; do not look for a way around it.
 
 1. `$ gate list` shows each gate and the assets waiting at it.
-2. Gate 1: `$ run list` lists each asset's preview rounds and their designs. Read the designs, then `$ gate pick <asset> <round> <design>`. When rentals are off, the pick is recorded and batch A waits for a rental.
+2. Gate 1: show the sheet, as the next paragraph says, then `$ gate pick <asset> <round> <design>`. When rentals are off, the pick is recorded and batch A waits for a rental.
 3. To change a pick that already started: `$ gate repick <asset> <round> <design>`. It stops that pick's batch A and keeps its outputs. `$ gate restore <asset> <round> <design>` makes an earlier pick current again.
 4. Another stage: `$ review approve <asset> <round> <stage> [--comment "<note>"]`, or `$ review redo <asset> <round> <stage> --comment "<what to change>"`. Gate 2 takes `--seed N`, the winner `--try N`. A QA gate: `$ review pass <asset> <round> <stage>`, as the app's QA button does.
+
+Before you ask a person to choose, show them the pictures: `$ sheet previews [<asset>...] [--round <round>]` for the designs, `$ sheet compare <asset> <round> <round>` for two preview rounds, `$ sheet asset <asset>` for the concept, views and renders. Each writes one PNG and prints its absolute path: show that file in the chat, and name a cell by its asset and number, as in "lantern 2". The legend in `cells` gives the round to pick from and the path of each original.
 
 ## One asset in a work folder
 

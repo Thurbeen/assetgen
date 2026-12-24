@@ -163,6 +163,11 @@ export const CAPABILITIES: Capability[] = [
     commands: ["gate list"],
     routes: ["GET /api/inbox", "GET /api/review"],
   }),
+  entry("review.sheet", "review", "See designs, two rounds or one asset's pictures as one image to show in a chat", {
+    pages: ["/review", "/assets"],
+    file: "sheets/ in the tool's cache folder, never the store",
+    commands: ["sheet previews [ASSET...] [--round ROUND]", "sheet compare ASSET ROUND ROUND", "sheet asset ASSET"],
+  }),
   entry("review.pick", "review", "Pick a design at gate 1, pick again or restore an earlier pick", {
     pages: ["/review"],
     file: REVIEWS_FILE,
