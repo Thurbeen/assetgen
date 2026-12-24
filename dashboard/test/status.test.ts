@@ -5,16 +5,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
-import {
-  batch,
-  cliStart,
-  makeWorld,
-  stage,
-  started,
-  tempDir,
-  until,
-  type World,
-} from "../../core/test/runner/support.ts";
+import { batch, cliStart, makeWorld, stage, tempDir, until, type World } from "../../core/test/runner/support.ts";
 import {
   enabled,
   RTX_4090,
@@ -273,11 +264,25 @@ describe("thurcast status names every standing a batch can have", () => {
     const at = projectWithRules();
     const release = join(tempDir("status-hold"), "go");
     const waits = { hold_until_file: release };
-    queue(at, batch(at.world, "slow", ["anvil"], [stage("concept", { params: waits })]));
+    queue(
+      at,
+      batch(
+        at.world,
+        "slow",
+        [
+          { id: "crate", kind: "prop", params: { concept: { fail: "the disk is full" } } },
+          { id: "anvil", kind: "prop", params: { concept: waits } },
+        ],
+        [stage("concept")],
+      ),
+    );
     queue(at, batch(at.world, "other", ["bucket"], [stage("shape", { params: waits })]));
     const runner = cliStart(at.world, "run", "--batch", "slow");
     try {
-      await until(() => started(at.world).length >= 1, "the stage to start");
+      await until(
+        () => statusOf(at).running.length === 1 && statusOf(at).failed.length === 1,
+        "one failed, one running",
+      );
       const status = statusOf(at);
       assert.equal(status.runner.working, true);
       assert.deepEqual(
@@ -289,7 +294,9 @@ describe("thurcast status names every standing a batch can have", () => {
       assert.equal(other?.standing, "ready to start");
       assert.equal(other?.next, undefined);
       assert.match(other?.reason ?? "", /another run is working/);
-      assert.match(linesOf(at), /running\s+slow {2}anvil concept, on this machine/);
+      const lines = linesOf(at);
+      assert.match(lines, /running\s+slow {2}anvil concept, on this machine/);
+      assert.match(lines, /running\s+slow {2}0 of 2 stages done, 1 failed\n\s+crate concept: .*the disk is full/);
     } finally {
       writeFileSync(release, "");
       await runner.exited;
