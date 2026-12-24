@@ -476,7 +476,7 @@ describe("the agent cap holds on the command line as on the route", () => {
     );
     const done = await runAs({}, "batch", "add", file);
     assert.equal(done.code, 1, done.stderr);
-    assert.match((JSON.parse(done.stderr) as { error: string }).error, /from the command line.*agent cap/);
+    assert.match((JSON.parse(done.stderr) as { error: string }).error, /on the command line.*agent cap/);
   });
 
   test("a resume of a rented batch and a redo that would rent are refused, the redo as on the route", async () => {
