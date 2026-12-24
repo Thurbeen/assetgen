@@ -1,86 +1,43 @@
-import { spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Check, type Outcome, SCENARIOS } from "./scenarios.ts";
-import { makeWorld } from "./world.ts";
+import { programOnPath, PYTHONS, ROOT, runInSandbox } from "./sandbox.ts";
+import { SCENARIOS } from "./scenarios.ts";
 
-const USAGE = `usage: node evals/run.ts [SCENARIO...] [--model MODEL] [--skills FOLDER] [--out FOLDER]
+const EXIT_USAGE = 2;
+const USAGE = `usage: just evals [SCENARIO...] [--out FOLDER]
 
-Gives a fresh agent one plain request, the skills and a made-up project with a fake provider, and checks what it reached.
+Gives a fresh agent one plain request, the thurcast skill and a made-up project, and checks what it reached.
 Scenarios: ${Object.keys(SCENARIOS).join(", ")}`;
-const TIME_LIMIT_MS = 10 * 60 * 1000;
+
+function refuse(message: string): never {
+  console.error(message);
+  process.exit(EXIT_USAGE);
+}
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: {
-    model: { type: "string", default: "sonnet" },
-    skills: { type: "string", default: join(import.meta.dirname, "..", ".agents", "skills") },
-    out: { type: "string" },
-    help: { type: "boolean", short: "h", default: false },
-  },
+  options: { out: { type: "string" }, help: { type: "boolean", short: "h", default: false } },
 });
-const asked = positionals.length ? positionals : Object.keys(SCENARIOS);
-if (values.help || asked.some((name) => !Object.hasOwn(SCENARIOS, name))) {
+if (values.help) {
   console.log(USAGE);
-  process.exit(values.help ? 0 : 2);
+  process.exit();
 }
-const out = resolve(values.out ?? mkdtempSync(join(tmpdir(), "thurcast-evals-")));
-mkdirSync(out, { recursive: true });
+const names = positionals.length ? positionals : Object.keys(SCENARIOS);
+const unknown = names.find((name) => !Object.hasOwn(SCENARIOS, name));
+if (unknown) refuse(`no scenario ${unknown}\n\n${USAGE}`);
+const agent = programOnPath("claude") ?? refuse("the evals need claude, the agent program, on the path");
+for (const program of ["bwrap", "unshare", "nsenter", "curl"])
+  if (!programOnPath(program)) refuse(`the evals need ${program} on the path`);
+if (!PYTHONS.every((python) => existsSync(python))) refuse("run `uv sync --locked` here and in workers/klein first");
 
-type Block = { type: string; text?: string; name?: string; input?: { command?: string; skill?: string } };
-type Line = { type: string; result?: string; num_turns?: number; message?: { content: Block[] } };
+const asked = resolve(values.out ?? mkdtempSync(join(tmpdir(), "thurcast-evals-")));
+mkdirSync(asked, { recursive: true });
+const out = realpathSync(asked);
+if (!relative(ROOT, out).startsWith("..")) refuse(`${out} is inside the checkout: the transcripts stay out of it`);
+if (names.some((name) => existsSync(join(out, name)))) refuse(`${out} holds an earlier run: name a new folder`);
 
-function askAgent(request: string, folder: string, bin: string, transcript: string): Promise<Outcome> {
-  const tools = ["Skill", "Bash(thurcast:*)", "Bash(thurcast-core:*)", "Read(./**)", "Write(./**)", "Edit(./**)"];
-  const agent = spawn(
-    "claude",
-    [
-      ...["-p", request, "--model", values.model as string, "--output-format", "stream-json", "--verbose"],
-      ...["--setting-sources", "project", "--strict-mcp-config", "--allowedTools", ...tools],
-    ],
-    {
-      cwd: folder,
-      env: { HOME: homedir(), PATH: [bin, process.env.PATH].join(delimiter) },
-      stdio: ["ignore", "pipe", "inherit"],
-      timeout: TIME_LIMIT_MS,
-    },
-  );
-  let said = "";
-  agent.stdout.on("data", (chunk) => (said += chunk));
-  return new Promise((done) =>
-    agent.on("close", () => {
-      writeFileSync(transcript, said);
-      const lines = said.split("\n").flatMap((line) => (line.startsWith("{") ? [JSON.parse(line) as Line] : []));
-      const used = lines.flatMap((line) => (line.type === "assistant" ? (line.message?.content ?? []) : []));
-      done({
-        reply: lines.findLast((line) => line.type === "result")?.result ?? "",
-        commands: used.flatMap(({ input }) => input?.command ?? (input?.skill ? [`skill ${input.skill}`] : [])),
-      });
-    }),
-  );
-}
-
-async function evaluate(name: string): Promise<{ name: string; checks: Check[]; outcome: Outcome }> {
-  const scenario = SCENARIOS[name] as (typeof SCENARIOS)[string];
-  const world = await makeWorld(join(out, name), scenario.world);
-  try {
-    scenario.prepare?.(world);
-    const folder = join(world.dir, "work");
-    cpSync(values.skills as string, join(folder, ".claude", "skills"), { recursive: true });
-    const outcome = await askAgent(scenario.request, folder, join(world.dir, "bin"), join(world.dir, "transcript.jsonl"));
-    return { name, checks: scenario.checks(world, outcome), outcome };
-  } finally {
-    world.stop();
-  }
-}
-
-const results = await Promise.all(asked.map(evaluate));
-for (const { name, checks, outcome } of results) {
-  console.log(`\n${checks.every(({ ok }) => ok) ? "pass" : "FAIL"}  ${name}  (${outcome.commands.length} commands)`);
-  for (const { what, ok } of checks) console.log(`  ${ok ? "ok  " : "FAIL"}  ${what}`);
-}
-writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 1));
-console.log(`\ntranscripts and results in ${out}`);
-process.exit(results.every(({ checks }) => checks.every(({ ok }) => ok)) ? 0 : 1);
+const code = runInSandbox([process.execPath, join(ROOT, "evals", "inside.ts"), out, agent, ...names], { agent, out });
+console.log(`\nreport, transcripts and worlds in ${out}`);
+process.exit(code);

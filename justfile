@@ -98,6 +98,15 @@ quadwild-image:
 quadwild: quadwild-image
     cd core && npm ci && npm run test:quadwild
 
+# Give a fresh agent the thurcast skill and a made-up project per scenario, and check what it reached. Not in the gate: it needs claude, the agent program, and spends its tokens. See "Evals" in docs/ci.md.
+[positional-arguments]
+evals *ARGS:
+    uv sync --locked
+    cd workers/klein && uv sync --locked
+    cd core && npm ci
+    node --test "evals/**/*.test.ts"
+    node evals/run.ts "$@"
+
 # Audit the GitHub Actions workflows: pinned actions, permissions, injection.
 workflows:
     uvx zizmor@1.33.1 --offline .github/workflows

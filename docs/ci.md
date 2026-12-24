@@ -31,6 +31,12 @@ Two more checks run on a pull request:
 
 The dashboard's browser checks skip themselves when they find no Chromium (`CHROME_BIN` names one). The runner image has Chrome, and the job fails before the tests when it does not. Locally they run when a `chromium` or `google-chrome` is on the path.
 
+## Evals
+
+`just evals [SCENARIO...]` checks that a fresh agent with only the [thurcast skill](../.agents/skills/thurcast/SKILL.md) gets plain requests done from the command line, without the page. It is not in `just gate` and no CI job runs it: it needs `claude`, the agent program, signed in, and it spends the tokens of that account. It also needs Linux with `bwrap`, `unshare`, `nsenter` and `curl`. `just typescript` and `just lint` check its code in [evals/](../evals).
+
+Each scenario gets its own made-up project, a fake GPU provider and the stand-in image model, on a network of its own that reaches nothing else. The agent runs only `thurcast` and reads only that project's files; your store, config and keychain are not mounted where it runs. The checks read the store, the queue, what the provider was asked and the final reply, never which commands were typed, so a failed check is a finding about the tool or the skill. Each run prints, per scenario, the checks, the commands in order, the errors and where the agent stumbled, and keeps the report and the transcripts in a new temporary folder, or in `--out FOLDER`, which must be outside the checkout.
+
 ## Hooks
 
 `prek install` installs three hooks from [.pre-commit-config.yaml](../.pre-commit-config.yaml):

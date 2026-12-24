@@ -1,25 +1,33 @@
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { FakeBehaviour, FakeState } from "../core/test/rental/fake-provider.ts";
+import { jsonLines, type Call } from "./report.ts";
+import { ROOT } from "./sandbox.ts";
 
-const ROOT = resolve(import.meta.dirname, "..");
 const WORKER_DIR = join(ROOT, "workers", "klein");
 const FAKE_PROVIDER = join(ROOT, "core", "test", "rental", "fake-provider.ts");
-const GPU = "NVIDIA A40";
-const PRICE = { secure: 0.59, community: 0.4 };
-const START_LIMIT_MS = 30_000;
+const START_LIMIT_MS = 60_000;
+const COMMAND_LIMIT_MS = 120_000;
 const PROVIDER_KEY = "fake-key";
+export const GPU = "NVIDIA A40";
+export const PRICE_PER_HOUR = 0.59;
+const RENTALS = { enabled: true, ceiling: 20, agentCap: 2, pollMs: 50 };
 
-export type WorldOptions = { rentals?: object | undefined; refuseCreate?: { status: number; detail: string } | undefined };
+type Done = { code: number | null; stdout: string; stderr: string };
+
 export type World = {
-  dir: string;
+  home: string;
+  work: string;
+  bin: string;
   store: string;
-  run: (...args: string[]) => { code: number | null; stdout: string; stderr: string };
-  core: (...args: string[]) => { code: number | null; stdout: string; stderr: string };
-  behave: (behaviour: object) => void;
-  provider: () => { pods: unknown[]; created: unknown[] };
-  stop: () => void;
+  thurcast: (...args: string[]) => Done;
+  thurcastInTheBackground: (...args: string[]) => void;
+  core: (...args: string[]) => Done;
+  behave: (behaviour: { [Key in keyof FakeBehaviour]?: FakeBehaviour[Key] | null }) => void;
+  provider: () => FakeState;
+  calls: () => Call[];
 };
 
 function script(path: string, text: string) {
@@ -27,101 +35,111 @@ function script(path: string, text: string) {
   chmodSync(path, 0o755);
 }
 
-async function until<Found>(find: () => Found | undefined, what: string): Promise<Found> {
+const textOf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+
+export async function until<Found>(find: () => Found | undefined | false, what: string): Promise<Found> {
   for (const started = Date.now(); Date.now() - started < START_LIMIT_MS; await sleep(50)) {
     const found = find();
     if (found) return found;
   }
-  throw new Error(`${what} did not start within ${START_LIMIT_MS / 1000} s`);
+  throw new Error(`${what} did not happen within ${START_LIMIT_MS / 1000} s`);
 }
 
-function writeTools(tools: string) {
-  mkdirSync(tools, { recursive: true });
-  symlinkSync(process.execPath, join(tools, "node"));
-  script(join(tools, "fleet"), "exit 0");
-  script(join(tools, "nvidia-smi"), 'case "$*" in *compute-apps*) ;; *) echo 8192;; esac');
+function writeStubs(folder: string) {
+  symlinkSync(process.execPath, join(folder, "node"));
+  script(join(folder, "fleet"), "exit 0");
+  script(join(folder, "nvidia-smi"), 'case "$*" in *compute-apps*) ;; *) echo 8192;; esac');
   script(
-    join(tools, "secret-tool"),
+    join(folder, "secret-tool"),
     `command=$1; shift; [ "$command" = store ] && shift 2
-entry="${tools}/entry-$(echo "$*" | tr ' /' '--')"
+entry="${folder}/entry-$(echo "$*" | tr ' /' '--')"
 case "$command" in store) cat > "$entry";; lookup) cat "$entry" 2>/dev/null || exit 1;; clear) rm -f "$entry";; esac`,
   );
 }
 
-export async function makeWorld(dir: string, { rentals, refuseCreate }: WorldOptions = {}): Promise<World> {
-  if (existsSync(dir)) throw new Error(`${dir} is there already: name a new folder`);
+function call(program: string, args: string[], input?: string): Done {
+  const done = spawnSync(program, args, {
+    encoding: "utf8",
+    timeout: COMMAND_LIMIT_MS,
+    ...(input === undefined ? {} : { input }),
+  });
+  if (done.error) throw done.error;
+  return { code: done.status, stdout: done.stdout, stderr: done.stderr };
+}
+
+export function succeeded({ code, stdout, stderr }: Done): string {
+  if (code !== 0) throw new Error(`the world could not be prepared: ${stderr || stdout}`);
+  return stdout;
+}
+
+export async function makeWorld(dir: string): Promise<World> {
   const home = join(dir, "home");
-  const tools = join(dir, "tools");
-  const bin = join(dir, "bin");
+  const work = join(home, "work");
   const store = join(home, "store");
-  for (const folder of [bin, join(home, ".config", "thurcast")]) mkdirSync(folder, { recursive: true });
-  writeTools(tools);
+  const bin = join(dir, "bin");
+  const inside = join(dir, "inside");
+  for (const folder of [bin, inside, work, join(home, ".config", "thurcast")]) mkdirSync(folder, { recursive: true });
+  writeStubs(inside);
 
   const providerLog = join(dir, "provider.log");
+  const workerLog = join(dir, "worker.log");
   const jobs = join(store, "_pipeline", "jobs");
   const services = [
     "ip link set lo up",
     `"${process.execPath}" "${FAKE_PROVIDER}" ${PROVIDER_KEY} > "${providerLog}" 2>&1 &`,
-    `"${WORKER_DIR}/.venv/bin/python" "${WORKER_DIR}/worker.py" --jobs-dir "${jobs}" --model stand-in > "${dir}/worker.log" 2>&1 &`,
-    "wait",
+    `"${WORKER_DIR}/.venv/bin/python" "${WORKER_DIR}/worker.py" --jobs-dir "${jobs}" --model stand-in > "${workerLog}" 2>&1 &`,
+    "wait -n",
   ].join("\n");
   const log = openSync(join(dir, "services.log"), "a");
-  const holder = spawn("unshare", ["-Urn", "sh", "-c", services], { detached: true, stdio: ["ignore", log, log] });
-  holder.unref();
-  const pid = holder.pid as number;
-  const stop = () => {
-    try {
-      process.kill(-pid, "SIGTERM");
-    } catch {}
+  const network = spawn("unshare", ["-Urn", "bash", "-c", services], { stdio: ["ignore", log, log] });
+  const serving = <Found>(found: Found): Found => {
+    if (network.exitCode !== null) throw new Error(`a service of the world ended: see the logs in ${dir}`);
+    return found;
   };
-  try {
-    const { port } = await until(() => {
-      const said = existsSync(providerLog) ? readFileSync(providerLog, "utf8") : "";
-      return said.includes("\n") ? (JSON.parse(said.split("\n")[0] as string) as { port: number }) : undefined;
-    }, "the fake provider");
-    await until(
-      () => (readFileSync(join(dir, "worker.log"), "utf8").includes("listening on") ? true : undefined),
-      "the stand-in worker",
-    );
+  const { port } = await until(
+    () => serving(jsonLines<{ port: number }>(textOf(providerLog))[0]),
+    "the start of the fake provider",
+  );
+  await until(() => serving(textOf(workerLog).includes("listening on")), "the start of the stand-in worker");
 
-    const inside = `exec nsenter --preserve-credentials --user --net --target ${pid} env -i HOME="${home}" PATH="${tools}:/usr/bin:/bin" RUNPOD_API_KEY=${PROVIDER_KEY} THURCAST_COMMIT=world`;
-    script(join(bin, "thurcast"), `${inside} "${ROOT}/.venv/bin/thurcast" "$@"`);
-    script(join(bin, "thurcast-core"), `${inside} THURCAST_STORE="${store}" node "${ROOT}/core/src/cli.ts" "$@"`);
-    const call = (program: string, args: string[], input?: string) => {
-      const done = spawnSync(program, args, { encoding: "utf8", timeout: 120_000, ...(input ? { input } : {}) });
-      return { code: done.status, stdout: done.stdout, stderr: done.stderr };
-    };
-    const ask = (path: string, body?: object) =>
-      call("nsenter", [
-        ...["--preserve-credentials", "--user", "--net", "--target", String(pid)],
-        ...["curl", "-sf", `http://127.0.0.1:${port}${path}`, ...(body ? ["-d", JSON.stringify(body)] : [])],
-      ]).stdout;
-    const behave = (behaviour: object) => void ask("/_fake/behaviour", behaviour);
-    behave({ prices: { [GPU]: PRICE }, ...(refuseCreate ? { refuse_create: refuseCreate } : {}) });
-    const made = call(join(bin, "thurcast"), [
+  const enter = ["nsenter", "--preserve-credentials", "--user", "--net", "--target", String(network.pid)];
+  const environment = `HOME="${home}" PATH="${inside}:/usr/bin" RUNPOD_API_KEY=${PROVIDER_KEY} THURCAST_COMMIT=world`;
+  const entered = `exec ${enter.join(" ")} env -i ${environment}`;
+  const callLog = join(dir, "calls.jsonl");
+  const thurcast = join(inside, "thurcast");
+  const core = join(inside, "thurcast-core");
+  script(thurcast, `${entered} "${ROOT}/.venv/bin/thurcast" "$@"`);
+  script(core, `${entered} THURCAST_STORE="${store}" node "${ROOT}/core/src/cli.ts" "$@"`);
+  script(join(bin, "thurcast"), `exec "${process.execPath}" "${ROOT}/evals/record.ts" "${callLog}" "${thurcast}" "$@"`);
+
+  const ask = (path: string, body?: object) => {
+    const sent = body ? ["-d", JSON.stringify(body)] : [];
+    const [program, ...args] = [...enter, "curl", "-sf", `http://127.0.0.1:${port}${path}`, ...sent] as [string];
+    return succeeded(call(program, args));
+  };
+  const world: World = {
+    home,
+    work,
+    bin,
+    store,
+    thurcast: (...args) => call(thurcast, args),
+    thurcastInTheBackground: (...args) => void spawn(thurcast, args, { stdio: ["ignore", log, log] }),
+    core: (...args) => call(core, args),
+    behave: (behaviour) => void ask("/_fake/behaviour", behaviour),
+    provider: () => JSON.parse(ask("/_fake/state")),
+    calls: () => jsonLines<Call>(textOf(callLog)),
+  };
+  world.behave({ prices: { [GPU]: { secure: PRICE_PER_HOUR, community: PRICE_PER_HOUR } } });
+  succeeded(
+    world.thurcast(
       ...["project", "create", "orchard", "--name", "Orchard"],
       ...["--profile", "generic", "--store", store],
-    ]);
-    if (made.code !== 0) throw new Error(`the project was not created: ${made.stderr}`);
-    call(join(bin, "thurcast-core"), ["secret", "save", "huggingface"], "hf_made_up_for_the_world");
-    writeFileSync(
-      join(store, "_pipeline", "settings.json"),
-      JSON.stringify({
-        version: 2,
-        rentals: { enabled: true, ceiling: 5, baseUrl: `http://127.0.0.1:${port}/v2`, pollMs: 50, ...rentals },
-      }),
-    );
-    return {
-      dir,
-      store,
-      run: (...args) => call(join(bin, "thurcast"), args),
-      core: (...args) => call(join(bin, "thurcast-core"), args),
-      behave,
-      provider: () => JSON.parse(ask("/_fake/state")),
-      stop,
-    };
-  } catch (error) {
-    stop();
-    throw error;
-  }
+    ),
+  );
+  succeeded(call(core, ["secret", "save", "huggingface"], "hf_made_up_for_the_world"));
+  writeFileSync(
+    join(store, "_pipeline", "settings.json"),
+    JSON.stringify({ version: 2, rentals: { ...RENTALS, baseUrl: `http://127.0.0.1:${port}/v2` } }),
+  );
+  return world;
 }

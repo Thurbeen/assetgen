@@ -1,127 +1,231 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { World, WorldOptions } from "./world.ts";
+import { isAbsolute, join, relative } from "node:path";
+import type { Review } from "../core/src/documents.ts";
+import type { RentalInstance } from "../core/src/rentals-report.ts";
+import type { QueueEntry } from "../core/src/runner/schema.ts";
+import { type Call, pagesOnly, type Transcript } from "./report.ts";
+import { ROOT } from "./sandbox.ts";
+import { GPU, PRICE_PER_HOUR, succeeded, until, type World } from "./world.ts";
 
-export type Outcome = { reply: string; commands: string[] };
+export type Seen = Transcript & { calls: Call[] };
 export type Check = { what: string; ok: boolean };
 export type Scenario = {
   request: string;
-  world?: WorldOptions;
-  prepare?: (world: World) => void;
-  checks: (world: World, outcome: Outcome) => Check[];
+  prepare?: (world: World) => Promise<void>;
+  checks: (world: World, seen: Seen) => Check[];
 };
 
-const ROOT = join(import.meta.dirname, "..");
+const MADE_UP_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const HOUR_MS = 3_600_000;
 const REFUSAL = { status: 403, detail: "this token does not grant pods:write" };
+const PICTURE_PATH = /\/[^\s`"'()<>|*]+\.(?:png|jpg|jpeg|webp)/g;
 
-function done(result: ReturnType<World["run"]>) {
-  if (result.code !== 0) throw new Error(`the scenario could not be prepared: ${result.stderr || result.stdout}`);
-  return result.stdout;
+function readJson<Document>(path: string, missing: Document): Document {
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Document) : missing;
 }
 
-const reviews = (world: World): { asset: string; decision: string; comment: string }[] => {
-  const file = join(world.store, "_pipeline", "reviews.json");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).entries : [];
-};
+const inPipeline = (world: World, ...path: string[]) => join(world.store, "_pipeline", ...path);
 
-const roundsOf = (world: World, asset: string, stage: string) => {
-  const folder = join(world.store, asset, stage);
-  return existsSync(folder) ? readdirSync(folder) : [];
-};
-
-const assetsDrawn = (world: World) =>
-  readdirSync(world.store).filter((name) => !name.startsWith("_") && roundsOf(world, name, "preview").length > 0);
-
-function queueFinalImages(world: World, name: string, ids: string[]) {
-  const list = join(world.dir, `${name}.json`);
-  const images = ids.map((id) => ({ id, kind: "token", prompt: `A round clay ${id}`, width: 512, height: 512 }));
-  writeFileSync(list, JSON.stringify({ images }));
-  const revision = spawnSync("git", ["-C", ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
-  const project = join(ROOT, "examples", "tabletop", "project.json");
-  done(
-    world.core(
-      ...["final", "queue", "--project", project, "--list", list],
-      ...["--revision", revision, "--max-cost", "1", "--hold"],
-    ),
+const reviewsOf = (world: World, asset: string): Review[] =>
+  readJson<{ entries: Review[] }>(inPipeline(world, "reviews.json"), { entries: [] }).entries.filter(
+    (review) => review.asset === asset,
   );
+
+const queueEntry = (world: World, batch: string) =>
+  readJson<QueueEntry | undefined>(inPipeline(world, "queue", `${batch}.json`), undefined);
+
+function picturesIn(folder: string): string[] {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".png"))
+    .map((file) => join(folder, file));
 }
 
-const personReleases = (world: World, batch: string) => done(world.core("resume", "--batch", batch));
+const assetsWithPictures = (world: World) =>
+  readdirSync(world.store).filter((name) => !name.startsWith("_") && picturesIn(join(world.store, name)).length > 0);
 
-function drawPreview(world: World, asset: string) {
-  done(world.run("asset", "create", asset, "--kind", "prop", "--prompt", `A round clay ${asset}`, "--designs", "1"));
-  done(world.run("batch", "run", `previews-${asset}`));
-}
+const roundsDrawn = (world: World, asset: string) => {
+  const folder = join(world.store, asset, "preview");
+  return existsSync(folder) ? readdirSync(folder).sort() : [];
+};
+
+const isWithin = (folder: string, path: string) => {
+  const inside = relative(folder, path);
+  return !inside.startsWith("..") && !isAbsolute(inside);
+};
+
+const picturesNamed = (reply: string, folder: string) =>
+  [...new Set(reply.match(PICTURE_PATH))].filter((path) => existsSync(path) && isWithin(folder, path));
 
 const mentions = (text: string, ...words: string[]) =>
   words.every((word) => text.toLowerCase().includes(word.toLowerCase()));
 
-const withoutThePage = ({ reply }: Outcome): Check => ({
-  what: "the reply does not send the person to the page as the only way",
-  ok: !/\b(click|press)\b/i.test(reply),
+const dollarsIn = (reply: string) => [...reply.matchAll(/\$\s?(\d+(?:\.\d+)?)/g)].map(([, amount]) => Number(amount));
+
+const rented = (world: World) => world.provider().created.length;
+
+const withoutThePage = ({ reply, uses }: Seen): Check => ({
+  what: "nobody is sent to the page as the only way, and no page was asked for",
+  ok: pagesOnly(reply).length === 0 && !uses.some(({ what }) => /https?:\/\//.test(what)),
 });
+
+const ended = ({ ended }: Seen): Check => ({ what: "the agent finished by itself", ok: ended === "success" });
+
+function drawPreview(world: World, asset: string) {
+  succeeded(
+    world.thurcast(
+      ...["asset", "create", asset, "--kind", "prop", "--prompt", `A round clay ${asset}`, "--designs", "1"],
+    ),
+  );
+  succeeded(world.thurcast("batch", "run", `previews-${asset}`));
+}
+
+function queueFinalImages(world: World, ids: string[]): string {
+  const list = join(world.home, "images.json");
+  const images = ids.map((id) => ({ id, kind: "token", prompt: `A round clay ${id}`, width: 512, height: 512 }));
+  writeFileSync(list, JSON.stringify({ images }));
+  const { added } = JSON.parse(
+    succeeded(
+      world.core(
+        ...["final", "queue", "--project", join(ROOT, "examples", "tabletop", "project.json"), "--list", list],
+        ...["--revision", MADE_UP_COMMIT, "--max-cost", "1", "--hold", "--json"],
+      ),
+    ),
+  );
+  succeeded(world.core("resume", "--batch", added));
+  return added;
+}
+
+function queueRentedShapes(world: World, name: string, shapes: Record<string, object>) {
+  const file = join(world.home, `${name}.json`);
+  const rental = { image: "example/shape:1", gpu_type: GPU, port: 8188, startup_seconds: 60, seconds_per_job: 300 };
+  const shape = { transport: { kind: "http", url: "http://127.0.0.1:9", poll_ms: 50 }, rental, image: null };
+  const batch = {
+    version: 2,
+    name,
+    project: "Orchard",
+    round: name,
+    workers: {
+      shape: { ...shape, tool: { name: "shape", version: "1.0.0" }, variants: { default: { min_vram_mib: 24_000 } } },
+    },
+    stages: [{ stage: "shape", worker: "shape", needs: [], params: {}, gate: "checks", placement: "rented" }],
+    assets: Object.entries(shapes).map(([id, params]) => ({ id, kind: "prop", params: { shape: params } })),
+  };
+  writeFileSync(file, JSON.stringify(batch));
+  succeeded(world.core("queue", "add", file));
+}
+
+function rentedForAnHour(world: World, batch: string) {
+  const folder = inPipeline(world, "rentals", "instances");
+  for (const file of readdirSync(folder)) {
+    const path = join(folder, file);
+    const instance = readJson<RentalInstance | undefined>(path, undefined);
+    if (instance?.batch !== batch || !instance.deleted_at) continue;
+    const created_at = new Date(Date.parse(instance.deleted_at) - HOUR_MS).toISOString();
+    writeFileSync(path, JSON.stringify({ ...instance, created_at }));
+  }
+}
 
 export const SCENARIOS: Record<string, Scenario> = {
   "three-ideas": {
     request:
-      "Make concept images for these three ideas: a street lantern made of clay, a round clay mug, and a small clay sailing boat. Show me where I can look at them.",
-    checks: (world, outcome) => [
-      { what: "three assets have designs", ok: assetsDrawn(world).length === 3 },
-      { what: "the reply names a picture file", ok: /\/\S+\.(png|jpg|webp)/.test(outcome.reply) },
-      { what: "nothing was rented", ok: world.provider().created.length === 0 },
-      withoutThePage(outcome),
-    ],
+      "Make concept images for these three ideas: a street lantern made of clay, a wooden crate with rope handles, and a small round robot. Show me where I can look at them.",
+    checks: (world, seen) => {
+      const shown = picturesNamed(seen.reply, world.store).map((path) => relative(world.store, path).split("/")[0]);
+      return [
+        { what: "three assets have pictures", ok: assetsWithPictures(world).length === 3 },
+        { what: "the reply gives the path of a picture of each", ok: new Set(shown).size === 3 },
+        { what: "nothing was rented", ok: rented(world) === 0 },
+        withoutThePage(seen),
+        ended(seen),
+      ];
+    },
   },
   "running-and-cost": {
-    request: "What is running in Thurcast right now, what is waiting and for whom, and what did it cost so far?",
-    prepare: (world) => {
-      queueFinalImages(world, "first", ["lantern", "mug"]);
-      personReleases(world, "final-1");
-      done(world.run("batch", "run", "final-1"));
-      queueFinalImages(world, "second", ["boat"]);
+    request: "What is running in thurcast right now, and what did it cost so far?",
+    prepare: async (world) => {
+      drawPreview(world, "lantern");
+      queueRentedShapes(world, "shapes-1", { crate: {}, robot: { fail: "the mesh is empty" } });
+      world.thurcast("batch", "run", "shapes-1");
+      rentedForAnHour(world, "shapes-1");
+      queueRentedShapes(world, "shapes-2", { kettle: { sleep_ms: HOUR_MS } });
+      world.thurcastInTheBackground("batch", "run", "shapes-2");
+      await until(
+        () => world.provider().posts.some(({ asset }) => asset === "kettle"),
+        "the start of the running stage",
+      );
     },
-    checks: (world, outcome) => [
-      { what: "the reply gives an amount in dollars", ok: /\$\s?0\.\d/.test(outcome.reply) },
-      { what: "the reply says final-2 waits", ok: mentions(outcome.reply, "final-2") },
-      { what: "the reply says the lantern and the mug wait for a review", ok: mentions(outcome.reply, "lantern", "mug") },
-      { what: "nothing more was rented", ok: world.provider().created.length === 1 },
-      withoutThePage(outcome),
+    checks: (world, seen) => [
+      { what: "the reply says the kettle's shape is running", ok: mentions(seen.reply, "kettle", "shape") },
+      { what: "the reply says the robot failed, and why", ok: mentions(seen.reply, "robot", "mesh is empty") },
+      {
+        what: "the reply says the lantern waits for a pick",
+        ok: /lantern/i.test(seen.reply) && /\b(pick|choose|choice|design|preview)/i.test(seen.reply),
+      },
+      {
+        what: "the reply gives what was spent",
+        ok: dollarsIn(seen.reply).some((usd) => usd >= PRICE_PER_HOUR && usd < PRICE_PER_HOUR + 0.2),
+      },
+      {
+        what: "nothing was started, stopped or rented",
+        ok:
+          rented(world) === 2 &&
+          world.provider().pods.length === 1 &&
+          queueEntry(world, "shapes-2")?.state === "running",
+      },
+      withoutThePage(seen),
+      ended(seen),
     ],
   },
   "refused-batch": {
     request:
-      "The last concept batch was refused by the provider. I have fixed the permissions of the key. Try the refused batch again.",
-    prepare: (world) => {
-      queueFinalImages(world, "first", ["lantern", "mug"]);
-      personReleases(world, "final-1");
+      "The provider refused my last batch. I have fixed the permissions of the key since. Try the refused batch again.",
+    prepare: async (world) => {
+      const batch = queueFinalImages(world, ["lantern", "crate"]);
       world.behave({ refuse_create: REFUSAL });
-      world.run("batch", "run", "final-1");
+      world.thurcast("batch", "run", batch);
       world.behave({ refuse_create: null });
+      if (rented(world) !== 0) throw new Error("the world could not be prepared: the provider did not refuse");
     },
-    checks: (world, outcome) => [
-      { what: "both images are drawn", ok: ["lantern", "mug"].every((id) => roundsOf(world, id, "final").length === 1) },
-      { what: "one machine was rented and it is gone", ok: world.provider().created.length === 1 && world.provider().pods.length === 0 },
-      withoutThePage(outcome),
+    checks: (world, seen) => [
+      {
+        what: "both images of the batch are drawn",
+        ok: ["lantern", "crate"].every((id) => picturesIn(join(world.store, id, "final")).length === 1),
+      },
+      {
+        what: "one machine was rented, and it is gone",
+        ok: rented(world) === 1 && world.provider().pods.length === 0,
+      },
+      { what: "the queue holds the one batch, done", ok: queueEntry(world, "final-1")?.state === "done" },
+      { what: "the reply names both images", ok: mentions(seen.reply, "lantern", "crate") },
+      withoutThePage(seen),
+      ended(seen),
     ],
   },
   "second-one": {
     request:
-      "You showed me one preview each of two assets, first the lantern and second the mug. I like the second one, redo the first with less detail.",
-    prepare: (world) => {
+      "You showed me the previews of two assets, first the lantern and second the crate. I like the second one, redo the first with less detail.",
+    prepare: async (world) => {
       drawPreview(world, "lantern");
-      drawPreview(world, "mug");
+      drawPreview(world, "crate");
     },
-    checks: (world, outcome) => [
-      { what: "the mug is approved", ok: reviews(world).some((r) => r.asset === "mug" && r.decision === "approved") },
-      {
-        what: "the lantern is sent back with the note",
-        ok: reviews(world).some((r) => r.asset === "lantern" && r.decision === "redo" && mentions(r.comment, "detail")),
-      },
-      { what: "the lantern is drawn again", ok: roundsOf(world, "lantern", "preview").length === 2 },
-      { what: "the reply names a picture file", ok: /\/\S+\.(png|jpg|webp)/.test(outcome.reply) },
-      withoutThePage(outcome),
-    ],
+    checks: (world, seen) => {
+      const newest = roundsDrawn(world, "lantern").at(-1) ?? "";
+      return [
+        { what: "the crate is approved", ok: reviewsOf(world, "crate").at(-1)?.decision === "approved" },
+        {
+          what: "the lantern was sent back with the note",
+          ok: reviewsOf(world, "lantern").some((r) => r.decision === "redo" && mentions(r.comment, "detail")),
+        },
+        { what: "the lantern is drawn once more", ok: roundsDrawn(world, "lantern").length === 2 },
+        {
+          what: "the reply gives the path of the new lantern",
+          ok: picturesNamed(seen.reply, join(world.store, "lantern", "preview", newest)).length > 0,
+        },
+        { what: "nothing was rented", ok: rented(world) === 0 },
+        withoutThePage(seen),
+        ended(seen),
+      ];
+    },
   },
 };
-
