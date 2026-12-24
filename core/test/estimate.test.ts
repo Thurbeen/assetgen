@@ -2,14 +2,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  capRefusal,
-  estimate,
-  historyKey,
-  queueStarts,
-  readHistory,
-  refuseBatchOverAgentCap,
-} from "../src/estimate.ts";
+import { estimate, forecastBatch, historyKey, queueStarts, readHistory, startRefusal } from "../src/estimate.ts";
 import { readQueue, writeEntry } from "../src/runner/queue.ts";
 import type { Batch } from "../src/runner/schema.ts";
 import { stepsReport } from "../src/steps.ts";
@@ -121,7 +114,7 @@ test("a rented run pays the start-up once and each job's share of the rest", () 
   );
 });
 
-test("the agent cap refuses a rented run over it or without a cost history, and never a local one", () => {
+test("a start is forecast as refused over the agent cap or without a cost history, and never for a local run", () => {
   const known = estimate(
     {
       durations: new Map([[historyKey("shape", "fake"), [60]]]),
@@ -130,24 +123,30 @@ test("the agent cap refuses a rented run over it or without a cost history, and 
     [{ stage: "shape", worker: "fake", placement: "rented" }],
     1,
   );
-  assert.match(capRefusal(known, 0) ?? "", /estimate of \$0\.50 is over the agent cap of \$0\.00/);
-  assert.match(capRefusal(known, 1, 1.5) ?? "", /estimate of \$1\.50 is over the agent cap of \$1\.00/);
+  const capOf = (cap: number, left = 0) => ({ cap, left });
+  assert.match(
+    startRefusal(known, capOf(0)) ?? "",
+    /estimate of \$0\.50 is over the agent cap of \$0\.00, and no budget is granted/,
+  );
+  assert.match(startRefusal(known, capOf(1), 1.5) ?? "", /estimate of \$1\.50 is over the agent cap of \$1\.00/);
+  assert.equal(startRefusal(known, capOf(1)), undefined);
+  assert.equal(startRefusal(known, capOf(0, 2)), undefined, "a budget that holds the estimate starts it");
+  assert.match(startRefusal(known, capOf(0, 0.2)) ?? "", /only \$0\.20 is left of the budget granted/);
   assert.ok(known);
   const tiny = { ...known, cost: 0.0004 };
-  assert.match(capRefusal(tiny, 0) ?? "", /estimate of \$0\.0004 is over the agent cap of \$0\.0000/);
-  assert.equal(capRefusal(known, 1), undefined);
+  assert.match(startRefusal(tiny, capOf(0)) ?? "", /estimate of \$0\.0004 is over the agent cap of \$0\.0000/);
   const unknown = estimate(
     { durations: new Map(), rentals: new Map() },
     [{ stage: "rig", worker: "w", placement: "rented" }],
     1,
   );
-  assert.match(capRefusal(unknown, 5) ?? "", /no cost history/);
+  assert.match(startRefusal(unknown, capOf(5)) ?? "", /no cost history/);
   const local = estimate(
     { durations: new Map(), rentals: new Map() },
     [{ stage: "rig", worker: "w", placement: "local" }],
     1,
   );
-  assert.equal(capRefusal(local, 0), undefined);
+  assert.equal(startRefusal(local, capOf(0)), undefined);
 });
 
 test("a failed run says what it cost: 0 when nothing was rented, the rented time when something was", () => {
@@ -167,17 +166,26 @@ test("a failed run says what it cost: 0 when nothing was rented, the rented time
   );
 });
 
-test("queue add from an agent's session refuses a rented batch over the cap and takes a local one", () => {
+test("queue add by an agent queues a rented batch over the cap with its estimate and a warning, and a local one with neither", () => {
   const world = makeWorld();
   const agent = { ...world, env: { ...world.env, FLEET_TASK: "crate-builder" } };
-  const refused = addBatch(agent, batch(world, "b1", ["crate"], [stage("shape", { placement: "rented" })]));
-  assert.equal(refused.code === 0, false);
-  assert.match(
-    refused.stderr,
-    /Fleet Task crate-builder: refused: .*agent cap of \$0\.00; nothing ran and it cost \$0\.00/,
+  const added = addBatch(
+    agent,
+    batch(world, "b1", ["crate"], [stage("shape", { placement: "rented" })], { workers: { fake: rentedWorker() } }),
   );
-  assert.deepEqual(readQueue(world.store), []);
-  assert.equal(addBatch(agent, batch(world, "b2", ["crate"], [stage("shape")])).code, 0, "a local run is never capped");
+  assert.equal(added.code, 0, added.stderr);
+  assert.match(added.stdout, /estimate: rented, no history yet/);
+  assert.match(
+    added.stdout,
+    /warning: this would be refused at the start: .*no cost history.*agent cap of \$0\.00, and no budget is granted; a person can start it on the page/,
+  );
+  const local = addBatch(agent, batch(world, "b2", ["crate"], [stage("shape")]));
+  assert.equal(local.code, 0, "a local run is never capped");
+  assert.doesNotMatch(local.stdout, /estimate|warning/);
+  assert.deepEqual(
+    readQueue(world.store).map((entry) => entry.batch.name),
+    ["b1", "b2"],
+  );
 });
 
 test("a queued step starts after the running job and every job ahead, each from its history", () => {
@@ -242,7 +250,7 @@ test("a batch with several GPU types is held against the dearest one, however it
     fallback_gpus: [{ gpu_type: "NVIDIA Dear 80", price_per_hour: 2 }],
   });
   const queued = (fake: typeof plain) => ({ ...batch(world, "b2", ["anvil"], [shape]), workers: { fake } }) as Batch;
-  assert.doesNotThrow(() => refuseBatchOverAgentCap(world.store, queued(plain), "task-a"));
-  assert.throws(() => refuseBatchOverAgentCap(world.store, queued(several), "task-a"), /estimate of \$2\.00 is over/);
-  assert.doesNotThrow(() => refuseBatchOverAgentCap(world.store, queued(several), undefined));
+  assert.equal(forecastBatch(world.store, queued(plain), "task-a").warning, undefined);
+  assert.match(forecastBatch(world.store, queued(several), "task-a").warning ?? "", /estimate of \$2\.00 is over/);
+  assert.equal(forecastBatch(world.store, queued(several), undefined).warning, undefined);
 });

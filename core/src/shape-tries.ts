@@ -4,7 +4,7 @@ import type { BatchBTemplate } from "./gate-2.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { isProduced, loadManifest } from "./runner/plan.ts";
-import { refuseBatchOverAgentCap } from "./estimate.ts";
+import { forecastBatch, type StartForecast } from "./estimate.ts";
 import { readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
 import type { QueueEntry, Worker } from "./runner/schema.ts";
@@ -83,7 +83,7 @@ function queuedBatchB(store: string, asset: string): QueueEntry {
 export function approveWinner(
   store: string,
   { asset, round, pick, by, comment, agentTask }: WinnerApproval,
-): { review: Review; queued: QueueEntry; winner: number } {
+): { review: Review; queued: QueueEntry; winner: number } & StartForecast {
   const manifest = loadManifest(store, asset);
   const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, WINNER_STAGE);
   if (!record || !isProduced(record))
@@ -131,7 +131,7 @@ export function approveWinner(
     },
     "batch B",
   );
-  refuseBatchOverAgentCap(store, batch, agentTask);
+  const forecast = forecastBatch(store, batch, agentTask);
   const queued: QueueEntry = { ...entry, state: "queued", batch };
   writeEntry(store, queued);
   const review = recordReview(
@@ -147,5 +147,5 @@ export function approveWinner(
     new Date(),
     { choosesOne: true },
   );
-  return { review, queued, winner };
+  return { review, queued, winner, ...forecast };
 }

@@ -29,7 +29,7 @@ export const NOTES: Note[] = [
   },
   {
     title: "What stops an agent",
-    text: "Anything that would rent over the agent cap, or has no estimate, answers 409, and a person confirms it in the app with the estimate. Rentals switch on only in the app.",
+    text: "The agent cap is per machine and is checked when a run asks for one: a run an agent started rents no machine over it. What queues work answers with the estimate and a warning when that start would be refused, and a person can start it on the page. Rentals switch on only in the app.",
   },
   {
     title: "What changes live",
@@ -42,7 +42,8 @@ const REVIEWS_FILE = "_pipeline/reviews.json";
 const PIPELINE_PAGES = ["/settings/pipeline"];
 const FLEET = "needs fleet.control in the dashboard config, the page's x-thurcast-fleet header and an allowed login";
 const PERSON = "a person only: the page's x-thurcast-fleet header and an allowed login";
-const AGENT_CAP = "409 for an agent over the rental cap or with no estimate";
+const AGENT_CAP =
+  "an agent's answer carries a warning when its run would be refused a machine: the agent cap is checked when a machine is rented";
 
 const entry = (
   id: string,

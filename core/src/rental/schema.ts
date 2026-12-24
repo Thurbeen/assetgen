@@ -144,7 +144,7 @@ const RentalSettings = Type.Object(
       Type.Number({
         minimum: 0,
         description:
-          "the most one run started by an agent may be estimated to cost on rented GPUs, in USD; 0 when absent, so an agent never starts a rental on its own; local runs are never capped",
+          "the most a machine that an agent's run asks for may be projected to cost, in USD, checked before every request for one; 0 when absent, so an agent never starts a rental on its own; local runs are never capped",
       }),
     ),
     minComputeShare: Type.Optional(
@@ -283,6 +283,17 @@ export const RentalInstance = Type.Object(
       }),
     ),
     ended: Type.Optional(InstanceEnd),
+    started_by: Type.Optional(
+      Type.Union(
+        [
+          Type.Object({ kind: Type.Literal("person"), who: Type.String() }, closed),
+          Type.Object({ kind: Type.Literal("agent"), name: Type.String() }, closed),
+        ],
+        {
+          description: "who started the run that asked for the instance; absent on a record from before this was kept",
+        },
+      ),
+    ),
     jobs: Type.Integer({ minimum: 0, description: "jobs that ran to a result on the instance" }),
     sampled: Type.Object(
       { model_load: Seconds, compute: Seconds, waiting: Seconds },

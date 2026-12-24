@@ -3,6 +3,8 @@ import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { envVar, NAME } from "./compat.ts";
 import { decidedBy } from "./decided-by.ts";
+import { forecastLines, forecastOf } from "./estimate.ts";
+import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "./run-starter.ts";
 import { ContractError } from "./contract.ts";
 import { dryRun } from "./rental/dry-run.ts";
 import { rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
@@ -13,7 +15,7 @@ import { approveWinner } from "./shape-tries.ts";
 import { checkPipeline, PipelineRefused, pipelineOf, savePipeline } from "./pipeline.ts";
 import { pipelineLines } from "./pipeline-cli.ts";
 import { assertRunnerStore, initStore, Refusal } from "./runner/queue.ts";
-import { queueBatch, resumeCapped, runLines, runLocally } from "./runner/local.ts";
+import { queueBatch, resumeWithForecast, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
@@ -59,7 +61,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      --any-gpu asks for every listed type that runs the model, cheapest first;
                      the machine runs the worker of the pushed commit SHA, this checkout's
                      when absent. The model's own rewriter expands each prompt first;
-                     --as-written draws them as they are. --hold queues it stopped, over any agent cap: nothing
+                     --as-written draws them as they are. --hold queues it stopped: nothing
                      runs until it is released, by resume or on the Pipeline page
   dense queue --project FILE --list FILE [--seeds N,N] [--resolution 1024|1536]
               [--triangles N] [--gpu TYPE] [--max-cost USD] [--revision SHA] [--hold]
@@ -172,6 +174,8 @@ if (process.argv[2] === "check") {
   process.exit(await runCheck(process.argv.slice(3)));
 }
 
+takeRunStarter(process.env);
+
 const { values, positionals } = options();
 if (values.help) {
   console.log(USAGE);
@@ -180,7 +184,7 @@ if (values.help) {
 const [command, ...rest] = positionals;
 
 const store = values.store ?? (envVar(process.env, "STORE") || undefined);
-const agentTask = process.env.FLEET_TASK ? `Fleet Task ${process.env.FLEET_TASK}` : undefined;
+const agentTask = process.env.FLEET_TASK ? `Fleet Task ${process.env.FLEET_TASK}` : COMMAND_LINE_AGENT;
 if (!store) refuse("no store: pass --store PATH or set THURCAST_STORE");
 if (!statSync(store, { throwIfNoEntry: false })?.isDirectory()) refuse(`--store ${store} is not a folder`);
 const bulk = values.bulk ?? (process.env[BULK_ROOT_VARIABLE] || undefined) ?? bulkRootFromConfig(store);
@@ -225,9 +229,10 @@ async function main(): Promise<number> {
   }
   if (command === "queue" && rest.length === 2 && rest[0] === "add") {
     const file = rest[1] as string;
-    const entry = queueBatch(store as string, readBatchFile(file), file, agentTask);
-    print({ added: entry.batch.name, state: entry.state }, () => [
+    const { queued: entry, ...forecast } = queueBatch(store as string, readBatchFile(file), file, agentTask);
+    print({ added: entry.batch.name, state: entry.state, ...forecast }, () => [
       `added batch ${entry.batch.name}: ${entry.batch.assets.length} assets, stages ${entry.batch.stages.map((s) => s.stage).join(", ")}`,
+      ...forecastLines(forecast),
     ]);
     return 0;
   }
@@ -253,10 +258,11 @@ async function main(): Promise<number> {
   }
   if (command === "resume" && rest.length === 0) {
     if (!values.batch) refuse("resume needs --batch NAME");
-    const resumed = await resumeCapped(store as string, values.batch, agentTask);
-    print({ resumed: values.batch, jobs: resumed }, () => [
-      ...resumed.map((job) => `resumed  ${job.asset}  ${job.stage}  ${job.round}`),
+    const { jobs, ...forecast } = await resumeWithForecast(store as string, values.batch, agentTask);
+    print({ resumed: values.batch, jobs, ...forecast }, () => [
+      ...jobs.map((job) => `resumed  ${job.asset}  ${job.stage}  ${job.round}`),
       `batch ${values.batch}: the next run starts its stopped jobs again`,
+      ...forecastLines(forecast),
     ]);
     return 0;
   }
@@ -286,6 +292,7 @@ async function main(): Promise<number> {
   if (command === "run" && rest.length === 0) {
     const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`), {
       waitForGpu: values["wait-for-gpu"],
+      startedBy: agentNamed(agentTask),
     });
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
@@ -295,6 +302,7 @@ async function main(): Promise<number> {
     const queued = await queueFinalImages(store as string, values, agentTask, refuse);
     print(queued, () => [
       `added batch ${queued.added}: ${queued.assets.length} final images; run --dry-run --batch ${queued.added} shows what it would cost`,
+      ...forecastLines(queued),
     ]);
     return 0;
   }
@@ -318,16 +326,17 @@ async function main(): Promise<number> {
     if (values.seed !== undefined && !/^[1-9][0-9]*$/.test(values.seed))
       refuse(`--seed ${values.seed} is not a seed number`);
     const seed = values.seed === undefined ? undefined : Number(values.seed);
-    const { queued } = approveGate2(store as string, {
+    const { queued, ...answer } = approveGate2(store as string, {
       asset,
       round,
       seed,
       by: values.by ?? decidedBy(agentTask),
       batchB: readBatchFile(template) as BatchBTemplate,
-      ...(agentTask ? { agentTask } : {}),
+      agentTask,
     });
-    print({ approved: asset, seed, queued: queued.batch.name }, () => [
+    print({ approved: asset, seed, queued: queued.batch.name, ...forecastOf(answer) }, () => [
       `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} queued`,
+      ...forecastLines(answer),
     ]);
     return 0;
   }
@@ -370,15 +379,16 @@ async function main(): Promise<number> {
     const [, asset, round] = rest as [string, string, string];
     if (values.try !== undefined && !/^[1-9][0-9]*$/.test(values.try))
       refuse(`--try ${values.try} is not a try number`);
-    const { winner, queued } = approveWinner(store as string, {
+    const { winner, queued, ...answer } = approveWinner(store as string, {
       asset,
       round,
       pick: values.try === undefined ? undefined : Number(values.try),
       by: values.by ?? decidedBy(agentTask),
-      ...(agentTask ? { agentTask } : {}),
+      agentTask,
     });
-    print({ approved: asset, winner, queued: queued.batch.name }, () => [
+    print({ approved: asset, winner, queued: queued.batch.name, ...forecastOf(answer) }, () => [
       `the winner of ${asset} approved: try ${winner} is textured in batch ${queued.batch.name}`,
+      ...forecastLines(answer),
     ]);
     return 0;
   }

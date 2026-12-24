@@ -23,7 +23,7 @@
         "agentCap": {
           "type": "number",
           "minimum": 0,
-          "description": "the most one run started by an agent may be estimated to cost on rented GPUs, in USD; 0 when absent, so an agent never starts a rental on its own; local runs are never capped"
+          "description": "the most a machine that an agent's run asks for may be projected to cost, in USD, checked before every request for one; 0 when absent, so an agent never starts a rental on its own; local runs are never capped"
         },
         "minComputeShare": {
           "type": "number",

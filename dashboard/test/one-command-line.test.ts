@@ -439,13 +439,19 @@ describe("batch add --hold queues a batch that only a release starts", () => {
     assert.deepEqual(started(at.world), ["lantern/concept"]);
   });
 
-  test("a batch over the agent cap is refused, held it is queued, and an agent cannot release it", async (t) => {
+  test("an agent queues or releases a batch over the agent cap with a warning, and its dry run says it rents nothing", async (t) => {
     const at = emptyProject();
-    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES }));
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, agentCap: 0 }));
     const file = fileOf("shapes.json", rentedBatch("shapes", ["crate"]));
-    assert.equal(refusal(at, "batch", "add", file).code, 1);
     assert.match(lines(at, "batch", "add", file, "--hold"), /batch shapes: on hold.*thurcast batch resume shapes/);
-    assert.match(refusal(at, "batch", "resume", "shapes").error, /agent cap/);
+    assert.match(lines(at, "batch", "resume", "shapes"), /warning: this would be refused at the start.*agent cap/);
+    const plan = answer<DryRunReport>(at, "batch", "run", "shapes", "--dry-run");
+    assert.match(
+      plan.problems.join("\n"),
+      /a run an agent starts rents no machine for shape.*agent cap of \$0\.00 per machine/,
+    );
+    const other = fileOf("other.json", rentedBatch("other", ["barrel"]));
+    assert.match(lines(at, "batch", "add", other), /batch other: queued\n(.*\n)*warning: this would be refused/);
   });
 });
 

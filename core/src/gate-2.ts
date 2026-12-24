@@ -1,7 +1,7 @@
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { fileWithinRound, loadManifest } from "./runner/plan.ts";
-import { refuseBatchOverAgentCap } from "./estimate.ts";
+import { forecastBatch, type StartForecast } from "./estimate.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { recordReview } from "./runner/reviews.ts";
@@ -34,7 +34,7 @@ function kindOf(store: string, asset: string): string {
 export function approveGate2(
   store: string,
   { asset, round, seed, by, comment, batchB, agentTask }: Gate2Approval,
-): { review: Review; queued: QueueEntry } {
+): { review: Review; queued: QueueEntry } & StartForecast {
   const textured = texturedTry(store, asset);
   if (textured)
     throw new Refusal(
@@ -83,7 +83,7 @@ export function approveGate2(
     );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch B for ${asset} is refused: ${problems.join("; ")}`);
-  refuseBatchOverAgentCap(store, batch, agentTask);
+  const forecast = forecastBatch(store, batch, agentTask);
   const review = recordReview(
     store,
     {
@@ -97,8 +97,8 @@ export function approveGate2(
     new Date(),
     { choosesOne: true },
   );
-  if (!earlier) return { review, queued: addToQueue(store, batch, "batch B") };
+  if (!earlier) return { review, queued: addToQueue(store, batch, "batch B"), ...forecast };
   const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
   writeEntry(store, queued);
-  return { review, queued };
+  return { review, queued, ...forecast };
 }

@@ -5,6 +5,8 @@ import { ensureStoreId, storeIdOf } from "../runner/queue.ts";
 import type { Batch, BatchState } from "../runner/schema.ts";
 import { JobFailure, type Transferred } from "../runner/transport.ts";
 import { batchLimitName, fallbacksOf, gpuChoicesOf, overCeiling, projectedSeconds, usd } from "./budget.ts";
+import { atLeastAsBefore } from "../estimate.ts";
+import { askToRent, giveBack, settle, type Starter, UNKNOWN_STARTER } from "./allowance.ts";
 import { accountKey, accountOfRecord, accountsOf, orderedAccounts } from "./accounts.ts";
 import {
   billedSeconds,
@@ -23,6 +25,7 @@ import { lookupSecret } from "./keychain.ts";
 import { missingSecret } from "./secrets.ts";
 import type { GpuSample, RentalAccount, RentalInstance, RentalSettings, RentalSpec, RentalWait } from "./schema.ts";
 import {
+  agentCapOf,
   connect,
   gpuRetryMs,
   gpuWaitSeconds,
@@ -157,6 +160,7 @@ export type RentalsOptions = {
   warn: (message: string) => void;
   publish?: (event: RunnerEvent) => Promise<void>;
   waitForGpu?: boolean;
+  startedBy?: Starter;
 };
 
 const stateOf = (record: RentalInstance) =>
@@ -168,7 +172,14 @@ const stateOf = (record: RentalInstance) =>
         ? "starting"
         : "requested";
 
-export function openRentals({ store, env, warn, publish: publishNow, waitForGpu = false }: RentalsOptions) {
+export function openRentals({
+  store,
+  env,
+  warn,
+  publish: publishNow,
+  waitForGpu = false,
+  startedBy = UNKNOWN_STARTER,
+}: RentalsOptions) {
   let published = Promise.resolve();
   const publish = (event: RunnerEvent) => {
     if (publishNow)
@@ -322,7 +333,9 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
   }
 
   function closeNow(record: RentalInstance, ended: InstanceEnd) {
-    save({ ...record, deleted_at: new Date().toISOString(), ended });
+    const closed = { ...record, deleted_at: new Date().toISOString(), ended };
+    save(closed);
+    settle(store, closed.name, costOf(closed, Date.now()), trouble);
     account(record);
   }
 
@@ -331,6 +344,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     record.deleted_at = onDisk?.deleted_at ?? deletedAt;
     record.ended = onDisk?.deleted_at ? (onDisk.ended ?? ended) : ended;
     save(record);
+    settle(store, record.name, costOf(record, Date.now()), trouble);
     account(record);
   }
 
@@ -678,12 +692,22 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       return spec.fallback_gpus ? { passed: overEverywhere, why: "not asked" } : { stop: overEverywhere };
     const overAccount = overAny(ceilingsOf(group, account), projected);
     if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain`, why: "not asked" };
+    const name =
+      earlier?.name ??
+      `${instancePrefix(ensureStoreId(store))}${group.batch.name}-${group.worker.replace(NOT_A_NAME_CHARACTER, "-")}-${Date.now().toString(36)}`;
+    const asked = {
+      record: name,
+      batch: group.batch.name,
+      projected: startedBy.kind === "person" ? projected : atLeastAsBefore(store, { ...group, jobs }, projected),
+      startedBy,
+      agentCap: agentCapOf(store),
+    };
+    const answer = askToRent(store, asked);
+    if (!answer.allowed) return spec.fallback_gpus ? { passed: answer.why, why: "not asked" } : { stop: answer.why };
 
     const record: RentalInstance = {
       version: 2,
-      name:
-        earlier?.name ??
-        `${instancePrefix(ensureStoreId(store))}${group.batch.name}-${group.worker.replace(NOT_A_NAME_CHARACTER, "-")}-${Date.now().toString(36)}`,
+      name,
       provider: provider.name,
       ...(rentals.accounts === undefined ? {} : { account: account.id }),
       id: null,
@@ -695,6 +719,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       gpu_count: count,
       price_per_hour: pricePerHour,
       projected_seconds: seconds,
+      started_by: startedBy,
       created_at: new Date().toISOString(),
       running_at: null,
       deleted_at: null,
@@ -761,8 +786,10 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         return { held: `no instance was created: ${error.message}`, record };
       }
       if ((error instanceof OutOfStock && left === 0) || isTooSoon) {
-        if (earlier) writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
-        else close(record, "refused", record.created_at);
+        if (earlier) {
+          writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
+          giveBack(store, record.name, trouble);
+        } else close(record, "refused", record.created_at);
         return { passed: error.message, why: "ask again", record };
       }
       close(record, "refused", left === 0 ? record.created_at : undefined);

@@ -21,7 +21,7 @@ type AccountStatus = { id: string; provider: string; enabled: boolean; ceiling: 
 type RentalStatus = { enabled: boolean; ceiling: number | null; spent: number; accounts: AccountStatus[] };
 
 const SECOND_KEY = "second-test-key";
-const SETTINGS = { enabled: true, ceiling: 100, pollMs: 10 };
+const SETTINGS = { enabled: true, ceiling: 100, agentCap: 100, pollMs: 10 };
 
 const account = (id: string, provider: Provider, more: Partial<Account> = {}): Account => ({
   id,

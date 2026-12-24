@@ -11,8 +11,6 @@ import {
   startProvider,
   writeSettings,
 } from "../../core/test/rental/support.ts";
-import { AGENT_CAP_REFUSED, OVER_THE_AGENT_CAP } from "../../core/src/estimate.ts";
-import { withCapAdvice } from "../src/cap-advice.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
 import {
   answer,
@@ -81,7 +79,7 @@ describe("an asset, a project and the settings are described in the lines for a 
   test("settings get gives rentals, the ceiling, the agent cap and each project's folders", () => {
     writeSettings(at.world, { enabled: true, ceiling: 5 });
     const said = lines(at, "settings", "get");
-    assert.match(said, /rentals\s+on, ceiling \$5\.00, agent cap \$0\.00 per run/);
+    assert.match(said, /rentals\s+on, ceiling \$5\.00, agent cap \$0\.00 per machine/);
     assert.match(said, /key\s+unavailable/);
     assert.ok(said.includes(`store ${at.world.store}, no bulk folder`), said);
     assert.ok(said.includes(at.config), said);
@@ -143,20 +141,16 @@ describe("errors name the fix", () => {
     assert.match(missing.stderr, /cannot be read.*\/nonexistent\/dashboard\.json.*thurcast project create ID/);
   });
 
-  test("a cap refusal says what lets the work go on, for its command and its cause", async (t) => {
+  test("work over the agent cap is queued, and its warning says what lets it start", async (t) => {
     const at = emptyProject();
-    writeSettings(at.world, enabled(await startProvider(t), { prices: { [RTX_4090]: PRICE_PER_HOUR } }));
+    writeSettings(at.world, enabled(await startProvider(t), { prices: { [RTX_4090]: PRICE_PER_HOUR }, agentCap: 0 }));
     const file = fileOf("shapes.json", rentedBatch("shapes", ["crate"]));
-    const added = refusal(at, "batch", "add", file).error;
-    assert.match(added, /no cost history yet.*To go on: the same command with --hold queues it for a person/);
-    assert.doesNotMatch(added, /raise rentals\.agentCap/);
-    answer(at, "batch", "add", file, "--hold");
-    const resumed = refusal(at, "batch", "resume", "shapes").error;
-    assert.match(resumed, /To go on: a person can do this in the app$/);
-    assert.match(
-      withCapAdvice("batch add", `refused: the estimate of $0.50 ${OVER_THE_AGENT_CAP} $0.10; ${AGENT_CAP_REFUSED}`),
-      /or raise rentals\.agentCap in the store's settings$/,
-    );
+    const other = fileOf("others.json", rentedBatch("others", ["crate"]));
+    const warningOf = (...words: string[]) => answer<{ warning?: string }>(at, ...words).warning;
+    const toGoOn = /no cost history yet.*; a person can start it on the page$/;
+    assert.match(warningOf("batch", "add", file) ?? "", toGoOn);
+    assert.equal(warningOf("batch", "add", other, "--hold"), undefined, "a batch on hold starts nothing");
+    assert.match(warningOf("batch", "resume", "others") ?? "", toGoOn);
   });
 
   test("a store that is gone is refused by name, whichever command reads it", () => {

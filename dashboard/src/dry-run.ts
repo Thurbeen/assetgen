@@ -1,6 +1,6 @@
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
-import { usd } from "../../core/src/estimate.ts";
+import { machineRefusal, usd } from "../../core/src/estimate.ts";
 import { gpuChoicesOf, overCeiling } from "../../core/src/rental/budget.ts";
 import type { RentalSpec } from "../../core/src/rental/schema.ts";
 import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
@@ -114,14 +114,16 @@ function planOf(store: string, spending: Spending, entry: QueueEntry, labels: La
   const starts = stagesToStart(batch, plans, labels).filter(
     ({ stage }) => !refused.some(({ rental }) => rental.stages.includes(stage)),
   );
+  const fitting = machines.filter(({ refusal }) => refusal === undefined).map(({ rental }) => rental);
   return {
     stages: starts,
     rentals: machines.map(({ rental }) => rental),
-    fitting: machines.filter(({ refusal }) => refusal === undefined).map(({ rental }) => rental),
+    fitting,
     problems: [
       ...refused.map(
         ({ rental, refusal }) => `batch ${batch.name} rents no machine for ${rental.stages.join(", ")}: ${refusal}`,
       ),
+      ...fitting.flatMap((rental) => machineRefusal(store, rental, rental.projected_cost) ?? []),
       ...(unpriced ? [`the cost of batch ${batch.name} is not known, so no limit was checked: ${unpriced}`] : []),
     ],
     usesTheGpu: starts.some(({ stage }) => ["local", "auto"].includes(placeOf(batch, stage))),
@@ -214,7 +216,7 @@ export function dryRunLines(plan: DryRunReport): string[] {
     ...plan.rentals.map(rentalRow),
     row(
       "spend",
-      `${usd(plan.spent)} spent, ${plan.ceiling === null ? "no ceiling" : `ceiling ${usd(plan.ceiling)}`}, agent cap ${usd(plan.agent_cap)} per run, rentals ${plan.rentals_on ? "on" : "off"}`,
+      `${usd(plan.spent)} spent, ${plan.ceiling === null ? "no ceiling" : `ceiling ${usd(plan.ceiling)}`}, agent cap ${usd(plan.agent_cap)} per machine, rentals ${plan.rentals_on ? "on" : "off"}`,
     ),
     ...(plan.would_refuse ? [row("would refuse", plan.would_refuse)] : []),
     ...plan.problems.filter((problem) => problem !== plan.would_refuse).map((problem) => row("problem", problem)),

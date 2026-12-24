@@ -36,6 +36,7 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { defaultPipelineState } from "./pipeline.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
+import { takeRunStarter } from "../../core/src/run-starter.ts";
 import { startRun } from "./runs.ts";
 import { thumbnail } from "./thumbnail.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
@@ -693,6 +694,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
 }
 
 if (import.meta.main) {
+  takeRunStarter(process.env);
   const { values } = parseArgs({
     options: {
       config: { type: "string" },

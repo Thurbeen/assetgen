@@ -60,7 +60,7 @@ test("run only this stage queues that stage for that asset alone, and exactly th
   assert.equal(cli(world, "run").code, 0);
   assert.equal(started(world).length, 4);
 
-  const entry = queueStageOnly(world.store, { asset: "lantern", stage: "retopo" }, undefined);
+  const { queued: entry } = queueStageOnly(world.store, { asset: "lantern", stage: "retopo" }, undefined);
   assert.deepEqual(
     entry.batch.assets.map((a) => a.id),
     ["lantern"],

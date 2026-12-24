@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -34,13 +35,13 @@ const storeWithGrant = async (amount = 5, hours = 8) => {
   return store;
 };
 
-test("without a grant an agent rents nothing over the cap, and the refusal names the command a person types", async () => {
+test("without a grant an agent rents nothing over the cap, and the refusal says that a person can start the run", async () => {
   const { store } = makeWorld();
   const answer = await askToRent(store, ask("m1", 1), NOON);
   assert.equal(answer.allowed, false);
   assert.match(
     (answer as { why: string }).why,
-    /session lantern may not rent this: its projected cost of \$1\.0000 is over the agent cap of \$0\.0000 per run, and no budget is granted; a person can grant a budget with: thurcast rental grant USD --hours N/,
+    /session lantern may not rent this: its projected cost of \$1\.0000 is over the agent cap of \$0\.0000 per machine, and no budget is granted; a person can start the run on the page$/,
   );
   assert.equal(grantState(store, NOON), undefined);
 });
@@ -78,7 +79,7 @@ test("asking again for the same record replaces its reservation, and one given b
   assert.equal(grantState(store, NOON)?.left, 1);
   assert.equal((await askToRent(store, ask("m1", 1.5), NOON)).allowed, true);
   assert.equal(grantState(store, NOON)?.left, 3.5, "another GPU type and price replaces the amount");
-  await giveBack(store, "m1");
+  await giveBack(store, "m1", assert.fail);
   assert.equal(grantState(store, NOON)?.left, 5);
   assert.deepEqual(grantState(store, NOON)?.uses, []);
 });
@@ -86,9 +87,9 @@ test("asking again for the same record replaces its reservation, and one given b
 test("a use settles at its real cost, the same answer however often it is settled, and is not given back", async () => {
   const store = await storeWithGrant(5);
   await askToRent(store, ask("m1", 3), NOON);
-  await settle(store, "m1", 1.25);
-  await settle(store, "m1", 1.25);
-  await giveBack(store, "m1");
+  await settle(store, "m1", 1.25, assert.fail);
+  await settle(store, "m1", 1.25, assert.fail);
+  await giveBack(store, "m1", assert.fail);
   const state = grantState(store, NOON);
   assert.deepEqual([state?.left, state?.reserved, state?.spent], [3.75, 0, 1.25]);
   assert.equal(state?.uses[0]?.cost, 1.25);
@@ -120,7 +121,7 @@ test("a machine reserved before a revoke still settles, so a running machine end
   const store = await storeWithGrant(5);
   await askToRent(store, ask("m1", 3), NOON);
   await revokeGrant(store, "robin", NOON + HOUR);
-  await settle(store, "m1", 2);
+  await settle(store, "m1", 2, assert.fail);
   assert.equal(grantState(store, NOON + HOUR)?.spent, 2);
 });
 
@@ -148,7 +149,8 @@ test("a new grant ends the one before it: budgets do not add up", async () => {
 const ALLOWANCE = join(import.meta.dirname, "..", "..", "src", "rental", "allowance.ts");
 
 function inAnotherProcess(verb: "settle" | "giveBack", store: string, records: string[]): Promise<number | null> {
-  const each = verb === "settle" ? "settle(store, record, 0.5)" : "giveBack(store, record)";
+  const each =
+    verb === "settle" ? "settle(store, record, 0.5, console.error)" : "giveBack(store, record, console.error)";
   const script = `import { ${verb} } from ${JSON.stringify(ALLOWANCE)};
 const [store, ...records] = process.argv.slice(1);
 for (const record of records) ${each};`;
@@ -183,8 +185,32 @@ test("processes that settle uses while others give them back all finish, and lea
 
 test("a use whose file is gone settles and is given back as done", async () => {
   const store = await storeWithUses(["m1"]);
-  giveBack(store, "m1");
-  giveBack(store, "m1");
-  settle(store, "m1", 0.5);
+  giveBack(store, "m1", assert.fail);
+  giveBack(store, "m1", assert.fail);
+  settle(store, "m1", 0.5, assert.fail);
   assert.deepEqual(grantState(store, NOON)?.uses, []);
+});
+
+test("a use that cannot be read is named in a warning, and the other uses still settle", async () => {
+  const store = await storeWithUses(["m1", "m2"]);
+  const { id } = grantState(store, NOON) as { id: string };
+  const broken = join(store, "_pipeline", "rentals", "grants", `${id}.uses`, "m1.json");
+  writeFileSync(broken, "{");
+  const warnings: string[] = [];
+  const warn = (message: string) => warnings.push(message);
+  settle(store, "m1", 0.5, warn);
+  giveBack(store, "m1", warn);
+  settle(store, "m2", 0.5, warn);
+  assert.equal(warnings.length, 2);
+  assert.ok(warnings.every((message) => message.includes("m1.json")));
+  const answer = askToRent(store, ask("m3", 0.1), NOON);
+  assert.match((answer as { why: string }).why, /m1\.json/);
+});
+
+test("a person is asked nothing of grants that cannot be read", async () => {
+  const store = await storeWithGrant();
+  const { id } = grantState(store, NOON) as { id: string };
+  writeFileSync(join(store, "_pipeline", "rentals", "grants", `${id}.json`), "{");
+  assert.equal(askToRent(store, ask("m1", 1, { startedBy: person }), NOON).allowed, true);
+  assert.equal(askToRent(store, ask("m1", 0.1, { agentCap: 5 }), NOON).allowed, false);
 });

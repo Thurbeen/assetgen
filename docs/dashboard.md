@@ -82,9 +82,9 @@ An asset's state is the first of failed, waiting for you, running, queued, block
 
 ## Agents and spend
 
-A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). An agent's request is refused with 409 when it would rent and its estimate is over `rentals.agentCap` or unknown ([estimates](rental.md#estimates-and-the-agent-cap)). A person on the page is asked to confirm with the estimate instead.
+A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). It is queued either way, and the answer has `estimate` when it would rent. An agent's answer also has `warning` when its own run would be refused a machine: `rentals.agentCap` is checked [when a machine is rented](rental.md#estimates-and-the-agent-cap). A person on the page is asked to confirm with the estimate first.
 
-Start a run on the Pipeline page starts `batch run` detached and answers started once that run holds the runner lock or has exited with code 0. A run that exits with another code fails at once; one that has done neither after 10 s is stopped, and the dialog says it did not start. `THURCAST_RUN_LOCK_WAIT_MS` sets another wait, in milliseconds, from 1 to 60000.
+Only a person starts a run on the Pipeline page, and that run is not held to the agent cap. It starts `batch run` detached, with the person's name in `THURCAST_RUN_STARTED_BY` for that one process, and answers started once that run holds the runner lock or has exited with code 0. A run that exits with another code fails at once; one that has done neither after 10 s is stopped, and the dialog says it did not start. `THURCAST_RUN_LOCK_WAIT_MS` sets another wait, in milliseconds, from 1 to 60000.
 
 ## Fleet actions and terminals
 

@@ -123,8 +123,8 @@ function whoMayAct(state: AppSettings, access: Access): string {
     ["Who may act", who || "nobody yet", "the desktop app uses its launch token"],
     [
       "Agent cap",
-      access.agentCap ? `$${access.agentCap} per asset` : "none",
-      "over it, or with no estimate, an agent gets 409",
+      access.agentCap ? `$${access.agentCap} per machine` : "none",
+      "a machine over it is not rented for an agent",
     ],
     [
       "Audit",

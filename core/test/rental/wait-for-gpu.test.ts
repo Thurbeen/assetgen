@@ -223,7 +223,7 @@ test("an account that refuses for another reason is not asked again while anothe
     return { id, provider: "runpod", label: id, baseUrl: provider.url, enabled: true };
   };
   const accounts = [account("one", soldOut), account("two", broke)];
-  writeAccountSettings(world, { enabled: true, ceiling: 100, pollMs: 10, ...SOON, accounts, order: ["one", "two"] });
+  writeAccountSettings(world, { ...enabled(soldOut, SOON), accounts, order: ["one", "two"] });
   addBatch(world, rentedBatch("b1", ["anvil"]));
   const run = cliStart(world, "run", "--wait-for-gpu");
   await until(async () => (await asked(soldOut)) >= 6, "six attempts");

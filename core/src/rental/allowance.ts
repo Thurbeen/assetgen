@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import Type, { type Static } from "typebox";
-import { NAME } from "../compat.ts";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
 import { Timestamp, Version } from "../schema/common.ts";
@@ -76,7 +75,6 @@ export type Allowed =
   { allowed: true; by: "a person" | "the agent cap" | "the grant" } | { allowed: false; why: string };
 
 export const MAX_GRANT_HOURS = 24 * 7;
-export const GRANT_COMMAND = `${NAME} rental grant USD --hours N`;
 
 const grantsDir = (store: string) => join(rentalsDir(store), "grants");
 const grantPath = (store: string, id: string) => join(grantsDir(store), `${id}.json`);
@@ -181,54 +179,75 @@ export function revokeGrant(store: string, by: string, now = Date.now()): Grant 
   return revoked;
 }
 
-const NO_GRANT = `a person can grant a budget with: ${GRANT_COMMAND}`;
+const ASK_A_PERSON = "a person can start the run on the page";
 
 function refusalOf(grant: Grant | undefined, others: GrantUse[], projected: number, now: number): string | undefined {
-  if (!grant) return `no budget is granted; ${NO_GRANT}`;
-  if (grant.revoked_at !== undefined) return `the budget was revoked at ${grant.revoked_at}; ${NO_GRANT}`;
-  if (Date.parse(grant.expires_at) <= now) return `the budget expired at ${grant.expires_at}; ${NO_GRANT}`;
+  if (!grant) return `no budget is granted; ${ASK_A_PERSON}`;
+  if (grant.revoked_at !== undefined) return `the budget was revoked at ${grant.revoked_at}; ${ASK_A_PERSON}`;
+  if (Date.parse(grant.expires_at) <= now) return `the budget expired at ${grant.expires_at}; ${ASK_A_PERSON}`;
   const left = leftOf(grant, others);
   if (projected > left)
-    return `this machine projects ${usd(projected)} and ${usd(left)} is left of the ${usd(grant.amount)} granted until ${grant.expires_at}; ${NO_GRANT}`;
+    return `this machine projects ${usd(projected)} and ${usd(left)} is left of the ${usd(grant.amount)} granted until ${grant.expires_at}; ${ASK_A_PERSON}`;
   return undefined;
 }
 
+type Refused = { allowed: false; why: string };
+
+const refused = ({ projected, agentCap }: Asked, name: string, why: string): Refused => ({
+  allowed: false,
+  why: `${name} may not rent this: its projected cost of ${usd(projected)} is over the agent cap of ${usd(agentCap)} per machine, and ${why}`,
+});
+
 // MUST KILL: type — a `RunnerOfThisStore` capability would say that one runner per store calls this, so its read and write cannot interleave with another's
-export function askToRent(store: string, asked: Asked, now = Date.now()): Allowed {
-  const { record, batch, projected, startedBy, agentCap } = asked;
-  if (startedBy.kind === "person") return { allowed: true, by: "a person" };
-  giveBack(store, record);
-  if (projected <= agentCap) return { allowed: true, by: "the agent cap" };
+function askForAnAgent(store: string, asked: Asked, name: string, now: number): Allowed {
+  const { record, batch, projected, agentCap } = asked;
+  for (const path of usesNamed(store, record)) dropUnsettled(path);
   const grant = readGrants(store).at(-1);
   const others = grant ? usesOf(store, grant.id) : [];
+  if (agentCap > 0 && projected <= agentCap) return { allowed: true, by: "the agent cap" };
   const why = refusalOf(grant, others, projected, now);
-  if (why || !grant)
-    return {
-      allowed: false,
-      why: `${startedBy.name} may not rent this: its projected cost of ${usd(projected)} is over the agent cap of ${usd(agentCap)} per run, and ${why}`,
-    };
-  writeUse(store, grant.id, {
-    record,
-    batch,
-    started_by: startedBy.name,
-    at: new Date(now).toISOString(),
-    reserved: projected,
-  });
+  if (why || !grant) return refused(asked, name, why ?? "no budget is granted");
+  writeUse(store, grant.id, { record, batch, started_by: name, at: new Date(now).toISOString(), reserved: projected });
   return { allowed: true, by: "the grant" };
 }
 
-const usesNamed = (store: string, record: string) =>
-  readGrants(store)
-    .map(({ id }) => ({ id, path: usePath(store, id, record) }))
-    .flatMap(({ id, path }) => {
-      const use = readUse(path);
-      return use ? [{ id, path, use }] : [];
-    });
-
-export function giveBack(store: string, record: string) {
-  for (const { path, use } of usesNamed(store, record)) if (use.cost === undefined) rmSync(path, { force: true });
+export function askToRent(store: string, asked: Asked, now = Date.now()): Allowed {
+  const { startedBy } = asked;
+  if (startedBy.kind === "person") return { allowed: true, by: "a person" };
+  try {
+    return askForAnAgent(store, asked, startedBy.name, now);
+  } catch (error) {
+    const why = `the budget grants cannot be read: ${(error as Error).message}; ${ASK_A_PERSON}`;
+    return { allowed: false, why: `${startedBy.name} may not rent this: ${why}` };
+  }
 }
 
-export function settle(store: string, record: string, cost: number) {
-  for (const { id, use } of usesNamed(store, record)) writeUse(store, id, { ...use, cost });
+const usesNamed = (store: string, record: string): string[] =>
+  jsonIn(grantsDir(store))
+    .map((path) => usePath(store, basename(path, ".json"), record))
+    .filter((path) => existsSync(path));
+
+function dropUnsettled(path: string) {
+  if (readUse(path)?.cost === undefined) rmSync(path, { force: true });
 }
+
+function settleAt(path: string, cost: number) {
+  const use = readUse(path);
+  if (use) writeJsonAtomic(path, parse(GrantUse, { ...use, cost }, path));
+}
+
+type Warn = (message: string) => void;
+
+function updateUses(store: string, record: string, warn: Warn, update: (path: string) => void) {
+  for (const path of usesNamed(store, record))
+    try {
+      update(path);
+    } catch (error) {
+      warn(`the budget use ${path} was not updated: ${(error as Error).message}`);
+    }
+}
+
+export const giveBack = (store: string, record: string, warn: Warn) => updateUses(store, record, warn, dropUnsettled);
+
+export const settle = (store: string, record: string, cost: number, warn: Warn) =>
+  updateUses(store, record, warn, (path) => settleAt(path, cost));

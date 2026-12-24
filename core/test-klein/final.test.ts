@@ -89,7 +89,7 @@ const pick = (world: World, asset: string, design = 2) =>
   pickDesign(world.store, { asset, round: "r1", design, by: "owner", profile: PROJECT });
 
 const queueFinal = (world: World, project: string, ...more: string[]) =>
-  cliJson<{ added: string; assets: string[] }>(
+  cliJson<{ added: string; assets: string[]; warning?: string }>(
     world,
     "final",
     "queue",
@@ -183,9 +183,6 @@ test("a concept is made straight from a list: a file or an idea as subject, or w
     assert.match(refusedFor({ subject }), new RegExp(`scout: ${subject} is neither a ready idea nor`));
   const pictured = { ...scout, subject: "scout.png" };
   assert.match(queueRefused(world, project, "--list", listed([pictured, pictured])), /scout/);
-  world.env.FLEET_TASK = "made-up-task";
-  assert.match(refusedFor({ subject: "scout.png" }), /agent cap/);
-  delete world.env.FLEET_TASK;
   assert.equal(existsSync(join(world.store, "scout")), false);
 
   const queued = queueFinal(
@@ -434,17 +431,22 @@ test("with no token nothing is rented, and the run says where to save it", async
   assert.equal(creations(await provider.state()).length, 0);
 });
 
-test("a preview nobody picked is not drawn, and an agent cannot queue a rental over its cap", async (t) => {
-  const { world, project } = await previewed(t);
+test("a preview nobody picked is not drawn, and an agent over its cap queues a rental that rents nothing", async (t) => {
+  const { world, project, provider } = await previewed(t);
+  writeSettings(world, { ...enabled(provider), agentCap: 0 });
   assert.match(queueRefused(world, project), /no asset has a picked preview/);
   pick(world, "walker");
   assert.match(queueRefused(world, project, "--asset", "beast"), /beast has no picked preview/);
   world.env.FLEET_TASK = "made-up-task";
-  assert.match(queueRefused(world, project), /agent cap/);
+  assert.match(queueFinal(world, project).report.warning ?? "", /would be refused at the start: .*agent cap/);
+  const ran = cliJson<RunReport>(world, "run");
+  assert.match(ran.report.rentals[0]?.reason ?? "", /made-up-task may not rent this/);
+  assert.equal(creations(await provider.state()).length, 0);
 });
 
-test("an agent can only hold a rental for a person: it neither runs nor is released by the agent", async (t) => {
+test("a held rental runs nothing until it is released, and an agent that releases it is warned and rents nothing over its cap", async (t) => {
   const { world, project, provider } = await previewed(t);
+  writeSettings(world, { ...enabled(provider), agentCap: 0 });
   pick(world, "walker");
   world.env.FLEET_TASK = "made-up-task";
   const held = queueFinal(world, project, "--hold");
@@ -452,12 +454,11 @@ test("an agent can only hold a rental for a person: it neither runs nor is relea
 
   cli(world, "run");
   const released = cli(world, "resume", "--batch", held.report.added);
-  assert.match(released.stderr, /agent cap/);
+  assert.match(released.stdout, /warning: this would be refused at the start: .*agent cap/);
   cli(world, "run");
-  assert.deepEqual((await provider.state()).created, []);
+  assert.equal(creations(await provider.state()).length, 0);
 
-  delete world.env.FLEET_TASK;
-  assert.equal(cli(world, "resume", "--batch", held.report.added).code, 0);
+  writeSettings(world, enabled(provider));
   assert.equal(cli(world, "run").code, 0);
   assert.equal((await provider.state()).completed.length, 1);
 });

@@ -12,6 +12,7 @@ import {
   rentedGroupOf,
   rentedGroupsOf,
 } from "../rental/provisioner.ts";
+import type { Starter } from "../rental/allowance.ts";
 import { readJson } from "../store.ts";
 import { type Stamp, stampedBytes } from "../stamp.ts";
 import { canonicalJson } from "./key.ts";
@@ -69,6 +70,7 @@ export type RunOptions = {
   env?: NodeJS.ProcessEnv;
   onRentals?: (rentals: Rentals) => void;
   waitForGpu?: boolean;
+  startedBy?: Starter;
 };
 
 export type RunReport = {
@@ -313,6 +315,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     warn,
     publish,
     waitForGpu: options.waitForGpu ?? false,
+    ...(options.startedBy ? { startedBy: options.startedBy } : {}),
   });
   options.onRentals?.(rentals);
   const noBatchRuns = () => new Map<string, BatchState>();

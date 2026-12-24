@@ -10,6 +10,7 @@ import { gpuWaitSeconds, readSettings } from "../../core/src/rental/settings.ts"
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../../core/src/runner/plan.ts";
 import { Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
+import { RUN_STARTED_BY } from "../../core/src/run-starter.ts";
 import type { Batch } from "../../core/src/runner/schema.ts";
 import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
 import type { Config, Dashboard, FleetControl } from "./config.ts";
@@ -180,12 +181,13 @@ export function lockWaitOf(env: NodeJS.ProcessEnv): number {
   return Number.isInteger(asked) && asked >= 1 && asked <= LOCK_WAIT_MAX_MS ? asked : LOCK_WAIT_MS;
 }
 
-async function startDetached(dashboard: Dashboard, config: Config): Promise<{ log: string }> {
+async function startDetached(dashboard: Dashboard, config: Config, who: string): Promise<{ log: string }> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const log = runLog(process.env, stamp);
   const out = openSync(log, "a");
   const [command, ...args] = batchRunArgv(dashboard, config, stamp) as [string, ...string[]];
-  const child = spawn(command, args, { detached: true, stdio: ["ignore", out, out], env: process.env });
+  const env = { ...process.env, [RUN_STARTED_BY]: who };
+  const child = spawn(command, args, { detached: true, stdio: ["ignore", out, out], env });
   closeSync(out);
   let exit: number | null | undefined;
   let failedToStart: string | undefined;
@@ -227,7 +229,7 @@ export async function startRun(
   throttle(control.actionsPerMinute);
   try {
     if (plan.refused) throw new Refused(409, plan.refused);
-    const { log } = await startDetached(dashboard, config);
+    const { log } = await startDetached(dashboard, config, who);
     audit(control, who, "run-start", [], 0);
     return { ...plan, started: true, log };
   } catch (error) {

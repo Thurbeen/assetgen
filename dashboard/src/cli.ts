@@ -7,6 +7,9 @@ import { envVar, NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
 import { queueOnHold } from "../../core/src/runner/hold.ts";
+import { estimateLine, forecastLines, type RunEstimate, type StartForecast } from "../../core/src/estimate.ts";
+import type { Starter } from "../../core/src/rental/allowance.ts";
+import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "../../core/src/run-starter.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { SHAPE_STAGE } from "../../core/src/seeds.ts";
@@ -16,14 +19,14 @@ import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
 import { proposeReady, rowsIn } from "./proposing.ts";
-import { configPath, loadDashboard } from "./config.ts";
+import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
+import { isKnownPerson } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
 import { gateLines, locatedSteps, locatedTimeline, picturedGates, stepLines, timelineLines } from "./pictures.ts";
-import { withCapAdvice } from "./cap-advice.ts";
 import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
@@ -99,7 +102,7 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 
 class Usage extends Error {}
 
-type Call = { args: string[]; values: Values; scope: () => Scope };
+type Call = { args: string[]; values: Values; scope: () => Scope; startedOnThePageBy?: string };
 
 export type Command = {
   usage: string;
@@ -172,8 +175,6 @@ const review = (decision: string) =>
     }),
   );
 
-const COMMAND_LINE = "an agent on the command line";
-
 const SESSION_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
 
 function agentTaskOf(env: NodeJS.ProcessEnv, session?: string) {
@@ -181,18 +182,31 @@ function agentTaskOf(env: NodeJS.ProcessEnv, session?: string) {
   if (name && !SESSION_NAME.test(name))
     throw new Usage("--session takes a name of up to 60 letters, digits, spaces, dots, dashes or underscores");
   if (env.FLEET_TASK) return `Fleet Task ${env.FLEET_TASK}`;
-  return name ? `session ${name}` : COMMAND_LINE;
+  return name ? `session ${name}` : COMMAND_LINE_AGENT;
 }
+
+function starterOf({ scope, values, startedOnThePageBy: who }: Call): Starter {
+  const { config, env, agentTask = COMMAND_LINE_AGENT } = scope();
+  const isAnAgent = Boolean(env.FLEET_TASK || values.session);
+  return who && !isAnAgent && isKnownPerson(who, controlOf(config)) ? { kind: "person", who } : agentNamed(agentTask);
+}
+
+const withForecast =
+  <Result>(line: (result: Result) => string) =>
+  (result: Result & StartForecast) =>
+    [line(result), ...forecastLines(result)].join("\n");
 
 const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
 
-const estimated = (result: { runsOn: string; seconds: number | null; cost: number | null } | null) =>
-  result
-    ? `${result.runsOn}, ${result.seconds === null ? "no history yet" : `about ${Math.round(result.seconds)} s`}${result.cost === null ? "" : `, $${result.cost.toFixed(2)}`}`
-    : "nothing would run";
+const estimated = (result: RunEstimate | null) => (result ? estimateLine(result) : "nothing would run");
 
-const picked = (result: { batch: string | null; waiting?: string }) =>
-  result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`;
+const picked = withForecast((result: { batch: string | null; waiting?: string }) =>
+  result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`,
+);
+
+const batchQueued = withForecast((result: { batch: string }) => `batch ${result.batch} queued`);
+
+const decided = withForecast((result: { decision: string }) => result.decision);
 
 export const COMMANDS: Record<string, Command> = {
   capabilities: {
@@ -238,18 +252,20 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch add": {
     usage: "batch add FILE",
-    help: "check a batch file and put it in the queue; --hold queues it on hold, over any agent cap: nothing of it runs until it is released with batch resume, which is held to the agent cap",
+    help: "check a batch file and put it in the queue; --hold queues it on hold: nothing of it runs until it is released with batch resume, and a run an agent starts is still held to the agent cap",
     run: (call) => {
       const file = call.args[0] as string;
       if (call.values.hold) {
         const { batch, state } = queueOnHold(store(call), jsonFile(file), file);
         return { added: batch.name, state, release: commandIn(call.scope(), `batch resume ${batch.name}`) };
       }
-      const entry = queueBatch(store(call), jsonFile(file), file, call.scope().agentTask);
-      return { added: entry.batch.name, state: entry.state };
+      const { queued, ...forecast } = queueBatch(store(call), jsonFile(file), file, call.scope().agentTask);
+      return { added: queued.batch.name, state: queued.state, ...forecast };
     },
-    line: ({ added, state, release }: { added: string; state: string; release?: string }) =>
-      `batch ${added}: ${release ? `on hold, ${release} releases it` : state}`,
+    line: withForecast(
+      ({ added, state, release }: { added: string; state: string; release?: string }) =>
+        `batch ${added}: ${release ? `on hold, ${release} releases it` : state}`,
+    ),
   },
   "batch run": {
     usage: "batch run [BATCH]",
@@ -258,6 +274,7 @@ export const COMMANDS: Record<string, Command> = {
       if (call.values["dry-run"]) return dryRunOf(call.scope(), call.args[0]);
       const report = await runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
         waitForGpu: call.values["wait-for-gpu"] ?? false,
+        startedBy: starterOf(call),
       });
       return withFixes(call.scope(), report);
     },
@@ -288,7 +305,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: "batch resume BATCH",
     help: "clear a stop, or release a batch held after a stage: the next batch run starts its held jobs",
     ...onRoute("POST /api/batches/resume", (operation, { args: [batch], scope }) => operation(scope(), { batch })),
-    line: (result: { resumed: string }) => `batch ${result.resumed}: resumed`,
+    line: withForecast((result: { resumed: string }) => `batch ${result.resumed}: resumed`),
   },
   "batch stop-after": {
     usage: "batch stop-after BATCH [STAGE]",
@@ -304,7 +321,7 @@ export const COMMANDS: Record<string, Command> = {
     ...onRoute("POST /api/stages/only", (operation, { args: [asset, stage], scope }) =>
       operation(scope(), { asset, stage }),
     ),
-    line: (result: { batch: string }) => `batch ${result.batch} queued`,
+    line: batchQueued,
   },
   "batch rerun-params": {
     usage: "batch rerun-params ASSET STAGE [ROUND]",
@@ -321,7 +338,7 @@ export const COMMANDS: Record<string, Command> = {
     ...onRoute("POST /api/stages/rerun", (operation, { args: [asset, stage, round], values, scope }) =>
       operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }), params: edits(values.set ?? []) }),
     ),
-    line: (result: { batch: string }) => `batch ${result.batch} queued`,
+    line: batchQueued,
   },
   "pipeline show": {
     usage: "pipeline show",
@@ -400,19 +417,19 @@ export const COMMANDS: Record<string, Command> = {
     usage: "review approve ASSET ROUND STAGE",
     help: "approve a stage [--comment TEXT] [--seed N at gate 2] [--try N for the winner]",
     ...review("approved"),
-    line: (result: { decision: string }) => result.decision,
+    line: decided,
   },
   "review redo": {
     usage: "review redo ASSET ROUND STAGE",
     help: "send a stage back to be redone [--comment TEXT]",
     ...review("redo"),
-    line: (result: { decision: string }) => result.decision,
+    line: decided,
   },
   "review pass": {
     usage: "review pass ASSET ROUND STAGE",
     help: "pass a QA gate, as the app's QA button does [--comment TEXT]",
     ...review("qa-passed"),
-    line: (result: { decision: string }) => result.decision,
+    line: decided,
   },
   "estimate pick": {
     usage: "estimate pick ASSET ROUND DESIGN",
@@ -768,6 +785,7 @@ function fail(asJson: boolean, error: string, code: number): number {
 }
 
 export async function main(argv: string[]): Promise<number> {
+  const startedOnThePageBy = takeRunStarter(process.env);
   let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
@@ -812,14 +830,14 @@ export async function main(argv: string[]): Promise<number> {
     );
   const scope = scopeOf(values);
   try {
-    const result = await command.run({ args, values, scope });
+    const result = await command.run({ args, values, scope, startedOnThePageBy });
     console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));
     return command.failed?.(result as never) ? EXIT_REFUSED : 0;
   } catch (error) {
     if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused && error.status === 400) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused || error instanceof Refusal || error instanceof ContractError)
-      return fail(asJson, withCapAdvice(name, error.message), EXIT_REFUSED);
+      return fail(asJson, error.message, EXIT_REFUSED);
     const missing = storeProblem(scope);
     if (missing) return fail(asJson, missing, EXIT_REFUSED);
     return fail(asJson, `the command itself failed: ${(error as Error).stack ?? String(error)}`, EXIT_CRASHED);

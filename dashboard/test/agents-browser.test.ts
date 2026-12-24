@@ -267,6 +267,27 @@ describe("the Agents page", {
     assert.match(access, /rentals are off/);
   });
 
+  test("with rentals on, the page says that the cap holds each machine and not what an agent queues", async () => {
+    const settings = join(root, "read-only", "store", "_pipeline", "settings.json");
+    mkdirSync(join(settings, ".."), { recursive: true });
+    for (const [agentCap, may, refused] of [
+      [
+        0.5,
+        /rent a machine projected to cost \$0\.50 or less/,
+        /a machine projected to cost over the \$0\.50 agent cap/,
+      ],
+      [0, /queue work that rents a GPU, for a person to start/, /any rented machine: the agent cap is \$0\.00/],
+    ] as const) {
+      writeJson(settings, { version: 2, rentals: { enabled: true, ceiling: 5, agentCap } });
+      await browser.open(`${readOnly.base}/agents?task=views-fixer`, "document.querySelector('.agent-access')");
+      const access = await browser.evaluate<string>(`document.querySelector(".agent-access").textContent`);
+      assert.match(access, may);
+      assert.match(access, refused);
+      assert.doesNotMatch(access, /409/);
+    }
+    rmSync(settings);
+  });
+
   test("an agent chip on its pipeline stage links to the Agents page", async () => {
     await browser.open(
       `${readOnly.base}/pipeline`,

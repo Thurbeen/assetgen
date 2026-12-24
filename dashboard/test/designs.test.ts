@@ -118,7 +118,7 @@ describe("gate 1 with no rental to run batch A", () => {
     writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
     const picked = await pickAt(base, "kettle", 3);
     assert.equal(picked.status, 200, await picked.clone().text());
-    assert.deepEqual(await picked.json(), { batch: "a1-kettle" });
+    assert.equal(((await picked.json()) as { batch: string }).batch, "a1-kettle");
     const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
     assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "queued"]);
   });
@@ -177,7 +177,7 @@ describe("gate 1 on the dashboard", () => {
     assert.equal((await pick(9)).status, 409);
     const picked = await pick(2);
     assert.equal(picked.status, 200);
-    assert.deepEqual(await picked.json(), { batch: "a1-kettle" });
+    assert.equal(((await picked.json()) as { batch: string }).batch, "a1-kettle");
     assert.deepEqual(picksOf("kettle"), ["preview/r1/design-2.png"]);
     assert.deepEqual(await gateOne(), ["lamp"]);
   });
@@ -509,10 +509,10 @@ describe("picking again after the pick fed a later stage", () => {
 
     const third = await pickIn(base, "bowl", "r1", 3);
     assert.equal(third.status, 200, await third.clone().text());
-    assert.deepEqual(await third.json(), { batch: "a1-bowl-3" });
+    assert.equal(((await third.json()) as { batch: string }).batch, "a1-bowl-3");
     const second = await pickIn(base, "bowl", "r1", 2);
     assert.equal(second.status, 200, await second.clone().text());
-    assert.deepEqual(await second.json(), { batch: "a1-bowl-3" });
+    assert.equal(((await second.json()) as { batch: string }).batch, "a1-bowl-3");
     assert.deepEqual(queued(), ["previews-bowl bowl", "a1-bowl bowl", "a1-bowl-2 cup", "a1-bowl-3 bowl"]);
     const superseded = readQueue(world.store).find((entry) => entry.batch.name === "a1-bowl");
     assert.equal(superseded?.state, "stopped");
@@ -550,29 +550,36 @@ describe("an estimate before every run, and the agent cap", () => {
 
   after(() => server?.kill());
 
-  test("an agent's pick that would rent is refused by the cap with the estimate and the cap named; a person's is not", async () => {
+  test("an agent's pick that would rent is queued with the estimate and a warning that names the cap; a person's has no warning", async () => {
     const agent = await fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-thurcast-task": "kettle-builder" },
       body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
     });
-    assert.equal(agent.status, 409);
-    const { error } = (await agent.json()) as { error: string };
-    assert.match(error, /Fleet Task kettle-builder: refused/);
-    assert.match(error, /no cost history yet, so it cannot be held under the agent cap of \$0\.00/);
-    assert.match(error, /nothing ran and it cost \$0\.00/);
-    assert.equal(queuedFor("kettle"), false, "nothing was queued for the agent");
+    assert.equal(agent.status, 200);
+    const { warning, estimate } = (await agent.json()) as { warning: string; estimate: { runsOn: string } };
+    assert.match(
+      warning,
+      /would be refused at the start: .*no cost history yet to hold under the agent cap of \$0\.00/,
+    );
+    assert.match(warning, /a person can start it on the page/);
+    assert.equal(estimate.runsOn, "rented");
+    assert.equal(queuedFor("kettle"), true);
 
     const outside = await fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
     });
-    assert.equal(outside.status, 409, "a caller that is not the dashboard page and names no Task counts as an agent");
-    assert.match(((await outside.json()) as { error: string }).error, /outside the dashboard page/);
+    assert.match(
+      ((await outside.json()) as { warning: string }).warning,
+      /agent cap/,
+      "a caller that is not the dashboard page and names no Task counts as an agent",
+    );
 
     const person = await pickAt(base, "lamp", 1);
     assert.equal(person.status, 200, await person.clone().text());
+    assert.equal(((await person.json()) as { warning?: string }).warning, undefined);
     assert.equal(queuedFor("lamp"), true);
   });
 

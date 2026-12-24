@@ -139,7 +139,7 @@ esac
     const context = await browser.evaluate<string>(`document.querySelector(".spawn-context").textContent`);
     assert.match(context, /thurcast skill/);
     assert.match(context, /default/);
-    assert.match(context, /agent cap \$0\.00 per run/);
+    assert.match(context, /agent cap \$0\.00 per machine/);
   });
 
   test("Create writes one Task, not dispatched, with the project, role, stage and asset labels", async () => {
@@ -158,7 +158,7 @@ esac
     assert.equal(task.metadata.labels["thurcast.dev/asset"], "chest,potion");
     assert.match(task.spec.brief, /thurcast skill/);
     assert.match(task.spec.brief, /--project default/);
-    assert.match(task.spec.brief, /agent cap is \$0\.00 per run/);
+    assert.match(task.spec.brief, /agent cap is \$0\.00 per machine/);
     assert.match(task.metadata.name, /^[a-z0-9][a-z0-9.-]*$/);
   });
 
