@@ -23,6 +23,7 @@ export type Swatch = { name: string; hex: string };
 export type StylePage = {
   project?: string;
   profile?: string;
+  direction: string;
   colours: Swatch[] | null;
   accents: Swatch[];
   views: { kind: string; shots: string }[];
@@ -182,7 +183,7 @@ export function styleBody(style: StylePage): string {
   return `<section class="pf-page set-page style-page" aria-label="Style">
 <div class="set-head"><h2>Style</h2>${propose}</div>
 ${stylePalette(style)}
-<div class="set-panel style-facts"><div class="answer"><span class="dim">Profile</span><b>${esc(style.profile ?? "not set")}</b></div>
+<div class="set-panel style-facts">${style.direction}<div class="answer"><span class="dim">Profile</span><b>${esc(style.profile ?? "not set")}</b></div>
 <div class="answer"><span class="dim">Pictures per kind</span><div class="style-views">${styleViews(style)}</div></div></div>
 ${doorsPanel(doorsOf(["assets.profiles", "review.palette"], { project: style.project }), AGENT_HEADING)}</section>`;
 }

@@ -55,9 +55,9 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
-import { loadIdeas, refreshIdeas } from "./idea-library.ts";
+import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
-import { handleIdeasAction, ideasPage, initIdeas, showSentence } from "./ideas.ts";
+import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
@@ -83,6 +83,7 @@ type Counts = {
   waitingQa: number;
   openFindings: number;
   forgottenRentals: number;
+  directionsWaiting: number;
   runs: { failed: number; running: number };
   states: Record<ChipState, number>;
 };
@@ -798,7 +799,8 @@ async function loadPage(force: boolean) {
     );
   if (r === "style" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
-  if (r === "ideas") await Promise.all([loadIdeas(), loadCapabilities().catch(() => undefined)]);
+  if (r === "style") void loadDirection().then(render, () => undefined);
+  if (r === "ideas") await Promise.all([loadIdeasPage(), loadCapabilities().catch(() => undefined)]);
   if (r === "capabilities") await loadCapabilities();
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow" && (force || !state.start)) state.start = await getJson<StartReport>("/api/start");
@@ -893,7 +895,7 @@ const galleryAsset = () => (ASSET_ROUTES.includes(route()) && route() !== "all" 
 const PRESET_STATUS: Partial<Record<Route, AssetStatus>> = { waiting: "waiting", approved: "approved" };
 const reviewing = () => route() === "review" || openAsset() !== null;
 
-type NavItem = Place & { route: Route; count?: number; tone?: string; tip?: string };
+type NavItem = Place & { route: Route; waits?: string; count?: number; tone?: string; tip?: string };
 const runsTip = ({ failed, running }: Counts["runs"]) =>
   [failed ? `${failed} failed` : "", running ? `${running} running` : ""].filter(Boolean).join(" · ");
 const waitingForYou = () => state.summary?.counts.review ?? 0;
@@ -901,7 +903,7 @@ const waitingForYou = () => state.summary?.counts.review ?? 0;
 function navItems(): NavItem[] {
   const c = state.summary?.counts;
   return [
-    { ...PLACES.ideas, route: "ideas" },
+    { ...PLACES.ideas, route: "ideas", waits: c?.directionsWaiting ? "A direction waits for you" : undefined },
     { ...PLACES.pipeline, route: "workflow" },
     { ...PLACES.review, route: "inbox", count: waitingForYou(), tone: "s-waiting-for-you" },
     { ...PLACES.assets, route: "gallery" },
@@ -1011,7 +1013,7 @@ function machinePulse(): string {
 
 function primaryLink(item: NavItem, here: Route): string {
   const on = placeOf(here).label === item.label;
-  return `<a href="${ROUTE_PATH[item.route]}" data-nav data-entry="${esc(item.label)}"${current(on)} data-tip="${esc(item.label)}${item.tip ? ` · ${esc(item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}</a>`;
+  return `<a href="${ROUTE_PATH[item.route]}" data-nav data-entry="${esc(item.label)}"${current(on)} data-tip="${esc(item.label)}${(item.waits ?? item.tip) ? ` · ${esc(item.waits ?? item.tip)}` : item.count ? ` · ${item.count}` : ""}">${icon(item.icon, "sm")}<span class="nav-label">${esc(item.label)}</span>${countBadge(item)}${item.waits ? `<span class="waits-dot" role="img" aria-label="${esc(item.waits)}"></span>` : ""}</a>`;
 }
 
 function projectMark(): string {
@@ -2164,10 +2166,8 @@ function pipelineContext() {
 }
 
 const ideasView = () =>
-  ideasPage(
-    head,
-    waitingFor("ideas", "Loading the ideas…"),
-    doorsPanel(doorsOf(["assets.ideas"], { project: pipelineContext().project }), "The same ideas for an agent"),
+  ideasPage(head, waitingFor("ideas", "Loading the ideas…"), (capability) =>
+    doorsPanel(doorsOf([capability], { project: pipelineContext().project }), "The same for an agent"),
   );
 
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
@@ -3135,12 +3135,13 @@ initIdeas({
   toast,
   render,
   navigate,
-  onBoard: () => route() === "ideas",
+  onPage: () => route() === "ideas",
+  shownTab: () => (route() === "ideas" ? filters().get("tab") : null),
   openIdea: () => (route() === "ideas" ? filters().get("idea") : null),
   isSheet: () => sheetWindow.matches,
 });
 setInterval(() => {
-  if (route() === "ideas" && !document.hidden) refreshIdeas().catch(() => undefined);
+  if (route() === "ideas" && !document.hidden) refreshIdeasPage().catch(() => undefined);
 }, IDEAS_REFRESH_MS);
 setInterval(refreshAgo, 1000);
 setInterval(() => {
@@ -3272,6 +3273,7 @@ function styleView(): string {
     styleBody({
       project: pipelineContext().project,
       profile: state.summary?.project.profile,
+      direction: directionInSettings(`${BASE}/ideas`),
       colours: state.summary?.palette ? (pal?.colours ?? []).map((c) => ({ name: c.name, hex: safeHex(c.hex) })) : null,
       accents: (pal?.accents ?? []).map((a) => ({ name: a.name, hex: safeHex(a.hex) })),
       views: styleViews(),

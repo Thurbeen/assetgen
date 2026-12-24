@@ -178,10 +178,11 @@ export function direction({ config }: Asked) {
   return refusing(() => {
     const versions = readDirections(config.store);
     const proposed = waiting(versions);
+    const shown = proposed ?? inForce(versions);
     return {
       in_force: inForce(versions) ?? null,
       waiting: proposed ?? null,
-      pins_changed: proposed ? pinsChangedSince(proposed, readLibrary(config.store)) : false,
+      pins_changed: shown ? pinsChangedSince(shown, readLibrary(config.store)) : false,
       versions,
       project_style: styleProject(config).style.concept,
     };

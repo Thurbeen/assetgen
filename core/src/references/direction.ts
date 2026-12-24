@@ -38,10 +38,12 @@ const pinsIn = (library: Reference[]) =>
 export const pinsChangedSince = (direction: DirectionVersion, library: Reference[]) =>
   canonicalJson(direction.references) !== canonicalJson(pinsIn(library));
 
+export const tokensOver = (rules: DirectionRules) => promptTokens(rulesText(rules)) - DIRECTION_TOKENS;
+
 export const proposeDirection = (store: string, asked: unknown, by: string): Promise<DirectionVersion> =>
   changingStyle(store, () => {
     const rules = parse(DirectionRules, asked, "the direction");
-    const over = promptTokens(rulesText(rules)) - DIRECTION_TOKENS;
+    const over = tokensOver(rules);
     if (over > 0)
       throw new Refusal(`the direction is about ${over} words or signs too long for the image model: shorten it`, {
         code: "too-long",

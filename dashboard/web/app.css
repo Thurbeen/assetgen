@@ -7244,3 +7244,190 @@ div.stage-col {
     min-height: 44px;
   }
 }
+
+.tab-mark {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--g2);
+  font: 11px var(--mono);
+}
+.tab-mark.is-waiting {
+  background: var(--state-waiting-for-you-fill);
+  color: var(--state-waiting-for-you-ink);
+  font-weight: 700;
+}
+.side-nav a {
+  position: relative;
+}
+.waits-dot {
+  position: absolute;
+  top: 7px;
+  right: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--state-waiting-for-you-line);
+}
+.direction {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.direction-aside,
+.direction-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.direction-aside {
+  gap: 14px;
+}
+.direction-card,
+.direction-side {
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--g1);
+  overflow-wrap: anywhere;
+}
+.direction-card > header,
+.direction-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.direction-card h2 {
+  margin: 0;
+  font: 700 20px var(--display);
+}
+.direction-part h3,
+.direction-side h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font: 600 13px var(--sans);
+}
+.direction-card p,
+.direction-side p {
+  margin: 0 0 6px;
+}
+.is-changed {
+  margin-left: 6px;
+  color: var(--state-waiting-for-you-line);
+}
+.direction-notice {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--g3);
+}
+.direction-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.direction ul,
+.direction-history ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.direction .direction-rules {
+  padding-left: 18px;
+  list-style: disc;
+}
+.direction .direction-leads {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 10px;
+}
+.direction-leads a {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+.direction-leads img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.direction .direction-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.direction-palette li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.direction-palette i {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+}
+.direction-palette.is-edited {
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.direction-palette input[type="color"] {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.direction-card :is(textarea, input:not([type="color"])) {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 10px;
+  background: var(--g0);
+  color: var(--text);
+  font: 16px var(--sans);
+}
+.direction-card textarea {
+  resize: vertical;
+}
+.direction-side dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.direction-side dt {
+  color: var(--muted);
+}
+.direction-side dd {
+  margin: 0;
+}
+.direction-history li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+}
+.direction-history li .btn {
+  margin-left: auto;
+}
+@media (max-width: 900px) {
+  .direction,
+  .direction-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.empty-state .action-reason {
+  order: 0;
+}

@@ -1,3 +1,4 @@
+import { readDirections, waiting } from "../../core/src/references/direction.ts";
 import { createHash } from "node:crypto";
 import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
@@ -51,6 +52,14 @@ export function projects(dashboard: Dashboard) {
   return { title: dashboard.title, projects: dashboard.projects.map(projectOf) };
 }
 
+function directionsWaiting(config: Config): number {
+  try {
+    return waiting(readDirections(config.store)) ? 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function summary(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
@@ -65,6 +74,7 @@ export function summary(dashboard: Dashboard, config: Config) {
     device: Boolean(config.device),
     rentals: status.rentals,
     counts: {
+      directionsWaiting: directionsWaiting(config),
       review: inbox(config).total,
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,

@@ -1,11 +1,12 @@
 import sharp from "sharp";
 import type { ProjectConfig } from "../project/schema.ts";
 import { type DirectionRules, LIMITS, type Reference } from "../schema/references.ts";
-import { inForce, readDirections } from "./direction.ts";
+import { inForce, readDirections, tokensOver } from "./direction.ts";
 import { readLibrary, referencePath } from "./library.ts";
 
 const SAMPLE_SIDE = 48;
 const PALETTE_SIZE = 6;
+const FEWEST_COLOURS = 3;
 const LEAST_DISTANCE = 60;
 const CHANNEL_STEP = 32;
 
@@ -71,16 +72,24 @@ const lendsPalette = ({ pinned, takes }: Reference) => pinned && takes.includes(
 const wholeWords = (text: string, most: number) =>
   text.length <= most ? text : text.slice(0, text.lastIndexOf(" ", most)).slice(0, most);
 
+function shortEnough(rules: DirectionRules): DirectionRules {
+  if (tokensOver(rules) <= 0) return rules;
+  const { style, palette } = rules;
+  if (palette.length > FEWEST_COLOURS) return shortEnough({ ...rules, palette: palette.slice(0, -1) });
+  return shortEnough({ ...rules, style: wholeWords(style, style.length - 1) });
+}
+
 export async function draftDirection(store: string, project: ProjectConfig): Promise<DirectionRules> {
   const stills = readLibrary(store)
     .filter(lendsPalette)
     .flatMap(({ picture }) => picture?.stills.slice(0, 1) ?? []);
   const pixels = await Promise.all(stills.map(({ file }) => pixelsOf(referencePath(store, file))));
-  const style = inForce(readDirections(store))?.rules.style ?? project.style.concept;
-  return {
-    style: wholeWords(style, LIMITS.style),
-    palette: mostUsed(pixels.flat()).map((colour) => ({ name: nameOf(colour), hex: hexOf(colour) })),
-    do: [],
-    dont: [],
-  };
+  const current = inForce(readDirections(store))?.rules;
+  const sampled = mostUsed(pixels.flat()).map((colour) => ({ name: nameOf(colour), hex: hexOf(colour) }));
+  return shortEnough({
+    style: wholeWords(current?.style ?? project.style.concept, LIMITS.style),
+    palette: sampled.length ? sampled : (current?.palette ?? []),
+    do: current?.do ?? [],
+    dont: current?.dont ?? [],
+  });
 }

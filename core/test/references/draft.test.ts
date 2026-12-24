@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decideDirection, proposeDirection } from "../../src/references/direction.ts";
+import { draftDirection } from "../../src/references/draft.ts";
+import { addReference } from "../../src/references/library.ts";
+import { makeWorld } from "../runner/support.ts";
+import { flatPng } from "./pictures.ts";
+
+const project = (style: string) => ({ style: { concept: style, edit: style } }) as Parameters<typeof draftDirection>[1];
+const lead = async (store: string, hex: string) =>
+  addReference(store, {
+    bytes: await flatPng(hex),
+    title: hex,
+    state: "ready",
+    pinned: true,
+    takes: ["palette"],
+    by: "owner",
+  });
+const RULES = {
+  style: "Painted wood under a low sun.",
+  palette: [{ name: "sea", hex: "#19827d" }],
+  do: ["Round every corner"],
+  dont: ["Chrome"],
+};
+const inForce = async (store: string, rules: object) => {
+  const { version } = await proposeDirection(store, rules, "owner");
+  await decideDirection(store, version, "confirmed", "owner");
+};
+
+test("a new draft keeps the rules in force and takes its colours from the pictures that lead", async () => {
+  const { store } = makeWorld();
+  await inForce(store, RULES);
+  await lead(store, "#c82828");
+  const draft = await draftDirection(store, project("Plain."));
+  assert.deepEqual([draft.style, draft.do, draft.dont], [RULES.style, RULES.do, RULES.dont]);
+  assert.deepEqual(
+    draft.palette.map(({ name }) => name),
+    ["red"],
+  );
+});
+
+test("a draft keeps the colours in force when no picture lends any", async () => {
+  const { store } = makeWorld();
+  await inForce(store, RULES);
+  assert.deepEqual((await draftDirection(store, project("Plain."))).palette, RULES.palette);
+});
+
+test("a draft from a long style text is short enough to be proposed", async () => {
+  const { store } = makeWorld();
+  for (const hex of ["#c82828", "#19827d", "#ebcd3c", "#325ac8", "#f5f5f5", "#141414"]) await lead(store, hex);
+  const draft = await draftDirection(store, project("Loud, bright, odd. ".repeat(60)));
+  assert.ok((await proposeDirection(store, draft, "owner")).version, "1");
+});
