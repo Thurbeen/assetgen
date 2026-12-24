@@ -21,6 +21,7 @@ import { savePipelineFor } from "./pipeline.ts";
 import { proposeReady, rowsIn } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
+import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
@@ -78,6 +79,7 @@ export const OPTIONS = {
   "any-gpu": { type: "boolean" },
   "max-price": { type: "string" },
   "max-cost": { type: "string" },
+  hours: { type: "string" },
   revision: { type: "string" },
   "as-written": { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
@@ -95,6 +97,7 @@ const TAKEN_BY: Record<string, string[]> = {
   "any-gpu": ["final queue"],
   "max-price": ["final queue"],
   "max-cost": ["final queue"],
+  hours: ["rental grant"],
   revision: ["final queue"],
   "as-written": ["final queue"],
 };
@@ -498,11 +501,14 @@ export const COMMANDS: Record<string, Command> = {
   },
   "settings set": {
     usage: "settings set KEY VALUE",
-    help: "settings set rentals off, or move a root: settings set store|bulk|bulk-root PATH [--check] [--confirm-empty]; rentals are switched on in the app",
+    help: "settings set rentals off, or move a root: settings set store|bulk|bulk-root PATH [--check] [--confirm-empty]; a person switches rentals on, on the page or by typing rental on in a terminal",
     run: (call) => {
       const [key = "", value] = call.args;
       if (key === "rentals" && value === "on")
-        throw new Refused(403, "only a person switches rentals on, in the app's Settings");
+        throw new Refused(
+          403,
+          `only a person switches rentals on: in the app's Settings, or by typing ${NAME} rental on in a terminal of their own`,
+        );
       const root = ROOT_KEYS[key];
       if (!root && !(key === "rentals" && value === "off"))
         throw new Usage("settings set takes rentals off, or store, bulk or bulk-root and a folder");
@@ -817,7 +823,7 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS);
+Object.assign(COMMANDS, CORE_COMMANDS, PERSON_COMMANDS);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 

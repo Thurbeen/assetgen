@@ -58,7 +58,7 @@ APP_COMMANDS = {
     "idea": ("list", "add", "add-asset", "edit", "remove", "group", "ready", "unready", "pin", "unpin"),
     "direction": ("show", "draft", "propose", "confirm", "dismiss"),
     "final": ("queue", "report"),
-    "rental": ("spend", "watchdog", "provider", "account", "order"),
+    "rental": ("spend", "watchdog", "provider", "account", "order", "grant", "revoke", "on", "ceiling", "agent-cap"),
     "store": ("verify",),
 }
 APP_RUN_VERBS = ("list", "show")

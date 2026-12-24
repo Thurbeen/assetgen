@@ -2,8 +2,8 @@
 __pycache__/
 /work/
 *.egg-info/
-dashboard/node_modules/
+dashboard/node_modules
 dashboard/dist/
-node_modules/
+node_modules
 app/src-tauri/icons/
 .venv-comfyui/

@@ -97,6 +97,45 @@ The dashboard starts the run as a process of its own and names the person to it 
 
 The variable holds back an agent that follows the rules, not one that means to cheat: such an agent has the user's rights and could edit the settings file too. An agent that runs as the same user could set the variable, and nothing prevents that. The ceiling, the batch limit, the maximum age and the provider's own stop still bound what it costs.
 
+## A budget for agents
+
+A person can let agents rent over the agent cap, up to an amount and until a time:
+
+```sh
+thurcast rental grant 5 --hours 8
+thurcast rental revoke
+```
+
+```mermaid
+flowchart LR
+  G["rental grant, typed by a person"] --> F["grants/ID.json: amount, expiry"]
+  A[an agent's run asks for a machine] --> K{within the agent cap?}
+  K -- yes --> M[the machine is asked for]
+  K -- no --> B{"active grant with enough left?"}
+  B -- yes --> U["reserved in grants/ID.uses/, settled at the real cost"] --> M
+  B -- no --> N[no request is sent]
+```
+
+- **What it holds.** `_pipeline/rentals/grants/<id>.json` has the amount, when it was granted and by whom, and when it expires, at most 168 hours later. Each machine rented under it is a file in `<id>.uses/` with the batch, who started the run, the amount reserved from the projection and, once the machine is deleted, what it cost. What is left is the amount less the settled costs and the open reservations.
+- **What still holds.** A grant is never above what is left of the store ceiling when it is given, and every other limit stays: the ceilings, the batch limit, the maximum age and the provider's own stop. One grant is active at a time: a new one ends the one before. Nothing renews a grant, and none exists by default.
+- **When it ends.** Expired, used up or revoked, it lets no new machine be rented. A machine that runs then is not stopped: it ends under its batch limit.
+- **Where it shows.** `thurcast status` has it under `spend.grant` with every use, and as a `budget` line.
+
+### Commands only a person types
+
+`rental grant`, `rental revoke`, `rental on`, `rental ceiling USD` and `rental agent-cap USD` change what agents may spend, so an agent may not run them. Each one:
+
+- is refused when `FLEET_TASK` is set, when `--session` is given, and when its input or output is not a terminal;
+- says what it changes and asks for a word to be typed again: the amount, `revoke` or `on`. Anything else changes nothing.
+
+The refusal comes first, before the arguments or the store are read. A value that can never be accepted is refused before the question. `rental agent-cap 0` sets the cap back: an agent then rents nothing without a budget.
+
+A grant records who gave it. `rental on`, `rental ceiling` and `rental agent-cap` each append a line to `_pipeline/rental-setting-changes.jsonl`: the time, the user name, the setting and its new value. A change on the page is in the dashboard's audit log instead.
+
+Switching rentals off stays open to everyone: `thurcast settings set rentals off`. The HTTP routes do not grant a budget or set the agent cap, and still refuse an agent that turns rentals on or sets the ceiling.
+
+This holds back an agent that follows the rules, not one that means to cheat. An agent that runs as the same user can open a terminal of its own and type the word, or write the settings and grant files directly: nothing prevents that. The [skill](../.agents/skills/thurcast/references/rent.md) forbids it, the grant and the changes file record what was typed and when but not that a person typed it, and the store ceiling, the batch limit, the maximum age and the provider's own stop bound the cost either way.
+
 The Activity page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
 
 ## A rented stage

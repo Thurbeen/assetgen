@@ -35,13 +35,13 @@ const storeWithGrant = async (amount = 5, hours = 8) => {
   return store;
 };
 
-test("without a grant an agent rents nothing over the cap, and the refusal says that a person can start the run", async () => {
+test("without a grant an agent rents nothing over the cap, and the refusal says how a person lets it", async () => {
   const { store } = makeWorld();
   const answer = await askToRent(store, ask("m1", 1), NOON);
   assert.equal(answer.allowed, false);
   assert.match(
     (answer as { why: string }).why,
-    /session lantern may not rent this: its projected cost of \$1\.0000 is over the agent cap of \$0\.0000 per machine, and no budget is granted; a person can start the run on the page$/,
+    /session lantern may not rent this: its projected cost of \$1\.0000 is over the agent cap of \$0\.0000 per machine, and no budget is granted; a person can start the run on the page, or grant a budget by typing thurcast rental grant USD --hours N$/,
   );
   assert.equal(grantState(store, NOON), undefined);
 });
