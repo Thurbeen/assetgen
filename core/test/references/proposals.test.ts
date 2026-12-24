@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GENERIC_PROJECT } from "../../src/project/index.ts";
-import { addReference, editReference, removeReference } from "../../src/references/library.ts";
+import { addReference, editReference, removeReference, renameGroup } from "../../src/references/library.ts";
+import { createAsset } from "../../src/references/create.ts";
 import {
   createProposed,
   editProposal,
@@ -90,8 +91,8 @@ test("creating makes exactly the rows as they were shown, and a changed or creat
   const { store, crate, rope } = await dock();
   const [group, lamp] = (await proposeFromIdeas(store, PROJECT, by)).added;
   assert.ok(group && lamp);
-  const { proposal, created } = await createProposed(store, PROJECT, group);
-  assert.deepEqual([proposal.state, proposal.asset, created.entries], ["created", "dock-props", [crate.id, rope.id]]);
+  const { proposal } = await createProposed(store, PROJECT, group);
+  assert.deepEqual([proposal.state, proposal.asset, proposal.entries], ["created", "dock-props", [crate.id, rope.id]]);
   assert.deepEqual(
     readQueue(store).map(({ batch }) => batch.name),
     ["previews-dock-props"],
@@ -111,7 +112,7 @@ test("a row whose idea is gone or a draft again is refused in words and stays pr
   await editReference(store, crate.id, { state: "draft" });
   await editProposal(store, PROJECT, group.id, { prompt: "Still editable" });
   await assert.rejects(createProposed(store, PROJECT, light), /no entry/);
-  await assert.rejects(createProposed(store, PROJECT, { ...group, version: 2 }), /is a draft/);
+  await assert.rejects(createProposed(store, PROJECT, { ...group, prompt: "Still editable" }), /is a draft/);
   assert.deepEqual(
     readProposals(store).map(({ state }) => state),
     ["proposed", "proposed"],
@@ -128,4 +129,23 @@ test("rows can be proposed by hand from ready ideas; drafts, unknown kinds and a
   await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, name: "../up" }], by), /name/);
   await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, prompt: " " }], by), /what it is/);
   assert.equal(readProposals(store).length, 1);
+});
+
+test("a renamed group is not proposed again, even when the row's ideas were changed", async () => {
+  const { store, crate } = await dock();
+  const [group] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.ok(group);
+  await editProposal(store, PROJECT, group.id, { entries: [crate.id] });
+  await renameGroup(store, "Dock props", "Harbour");
+  assert.deepEqual((await proposeFromIdeas(store, PROJECT, by)).added, []);
+});
+
+test("a row whose asset was queued before the list could say so is marked created, not made twice", async () => {
+  const { store } = await dock();
+  const [group] = (await proposeFromIdeas(store, PROJECT, by)).added;
+  assert.ok(group);
+  const { name: id, kind, prompt, entries } = group;
+  await createAsset(store, PROJECT, { id, kind, prompt, entries });
+  const { proposal } = await createProposed(store, PROJECT, group);
+  assert.deepEqual([proposal.state, proposal.asset, readQueue(store).length], ["created", id, 1]);
 });

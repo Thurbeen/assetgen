@@ -449,7 +449,7 @@ export const PAGE_PLUMBING: Plumbing[] = [
 
 export const POST_BODIES: Record<string, string> = {
   "POST /api/proposals": '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"]}]}',
-  "POST /api/proposals/create": '{"rows":[{"id":"ID","version":1}]}',
+  "POST /api/proposals/create": '{"rows":[{"id":"ID","name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"]}]}',
   "POST /api/proposals/edit":
     '{"id":"ID","name?":"NAME","kind?":"KIND","prompt?":"TEXT","entries?":["ID"],"state?":"proposed|dismissed"}',
   "POST /api/assets/create": '{"id":"ASSET","kind":"KIND","prompt":"TEXT","entries?":["ID"],"seed?":1,"designs?":3}',

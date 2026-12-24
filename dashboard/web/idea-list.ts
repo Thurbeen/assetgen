@@ -1,7 +1,17 @@
 import { emptyState } from "./empty-state.ts";
 import { choose } from "./fleet-control.ts";
 import { directionInForce } from "./idea-direction.ts";
-import { blockedBy, changesSoFar, type Idea, ideaLibrary, ideaOf, ideas, redraw, write } from "./idea-library.ts";
+import {
+  blockedBy,
+  changesSoFar,
+  type Idea,
+  ideaLibrary,
+  ideaOf,
+  ideas,
+  loadIdeas,
+  redraw,
+  write,
+} from "./idea-library.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 import { nameFrom } from "./names.ts";
@@ -10,7 +20,6 @@ import { cannotCreate, pickIdeas } from "./new-asset.ts";
 type Field = "name" | "kind" | "prompt";
 type Row = {
   id: string;
-  version: number;
   state: "proposed" | "created" | "dismissed";
   name: string;
   kind: string;
@@ -21,8 +30,11 @@ type Row = {
 };
 type Undo = { label: string; run: () => void };
 
+const LOST_ANSWER =
+  "The dashboard gave no answer. The assets may exist already: look at the rows before you try again.";
 const NOTHING_READY = "The list is proposed from ready ideas. Mark at least one idea ready on the board first.";
 const FACES = 3;
+const FIELDS = ["name", "kind", "prompt", "entries", "state"];
 const PERSON = "owner";
 
 let base = "";
@@ -30,10 +42,12 @@ let notify: (message: string, tone?: string, action?: Undo) => void = () => {};
 let rows: Row[] | undefined;
 let unreadable = "";
 let working = false;
+let asking = false;
 let saves: Promise<unknown> = Promise.resolve();
 const unticked = new Set<string>();
 const typed = new Map<string, string>();
 const refusals = new Map<string, string>();
+const notCreated = new Map<string, { why: string; cause: string }>();
 
 const shownRows = () => (rows ?? []).filter(({ state }) => state !== "dismissed");
 const waitingRows = () => (rows ?? []).filter(({ state }) => state === "proposed");
@@ -43,6 +57,7 @@ const rowAt = (target: Element) => {
   return rows?.find((row) => row.id === id);
 };
 const isReady = (id: string) => ideaOf(id)?.state === "ready";
+const causeOf = (row: Row) => JSON.stringify([row, row.entries.map(isReady)]);
 const counted = (n: number) => `${n} ${n === 1 ? "asset" : "assets"}`;
 
 export const listTabMark = () => `<span class="tab-mark">${waitingRows().length}</span>`;
@@ -64,35 +79,50 @@ function put(row: Row) {
 }
 
 function forget(id: string) {
-  refusals.delete(id);
-  for (const key of typed.keys()) if (key.startsWith(`${id} `)) typed.delete(key);
+  notCreated.delete(id);
+  for (const kept of [typed, refusals]) for (const key of kept.keys()) if (key.startsWith(`${id} `)) kept.delete(key);
+}
+
+async function saved(id: string, edit: Partial<Row>): Promise<boolean> {
+  const { body, why } = await write<Row>("/api/proposals/edit", { id, ...edit });
+  if (body) put(body);
+  for (const [field, value] of Object.entries(edit)) {
+    const key = `${id} ${field}`;
+    if (!body) refusals.set(key, why);
+    else if ((typed.get(key) ?? value) === value) {
+      typed.delete(key);
+      refusals.delete(key);
+    }
+  }
+  redraw();
+  return body !== undefined;
 }
 
 function save(id: string, edit: Partial<Row>): Promise<boolean> {
-  const saved = saves.then(async () => {
-    const { body, why } = await write<Row>("/api/proposals/edit", { id, ...edit });
-    if (body) {
-      put(body);
-      refusals.delete(id);
-      for (const [field, value] of Object.entries(edit))
-        if (typed.get(`${id} ${field}`) === value) typed.delete(`${id} ${field}`);
-    } else refusals.set(id, why);
-    redraw();
-    return body !== undefined;
-  });
-  saves = saved;
-  return saved;
+  const turn = saves.catch(() => undefined).then(() => saved(id, edit));
+  saves = turn;
+  return turn;
 }
 
+const cleaned = (field: string, text: string) => (field === "name" ? nameFrom(text) : text.trim());
+const EMPTY: Record<string, string> = {
+  name: "Give the asset a name with letters or digits.",
+  prompt: "Say what the asset is.",
+};
+
 function saveField(row: Row, field: Field, text: string) {
-  const value = field === "name" ? nameFrom(text) : text.trim();
+  const key = `${row.id} ${field}`;
+  const value = cleaned(field, text);
   if (!value) {
-    refusals.set(row.id, field === "name" ? "Give the asset a name with letters or digits." : "Say what the asset is.");
+    refusals.set(key, EMPTY[field] ?? "");
     return redraw();
   }
-  if (typed.has(`${row.id} ${field}`)) typed.set(`${row.id} ${field}`, value);
+  if (typed.has(key)) typed.set(key, value);
   void save(row.id, { [field]: value });
 }
+
+const rowSelector = (id: string) => `.list-row[data-row="${CSS.escape(id)}"]`;
+const focusOn = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 
 async function propose() {
   working = true;
@@ -102,10 +132,12 @@ async function propose() {
   if (body) rows = [...(rows ?? []), ...body.added];
   redraw();
   if (!body) return notify(why, "error");
+  const [first] = body.added;
+  focusOn(first ? `${rowSelector(first.id)} [name="name"]` : '[data-action="list-propose"]');
   notify(
-    body.added.length
+    first
       ? `${counted(body.added.length)} proposed. Nothing is created yet.`
-      : "Every ready idea already has a row.",
+      : "No new group or written idea to propose.",
   );
 }
 
@@ -114,15 +146,13 @@ async function dismiss(row: Row) {
   if (!(await save(row.id, { state: "dismissed" }))) return;
   forget(row.id);
   redraw();
-  document
-    .querySelector<HTMLElement>(
-      next ? `[data-row="${CSS.escape(next.id)}"] [name="name"]` : '[data-action="list-propose"]',
-    )
-    ?.focus({ preventScroll: true });
-  notify(`${row.name} dismissed.`, "", {
-    label: "Undo",
-    run: () => void save(row.id, { state: "proposed" }),
-  });
+  focusOn(next ? `${rowSelector(next.id)} [name="name"]` : '[data-action="list-propose"]');
+  notify(`${row.name} dismissed.`, "", { label: "Undo", run: () => void takeBack(row) });
+}
+
+async function takeBack(row: Row) {
+  if (await save(row.id, { state: "proposed" })) return;
+  notify(`${row.name} is still dismissed: ${refusals.get(`${row.id} state`)}`, "error");
 }
 
 async function changeIdeas(row: Row) {
@@ -133,7 +163,7 @@ async function changeIdeas(row: Row) {
   if (entries) await save(row.id, { entries });
 }
 
-function question(asked: Row[]): string {
+function question(asked: Shown[]): string {
   const direction = directionInForce();
   return `<h3>Create ${counted(asked.length)}?</h3><ul class="list-names mono">${asked.map(({ name }) => `<li>${esc(name)}</li>`).join("")}</ul>
     <p>This queues the previews of ${asked.length === 1 ? "this asset" : "these assets"} on the local GPU. Nothing is rented.</p>
@@ -151,27 +181,58 @@ function outcome({ created, refused }: Made): string {
     .join(" ");
 }
 
-async function create() {
-  await saves;
-  if (ticked().some(({ id }) => refusals.has(id) && [...typed.keys()].some((key) => key.startsWith(`${id} `))))
+type Shown = Pick<Row, "id" | Field | "entries">;
+
+function onScreen({ id }: Row): Shown | undefined {
+  const row = document.querySelector<HTMLElement>(rowSelector(id));
+  if (!row) return undefined;
+  const now = (field: Field) => cleaned(field, row.querySelector<HTMLInputElement>(`[name="${field}"]`)?.value ?? "");
+  const entries = row.dataset.entries?.split(" ").filter(Boolean) ?? [];
+  return { id, name: now("name"), kind: now("kind"), prompt: now("prompt"), entries };
+}
+
+const isRefused = ({ id, name, prompt }: Shown) =>
+  !name || !prompt || [...refusals.keys()].some((key) => key.startsWith(`${id} `));
+
+async function askAndCreate() {
+  notCreated.clear();
+  const shown = ticked()
+    .map(onScreen)
+    .filter((row) => row !== undefined);
+  await saves.catch(() => undefined);
+  if (shown.some(isRefused)) {
+    redraw();
     return notify("Correct the marked rows first, or untick them.", "error");
-  const asked = ticked();
-  if (!asked.length || !(await choose(question(asked), "Create"))) return;
+  }
+  if (!shown.length || !(await choose(question(shown), "Create"))) return;
   working = true;
   redraw();
-  const { body, why } = await write<Made>("/api/proposals/create", {
-    rows: asked.map(({ id, version }) => ({ id, version })),
-  });
+  const { body, status, why } = await write<Made>("/api/proposals/create", { rows: shown });
   working = false;
   for (const row of body?.created ?? []) {
     put(row);
     forget(row.id);
   }
-  for (const { id, error } of body?.refused ?? []) refusals.set(id, error);
-  if (!body || body.refused.length) await loadList().catch(() => false);
+  if (!body || body.refused.length) await Promise.allSettled([loadIdeas(), loadList()]);
+  for (const { id, error } of body?.refused ?? []) {
+    const row = rows?.find((one) => one.id === id);
+    if (row) notCreated.set(id, { why: error, cause: causeOf(row) });
+  }
   redraw();
+  const [first] = body?.created ?? [];
+  focusOn(first ? `${rowSelector(first.id)} .list-state a` : '[data-action="list-create"]');
   if (body) return notify(outcome(body), body.refused.length ? "error" : "");
-  notify(why, "error");
+  notify(status === 0 ? LOST_ANSWER : why, "error");
+}
+
+async function create() {
+  if (asking) return;
+  asking = true;
+  try {
+    await askAndCreate();
+  } finally {
+    asking = false;
+  }
 }
 
 export function initIdeaList(options: { base: string; toast: typeof notify }) {
@@ -183,7 +244,10 @@ export function initIdeaList(options: { base: string; toast: typeof notify }) {
   };
   document.addEventListener("input", ({ target }) => {
     const at = fieldOf(target);
-    if (at && at.field.name !== "tick") typed.set(`${at.row.id} ${at.field.name}`, at.field.value);
+    if (!at || at.field.name === "tick") return;
+    const key = `${at.row.id} ${at.field.name}`;
+    if (at.field.value === at.row[at.field.name as Field]) typed.delete(key);
+    else typed.set(key, at.field.value);
   });
   document.addEventListener("change", ({ target }) => {
     const at = fieldOf(target);
@@ -235,9 +299,13 @@ function listRow(row: Row): string {
   const now = (field: Field, saved: string) => esc(typed.get(`${id} ${field}`) ?? saved);
   const kinds = [...new Set([...(ideaLibrary()?.kinds ?? []), kind])];
   const limits = ideaLibrary()?.limits.text;
-  const why = refusals.get(id);
+  const refusal = notCreated.get(id);
+  const why = [
+    ...FIELDS.flatMap((field) => refusals.get(`${id} ${field}`) ?? []),
+    ...(refusal?.cause === causeOf(row) ? [refusal.why] : []),
+  ].join(" ");
   const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
-  return `<li class="list-row" data-row="${esc(id)}"><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>
+  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>
     <label class="list-name"><span class="list-label">Name</span><input class="mono" id="name-${esc(id)}" name="name" autocomplete="off" spellcheck="false" maxlength="${limits?.assetName}" value="${now("name", name)}"${off}></label>
     <label class="list-kind"><span class="list-label">Kind</span><select id="kind-${esc(id)}" name="kind"${off}>${kinds.map((one) => `<option${one === kind ? " selected" : ""}>${esc(one)}</option>`).join("")}</select></label>
     <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>
@@ -250,7 +318,9 @@ const reason = (html: string) => `<p id="list-off" class="action-reason muted">$
 
 function createTool(): string {
   const count = ticked().length;
-  const why = cannotCreate() || (count ? "" : "Tick an asset to create it.");
+  const why =
+    cannotCreate() ||
+    (count ? "" : waitingRows().length ? "Tick an asset to create it." : "Every asset in the list is created.");
   return `<button type="button" class="btn approve main-action" data-action="list-create"${why || working ? " disabled" : ""}${why ? ` aria-describedby="list-off"` : ""}>${working ? "Working…" : `Create ${counted(count)}`}</button>${why ? reason(why) : ""}`;
 }
 

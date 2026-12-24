@@ -274,24 +274,25 @@ export function editProposed(asked: Asked, body: unknown) {
   );
 }
 
-const isShown = (row: unknown): row is Shown => {
-  const { id, version } = (row ?? {}) as Partial<Shown>;
-  return typeof id === "string" && typeof version === "number";
-};
+function shownIn(row: unknown): Shown {
+  const { id, ...rest } = fieldsOf(row);
+  return { id: textIn({ id }, "id"), ...parse(ProposedRow, rest, "the proposed asset") };
+}
 
 export async function createFromList(asked: Asked, body: unknown) {
   const { rows } = fieldsOf(body);
   if (asked.agentTask) throw new Refused(403, "only a person creates assets from the list", { code: "person-only" });
-  if (!Array.isArray(rows) || !rows.length || !rows.every(isShown))
-    throw new Refused(400, "rows must list the id and the version of each asset to create");
+  if (!Array.isArray(rows) || !rows.length)
+    throw new Refused(400, "rows must list each asset to create as it was shown");
+  const shown = await refusing(() => rows.map(shownIn));
   const created = [];
   const refused = [];
-  for (const { id, version } of rows)
+  for (const row of shown)
     try {
-      const made = await createProposed(asked.config.store, styleProject(asked.config), { id, version });
-      created.push({ ...made.proposal, batch: made.created.batch });
+      const { proposal, batch } = await createProposed(asked.config.store, styleProject(asked.config), row);
+      created.push({ ...proposal, batch });
     } catch (error) {
-      refused.push({ id, error: error instanceof Error ? error.message : String(error) });
+      refused.push({ id: row.id, error: error instanceof Error ? error.message : String(error) });
     }
   return { created, refused };
 }

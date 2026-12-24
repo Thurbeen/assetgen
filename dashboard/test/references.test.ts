@@ -217,7 +217,16 @@ describe("the ideas of a project over the API and the command line", () => {
   });
 
   test("an agent proposes and edits assets; creating them from the list and dismissing one stay with a person", async () => {
-    type Row = { id: string; version: number; name: string; state: string; proposed_by: string; asset?: string };
+    type Row = {
+      id: string;
+      name: string;
+      kind: string;
+      prompt: string;
+      entries: string[];
+      state: string;
+      proposed_by: string;
+      asset?: string;
+    };
     const agent = { ...fromThePage(), "x-thurcast-task": "painter" };
     const idea = await send("/api/references", { title: "Mooring post", note: "A stout post", state: "ready" });
     const proposed = await send<{ added: Row[] }>("/api/proposals", {}, agent);
@@ -225,9 +234,10 @@ describe("the ideas of a project over the API and the command line", () => {
     assert.ok(row, JSON.stringify(proposed.body));
     assert.equal(row.proposed_by, "Fleet Task painter");
     const edited = await send<Row>("/api/proposals/edit", { id: row.id, name: "old-post" }, agent);
-    assert.deepEqual([edited.status, edited.body.name, edited.body.version], [200, "old-post", 2]);
+    assert.deepEqual([edited.status, edited.body.name], [200, "old-post"]);
 
-    const rows = [{ id: row.id, version: edited.body.version }];
+    const shown = ({ id, name, kind, prompt, entries }: Row) => ({ id, name, kind, prompt, entries });
+    const rows = [shown(edited.body)];
     for (const [path, body] of [
       ["/api/proposals/create", { rows }],
       ["/api/proposals/edit", { id: row.id, state: "dismissed" }],
@@ -236,7 +246,7 @@ describe("the ideas of a project over the API and the command line", () => {
       assert.deepEqual([refused.status, refused.body.code], [403, "person-only"], path);
     }
     type Made = { created: Row[]; refused: { id: string; error: string }[] };
-    const stale = await send<Made>("/api/proposals/create", { rows: [{ id: row.id, version: 1 }] });
+    const stale = await send<Made>("/api/proposals/create", { rows: [shown(row)] });
     assert.deepEqual([stale.body.created, stale.body.refused[0]?.id], [[], row.id]);
     assert.match(stale.body.refused[0]?.error ?? "", /changed since/);
     const made = await send<Made>("/api/proposals/create", { rows });

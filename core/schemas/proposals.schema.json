@@ -12,17 +12,12 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "version", "state", "name", "kind", "prompt", "entries", "proposed_by", "proposed_at"],
+        "required": ["id", "state", "name", "kind", "prompt", "entries", "proposed_by", "proposed_at"],
         "properties": {
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
             "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "rises with each change, so a row is created only as it was shown"
           },
           "state": {
             "enum": ["proposed", "created", "dismissed"]

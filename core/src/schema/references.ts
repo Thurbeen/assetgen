@@ -132,10 +132,6 @@ export type ProposalEdit = Static<typeof ProposalEdit>;
 export const Proposal = Type.Object(
   {
     id: Name,
-    version: Type.Integer({
-      minimum: 1,
-      description: "rises with each change, so a row is created only as it was shown",
-    }),
     state: Type.Enum(["proposed", "created", "dismissed"]),
     ...rowFields,
     from: Type.Optional(

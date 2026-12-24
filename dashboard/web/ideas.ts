@@ -199,7 +199,13 @@ function markChosenReady() {
   void markReady(drafts, CHOOSE);
 }
 
-export const loadIdeasPage = async () => (await Promise.all([loadIdeas(), loadDirection(), loadList()])).some(Boolean);
+export async function loadIdeasPage(): Promise<boolean> {
+  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
+  const failed = loads.find((load) => load.status === "rejected");
+  if (failed) throw failed.reason;
+  return false;
+}
 
 export async function refreshIdeasPage() {
   if (!isBusy() && (await loadIdeasPage())) redraw();

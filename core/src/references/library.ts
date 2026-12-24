@@ -7,6 +7,7 @@ import { lock } from "../runner/lock.ts";
 import { PIPELINE, Refusal } from "../runner/queue.ts";
 import { type Picture, Reference, type ReferenceEdit, References, type Take } from "../schema/references.ts";
 import { readJson } from "../store.ts";
+import { followRenamedGroup } from "./proposals-file.ts";
 import { EXTENSIONS, type Inspected, inspectImage } from "./images.ts";
 
 export const LIBRARY_FILE = `${PIPELINE}/references.json`;
@@ -208,6 +209,7 @@ export const renameGroup = (
       store,
       entries.map((entry) => (entry.group === from ? { ...entry, group } : entry)),
     );
+    followRenamedGroup(store, from, group);
     return { group, entries: members.length };
   });
 

@@ -3,8 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { kindOf, type ProjectConfig } from "../project/index.ts";
-import { writeJsonAtomic } from "../runner/files.ts";
-import { PIPELINE, readQueue, Refusal } from "../runner/queue.ts";
+import { readQueue, Refusal } from "../runner/queue.ts";
 import {
   LIMITS,
   Proposal,
@@ -13,36 +12,18 @@ import {
   type ProposedRow,
   type Reference,
 } from "../schema/references.ts";
-import { readJson } from "../store.ts";
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
-import { type Created, chosen, createWhileHeld, refusingInWords } from "./create.ts";
+import { chosen, createWhileHeld, refusingInWords } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 import { shortNameFrom } from "./names.ts";
+import { groupSource, MAX_PROPOSALS, PROPOSALS_FILE, readProposals, saveProposals } from "./proposals-file.ts";
 
-export const PROPOSALS_FILE = `${PIPELINE}/proposals.json`;
-export const MAX_PROPOSALS = 500;
+export { MAX_PROPOSALS, PROPOSALS_FILE, readProposals };
 
 const ID_BYTES = 6;
 const USUAL_KIND = "prop";
 const UNNAMED = "asset";
 const SUFFIX_ROOM = 4;
-
-export function readProposals(store: string): Proposal[] {
-  const path = join(store, PROPOSALS_FILE);
-  return existsSync(path) ? parse(Proposals, readJson(path), path).proposals : [];
-}
-
-function save(store: string, proposals: Proposal[]) {
-  if (proposals.length > MAX_PROPOSALS)
-    throw new Refusal(`the list holds at most ${MAX_PROPOSALS} proposed assets`, {
-      code: "list-full",
-      limit: MAX_PROPOSALS,
-    });
-  writeJsonAtomic(
-    join(store, PROPOSALS_FILE),
-    parse(Proposals, { version: 1, proposals } satisfies Proposals, PROPOSALS_FILE),
-  );
-}
 
 type Source = { from: string; title: string; about: string; ideas: Reference[] };
 
@@ -50,7 +31,7 @@ function sourcesOf(ready: Reference[]): Source[] {
   const groups = [...new Set(ready.map(({ group }) => group))].filter(Boolean).map((group) => {
     const ideas = ready.filter((idea) => idea.group === group);
     const written = ideas.find(({ kind }) => kind === "text") ?? ideas.find(({ note }) => note);
-    return { from: `group ${group}`, title: group, about: [group, written?.note].filter(Boolean).join(": "), ideas };
+    return { from: groupSource(group), title: group, about: [group, written?.note].filter(Boolean).join(": "), ideas };
   });
   const alone = ready
     .filter(({ group, kind }) => !group && kind === "text")
@@ -85,7 +66,6 @@ function namesIn(store: string, proposals: Proposal[]): Set<string> {
 
 const proposed = (row: ProposedRow, by: string, from?: string): Proposal => ({
   id: randomBytes(ID_BYTES).toString("hex"),
-  version: 1,
   state: "proposed",
   ...row,
   ...(from === undefined ? {} : { from }),
@@ -118,14 +98,14 @@ export const proposeFromIdeas = (store: string, project: ProjectConfig, by: stri
       names.add(name);
       added.push(proposed({ name, kind, prompt: about.slice(0, LIMITS.note), entries }, by, from));
     }
-    if (added.length) save(store, [...proposals, ...added]);
+    if (added.length) saveProposals(store, [...proposals, ...added]);
     return { added };
   });
 
 export const proposeAssets = (store: string, project: ProjectConfig, rows: ProposedRow[], by: string): Promise<Added> =>
   changingStyle(store, () => {
     const added = rows.map((row) => checked(store, project, proposed(row, by), row));
-    save(store, [...readProposals(store), ...added]);
+    saveProposals(store, [...readProposals(store), ...added]);
     return { added };
   });
 
@@ -148,28 +128,41 @@ export const editProposal = (
   changingStyle(store, () => {
     const proposals = readProposals(store);
     const before = openRow(proposals, id);
-    const wanted = { ...before, ...edit, version: before.version + 1 };
+    const wanted = { ...before, ...edit };
     const isDecisionOnly = Object.keys(edit).every((field) => field === "state");
     const after = isDecisionOnly ? wanted : checked(store, project, wanted, edit);
-    save(store, replacing(proposals, after));
+    saveProposals(store, replacing(proposals, after));
     return after;
   });
 
-export type Shown = { id: string; version: number };
+export type Shown = ProposedRow & { id: string };
+
+const looksLike = (row: ProposedRow, shown: ProposedRow) =>
+  row.name === shown.name &&
+  row.kind === shown.kind &&
+  row.prompt === shown.prompt &&
+  sameIdeas(row.entries, shown.entries);
+
+const queuedAs = (store: string, { name, prompt, entries }: ProposedRow) =>
+  readQueue(store).find(({ batch }) =>
+    batch.assets.some(
+      ({ id, brief }) => id === name && brief?.prompt === prompt && sameIdeas(brief.entries ?? [], entries),
+    ),
+  )?.batch.name;
 
 export const createProposed = (
   store: string,
   project: ProjectConfig,
   shown: Shown,
-): Promise<{ proposal: Proposal; created: Created }> =>
+): Promise<{ proposal: Proposal; batch: string }> =>
   changingStyle(store, () => {
     const proposals = readProposals(store);
     const row = openRow(proposals, shown.id);
-    if (row.state !== "proposed" || row.version !== shown.version)
+    if (row.state !== "proposed" || !looksLike(row, shown))
       throw new Refusal(`${row.name} changed since it was shown: look at it again`, { code: "changed" });
     const { name, kind, prompt, entries } = row;
-    const created = createWhileHeld(store, project, { id: name, kind, prompt, entries });
-    const proposal: Proposal = { ...row, version: row.version + 1, state: "created", asset: created.asset };
-    save(store, replacing(proposals, proposal));
-    return { proposal, created };
+    const batch = queuedAs(store, row) ?? createWhileHeld(store, project, { id: name, kind, prompt, entries }).batch;
+    const proposal: Proposal = { ...row, state: "created", asset: name };
+    saveProposals(store, replacing(proposals, proposal));
+    return { proposal, batch };
   });
