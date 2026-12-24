@@ -260,9 +260,24 @@ export function runpod(options: RunpodOptions): Provider {
     }),
 
     verify: guarded(async () => {
-      const path = "/pods?limit=1";
-      await read(PodList, "GET", path, await call("GET", path));
-      return `RunPod at ${base} accepted the key`;
+      const pods = "/pods?limit=1";
+      await read(PodList, "GET", pods, await call("GET", pods));
+      const refusalOf = async (path: string) => {
+        const response = await call("GET", path);
+        return response.ok ? undefined : await refusal("GET", path, response);
+      };
+      const catalogue = await refusalOf("/catalog/gpus");
+      const secrets = await refusalOf(`${SECRETS}?name=thurcast`);
+      if (catalogue)
+        throw new ProviderError(
+          [catalogue, ...(secrets ? [secrets] : [])].map(({ message }) => message).join("; "),
+          catalogue.status,
+        );
+      return [
+        `RunPod at ${base} accepted the key`,
+        ...(secrets ? [`it cannot read secrets, so a worker with a secret cannot run: ${secrets.message}`] : []),
+        "only a run shows whether it may create and delete pods and secrets",
+      ].join("; ");
     }),
   };
 }

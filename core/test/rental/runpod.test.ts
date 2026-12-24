@@ -54,6 +54,29 @@ test("the adapter follows the list's cursor to the last page", async (t) => {
   assert.equal((await fake.state()).requests.filter((sent) => sent.method === "GET").length, 3);
 });
 
+const keyTest = async (t: Parameters<typeof startProvider>[0], forbidden: string[], apiKey = "test-key") =>
+  runpod({ baseUrl: (await startProvider(t, { forbidden_reads: forbidden })).url, apiKey }).verify();
+
+test("the key test refuses a key that cannot read the catalogue, and names the secrets it cannot read too", async (t) => {
+  await assert.rejects(
+    keyTest(t, ["/catalog", "/account/secrets"]),
+    (error: unknown) =>
+      error instanceof ProviderError &&
+      error.status === 403 &&
+      /may not read \/catalog\/gpus/.test(error.message) &&
+      /may not read \/account\/secrets/.test(error.message),
+  );
+});
+
+test("the key test accepts a key without access to secrets and says which runs it cannot do", async (t) => {
+  assert.match(await keyTest(t, ["/account/secrets"]), /accepted the key.*cannot read secrets.*worker with a secret/);
+  assert.doesNotMatch(await keyTest(t, []), /cannot read secrets/);
+});
+
+test("the key test reports a wrong key once", async (t) => {
+  await assert.rejects(keyTest(t, [], "wrong"), (error: unknown) => (error as Error).message.split("401").length === 2);
+});
+
 test("the adapter reads the price of one GPU of a type for the cloud it is asked about", async (t) => {
   const fake = await startProvider(t);
   const provider = runpod({ baseUrl: fake.url, apiKey: "test-key" });
