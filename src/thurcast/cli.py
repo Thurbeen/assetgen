@@ -65,6 +65,7 @@ APP_NOUNS = (
     "direction",
 )
 APP_RUN_VERBS = ("list", "show")
+APP_ASSET_VERBS = ("create", "proposals", "propose", "edit-proposal")
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
 
@@ -90,7 +91,7 @@ def app_command(argv: list[str]) -> bool:
     asks_help = any(word in ("--help", "-h") for word in argv)
     return (
         noun in APP_NOUNS
-        or (noun, verb) == ("asset", "create")
+        or (noun == "asset" and verb in APP_ASSET_VERBS)
         or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
     )
 
