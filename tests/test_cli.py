@@ -87,17 +87,14 @@ def test_run_list_is_the_app_command_and_run_dir_is_the_old_asset_run():
 
 
 def commands_in_skill() -> list[list[str]]:
-    text = SKILL.read_text()
-    prefix = re.search(r"^Every command below is `([^`]+)`", text, re.MULTILINE)
-    assert prefix, "the skill names the command once, as: Every command below is `...`"
-    assert text.count(prefix.group(1)) == 1, "the skill names the command more than once"
-    found = re.findall(r"`\$ ((?:[a-z-]+ ?)+)", text)
-    return [line.split()[:2] for line in found]
+    text = "\n".join(path.read_text() for path in sorted(SKILL.parent.rglob("*.md")))
+    found = re.findall(rf"`{NAME} ([a-z-]+(?: [a-z-]+)?)", text)
+    return sorted({tuple(line.split()) for line in found})
 
 
 def test_every_command_the_skill_names_exists():
     named = commands_in_skill()
-    assert len(named) >= 10
+    assert len(named) >= 30
     for words in named:
         done = thurcast(*words, "--help")
         assert done.returncode == 0, f"{' '.join(words)} --help: {done.stderr}"

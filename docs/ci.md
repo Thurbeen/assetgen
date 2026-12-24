@@ -58,6 +58,8 @@ A check that belongs to an existing recipe, such as one more test command in `py
 
 `tests/test_gate.py` fails when the justfile, `ci.yml`, the hooks and AGENTS.md disagree.
 
+The dashboard tests include `test/skills.test.ts`: it fails when a capability of `core/src/capabilities.ts` has no `thurcast` command, or when no file under `.agents/skills/` names its command, unless the test lists the capability with a reason.
+
 A new TypeScript package is one word in three places: `typescript_packages` in the justfile, `matrix.package` in `ci.yml`, and `files.includes` in `biome.json` for the linter.
 
 ## Actions and tool versions
