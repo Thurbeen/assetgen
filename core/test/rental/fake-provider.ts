@@ -21,6 +21,7 @@ export type FakeBehaviour = {
   ignore_stop_at: boolean;
   silent_posts: number;
   lost_post_answers: number;
+  silent_questions: number;
   silent_outputs: number;
   never_finish: boolean;
   tell_secrets: boolean;
@@ -105,6 +106,7 @@ const behaviour: FakeBehaviour = {
   ignore_stop_at: false,
   silent_posts: 0,
   lost_post_answers: 0,
+  silent_questions: 0,
   silent_outputs: 0,
   never_finish: false,
   tell_secrets: false,
@@ -258,6 +260,10 @@ function workerOf(pod: Pod): Server {
     }
     const output = request.url?.match(/^\/jobs\/([^/]+)\/outputs\/(.+)$/);
     if (request.method === "GET" && output) return sendOutput(pod, response, output[1] ?? "", output[2] ?? "");
+    if (behaviour.silent_questions > 0 && state.posts.length > 0) {
+      behaviour.silent_questions -= 1;
+      return;
+    }
     const known = pod.jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return send(response, 404, { error: "no such job" });
     if (behaviour.never_finish || Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });

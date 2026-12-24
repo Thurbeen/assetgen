@@ -44,6 +44,7 @@ export type JobRun = {
   workers: Batch["workers"];
   signal?: AbortSignal;
   longestSeconds?: number;
+  sentOnlyHere?: boolean;
   cpuOnly?: boolean;
 };
 
@@ -118,6 +119,8 @@ const requestTimeoutMs = () => Number(envVar(process.env, "REQUEST_TIMEOUT_MS"))
 const withinMs = (limitMs: number, signal?: AbortSignal) =>
   AbortSignal.any([AbortSignal.timeout(Math.ceil(limitMs)), ...(signal ? [signal] : [])]);
 
+type Sending = Pick<JobRun, "signal" | "sentOnlyHere">;
+
 type Asked = { signal?: AbortSignal | undefined; init?: RequestInit; arrived?: () => Promise<boolean> };
 
 async function answerOf(url: string, { signal, init }: Asked): Promise<Answer> {
@@ -132,13 +135,13 @@ async function request(url: string, asked: Asked = {}): Promise<Answer> {
   };
   for (let attempt = 1; ; attempt += 1) {
     try {
+      if (attempt > 1 && (await asked.arrived?.())) return { status: 202, body: "" };
       return await answerOf(url, asked);
     } catch (error) {
       if (asked.signal?.aborted || attempt === REQUEST_ATTEMPTS)
         throw new JobFailure(`cannot reach the worker at ${url}: ${because(error)}`);
     }
     await sleep(REQUEST_RETRY_PAUSE_MS * attempt);
-    if (await asked.arrived?.()) return { status: 202, body: "" };
   }
 }
 
@@ -174,12 +177,13 @@ async function pollHttp(
   }
 }
 
-const isDrawing = async (url: string, job: Job | undefined, signal?: AbortSignal): Promise<boolean> =>
-  job !== undefined &&
-  (await answerOf(`${jobsUrl(url)}/${job.job_key}`, { signal }).then(
-    ({ status }) => status === 202,
-    () => false,
-  ));
+async function hasAnyOf(url: string, jobs: Job[], { signal, sentOnlyHere }: Sending = {}): Promise<boolean> {
+  for (const job of jobs) {
+    const { status } = await answerOf(`${jobsUrl(url)}/${job.job_key}`, { signal });
+    if (status === 202 || (status === 200 && sentOnlyHere)) return true;
+  }
+  return false;
+}
 
 const postJson = async (url: string, body: unknown, arrived: () => Promise<boolean>, signal?: AbortSignal) => {
   const posted = await request(url, {
@@ -245,7 +249,7 @@ export const jobsSentTogether = (worker: Worker): number =>
   worker.transport.kind === "http" ? (worker.transport.batch ?? 1) : 1;
 
 export async function sendTogether(url: string, jobs: Job[]): Promise<void> {
-  await postJson(batchesUrl(url), { jobs }, () => isDrawing(url, jobs[0]));
+  await postJson(batchesUrl(url), { jobs }, () => hasAnyOf(url, jobs));
 }
 
 export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): Promise<JobResult> {
@@ -254,7 +258,7 @@ export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): P
   if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
   const sent = alreadySent
     ? Promise.resolve()
-    : postJson(jobsUrl(transport.url), run.job, () => isDrawing(transport.url, run.job, run.signal), run.signal);
+    : postJson(jobsUrl(transport.url), run.job, () => hasAnyOf(transport.url, [run.job], run), run.signal);
   return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run));
 }
 

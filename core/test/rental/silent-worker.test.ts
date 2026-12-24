@@ -36,6 +36,18 @@ test("a job whose answer was lost is not sent twice while the worker draws it", 
   assert.equal(state.posts.length, 2);
 });
 
+test("a job is not sent again while the worker does not say whether it has it", async (t) => {
+  const { run, state } = await drawTwo(t, { lost_post_answers: 1, silent_questions: 2 }, { sleep_ms: 3000 });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(state.posts.length, 2);
+});
+
+test("a job that ended before its lost answer was noticed is not drawn twice", async (t) => {
+  const { run, state } = await drawTwo(t, { lost_post_answers: 1 });
+  assert.equal(run.code, 0, run.stderr);
+  assert.equal(state.posts.length, 2);
+});
+
 test("an output that stops halfway is fetched again", async (t) => {
   const { run, state } = await drawTwo(t, { silent_outputs: 1 });
   assert.equal(run.code, 0, run.stderr);

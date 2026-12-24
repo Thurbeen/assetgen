@@ -512,7 +512,15 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const longest = longestSeconds === undefined ? {} : { longestSeconds };
       const result = await rentals
         .onTheInstance(group, async (signal) => {
-          const run = { dir, job: document, holdsGpu: false, workers: job.batch.workers, signal, ...longest };
+          const run = {
+            dir,
+            job: document,
+            holdsGpu: false,
+            workers: job.batch.workers,
+            signal,
+            sentOnlyHere: true,
+            ...longest,
+          };
           await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
           const answered = await runOnWorker(onTheInstance, run);
           const result = JSON.parse(rentals.masked(JSON.stringify(answered))) as typeof answered;
