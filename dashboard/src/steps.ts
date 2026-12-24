@@ -5,12 +5,13 @@ import { decidedBy, OWNER } from "../../core/src/decided-by.ts";
 import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
+import type { Review } from "../../core/src/documents.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
-import { queueRerun, queueStageOnly, rerunSource, resumeCapped } from "../../core/src/runner/local.ts";
+import { queueRerun, queueStageOnly, rerunSource, resumeWithForecast } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
@@ -18,12 +19,14 @@ import { stopWaiting } from "../../core/src/rental/waiting.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
   estimate,
+  forecastOf,
+  forecastStart,
   type History,
   queueStarts,
   type RunEstimate,
   readHistory,
   redoStages,
-  refuseOverAgentCap,
+  type StartForecast,
   type StageToRun,
 } from "../../core/src/estimate.ts";
 import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
@@ -374,6 +377,8 @@ function wholeNumber(value: unknown, field: string): number | undefined {
   return value;
 }
 
+const reviewed = (answer: { review: Review } & StartForecast) => ({ ...answer.review, ...forecastOf(answer) });
+
 export async function stageReview(config: Config, body: unknown, agentTask?: string) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
@@ -384,28 +389,33 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
   const round = text(request.round, "round");
   const stage = text(request.stage, "stage");
   try {
-    if (decision === "redo") refuseOverAgentCap(config.store, redoStages(config.store, asset, stage), 1, agentTask);
     if (stage === GATE_2_STAGE && decision === "approved" && config.batchB)
-      return approveGate2(config.store, {
-        asset,
-        round,
-        seed: wholeNumber(request.seed, "seed"),
-        by: decidedBy(agentTask),
-        comment,
-        batchB: batchBTemplate(config.batchB),
-        ...(agentTask ? { agentTask } : {}),
-      }).review;
+      return reviewed(
+        approveGate2(config.store, {
+          asset,
+          round,
+          seed: wholeNumber(request.seed, "seed"),
+          by: decidedBy(agentTask),
+          comment,
+          batchB: batchBTemplate(config.batchB),
+          ...(agentTask ? { agentTask } : {}),
+        }),
+      );
     if (stage === WINNER_STAGE && decision === "approved")
-      return approveWinner(config.store, {
-        asset,
-        round,
-        pick: wholeNumber(request.try, "try"),
-        by: decidedBy(agentTask),
-        comment,
-        ...(agentTask ? { agentTask } : {}),
-      }).review;
+      return reviewed(
+        approveWinner(config.store, {
+          asset,
+          round,
+          pick: wholeNumber(request.try, "try"),
+          by: decidedBy(agentTask),
+          comment,
+          ...(agentTask ? { agentTask } : {}),
+        }),
+      );
     const by = decision === "qa-passed" ? (agentTask ?? OWNER) : decidedBy(agentTask);
-    return recordReview(config.store, { asset, round, stage, decision, comment, by });
+    const forecast =
+      decision === "redo" ? forecastStart(config.store, redoStages(config.store, asset, stage), 1, agentTask) : {};
+    return { ...recordReview(config.store, { asset, round, stage, decision, comment, by }), ...forecast };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
@@ -444,7 +454,9 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
       ...(agentTask ? { agentTask } : {}),
     });
-    return picked.queued ? { batch: picked.queued.batch.name } : { batch: null, waiting: picked.waiting };
+    return picked.queued
+      ? { batch: picked.queued.batch.name, ...forecastOf(picked) }
+      : { batch: null, waiting: picked.waiting };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
@@ -492,9 +504,10 @@ export function stageOnly(config: Config, body: unknown, agentTask?: string) {
   const request = requestOf(body);
   const asset = text(request.asset, "asset");
   const stage = text(request.stage, "stage");
-  return refusingAs409(() => ({
-    batch: queueStageOnly(config.store, { asset, stage }, agentTask).batch.name,
-  }));
+  return refusingAs409(() => {
+    const { queued, ...forecast } = queueStageOnly(config.store, { asset, stage }, agentTask);
+    return { batch: queued.batch.name, ...forecast };
+  });
 }
 
 export function stopAfter(config: Config, body: unknown) {
@@ -512,7 +525,10 @@ export function stopWaitingForAGpu({ store }: Config) {
 
 export function resumeRun(config: Config, body: unknown, agentTask?: string) {
   const batch = text(requestOf(body).batch, "batch");
-  return refusingAs409(async () => ({ resumed: batch, jobs: await resumeCapped(config.store, batch, agentTask) }));
+  return refusingAs409(async () => ({
+    resumed: batch,
+    ...(await resumeWithForecast(config.store, batch, agentTask)),
+  }));
 }
 
 const optionalText = (value: unknown, name: string) =>
@@ -533,7 +549,9 @@ export function rerun(config: Config, body: unknown, agentTask?: string) {
   if (typeof request.params !== "object" || request.params === null || Array.isArray(request.params))
     throw new Refused(400, "params must be a JSON object");
   const params = request.params as Record<string, unknown>;
-  return refusingAs409(() => ({
-    batch: queueRerun(config.store, { asset, stage, params, ...(round ? { round } : {}) }, agentTask).batch.name,
-  }));
+  return refusingAs409(() => {
+    const rerun = { asset, stage, params, ...(round ? { round } : {}) };
+    const { queued, ...forecast } = queueRerun(config.store, rerun, agentTask);
+    return { batch: queued.batch.name, ...forecast };
+  });
 }

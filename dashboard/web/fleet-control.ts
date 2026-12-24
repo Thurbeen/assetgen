@@ -396,7 +396,7 @@ function manifestText(template: Template, context: SpawnContext) {
             .join(", ") || "none yet",
         ],
         ["stage", spawn.values.stage ?? ""],
-        ["agent cap", `${context.agentCap} per run`],
+        ["agent cap", `${context.agentCap} per machine`],
         ["budget", template.budget],
       ]
     : [

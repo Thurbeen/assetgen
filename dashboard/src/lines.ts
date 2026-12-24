@@ -46,7 +46,7 @@ export const settingsLines = ({ rental, access, configFile, roots }: Settings): 
   [
     row(
       "rentals",
-      `${rental.enabled ? "on" : "off"}, ${rental.ceiling === null ? "no ceiling" : `ceiling ${usd(rental.ceiling)}`}, agent cap ${usd(access.agentCap)} per run`,
+      `${rental.enabled ? "on" : "off"}, ${rental.ceiling === null ? "no ceiling" : `ceiling ${usd(rental.ceiling)}`}, agent cap ${usd(access.agentCap)} per machine`,
     ),
     row(
       "key",

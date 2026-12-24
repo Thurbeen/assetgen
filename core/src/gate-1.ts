@@ -1,4 +1,4 @@
-import { estimate, type RunEstimate, readHistory, refuseBatchOverAgentCap } from "./estimate.ts";
+import { estimate, forecastBatch, type RunEstimate, readHistory, type StartForecast } from "./estimate.ts";
 import { designFile, PREVIEW_STAGE, picksOf, stagesFedBy, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
@@ -26,7 +26,8 @@ export type DesignPick = {
   restore?: boolean;
 };
 
-export type Picked = { review: Review; queued: QueueEntry } | { review: Review; queued: null; waiting: string };
+export type Picked =
+  ({ review: Review; queued: QueueEntry } & StartForecast) | { review: Review; queued: null; waiting: string };
 
 function refuseAnUnknownRestore(store: string, { asset, round, design, restore }: DesignPick) {
   if (!restore) return;
@@ -183,7 +184,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
     );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
-  refuseBatchOverAgentCap(store, batch, request.agentTask);
+  const forecast = forecastBatch(store, batch, request.agentTask);
   const review = recordReview(store, pick, new Date(), { choosesOne: true });
   if (supersedes)
     writeEntry(store, {
@@ -191,8 +192,8 @@ export function pickDesign(store: string, request: DesignPick): Picked {
       state: "stopped",
       stop: { reason: `replaced by the pick of design ${design} of round ${round}`, at: review.at },
     });
-  if (!earlier) return { review, queued: addToQueue(store, batch, "batch A") };
+  if (!earlier) return { review, queued: addToQueue(store, batch, "batch A"), ...forecast };
   const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
   writeEntry(store, queued);
-  return { review, queued };
+  return { review, queued, ...forecast };
 }

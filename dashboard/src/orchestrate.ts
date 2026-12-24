@@ -76,6 +76,9 @@ export function caller(req: IncomingMessage, control: FleetControl): string | un
   return undefined;
 }
 
+export const isKnownPerson = (who: string, { logins, appToken, secretFile }: FleetControl): boolean =>
+  logins.includes(who) || (who === "app" && Boolean(appToken)) || (who === "secret" && Boolean(secretFile));
+
 export const ignoreClosedPipe = () => {};
 
 export function runFleet(
@@ -167,7 +170,7 @@ function builtInContext(config: Config) {
     `The ${NAME} skill: how to run the pipeline, read a stage and tune it`,
     `This project: ${config.id} (${config.name}), its store ${config.store}`,
     `The ${NAME} command line, pointed at the project with --project ${config.id}`,
-    `Its limits: agent cap ${cap} per run, rentals ${rentals ? "on" : "off"}, gates a person decides stay a person's`,
+    `Its limits: agent cap ${cap} per machine, rentals ${rentals ? "on" : "off"}, gates a person decides stay a person's`,
     labels.step && labels.asset
       ? "Labels that link it to its stage and assets, so it shows on the Pipeline page"
       : "No stage or asset label: set fleet.labels.step and fleet.labels.asset in the dashboard config to show it on the Pipeline page",
@@ -206,7 +209,7 @@ function builtInTemplate(config: Config, id: string): Template {
     `Run the ${NAME} command line with --project ${config.id}; every command prints JSON.`,
     known.goal,
     "Stage: {{stage}}. Assets: {{assets}}.",
-    `Stop at every gate a person decides and ask with a Question. The agent cap is ${cap} per run: a run whose estimate is over it, or that has no estimate, is refused (409).`,
+    `Stop at every gate a person decides and ask with a Question. The agent cap is ${cap} per machine: a run you start rents no machine whose projected cost is over it, and an answer with a warning says so when you queue.`,
   ].join("\n");
   return {
     budget: BUILT_IN_BUDGET,

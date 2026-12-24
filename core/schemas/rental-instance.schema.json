@@ -129,6 +129,39 @@
     "ended": {
       "enum": ["drained", "interrupted", "refused", "start-timeout", "budget", "max-age", "stopped", "watchdog"]
     },
+    "started_by": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["kind", "who"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "person"
+            },
+            "who": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "name"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "agent"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "description": "who started the run that asked for the instance; absent on a record from before this was kept"
+    },
     "jobs": {
       "type": "integer",
       "minimum": 0,

@@ -163,7 +163,7 @@ test("creation is refused once what is spent plus the projection passes the ceil
   const world = rentalWorld();
   const costly = 3600 * 50;
   const provider = await startProvider(t, { prices: { [RTX_4090]: { secure: costly, community: costly } } });
-  writeSettings(world, enabled(provider, { ceiling: 1e9 }));
+  writeSettings(world, enabled(provider, { ceiling: 1e9, agentCap: 1e9 }));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 100 }));
   assert.equal(cliJson<RunReport>(world, "run").code, 0);
   const { spent } = cliJson<RentalStatus>(world, "rentals").report;
@@ -173,7 +173,7 @@ test("creation is refused once what is spent plus the projection passes the ceil
   assert.ok(Math.abs(spent - (billedSeconds * costly) / 3600) < 1e-6, `spent ${spent} for ${billedSeconds} s`);
 
   const projected = projectedCost(2, costly);
-  writeSettings(world, enabled(provider, { ceiling: projected + spent / 2 }));
+  writeSettings(world, enabled(provider, { ceiling: projected + spent / 2, agentCap: 1e9 }));
   addBatch(world, rentedBatch("b2", ["barrel", "crate"]));
   const refused = cliJson<RunReport>(world, "run", "--batch", "b2");
 
@@ -182,7 +182,7 @@ test("creation is refused once what is spent plus the projection passes the ceil
   assert.equal(refused.report.rentals[0]?.outcome, "refused");
   assert.equal(refused.report.rentals[0]?.remaining, 2);
 
-  writeSettings(world, enabled(provider, { ceiling: projected + spent * 2 + 1e6 }));
+  writeSettings(world, enabled(provider, { ceiling: projected + spent * 2 + 1e6, agentCap: 1e9 }));
   assert.equal(cliJson<RunReport>(world, "run", "--batch", "b2").code, 0);
   assert.equal(creations(await provider.state()).length, 2);
 });

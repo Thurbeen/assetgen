@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import type { Starter } from "../../src/rental/allowance.ts";
 import type { Batch } from "../../src/runner/schema.ts";
 import { makeWorld, stage, type World } from "../runner/support.ts";
 import { standInModel } from "../stages/stand-in-model.ts";
@@ -60,6 +61,7 @@ export async function startProvider(
 export type RentalSettings = {
   enabled?: boolean;
   ceiling?: number;
+  agentCap?: number;
   minComputeShare?: number;
   idleWindowSeconds?: number;
   baseUrl?: string;
@@ -81,6 +83,7 @@ export function writeSettings(world: World, rentals: RentalSettings | undefined)
 export const enabled = (provider: Provider, more: RentalSettings = {}): RentalSettings => ({
   enabled: true,
   ceiling: 100,
+  agentCap: 100,
   baseUrl: provider.url,
   pollMs: 10,
   ...more,
@@ -192,6 +195,7 @@ export function instanceRecords(world: World): {
   stop_at?: string;
   price_per_hour: number;
   jobs: number;
+  started_by?: Starter;
   transfers?: { files: number; bytes: number; retries: number };
 }[] {
   const dir = join(world.store, "_pipeline", "rentals", "instances");

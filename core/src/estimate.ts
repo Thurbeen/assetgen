@@ -1,6 +1,7 @@
 import { rentalsReport } from "./rentals-report.ts";
 import { readEvents } from "./runner/journal.ts";
-import { readQueue, Refusal } from "./runner/queue.ts";
+import { readQueue } from "./runner/queue.ts";
+import { grantState } from "./rental/allowance.ts";
 import { gpuChoicesOf, projectedSeconds } from "./rental/budget.ts";
 import { costOfSeconds } from "./rental/ledger.ts";
 import { agentCapOf, readSettings } from "./rental/settings.ts";
@@ -99,6 +100,14 @@ function rentedCost(costs: RentalCosts | undefined, assets: number): number | nu
   return startup === null || perJob === null ? null : startup + perJob * assets;
 }
 
+type Machine = { stages: string[]; worker: string; jobs: number };
+
+export function atLeastAsBefore(store: string, { stages, worker, jobs }: Machine, projected: number): number {
+  const rentals = rentalsOf(store);
+  const before = stages.map((stage) => rentedCost(rentals.get(historyKey(stage, worker)), jobs) ?? 0);
+  return Math.max(projected, ...before);
+}
+
 const sumOrNull = (values: (number | null)[]) =>
   values.some((value) => value === null) ? null : values.reduce((sum: number, value) => sum + (value as number), 0);
 
@@ -184,34 +193,78 @@ function amountsThatDiffer(one: number, other: number): [string, string] {
   return [`$${one.toFixed(digits)}`, `$${other.toFixed(digits)}`];
 }
 
-export const AGENT_CAP_REFUSED = "nothing ran and it cost $0.00";
-export const OVER_THE_AGENT_CAP = "is over the agent cap of";
+type Budget = { cap: number; left: number };
 
-export function capRefusal(run: RunEstimate | null, cap: number, dearest = 0): string | undefined {
+const budgetOf = (store: string): Budget => {
+  const grant = grantState(store);
+  return { cap: agentCapOf(store), left: grant?.standing === "active" ? grant.left : 0 };
+};
+
+export function startRefusal(run: RunEstimate | null, { cap, left }: Budget, dearest = 0): string | undefined {
   if (run === null || run.runsOn === "local") return undefined;
+  const budget = left > 0 ? `only ${usd(left)} is left of the budget granted` : "no budget is granted";
   if (run.cost === null)
-    return `refused: the run rents a GPU and has no cost history yet, so it cannot be held under the agent cap of ${usd(cap)}; ${AGENT_CAP_REFUSED}`;
+    return left > 0
+      ? undefined
+      : `the run rents a GPU and has no cost history yet to hold under the agent cap of ${usd(cap)}, and ${budget}`;
   const cost = Math.max(run.cost, dearest);
-  if (cost > cap) {
-    const [estimated, allowed] = amountsThatDiffer(cost, cap);
-    return `refused: the run's estimate of ${estimated} ${OVER_THE_AGENT_CAP} ${allowed}; ${AGENT_CAP_REFUSED}`;
-  }
-  return undefined;
+  if (cost <= Math.max(cap, left)) return undefined;
+  const [estimated, allowed] = amountsThatDiffer(cost, cap);
+  return `the run's estimate of ${estimated} is over the agent cap of ${allowed}, and ${budget}`;
 }
 
-export function refuseOverAgentCap(
+function refusalNow(store: string, run: RunEstimate, dearest: number): string | undefined {
+  try {
+    return startRefusal(run, budgetOf(store), dearest);
+  } catch (error) {
+    return `the budget grants cannot be read: ${(error as Error).message}`;
+  }
+}
+
+export function machineRefusal(store: string, machine: Machine, projected: number): string | undefined {
+  const { cap, left } = budgetOf(store);
+  const cost = atLeastAsBefore(store, machine, projected);
+  if (cost <= left || (cap > 0 && cost <= cap)) return undefined;
+  const [projectedCost, allowed] = amountsThatDiffer(cost, cap);
+  return `a run an agent starts rents no machine for ${machine.stages.join(", ")}: ${projectedCost} is over the agent cap of ${allowed} per machine; a person can start it on the page`;
+}
+
+export type StartForecast = { estimate?: RunEstimate; warning?: string };
+
+export function forecastStart(
   store: string,
   stages: StageToRun[],
   assets: number,
   agentTask: string | undefined,
   dearest = 0,
-) {
-  if (agentTask === undefined) return;
+): StartForecast {
   const pipeline = savedPipeline(store);
   const asRun = stages.map((stage) => ({ ...stage, placement: stage.placement ?? placementIn(pipeline, stage.stage) }));
-  const refusal = capRefusal(estimate(readHistory(store), asRun, assets), agentCapOf(store), dearest);
-  if (refusal) throw new Refusal(`${agentTask}: ${refusal}`);
+  const run = estimate(readHistory(store), asRun, assets);
+  if (run?.runsOn !== "rented") return {};
+  const refusal = agentTask === undefined ? undefined : refusalNow(store, run, dearest);
+  return {
+    estimate: run,
+    ...(refusal
+      ? { warning: `this would be refused at the start: ${refusal}; a person can start it on the page` }
+      : {}),
+  };
 }
+
+export const forecastOf = ({ estimate: run, warning }: StartForecast): StartForecast => ({
+  ...(run ? { estimate: run } : {}),
+  ...(warning ? { warning } : {}),
+});
+
+const timeOf = (seconds: number | null) => (seconds === null ? "no history yet" : `about ${Math.round(seconds)} s`);
+
+export const estimateLine = ({ runsOn, seconds, cost }: Pick<RunEstimate, "runsOn" | "seconds" | "cost">) =>
+  `${runsOn}, ${timeOf(seconds)}${cost === null ? "" : `, ${usd(cost)}`}`;
+
+export const forecastLines = ({ estimate: run, warning }: StartForecast): string[] => [
+  ...(run ? [`estimate: ${estimateLine(run)}`] : []),
+  ...(warning ? [`warning: ${warning}`] : []),
+];
 
 function dearestOf(store: string, { workers, stages, assets }: Batch): number {
   const prices = readSettings(store).rentals?.prices ?? {};
@@ -227,10 +280,8 @@ function dearestOf(store: string, { workers, stages, assets }: Batch): number {
   return costs.reduce((sum, cost) => sum + cost, 0);
 }
 
-export const refuseBatchOverAgentCap = (store: string, batch: Batch, agentTask: string | undefined) => {
-  if (agentTask !== undefined)
-    refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask, dearestOf(store, batch));
-};
+export const forecastBatch = (store: string, batch: Batch, agentTask: string | undefined): StartForecast =>
+  forecastStart(store, batch.stages, batch.assets.length, agentTask, dearestOf(store, batch));
 
 export function redoStages(
   store: string,

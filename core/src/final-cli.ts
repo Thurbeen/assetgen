@@ -1,7 +1,7 @@
 import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
 import { readFinalList } from "./final-list.ts";
 import { type ProjectConfig, readProject } from "./project/index.ts";
-import { refuseBatchOverAgentCap } from "./estimate.ts";
+import { forecastBatch, type StartForecast } from "./estimate.ts";
 import { heldForRelease } from "./runner/hold.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
 
@@ -23,7 +23,7 @@ export async function queueFinalImages(
   options: FinalOptions,
   agentTask: string | undefined,
   refuse: (message: string) => never,
-): Promise<{ added: string; assets: string[] }> {
+): Promise<{ added: string; assets: string[] } & StartForecast> {
   if (!options.project) return refuse("final queue needs --project FILE");
   const maxCost = Number(options["max-cost"] ?? DEFAULT_MAX_COST);
   if (!(maxCost > 0 && Number.isFinite(maxCost))) return refuse("--max-cost takes a number of USD above 0");
@@ -43,9 +43,9 @@ export async function queueFinalImages(
     anyGpu: options["any-gpu"] ?? false,
     ...(maxPrice === undefined ? {} : { maxPrice }),
   });
-  if (!options.hold) refuseBatchOverAgentCap(store, batch, agentTask);
+  const forecast = options.hold ? {} : forecastBatch(store, batch, agentTask);
   queueableBatch(store, batch);
   listed?.keepPictures();
   const entry = addToQueue(store, batch, "the final images", options.hold ? heldForRelease() : undefined);
-  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id) };
+  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id), ...forecast };
 }

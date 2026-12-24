@@ -24,7 +24,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | --- | --- | --- |
 | `rentals.enabled` | `false` | Nothing is rented unless this is `true`. |
 | `rentals.ceiling` | none | The most the store may ever spend on rented instances, in USD, summed over every instance it has rented. No instance is created without it. |
-| `rentals.agentCap` | `0` | The most one run that an agent starts may be estimated to cost on rented GPUs, in USD. A run over it, or a rented run with no cost history yet, is refused with the estimate and the cap named, and costs nothing. At `0` an agent never starts a rental on its own. Local runs are never capped. See [estimates](#estimates-and-the-agent-cap). |
+| `rentals.agentCap` | `0` | The most a machine that an agent's run asks for may be projected to cost, in USD. It is checked before every request for a machine. Over it no request is sent, the jobs stay `waiting` with the reason, and it costs nothing. At `0` an agent never starts a rental on its own. Local runs are never capped. See [estimates](#estimates-and-the-agent-cap). |
 | `rentals.minComputeShare` | none | A batch whose compute share of its billed seconds is under this (0 to 1) opens a finding. |
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
 | `rentals.startTimeoutSeconds` | `600`, or the worker's `startup_seconds` when that is longer | How long a new instance may take before its worker answers; past it, it is deleted. |
@@ -72,7 +72,32 @@ With rentals disabled or no ceiling, `queue add` accepts a batch with a rented s
 
 Before a run starts, `estimate` in `core/src/estimate.ts` says where it runs (local or rented GPU), how long it takes and what it costs. It reads only the store's history: the duration of a stage is the median of the last 10 runs of the same stage and worker in `_pipeline/events.jsonl`, from `stage.running` to `stage.produced`; the rented cost is the median start-up cost (billed seconds before the worker answered) plus the assets times the median cost per job of the rest, over the last 10 deleted instances of that worker and stage. A stage whose worker is not known yet has no history. With no runs to read, the estimate says "no history yet" and gives no number. A local run costs 0. The dashboard and the CLI share this rule.
 
-A run counts as an agent's when it names a Fleet Task or does not come from the dashboard page. The dashboard treats a gate 1 pick, a gate 2 approval, a winner approval or a redo as an agent's when it carries the `x-thurcast-task` header or has no `Origin` of the dashboard itself. The core CLI (`node core/src/cli.ts`) treats `queue add`, `resume`, `gate-2 approve` and `winner approve` as an agent's when `FLEET_TASK` is set, which Fleet does in every agent session. The `thurcast` app commands (see [local pipeline](local-pipeline.md#the-app-from-the-command-line)) always count as an agent's, as any caller outside the dashboard page does, and are named after `FLEET_TASK` when it is set. Such a run goes through `refuseOverAgentCap` with `rentals.agentCap`. Adapter rounds that an approval count queues are not capped: no one starts them. A person's run from the dashboard page or the core CLI is never capped by it. The Activity page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
+The agent cap is checked when a machine is rented, not when work is queued:
+
+```mermaid
+flowchart LR
+  Q[queue, pick, approve, redo, resume] --> A["queued: estimate, and a warning for an agent"]
+  A --> R[a run asks for a machine] --> C{ceilings and batch limit}
+  C -- over --> N[no request is sent]
+  C -- within --> P{who started the run?}
+  P -- a person --> M[the machine is asked for]
+  P -- an agent --> K{projected cost within the cap?}
+  K -- yes --> M
+  K -- no --> N
+```
+
+- **Before every request.** `askToRent` in `core/src/rental/allowance.ts` runs for each GPU type, each account and each attempt of a [wait](#waiting-for-a-machine), with the price the provider gives then. The projected cost is that price times `startup_seconds + jobs × seconds_per_job`. For an agent's run it is at least what the last 10 deleted machines of that worker and stage cost for as many jobs, so a batch that states low times is held to the store's history. Without history, the batch's own times count. A `fallback_gpus` type over the cap is passed over and the others are still asked for. Without `fallback_gpus`, the first refusal ends the attempt and no other account is asked. At a cap of `0` an agent is refused whatever the batch states.
+- **Per machine.** The cap holds each machine on its own. A run that rents two machines, or a second run, can cost more in all than the cap. The ceilings and the batch limit bound the sum.
+- **What queueing answers.** `queue add`, `batch add`, a pick, an approval, a redo, a rerun, a stage alone, a resume and `final queue` without `--hold` queue the work. When it would rent, the answer has `estimate`. For an agent whose start would be refused it also has `warning`: "this would be refused at the start: ...", with the reason, and that a person can start it on the page. The warning comes from the store's history, and for a batch with several GPU types from the dearest one, while the check at the start uses the live price, and the batch file's own times when they cost more. So a run can rent in spite of a warning, or be refused without one.
+- **Who counts as a person.** Only a run started with **Start a run** on the dashboard page, by a caller that `fleet.access` or the desktop app lets in. Every other run is an agent's: `thurcast batch run`, `run` of the core CLI, a run under a Fleet Task or with `--session`, and a run that does not say who started it. It does not matter who queued the batch, so an adapter round that an approval count queues is held to the cap when an agent runs it.
+- **Files that cannot be read.** An agent is refused while a budget grant under `_pipeline/rentals/grants/` cannot be read, and the reason names the file. A person's run does not read the grants. A grant file or a use that cannot be read never stops a deletion or a record: the run and the watchdog warn with the file's name when a use was not updated, and go on.
+- **What is recorded.** `started_by` in the instance record names the person or the agent whose run asked for the machine.
+
+The dashboard starts the run as a process of its own and names the person to it in `THURCAST_RUN_STARTED_BY`. A Fleet Task or a `--session` name wins over the variable, and a value that is empty or is no caller the config lets in is an agent's. The variable is read once at the start and removed, so no worker, event or session inherits it.
+
+The variable holds back an agent that follows the rules, not one that means to cheat: such an agent has the user's rights and could edit the settings file too. An agent that runs as the same user could set the variable, and nothing prevents that. The ceiling, the batch limit, the maximum age and the provider's own stop still bound what it costs.
+
+The Activity page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
 
 ## A rented stage
 
@@ -147,7 +172,7 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 ```
 
 - Two answers of RunPod are waited for: no instances are available, and the free machine lacks the resources for the pod. Any other refusal ends the wait, as it ends a run. A price RunPod does not answer for a moment (no connection, 429 or 5xx) is asked again. With two accounts or more, one that refuses for another reason is left out for the rest of the wait.
-- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings and what is left of the batch limit. One that no longer allows the machine ends the wait.
+- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings, what is left of the batch limit and, for an agent's run, the agent cap. One that no longer allows the machine ends the wait.
 - One attempt runs at a time, so a wait ends with one machine at most. The attempts share one instance record and publish one `thurcast.rental.waiting` event.
 - The Activity page has a row for each batch that is not done: what happened last in plain words, with the provider's full answer behind it, and one next step (Release, Start a run, Try again, Stop waiting, or the setting that is missing). A batch on hold can be released from that row, or from the start dialog, also while a run works; it starts with the next run. One whose job was stopped halfway waits until that run ends.
 - **Stop waiting** on the Activity page, or `rentals stop-waiting`, ends it. The batch stays in the queue and the next run asks again. Once a machine is found there is no wait to stop, and the page shows the machine instead.
@@ -157,7 +182,7 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 
 ## More than one GPU type
 
-`fallback_gpus` in a worker's `rental` block lists other GPU types that run it. When the provider has none of `gpu_type`, they are asked for in that order, and still one machine is rented. A type is passed over when it costs more than `max_price_per_hour`, or when the batch would pass a ceiling or its limit at that price. A dry run and the start dialog show the dearest type that fits. A type the provider refuses for itself is not asked for again in that run, and the others still are. A waiting run asks for all of the rest each time.
+`fallback_gpus` in a worker's `rental` block lists other GPU types that run it. When the provider has none of `gpu_type`, they are asked for in that order, and still one machine is rented. A type is passed over when it costs more than `max_price_per_hour`, or when the batch would pass a ceiling, its limit or, for an agent's run, the agent cap at that price. A dry run and the start dialog show the dearest type that fits. A type the provider refuses for itself is not asked for again in that run, and the others still are. A waiting run asks for all of the rest each time.
 
 ## The watchdog
 

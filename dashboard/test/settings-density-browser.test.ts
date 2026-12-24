@@ -222,7 +222,14 @@ describe("Settings Pipeline and Agents and access, as dense as the mock-up, in a
     await browser.open(`${base}${ACCESS}`, SWITCHES);
     await browser.evaluate(`document.querySelector('.access-who > summary').click()`);
     const text = await browser.evaluate<string>(`document.querySelector('.access-who').textContent`);
-    for (const part of [/Agent cap/, /the dashboard secret/, /1000 actions a minute/, /dashboard\.json/, /backed up/])
+    for (const part of [
+      /Agent cap/,
+      /a machine over it is not rented for an agent/,
+      /the dashboard secret/,
+      /1000 actions a minute/,
+      /dashboard\.json/,
+      /backed up/,
+    ])
       assert.match(text, part);
   });
 

@@ -153,15 +153,22 @@ test("a list whose picture is not the pinned one, or that is too long, queues no
   assert.equal(existsSync(join(world.store, "lantern-0")), false);
 });
 
-test("an agent cannot queue dense shapes over its cap, only hold them for a person", async () => {
+test("dense shapes an agent queues over its cap are queued with a warning, and held ones without", async () => {
   const { world, project, list } = await listed(1);
   world.env.FLEET_TASK = "made-up-task";
   const unheld = asked(project, list).filter((option) => option !== "--hold");
 
-  const refused = cli(world, ...unheld);
+  const queued = cliJson<{ added: string; warning?: string }>(world, ...unheld);
 
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.stderr, /agent cap/);
-  assert.deepEqual(readQueue(world.store), []);
-  assert.equal(queueDense(world, project, list).code, 0);
+  assert.equal(queued.code, 0, queued.stderr);
+  assert.match(
+    queued.report.warning ?? "",
+    /would be refused at the start: .*agent cap.*a person can start it on the page/,
+  );
+  assert.deepEqual(
+    readQueue(world.store).map(({ batch, state }) => [batch.name, state]),
+    [[queued.report.added, "queued"]],
+  );
+  const held = cliJson<{ warning?: string }>(world, ...asked(project, list));
+  assert.deepEqual([held.code, held.report.warning], [0, undefined]);
 });

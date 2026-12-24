@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { envVar } from "../compat.ts";
 import { parseBatch } from "../documents.ts";
-import { refuseBatchOverAgentCap, refuseOverAgentCap } from "../estimate.ts";
+import { forecastBatch, forecastStart, type StartForecast } from "../estimate.ts";
+import type { Starter } from "../rental/allowance.ts";
 import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
@@ -43,7 +44,7 @@ export function runLocally(
   store: string,
   only: string | undefined,
   warn: (message: string) => void,
-  { waitForGpu = false }: { waitForGpu?: boolean } = {},
+  { waitForGpu = false, startedBy }: { waitForGpu?: boolean; startedBy?: Starter } = {},
 ): Promise<RunReport> {
   const fleet = fleetPublisher();
   if (!fleet) warn("fleet is not installed: events are not published");
@@ -56,6 +57,7 @@ export function runLocally(
     commit: commit(),
     warn,
     waitForGpu,
+    ...(startedBy ? { startedBy } : {}),
     ...(only === undefined ? {} : { only }),
   });
 }
@@ -76,14 +78,14 @@ export function runLines(report: RunReport): string[] {
 
 export function queueBatch(store: string, raw: unknown, file: string, agentTask: string | undefined) {
   const batch = parseBatch(raw, file);
-  refuseBatchOverAgentCap(store, batch, agentTask);
-  return addToQueue(store, batch, file);
+  const forecast = forecastBatch(store, batch, agentTask);
+  return { queued: addToQueue(store, batch, file), ...forecast };
 }
 
-export function resumeCapped(store: string, name: string, agentTask: string | undefined) {
+export async function resumeWithForecast(store: string, name: string, agentTask: string | undefined) {
   const stopped = readQueue(store).find((entry) => entry.batch.name === name)?.batch;
-  if (stopped) refuseBatchOverAgentCap(store, stopped, agentTask);
-  return resumeBatch(store, name);
+  const forecast: StartForecast = stopped ? forecastBatch(store, stopped, agentTask) : {};
+  return { jobs: await resumeBatch(store, name), ...forecast };
 }
 
 export type StageOnly = { asset: string; stage: string };
@@ -153,8 +155,8 @@ export function stageOnlyBatch(store: string, request: StageOnly): Batch {
 export function queueStageOnly(store: string, request: StageOnly, agentTask: string | undefined) {
   const batch = stageOnlyBatch(store, request);
   const target = batch.stages.filter((definition) => definition.stage === request.stage);
-  refuseOverAgentCap(store, target, 1, agentTask);
-  return addToQueue(store, batch, `the ${request.stage} of ${request.asset} alone`);
+  const forecast = forecastStart(store, target, 1, agentTask);
+  return { queued: addToQueue(store, batch, `the ${request.stage} of ${request.asset} alone`), ...forecast };
 }
 
 const ASSET_NAME = /^[A-Za-z0-9][\w.-]*$/;
@@ -199,6 +201,6 @@ export function rerunBatch(store: string, request: Rerun): Batch {
 export function queueRerun(store: string, request: Rerun, agentTask: string | undefined) {
   const batch = rerunBatch(store, request);
   const target = batch.stages.filter((definition) => definition.stage === request.stage);
-  refuseOverAgentCap(store, target, 1, agentTask);
-  return addToQueue(store, batch, `a rerun of the ${request.stage} of ${request.asset}`);
+  const forecast = forecastStart(store, target, 1, agentTask);
+  return { queued: addToQueue(store, batch, `a rerun of the ${request.stage} of ${request.asset}`), ...forecast };
 }

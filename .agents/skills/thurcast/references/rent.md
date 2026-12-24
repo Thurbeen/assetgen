@@ -1,6 +1,6 @@
 # Rented GPUs, estimates and spend
 
-Rentals spend the person's money. Four limits apply: the switch (rentals on or off), the store ceiling, the limit of each batch, and the agent cap, which is the most one run started by an agent may be estimated to cost. Only a person turns rentals on and sets the ceiling.
+Rentals spend the person's money. Four limits apply: the switch (rentals on or off), the store ceiling, the limit of each batch, and the agent cap, which is the most a machine that your run asks for may be projected to cost. Only a person turns rentals on and sets the ceiling.
 
 ## What it cost
 
@@ -13,9 +13,11 @@ Rentals spend the person's money. Four limits apply: the switch (rentals on or o
 - `thurcast estimate pick ASSET ROUND DESIGN`, `thurcast estimate redo ASSET STAGE`, `thurcast estimate only ASSET STAGE` say where it would run, about how long and what it costs.
 - Tell the person the estimate before you start it.
 - `thurcast batch run [BATCH] --dry-run --text` says what a queued batch would start, what it would rent and cost against each limit, and what would refuse it. It rents, starts and writes nothing. It does not look for the rental key or a worker's secrets, and asks the provider nothing.
-- To prepare a paid batch: `thurcast batch add FILE --hold` queues it on hold, over any agent cap. Give the person its dry run; they release it.
+- To prepare a paid batch: `thurcast batch add FILE --hold` queues it on hold. Give the person its dry run; they release it.
 - No estimate command exists for an approval with `--seed` or `--try`: say so.
-- A refusal that names the agent cap, the ceiling or the switch is final for you: report it with the estimate, and say that the person can start that run or change the limit. Every call of `thurcast` counts as an agent's.
+- The agent cap is checked when a run asks for a machine, not when you queue. A command that queues work which would rent answers with `estimate`, and with `warning` when your own run of it would be refused. The warning is a forecast from past costs, so a run can rent in spite of it, or be refused without one: never start a run to find out. The work is queued all the same: give the person the estimate and the warning, and say that they can start it with Start a run on the Pipeline page.
+- A run over the cap rents nothing and costs nothing: its jobs stay `waiting` with the reason. Every call of `thurcast` counts as an agent's; only Start a run on the page counts as a person's.
+- A refusal that names the agent cap, the ceiling or the switch is final for you: report it, and say that the person can start that run or change the limit. Never set `THURCAST_RUN_STARTED_BY` yourself: it says that a person pressed Start a run.
 
 ## Accounts
 

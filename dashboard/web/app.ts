@@ -2336,14 +2336,15 @@ function agentAccessCards(): string {
     access.agentGates.length
       ? `decide ${access.agentGates.join(", ")}: the pipeline gives these gates to an agent`
       : "",
-    access.rentals && access.agentCap > 0 ? `start a run that rents a GPU when its estimate is ${cap} or less` : "",
+    access.rentals ? "queue work that rents a GPU, for a person to start" : "",
+    access.rentals && access.agentCap > 0 ? `rent a machine projected to cost ${cap} or less` : "",
   ].filter(Boolean);
   const refused = [
     !access.rentals
       ? "a run that would rent a GPU: rentals are off"
       : access.agentCap > 0
-        ? `a run that would rent over the ${cap} agent cap, or with no estimate (409)`
-        : `a run that would rent a GPU: the agent cap is ${cap} (409)`,
+        ? `a machine projected to cost over the ${cap} agent cap`
+        : `any rented machine: the agent cap is ${cap}`,
     access.agentGates.length ? "" : "a gate decision: every gate is a person's",
   ].filter(Boolean);
   return `<div class="agent-access" aria-label="What it may do">
