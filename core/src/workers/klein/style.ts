@@ -1,3 +1,4 @@
+import { takesOnlyStyle } from "../../project/rules.ts";
 import type { Take } from "../../schema/references.ts";
 
 export const MAX_STYLE_IMAGES = 3;
@@ -23,13 +24,17 @@ const noted = (note: string) => (note.trim() ? ` (${note.trim().replace(/[.!?]$/
 
 type Drawn = { subjectImage?: SubjectImage; styleImages?: StyleImage[]; redrawnPose?: string | undefined };
 
+const STYLE_SAMPLES_ONLY = "The reference images are style samples, not the subject.";
+
+export const redrawsAReference = (prompt: string) => !prompt.includes(STYLE_SAMPLES_ONLY) && !takesOnlyStyle(prompt);
+
 function styleClause(images: StyleImage[]): string {
   const samples = images.map(
     ({ takes, note }, at) =>
       `From image ${at + 1} take only the ${listed(takes.map((take) => TAKEN[take]))}${noted(note)}.`,
   );
   return [
-    "The reference images are style samples, not the subject.",
+    STYLE_SAMPLES_ONLY,
     ...samples,
     "Draw none of the objects, characters, text or layout they show: the only subject is the one described first.",
   ].join(" ");

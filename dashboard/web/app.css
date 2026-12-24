@@ -4861,6 +4861,29 @@ div.stage-col {
     grid-template-columns: minmax(0, 1fr) 132px 320px;
   }
 }
+@media (min-width: 901px) and (max-height: 800px) {
+  .rv .inbox-detail {
+    gap: 8px;
+  }
+  .rv .inbox-next {
+    padding-block: 8px;
+  }
+  .rv .rv-source {
+    grid-template-columns: 44px auto;
+  }
+  .rv .rv-sources p {
+    max-height: 3em;
+  }
+  .rv .step-actions {
+    margin-top: 0;
+  }
+  .rv .step-actions textarea {
+    height: 48px;
+  }
+  .rv .rv-decide .btn {
+    min-height: 44px;
+  }
+}
 .rv-stage,
 .rv-others button,
 .inbox-item {
@@ -4888,6 +4911,20 @@ div.stage-col {
   object-fit: contain;
   -webkit-user-drag: none;
 }
+.rv-shown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.rv-zoom {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
 .rv-stage img {
   inset: 2% 6%;
   width: 88%;
@@ -4903,6 +4940,61 @@ div.stage-col {
   background: rgba(13, 14, 17, 0.72);
   color: #f3f0ea;
   font-size: 11px;
+}
+.rv-stage .rv-comparing {
+  background: var(--state-waiting-for-you-fill);
+  color: var(--state-waiting-for-you-ink);
+  font-weight: 700;
+}
+.rv-sources {
+  display: grid;
+  gap: 10px;
+}
+.rv-sources p {
+  max-height: 7.5em;
+  margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.rv-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.rv-source {
+  display: grid;
+  grid-template-columns: 56px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--g2);
+  color: var(--muted);
+  font: 600 12px var(--sans);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.rv-source img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: radial-gradient(95% 75% at 50% 26%, #fbfaf8 0, #e0dcd6 52%, #b7b2ab 100%);
+  object-fit: contain;
+  pointer-events: none;
+}
+.rv-source span {
+  overflow-wrap: anywhere;
+}
+.rv-source[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--g0);
+}
+.rv-dock {
+  display: grid;
+  gap: 8px;
 }
 .rv-others {
   display: flex;
@@ -4953,7 +5045,9 @@ div.stage-col {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-top: 14px;
+  padding: 14px 4px 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .inbox-item {
   flex: none;
@@ -4974,8 +5068,7 @@ div.stage-col {
   transform: translateY(-3px);
 }
 .rv-keys {
-  margin-left: auto;
-  white-space: nowrap;
+  margin: 8px 0 0;
 }
 .inbox-agent-note {
   margin: 14px 0 0;
@@ -4993,7 +5086,7 @@ div.stage-col {
   margin-bottom: 14px;
 }
 .rv-grid-tools .rv-keys {
-  white-space: normal;
+  margin: 0 0 0 auto;
 }
 .rv-grid {
   display: grid;
@@ -5249,6 +5342,9 @@ body:has(.rv-bar) .toasts {
   .rv-stage {
     height: min(86vw, 36dvh);
   }
+  .rv:has(.rv-dots) .rv-stage {
+    height: min(86vw, 32dvh);
+  }
   .rv .inbox-detail {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -5272,9 +5368,6 @@ body:has(.rv-bar) .toasts {
     display: flex;
     flex-direction: column;
     gap: 10px;
-  }
-  .rv .step-actions textarea {
-    order: 2;
   }
   .rv .inbox-detail {
     gap: 8px;
@@ -5335,9 +5428,13 @@ body:has(.rv-bar) .toasts {
     pointer-events: none;
   }
   .rv-film {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px 4px 4px;
+    padding: 10px 4px 6px;
+  }
+  .rv-source {
+    grid-template-columns: 44px auto;
+  }
+  .rv-sources p {
+    max-height: 4.5em;
   }
   .inbox-item {
     width: 44px;
@@ -8106,5 +8203,28 @@ body:has(.rv-bar) .toasts {
   }
   body:has(.rv-bar) .toasts {
     bottom: calc(190px + var(--safe-bottom));
+  }
+  .rv-dock {
+    position: fixed;
+    z-index: 30;
+    right: calc(8px + var(--safe-right));
+    bottom: calc(66px + var(--safe-bottom));
+    left: calc(8px + var(--safe-left));
+    padding: 8px 10px;
+    border-radius: 16px;
+    background: var(--g2);
+    box-shadow: var(--shadow);
+  }
+  .main:has(.rv-dock) {
+    padding-bottom: calc(160px + var(--safe-bottom));
+  }
+  html:has(.rv-dock) {
+    scroll-padding-bottom: calc(230px + var(--safe-bottom));
+  }
+  body:has(.rv-dock) .toasts {
+    bottom: calc(144px + var(--safe-bottom));
+  }
+  body:has(.rv-dock textarea:is(:focus, :not(:placeholder-shown))) .toasts {
+    bottom: calc(220px + var(--safe-bottom));
   }
 }

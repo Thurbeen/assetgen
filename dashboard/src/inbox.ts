@@ -1,13 +1,12 @@
-import { existsSync } from "node:fs";
-import { fileIn } from "../../core/src/bulk.ts";
 import { designFile, pickedBy } from "../../core/src/designs.ts";
 import type { Review } from "../../core/src/documents.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
-import { readReviews } from "../../core/src/runner/plan.ts";
-import { mediaOf } from "../../core/src/steps.ts";
+import { loadManifest, readReviews } from "../../core/src/runner/plan.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
 import type { Config } from "./config.ts";
+import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
-import { type ReviewItem, reviewState } from "./review.ts";
+import { currentViews, type Decision, type ReviewItem, reviewState } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
 
@@ -20,7 +19,7 @@ export type InboxItem = {
   gate: string;
   width: number | null;
   height: number | null;
-};
+} & DrawnFrom;
 export type DecidedImage = {
   asset: string;
   round: string;
@@ -50,7 +49,8 @@ export type InboxGroup = {
 };
 
 type Report = ReturnType<typeof steps>;
-type ReportStep = Report["assets"][number]["runs"][number]["steps"][number];
+type ReportRun = Report["assets"][number]["runs"][number];
+type ReportStep = ReportRun["steps"][number];
 
 export const IMAGE_REVIEW = "image review";
 const IMAGES_TO_REVIEW = "Images to review";
@@ -72,7 +72,7 @@ const imageKey = (asset: string, stage: string) => `${asset}|${stage}`;
 const newestFirst = (a: DecidedImage, b: DecidedImage) => Date.parse(b.at) - Date.parse(a.at);
 
 function pictureOf(config: Config, paths: string[], design?: number): string | null {
-  const images = paths.filter((path) => mediaOf(path) === "image" && existsSync(fileIn(config.store, path)));
+  const images = picturesIn(config.store, paths);
   const picked = design && images.find((path) => path.endsWith(`/${designFile(design)}`));
   return picked || (images[0] ?? null);
 }
@@ -145,6 +145,11 @@ function decidedImages(config: Config, report: Report, failed: Placed[]): Decide
   });
 }
 
+const noteOf = ({ comment, view_comments }: Decision) =>
+  [comment, ...Object.entries(view_comments ?? {}).map(([view, said]) => `${view}: ${said}`)]
+    .filter(Boolean)
+    .join("; ");
+
 const decidedInImageReview = (config: Config, { asset, round, views, last }: ReviewItem): DecidedImage[] =>
   last
     ? [
@@ -159,12 +164,37 @@ const decidedInImageReview = (config: Config, { asset, round, views, last }: Rev
           decision: last.decision === "approved" ? "approved" : "redo",
           by: null,
           at: last.at,
-          note: [last.comment, ...Object.entries(last.view_comments ?? {}).map(([view, said]) => `${view}: ${said}`)]
-            .filter(Boolean)
-            .join("; "),
+          note: noteOf(last),
         },
       ]
     : [];
+
+function earlierInImageReview(config: Config, { asset, round, history }: ReviewItem): DrawnFrom {
+  const before = history.at(-1);
+  if (!before || before.decision === "approved" || before.round === round) return {};
+  const views = Object.values(currentViews(config, asset, before.round, before.views));
+  const pictures = picturesIn(
+    config.store,
+    views.map(({ path }) => path),
+  );
+  return { earlier: { round: before.round, note: noteOf(before), pictures } };
+}
+
+function drawnFromInRuns({ store }: Config) {
+  const batches = new Map(readQueue(store).map(({ batch }) => [batch.name, batch]));
+  const reviews = Map.groupBy(readReviews(store), ({ asset, stage }) => imageKey(asset, stage));
+  return (asset: string, run: ReportRun, { stage, round = run.round }: ReportStep) =>
+    drawnFrom({
+      store,
+      asset,
+      round,
+      stage,
+      manifest: loadManifest(store, asset),
+      reviews: reviews.get(imageKey(asset, stage)) ?? [],
+      spec: batches.get(run.batch)?.assets.find(({ id }) => id === asset),
+      inputs: run.steps.find((step) => step.kind === "stage" && step.stage === stage)?.inputs ?? [],
+    });
+}
 
 const failedImage = ({ asset, run, step }: Placed): FailedImage => ({
   asset,
@@ -198,6 +228,7 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
   };
   const report = steps(config);
   const waiting = new Set<string>();
+  const drawnFromOf = report.runner ? drawnFromInRuns(config) : () => ({});
   for (const asset of report.assets)
     for (const run of asset.runs) {
       const gate = waiting.has(asset.id) ? undefined : run.steps.find((step) => waitsOnAPerson(run.steps, step));
@@ -211,6 +242,7 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
         stage: gate.stage,
         gate: gate.gate ?? "owner",
         ...widestOf(config, imagesOf(run.steps, gate.stage)),
+        ...drawnFromOf(asset.id, run, gate),
       });
     }
   const review = reviewState(config);
@@ -228,6 +260,7 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
         config,
         Object.values(item.views).map(({ path, sha }) => ({ path, sha256: sha })),
       ),
+      ...earlierInImageReview(config, item),
     });
   }
   const rows = rowsOf(report);

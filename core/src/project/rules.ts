@@ -243,11 +243,18 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
 
 export type FinalReferences = { redrawn: 0 | 1 | 2; samples: number };
 
+const LENT_BESIDE_A_SUBJECT = "surface material, finish";
+const LENT_WITHOUT_A_SUBJECT = "palette, surface material, lighting";
+
+const sampleRule = (lent: string, at: number) =>
+  `Take only the ${lent} and level of detail from the ${ORDINALS[at]} image, and none of its objects.`;
+
 const sampleRules = ({ redrawn, samples }: FinalReferences) =>
-  Array.from({ length: samples }, (_, at) => {
-    const lent = redrawn ? "surface material, finish" : "palette, surface material, lighting";
-    return `Take only the ${lent} and level of detail from the ${ORDINALS[redrawn + at]} image, and none of its objects.`;
-  });
+  Array.from({ length: samples }, (_, at) =>
+    sampleRule(redrawn ? LENT_BESIDE_A_SUBJECT : LENT_WITHOUT_A_SUBJECT, redrawn + at),
+  );
+
+export const takesOnlyStyle = (prompt: string) => prompt.includes(sampleRule(LENT_WITHOUT_A_SUBJECT, 0));
 
 const restPoseOf = (project: ProjectConfig, asset: AssetRef) =>
   usualPose(project, asset) === "two-legs" ? "two-legs" : undefined;

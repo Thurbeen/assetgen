@@ -31,6 +31,7 @@ const pastTheRightEdge = (width: number) => `(() => {
   const areas = [...document.querySelectorAll("#bar, #side, .rv-film, .rv-strip, .rv-stage, .rv-decide")];
   return areas.flatMap((area) => [area, ...area.querySelectorAll("*")])
     .filter(shown)
+    .filter((e) => !e.parentElement.closest(".rv-film"))
     .filter((e) => e.getBoundingClientRect().right > ${width} + 0.5)
     .map((e) => label(e) + " right=" + Math.round(e.getBoundingClientRect().right))
     .concat(document.documentElement.scrollWidth > ${width} ? ["page width=" + document.documentElement.scrollWidth] : []);
