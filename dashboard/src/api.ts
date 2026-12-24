@@ -44,6 +44,7 @@ import {
   stageOnly,
   stageReview,
   steps,
+  stepsAndBatches,
   stopAfter,
   workflow,
 } from "./steps.ts";
@@ -198,7 +199,7 @@ export const ROUTES = {
   "POST /api/pipeline": ({ config }: Scope, body: unknown) => savePipelineFor(config, body),
   "POST /api/pipeline/check": (_scope: Scope, body: unknown) => checkDraft(body),
   "GET /api/board": ({ config }: Scope) => board(config),
-  "GET /api/steps": ({ config }: Scope) => steps(config),
+  "GET /api/steps": ({ config }: Scope) => stepsAndBatches(config),
   "GET /api/asset": timeline,
   "GET /api/proposals": (scope: Scope) => proposals(scope),
   "GET /api/asset/origin": ({ config }: Scope, input: Input) => origin({ config }, String(input.id ?? "")),

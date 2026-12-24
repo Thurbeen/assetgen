@@ -22,7 +22,7 @@ const NO_STOCK = {
   detail:
     "There are no longer any instances available with the requested specifications. Please refresh and try again.",
 };
-const SHOWN = `document.querySelector('.rental-wait[data-wait="b1"]')`;
+const SHOWN = `document.querySelector('[data-batch-row="b1"]')`;
 
 test("a run without a free GPU waits on the Activity page, survives a dashboard restart, and can be stopped", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -67,7 +67,7 @@ test("a run without a free GPU waits on the Activity page, survives a dashboard 
   };
 
   assert.match(await start(), /waits for one for up to 2\.0 h\. Waiting costs nothing/);
-  await browser.until(`/Waiting for an NVIDIA GeForce RTX 4090/.test(${SHOWN}?.textContent ?? "")`, "the wait");
+  await browser.until(`/when an NVIDIA GeForce RTX 4090 is free/.test(${SHOWN}?.textContent ?? "")`, "the wait");
 
   const stopped = new Promise((resolve) => dashboard.server.once("exit", resolve));
   dashboard.server.kill("SIGTERM");
@@ -75,20 +75,20 @@ test("a run without a free GPU waits on the Activity page, survives a dashboard 
   assert.equal(isHeld(runnerLockName(world.store)), true);
   dashboard = await serve();
   await browser.open(`${dashboard.base}/activity`, SHOWN);
-  assert.match(await text(), /Waiting for an NVIDIA GeForce RTX 4090/);
+  assert.match(await text(), /waiting for a machine.*when an NVIDIA GeForce RTX 4090 is free/s);
 
   await browser.evaluate(`document.querySelector('[data-action="stop-waiting"]').click()`);
   await until(() => !isHeld(runnerLockName(world.store)), "the run to end");
-  await browser.until(`/No machine for b1/.test(${SHOWN}?.textContent ?? "")`, "the end of the wait");
+  await browser.until(`/Not started/.test(${SHOWN}?.textContent ?? "")`, "the end of the wait");
   assert.match(await text(), /the wait was stopped/);
   assert.equal((await provider.state()).created.length, 0);
 
   await start();
-  await browser.until(`/Waiting for an/.test(${SHOWN}?.textContent ?? "")`, "the second wait");
+  await browser.until(`/It starts by itself/.test(${SHOWN}?.textContent ?? "")`, "the second wait");
   const before = creations(await provider.state()).length;
   await until(async () => creations(await provider.state()).length > before, "another attempt");
   await provider.behave({ refuse_create: null });
-  await browser.until(`!${SHOWN}`, "the wait to leave the page");
+  await browser.until(`!/It starts by itself/.test(${SHOWN}?.textContent ?? "")`, "the wait to leave the page");
   await until(() => !isHeld(runnerLockName(world.store)), "the run to end");
   assert.equal((await provider.state()).created.length, 1);
 });

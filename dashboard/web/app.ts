@@ -421,6 +421,36 @@ type RentalWait = {
   last_at: string;
   ended?: string;
 };
+type RefusedStart = {
+  cause: "stopped" | "limit" | "batch limit" | "no stock" | "key" | "other";
+  gpu_type: string;
+  others: number;
+  attempts: number;
+  at: string;
+  said: string;
+  cost?: number;
+  mayBeUp?: true;
+};
+type BatchStanding = {
+  name: string;
+  standing:
+    | "on hold"
+    | "ready to start"
+    | "waiting for you"
+    | "waiting for an agent"
+    | "waiting for a machine"
+    | "running"
+    | "refused"
+    | "stopped"
+    | "failed"
+    | "done";
+  stages: { done: number; failed: number; total: number };
+  reason?: string;
+  step?: "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun" | "machine";
+  later?: string;
+  refusal?: RefusedStart;
+  failedCheck?: { asset: string; stage: string; count: number };
+};
 type StepsReport = {
   runner: boolean;
   live: boolean;
@@ -429,6 +459,7 @@ type StepsReport = {
   assets: { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] }[];
   rentals: Rentals;
   waits?: RentalWait[];
+  batches?: BatchStanding[];
 };
 type AdapterLoop = {
   loop: string;
@@ -526,6 +557,8 @@ const state = {
   chartPick: undefined as number | undefined,
   doneRowsOpen: false,
   stageCountsOpen: false,
+  fullAnswersOpen: new Set<string>(),
+  announcedStandings: undefined as Map<string, string> | undefined,
   styleEditOpen: false,
   openFolds: new Set<string>(),
   reviewIndex: 0,
@@ -1082,6 +1115,7 @@ const FOCUS_KEYS = [
   "data-remove-name",
   "data-drop-change",
   "data-node",
+  "data-batch",
 ];
 
 function focusSelector(el: Element): string | undefined {
@@ -1188,7 +1222,12 @@ function patch(region: HTMLElement, html: string) {
   for (const was of scrolled)
     region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`)?.scrollTo(was.left, was.top);
   const again = selector ? region.querySelectorAll<HTMLElement>(selector)[nth] : undefined;
-  if (!again) return;
+  if (!again) {
+    const row = focused?.closest<HTMLElement>("[data-batch-row]")?.dataset.batchRow;
+    const now = row === undefined ? null : region.querySelector<HTMLElement>(`[data-batch-row="${CSS.escape(row)}"]`);
+    (now?.querySelector<HTMLElement>(".btn") ?? now)?.focus({ preventScroll: true });
+    return;
+  }
   if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
     again.value = typed.value;
     again.focus({ preventScroll: true });
@@ -1202,6 +1241,7 @@ function refreshAgo() {
 }
 
 function render() {
+  announceBatches();
   const views: Record<Route, () => string> = {
     ideas: ideasView,
     qa: qaView,
@@ -2787,6 +2827,11 @@ document.addEventListener("click", (event) => {
     case "stop-waiting":
       void sendRunAction("runs/stop-waiting", {}, "The run stops waiting");
       return;
+    case "release-into-run": {
+      const batch = target.dataset.batch ?? "";
+      target.closest("dialog")?.close("cancel");
+      return void sendRunAction("batches/resume", { batch }, `batch ${batch} released`).then(startRun);
+    }
     case "run-release": {
       const batch = target.closest<HTMLElement>("[data-batch]")?.dataset.batch ?? "";
       void sendRunAction("batches/resume", { batch }, `batch ${batch} released`);
@@ -3004,6 +3049,8 @@ document.addEventListener(
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "doneRowsOpen") state.doneRowsOpen = fold.open;
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "stageCountsOpen")
       state.stageCountsOpen = fold.open;
+    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "fullAnswer")
+      state.fullAnswersOpen[fold.open ? "add" : "delete"](fold.dataset.batch ?? "");
     if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "styleEditOpen") state.styleEditOpen = fold.open;
     const kept = fold instanceof HTMLDetailsElement ? fold.dataset.keepOpen : undefined;
     if (kept && fold instanceof HTMLDetailsElement)
@@ -4025,11 +4072,120 @@ function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string 
   </li>`;
 }
 
-function rentalWait(wait: RentalWait): string {
-  if (wait.ended)
-    return `<div class="rental-wait ended" data-wait="${esc(wait.batch)}"><b>No machine for ${esc(wait.batch)}</b><p>${esc(wait.ended.replace(/\.$/, ""))}. Start a run to try again.</p></div>`;
+const REFUSED_WORDS: Record<RefusedStart["cause"], (gpu: string) => string> = {
+  "no stock": (gpu) => `RunPod did not have ${gpu} free.`,
+  stopped: () => "it was stopped.",
+  limit: () => "it would go over a spending limit.",
+  "batch limit": () =>
+    "it would go over the limit written in this batch. Another run ends the same way unless the price falls.",
+  key: () => "a key is missing, or is not allowed to do this.",
+  other: (gpu) => `RunPod did not rent out ${gpu}.`,
+};
+
+const LOST_WORDS: Partial<Record<RefusedStart["cause"], string>> = {
+  stopped: "it was stopped.",
+  limit: "a spending limit was reached.",
+  "batch limit": "the limit written in this batch was reached.",
+};
+
+const A_CENT = 0.01;
+const costText = (cost: number) => (cost < A_CENT ? `less than ${usd(A_CENT)}` : usd(cost));
+
+function chargedText({ cause, cost, mayBeUp }: RefusedStart): string {
+  if (mayBeUp) return " A machine may still be up and billed.";
+  if (cost !== undefined) return ` The machine that was started cost ${costText(cost)}.`;
+  return cause === "other" ? "" : " Nothing was charged.";
+}
+
+function refusedText(name: string, refusal: RefusedStart): string {
+  const { cause, gpu_type, others, attempts, at, cost, mayBeUp, said } = refusal;
+  const open = state.fullAnswersOpen.has(name) ? " open" : "";
+  const hadAMachine = mayBeUp || cost !== undefined;
+  const began = hadAMachine ? "No further job was done" : "Not started";
+  const why = hadAMachine
+    ? (LOST_WORDS[cause] ?? "the machine did not start in time, or was lost.")
+    : REFUSED_WORDS[cause](gpuNames(gpu_type, others));
+  return `<p>${began}: ${esc(why)}${esc(chargedText(refusal))}</p>
+    <p class="note">Tried ${counted(attempts, "time", "times")}, last at ${esc(clock(at))}.</p>
+    <details class="fold" data-fold="fullAnswer" data-batch="${esc(name)}"${open}><summary data-action="full-answer" data-batch="${esc(name)}">Full answer</summary><p class="mono">${esc(said)}</p></details>`;
+}
+
+const gpuNames = (gpu: string, others: number) => `an ${gpu}${others ? ` or one of ${others} other types` : ""}`;
+
+function waitingText(wait: RentalWait): string {
   const until = wait.until ? ` The wait ends ${esc(clock(wait.until))}.` : "";
-  return `<div class="rental-wait" data-wait="${esc(wait.batch)}" role="status"><b>Waiting for an ${esc(wait.gpu_type)}${wait.fallback_gpus?.length ? ` or one of ${wait.fallback_gpus.length} other types` : ""}</b><p>${esc(wait.batch)} starts by itself when one is free. Asked ${counted(wait.attempts, "time", "times")} since ${esc(clock(wait.since))}.${until} Nothing is charged while it waits.</p><button type="button" class="btn" data-action="stop-waiting">Stop waiting</button></div>`;
+  return `<p>It starts by itself when ${esc(gpuNames(wait.gpu_type, wait.fallback_gpus?.length ?? 0))} is free. Asked ${counted(wait.attempts, "time", "times")} since ${esc(clock(wait.since))}.${until} Nothing is charged while it waits.</p>`;
+}
+
+const settingsLink = (label: string) => `<a class="btn" href="${BASE}/settings/rental" data-nav>${label}</a>`;
+const rowButton = (action: string, batch: string, label: string) =>
+  `<button type="button" class="btn" data-action="${action}" data-batch="${esc(batch)}" aria-label="${label}: ${esc(batch)}">${label}</button>`;
+
+function nextForBatch({ name, standing, step, later, failedCheck }: BatchStanding): string {
+  const steps: Record<NonNullable<typeof step>, () => string> = {
+    release: () => rowButton("run-release", name, "Release"),
+    start: () => rowButton("start-run", name, standing === "ready to start" ? "Start a run" : "Try again"),
+    "stop waiting": () => rowButton("stop-waiting", name, "Stop waiting"),
+    review: () => `<a class="btn" href="${BASE}/review" data-nav>Review</a>`,
+    limits: () => settingsLink("Open the spending limits"),
+    keys: () => settingsLink("Open the rental keys"),
+    "rental settings": () => settingsLink("Open the rental settings"),
+    machine: () => `<a class="btn" href="${ROUTE_PATH.machine}#rentals" data-nav>Open the rented machines</a>`,
+    rerun: () =>
+      `<a class="btn" href="${esc(assetHref(failedCheck?.asset, "gallery"))}" data-nav>Open ${esc(failedCheck?.asset ?? "the asset")}</a>`,
+  };
+  return step ? steps[step]() : later ? `<p class="note">${esc(later)}</p>` : "";
+}
+
+function failedText({ stages, failedCheck }: BatchStanding): string {
+  const jobs = stages.failed - (failedCheck?.count ?? 0);
+  const others = (failedCheck?.count ?? 0) - 1;
+  const checks = failedCheck
+    ? `<p>The check of ${esc(failedCheck.stage)} did not pass for ${esc(failedCheck.asset)}${others > 0 ? `, and ${counted(others, "other check", "other checks")} did not pass` : ""}. A new run does not repeat it: change its settings on the page of the asset and queue it again.</p>`
+    : "";
+  return `${jobs > 0 ? `<p>${counted(jobs, "job", "jobs")} failed. The next run tries again.</p>` : ""}${checks}`;
+}
+
+function batchText(batch: BatchStanding, wait: RentalWait | undefined): string {
+  const { name, standing, reason, refusal, step } = batch;
+  if (refusal) return refusedText(name, refusal);
+  if (standing === "waiting for a machine" && wait) return waitingText(wait);
+  if (standing === "failed") return failedText(batch);
+  if (step === "release")
+    return `<p>Nothing starts until you release it.${reason ? ` <span class="note">${esc(reason)}</span>` : ""}</p>`;
+  const isExplainedBelow = standing === "ready to start" && batch.later !== undefined;
+  return reason && !isExplainedBelow ? `<p>${esc(reason)}</p>` : "";
+}
+
+function batchRow(batch: BatchStanding, waits: RentalWait[]): string {
+  const { name, standing, stages } = batch;
+  const failed = stages.failed ? `, ${stages.failed} failed` : "";
+  const wait = waits.find((each) => each.batch === name && each.ended === undefined);
+  return `<li class="batch-row" tabindex="-1" data-batch-row="${esc(name)}" data-standing="${esc(standing)}">
+    <div class="batch-row-head"><b>${esc(name)}</b><span class="batch-standing">${esc(standing)}</span><span class="mono note">${stages.done} of ${counted(stages.total, "job", "jobs")} done${failed}</span></div>
+    ${batchText(batch, wait)}
+    ${nextForBatch(batch)}
+  </li>`;
+}
+
+const batchRows = ({ batches = [], waits = [] }: StepsReport): string =>
+  batches.length
+    ? `<ul class="batch-rows" aria-label="Batches">${batches.map((batch) => batchRow(batch, waits)).join("")}</ul>`
+    : "";
+
+function announceBatches() {
+  const batches = state.steps?.batches;
+  if (!batches || route() !== "runs") return;
+  const before = state.announcedStandings;
+  state.announcedStandings = new Map(batches.map(({ name, standing }) => [name, standing]));
+  if (!before) return;
+  const changed = batches.filter(({ name, standing }) => before.get(name) !== standing);
+  const ended = [...before.keys()].filter((name) => !batches.some((batch) => batch.name === name));
+  const news = [
+    ...changed.map(({ name, standing }) => `${name}: ${standing}`),
+    ...ended.map((name) => `${name}: no longer open`),
+  ];
+  if (news.length) announcer.textContent = `${news.join(". ")}.`;
 }
 
 function runsSection(): string {
@@ -4053,7 +4209,7 @@ function runsSection(): string {
   const rows = shown.map(({ asset, runs }) => runAssetRow(asset, runs)).join("");
   const more = groups.length - shown.length;
   return section(
-    `${(report.waits ?? []).map(rentalWait).join("")}<details class="fold stage-counts" data-fold="stageCountsOpen"${state.stageCountsOpen ? " open" : ""}><summary>Counts by stage</summary>${stageTable(report)}</details>
+    `${batchRows(report)}<details class="fold stage-counts" data-fold="stageCountsOpen"${state.stageCountsOpen ? " open" : ""}><summary>Counts by stage</summary>${stageTable(report)}</details>
     ${rows ? `<ul class="run-assets" aria-label="Runs by asset">${rows}</ul>${more ? `<div class="more"><button class="btn ghost" data-action="more-run-assets">Show ${Math.min(RUN_ASSETS_PAGE, more)} more assets</button></div>` : ""}` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`,
     tools,
   );
@@ -4393,6 +4549,7 @@ type RunPlan = {
   } | null;
   problems: string[];
   refused: string | null;
+  onHold: { batch: string; jobs: number }[];
 };
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -4418,7 +4575,13 @@ const unreadPlan = (reason: string): RunPlan => ({
   rental: null,
   problems: [],
   refused: `the plan could not be read: ${reason}`,
+  onHold: [],
 });
+
+const heldInDialog = ({ onHold }: RunPlan) =>
+  onHold.length
+    ? `<p>On hold, not part of this run:</p><ul class="start-run-held">${onHold.map(({ batch, jobs }) => `<li><span><b>${esc(batch)}</b> <span class="note">${counted(jobs, "job", "jobs")}</span></span><button type="button" class="btn" data-action="release-into-run" data-batch="${esc(batch)}" aria-label="Release: ${esc(batch)}">Release</button></li>`).join("")}</ul>`
+    : "";
 
 const startRunDialog = (plan: RunPlan, read: boolean) =>
   `<h3>Start a run</h3>
@@ -4427,6 +4590,7 @@ const startRunDialog = (plan: RunPlan, read: boolean) =>
     ${read ? `<p class="start-run-queue">${counted(plan.batches, "batch", "batches")} in the queue, ${counted(plan.jobs, "job", "jobs")} can start now.</p>` : ""}
     ${plan.rental ? rentalLine(plan.rental) : ""}
     ${plan.problems.map((problem) => `<p class="note start-run-problem">${esc(problem)}</p>`).join("")}
+    ${heldInDialog(plan)}
     ${plan.refused ? `<p class="start-run-refusal" role="alert">Cannot start: ${esc(plan.refused)}.</p>` : ""}
   </div>
   <p><button type="button" class="copy-link" data-action="start-run-copy">Copy commands</button> to run it by hand.</p>`;
@@ -4447,6 +4611,7 @@ async function startRun() {
   const res = await controlled(`${BASE}${START_ROUTE}`, { body: {} }).catch(() => undefined);
   if (!res?.ok) return toast(`Run not started: ${await refusalOf(res)}`, "error");
   toast(`Run started: ${counted(plan.jobs, "job", "jobs")}`);
+  if (route() !== "runs") navigate(`${BASE}/activity`);
   void load(true);
 }
 

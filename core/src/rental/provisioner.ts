@@ -397,7 +397,11 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
   function refused(group: RentedGroup, said: string, record?: RentalInstance): { held: string } {
     const reason = masked(said);
     endedIn.set(idOf(group), reason);
-    writeWait(store, { ...(waits.get(idOf(group)) ?? firstWait(group, Date.now())), ended: reason });
+    writeWait(store, {
+      ...(waits.get(idOf(group)) ?? firstWait(group, Date.now())),
+      ended: reason,
+      ...(record ? { instance: record.name } : {}),
+    });
     if (!record)
       publish(
         rentalEvent(idOf(group), group.batch.name, "refused", {

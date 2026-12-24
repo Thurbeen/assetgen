@@ -9,6 +9,7 @@ import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
+import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { queueRerun, queueStageOnly, rerunSource, resumeCapped } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
@@ -39,6 +40,7 @@ import {
   noStates,
   stepChip,
 } from "../../core/src/workflow-graph.ts";
+import { batchStandings, heldIn } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { newestPicture, Refused } from "./review.ts";
@@ -150,14 +152,24 @@ function stepsOf(config: Config, report: StepsReport) {
   };
 }
 
-const gzipped = new WeakMap<StepsReport, Buffer>();
+const withBatches = (config: Config, report: StepsReport, runnerWorks: boolean) => {
+  const shown = stepsOf(config, report);
+  return { ...shown, batches: batchStandings(shown, runnerWorks, heldIn(shown, config.store)) };
+};
+
+const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));
+
+export const stepsAndBatches = (config: Config) => withBatches(config, reportOf(config), runnerWorksOn(config));
+
+const gzipped = new WeakMap<StepsReport, { runnerWorks: boolean; body: Buffer }>();
 
 export function gzippedSteps(config: Config): Buffer {
   const report = reportOf(config);
+  const runnerWorks = runnerWorksOn(config);
   const kept = gzipped.get(report);
-  if (kept) return kept;
-  const body = gzipSync(JSON.stringify(stepsOf(config, report)));
-  gzipped.set(report, body);
+  if (kept?.runnerWorks === runnerWorks) return kept.body;
+  const body = gzipSync(JSON.stringify(withBatches(config, report, runnerWorks)));
+  gzipped.set(report, { runnerWorks, body });
   return body;
 }
 

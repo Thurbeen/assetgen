@@ -1,7 +1,7 @@
 import type { StageState, Stop } from "../documents.ts";
 import type { Publisher } from "./events.ts";
 import { recordEvent } from "./journal.ts";
-import { runnerLockName, tryLock } from "./lock.ts";
+import { isHeld, runnerLockName, tryLock } from "./lock.ts";
 import { applyReviews, loadManifests, planBatch, readReviews, type StagePlan, type Todo } from "./plan.ts";
 import {
   assertRunnerStore,
@@ -93,7 +93,24 @@ async function publishStop(store: string, batch: string, job: StoppedJob, reason
   );
 }
 
-export function resumeBatch(store: string, name: string): Promise<StoppedJob[]> {
+function releaseBesideARun(store: string, name: string): StoppedJob[] {
+  const entry = entryOf(store, name);
+  if (entry.state !== "stopped" || jobsIn(store, entry, "stopped").jobs.length > 0)
+    throw new Refusal(`a run is working on this store: release batch ${name} when it ends`);
+  letStart(store, entry);
+  return [];
+}
+
+function letStart(store: string, entry: QueueEntry) {
+  if (entry.stop?.reason === stoppedAfter(entry.batch)) delete entry.batch.stop_after;
+  entry.state = "waiting";
+  delete entry.stop;
+  writeEntry(store, entry);
+}
+
+export async function resumeBatch(store: string, name: string): Promise<StoppedJob[]> {
+  assertRunnerStore(store);
+  if (isHeld(runnerLockName(store))) return releaseBesideARun(store, name);
   return asTheOnlyWriter(store, `resume pid ${process.pid}`, async () => {
     const entry = entryOf(store, name);
     if (entry.state !== "stopped" && entry.batch.stop_after !== undefined) {
@@ -108,10 +125,7 @@ export function resumeBatch(store: string, name: string): Promise<StoppedJob[]> 
       delete job.previous.stop;
     }
     save();
-    if (entry.stop?.reason === stoppedAfter(entry.batch)) delete entry.batch.stop_after;
-    entry.state = "waiting";
-    delete entry.stop;
-    writeEntry(store, entry);
+    letStart(store, entry);
     return jobs.map((job) => ({ asset: job.asset, stage: job.stage, round: job.round, job_key: job.key }));
   });
 }

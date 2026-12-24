@@ -15,6 +15,7 @@ import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts"
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
+import { stepsAndBatches } from "./steps.ts";
 
 export type PlannedStage = { stage: string; label: string; assets: string[]; where: string };
 
@@ -34,6 +35,7 @@ export type RunPlan = {
   rental: RentalEstimate | null;
   problems: string[];
   refused: string | null;
+  onHold: { batch: string; jobs: number }[];
 };
 
 function whereItRuns(batch: Batch, stage: string): string {
@@ -124,7 +126,10 @@ export function runPlan(config: Config): RunPlan {
   const rental = rentalEstimate(store);
   const refused =
     lockRefusal(store) ?? rental?.refused ?? (jobs === 0 ? (problems[0] ?? "no job in the queue can start now") : null);
-  return { batches, jobs, stages, rental: rental?.estimate ?? null, problems, refused };
+  const onHold = stepsAndBatches(config)
+    .batches.filter(({ step }) => step === "release")
+    .map(({ name, stages }) => ({ batch: name, jobs: stages.total - stages.done }));
+  return { batches, jobs, stages, rental: rental?.estimate ?? null, problems, refused, onHold };
 }
 
 const CLI = join(import.meta.dirname, "launch.mjs");
