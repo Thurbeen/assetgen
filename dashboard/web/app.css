@@ -5152,6 +5152,77 @@ body:has(.rv-bar) .toasts {
   background: var(--state-done-line);
   transition: width 0.3s;
 }
+.rv-counts {
+  order: 1;
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+.rv-lists {
+  margin-bottom: 14px;
+}
+.rv-nothing {
+  margin: 0;
+  padding: 24px;
+}
+.rv-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rv-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px;
+}
+.rv-row-picture {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: var(--g2);
+  overflow: hidden;
+}
+.rv-row-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.rv-row-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-row-body h2 {
+  margin: 0;
+  color: var(--text);
+  font: 700 16px var(--sans);
+}
+.rv-row-body p {
+  margin: 0;
+}
+.rv-row-said {
+  color: var(--muted);
+}
+.rv-row-said b {
+  color: var(--text);
+}
+.rv-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.rv-row textarea {
+  grid-column: 1 / -1;
+  width: 100%;
+}
 .agents-setup,
 .first-use {
   max-width: 720px;
@@ -5177,6 +5248,10 @@ body:has(.rv-bar) .toasts {
   }
   .rv-stage {
     height: min(86vw, 36dvh);
+  }
+  .rv-count,
+  .rv .inbox-gate {
+    display: none;
   }
   .rv .step-actions {
     position: relative;
@@ -5220,9 +5295,16 @@ body:has(.rv-bar) .toasts {
   .rv .agents-fold {
     display: none;
   }
+  .topbar:has(.rv-counts) {
+    margin-bottom: 10px;
+  }
   .rv-prog {
-    width: 110px;
-    margin-left: auto;
+    order: 2;
+    flex-basis: 100%;
+    margin-top: -8px;
+  }
+  .rv-lists {
+    margin-bottom: 10px;
   }
   .rv-decide {
     flex-direction: row;
@@ -7933,13 +8015,32 @@ body:has(.rv-bar) .toasts {
   .rv-grid-tools .rv-keys {
     display: none;
   }
-  .topbar:has(~ [data-grid]) .rv-gates {
+  .topbar:has(~ :is([data-grid], .rv-rows, .rv-nothing, .empty-state)) .rv-gates {
     display: flex;
     order: 9;
     flex-basis: 100%;
     margin: 0;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+}
+@media (max-width: 760px) {
+  .rv-lists {
+    width: 100%;
+  }
+  .rv-lists button {
+    flex: 1;
+    padding: 0 6px;
+  }
+  .rv-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: start;
+  }
+  .rv-row-picture {
+    width: 56px;
+  }
+  .rv-row-actions {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 760px), (max-height: 500px) {

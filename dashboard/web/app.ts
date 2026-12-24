@@ -55,6 +55,21 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
+import {
+  countsLine,
+  type DecidedImage,
+  decidedRow,
+  type FailedImage,
+  failedRow,
+  listRows,
+  listSwitch,
+  nothingIn,
+  progressBar,
+  REVIEW_LISTS,
+  type ReviewCounts,
+  type ReviewList,
+  redoNote,
+} from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
@@ -274,9 +289,17 @@ type InboxItem = {
   width: number | null;
   height: number | null;
 };
+type InboxGroup = {
+  stage: string;
+  label: string;
+  n: number;
+  items: InboxItem[];
+  decided: DecidedImage[];
+  failed: FailedImage[];
+};
 type Inbox = {
   total: number;
-  groups: { stage: string; label: string; n: number; items: InboxItem[] }[];
+  groups: InboxGroup[];
   labels: Record<string, string>;
 };
 type AssetBoard = {
@@ -604,7 +627,6 @@ const state = {
   reviewView: "front",
   inboxView: 0,
   inboxStamp: undefined as string | undefined,
-  inboxDecided: new Map<string, Set<string>>(),
   inboxStamped: false,
   held: undefined as Held | undefined,
   writing: new Set<Held>(),
@@ -612,6 +634,7 @@ const state = {
   gridSelected: new Set<string>(),
   gridAnchor: undefined as string | undefined,
   gridNote: undefined as string | undefined,
+  redoOf: undefined as string | undefined,
   findingsShown: FINDINGS_PAGE,
   pending: undefined as Pending | undefined,
   lightbox: undefined as { images: { src: string; label: string }[]; index: number; zoomed: boolean } | undefined,
@@ -2593,8 +2616,6 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
     await pickDesign(holder, clicked);
   } finally {
     state.asking = false;
-    if (!waitingItems().some(({ item }) => item.asset === listed.item.asset))
-      countDecided([{ asset: listed.item.asset, label: listed.label }]);
     moveOnFrom(listed.item.asset, after?.asset);
   }
 }
@@ -2605,14 +2626,8 @@ function neighbourOf(listed: Listed): InboxItem | undefined {
   return queue[at + 1] ?? queue[at - 1];
 }
 
-function countDecided(decided: { asset: string; label: string }[]) {
-  for (const { asset, label } of decided)
-    state.inboxDecided.set(label, (state.inboxDecided.get(label) ?? new Set()).add(asset));
-}
-
 function forgetEmptyLists() {
   const waiting = new Set(waitingItems().map(({ label }) => label));
-  for (const label of state.inboxDecided.keys()) if (!waiting.has(label)) state.inboxDecided.delete(label);
   for (const label of defaultModes.keys()) if (!waiting.has(label)) defaultModes.delete(label);
 }
 
@@ -2660,7 +2675,6 @@ function hold(images: HeldImage[], comment: string, from: Held["from"], search: 
   const bar = toast(heldText(images), "", { label: "Undo", key: "Z", run: undoHeld }, Number.POSITIVE_INFINITY);
   bar.dataset.held = "";
   state.held = { images, comment, from, search, bar, timer: window.setTimeout(() => void writeHeld(), HOLD_MS) };
-  countDecided(images.map(({ item, label }) => ({ asset: item.asset, label })));
   return true;
 }
 
@@ -2911,9 +2925,48 @@ function clearSelection() {
   render();
 }
 
-function showList(label: string | undefined) {
-  history.replaceState(null, "", `${location.pathname}${label ? `?${new URLSearchParams({ list: label })}` : ""}`);
+function showList(label: string | undefined, list: ReviewList = "waiting") {
+  const params = new URLSearchParams(label ? { list: label } : {});
+  const isEmpty = !waitingItems().some((listed) => listed.label === label);
+  if (label && (list !== "waiting" || isEmpty)) params.set("show", list);
+  history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.inboxView = 0;
+  render();
+}
+
+async function redoDecided(key: string) {
+  const image = groupsOf(shownLabel())
+    .flatMap(({ decided }) => decided)
+    .find((each) => tileKey(each) === key);
+  if (!image || state.asking) return;
+  const { asset, round, stage } = image;
+  const comment = (state.stepNotes[key] ?? "").trim();
+  if (state.redoOf !== key || !comment) {
+    state.redoOf = key;
+    render();
+    return document.getElementById(`decided-note-${key}`)?.focus();
+  }
+  if (!(await askOnce(() => confirmEstimate({ asset, stage }, `Redo ${stage} of ${asset}?`, "Ask for the redo"))))
+    return;
+  void writeHeld();
+  state.asking = true;
+  try {
+    const res = await fetch(`${BASE}/api/stage-reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asset, round, stage, decision: "redo", comment }),
+    });
+    const answer = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
+  } catch (error) {
+    return toast(`Not recorded: ${(error as Error).message}`, "error");
+  } finally {
+    state.asking = false;
+  }
+  forgetNotes(key);
+  state.redoOf = undefined;
+  toast(`Redo asked for ${asset}`);
+  await refreshReview().catch(() => undefined);
   render();
 }
 
@@ -3172,7 +3225,17 @@ document.addEventListener("click", (event) => {
       return;
     }
     case "review-list":
-      return showList(target.closest<HTMLElement>("[data-list]")?.dataset.list);
+      return showList(target.closest<HTMLElement>("[data-list]")?.dataset.list, shownList());
+    case "review-show":
+      return showList(
+        shownLabel(),
+        REVIEW_LISTS.find((list) => list === target.closest<HTMLElement>("[data-show]")?.dataset.show),
+      );
+    case "decided-redo":
+      return void redoDecided(target.closest<HTMLElement>("[data-key]")?.dataset.key ?? "");
+    case "decided-cancel":
+      state.redoOf = undefined;
+      return render();
     case "review-mode":
       return chooseMode(target.closest<HTMLElement>("[data-mode]")?.dataset.mode === "grid" ? "grid" : "one");
     case "review-size":
@@ -3395,7 +3458,8 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
     ArrowRight: () => stepInboxItem(1),
     ArrowLeft: () => stepInboxItem(-1),
   };
-  const keys = { ...both, ...(gridBar.isConnected ? inGrid : oneByOne) };
+  const decidesOne = document.querySelector(".inbox-detail") ? oneByOne : {};
+  const keys: Record<string, () => void> = { ...both, ...(gridBar.isConnected ? inGrid : decidesOne) };
   const run = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
   if (!run) return;
   event.preventDefault();
@@ -5146,7 +5210,24 @@ function listedInInbox(): Listed | undefined {
   return items.find(({ label }) => label === filters().get("list")) ?? items[0];
 }
 
-const tileKey = ({ asset, round, stage }: InboxItem) => `${asset}|${round}|${stage}`;
+const tileKey = ({ asset, round, stage }: Pick<InboxItem, "asset" | "round" | "stage">) => `${asset}|${round}|${stage}`;
+
+const shownList = (): ReviewList => REVIEW_LISTS.find((list) => list === filters().get("show")) ?? "waiting";
+
+const groupsOf = (label: string | undefined) => (state.inbox?.groups ?? []).filter((group) => group.label === label);
+
+function shownLabel(): string | undefined {
+  const asked = filters().get("list") ?? undefined;
+  const isKnown = groupsOf(asked).length > 0;
+  if (isKnown && filters().has("show")) return asked;
+  return listedInInbox()?.label ?? (isKnown ? asked : state.inbox?.groups[0]?.label);
+}
+
+function reviewCounts(label: string): ReviewCounts {
+  const groups = groupsOf(label);
+  const count = (list: "items" | "decided" | "failed") => groups.reduce((sum, group) => sum + group[list].length, 0);
+  return { waiting: count("items"), decided: count("decided"), failed: count("failed") };
+}
 
 function waitingInList(): InboxItem[] {
   const listed = listedInInbox();
@@ -5272,22 +5353,86 @@ function queueWindow(queue: InboxItem[], at: number): InboxItem[] {
 const pictureOrMark = (picture: Picture | undefined, alt: string) =>
   picture ? `<img loading="lazy" src="${esc(picture.url)}" alt="${esc(alt)}">` : icon("review");
 
-function gateTabs(listed: Listed): string {
-  const counts = new Map<string, number>();
+function gateTabs(shown: string): string {
+  const counts = new Map((state.inbox?.groups ?? []).map(({ label }) => [label, 0]));
   for (const { label } of waitingItems()) counts.set(label, (counts.get(label) ?? 0) + 1);
   return `<div class="rv-gates" role="group" aria-label="Gates">${[...counts]
     .map(
       ([label, n]) =>
-        `<button type="button" data-gate-tab data-action="review-list" data-list="${esc(label)}" aria-pressed="${label === listed.label}">${esc(label)} <em>${n}</em></button>`,
+        `<button type="button" data-gate-tab data-action="review-list" data-list="${esc(label)}" aria-pressed="${label === shown}">${esc(label)} <em>${n}</em></button>`,
     )
     .join("")}</div>`;
 }
 
-function gateProgress(listed: Listed, queue: InboxItem[]): string {
-  const waiting = new Set(queue.map((item) => item.asset));
-  const decided = [...(state.inboxDecided.get(listed.label) ?? [])].filter((asset) => !waiting.has(asset)).length;
-  const total = decided + queue.length;
-  return `<div class="rv-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${decided}" aria-label="${decided} of ${total} decided"><i style="width:${total ? (decided / total) * 100 : 0}%"></i></div>`;
+function reviewHead(label: string, list: ReviewList, tools = ""): string {
+  const counts = reviewCounts(label);
+  return `${head(`${countsLine(label, counts)}${gateTabs(label)}${tools}${progressBar(counts)}`)}${listSwitch(list, counts)}`;
+}
+
+const rowPicture = (path: string | null) =>
+  path
+    ? `<img loading="lazy" src="${esc(path.endsWith(".png") ? small(path, 160) : img(path))}" alt="">`
+    : icon("review");
+
+function decidedActions(image: DecidedImage, key: string): string {
+  if (image.decision === "redo") return "";
+  if (!state.steps?.runner || image.stage === IMAGE_REVIEW_STAGE)
+    return `<a class="btn ghost" data-nav href="${esc(routeHref("all", { asset: image.asset }))}">Open its image review</a>`;
+  const cancel =
+    state.redoOf === key ? `<button type="button" class="btn ghost" data-action="decided-cancel">Cancel</button>` : "";
+  return `${cancel}<button type="button" class="btn reject" data-action="decided-redo" data-key="${esc(key)}">${icon("comment", "sm")} Ask for a redo</button>`;
+}
+
+function decidedList(images: DecidedImage[]): string[] {
+  return images.map((image) => {
+    const key = tileKey(image);
+    const asks = state.redoOf === key && image.decision !== "redo";
+    return decidedRow(image, {
+      picture: rowPicture(image.picture),
+      when: clock(image.at),
+      actions: decidedActions(image, key),
+      note: asks ? redoNote(key, image.asset, state.stepNotes[key] ?? "") : "",
+    });
+  });
+}
+
+function jobsThatFailed(batch: BatchStanding): BatchStanding {
+  const failed = batch.stages.failed - (batch.failedCheck?.count ?? 0);
+  return { ...batch, stages: { ...batch.stages, failed }, failedCheck: undefined };
+}
+
+function failedNext(image: FailedImage): { batch: string; next: string } {
+  if (image.check)
+    return {
+      batch: `<p class="note">A new run does not repeat it: change its settings on the page of the asset and queue it again.</p>`,
+      next: `<a class="btn" data-nav href="${esc(routeHref("gallery", { asset: image.asset }))}">Open ${esc(image.asset)}</a>`,
+    };
+  const batch = state.steps?.batches?.find(({ name }) => name === image.batch);
+  const wait = state.steps?.waits?.find((each) => each.batch === image.batch && each.ended === undefined);
+  const activity = `<a class="btn ghost" data-nav href="${esc(routeHref("runs", { run: `${image.asset}|${image.batch}` }))}">Open in Activity</a>`;
+  return {
+    batch: batch ? batchText(jobsThatFailed(batch), wait) : "",
+    next: batch ? `${nextForBatch(batch)}${batch.step ? "" : activity}` : activity,
+  };
+}
+
+function failedList(images: FailedImage[]): string[] {
+  return images.map((image) => {
+    const run = state.steps?.assets.find(({ id }) => id === image.asset)?.runs.find((r) => r.batch === image.batch);
+    const made = run?.steps.find((step) => step.kind === "stage" && step.stage === image.stage);
+    const picture = made?.outputs.find(({ media }) => media === "image")?.path ?? null;
+    return failedRow(image, { picture: rowPicture(picture), ...failedNext(image) });
+  });
+}
+
+function settledList(label: string, list: "decided" | "failed"): string {
+  const groups = groupsOf(label);
+  const rows =
+    list === "decided"
+      ? decidedList(groups.flatMap(({ decided }) => decided).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)))
+      : failedList(groups.flatMap(({ failed }) => failed));
+  const name = list === "decided" ? "Decided images" : "Failed images";
+  return rows.length ? listRows(name, rows) : nothingIn(list, label);
 }
 
 function inboxStage(item: InboxItem, pictures: Picture[]): string {
@@ -5324,8 +5469,13 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
-  const items = waitingItems();
-  if (!items.length) return `${head()}${caughtUp()}`;
+  const label = shownLabel();
+  const list = shownList();
+  if (!label) return `${head()}${caughtUp()}`;
+  if (list !== "waiting") return `${reviewHead(label, list)}${settledList(label, list)}`;
+  if (!waitingItems().length && !filters().has("show")) return `${reviewHead(label, list)}${caughtUp()}`;
+  if (filters().has("show") && !waitingItems().some((each) => each.label === label))
+    return `${reviewHead(label, list)}${nothingIn(list, label)}`;
   const asked = filters().get("asset");
   const listed = listedInInbox();
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
@@ -5334,14 +5484,14 @@ function inboxView(): string {
   const queue = gateQueue(listed);
   const offersGrid = canShowGrid(queue);
   const mode = offersGrid ? reviewMode(listed, queue) : "one";
-  const tools = `<p class="head-counts muted">${items.length} waiting for you</p>${gateTabs(listed)}${offersGrid ? modeSwitch(mode) : ""}${gateProgress(listed, queue)}`;
+  const top = reviewHead(label, list, offersGrid ? modeSwitch(mode) : "");
   const agentNote = `<p class="inbox-agent-note note">Gates an agent decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
   if (mode === "grid")
     return state.steps
-      ? `${head(tools)}<div class="rv-grid-tools">${sizeSwitch()}${GRID_KEYS}</div><div data-grid style="--in-game: ${inGameSize()}px"></div>${agentNote}`
-      : `${head(tools)}${waitingFor("review", "Loading the images…")}`;
+      ? `${top}<div class="rv-grid-tools">${sizeSwitch()}${GRID_KEYS}</div><div data-grid style="--in-game: ${inGameSize()}px"></div>${agentNote}`
+      : `${top}${waitingFor("review", "Loading the images…")}`;
   const pictures = inboxPictures(picked.item);
-  return `${head(tools)}<div class="rv">
+  return `${top}<div class="rv">
     ${inboxStage(picked.item, pictures)}
     <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}</p>${inboxDetail(picked.item, picked.label)}</section>
   </div>${inboxFilm(listed, queue)}
