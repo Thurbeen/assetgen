@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import sharp from "sharp";
 import { briefOf, pickDesign } from "../src/gate-1.ts";
-import { createAsset } from "../src/references/create.ts";
+import { createAsset, originOf } from "../src/references/create.ts";
 import { decideDirection, proposeDirection } from "../src/references/direction.ts";
-import { addReference, removeReference } from "../src/references/library.ts";
+import { addReference, removeReference, sha256Of } from "../src/references/library.ts";
 import { SETTINGS_FILE } from "../src/rental/settings.ts";
 import { readQueue, writeEntry } from "../src/runner/queue.ts";
 import { recordReview } from "../src/runner/reviews.ts";
@@ -82,6 +83,56 @@ test("an asset keeps its references: a redo still draws after the library entry 
   assert.deepEqual(previewOf(world, "r1-2").inputs, previewOf(world).inputs);
   assert.equal(briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1-2" })?.direction, 1);
   assert.equal(briefOf(world.store, { asset: "kettle", stage: "retouch", round: "r1" }), undefined);
+});
+
+test("the subject of an asset keeps its form and colours: drawn first, named by its own colours, and kept by a redo", async () => {
+  const { world, worker, still, gif } = await directed();
+  const created = await createAsset(world.store, PROFILE, { ...KETTLE, entries: [still.id, gif.id], subject: gif.id });
+  sentTo(world, worker, created.batch);
+  assert.deepEqual((await run(world)).failed, []);
+
+  const brief = briefOf(world.store, { asset: "kettle", stage: "preview", round: "r1" });
+  assert.deepEqual([brief?.subject, brief?.entries], [gif.id, [gif.id, still.id]]);
+  const { inputs, params } = previewOf(world);
+  const [draw] = params.draws as { prompt: string; references: string[] }[];
+  assert.equal(inputs[`references/${gif.id}-1.png`], gif.picture?.stills[0]?.sha256);
+  assert.ok(!(`references/${gif.id}-2.png` in inputs), "one still shows the subject; another pose of it would confuse");
+  assert.deepEqual(draw?.references, [`references/${gif.id}-1.png`, `references/${still.id}-1-swatch.png`]);
+  const swatch = readFileSync(join(world.store, "kettle", "references", `${still.id}-1-swatch.png`));
+  assert.equal(inputs[`references/${still.id}-1-swatch.png`], sha256Of(swatch), "the redo finds the swatch it pinned");
+  const { channels } = await sharp(swatch).stats();
+  assert.equal(channels[0]?.mean, channels[2]?.mean, "a swatch lends no colour");
+  assert.match(draw?.prompt ?? "", /^Redraw the figure of image 1/);
+  assert.match(draw?.prompt ?? "", /Image 2 is a swatch of materials/);
+  assert.doesNotMatch(draw?.prompt ?? "", /#1fb5a8/, "the subject's colours win over the direction's palette");
+  assert.doesNotMatch(brief?.edit_style ?? "", /#1fb5a8/, "a later redraw does not bring the palette back");
+  assert.match(draw?.prompt ?? "", /Soft painted clay.*Never: no text/, "the rest of the direction still holds");
+  assert.equal(originOf(world.store, "kettle")?.subject, gif.id);
+
+  recordReview(world.store, {
+    asset: "kettle",
+    round: "r1",
+    stage: "preview",
+    decision: "redo",
+    comment: "rounder",
+    by: "owner",
+  });
+  assert.deepEqual((await run(world)).failed, []);
+  const again = previewOf(world, "r1-2");
+  assert.deepEqual(again.inputs, inputs);
+  assert.match((again.params.draws as { prompt: string }[])[0]?.prompt ?? "", /^Redraw the figure of image 1/);
+});
+
+test("a subject is a ready picture: a draft, a written idea and an unknown one are refused", async () => {
+  const { world, still } = await directed();
+  const by = "a person";
+  const draft = await addReference(world.store, { bytes: await flatPng("#224466"), title: "Unsure", by });
+  const words = await addReference(world.store, { title: "Fog", note: "Thin fog", state: "ready", by });
+  const asking = (subject: string) => createAsset(world.store, PROFILE, { ...KETTLE, entries: [still.id], subject });
+  await assert.rejects(asking(draft.id), /is a draft/);
+  await assert.rejects(asking(words.id), /has no picture/);
+  await assert.rejects(asking("0123456789ab"), /no entry/);
+  assert.equal(readQueue(world.store).length, 0);
 });
 
 test("the picked design goes on with the style and the version of the direction it was drawn with", async () => {

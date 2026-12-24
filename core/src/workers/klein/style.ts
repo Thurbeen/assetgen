@@ -6,6 +6,8 @@ export type PinnedFile = { file: string; sha256: string };
 
 export type StyleImage = PinnedFile & { name: string; takes: Take[]; note: string };
 
+export type SubjectImage = PinnedFile & { name: string; colours: string[]; note: string };
+
 const TAKEN: Record<Take, string> = {
   palette: "colours",
   shape: "shape language",
@@ -19,19 +21,40 @@ const listed = (words: string[]) =>
 
 const noted = (note: string) => (note.trim() ? ` (${note.trim().replace(/[.!?]$/, "")})` : "");
 
-export function withStyleClause(prompt: string, images: StyleImage[] = []): string {
-  if (!images.length) return prompt;
+type Drawn = { subjectImage?: SubjectImage; styleImages?: StyleImage[] };
+
+function styleClause(images: StyleImage[]): string {
   const samples = images.map(
     ({ takes, note }, at) =>
       `From image ${at + 1} take only the ${listed(takes.map((take) => TAKEN[take]))}${noted(note)}.`,
   );
   return [
-    prompt,
     "The reference images are style samples, not the subject.",
     ...samples,
     "Draw none of the objects, characters, text or layout they show: the only subject is the one described first.",
   ].join(" ");
 }
 
-export const styleReferences = (images: StyleImage[] = []): Record<string, PinnedFile> =>
-  Object.fromEntries(images.map(({ name, file, sha256 }) => [name, { file, sha256 }]));
+const SUBJECT_GIVES: Take[] = ["palette", "shape"];
+
+const subjectClause = ({ colours, note }: SubjectImage) =>
+  `Redraw the figure of image 1${noted(note)}: the same silhouette, pose, number of legs and arms, body proportions, limb lengths, parts and features. Keep its colours in the same places: ${colours.join(", ")}.`;
+
+function detailClause(images: StyleImage[]): string {
+  if (!images.length) return "";
+  const samples = images.map(({ takes, note }, at) => {
+    const lent = takes.filter((take) => !SUBJECT_GIVES.includes(take)).map((take) => TAKEN[take]);
+    return `Image ${at + 2} is a swatch of materials: take from it only the ${listed([...lent, "level of detail", "finish"])}${noted(note)}.`;
+  });
+  return [...samples, "Draw none of the objects or shapes the swatches show, and none of their colours."].join(" ");
+}
+
+export function withReferenceClauses(prompt: string, { subjectImage, styleImages = [] }: Drawn): string {
+  if (subjectImage) return [subjectClause(subjectImage), prompt, detailClause(styleImages)].filter(Boolean).join(" ");
+  return styleImages.length ? `${prompt} ${styleClause(styleImages)}` : prompt;
+}
+
+export const styleReferences = ({ subjectImage, styleImages = [] }: Drawn): Record<string, PinnedFile> =>
+  Object.fromEntries(
+    [...(subjectImage ? [subjectImage] : []), ...styleImages].map(({ name, file, sha256 }) => [name, { file, sha256 }]),
+  );

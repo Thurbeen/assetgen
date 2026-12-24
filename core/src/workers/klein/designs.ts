@@ -42,7 +42,14 @@ export const previewParams = (
 type BatchAsset = Batch["assets"][number];
 export type Brief = NonNullable<BatchAsset["brief"]>;
 
-const briefOf = ({ id: _id, kind: _kind, styleImages: _drawnFrom, editStyle, ...kept }: KleinAsset): Brief => ({
+const briefOf = ({
+  id: _id,
+  kind: _kind,
+  styleImages: _drawnFrom,
+  subjectImage: _formedBy,
+  editStyle,
+  ...kept
+}: KleinAsset): Brief => ({
   ...kept,
   ...(editStyle === undefined ? {} : { edit_style: editStyle }),
 });

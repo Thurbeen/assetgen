@@ -84,6 +84,13 @@ test("a redrawn concept keeps the front view rule, the pose and the framing", ()
   );
 });
 
+test("an asset with a subject keeps the subject's pose in every draw; its rig pose is still asked for apart", () => {
+  const gnome = { id: "tom", kind: "gnome", prompt: "A gnome with a lantern", subject: "0123456789ab" };
+  for (const drawn of [conceptPrompt(project, gnome), redrawPrompt(project, gnome), viewPrompt(project, gnome, "back")])
+    assert.doesNotMatch(drawn, /A pose/);
+  assert.match(rigPosePrompt(project, gnome, "front"), /A pose/);
+});
+
 test("project rules prints the checklist of one asset as JSON", () => {
   const rules = spawnSync(process.execPath, [CLI, "project", "rules", written(project), "trellis", "planter"], {
     encoding: "utf8",

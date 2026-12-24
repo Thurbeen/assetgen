@@ -58,7 +58,27 @@ Both queue the designs of [gate 1](image-worker.md#designs-and-gate-1). Without 
 
 The stills are copied into `<asset>/references/`, pinned by sha256, so a redo draws the same way after the idea is gone. The job's params record the prompt and the reference files, and the batch keeps the direction's version and the ids of the ideas. A text idea is kept as a link only: write what matters from it in the prompt. The image model reads 512 tokens, and what comes after is cut. A prompt estimated to be longer is refused; the estimate suits plain English, so keep rules short in other languages.
 
-A reference lends its style, not its subject: the prompt names what to take from each picture and forbids drawing the objects in it. This was checked by eye on klein 4B at one seed, with two references (a mushroom and a rocket) and two subjects (a chest and a kettle): no image drew either reference, and the kettle took their colours while the chest, whose prompt names its materials, barely changed. Look at the designs before a pick all the same.
+### Style and subject
+
+For each asset, a picture is either style or the subject. Style is the default, and at most one picture is the subject. The choice is saved with the asset, not with the idea: the same picture can be the subject of one asset and style for another.
+
+| | Subject | Style pictures and direction |
+| --- | --- | --- |
+| Give | silhouette, proportions, parts, pose, colours | materials, paint, light, detail and finish |
+| Sent to the image model as | the still, first, with its main colours named in the prompt | a swatch: the still in greyscale, cut into tiles and shuffled |
+| Left out | | the direction's palette, and what a picture's `palette` and `shape` would lend |
+
+```sh
+thurcast asset create golem --kind character --prompt "A broad golem" --use 1f0c2a9b7d3e --subject 5b1e9c40d2f7
+```
+
+The subject's colours win over the direction's palette, here and when a picked design is drawn again. The subject counts as one of the three pictures, a GIF gives its first still only, and a written idea cannot be a subject. In New asset and in the Asset list's Change dialog, Subject lists the ticked pictures. A row of the list takes `"subject": "ID"`, and `thurcast asset edit-proposal ID --subject ""` clears it. Came from and the provenance of an image name the subject.
+
+The figure also keeps the subject's pose, so the project's rig-ready pose is not asked for: draw the subject in the pose you want, or use the [rig pose](rig.md) step later.
+
+With no subject, a reference lends its style, not what it shows: the prompt names what to take from each picture and forbids drawing the objects in it. That was checked by eye on klein 4B at one seed, with two references and two assets: no image drew either reference. Look at the designs before a pick all the same.
+
+RESULTS
 
 ## The asset list
 
@@ -71,6 +91,6 @@ thurcast asset proposals
 thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of thick rope"
 ```
 
-Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`.
+Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`.
 
 An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.

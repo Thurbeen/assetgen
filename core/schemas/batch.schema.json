@@ -362,6 +362,10 @@
                   "type": "string"
                 },
                 "description": "ids of the reference library entries the asset came from"
+              },
+              "subject": {
+                "type": "string",
+                "description": "the one of these entries whose picture gives the form and the colours"
               }
             },
             "additionalProperties": false,
