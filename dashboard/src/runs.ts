@@ -64,7 +64,12 @@ function byStage(planned: DryRunReport["stages"]): PlannedStage[] {
 }
 
 function planOrRefusal(dashboard: Dashboard, config: Config): DryRunReport {
-  if (existsSync(config.store) && !existsSync(join(config.store, MARKER)))
+  if (!existsSync(config.store))
+    throw new Refused(
+      409,
+      `the store ${config.store} cannot be found: mount its disk, or change its folder on the Settings page`,
+    );
+  if (!existsSync(join(config.store, MARKER)))
     throw new Refused(409, "nothing can be run on this store: it only shows what another program makes");
   try {
     return dryRunOf({ dashboard, config, env: process.env });

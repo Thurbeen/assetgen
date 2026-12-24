@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { isHeld, runnerLockName, tryLock } from "../../core/src/runner/lock.ts";
@@ -247,8 +247,15 @@ describe("Start a run", {
     const world = makeWorld();
     const workers = { fake: fakeWorker(world, 4000) };
     addBatch(world, { ...batch(world, "b1", ["anvil"], [stage("concept")]), workers });
+    const onTheCpu = makeWorld();
+    const cutout = {
+      ...fakeWorker(onTheCpu),
+      variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } },
+    };
+    addBatch(onTheCpu, { ...batch(onTheCpu, "b1", ["anvil"], [stage("concept")]), workers: { fake: cutout } });
     for (const [each, waits] of [
       [world, true],
+      [onTheCpu, false],
       [local, false],
     ] as const)
       await whileHeld(each.env.THURCAST_GPU_LOCK as string, async () => {
@@ -305,10 +312,42 @@ describe("Start a run", {
     assert.doesNotMatch(dialog.text, /agent/);
   });
 
-  test("a store that no runner works on says so in the dialog", async () => {
+  test("a queue that waits for an approval says that nothing can start, not the agent cap or a busy GPU", async () => {
+    const world = makeWorld();
+    const spec = rentedBatch("b1", ["anvil"]);
+    addBatch(world, {
+      ...spec,
+      workers: { ...spec.workers, fake: fakeWorker(world, 4000) },
+      stages: [
+        { ...stage("concept"), gate: "owner" },
+        ...spec.stages.map((each) => ({ ...each, needs: ["concept"] })),
+        stage("texture", { needs: ["shape"] }),
+      ],
+    });
+    withSettings(world, { agentCap: 0 });
+    assert.equal(cli(world, "run").code, 0);
+    await whileHeld(world.env.THURCAST_GPU_LOCK as string, async () => {
+      const dialog = await dialogOf(world);
+      assert.equal(dialog.confirm, false);
+      assert.match(dialog.refusal, /no job in the queue can start now/);
+    });
+  });
+
+  test("a store that no runner works on, or that is gone, says so in the dialog", async () => {
+    const goneWorld = makeWorld();
     const dialog = await dialogOf(makeWorld({ initialised: false }));
     assert.equal(dialog.confirm, false);
     assert.match(dialog.refusal, /nothing can be run on this store/);
+    const { server, base } = await dashboardOn(goneWorld);
+    try {
+      rmSync(goneWorld.store, { recursive: true });
+      const answer = await post(base, { dry_run: true });
+      assert.equal(answer.status, 409);
+      const { error } = (await answer.json()) as { error: string };
+      assert.match(error, /cannot be found: mount its disk, or change its folder on the Settings page/);
+    } finally {
+      server.kill();
+    }
   });
 
   test("a redo that waits in a done batch can be started", async () => {

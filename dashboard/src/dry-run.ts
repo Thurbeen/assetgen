@@ -17,6 +17,7 @@ import {
   type StagePlan,
 } from "../../core/src/runner/plan.ts";
 import { assertRunnerStore, Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
+import { DEFAULT_VARIANT } from "../../core/src/runner/runner.ts";
 import type { Batch, QueueEntry } from "../../core/src/runner/schema.ts";
 import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
 import type { Scope } from "./api.ts";
@@ -72,9 +73,11 @@ function typesOf(spec: RentalSpec | undefined): string {
 const willRun = (plan: StagePlan) =>
   (plan.kind === "runnable" && !isStopped(plan)) || (plan.kind === "waiting" && !plan.blockedByFailure);
 
-function needsThisGpu(batch: Batch, stage: string): boolean {
-  const worker = batch.workers[batch.stages.find((each) => each.stage === stage)?.worker ?? ""];
-  const usesVram = Object.values(worker?.variants ?? {}).some(({ min_vram_mib }) => min_vram_mib > 0);
+function needsThisGpu({ batch, stage, asset }: StagePlan): boolean {
+  const definition = batch.stages.find((each) => each.stage === stage);
+  const ofAsset = batch.assets.find(({ id }) => id === asset)?.params[stage];
+  const variant = String(ofAsset?.["variant"] ?? definition?.params["variant"] ?? DEFAULT_VARIANT);
+  const usesVram = (batch.workers[definition?.worker ?? ""]?.variants[variant]?.min_vram_mib ?? 0) > 0;
   return usesVram && ["local", "auto"].includes(placeOf(batch, stage));
 }
 
@@ -140,7 +143,7 @@ function planOf(store: string, spending: Spending, entry: QueueEntry, labels: La
     ],
     overAgentCap: fitting.flatMap((rental) => machineRefusal(store, rental, rental.projected_cost) ?? []),
     unpriced: unpriced ? [`the cost of batch ${batch.name} is not known, so no limit was checked: ${unpriced}`] : [],
-    usesTheGpu: plans.some((plan) => willRun(plan) && needsThisGpu(batch, plan.stage)),
+    usesTheGpu: plans.some((plan) => willRun(plan) && needsThisGpu(plan)),
   };
 }
 
@@ -185,8 +188,9 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
   const keepsMachines = machinesThatFit.length > 0 && (spending.settings?.idleWindowSeconds ?? 0) > 0;
   const unpriced = plans.flatMap((plan) => plan.unpriced);
   const notForAnAgent = plans.flatMap((plan) => plan.overAgentCap);
+  const refusedOrOver = plans.flatMap((plan) => plan.problems);
   const problems = [
-    ...plans.flatMap((plan) => plan.problems),
+    ...refusedOrOver,
     ...notForAnAgent,
     ...unpriced,
     ...(overTogether
@@ -198,7 +202,7 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
   ];
   const nothingStarts =
     only === undefined ? "no job in the queue can start now" : `no job of batch ${only} can start now`;
-  const idle = stages.length ? null : (stopped[0] ?? problems[0] ?? nothingStarts);
+  const idle = stages.length ? null : (stopped[0] ?? refusedOrOver[0] ?? unpriced[0] ?? nothingStarts);
   return {
     dry_run: true,
     batch: only ?? null,
