@@ -74,6 +74,8 @@ test("asking again for the same record replaces its reservation, and one given b
   const store = await storeWithGrant(5);
   for (const _attempt of [1, 2, 3]) assert.equal((await askToRent(store, ask("m1", 4), NOON)).allowed, true);
   assert.equal(grantState(store, NOON)?.left, 1);
+  assert.equal((await askToRent(store, ask("m1", 1.5), NOON)).allowed, true);
+  assert.equal(grantState(store, NOON)?.left, 3.5, "another GPU type and price replaces the amount");
   await giveBack(store, "m1");
   assert.equal(grantState(store, NOON)?.left, 5);
   assert.deepEqual(grantState(store, NOON)?.uses, []);
