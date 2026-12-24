@@ -13,7 +13,6 @@ import {
   keepIdea,
   NO_ANSWER,
   redraw,
-  refreshIdeas,
   removeIdea,
   renameIdeas,
   UNAUTHORISED,
@@ -167,7 +166,9 @@ async function changeAll(ids: string[], change: (id: string) => Promise<Answer>,
   if (refusals.length) notify(`${ids.length - changed} not changed. ${refusals[0]}`, "error");
   redraw();
   if (document.activeElement === document.body)
-    document.querySelector<HTMLElement>(focusAfter)?.focus({ preventScroll: true });
+    (document.querySelector<HTMLElement>(focusAfter) ?? document.querySelector<HTMLElement>(CHOOSE))?.focus({
+      preventScroll: true,
+    });
 }
 
 const CHOOSE = '[data-action="ideas-choose"]';
@@ -180,10 +181,9 @@ function markChosenReady() {
   void markReady(drafts, CHOOSE);
 }
 
-export async function refreshBoard() {
-  const open = ideaOf(openIdea());
-  await refreshIdeas();
-  if (!open || openIdea() !== open.id || ideaOf(open.id)) return;
+function closeWhenGone(before: Idea[]) {
+  const open = before.find(({ id }) => id === openIdea());
+  if (!open || ideaOf(open.id)) return;
   notify(`${open.title} was removed from the board.`);
   closePanel();
 }
@@ -226,7 +226,7 @@ export function initIdeas(options: {
   ({ onBoard, openIdea, isSheet } = options);
   page = `${options.base}/ideas`;
   notify = options.toast;
-  initIdeaLibrary(options);
+  initIdeaLibrary({ ...options, afterLoading: closeWhenGone });
   closePanel = () => {
     const was = openIdea();
     options.navigate(page);

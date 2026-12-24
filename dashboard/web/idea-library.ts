@@ -38,6 +38,7 @@ const NO_ACCESS = "Adding needs fleet.access in the dashboard config: an allowed
 let base = "";
 let render: () => void = () => {};
 let library: Library | undefined;
+let afterLoading: (before: Idea[]) => void = () => {};
 let unreadable = "";
 let changes = 0;
 let writes = 0;
@@ -69,8 +70,8 @@ function release() {
   });
 }
 
-export function initIdeaLibrary(options: { base: string; render: () => void }) {
-  ({ base, render } = options);
+export function initIdeaLibrary(options: { base: string; render: () => void; afterLoading: (before: Idea[]) => void }) {
+  ({ base, render, afterLoading } = options);
   document.addEventListener(
     "mousedown",
     () => {
@@ -97,7 +98,9 @@ export async function loadIdeas(): Promise<boolean> {
   const reason = res.ok ? "" : (found.error ?? `the dashboard answered ${res.status}`);
   if (reason === unreadable && (reason || JSON.stringify(found) === JSON.stringify(library))) return false;
   unreadable = reason;
+  const before = ideas();
   if (!reason) library = found;
+  afterLoading(before);
   return true;
 }
 

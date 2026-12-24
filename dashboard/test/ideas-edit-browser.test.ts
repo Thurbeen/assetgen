@@ -182,6 +182,38 @@ describe("the Ideas board: edit and organise", {
     await browser.until("document.querySelector('.toast.error')", "the reason once the panel is closed");
   });
 
+  test("a refused text corrected before Try again is saved as corrected", async () => {
+    await slowEdits("async (send) => { if (window.down) throw new Error('down'); return send(); }");
+    await browser.evaluate("window.down = true");
+    await titled("Refused once");
+    await browser.key("Tab");
+    await browser.until(`${PANEL}.querySelector("[role=alert]")`, "the reason");
+    await browser.evaluate("window.down = false");
+    await browser.clickAt("#idea-title");
+    await browser.evaluate(`document.querySelector("#idea-title").select()`);
+    await browser.type("Corrected");
+    await browser.clickAt('.idea-panel [data-action="idea-retry"]');
+    await eventually(() => stored("Corrected") !== undefined, "the corrected title");
+    await browser.until(`!${PANEL}.querySelector("[role=alert]")`, "the reason to go");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(stored("Corrected"), "nothing is sent over the corrected title");
+  });
+
+  test("an older refusal gives way to a newer text that was saved", async () => {
+    await slowEdits(
+      "async (send) => { const fails = !window.failed; window.failed = true; await new Promise((r) => setTimeout(r, 300)); if (fails) throw new Error('down'); return send(); }",
+    );
+    await titled("Older");
+    await browser.key("Tab");
+    await browser.clickAt("#idea-title");
+    await browser.evaluate(`document.querySelector("#idea-title").select()`);
+    await browser.type("Newer");
+    await browser.key("Tab");
+    await eventually(() => stored("Newer") !== undefined, "the newer title");
+    await browser.until(`!${PANEL}.querySelector("[role=alert]")`, "the older reason to go");
+    assert.equal(await browser.evaluate(`document.querySelector("#idea-title").value`), "Newer");
+  });
+
   test("quick changes to what to take end as they were pressed", async () => {
     await slowEdits("async (send) => { await new Promise((r) => setTimeout(r, 300)); return send(); }");
     await open("Crate");
@@ -221,6 +253,44 @@ describe("the Ideas board: edit and organise", {
       10_000,
     );
     assert.equal(await browser.evaluate("location.search"), "");
+  });
+
+  test("an idea removed elsewhere while a note is typed gives one notice, whichever refresh finds it", async () => {
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const Source = window.EventSource;
+        window.EventSource = class extends Source {
+          constructor(...given) {
+            super(...given);
+            window.live = this;
+            this.addEventListener("update", ({ data }) => { window.lastUpdate = data; });
+          }
+        };
+      })()`,
+    });
+    await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
+    await open("Rope");
+    await browser.until(`${PANEL} && window.lastUpdate`, "the panel and a live update", 20_000);
+    await browser.evaluate(`(() => {
+      window.notices = [];
+      new MutationObserver((seen) => {
+        for (const { addedNodes } of seen)
+          for (const node of addedNodes) if (node.classList?.contains("toast")) window.notices.push(node.textContent);
+      }).observe(document.body, { childList: true, subtree: true });
+    })()`);
+    await browser.clickAt("#idea-note");
+    await browser.type("half a note");
+    await removeReference(store, stored("Rope").id);
+    await browser.evaluate(`(() => {
+      const update = JSON.parse(window.lastUpdate);
+      update.summary.counts.review = (update.summary.counts.review ?? 0) + 1;
+      window.live.dispatchEvent(new MessageEvent("update", { data: JSON.stringify(update) }));
+    })()`);
+    await browser.until("window.notices.length > 0 && location.search === ''", "the notice", 10_000);
+    await new Promise((r) => setTimeout(r, 500));
+    const notices = await browser.evaluate<string[]>("window.notices");
+    assert.equal(notices.length, 1, notices.join(" | "));
+    assert.match(notices[0], /Rope/);
   });
 
   test("an idea moves to a new group from the panel", async () => {

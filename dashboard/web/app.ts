@@ -55,9 +55,9 @@ import {
 } from "./fleet-control.ts";
 import { applyView, type GraphData, type GraphNodeData, graphMarkup, graphTools, initGraph } from "./graph.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
-import { loadIdeas } from "./idea-library.ts";
+import { loadIdeas, refreshIdeas } from "./idea-library.ts";
 import { saveOpenField } from "./idea-panel.ts";
-import { handleIdeasAction, ideasPage, initIdeas, refreshBoard, showSentence } from "./ideas.ts";
+import { handleIdeasAction, ideasPage, initIdeas, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
@@ -1159,7 +1159,7 @@ function patch(region: HTMLElement, html: string) {
   const nth = focused && selector ? [...region.querySelectorAll(selector)].indexOf(focused) : -1;
   const typed =
     focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
-      ? { value: focused.value, caret: focused.selectionStart }
+      ? { value: focused.value, caret: focused.selectionStart, end: focused.selectionEnd }
       : undefined;
   const scrolled = [...region.querySelectorAll<HTMLElement>("[data-keep-scroll]")].map((e) => ({
     key: e.dataset.keepScroll,
@@ -1175,7 +1175,7 @@ function patch(region: HTMLElement, html: string) {
   if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
     again.value = typed.value;
     again.focus({ preventScroll: true });
-    if (typed.caret !== null) again.setSelectionRange(typed.caret, typed.caret);
+    if (typed.caret !== null) again.setSelectionRange(typed.caret, typed.end);
   } else again.focus({ preventScroll: true });
 }
 
@@ -3140,7 +3140,7 @@ initIdeas({
   isSheet: () => sheetWindow.matches,
 });
 setInterval(() => {
-  if (route() === "ideas" && !document.hidden) refreshBoard().catch(() => undefined);
+  if (route() === "ideas" && !document.hidden) refreshIdeas().catch(() => undefined);
 }, IDEAS_REFRESH_MS);
 setInterval(refreshAgo, 1000);
 setInterval(() => {

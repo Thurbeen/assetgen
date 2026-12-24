@@ -60,13 +60,24 @@ function refuse(id: string, field: string, why: string, text?: string) {
   if (openIdea() !== id) notify(why, "error");
 }
 
+function forgetSettledRefusals(id: string, field: string) {
+  for (const [key, { text }] of refusals) if (key === `${id} ${field}` || text === undefined) refusals.delete(key);
+}
+
 async function save(id: string, field: string, edit: IdeaEdit) {
+  if (!ideaOf(id)) return;
   refusals.delete(`${id} ${field}`);
   const saved = editIdea(id, edit);
   setTimeout(redraw);
   const { body, why } = await saved;
-  if (!body) refuse(id, field, why, TEXT_FIELDS.includes(field) ? Object.values(edit).join() : undefined);
+  if (body) forgetSettledRefusals(id, field);
+  else refuse(id, field, why, TEXT_FIELDS.includes(field) ? Object.values(edit).join() : undefined);
   redraw();
+}
+
+function retry(id: string, field: string) {
+  const text = refusalOf(id, field)?.text;
+  if (text !== undefined) void save(id, field, { [field]: text });
 }
 
 async function moveTo(id: string, select: HTMLSelectElement) {
@@ -120,7 +131,7 @@ export function handleIdeaPanelAction(action: string | undefined, target: HTMLEl
     void save(idea.id, "takes", {
       takes: idea.takes.includes(value) ? idea.takes.filter((take) => take !== value) : [...idea.takes, value],
     });
-  else if (action === "idea-retry") void save(idea.id, value, { [value]: refusalOf(idea.id, value)?.text ?? "" });
+  else if (action === "idea-retry") retry(idea.id, value);
   else if (action === "idea-remove") void remove(idea);
   else return false;
   return true;
