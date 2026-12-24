@@ -11,7 +11,7 @@ import { type JobIdentity, jobKey } from "./key.ts";
 import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
-import { fileIn } from "../bulk.ts";
+import { bulkRootOf, fileIn } from "../bulk.ts";
 import { type Executor, executorOf, storageProblems, writesTo } from "./stage-settings.ts";
 
 export const RANK: Record<StageState, number> = {
@@ -49,7 +49,13 @@ export function loadManifest(store: string, asset: string): Manifest | undefined
 function rentalProblems(store: string, batch: Batch): string[] {
   if (!batch.stages.some((stage) => stage.placement === "rented")) return [];
   const missing = missingSetting(readSettings(store).rentals);
-  return missing === undefined ? [] : [`the batch places a stage on a rented GPU: ${missing}`];
+  const bulk = bulkRootOf(store);
+  return [
+    ...(missing === undefined ? [] : [`the batch places a stage on a rented GPU: ${missing}`]),
+    ...(bulk === undefined || existsSync(bulk)
+      ? []
+      : [`the bulk folder ${bulk} is not there: mount its disk, or create the folder if it is new`]),
+  ];
 }
 
 export function entryProblems(

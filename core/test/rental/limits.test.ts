@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { chmodSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { startTimeoutMs } from "../../src/rental/settings.ts";
 import type { DryRun } from "../../src/rental/dry-run.ts";
 import { rentalsReport } from "../../src/rentals-report.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
-import { addBatch, cliJson, cliStart, until } from "../runner/support.ts";
+import { addBatch, cliJson, cliStart, readManifestJson, until } from "../runner/support.ts";
 import {
   creations,
   enabled,
@@ -39,6 +40,37 @@ test("a rented machine is created with a stop time the provider enforces: its ma
 
   assert.equal(run.code, 0, run.stderr);
   near(secondsUntilTheStop((await provider.state()).created[0], instanceRecords(world)[0]?.created_at), 1800);
+});
+
+test("nothing is rented while the bulk folder is away, and every rented file lands in it once it is there", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider));
+  addBatch(world, rentedBatch("b1", ["crate"]));
+  const disk = mkdtempSync(join(tmpdir(), "thurcast-disk-"));
+  t.after(() => rmSync(disk, { recursive: true, force: true }));
+  const bulk = join(disk, "assets");
+
+  const away = cliJson<RunReport>(world, "run", "--bulk", bulk);
+  assert.equal(away.code, 1);
+  assert.match(away.report.refused[0]?.reason ?? "", /the bulk folder .*assets is not there: mount its disk/);
+  assert.equal(creations(await provider.state()).length, 0);
+  assert.equal(existsSync(bulk), false);
+
+  mkdirSync(bulk);
+  const there = cliJson<RunReport>(world, "run", "--bulk", bulk);
+  assert.equal(there.code, 0, there.stderr);
+  const outputs = Object.values(readManifestJson(world, "crate").rounds).flatMap(({ stages }) =>
+    Object.values(stages).flatMap((stage) => Object.keys(stage.outputs)),
+  );
+  assert.ok(outputs.length > 0);
+  for (const file of outputs)
+    assert.deepEqual(
+      [existsSync(join(bulk, "crate", file)), existsSync(join(world.store, "crate", file))],
+      [true, false],
+    );
+  assert.equal(existsSync(join(bulk, "_pipeline", "jobs")), true);
+  assert.equal(existsSync(join(world.store, "_pipeline", "jobs")), false);
 });
 
 test("a rented machine has a maximum age when the settings name none", async (t) => {
