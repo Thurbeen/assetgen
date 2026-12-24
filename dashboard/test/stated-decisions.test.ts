@@ -121,6 +121,10 @@ test("an agent confirms the direction the person agreed to, recorded as the owne
   writeFileSync(draft, JSON.stringify(thurcast(at, "direction", "draft")));
   const { version } = thurcast<{ version: number }>(at, "direction", "propose", draft);
 
+  const waiting = thurcast<{ waiting: { what: string; next: string }[] }>(at, "status").waiting;
+  assert.deepEqual(waiting, [
+    { for: "you", what: `confirm direction ${version}`, next: `thurcast direction confirm ${version}` },
+  ]);
   const confirmed = thurcast<{ state: string; decided_by: string }>(
     at,
     "direction",

@@ -85,7 +85,8 @@ function imagesToReview(config: Config, decided: Waiting[]): Waiting[] {
 function directionToConfirm(store: string): Waiting[] {
   try {
     const proposed = directionWaiting(readDirections(store));
-    return proposed ? [{ for: "you", what: `confirm direction ${proposed.version}`, next: ON_THE_PAGE }] : [];
+    const next = `${NAME} direction confirm ${proposed?.version}`;
+    return proposed ? [{ for: "you", what: `confirm direction ${proposed.version}`, next }] : [];
   } catch {
     return [];
   }
