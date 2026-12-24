@@ -4,6 +4,7 @@ import { NAME } from "../../core/src/compat.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
+import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
@@ -209,6 +210,8 @@ export const ROUTES = {
     runEstimate(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
   "POST /api/designs/pick": pick,
   "POST /api/stage-reviews": ({ config, agentTask }: Scope, body: unknown) => stageReview(config, body, agentTask),
+  "POST /api/stage-reviews/bulk": ({ config, agentTask }: Scope, body: unknown) => bulkReview(config, body, agentTask),
+  "POST /api/stage-reviews/bulk/estimate": ({ config }: Scope, body: unknown) => bulkEstimate(config, body),
   "GET /api/stages/rerun": ({ config }: Scope, input: Input) =>
     rerunParams(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
   "POST /api/stages/rerun": ({ config, agentTask }: Scope, body: unknown) => rerun(config, body, agentTask),

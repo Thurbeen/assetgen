@@ -607,6 +607,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
         return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
+      if (req.method === "POST" && path === "/api/stage-reviews/bulk")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews/bulk"](scope, body));
+      if (req.method === "POST" && path === "/api/stage-reviews/bulk/estimate")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews/bulk/estimate"](scope, body));
       if (req.method === "POST" && path === "/api/designs/pick")
         return await postJson(req, res, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
       if (req.method === "POST" && path === "/api/stages/rerun")

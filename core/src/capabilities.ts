@@ -195,7 +195,11 @@ export const CAPABILITIES: Capability[] = [
       "review redo ASSET ROUND STAGE --comment TEXT",
       "review pass ASSET ROUND STAGE",
     ],
-    routes: ["POST /api/stage-reviews"],
+    routes: [
+      "POST /api/stage-reviews",
+      "POST /api/stage-reviews/bulk",
+      "POST /api/stage-reviews/bulk/estimate",
+    ],
   }),
   entry(
     "pipeline.final",
@@ -550,6 +554,10 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/settings/roots": '{"store|bulk|bulkRoot":"PATH","check?":true,"confirmEmpty?":true}',
   "POST /api/stage-reviews":
     '{"asset":"ASSET","round":"ROUND","stage":"STAGE","decision":"approved|redo|qa-passed","comment?":"TEXT","seed?":1,"try?":1}',
+  "POST /api/stage-reviews/bulk":
+    '{"groups":[{"decision":"approved|redo|qa-passed","round":"ROUND","stage":"STAGE","assets":["ASSET"],"seed?":1,"try?":1}],"comment?":"TEXT"}',
+  "POST /api/stage-reviews/bulk/estimate":
+    '{"groups":[{"decision":"redo","round":"ROUND","stage":"STAGE","assets":["ASSET"]}]}',
   "POST /api/stages/only": '{"asset":"ASSET","stage":"STAGE"}',
   "POST /api/stages/rerun": '{"asset":"ASSET","stage":"STAGE","round?":"ROUND","params":{"KEY":"VALUE"}}',
 };

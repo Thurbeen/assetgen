@@ -177,6 +177,41 @@ Renting is switched on, and the store ceiling set, only by a person on the page:
 
 Each account's key is its own keychain entry; the older single key lives under `service thurcast kind rental provider runpod` and still serves the first RunPod account. `thurcast run` reads the same entry when `RUNPOD_API_KEY` is unset ([rental](rental.md#settings)). The key goes to `secret-tool` on stdin, never in an argument, file or log; `THURCAST_SECRET_TOOL` names another program. The settings actions need `fleet.access` like the Fleet actions, but not `fleet.orchestration`.
 
+## Review page
+
+Review lists the images that wait for you, one tab per gate, and says "N waiting for you". The switch **One by one / Grid** (key `G`) changes the view, and the browser remembers it per project. Until you choose, a list opens in the grid when every image in it is 512 px or smaller on both sides, and one by one otherwise. A link to one asset (`/review?asset=ID`) always opens that asset one by one. A list where a decision needs a choice (a design, a seed or a shape try) has no grid.
+
+The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll.
+
+| To do this | Do that |
+| --- | --- |
+| Select or deselect an image | Click or tap it |
+| Select a range | `Shift` click its last image |
+| Select the whole list | Select all N |
+| Clear the selection | `Escape`, or Clear |
+| Open an image one by one | `Enter` or double-click |
+| Approve the selection | Approve N, or `A` |
+| Ask for a redo of the selection | Ask for a redo of N, or `R` |
+| Undo the last decision | Undo, or `Z` |
+
+A redo of several images takes one note, which each image gets, and one confirmation with the estimate for the whole selection. Nothing is sent before you confirm.
+
+After Approve or Ask for a redo, in both views, the images leave the list and a bar offers Undo for 6 seconds. The decision is written when the bar closes or when you make the next decision. Undo puts the images back, selected as they were. Picking a design is written at once: its history has Restore.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting
+  Waiting --> Held: decide
+  Held --> Waiting: Undo
+  Held --> Sent: 6 s, the next decision, or the page is left
+  Sent --> Recorded: the dashboard confirms
+  Sent --> Waiting: it fails, with an error that counts the images
+```
+
+Closing, reloading or hiding the page during the 6 seconds writes the decision; it does not drop it. When a write fails, only the images that were not recorded come back, and an error that stays until you close it says how many. When the page closed before the dashboard answered, the next visit checks the list and shows the same error for the images that still wait. A browser sends at most 64 KiB from a page that closes, so a selection whose decision is larger than that is refused before anything is held.
+
+The page sends every decision of a selection in one request, `POST /api/stage-reviews/bulk`, and gets back the images that were refused, each with its reason. `POST /api/stage-reviews/bulk/estimate` takes the same body and records nothing. `GET /api/inbox` gives each item the `width` and `height` in pixels of its largest PNG sides, or `null` when they are unknown.
+
 ## Review decisions
 
 An asset is images told apart by the sha256 hashes in its `manifest.json`. It enters the review queue once QA has reviewed every current view with no open finding. It stays approved while every current image has a hash its approved round had, whatever the round is called now, so a round must never be redrawn in place. A comment on approved views reopens only the views it tags (`@front`, `@back`, …); a comment with no tag, or with text before the first tag, reopens all of them. A view missing at approval time can still be drawn in a new round: the asset comes back to the queue with that view new, and the approval stays in its history.

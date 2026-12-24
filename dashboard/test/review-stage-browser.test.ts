@@ -14,6 +14,7 @@ const WAITING = Array.from({ length: 60 }, (_, i) => `widget_${String(i + 1).pad
 const LATER = ["kettle", "ladder"];
 const VIEWS = ["front", "back", "left", "right"];
 const GESTURE_GAP_MS = 400;
+const HOLD_AND_WRITE_MS = 10_000;
 
 const CORAL = `(() => {
   const visible = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none"; };
@@ -40,6 +41,15 @@ describe("Review shows one decision at a time on a lit stage", {
   const page = (path: string) => `${dashboard.base}/p/demo${path}`;
   const inbox = async () =>
     (await (await fetch(page("/api/inbox"))).json()) as { total: number; groups: { items: { asset: string }[] }[] };
+  const inboxWithout = async (asset: string) => {
+    const deadline = Date.now() + HOLD_AND_WRITE_MS;
+    let found = await inbox();
+    while (found.groups.some(({ items }) => items.some((item) => item.asset === asset)) && Date.now() < deadline) {
+      await new Promise((settled) => setTimeout(settled, 100));
+      found = await inbox();
+    }
+    return found;
+  };
 
   before(async () => {
     world = makeWorld();
@@ -59,6 +69,8 @@ describe("Review shows one decision at a time on a lit stage", {
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
     dashboard = await startDashboard(["--config", config]);
     browser = await Browser.launch(chromium as string);
+    await browser.open(page("/review"), "document.querySelector('[data-mode=one]')");
+    await browser.evaluate("document.querySelector('[data-mode=one]').click()");
   });
 
   after(async () => {
@@ -124,7 +136,7 @@ describe("Review shows one decision at a time on a lit stage", {
     const next = await name();
     assert.notEqual(next, second);
     assert.ok(WAITING.includes(next), next);
-    const after = await inbox();
+    const after = await inboxWithout(second);
     assert.equal(after.total, WAITING.length + LATER.length - 1);
     assert.ok(!after.groups.flatMap((g) => g.items).some((i) => i.asset === second));
   });
@@ -146,7 +158,7 @@ describe("Review shows one decision at a time on a lit stage", {
       "the next decision",
     );
     assert.ok(WAITING.includes(await name()));
-    assert.ok(!(await inbox()).groups.flatMap((g) => g.items).some((i) => i.asset === redone));
+    assert.ok(!(await inboxWithout(redone)).groups.flatMap((g) => g.items).some((i) => i.asset === redone));
   });
 
   test("at 360 wide Approve is on the first screen and the other views are a swipe or a dot away", async () => {
