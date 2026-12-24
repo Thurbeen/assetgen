@@ -6,6 +6,8 @@ import type { AddressInfo } from "node:net";
 export type FakeBehaviour = {
   forbidden_reads: string[];
   refuse_create?: { status: number; detail: string } | null;
+  sold_out: string[];
+  refuse_types: string[];
   start_delay_ms: number;
   never_start: boolean;
   interrupt_on_post?: number;
@@ -92,6 +94,8 @@ const CREATE_FIELDS = new Set([
 
 const behaviour: FakeBehaviour = {
   forbidden_reads: [],
+  sold_out: [],
+  refuse_types: [],
   start_delay_ms: 0,
   never_start: false,
   interrupt_status: "EXITED",
@@ -392,6 +396,10 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     if (problems.length)
       return problem(response, 422, "Unprocessable Entity", "the body does not match the contract", problems);
     await new Promise((resolve) => setTimeout(resolve, behaviour.create_delay_ms));
+    if (behaviour.sold_out.includes((body["gpu"] as { id: string }).id))
+      return problem(response, 400, "Bad Request", "There are no longer any instances available");
+    if (behaviour.refuse_types.includes((body["gpu"] as { id: string }).id))
+      return problem(response, 400, "Bad Request", "this GPU type has no machine with that much memory");
     if (behaviour.refuse_create)
       return problem(response, behaviour.refuse_create.status, "Refused", behaviour.refuse_create.detail);
     state.created.push(body);

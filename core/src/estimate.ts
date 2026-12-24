@@ -173,20 +173,27 @@ export function queueStarts(history: History, steps: QueuedStep[], now: number):
 
 export const usd = (amount: number) => `$${amount.toFixed(2)}`;
 
-export function capRefusal(run: RunEstimate | null, cap: number): string | undefined {
+export function capRefusal(run: RunEstimate | null, cap: number, dearest = 0): string | undefined {
   if (run === null || run.runsOn === "local") return undefined;
   if (run.cost === null)
     return `refused: the run rents a GPU and has no cost history yet, so it cannot be held under the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
-  if (run.cost > cap)
-    return `refused: the run's estimate of ${usd(run.cost)} is over the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
+  const cost = Math.max(run.cost, dearest);
+  if (cost > cap)
+    return `refused: the run's estimate of ${usd(cost)} is over the agent cap of ${usd(cap)}; nothing ran and it cost $0.00`;
   return undefined;
 }
 
-export function refuseOverAgentCap(store: string, stages: StageToRun[], assets: number, agentTask: string | undefined) {
+export function refuseOverAgentCap(
+  store: string,
+  stages: StageToRun[],
+  assets: number,
+  agentTask: string | undefined,
+  dearest = 0,
+) {
   if (agentTask === undefined) return;
   const pipeline = savedPipeline(store);
   const asRun = stages.map((stage) => ({ ...stage, placement: stage.placement ?? placementIn(pipeline, stage.stage) }));
-  const refusal = capRefusal(estimate(readHistory(store), asRun, assets), agentCapOf(store));
+  const refusal = capRefusal(estimate(readHistory(store), asRun, assets), agentCapOf(store), dearest);
   if (refusal) throw new Refusal(`${agentTask}: ${refusal}`);
 }
 

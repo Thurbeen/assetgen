@@ -21,7 +21,7 @@ VARIANTS: dict[str, Variant] = {
     "default": Variant(min_vram_mib=7500, encoder_quant="int8", quant="nf4", dtype="float16"),
     "full": Variant(min_vram_mib=13312, encoder_quant="none", quant="none", dtype="bfloat16"),
     "large": Variant(min_vram_mib=45000, encoder_quant="none", quant="none", dtype="bfloat16", rewrites_prompts=True),
-    "large-as-written": Variant(min_vram_mib=45000, encoder_quant="none", quant="none", dtype="bfloat16"),
+    "large-as-written": Variant(min_vram_mib=30000, encoder_quant="none", quant="none", dtype="bfloat16"),
 }
 
 

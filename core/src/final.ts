@@ -3,15 +3,15 @@ import { designFile, pickedBy, PREVIEW_STAGE } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { specOf } from "./gate-1.ts";
 import { finalPrompt, type ProjectConfig, usualPose } from "./project/index.ts";
-import { costOf, readInstances } from "./rental/ledger.ts";
+import { gpuChoicesOf, projectedSeconds } from "./rental/budget.ts";
+import { costOf, costOfSeconds, readInstances } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
 import { refusingInWords } from "./references/create.ts";
-import { own } from "./runner/files.ts";
 import { loadManifest, readReviews } from "./runner/plan.ts";
 import { readQueue, Refusal } from "./runner/queue.ts";
 import type { Batch } from "./runner/schema.ts";
 import { briefOf as previewBriefOf, kleinAssetOf } from "./workers/klein/designs.ts";
-import { canvasOf, type KLEIN_VARIANTS, type KleinAsset, kleinWorker } from "./workers/klein/index.ts";
+import { canvasOf, KLEIN_VARIANTS, type KleinAsset, kleinWorker } from "./workers/klein/index.ts";
 import type { FinalModel, KleinParams } from "./workers/klein/schema.ts";
 import type { ListedImage, PinnedPictures } from "./final-list.ts";
 
@@ -25,12 +25,25 @@ const COMMIT = /^[0-9a-f]{40}$/;
 export const DEFAULT_GPU = "NVIDIA A40";
 export const DEFAULT_MAX_COST = 2;
 
-const LISTED_PRICES: Record<string, number> = {
-  "NVIDIA A40": 0.59,
-  "NVIDIA RTX A6000": 0.69,
-  "NVIDIA L40S": 1.09,
-  "NVIDIA A100-SXM4-80GB": 2.19,
-};
+type ListedGpu = { gpu_type: string; price_per_hour: number; vram_mib: number };
+
+const LISTED_GPUS: ListedGpu[] = [
+  { gpu_type: "NVIDIA A40", price_per_hour: 0.59, vram_mib: 49152 },
+  { gpu_type: "NVIDIA RTX A6000", price_per_hour: 0.69, vram_mib: 49152 },
+  { gpu_type: "NVIDIA L40", price_per_hour: 0.82, vram_mib: 49152 },
+  { gpu_type: "NVIDIA L40S", price_per_hour: 1.09, vram_mib: 49152 },
+  { gpu_type: "NVIDIA RTX 6000 Ada Generation", price_per_hour: 1.09, vram_mib: 49152 },
+  { gpu_type: "NVIDIA GeForce RTX 5090", price_per_hour: 1.39, vram_mib: 32768 },
+  { gpu_type: "NVIDIA A100 80GB PCIe", price_per_hour: 2.09, vram_mib: 81920 },
+  { gpu_type: "NVIDIA A100-SXM4-80GB", price_per_hour: 2.19, vram_mib: 81920 },
+];
+
+const LARGEST_MEASURED_PIXELS = 1152 * 1120;
+const VRAM_MIB_ABOVE_MEASURED = 45000;
+const STARTUP_SECONDS = 300;
+const SECONDS_PER_IMAGE = 4;
+const SECONDS_PER_MEGAPIXEL = 45;
+const SECONDS_TO_REWRITE_A_PROMPT = 30;
 
 const WORKER_IMAGE_DIGEST = "sha256:35e37aa267c069ff269aa81e984358451c73b6f092756d8441dabe9066f940a1";
 const WORKER_IMAGE = `ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie@${WORKER_IMAGE_DIGEST}`;
@@ -201,29 +214,82 @@ const workerCommand = (revision: string, model: FinalModel) =>
     `exec uv run --locked --group inference worker.py --host 0.0.0.0 --port ${PORT} --jobs-dir /jobs --model ${model}`,
   ].join(" && ");
 
-export type FinalRental = { revision: string; gpu?: string; maxCost?: number };
+export type FinalRental = {
+  revision: string;
+  gpu?: string;
+  anyGpu?: boolean;
+  maxPrice?: number;
+  maxCost?: number;
+};
 
-function finalRental(model: FinalModel, { revision, gpu = DEFAULT_GPU, maxCost = DEFAULT_MAX_COST }: FinalRental) {
+const pixelsOf = ({ params }: Batch["assets"][number]) => {
+  const { width, height } = params[FINAL_STAGE] as KleinParams;
+  return width * height;
+};
+const largestOf = (assets: Batch["assets"]) => Math.max(...assets.map(pixelsOf));
+
+const vramNeeded = (variant: keyof typeof KLEIN_VARIANTS, assets: Batch["assets"]) =>
+  largestOf(assets) <= LARGEST_MEASURED_PIXELS
+    ? KLEIN_VARIANTS[variant].min_vram_mib
+    : Math.max(VRAM_MIB_ABOVE_MEASURED, KLEIN_VARIANTS[variant].min_vram_mib);
+
+function gpusToAskFor(vramMib: number, { gpu, anyGpu, maxPrice }: FinalRental) {
+  if (!anyGpu) {
+    const gpu_type = gpu ?? DEFAULT_GPU;
+    const listed = LISTED_GPUS.find((each) => each.gpu_type === gpu_type);
+    if (listed && listed.vram_mib < vramMib)
+      throw new Refusal(`${gpu_type} has ${listed.vram_mib} MiB and the largest image needs ${vramMib} MiB`);
+    if (listed && maxPrice !== undefined && listed.price_per_hour > maxPrice)
+      throw new Refusal(`${gpu_type} costs $${listed.price_per_hour} per hour, over --max-price ${maxPrice}`);
+    return { gpu_type, ...(listed ? { price_per_hour: listed.price_per_hour } : {}) };
+  }
+  const [first, ...others] = LISTED_GPUS.filter(
+    ({ vram_mib, price_per_hour }) => vram_mib >= vramMib && price_per_hour <= (maxPrice ?? Infinity),
+  ).map(({ gpu_type, price_per_hour }) => ({ gpu_type, price_per_hour }));
+  if (!first) throw new Refusal(`no listed GPU type runs the model for at most $${maxPrice} per hour`);
+  const highest = Math.max(first.price_per_hour, ...others.map(({ price_per_hour }) => price_per_hour));
+  return {
+    ...first,
+    ...(others.length ? { fallback_gpus: others } : {}),
+    max_price_per_hour: maxPrice ?? highest,
+  };
+}
+
+const secondsForTheLargest = (assets: Batch["assets"], rewrites: boolean): number =>
+  Math.ceil(
+    SECONDS_PER_IMAGE +
+      (SECONDS_PER_MEGAPIXEL * largestOf(assets)) / 1_000_000 +
+      (rewrites ? SECONDS_TO_REWRITE_A_PROMPT : 0),
+  );
+
+function finalRental(model: FinalModel, assets: Batch["assets"], asWritten: boolean, asked: FinalRental) {
+  const { revision, maxPrice, maxCost = DEFAULT_MAX_COST } = asked;
   if (!COMMIT.test(revision)) throw new Refusal(`${revision} is not a full commit of thurcast`);
-  const price = own(LISTED_PRICES, gpu);
   const spec: RentalSpec = {
     image: WORKER_IMAGE,
-    gpu_type: gpu,
+    ...gpusToAskFor(vramNeeded(asWritten ? AS_WRITTEN : FINAL_MODELS[model].variant, assets), asked),
+    ...(maxPrice === undefined ? {} : { max_price_per_hour: maxPrice }),
     port: PORT,
-    startup_seconds: 900,
-    seconds_per_job: 300,
+    startup_seconds: STARTUP_SECONDS,
+    seconds_per_job: secondsForTheLargest(assets, !asWritten),
     max_job_seconds: 900,
-    ...(price === undefined ? {} : { price_per_hour: price }),
     max_cost: maxCost,
     command: ["bash", "-c", workerCommand(revision, model)],
     min_ram_gb: 48,
     min_cuda: "13.0",
-    disk_gb: 100,
+    disk_gb: asWritten ? 60 : 100,
     cloud: "SECURE",
     env: { HF_HUB_OFFLINE: "0" },
     secrets: { HF_TOKEN: "huggingface" },
   };
   return spec;
+}
+
+export function dearestCost({ workers, assets }: Batch): number {
+  const rental = workers[WORKER]?.rental;
+  if (!rental) return 0;
+  const dearest = Math.max(...gpuChoicesOf(rental).map(({ price_per_hour }) => price_per_hour ?? 0));
+  return costOfSeconds(dearest, projectedSeconds(rental, assets.length));
 }
 
 function nextRound(store: string): string {
@@ -239,6 +305,7 @@ export type FinalRequest = FinalRental & {
 
 export function finalBatch(store: string, { project, sources, asWritten, ...rental }: FinalRequest): Batch {
   const name = nextRound(store);
+  const assets = refusingInWords(() => sources.map((source) => finalAsset(project, source, asWritten)));
   return parseBatch(
     {
       version: 2,
@@ -246,10 +313,13 @@ export function finalBatch(store: string, { project, sources, asWritten, ...rent
       project: project.name,
       round: name,
       workers: {
-        [WORKER]: kleinWorker({ image: WORKER_IMAGE_DIGEST, rental: finalRental(finalModelOf(project), rental) }),
+        [WORKER]: kleinWorker({
+          image: WORKER_IMAGE_DIGEST,
+          rental: finalRental(finalModelOf(project), assets, asWritten, rental),
+        }),
       },
       stages: [{ stage: FINAL_STAGE, worker: WORKER, needs: [], params: {}, gate: "owner", placement: "rented" }],
-      assets: refusingInWords(() => sources.map((source) => finalAsset(project, source, asWritten))),
+      assets,
     },
     "the final images",
   );

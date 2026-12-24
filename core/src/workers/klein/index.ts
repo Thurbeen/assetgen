@@ -20,7 +20,7 @@ export const KLEIN_VARIANTS = {
   default: { min_vram_mib: 7500 },
   full: { min_vram_mib: 13312 },
   large: { min_vram_mib: 45000 },
-  "large-as-written": { min_vram_mib: 45000 },
+  "large-as-written": { min_vram_mib: 30000 },
 };
 export const KLEIN_URL = "http://127.0.0.1:8188";
 export const JOBS_SENT_TOGETHER = 16;

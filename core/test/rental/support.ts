@@ -180,6 +180,7 @@ export function readJsonFile<Document>(path: string): Document {
 
 export function instanceRecords(world: World): {
   name: string;
+  gpu_type: string;
   provider: string;
   account?: string;
   id: string | null;

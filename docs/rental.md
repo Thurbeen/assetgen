@@ -154,6 +154,10 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 - The runner works on nothing else in the store while it waits.
 - `_pipeline/rentals/waits/<batch>--<worker>.json` holds what the page shows: since when, how many attempts, and why it ended. The next run clears it.
 
+## More than one GPU type
+
+`fallback_gpus` in a worker's `rental` block lists other GPU types that run it. When the provider has none of `gpu_type`, they are asked for in that order, and still one machine is rented. A type is passed over when it costs more than `max_price_per_hour`, or when the batch would pass a ceiling or its limit at that price. A dry run and the start dialog show the dearest type that fits. A type the provider refuses for itself is not asked for again in that run, and the others still are. A waiting run asks for all of the rest each time.
+
 ## The watchdog
 
 ```sh
