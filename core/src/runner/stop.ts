@@ -15,6 +15,8 @@ import {
 import { saveManifest } from "./runner.ts";
 import type { QueueEntry, RunnerEvent } from "./schema.ts";
 
+const NOTHING_TO_START = new Set<QueueEntry["state"]>(["done", "stopped"]);
+
 export type StoppedJob = { asset: string; stage: string; round: string; job_key: string };
 
 type LeftJob = StagePlan & Todo & { previous: NonNullable<Todo["previous"]> };
@@ -59,8 +61,8 @@ export function stopBatch(store: string, name: string, reason: string, publish: 
     const entry = entryOf(store, name);
     const { jobs, save } = jobsIn(store, entry, "running");
     const alreadyStopped = jobsIn(store, entry, "stopped").jobs;
-    if (jobs.length === 0 && alreadyStopped.length === 0 && entry.state !== "running")
-      throw new Refusal(`batch ${name} has no running or stopped stage and is not running: nothing to stop`);
+    if (jobs.length === 0 && alreadyStopped.length === 0 && NOTHING_TO_START.has(entry.state))
+      throw new Refusal(`batch ${name} is ${entry.state}: nothing to stop`);
     const stop: Stop = { reason, at: new Date().toISOString() };
     for (const job of jobs) {
       job.previous.state = "stopped";
@@ -68,6 +70,7 @@ export function stopBatch(store: string, name: string, reason: string, publish: 
     }
     save();
     entry.state = "stopped";
+    delete entry.refusal;
     entry.stop = stop;
     writeEntry(store, entry);
     const stopped = jobs.map((job) => ({ asset: job.asset, stage: job.stage, round: job.round, job_key: job.key }));

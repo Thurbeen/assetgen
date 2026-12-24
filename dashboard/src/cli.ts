@@ -203,7 +203,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch stop": {
     usage: "batch stop BATCH",
-    help: "stop a batch with --reason TEXT: its running stages become stopped and its job folders are kept",
+    help: "stop a batch with --reason TEXT, started or not: no run starts its jobs, its running stages become stopped and its job folders are kept",
     run: async (call) => {
       if (!call.values.reason?.trim()) throw new Usage("batch stop needs --reason TEXT");
       const [batch] = call.args as [string];

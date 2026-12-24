@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
@@ -120,18 +120,6 @@ test("stop is refused while a runner works on the store, and the job goes on", a
   assert.equal(trainRecord(world)?.state, "checked");
 });
 
-test("stop says so when the batch has no running or stopped stage", async () => {
-  const world = makeWorld();
-  writeFileSync(queueTraining(world), "");
-  cli(world, "run");
-
-  const stop = cli(world, "stop", "--batch", "turns-1", "--reason", REASON);
-
-  assert.equal(stop.code, 1);
-  assert.match(stop.stderr, /batch turns-1 has no running or stopped stage and is not running/);
-  assert.equal(queueEntry(world, "turns-1").state, "done");
-});
-
 test("another batch asking for the same stopped job does not start it either", async () => {
   const world = makeWorld();
   const release = queueTraining(world);
@@ -198,3 +186,36 @@ test("a batch a killed runner left marked running, with no stage running, can be
   assert.equal(queueEntry(world, "turns-1").stop?.reason, REASON);
   assert.deepEqual(started(world), []);
 });
+
+test("a batch that never started can be stopped, a run then starts none of its jobs, and a finished one cannot", () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
+
+  const stopped = cli(world, "stop", "--batch", "b1", "--reason", "queued again on another GPU");
+  assert.equal(stopped.code, 0, stopped.stderr);
+  assert.equal(cli(world, "run").code, 0);
+  assert.equal(existsSync(join(world.store, "anvil", "shape")), false);
+
+  assert.equal(cli(world, "resume", "--batch", "b1").code, 0);
+  assert.equal(cli(world, "run").code, 0);
+  assert.equal(existsSync(join(world.store, "anvil", "shape")), true);
+  const settled = cli(world, "stop", "--batch", "b1", "--reason", "too late");
+  assert.notEqual(settled.code, 0);
+  assert.match(settled.stderr, /batch b1 is done: nothing to stop/);
+});
+
+for (const state of ["failed", "refused"])
+  test(`a ${state} batch, which the next run would try again, can be stopped`, () => {
+    const world = makeWorld();
+    addBatch(world, batch(world, "b1", ["lantern"], [stage("train")]));
+    const path = join(world.store, "_pipeline", "queue", "b1.json");
+    const entry = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(path, JSON.stringify({ ...entry, state, refusal: "rentals are off" }));
+
+    const stop = cli(world, "stop", "--batch", "b1", "--reason", REASON);
+
+    assert.equal(stop.code, 0, stop.stderr);
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).refusal, undefined);
+    assert.equal(cli(world, "run").code, 0);
+    assert.deepEqual(started(world), []);
+  });
