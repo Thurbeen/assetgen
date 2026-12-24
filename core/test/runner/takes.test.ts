@@ -27,3 +27,13 @@ test("a stage that names an output its stage did not make does not run, and says
   assert.equal(records?.refine, undefined);
   assert.match(JSON.stringify(report), /shape has no output no-such-file\.glb/);
 });
+
+test("a batch that takes from a stage its stage does not need is refused", () => {
+  const world = makeWorld();
+  const stages = [stage("shape"), stage("refine", { needs: ["shape"], takes: { shpae: ["mesh.glb"] } })];
+
+  const added = addBatch(world, batch(world, "b1", ["anvil"], stages));
+
+  assert.notEqual(added.code, 0);
+  assert.match(added.stderr, /stage refine takes outputs of shpae, which it does not need/);
+});

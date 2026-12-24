@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from PIL import Image
+from PIL import Image, ImageOps
 from thurcast_klein.contract_check import Contract
 from thurcast_klein.gpu import Sampler
 
@@ -90,7 +90,7 @@ def plan(job: Job, folder: Path, contract: Contract) -> Planned:
 
 def place_inputs(planned: Planned, folders: Folders) -> bool:
     with Image.open(planned.picture) as opened:
-        picture = opened.convert("RGBA")
+        picture = ImageOps.exif_transpose(opened).convert("RGBA")
     picture.save(folders.picture)
     if planned.coarse is not None and planned.params["model"] == "direct3d-v3":
         shutil.copyfile(planned.coarse, folders.coarse)

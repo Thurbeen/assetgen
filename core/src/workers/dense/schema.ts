@@ -17,7 +17,7 @@ export const DenseParams = Type.Object(
       pattern: "^[0-9a-f]{40}$",
       description: "the repository's commit; the worker refuses another than its own",
     }),
-    licence: Type.String({ description: "the licence of the model" }),
+    licence: Type.String({ description: "the licences of the model and of its image encoder" }),
     seed: Type.Integer({ minimum: 0 }),
     resolution: Type.Unsafe<(typeof DENSE_RESOLUTIONS)[number]>({
       type: "integer",

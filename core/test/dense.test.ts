@@ -82,7 +82,7 @@ test("dense queue holds a batch of both models for each picture and seed, and a 
     model: "direct3d-v3",
     repository: "Comfy-Org/Direct3D-v3",
     revision: "d6b7eb5bc6ca5909b14d58597931144b80558d91",
-    licence: "MIT",
+    licence: "MIT; its DINOv3 image encoder: DINOv3 License",
     seed: 2,
     resolution: 1536,
     triangles: 200_000,

@@ -88,7 +88,9 @@ def fetch_source(folder: Path) -> Path:
             ["fetch", "-q", "--depth", "1", COMFYUI_SOURCE, COMFYUI_COMMIT],
             ["checkout", "-q", "FETCH_HEAD"],
         ):
-            subprocess.run(["git", "-C", str(folder), *arguments], check=True, capture_output=True, text=True)
+            done = subprocess.run(["git", "-C", str(folder), *arguments], check=False, capture_output=True, text=True)
+            if done.returncode != 0:
+                raise ComfyFailed(f"ComfyUI cannot be fetched: {done.stderr.strip()[-LOG_TAIL_CHARACTERS:]}")
     return folder
 
 
@@ -200,7 +202,7 @@ class Comfy:
                 ran.sampling_seconds.setdefault(data["node"], []).append(round(now - stepped, 3))
                 stepped = now
             elif kind == "executed" and data["node"] in flow.saved:
-                ran.files[flow.saved[data["node"]]] = self._saved_file(data["output"])
+                ran.files[flow.saved[data["node"]]] = self._saved_file(data["node"], data["output"])
             elif kind == "execution_error":
                 raise self._failure(data)
             elif kind == "execution_success":
@@ -210,8 +212,11 @@ class Comfy:
                 return ran
         raise ComfyFailed("ComfyUI stopped answering")
 
-    def _saved_file(self, output: dict[str, Any]) -> Path:
-        [saved] = output.get("3d") or output["images"]
+    def _saved_file(self, step: str, output: dict[str, Any]) -> Path:
+        files = output["3d"] if "3d" in output else output["images"]
+        if not files:
+            raise ComfyFailed(f"the step {step} saved nothing: its mesh is empty")
+        [saved] = files
         return self._folders.output / str(saved["subfolder"]) / str(saved["filename"])
 
     @staticmethod

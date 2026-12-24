@@ -19,7 +19,7 @@
     },
     "licence": {
       "type": "string",
-      "description": "the licence of the model"
+      "description": "the licences of the model and of its image encoder"
     },
     "seed": {
       "type": "integer",

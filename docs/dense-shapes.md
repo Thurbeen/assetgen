@@ -34,6 +34,8 @@ node src/cli.ts run --dry-run --store ~/assets --batch dense-1
 
 A job that does not fit in the GPU's memory fails, and names the resolution and the step. It is never drawn at a lower resolution instead.
 
+For another try at a shape, queue another seed. A redo runs the same seed again, rents a GPU for it and gives the same shape: the models do not read the comment.
+
 ## The list
 
 ```json
@@ -70,7 +72,7 @@ The projection is 900 s to start plus 350 s per job, and a picture with one seed
 
 The 350 s are not measured. 300 s is an allowance: the authors of TRELLIS.2 report 60 s at 1536 on an H100, an A40 is several times slower, and loading, reducing and baking come on top. 50 s is the transfer home of 400 MB per job at 8 MB/s. After a first run, `measurement.json` and `thurcast rentals` have the real numbers.
 
-One job may take 2700 s, because the first job of each model also downloads its files, 25.5 GB in all. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch.
+One job may take 2700 s, because the first job of each model also downloads its files, 25.5 GB in all. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, such as ten pictures with two seeds, needs a second run for the rest.
 
 ## Models and licences
 

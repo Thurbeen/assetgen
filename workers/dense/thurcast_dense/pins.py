@@ -7,9 +7,6 @@ COMFYUI_SOURCE = "https://github.com/comfyanonymous/ComfyUI"
 COMFYUI_VERSION = "0.50.0"
 COMFYUI_COMMIT = "908b255d84823bcd8449ce149bdd1ef3706a6490"
 
-MIT = "MIT"
-DINOV3 = "DINOv3 License"
-
 
 @dataclass(frozen=True)
 class Repository:
@@ -22,7 +19,6 @@ class ModelFile:
     repository: Repository
     path: str
     sha256: str
-    licence: str = MIT
 
     @property
     def name(self) -> str:
@@ -53,13 +49,11 @@ DINO_LARGE = ModelFile(
     TRELLIS,
     "clip_vision/dino_v3_vit_l.safetensors",
     "5cb785e458de7c460579082418af81f5c62380c181599344bdc60898c63468ee",
-    DINOV3,
 )
 DINO_HUGE = ModelFile(
     DIRECT3D,
     "clip_vision/dino_v3_vit_h_bf16.safetensors",
     "a29ef35101a16966972a0d50732a6f3a608ff7cfffb2afa9bbe9007cb842cc53",
-    DINOV3,
 )
 MOGE_2 = ModelFile(
     MOGE,

@@ -47,7 +47,7 @@ test("a held batch runs only once released, on one machine that is deleted, and 
       assert.match(String(refined?.provenance.model_revision), /^stand-in\/Comfy-Org\/Direct3D-v3@[0-9a-f]{40}$/);
       assert.deepEqual(
         [refined?.params.repository, refined?.params.resolution, refined?.params.licence],
-        ["Comfy-Org/Direct3D-v3", 1536, "MIT"],
+        ["Comfy-Org/Direct3D-v3", 1536, "MIT; its DINOv3 image encoder: DINOv3 License"],
       );
     }
   const measured = measurementOf(world, "lantern-0", "direct3d-v3-seed-1");
