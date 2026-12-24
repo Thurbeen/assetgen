@@ -276,3 +276,15 @@ test("a stop asked for during an attempt that fails for another reason does not 
   assert.ok((await asked(provider)) > before);
   assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
 });
+
+test("a machine a killed runner left is deleted before a run waits, even when the first deletion fails", async (t) => {
+  const { world, provider, run } = await twoBatches(t);
+  run.child.kill("SIGKILL");
+  await run.exited;
+  await provider.behave({ refuse_create: NO_STOCK, refuse_deletes: 1 });
+  const next = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => waitsFor(world, "b1"), "the wait");
+  assert.deepEqual((await provider.state()).pods, []);
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  await next.exited;
+});

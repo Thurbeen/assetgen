@@ -339,8 +339,6 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     return named.length;
   }
 
-  const undeleted = new Set<RentalInstance>();
-
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
     try {
       if (record.id === null) await deleteByName(providerOfRecord(record), record.name);
@@ -350,11 +348,9 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       trouble(
         `the rented instance ${record.name} (${record.id ?? "no id yet"}) could not be deleted: ${error.message}. It may still be billed: run thurcast rentals watchdog`,
       );
-      undeleted.add(record);
       await forgetSecrets(record);
       return false;
     }
-    undeleted.delete(record);
     close(record, ended);
     await forgetSecrets(record);
     return true;
@@ -536,12 +532,15 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
   }
 
   async function deleteEveryMachine(): Promise<string | undefined> {
+    await Promise.allSettled([...releasing]);
     for (const session of [...sessions.values()]) await release(session, "drained");
-    for (let attempt = 1; undeleted.size > 0 && attempt < DELETE_ATTEMPTS; attempt += 1) {
+    const undeleted = () => readInstances(store).filter((record) => record.deleted_at === null);
+    for (let attempt = 1; undeleted().length > 0 && attempt < DELETE_ATTEMPTS; attempt += 1) {
       await sleep(DELETE_RETRY_PAUSE_MS * attempt);
-      for (const record of [...undeleted]) await remove(record, "drained");
+      for (const record of undeleted()) await remove(record, "drained");
     }
-    return undeleted.size === 0 ? undefined : [...undeleted].map(({ name }) => name).join(", ");
+    const names = undeleted().map(({ name }) => name);
+    return names.length === 0 ? undefined : names.join(", ");
   }
 
   function readTheSettingsAgain(): string | undefined {
@@ -700,12 +699,12 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       });
     } catch (error) {
       if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
-      const isOutOfStock = error instanceof OutOfStock && isAnswer(error);
-      const left = isOutOfStock
-        ? 0
-        : await deleteByName(provider, record.name).catch((failure: unknown) =>
-            failure instanceof ProviderError ? undefined : Promise.reject(failure),
-          );
+      const left =
+        error instanceof OutOfStock && isAnswer(error)
+          ? 0
+          : await deleteByName(provider, record.name).catch((failure: unknown) =>
+              failure instanceof ProviderError ? undefined : Promise.reject(failure),
+            );
       const { secrets } = record;
       await forgetSecrets(record);
       const answered = !(error instanceof ProviderError) || isAnswer(error);
@@ -717,7 +716,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         );
         return { held: `no instance was created: ${error.message}`, record };
       }
-      if (isOutOfStock) {
+      if (error instanceof OutOfStock && left === 0) {
         if (earlier) writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
         else close(record, "refused", record.created_at);
         return { passed: error.message, why: "out of stock", record };
