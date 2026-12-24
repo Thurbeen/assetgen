@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -7,6 +7,8 @@ import { envVar, NAME } from "../../core/src/compat.ts";
 import { gpuWaitSeconds, readSettings } from "../../core/src/rental/settings.ts";
 import { RUN_STARTED_BY } from "../../core/src/run-starter.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
+import { ContractError } from "../../core/src/contract.ts";
+import { MARKER, Refusal } from "../../core/src/runner/queue.ts";
 import { type DryRunReport, dryRunOf } from "./dry-run.ts";
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, throttle } from "./orchestrate.ts";
@@ -35,13 +37,13 @@ export type RunPlan = {
 };
 
 function rentalEstimate(
-  { rentals, rentals_on, projected_cost, spent, ceiling }: DryRunReport,
+  { will_rent: rentals, rentals_on, unpriced, spent, ceiling }: DryRunReport,
   store: string,
 ): RentalEstimate | null {
-  if (!rentals_on) return null;
+  if (!rentals_on || unpriced.length > 0) return null;
   const limits = rentals.map(({ max_cost }) => max_cost);
   return {
-    projected: projected_cost,
+    projected: rentals.reduce((sum, rental) => sum + rental.projected_cost, 0),
     spent,
     ceiling,
     waitSeconds: gpuWaitSeconds(readSettings(store).rentals),
@@ -61,8 +63,20 @@ function byStage(planned: DryRunReport["stages"]): PlannedStage[] {
   return [...stages.values()];
 }
 
+function planOrRefusal(dashboard: Dashboard, config: Config): DryRunReport {
+  if (existsSync(config.store) && !existsSync(join(config.store, MARKER)))
+    throw new Refused(409, "nothing can be run on this store: it only shows what another program makes");
+  try {
+    return dryRunOf({ dashboard, config, env: process.env });
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}
+
 export function runPlan(dashboard: Dashboard, config: Config): RunPlan {
-  const plan = dryRunOf({ dashboard, config, env: process.env });
+  const plan = planOrRefusal(dashboard, config);
+  const refused = plan.would_refuse ?? plan.unpriced[0] ?? null;
   const onHold = stepsAndBatches(config)
     .batches.filter(({ step }) => step === "release")
     .map(({ name, stages }) => ({ batch: name, jobs: stages.total - stages.done }));
@@ -71,8 +85,8 @@ export function runPlan(dashboard: Dashboard, config: Config): RunPlan {
     jobs: plan.jobs,
     stages: byStage(plan.stages),
     rental: rentalEstimate(plan, config.store),
-    problems: plan.problems.filter((problem) => problem !== plan.would_refuse),
-    refused: plan.would_refuse,
+    problems: plan.problems.filter((problem) => problem !== refused && !plan.not_for_an_agent.includes(problem)),
+    refused,
     onHold,
   };
 }

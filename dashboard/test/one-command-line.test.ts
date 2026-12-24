@@ -18,7 +18,7 @@ import {
 import { crateManifest } from "../../core/test/fixture-store.ts";
 import { tryLock } from "../../core/src/runner/lock.ts";
 import type { Batch } from "../../core/src/runner/schema.ts";
-import { batch, stage, started, tempDir } from "../../core/test/runner/support.ts";
+import { batch, fakeWorker, stage, started, tempDir } from "../../core/test/runner/support.ts";
 import type { DryRunReport } from "../src/dry-run.ts";
 import type { Status } from "../src/status.ts";
 import {
@@ -357,7 +357,13 @@ describe("a dry run agrees with the run that follows it", () => {
 
   test("a GPU another program holds is a wait, not a refusal", async () => {
     const at = emptyProject();
-    queueLocal(at, "props", ["lantern"]);
+    const workers = { fake: fakeWorker(at.world, 4000) };
+    answer(
+      at,
+      "batch",
+      "add",
+      fileOf("props.json", batch(at.world, "props", ["lantern"], [stage("concept")], { workers })),
+    );
     const gpu = await tryLock(at.world.env.THURCAST_GPU_LOCK ?? "", "test");
     assert.ok("release" in gpu);
     try {

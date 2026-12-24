@@ -32,6 +32,9 @@ export type DryRunReport = {
   jobs: number;
   stages: StageToStart[];
   rentals: PlannedRental[];
+  will_rent: PlannedRental[];
+  not_for_an_agent: string[];
+  unpriced: string[];
   projected_cost: number;
   spent: number;
   ceiling: number | null;
@@ -47,6 +50,8 @@ type BatchPlan = {
   rentals: PlannedRental[];
   fitting: PlannedRental[];
   problems: string[];
+  overAgentCap: string[];
+  unpriced: string[];
   usesTheGpu: boolean;
 };
 
@@ -62,6 +67,15 @@ const placeOf = (batch: Batch, stage: string) =>
 function typesOf(spec: RentalSpec | undefined): string {
   const others = spec?.fallback_gpus?.length ?? 0;
   return `${spec?.gpu_type ?? "GPU"}${others ? ` or one of ${others} other ${others === 1 ? "type" : "types"}` : ""}`;
+}
+
+const willRun = (plan: StagePlan) =>
+  (plan.kind === "runnable" && !isStopped(plan)) || (plan.kind === "waiting" && !plan.blockedByFailure);
+
+function needsThisGpu(batch: Batch, stage: string): boolean {
+  const worker = batch.workers[batch.stages.find((each) => each.stage === stage)?.worker ?? ""];
+  const usesVram = Object.values(worker?.variants ?? {}).some(({ min_vram_mib }) => min_vram_mib > 0);
+  return usesVram && ["local", "auto"].includes(placeOf(batch, stage));
 }
 
 const isStopped = (plan: StagePlan) => plan.kind === "runnable" && plan.previous?.state === "stopped";
@@ -103,6 +117,8 @@ function planOf(store: string, spending: Spending, entry: QueueEntry, labels: La
       rentals: wholeRentals,
       fitting: [],
       problems: [`batch ${batch.name} is refused: ${refusals.join("; ")}`],
+      overAgentCap: [],
+      unpriced: [],
       usesTheGpu: false,
     };
   const plans = plansOf(store, entry);
@@ -121,10 +137,10 @@ function planOf(store: string, spending: Spending, entry: QueueEntry, labels: La
       ...refused.map(
         ({ rental, refusal }) => `batch ${batch.name} rents no machine for ${rental.stages.join(", ")}: ${refusal}`,
       ),
-      ...fitting.flatMap((rental) => machineRefusal(store, rental, rental.projected_cost) ?? []),
-      ...(unpriced ? [`the cost of batch ${batch.name} is not known, so no limit was checked: ${unpriced}`] : []),
     ],
-    usesTheGpu: starts.some(({ stage }) => ["local", "auto"].includes(placeOf(batch, stage))),
+    overAgentCap: fitting.flatMap((rental) => machineRefusal(store, rental, rental.projected_cost) ?? []),
+    unpriced: unpriced ? [`the cost of batch ${batch.name} is not known, so no limit was checked: ${unpriced}`] : [],
+    usesTheGpu: plans.some((plan) => willRun(plan) && needsThisGpu(batch, plan.stage)),
   };
 }
 
@@ -141,6 +157,7 @@ const stoppedText = (scope: Scope, { batch: { name }, stop }: QueueEntry) =>
   `batch ${name} is stopped (${stop?.reason ?? "by a person"}): ${commandIn(scope, `batch resume ${name}`)} releases it`;
 
 const GPU_IS_HELD = "another program holds this machine's GPU: a job that needs it waits until it is free";
+const KEPT_MEANWHILE = "; a rented machine that is kept between jobs is billed while the run waits";
 const RUNNER_WORKS = "another runner is working on this store: wait for it to end";
 
 const sumOf = (rentals: PlannedRental[]) => rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
@@ -165,14 +182,19 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
     machinesThatFit.length > 1 &&
     overCeiling({ ceiling, spent: spentSoFar, projected: fitting }) !== undefined;
   const gpuIsHeld = plans.some((plan) => plan.usesTheGpu) && isHeld(envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME);
+  const keepsMachines = machinesThatFit.length > 0 && (spending.settings?.idleWindowSeconds ?? 0) > 0;
+  const unpriced = plans.flatMap((plan) => plan.unpriced);
+  const notForAnAgent = plans.flatMap((plan) => plan.overAgentCap);
   const problems = [
     ...plans.flatMap((plan) => plan.problems),
+    ...notForAnAgent,
+    ...unpriced,
     ...(overTogether
       ? [
           `the machines that fit one by one project ${usd(fitting)} together, with ${usd(spentSoFar)} spent of a ceiling of ${usd(ceiling)}: the later ones may be refused`,
         ]
       : []),
-    ...(gpuIsHeld ? [GPU_IS_HELD] : []),
+    ...(gpuIsHeld ? [`${GPU_IS_HELD}${keepsMachines ? KEPT_MEANWHILE : ""}`] : []),
   ];
   const nothingStarts =
     only === undefined ? "no job in the queue can start now" : `no job of batch ${only} can start now`;
@@ -183,6 +205,9 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
     jobs: stages.reduce((sum, { assets }) => sum + assets.length, 0),
     stages,
     rentals,
+    will_rent: machinesThatFit,
+    not_for_an_agent: notForAnAgent,
+    unpriced,
     projected_cost: projected,
     spent: spentSoFar,
     ceiling,

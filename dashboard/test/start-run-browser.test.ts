@@ -4,7 +4,17 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { isHeld, runnerLockName, tryLock } from "../../core/src/runner/lock.ts";
-import { addBatch, batch, cli, makeWorld, stage, started, until, type World } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  fakeWorker,
+  makeWorld,
+  stage,
+  started,
+  until,
+  type World,
+} from "../../core/test/runner/support.ts";
 import { PRICE_PER_HOUR, RTX_4090, rentedBatch } from "../../core/test/rental/support.ts";
 import { Browser, findChromium } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -220,20 +230,85 @@ describe("Start a run", {
     assert.deepEqual(started(local), []);
   });
 
-  test("a busy GPU refuses no run: a local job is said to wait, a rented one is not concerned", async () => {
-    await whileHeld(local.env.THURCAST_GPU_LOCK as string, async () => {
-      const dialog = await openDialog(browser, localDashboard.base);
-      assert.equal(dialog.confirm, true);
-      assert.match(dialog.text, /a job that needs it waits until it is free/);
+  const dialogOf = async (world: World): Promise<Dialog> => {
+    const { server, base } = await dashboardOn(world);
+    try {
+      const dialog = await openDialog(browser, base);
       await cancel(browser);
+      return dialog;
+    } finally {
+      server.kill();
+    }
+  };
+  const withSettings = (world: World, settings: Record<string, unknown>) =>
+    writeFileSync(join(world.store, "_pipeline", "settings.json"), rentals({ enabled: true, ceiling: 5, ...settings }));
+
+  test("a busy GPU refuses no run: a job that needs it is said to wait, and no other", async () => {
+    const world = makeWorld();
+    const workers = { fake: fakeWorker(world, 4000) };
+    addBatch(world, { ...batch(world, "b1", ["anvil"], [stage("concept")]), workers });
+    for (const [each, waits] of [
+      [world, true],
+      [local, false],
+    ] as const)
+      await whileHeld(each.env.THURCAST_GPU_LOCK as string, async () => {
+        const dialog = await dialogOf(each);
+        assert.equal(dialog.confirm, true);
+        assert.equal(/a job that needs it waits until it is free/.test(dialog.text), waits);
+      });
+  });
+
+  test("a rented machine kept while a later local job waits for the GPU is said to be billed", async () => {
+    const world = makeWorld();
+    const spec = rentedBatch("b1", ["anvil"]);
+    addBatch(world, {
+      ...spec,
+      workers: { ...spec.workers, fake: fakeWorker(world, 4000) },
+      stages: [...spec.stages, stage("texture", { needs: ["shape"] })],
     });
-    writeFileSync(join(rented.store, "_pipeline", "settings.json"), rentals({ enabled: true, ceiling: 5 }));
-    await whileHeld(rented.env.THURCAST_GPU_LOCK as string, async () => {
-      const dialog = await openDialog(browser, rentedDashboard.base);
-      assert.equal(dialog.confirm, true);
-      assert.doesNotMatch(dialog.text, /another program holds/);
-      await cancel(browser);
+    withSettings(world, { idleWindowSeconds: 60 });
+    await whileHeld(world.env.THURCAST_GPU_LOCK as string, async () => {
+      assert.match((await dialogOf(world)).text, /kept between jobs is billed while the run waits/);
     });
+  });
+
+  test("a rented batch with no known price cannot be started, and no estimate is shown", async () => {
+    const world = makeWorld();
+    addBatch(world, rentedBatch("b1", ["anvil"]));
+    addBatch(world, batch(world, "b2", ["barrel"], [stage("concept")]));
+    withSettings(world, { prices: {} });
+    const dialog = await dialogOf(world);
+    assert.equal(dialog.confirm, false);
+    assert.match(dialog.refusal, /the cost of batch b1 is not known/);
+    assert.equal(dialog.estimate, "");
+  });
+
+  test("the estimate counts only the machines the run may rent", async () => {
+    const world = makeWorld();
+    const [fits, tooDear] = [rentedBatch("fits", ["anvil"]), rentedBatch("dear", ["barrel"])];
+    Object.assign(fits.workers["gpu"]?.rental ?? {}, { max_cost: 1 });
+    Object.assign(tooDear.workers["gpu"]?.rental ?? {}, { gpu_type: "NVIDIA Dear 80" });
+    for (const each of [fits, tooDear]) addBatch(world, each);
+    withSettings(world, { prices: { [RTX_4090]: PRICE_PER_HOUR, "NVIDIA Dear 80": 1000 } });
+    const dialog = await dialogOf(world);
+    assert.equal(dialog.confirm, true);
+    assert.match(dialog.estimate, /about \$0\.09 estimated, limited to \$1\.00, at up to \$0\.89 per hour/);
+    assert.match(dialog.text, /batch dear rents no machine for shape: rentals\.ceiling/);
+  });
+
+  test("a person's start says nothing of the agent cap, which does not hold it", async () => {
+    const world = makeWorld();
+    addBatch(world, rentedBatch("b1", ["anvil"]));
+    withSettings(world, { agentCap: 0.01 });
+    const dialog = await dialogOf(world);
+    assert.equal(dialog.confirm, true);
+    assert.doesNotMatch(dialog.text, /agent/);
+  });
+
+  test("a store that no runner works on says so in the dialog", async () => {
+    const dialog = await dialogOf(makeWorld({ initialised: false }));
+    assert.equal(dialog.confirm, false);
+    assert.match(dialog.refusal, /nothing can be run on this store/);
   });
 
   test("a redo that waits in a done batch can be started", async () => {
@@ -315,7 +390,7 @@ describe("Start a run", {
     const dialog = await browser.evaluate<Dialog>(readDialog);
     assert.equal(dialog.confirm, false);
     assert.match(dialog.refusal, /the plan could not be read: .*fleet\.access/);
-    assert.doesNotMatch(dialog.text, /in the queue/);
+    assert.doesNotMatch(dialog.text, /can start now/);
     assert.equal(
       await browser.evaluate<boolean>(
         `Boolean(document.querySelector('dialog[open].start-run [data-action="start-run-copy"]'))`,
