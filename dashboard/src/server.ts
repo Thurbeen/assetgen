@@ -639,6 +639,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
       if (path === "/api/inbox") return await answer(res, () => ROUTES["GET /api/inbox"](scope));
+      if (path === "/api/status") return await answer(res, () => ROUTES["GET /api/status"](scope));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));
       if (path === "/api/review") return sendJson(res, 200, reviewState(config));

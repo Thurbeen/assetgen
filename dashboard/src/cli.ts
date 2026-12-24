@@ -19,6 +19,7 @@ import { Refused } from "./review.ts";
 import { gateLines, locatedSteps, picturedGates, stepLines } from "./pictures.ts";
 import { settingsAction } from "./settings.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
+import { type Status, statusLines } from "./status.ts";
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -58,6 +59,7 @@ export const OPTIONS = {
   "wait-for-gpu": { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
+  text: { type: "boolean" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 
@@ -158,6 +160,12 @@ export const COMMANDS: Record<string, Command> = {
     help: "everything the tool can do, by area: each capability's page, file, command and route; run it with --json first",
     ...onRoute("GET /api/capabilities", (operation) => operation()),
     line: () => capabilityLines(NAME, CORE_CLI).join("\n"),
+  },
+  status: {
+    usage: "status",
+    help: "one answer: what runs, what waits and for whom, what failed and why, each with the command that comes next, and what rentals cost against their limits",
+    ...onRoute("GET /api/status", (operation, { scope }) => operation(scope())),
+    line: (result: Status) => statusLines(result).join("\n"),
   },
   "project list": {
     usage: "project list",
@@ -648,13 +656,14 @@ const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]
 const helpOf = (commands: Command[]) =>
   commands.map((command) => `  ${NAME} ${command.usage}\n      ${command.help}`).join("\n");
 
-const USAGE = `usage: ${NAME} <noun> <verb> [args] [--config FILE] [--project ID] [--json]
+const USAGE = `usage: ${NAME} <noun> <verb> [args] [--config FILE] [--project ID] [--json | --text]
 
 ${helpOf(Object.values(COMMANDS))}
 
   --config FILE   the dashboard config; default: the same config the app reads
   --project ID    the project to act on; default: the first one listed
   --json          print JSON; the default when stdout is not a terminal
+  --text          print the lines a person reads, also when stdout is not a terminal
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config
@@ -689,10 +698,14 @@ export async function main(argv: string[]): Promise<number> {
   try {
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
   } catch (error) {
-    return fail(argv.includes("--json") || !process.stdout.isTTY, (error as Error).message, EXIT_USAGE);
+    return fail(
+      argv.includes("--json") || (!argv.includes("--text") && !process.stdout.isTTY),
+      (error as Error).message,
+      EXIT_USAGE,
+    );
   }
   const { values, positionals } = parsed;
-  const asJson = values.json || !process.stdout.isTTY;
+  const asJson = values.json || (!values.text && !process.stdout.isTTY);
   const [noun = "", verb = ""] = positionals;
   const name = Object.hasOwn(COMMANDS, noun) ? noun : `${noun} ${verb}`;
   const command = COMMANDS[name];

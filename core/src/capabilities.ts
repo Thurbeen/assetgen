@@ -82,6 +82,16 @@ export const CAPABILITIES: Capability[] = [
     commands: ["board show"],
     routes: ["GET /api/board", "GET /api/workflow/graph"],
   }),
+  entry(
+    "pipeline.now",
+    "pipeline",
+    "Know in one answer what runs, what waits and for whom, what failed and why, the next command for each, and what rentals cost",
+    {
+      pages: ["/activity"],
+      commands: ["status"],
+      routes: ["GET /api/status"],
+    },
+  ),
   entry("pipeline.status", "pipeline", "See the state of every stage of every queued asset", {
     pages: ["/activity"],
     core: ["status"],

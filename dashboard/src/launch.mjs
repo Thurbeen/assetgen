@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const EXIT_CRASHED = 3;
 const argv = process.argv.slice(2);
-const asJson = argv.includes("--json") || !process.stdout.isTTY;
+const asJson = argv.includes("--json") || (!argv.includes("--text") && !process.stdout.isTTY);
 
 try {
   const { main } = await import("./cli.ts");
