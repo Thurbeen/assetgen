@@ -1933,12 +1933,11 @@ function galleryView(): string {
   const total = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)])
     .size;
   if (total === 0 && state.boardTried)
-    return `${head()}${emptyState(
+    return `${head(NEW_ASSET)}${emptyState(
       "gallery",
       "No assets yet",
       "This project has no asset: create one here, or list the ones you want in a batch and start a run.",
       { label: "Start a run", href: ROUTE_PATH.workflow },
-      NEW_ASSET,
     )}`;
   const tiles = assetTiles();
   const shown = tiles.slice(0, assetsShown);
