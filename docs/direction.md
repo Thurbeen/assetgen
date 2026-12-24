@@ -15,7 +15,7 @@ assets, text                              │                 style, palette, do
                                           its reference files and direction
 ```
 
-The Ideas page (`/ideas`) adds ideas (drop, paste or choose files, or write a sentence), edits and groups them, and is where a person marks them ready and picks the ones that lead. The direction has no page yet: the [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve it. The command line counts as an agent, so until then a person confirms with a request that carries the page's three headers (`thurcast capabilities --json` shows each body):
+The Ideas page (`/ideas`) adds ideas (drop, paste or choose files, or write a sentence), edits and groups them, and is where a person marks them ready and picks the ones that lead. Its Direction tab (`/ideas?tab=direction`) drafts, edits, confirms and dismisses a direction and keeps the history. The [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve the same, and count as an agent: only a request that carries the page's three headers confirms (`thurcast capabilities --json` shows each body):
 
 ```sh
 curl -X POST http://127.0.0.1:8780/p/example/api/direction/decide \
@@ -41,7 +41,7 @@ A file is judged by its bytes, never by its name or the type it is sent with: PN
 
 ## Direction
 
-A direction is a style sentence, a palette, what to do and what never to do. `thurcast direction draft` starts one from the style in force and the main colours of the pinned pictures; `thurcast direction propose rules.json` proposes it, and a person confirms or dismisses it. Pinning or unpinning after a proposal voids it: propose again. A direction holds about 190 words and signs in all; a longer one is refused.
+A direction is a style sentence, a palette, what to do and what never to do. `thurcast direction draft` starts one from the rules in force and the main colours of the pinned pictures, cut to fit the image model; `thurcast direction propose rules.json` proposes it, and a person confirms or dismisses it. Pinning or unpinning after a proposal voids it: propose again. A direction holds about 190 words and signs in all; a longer one is refused.
 
 One style is in force at a time. The newest confirmed direction replaces `style.concept` and `style.edit` of the [project config](project-config.md) for new assets; with none confirmed, the project config applies. Every version is kept in `_pipeline/direction.json`.
 

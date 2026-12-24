@@ -66,6 +66,10 @@ export function initCapabilities(options: {
     query = input.value;
     showMatches();
   });
+  document.addEventListener("click", ({ target }) => {
+    const fold = target instanceof Element && target.closest(".agents-fold > summary")?.parentElement;
+    if (fold instanceof HTMLDetailsElement) doorsOpen = !fold.open;
+  });
   document.addEventListener(
     "toggle",
     (event) => {

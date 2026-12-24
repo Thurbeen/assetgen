@@ -1,5 +1,13 @@
 import { emptyState } from "./empty-state.ts";
 import {
+  directionInForce,
+  directionTab,
+  directionTabMark,
+  handleDirectionAction,
+  initIdeaDirection,
+  loadDirection,
+} from "./idea-direction.ts";
+import {
   type Answer,
   blockedBy,
   editIdea,
@@ -8,9 +16,11 @@ import {
   ideaOf,
   ideas,
   initIdeaLibrary,
+  isBusy,
   isComposing,
   isUnreadable,
   keepIdea,
+  loadIdeas,
   NO_ANSWER,
   redraw,
   removeIdea,
@@ -38,7 +48,9 @@ const KINDS: [Idea["kind"], string][] = [
 
 let page = "";
 let notify: (message: string, tone?: string) => void = () => {};
-let onBoard: () => boolean = () => false;
+let shownTab: () => string | null = () => null;
+let toBoard: () => void = () => {};
+let onPage: () => boolean = () => false;
 let openIdea: () => string | null = () => null;
 let isSheet: () => boolean = () => false;
 let closePanel: () => void = () => {};
@@ -80,7 +92,7 @@ async function send(file: File): Promise<Answer<Added>> {
       status: 0,
       why: `Too large: ${Math.ceil(file.size / MEGABYTE)} MB, the limit is ${Math.floor(most / MEGABYTE)} MB.`,
     };
-  return write<Added>(`/upload?${new URLSearchParams({ title: titleOf(file.name) })}`, file);
+  return write<Added>(`/api/references/upload?${new URLSearchParams({ title: titleOf(file.name) })}`, file);
 }
 
 function settle(upload: Upload, { body, why }: Answer<Added>) {
@@ -114,6 +126,7 @@ function clearTray() {
 
 function addFiles(files: Iterable<File>) {
   if (blockedBy()) return notify(blockedBy(), "error");
+  if (shownTab() === "direction") toBoard();
   const running = isSending();
   if (!running) clearTray();
   uploads.push(...[...files].map((file): Upload => ({ file, state: "waiting" })));
@@ -132,7 +145,10 @@ async function saveSentence() {
   saving = true;
   sentence = "";
   showSentence();
-  const { body, why } = await write<Added>("", { title: note.slice(0, ideaLibrary()?.limits.text.title), note });
+  const { body, why } = await write<Added>("/api/references", {
+    title: note.slice(0, ideaLibrary()?.limits.text.title),
+    note,
+  });
   saving = false;
   if (body) keep(body);
   else {
@@ -181,6 +197,12 @@ function markChosenReady() {
   void markReady(drafts, CHOOSE);
 }
 
+export const loadIdeasPage = async () => (await Promise.all([loadIdeas(), loadDirection()])).some(Boolean);
+
+export async function refreshIdeasPage() {
+  if (!isBusy() && (await loadIdeasPage())) redraw();
+}
+
 function closeWhenGone(before: Idea[]) {
   const open = before.find(({ id }) => id === openIdea());
   if (!open || ideaOf(open.id)) return;
@@ -219,13 +241,16 @@ export function initIdeas(options: {
   toast: (message: string, tone?: string) => void;
   render: () => void;
   navigate: (path: string) => void;
-  onBoard: () => boolean;
+  onPage: () => boolean;
+  shownTab: () => string | null;
   openIdea: () => string | null;
   isSheet: () => boolean;
 }) {
-  ({ onBoard, openIdea, isSheet } = options);
+  ({ onPage, shownTab, openIdea, isSheet } = options);
   page = `${options.base}/ideas`;
   notify = options.toast;
+  toBoard = () => options.navigate(page);
+  initIdeaDirection(options);
   initIdeaLibrary({ ...options, afterLoading: closeWhenGone });
   closePanel = () => {
     const was = openIdea();
@@ -244,7 +269,7 @@ export function initIdeas(options: {
     addFiles([...(picker.files ?? [])]);
     picker.value = "";
   });
-  const carriesFiles = (event: DragEvent) => onBoard() && event.dataTransfer?.types.includes("Files") === true;
+  const carriesFiles = (event: DragEvent) => onPage() && event.dataTransfer?.types.includes("Files") === true;
   const dropping = (on: boolean) => document.body.classList.toggle("is-dropping", on);
   document.addEventListener("dragover", (event) => {
     if (!carriesFiles(event)) return;
@@ -265,7 +290,7 @@ export function initIdeas(options: {
     const typesText =
       (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) &&
       event.clipboardData?.types.includes("text/plain");
-    if (!onBoard() || !files?.length || typesText) return;
+    if (!onPage() || !files?.length || typesText) return;
     event.preventDefault();
     addFiles(files);
   });
@@ -308,7 +333,7 @@ const toggled = (set: Set<string>, value: string) => {
 };
 
 export function handleIdeasAction(action: string | undefined, target: HTMLElement): boolean {
-  if (handleIdeaPanelAction(action, target)) return true;
+  if (handleIdeaPanelAction(action, target) || handleDirectionAction(action, target)) return true;
   const group = target.closest<HTMLElement>("[data-group]")?.dataset.group ?? "";
   const value = target.closest<HTMLElement>("[data-value]")?.dataset.value ?? "";
   const actions: Record<string, () => void> = {
@@ -475,10 +500,12 @@ function chosenBar(): string {
 }
 
 function lead(): string {
+  if (!ideas().length) return "No idea yet.";
   const ready = ideas().filter(({ state }) => state === "ready").length;
   const drafts = ideas().length - ready;
+  const current = directionInForce();
   const first = ready
-    ? `${ready} ready ${ready === 1 ? "idea" : "ideas"} can set the direction.`
+    ? `${ready} ready ${ready === 1 ? "idea" : "ideas"} ${current ? `${ready === 1 ? "feeds" : "feed"} direction v${current.version}` : "can set the direction"}.`
     : "No idea is ready yet.";
   return `${first} ${drafts} ${drafts === 1 ? "draft waits" : "drafts wait"} for you.`;
 }
@@ -488,13 +515,27 @@ const reason = (why: string) => `<p id="ideas-off" class="action-reason muted">$
 const cannotAdd = (why: string) =>
   `<button type="button" class="btn approve main-action" data-action="ideas-add" disabled aria-describedby="ideas-off">Add ideas</button>${reason(why)}`;
 
-export function ideasPage(head: (tools?: string) => string, waiting: string, doors: string): string {
+function tabs(shown: "board" | "direction"): string {
+  const tab = (id: typeof shown, label: string, mark: string) =>
+    `<a data-nav href="${page}${id === "board" ? "" : `?tab=${id}`}"${id === shown ? ` aria-current="page"` : ""}>${label} ${mark}</a>`;
+  return `<nav class="settings-tabs idea-tabs" aria-label="Ideas views">${tab("board", "Board", `<span class="tab-mark">${ideas().length}</span>`)}${tab("direction", "Direction", directionTabMark())}</nav>`;
+}
+
+export function ideasPage(
+  head: (tools?: string) => string,
+  waiting: string,
+  doorsTo: (capability: string) => string,
+): string {
   const blocked = blockedBy();
   const add = blocked ? cannotAdd(blocked) : ADD;
   if (isUnreadable()) return head(add);
   if (!ideaLibrary()) return `${head()}${waiting}`;
+  if (shownTab() === "direction") {
+    const { tools: act, body } = directionTab(page, waiting);
+    return `${head(act)}<p class="place-lead">${lead()}</p>${tabs("direction")}${body}${doorsTo("assets.direction")}`;
+  }
   if (!ideas().length && !uploads.length)
-    return `${head()}${emptyState(
+    return `${head()}${tabs("board")}${emptyState(
       "ideas",
       "Start with what you have",
       "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and nothing is drawn from a draft.",
@@ -502,5 +543,5 @@ export function ideasPage(head: (tools?: string) => string, waiting: string, doo
       blocked ? reason(blocked) : inForm(),
     )}`;
   const open = ideaOf(openIdea());
-  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${blocked ? "" : composer()}${tray()}${tools()}${groups(matching())}${chosenBar()}${doors}</div>${open ? ideaPanel(open, face(open)) : ""}`;
+  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${tabs("board")}${blocked ? "" : composer()}${tray()}${tools()}${groups(matching())}${chosenBar()}${doorsTo("assets.ideas")}</div>${open ? ideaPanel(open, face(open)) : ""}`;
 }

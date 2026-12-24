@@ -25,7 +25,7 @@ type Library = {
     bytes: number;
     types: string[];
     pinned: number;
-    text: { title: number; note: number; group: number; source: number };
+    text: Record<"title" | "note" | "group" | "source" | "style" | "rule" | "rules" | "colours" | "colourName", number>;
   };
 };
 export type Answer<Body = Idea> = { body?: Body; status: number; why: string };
@@ -104,16 +104,15 @@ export async function loadIdeas(): Promise<boolean> {
   return true;
 }
 
-export async function refreshIdeas() {
-  if (writes || composing) return;
-  if (await loadIdeas()) redraw();
-}
+export const changesSoFar = () => changes;
+const isPickingColour = () => document.activeElement?.matches("input[type=color]") === true;
+export const isBusy = () => writes > 0 || composing || isPickingColour();
 
 export async function write<Body>(path: string, body: unknown): Promise<Answer<Body>> {
   changes++;
   writes++;
   try {
-    const res = await controlled(`${base}/api/references${path}`, { body });
+    const res = await controlled(`${base}${path}`, { body });
     const answer = (await res.json().catch(() => ({}))) as Body & { error?: string };
     if (res.ok) return { body: answer, status: res.status, why: "" };
     const why = res.status === UNAUTHORISED ? NO_SECRET : (answer.error ?? `The dashboard answered ${res.status}.`);
@@ -150,7 +149,7 @@ export function editIdea(id: string, edit: IdeaEdit): Promise<Answer> {
   const turn = ++edits;
   for (const name of names) newestEditOf.set(`${id} ${name}`, turn);
   return inTurn(async () => {
-    const answer = await write<Idea>("/edit", { id, ...edit });
+    const answer = await write<Idea>("/api/references/edit", { id, ...edit });
     const now = ideaOf(id);
     const settled = names.filter((name) => newestEditOf.get(`${id} ${name}`) === turn);
     if (now && answer.body) Object.assign(now, only(answer.body, [...settled, "state", "pinned"]));
@@ -161,14 +160,14 @@ export function editIdea(id: string, edit: IdeaEdit): Promise<Answer> {
 
 export const removeIdea = (id: string): Promise<Answer> =>
   inTurn(async () => {
-    const answer = await write<Idea>("/remove", { id });
+    const answer = await write<Idea>("/api/references/remove", { id });
     if (answer.body && library) library.entries = library.entries.filter((idea) => idea.id !== id);
     return answer;
   });
 
 export const renameIdeas = (from: string, to: string): Promise<Answer> =>
   inTurn(async () => {
-    const answer = await write<Idea>("/group", { from, to });
+    const answer = await write<Idea>("/api/references/group", { from, to });
     if (answer.body) for (const idea of ideas()) if (idea.group === from) idea.group = to.trim();
     return answer;
   });

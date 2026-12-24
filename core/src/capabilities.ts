@@ -225,6 +225,7 @@ export const CAPABILITIES: Capability[] = [
     limit: "an agent changes drafts only: a person marks an idea ready and pins it; a write needs the dashboard secret",
   }),
   entry("assets.direction", "assets", "Propose and confirm the artistic direction new assets are drawn with", {
+    pages: ["/ideas"],
     file: "_pipeline/direction.json",
     commands: ["direction show", "direction draft", "direction propose FILE"],
     routes: [
