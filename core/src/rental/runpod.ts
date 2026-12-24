@@ -260,17 +260,24 @@ export function runpod(options: RunpodOptions): Provider {
     }),
 
     verify: guarded(async () => {
-      const readable = [
-        ["/pods?limit=1", PodList],
-        ["/catalog/gpus", Type.Array(CatalogGpu)],
-        [`${SECRETS}?name=thurcast`, SecretList],
-      ] as const;
-      const asked = await Promise.allSettled(
-        readable.map(async ([path, shape]) => read(shape, "GET", path, await call("GET", path))),
-      );
-      const refused = asked.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as ProviderError] : []));
-      if (refused.length) throw new ProviderError(refused.map(({ message }) => message).join("; "), refused[0]?.status);
-      return `RunPod at ${base} accepted the key: it reads pods, the GPU catalogue and secrets. Only a run shows whether it may create and delete them`;
+      const pods = "/pods?limit=1";
+      await read(PodList, "GET", pods, await call("GET", pods));
+      const refusalOf = async (path: string) => {
+        const response = await call("GET", path);
+        return response.ok ? undefined : await refusal("GET", path, response);
+      };
+      const catalogue = await refusalOf("/catalog/gpus");
+      const secrets = await refusalOf(`${SECRETS}?name=thurcast`);
+      if (catalogue)
+        throw new ProviderError(
+          [catalogue, ...(secrets ? [secrets] : [])].map(({ message }) => message).join("; "),
+          catalogue.status,
+        );
+      return [
+        `RunPod at ${base} accepted the key`,
+        ...(secrets ? [`it cannot read secrets, so a worker with a secret cannot run: ${secrets.message}`] : []),
+        "only a run shows whether it may create and delete pods and secrets",
+      ].join("; ");
     }),
   };
 }
