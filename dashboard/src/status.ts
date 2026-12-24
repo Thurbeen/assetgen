@@ -1,6 +1,7 @@
 import { envVar, NAME } from "../../core/src/compat.ts";
 import { PREVIEW_STAGE } from "../../core/src/designs.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
+import type { RentalWait } from "../../core/src/rental/schema.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import type { Config } from "./config.ts";
@@ -12,6 +13,7 @@ export type Standing =
   | "ready to start"
   | "waiting for you"
   | "waiting for an agent"
+  | "waiting for a machine"
   | "running"
   | "refused"
   | "stopped"
@@ -161,21 +163,32 @@ function stageCounts(rows: Placed[], batch: Placed[]): StageCounts {
 }
 
 type Stand = Omit<BatchStanding, "name" | "stages">;
-type Seen = { rows: Placed[]; waiting: Waiting[]; runnerWorks: boolean };
+type Seen = { rows: Placed[]; waiting: Waiting[]; waits: RentalWait[]; runnerWorks: boolean };
 
-function standOf(name: string, run: ReportRun, batch: Placed[], { rows, waiting, runnerWorks }: Seen): Stand {
+function machineStand(name: string, wait: RentalWait): Stand {
+  if (wait.ended !== undefined) return { standing: "refused", reason: wait.ended, next: startOf(name) };
+  const asked = `asked ${wait.attempts} ${wait.attempts === 1 ? "time" : "times"} for a ${wait.gpu_type} since ${wait.since}`;
+  return {
+    standing: "waiting for a machine",
+    reason: `${asked}${wait.until ? `, until ${wait.until}` : ""}; nothing is charged while it waits`,
+  };
+}
+
+function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Stand {
+  const { rows, waiting, waits, runnerWorks } = seen;
   const chips = batch.map(({ step }) => step.chip);
   if (run.refusal) return { standing: "refused", reason: run.refusal };
-  if (run.stop)
-    return { standing: run.stopAfter ? "on hold" : "stopped", reason: run.stop, next: resumeOf(name) };
+  if (run.stop) return { standing: run.stopAfter ? "on hold" : "stopped", reason: run.stop, next: resumeOf(name) };
+  const wait = waits.find((each) => each.batch === name);
+  if (wait) return machineStand(name, wait);
   if (chips.includes("running"))
     return runnerWorks
       ? { standing: "running" }
       : { standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name) };
   if (batch.some((row) => isFailed(rows, row))) return { standing: "failed" };
-  const waits = waiting.filter((each) => each.batch === name);
-  if (waits.some((each) => each.for === "you")) return { standing: "waiting for you" };
-  if (waits.length) return { standing: "waiting for an agent" };
+  const decisions = waiting.filter((each) => each.batch === name);
+  if (decisions.some((each) => each.for === "you")) return { standing: "waiting for you" };
+  if (decisions.length) return { standing: "waiting for an agent" };
   if (batch.some(({ step }) => step.kind === "stage" && step.chip === "queued"))
     return runnerWorks
       ? { standing: "ready to start", reason: BEHIND_A_RUN }
@@ -205,6 +218,7 @@ const STANDING_ORDER: Standing[] = [
   "running",
   "failed",
   "refused",
+  "waiting for a machine",
   "waiting for you",
   "waiting for an agent",
   "ready to start",
@@ -232,11 +246,16 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
     ...rows.filter((row) => waitsForAnAgent(rows, row)).map(agentDecisionOf),
     ...directionToConfirm(config.store),
   ];
+  const waits = "waits" in report ? report.waits : [];
   const runs = new Map(report.assets.flatMap((asset) => asset.runs).map((run) => [run.batch, run]));
   const batches = [...runs]
     .map(([name, run]): BatchStanding => {
       const batch = rows.filter((row) => row.run.batch === name);
-      return { name, stages: stageCounts(rows, batch), ...standOf(name, run, batch, { rows, waiting, runnerWorks }) };
+      return {
+        name,
+        stages: stageCounts(rows, batch),
+        ...standOf(name, run, batch, { rows, waiting, waits, runnerWorks }),
+      };
     })
     .filter(({ standing }) => standing !== "done")
     .sort((a, b) => STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing));

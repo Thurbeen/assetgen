@@ -11,7 +11,7 @@ Each command prints JSON on stdout when stdout is not a terminal, or with `--jso
 
 ## Start here
 
-Run `$ status --text` first, and again whenever asked what runs, what waits, what failed or what it cost. It answers in one go: what runs and where, what waits for the person and the command that decides it, each failed stage with its error and the command that tries it again, each batch that is ready to start, on hold, stopped or refused, and what rentals cost against their limits. Do not read queue files, event logs or process lists for this.
+Run `$ status --text` first, and again whenever asked what runs, what waits, what failed or what it cost. It answers in one go: what runs and where, what waits for the person and the command that decides it, each failed stage with its error and the command that tries it again, each batch that is ready to start, on hold, stopped, waiting for a rented machine, or refused with the reason the provider gave, and what rentals cost against their limits. A refused or failed batch names the command that tries it again. Do not read queue files, event logs or process lists for this.
 
 Run `$ capabilities --json` to find a command. It lists everything the tool can do, by area, each with the page a person uses, the file it writes, its command and its route. Pick the command from there.
 

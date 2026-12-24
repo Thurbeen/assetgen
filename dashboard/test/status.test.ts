@@ -15,6 +15,15 @@ import {
   until,
   type World,
 } from "../../core/test/runner/support.ts";
+import {
+  enabled,
+  RTX_4090,
+  rentalWorld,
+  rentedBatch,
+  startProvider,
+  writeSettings,
+} from "../../core/test/rental/support.ts";
+import { addBatch, cli as coreCli } from "../../core/test/runner/support.ts";
 import { FAKE_QUADWILD, retopoBatch } from "../../core/test/stages/retopo-batch.ts";
 import type { Status } from "../src/status.ts";
 
@@ -290,7 +299,10 @@ describe("thurcast status names every standing a batch can have", () => {
   test("settings that cannot be read are a problem on the answer, not a crash", () => {
     const at = projectWithRules();
     mkdirSync(join(at.world.store, "_pipeline"), { recursive: true });
-    writeFileSync(join(at.world.store, "_pipeline", "settings.json"), JSON.stringify({ rentals: { agentCap: "a lot" } }));
+    writeFileSync(
+      join(at.world.store, "_pipeline", "settings.json"),
+      JSON.stringify({ rentals: { agentCap: "a lot" } }),
+    );
     const status = statusOf(at);
     assert.equal(status.spend.agent_cap, null);
     assert.match(status.problems.join("\n"), /rental settings cannot be read/);
@@ -304,5 +316,54 @@ describe("thurcast status names every standing a batch can have", () => {
     writeFileSync(join(records, "broken.json"), "{not json");
     assert.equal(statusOf(at).spend.unreadable_records, 1);
     assert.match(linesOf(at), /machine unknown\s+1 rental records cannot be read/);
+  });
+});
+
+function rentalProject(): Side {
+  const world = rentalWorld();
+  const config = join(tempDir("status-config"), "dashboard.json");
+  writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
+  return { world, config };
+}
+
+describe("thurcast status keeps what the provider answered", () => {
+  test("a batch the provider refused says why and how to try again, and trying again rents and is counted", async (t) => {
+    const at = rentalProject();
+    const provider = await startProvider(t, { refuse_create: { status: 402, detail: "insufficient balance" } });
+    writeSettings(at.world, enabled(provider));
+    addBatch(at.world, rentedBatch("b1", ["anvil"]));
+    assert.equal(coreCli(at.world, "run").code, 1);
+
+    const refused = standingOf(statusOf(at), "b1");
+    assert.equal(refused?.standing, "refused");
+    assert.match(refused?.reason ?? "", /insufficient balance/);
+    assert.equal(refused?.next, "thurcast batch run b1");
+    assert.match(linesOf(at), /refused\s+b1 .*insufficient balance\n\s+next: thurcast batch run b1/);
+
+    await provider.behave({ refuse_create: null });
+    assert.equal(thurcast(at, "batch", "run", "b1", "--json").code, 0);
+    const after = statusOf(at);
+    assert.equal(standingOf(after, "b1"), undefined);
+    assert.equal(after.spend.rentals, "on");
+    assert.ok(after.spend.spent > 0);
+    assert.deepEqual(after.spend.machines_up, []);
+  });
+
+  test("a run that waits for a machine says for which, and that nothing is charged", async (t) => {
+    const at = rentalProject();
+    const noStock = { status: 400, detail: "There are no longer any instances available" };
+    const provider = await startProvider(t, { refuse_create: noStock });
+    writeSettings(at.world, enabled(provider, { gpuRetrySeconds: 0.05 }));
+    addBatch(at.world, rentedBatch("b1", ["anvil"]));
+    const runner = cliStart(at.world, "run", "--wait-for-gpu");
+    try {
+      await until(() => standingOf(statusOf(at), "b1")?.standing === "waiting for a machine", "the wait to show");
+      const waiting = standingOf(statusOf(at), "b1");
+      assert.match(waiting?.reason ?? "", new RegExp(`for a ${RTX_4090} since .*nothing is charged`));
+      assert.equal(waiting?.next, undefined);
+    } finally {
+      await provider.behave({ refuse_create: null });
+      await runner.exited;
+    }
   });
 });
