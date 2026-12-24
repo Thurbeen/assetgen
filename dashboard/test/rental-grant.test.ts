@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { describe, test } from "node:test";
 import { grantState, giveGrant } from "../../core/src/rental/allowance.ts";
 import { readSettings } from "../../core/src/rental/settings.ts";
 import { enabled, rentalWorld, rentedBatch, startProvider, writeSettings } from "../../core/test/rental/support.ts";
 import { addBatch, tempDir, type World } from "../../core/test/runner/support.ts";
+import { SETTING_CHANGES } from "../src/person-commands.ts";
 import type { Status } from "../src/status.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
@@ -43,7 +44,9 @@ const SCRIPT = (process.env.PATH ?? "")
 const quoted = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
 function typedInATerminal(at: Side, typed: string, args: string[], more: NodeJS.ProcessEnv = {}): Done {
-  const command = [process.execPath, CLI, ...args, "--config", at.config].map(quoted).join(" ");
+  const redirect = args.includes("<") ? args.slice(args.indexOf("<")) : [];
+  const words = args.slice(0, args.length - redirect.length);
+  const command = [...[process.execPath, CLI, ...words, "--config", at.config].map(quoted), ...redirect].join(" ");
   assert.ok(SCRIPT, "these tests need script, of util-linux, for a terminal");
   const done = spawnSync(SCRIPT, ["-qec", command, "/dev/null"], {
     env: envOf(at, more),
@@ -62,19 +65,21 @@ function statusOf(at: Side): Status {
   return JSON.parse(done.stdout);
 }
 
+const COMMANDS = [
+  ["rental", "grant", "5", "--hours", "8"],
+  ["rental", "revoke"],
+  ["rental", "on"],
+  ["rental", "ceiling", "50"],
+  ["rental", "agent-cap", "2"],
+];
+
 const CEILING_OF_20 = { enabled: true, ceiling: 20 };
 
 describe("the commands only a person types", () => {
   test("none of them works without a terminal, and each says who types it", () => {
     const at = project();
     writeSettings(at.world, CEILING_OF_20);
-    for (const args of [
-      ["rental", "grant", "5", "--hours", "8"],
-      ["rental", "revoke"],
-      ["rental", "on"],
-      ["rental", "ceiling", "50"],
-      ["rental", "agent-cap", "2"],
-    ]) {
+    for (const args of COMMANDS) {
       const done = withoutATerminal(at, ...args);
       assert.equal(done.code, 1, `${args.join(" ")}\n${done.stdout}${done.stderr}`);
       assert.match(done.stderr, /only a person types this, in a terminal of their own/, args.join(" "));
@@ -102,13 +107,39 @@ describe("the commands only a person types", () => {
     const at = project();
     writeSettings(at.world, CEILING_OF_20);
     const grant = ["rental", "grant", "5", "--hours", "8"];
-    assert.equal(typedInATerminal(at, "yes", grant).code, 1);
-    assert.equal(typedInATerminal(at, "5", grant, { FLEET_TASK: "lantern-builder" }).code, 1);
-    assert.equal(typedInATerminal(at, "5", [...grant, "--session", "evening chat"]).code, 1);
-    const over = typedInATerminal(at, "50", ["rental", "grant", "50", "--hours", "8"]);
-    assert.equal(over.code, 1);
-    assert.match(over.stdout, /above the \$20\.0000 left of the store ceiling/);
-    assert.equal(typedInATerminal(at, "5", ["rental", "grant", "5"]).code, 2, "a grant needs --hours");
+    const wrongWord = typedInATerminal(at, "yes", grant);
+    assert.equal(wrongWord.code, 1);
+    assert.match(wrongWord.stdout, /up to \$5\.00 in all, during 8 hours.*not confirmed: 5 was not typed/s);
+    for (const args of COMMANDS) {
+      const inATask = typedInATerminal(at, args.at(-1) as string, args, { FLEET_TASK: "lantern-builder" });
+      assert.equal(inATask.code, 1, args.join(" "));
+      assert.match(inATask.stdout, /it runs inside Fleet Task lantern-builder; nothing changed/, args.join(" "));
+      const named = typedInATerminal(at, args.at(-1) as string, [...args, "--session", "evening chat"]);
+      assert.equal(named.code, 1, args.join(" "));
+      assert.match(named.stdout, /it names the session evening chat; nothing changed/, args.join(" "));
+    }
+    const refusedBeforeItsArguments = typedInATerminal(at, "5", ["rental", "grant", "5"], { FLEET_TASK: "lantern" });
+    assert.equal(refusedBeforeItsArguments.code, 1);
+    const pipedIn = typedInATerminal(at, "5", [...grant, "<", "/dev/null"]);
+    assert.equal(pipedIn.code, 1);
+    assert.match(pipedIn.stdout, /its input or output is not a terminal/);
+
+    for (const [args, code, why] of [
+      [["rental", "grant", "50", "--hours", "8"], 1, /above the \$20\.00 left of the store ceiling/],
+      [["rental", "grant", "5"], 2, /a grant needs an expiry/],
+      [["rental", "grant", "5", "--hours", "0"], 2, /--hours is above 0 and at most 168/],
+      [["rental", "grant", "5", "--hours", "169"], 2, /--hours is above 0 and at most 168/],
+      [["rental", "grant", "0", "--hours", "8"], 2, /the budget is an amount in USD above 0/],
+      [["rental", "grant", "1e9", "--hours", "8"], 2, /the budget is an amount in USD above 0/],
+      [["rental", "ceiling", "0"], 2, /the ceiling is an amount in USD above 0/],
+      [["rental", "ceiling", "9".repeat(400)], 2, /the ceiling is an amount in USD above 0/],
+    ] as const) {
+      const done = typedInATerminal(at, args[2] ?? "", [...args]);
+      assert.equal(done.code, code, `${args.slice(0, 5).join(" ")}\n${done.stdout}`);
+      assert.match(done.stdout, why);
+      assert.doesNotMatch(done.stdout, /to confirm/, `${args.slice(0, 5).join(" ")} asked before it refused`);
+    }
+    assert.deepEqual(readSettings(at.world.store).rentals, CEILING_OF_20);
     assert.equal(grantState(at.world.store), undefined);
   });
 
@@ -126,6 +157,28 @@ describe("the commands only a person types", () => {
     assert.deepEqual([rentals?.enabled, rentals?.ceiling, rentals?.agentCap], [true, 50, 2]);
     assert.equal(typedInATerminal(at, "nope", ["rental", "agent-cap", "9"]).code, 1);
     assert.equal(readSettings(at.world.store).rentals?.agentCap, 2);
+    assert.equal(typedInATerminal(at, "0", ["rental", "agent-cap", "0"]).code, 0);
+    assert.equal(readSettings(at.world.store).rentals?.agentCap, 0);
+    const changes = readFileSync(join(at.world.store, SETTING_CHANGES), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { by: string; setting: string; value: unknown });
+    assert.deepEqual(
+      changes.map(({ setting, value }) => [setting, value]),
+      [
+        ["enabled", true],
+        ["ceiling", 50],
+        ["agentCap", 2],
+        ["agentCap", 0],
+      ],
+    );
+    assert.ok(changes.every(({ by }) => by.endsWith(", in a terminal")));
+
+    const noCeiling = project();
+    writeSettings(noCeiling.world, { enabled: true });
+    const without = typedInATerminal(noCeiling, "5", ["rental", "grant", "5", "--hours", "8"]);
+    assert.equal(without.code, 1);
+    assert.match(without.stdout, /the store has no ceiling: set one first with thurcast rental ceiling USD/);
   });
 });
 

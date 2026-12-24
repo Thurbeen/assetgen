@@ -29,7 +29,7 @@ export const NOTES: Note[] = [
   },
   {
     title: "What stops an agent",
-    text: "The agent cap is per machine and is checked when a run asks for one: a run an agent started rents no machine over it. What queues work answers with the estimate and a warning when that start would be refused, and a person can start it on the page. Rentals switch on only in the app.",
+    text: "The agent cap is per machine and is checked when a run asks for one: a run an agent started rents no machine over it. What queues work answers with the estimate and a warning when that start would be refused, and a person can start it on the page. Rentals are switched on by a person: on the page, or with rental on typed in a terminal.",
   },
   {
     title: "What changes live",
@@ -389,11 +389,11 @@ export const CAPABILITIES: Capability[] = [
   }),
   entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
     pages: ["/settings/rental"],
-    file: "_pipeline/settings.json: rentals.enabled, rentals.ceiling",
+    file: "_pipeline/settings.json: rentals.enabled, rentals.ceiling, rentals.agentCap",
     commands: ["settings set rentals off", "rental on", "rental ceiling USD", "rental agent-cap USD"],
     routes: ["POST /api/settings/rentals"],
     limit:
-      "an agent switches rentals off only; on, the ceiling and the agent cap are the person's, on the page or typed in a terminal",
+      "an agent switches rentals off only; on, the ceiling and the agent cap are the person's: on and the ceiling on the page, all three typed in a terminal and confirmed",
   }),
   entry("rental.grant", "rental", "Grant agents a budget for rented machines until a time, and revoke it", {
     file: "_pipeline/rentals/grants/",

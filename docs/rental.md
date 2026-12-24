@@ -128,9 +128,13 @@ flowchart LR
 - is refused when `FLEET_TASK` is set, when `--session` is given, and when its input or output is not a terminal;
 - says what it changes and asks for a word to be typed again: the amount, `revoke` or `on`. Anything else changes nothing.
 
+The refusal comes first, before the arguments or the store are read. A value that can never be accepted is refused before the question. `rental agent-cap 0` sets the cap back: an agent then rents nothing without a budget.
+
+A grant records who gave it. `rental on`, `rental ceiling` and `rental agent-cap` each append a line to `_pipeline/rental-setting-changes.jsonl`: the time, the user name, the setting and its new value. A change on the page is in the dashboard's audit log instead.
+
 Switching rentals off stays open to everyone: `thurcast settings set rentals off`. The HTTP routes do not grant a budget or set the agent cap, and still refuse an agent that turns rentals on or sets the ceiling.
 
-This holds back an agent that follows the rules, not one that means to cheat. An agent that runs as the same user can open a terminal of its own and type the word, or write the settings and grant files directly: nothing prevents that. The [skill](../.agents/skills/thurcast/references/rent.md) forbids it, the grant records who gave it, and the store ceiling, the batch limit, the maximum age and the provider's own stop bound the cost either way.
+This holds back an agent that follows the rules, not one that means to cheat. An agent that runs as the same user can open a terminal of its own and type the word, or write the settings and grant files directly: nothing prevents that. The [skill](../.agents/skills/thurcast/references/rent.md) forbids it, the grant and the changes file record what was typed and when but not that a person typed it, and the store ceiling, the batch limit, the maximum age and the provider's own stop bound the cost either way.
 
 The Activity page shows what a failed or refused run cost: the cost of its batch's rented instances, 0 when nothing was rented.
 

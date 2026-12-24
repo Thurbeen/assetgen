@@ -501,11 +501,14 @@ export const COMMANDS: Record<string, Command> = {
   },
   "settings set": {
     usage: "settings set KEY VALUE",
-    help: "settings set rentals off, or move a root: settings set store|bulk|bulk-root PATH [--check] [--confirm-empty]; rentals are switched on in the app",
+    help: "settings set rentals off, or move a root: settings set store|bulk|bulk-root PATH [--check] [--confirm-empty]; a person switches rentals on, on the page or by typing rental on in a terminal",
     run: (call) => {
       const [key = "", value] = call.args;
       if (key === "rentals" && value === "on")
-        throw new Refused(403, "only a person switches rentals on, in the app's Settings");
+        throw new Refused(
+          403,
+          `only a person switches rentals on: in the app's Settings, or by typing ${NAME} rental on in a terminal of their own`,
+        );
       const root = ROOT_KEYS[key];
       if (!root && !(key === "rentals" && value === "off"))
         throw new Usage("settings set takes rentals off, or store, bulk or bulk-root and a folder");
