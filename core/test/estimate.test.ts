@@ -158,7 +158,7 @@ test("a failed run says what it cost: 0 when nothing was rented, the rented time
 
   const runs = stepsReport(world.store).assets.flatMap((asset) => asset.runs);
   assert.deepEqual(
-    runs.map((run) => [run.batch, run.state, run.cost]),
+    runs.map((run) => [run.batch, run.state, run.batch_cost]),
     [
       ["b1", "failed", 0.1],
       ["b2", "failed", 0],

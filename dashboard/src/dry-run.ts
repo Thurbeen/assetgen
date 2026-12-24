@@ -1,7 +1,7 @@
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { machineRefusal, usd } from "../../core/src/estimate.ts";
-import { gpuChoicesOf, overCeiling } from "../../core/src/rental/budget.ts";
+import { overCeiling } from "../../core/src/rental/budget.ts";
 import type { RentalSpec } from "../../core/src/rental/schema.ts";
 import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
 import { rentedGroupOf } from "../../core/src/rental/provisioner.ts";
@@ -59,12 +59,10 @@ const PLACES = {
 const placeOf = (batch: Batch, stage: string) =>
   executorOf(batch.stages.find((each) => each.stage === stage) as Batch["stages"][number]).place;
 
-const typesOf = (spec: RentalSpec | undefined) =>
-  spec
-    ? gpuChoicesOf(spec)
-        .map(({ gpu_type }) => gpu_type)
-        .join(" or ")
-    : "GPU";
+function typesOf(spec: RentalSpec | undefined): string {
+  const others = spec?.fallback_gpus?.length ?? 0;
+  return `${spec?.gpu_type ?? "GPU"}${others ? ` or one of ${others} other ${others === 1 ? "type" : "types"}` : ""}`;
+}
 
 const isStopped = (plan: StagePlan) => plan.kind === "runnable" && plan.previous?.state === "stopped";
 

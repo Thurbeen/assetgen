@@ -170,7 +170,7 @@ describe("Start a run", {
   test("the dialog says which stage runs, for which assets, where, and how long the queue is", async () => {
     const dialog = await openDialog(browser, localDashboard.base);
     assert.deepEqual(dialog.stages, ["concept 2 assets: anvil, barrel on this machine's GPU"]);
-    assert.match(dialog.text, /1 batch in the queue, 2 jobs can start now/);
+    assert.match(dialog.text, /2 jobs of 1 batch can start now/);
     assert.equal(dialog.confirm, true);
     assert.equal(dialog.refusal, "");
     assert.equal(dialog.estimate, "");
@@ -197,23 +197,65 @@ describe("Start a run", {
     await cancel(browser);
   });
 
-  test("a held runner lock or a running GPU stage refuses, with the reason in the dialog", async () => {
-    for (const name of [runnerLockName(local.store), local.env.THURCAST_GPU_LOCK as string]) {
-      const held = await tryLock(name, "a test holder");
-      assert.ok("release" in held);
-      try {
-        const dialog = await openDialog(browser, localDashboard.base);
-        assert.equal(dialog.confirm, false, name);
-        assert.match(dialog.refusal, /another runner is working on this store|another GPU stage is running/);
-        await cancel(browser);
-        const res = await post(localDashboard.base, {});
-        assert.equal(res.status, 409);
-        assert.match(((await res.json()) as { error: string }).error, /one GPU stage at a time|another runner/);
-      } finally {
-        await held.release();
-      }
+  const whileHeld = async (name: string, work: () => Promise<void>) => {
+    const held = await tryLock(name, "a test holder");
+    assert.ok("release" in held);
+    try {
+      await work();
+    } finally {
+      await held.release();
     }
+  };
+
+  test("a held runner lock refuses, with the reason in the dialog", async () => {
+    await whileHeld(runnerLockName(local.store), async () => {
+      const dialog = await openDialog(browser, localDashboard.base);
+      assert.equal(dialog.confirm, false);
+      assert.match(dialog.refusal, /another runner is working on this store/);
+      await cancel(browser);
+      const res = await post(localDashboard.base, {});
+      assert.equal(res.status, 409);
+      assert.match(((await res.json()) as { error: string }).error, /another runner/);
+    });
     assert.deepEqual(started(local), []);
+  });
+
+  test("a busy GPU refuses no run: a local job is said to wait, a rented one is not concerned", async () => {
+    await whileHeld(local.env.THURCAST_GPU_LOCK as string, async () => {
+      const dialog = await openDialog(browser, localDashboard.base);
+      assert.equal(dialog.confirm, true);
+      assert.match(dialog.text, /a job that needs it waits until it is free/);
+      await cancel(browser);
+    });
+    writeFileSync(join(rented.store, "_pipeline", "settings.json"), rentals({ enabled: true, ceiling: 5 }));
+    await whileHeld(rented.env.THURCAST_GPU_LOCK as string, async () => {
+      const dialog = await openDialog(browser, rentedDashboard.base);
+      assert.equal(dialog.confirm, true);
+      assert.doesNotMatch(dialog.text, /another program holds/);
+      await cancel(browser);
+    });
+  });
+
+  test("a redo that waits in a done batch can be started", async () => {
+    const world = makeWorld();
+    addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" })]));
+    assert.equal(cli(world, "run").code, 0);
+    const { server, base } = await dashboardOn(world);
+    try {
+      const redo = { asset: "anvil", round: "r1", stage: "concept", decision: "redo", comment: "rounder" };
+      const sent = await fetch(`${base}/api/stage-reviews`, {
+        method: "POST",
+        headers: asPerson(base),
+        body: JSON.stringify(redo),
+      });
+      assert.equal(sent.status, 200, await sent.text());
+      const dialog = await openDialog(browser, base);
+      assert.deepEqual(dialog.stages, ["concept 1 asset: anvil on this machine's GPU"]);
+      assert.equal(dialog.confirm, true);
+      await cancel(browser);
+    } finally {
+      server.kill();
+    }
   });
 
   test("an agent's request is refused with 403 and starts nothing", async () => {

@@ -393,7 +393,7 @@ type Run = {
   refusal?: string;
   stop?: string;
   stopAfter?: string;
-  cost: number;
+  batch_cost: number;
   steps: Step[];
 };
 type Rental = {
@@ -4467,7 +4467,7 @@ function runRow(asset: StepsReport["assets"][number], run: Run): string {
     )
     .join("");
   const { chip, step: now } = runChip(run);
-  const cost = chip === "failed" ? ` · <span data-run-cost>cost ${usd(run.cost ?? 0)}</span>` : "";
+  const cost = chip === "failed" ? ` · <span data-run-cost>its batch cost ${usd(run.batch_cost ?? 0)}</span>` : "";
   return `<li class="run" data-run="${esc(key)}">
     <button class="run-head" data-action="toggle-run" aria-expanded="${open}">${kindBadge(asset.kind)}<span class="ellipsis"><b>${esc(asset.id)}</b> <span class="mono note">${esc(run.batch)} · ${esc(run.state)}${cost}</span></span><span class="step-dots" aria-hidden="true">${strip}</span>${stateChip(chip, { percent: now && stepPercent(now), ahead: now?.ahead, startsIn: now?.startsIn })}<span class="mono note ellipsis now">${esc(now ? `${now.stage}${now.kind === "gate" ? ` ${now.label}` : ""}` : run.state === "refused" ? "refused" : "every step done")}</span></button>
     ${runActions(run)}
@@ -5003,7 +5003,7 @@ const startRunDialog = (plan: RunPlan, read: boolean) =>
   `<h3>Start a run</h3>
   <div class="start-run-plan">
     ${plan.stages.length ? `<p>Next:</p><ul class="start-run-stages">${plan.stages.map(plannedRow).join("")}</ul>` : ""}
-    ${read ? `<p class="start-run-queue">${counted(plan.batches, "batch", "batches")} in the queue, ${counted(plan.jobs, "job", "jobs")} can start now.</p>` : ""}
+    ${read ? `<p class="start-run-queue">${counted(plan.jobs, "job", "jobs")} of ${counted(plan.batches, "batch", "batches")} can start now.</p>` : ""}
     ${plan.rental ? rentalLine(plan.rental) : ""}
     ${plan.problems.map((problem) => `<p class="note start-run-problem">${esc(problem)}</p>`).join("")}
     ${heldInDialog(plan)}

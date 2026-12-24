@@ -4,15 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { envVar, NAME } from "../../core/src/compat.ts";
-import { dryRun } from "../../core/src/rental/dry-run.ts";
-import { rentedGroupOf } from "../../core/src/rental/provisioner.ts";
 import { gpuWaitSeconds, readSettings } from "../../core/src/rental/settings.ts";
-import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
-import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../../core/src/runner/plan.ts";
-import { Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
 import { RUN_STARTED_BY } from "../../core/src/run-starter.ts";
-import type { Batch } from "../../core/src/runner/schema.ts";
-import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
+import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
+import { type DryRunReport, dryRunOf } from "./dry-run.ts";
 import type { Config, Dashboard, FleetControl } from "./config.ts";
 import { audit, throttle } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
@@ -39,98 +34,47 @@ export type RunPlan = {
   onHold: { batch: string; jobs: number }[];
 };
 
-function whereItRuns(batch: Batch, stage: string): string {
-  const definition = batch.stages.find((each) => each.stage === stage);
-  const place = definition ? executorOf(definition).place : "local";
-  if (place === "rented") {
-    const spec = rentedGroupOf(batch, stage)?.spec;
-    const others = spec?.fallback_gpus?.length ?? 0;
-    return `on a rented ${spec?.gpu_type ?? "GPU"}${others ? ` or one of ${others} other types` : ""}`;
+function rentalEstimate(
+  { rentals, rentals_on, projected_cost, spent, ceiling }: DryRunReport,
+  store: string,
+): RentalEstimate | null {
+  if (!rentals_on) return null;
+  const limits = rentals.map(({ max_cost }) => max_cost);
+  return {
+    projected: projected_cost,
+    spent,
+    ceiling,
+    waitSeconds: gpuWaitSeconds(readSettings(store).rentals),
+    pricePerHour: Math.max(0, ...rentals.map(({ price_per_hour, gpu_count }) => price_per_hour * gpu_count)),
+    limit:
+      limits.length === 0 || limits.includes(null) ? null : limits.reduce<number>((sum, max) => sum + (max ?? 0), 0),
+  };
+}
+
+function byStage(planned: DryRunReport["stages"]): PlannedStage[] {
+  const stages = new Map<string, PlannedStage>();
+  for (const { stage, label, assets, where } of planned) {
+    const key = `${stage} ${where}`;
+    const known = stages.get(key)?.assets ?? [];
+    stages.set(key, { stage, label, where, assets: [...new Set([...known, ...assets])] });
   }
-  if (place === "cpu") return "on this machine's CPU";
-  if (place === "auto") return "on this machine's GPU or a rented one";
-  return "on this machine's GPU";
+  return [...stages.values()];
 }
 
-type Queued = { batches: number; stages: PlannedStage[]; problems: string[] };
-
-function stagesThatStart(store: string, labels: Record<string, string>): Queued {
-  const problems: string[] = [];
-  const entries = queueAsRun(store).filter((entry) => {
-    if (entry.state === "stopped" || entry.state === "done") return false;
-    const found = entryProblems(store, entry.batch);
-    if (found.length) problems.push(`batch ${entry.batch.name} is refused: ${found.join("; ")}`);
-    return found.length === 0;
-  });
-  const manifests = loadManifests(store, entries);
-  const { decisions } = applyReviews(store, manifests, readReviews(store));
-  const byStage = new Map<string, PlannedStage>();
-  for (const { batch } of entries) {
-    const held = stagesHeldAfter(batch);
-    for (const plan of planBatch(store, batch, manifests, decisions)) {
-      if (plan.kind !== "runnable" || held.has(plan.stage)) continue;
-      const planned = byStage.get(plan.stage) ?? {
-        stage: plan.stage,
-        label: labels[plan.stage] ?? plan.stage,
-        assets: [],
-        where: whereItRuns(batch, plan.stage),
-      };
-      if (!planned.assets.includes(plan.asset)) planned.assets.push(plan.asset);
-      byStage.set(plan.stage, planned);
-    }
-  }
-  return { batches: entries.length, stages: [...byStage.values()], problems };
-}
-
-function rentalEstimate(store: string): { estimate: RentalEstimate; refused: string | null } | null {
-  const { rentals } = readSettings(store);
-  if (rentals?.enabled !== true) return null;
-  const waitSeconds = gpuWaitSeconds(rentals);
-  try {
-    const { report } = dryRun(store);
-    return {
-      estimate: {
-        projected: report.projected_cost,
-        spent: report.spent,
-        ceiling: report.ceiling,
-        waitSeconds,
-        pricePerHour: Math.max(0, ...report.rentals.map((rental) => rental.price_per_hour * rental.gpu_count)),
-        limit:
-          report.rentals.length === 0 || report.rentals.some(({ max_cost }) => max_cost === null)
-            ? null
-            : report.rentals.reduce((sum, { max_cost }) => sum + (max_cost ?? 0), 0),
-      },
-      refused: report.would_refuse,
-    };
-  } catch (error) {
-    if (error instanceof Refusal)
-      return {
-        estimate: { projected: 0, spent: 0, ceiling: null, waitSeconds, pricePerHour: 0, limit: null },
-        refused: error.message,
-      };
-    throw error;
-  }
-}
-
-const gpuLockName = () => envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME;
-
-function lockRefusal(store: string): string | null {
-  if (isHeld(runnerLockName(store))) return "another runner is working on this store: wait for it to end";
-  if (isHeld(gpuLockName())) return "another GPU stage is running: the 8 GB card runs one GPU stage at a time";
-  return null;
-}
-
-export function runPlan(config: Config): RunPlan {
-  const { store } = config;
-  const { batches, stages, problems } = stagesThatStart(store, config.steps.labels);
-  const jobs = stages.reduce((sum, planned) => sum + planned.assets.length, 0);
-  const rental = rentalEstimate(store);
-  const refused =
-    lockRefusal(store) ?? rental?.refused ?? (jobs === 0 ? (problems[0] ?? "no job in the queue can start now") : null);
+export function runPlan(dashboard: Dashboard, config: Config): RunPlan {
+  const plan = dryRunOf({ dashboard, config, env: process.env });
   const onHold = stepsAndBatches(config)
     .batches.filter(({ step }) => step === "release")
     .map(({ name, stages }) => ({ batch: name, jobs: stages.total - stages.done }));
-  return { batches, jobs, stages, rental: rental?.estimate ?? null, problems, refused, onHold };
+  return {
+    batches: new Set(plan.stages.map(({ batch }) => batch)).size,
+    jobs: plan.jobs,
+    stages: byStage(plan.stages),
+    rental: rentalEstimate(plan, config.store),
+    problems: plan.problems.filter((problem) => problem !== plan.would_refuse),
+    refused: plan.would_refuse,
+    onHold,
+  };
 }
 
 const CLI = join(import.meta.dirname, "launch.mjs");
@@ -224,7 +168,7 @@ export async function startRun(
     audit(control, who, "run-start", [], 1);
     throw new Refused(403, `only a person starts a run, on the Pipeline page; refused for ${agentTask}`);
   }
-  const plan = runPlan(config);
+  const plan = runPlan(dashboard, config);
   if ((body as { dry_run?: unknown } | null)?.dry_run === true) return plan;
   throttle(control.actionsPerMinute);
   try {
