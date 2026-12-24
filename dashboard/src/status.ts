@@ -218,7 +218,7 @@ export function statusLines(found: Status, now = new Date()): string[] {
   if (found.runner.gpu_busy && found.running.length === 0)
     lines.push(row("gpu", "another program holds this machine's GPU"));
   const ceiling = spend.ceiling === null ? "no ceiling" : `ceiling ${usd(spend.ceiling)}`;
-  const cap = spend.agent_cap === null ? "agent cap unknown" : `agent cap ${usd(spend.agent_cap)} per run`;
+  const cap = spend.agent_cap === null ? "agent cap unknown" : `agent cap ${usd(spend.agent_cap)} per machine`;
   lines.push(row("spend", `rentals ${spend.rentals}, ${usd(spend.spent)} spent, ${ceiling}, ${cap}`));
   return lines;
 }

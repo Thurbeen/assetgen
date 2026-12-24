@@ -58,7 +58,7 @@ const input = (more: Partial<HomeInput> = {}): HomeInput => ({
 const run = (batch: string, steps: Step[], state: "queued" | "refused" = "queued", refusal?: string): Run => ({
   batch,
   state,
-  cost: 0,
+  batch_cost: 0,
   round: "r1",
   steps,
   ...(refusal ? { refusal } : {}),

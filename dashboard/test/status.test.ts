@@ -169,7 +169,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
       lines,
       /failed\s+shapes {2}0 of 1 stages done, 1 failed\n\s+anvil concept: .*the model ran out of memory\n\s+next: thurcast batch run shapes/,
     );
-    assert.match(lines, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per run/);
+    assert.match(lines, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per machine/);
   });
 
   test("a failed stage that a later batch produced is no longer listed", () => {

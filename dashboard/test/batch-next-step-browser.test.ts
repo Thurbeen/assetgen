@@ -196,7 +196,7 @@ for (const size of sizes)
     await browser.until(`document.querySelector('dialog[open].start-run') && !${held}`, "the plan with both");
     assert.match(
       await browser.evaluate<string>(textOf(`document.querySelector('dialog[open] .start-run-queue')`)),
-      /2 batches in the queue/,
+      /2 jobs of 2 batches can start now/,
     );
     const wider = await browser.evaluate<boolean>(`document.documentElement.scrollWidth > innerWidth`);
     assert.equal(wider, false);

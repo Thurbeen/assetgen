@@ -88,7 +88,7 @@ type PlannedJob = StagePlan & Todo;
 
 type Outcome = { state: "ran" } | { state: "failed"; error: string } | { state: "held"; reason: string };
 
-const DEFAULT_VARIANT = "default";
+export const DEFAULT_VARIANT = "default";
 const OUTPUT_DIR = "out";
 const INPUT_DIR = "inputs";
 

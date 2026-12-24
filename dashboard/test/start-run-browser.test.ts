@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { isHeld, runnerLockName, tryLock } from "../../core/src/runner/lock.ts";
-import { addBatch, batch, cli, makeWorld, stage, started, until, type World } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  fakeWorker,
+  makeWorld,
+  stage,
+  started,
+  until,
+  type World,
+} from "../../core/test/runner/support.ts";
 import { PRICE_PER_HOUR, RTX_4090, rentedBatch } from "../../core/test/rental/support.ts";
 import { Browser, findChromium } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -170,7 +180,7 @@ describe("Start a run", {
   test("the dialog says which stage runs, for which assets, where, and how long the queue is", async () => {
     const dialog = await openDialog(browser, localDashboard.base);
     assert.deepEqual(dialog.stages, ["concept 2 assets: anvil, barrel on this machine's GPU"]);
-    assert.match(dialog.text, /1 batch in the queue, 2 jobs can start now/);
+    assert.match(dialog.text, /2 jobs of 1 batch can start now/);
     assert.equal(dialog.confirm, true);
     assert.equal(dialog.refusal, "");
     assert.equal(dialog.estimate, "");
@@ -197,23 +207,169 @@ describe("Start a run", {
     await cancel(browser);
   });
 
-  test("a held runner lock or a running GPU stage refuses, with the reason in the dialog", async () => {
-    for (const name of [runnerLockName(local.store), local.env.THURCAST_GPU_LOCK as string]) {
-      const held = await tryLock(name, "a test holder");
-      assert.ok("release" in held);
-      try {
-        const dialog = await openDialog(browser, localDashboard.base);
-        assert.equal(dialog.confirm, false, name);
-        assert.match(dialog.refusal, /another runner is working on this store|another GPU stage is running/);
-        await cancel(browser);
-        const res = await post(localDashboard.base, {});
-        assert.equal(res.status, 409);
-        assert.match(((await res.json()) as { error: string }).error, /one GPU stage at a time|another runner/);
-      } finally {
-        await held.release();
-      }
+  const whileHeld = async (name: string, work: () => Promise<void>) => {
+    const held = await tryLock(name, "a test holder");
+    assert.ok("release" in held);
+    try {
+      await work();
+    } finally {
+      await held.release();
     }
+  };
+
+  test("a held runner lock refuses, with the reason in the dialog", async () => {
+    await whileHeld(runnerLockName(local.store), async () => {
+      const dialog = await openDialog(browser, localDashboard.base);
+      assert.equal(dialog.confirm, false);
+      assert.match(dialog.refusal, /another runner is working on this store/);
+      await cancel(browser);
+      const res = await post(localDashboard.base, {});
+      assert.equal(res.status, 409);
+      assert.match(((await res.json()) as { error: string }).error, /another runner/);
+    });
     assert.deepEqual(started(local), []);
+  });
+
+  const dialogOf = async (world: World): Promise<Dialog> => {
+    const { server, base } = await dashboardOn(world);
+    try {
+      const dialog = await openDialog(browser, base);
+      await cancel(browser);
+      return dialog;
+    } finally {
+      server.kill();
+    }
+  };
+  const withSettings = (world: World, settings: Record<string, unknown>) =>
+    writeFileSync(join(world.store, "_pipeline", "settings.json"), rentals({ enabled: true, ceiling: 5, ...settings }));
+
+  test("a busy GPU refuses no run: a job that needs it is said to wait, and no other", async () => {
+    const world = makeWorld();
+    const workers = { fake: fakeWorker(world, 4000) };
+    addBatch(world, { ...batch(world, "b1", ["anvil"], [stage("concept")]), workers });
+    const onTheCpu = makeWorld();
+    const cutout = {
+      ...fakeWorker(onTheCpu),
+      variants: { default: { min_vram_mib: 0 }, cuda: { min_vram_mib: 6000 } },
+    };
+    addBatch(onTheCpu, { ...batch(onTheCpu, "b1", ["anvil"], [stage("concept")]), workers: { fake: cutout } });
+    for (const [each, waits] of [
+      [world, true],
+      [onTheCpu, false],
+      [local, false],
+    ] as const)
+      await whileHeld(each.env.THURCAST_GPU_LOCK as string, async () => {
+        const dialog = await dialogOf(each);
+        assert.equal(dialog.confirm, true);
+        assert.equal(/a job that needs it waits until it is free/.test(dialog.text), waits);
+      });
+  });
+
+  test("a rented machine kept while a later local job waits for the GPU is said to be billed", async () => {
+    const world = makeWorld();
+    const spec = rentedBatch("b1", ["anvil"]);
+    addBatch(world, {
+      ...spec,
+      workers: { ...spec.workers, fake: fakeWorker(world, 4000) },
+      stages: [...spec.stages, stage("texture", { needs: ["shape"] })],
+    });
+    withSettings(world, { idleWindowSeconds: 60 });
+    await whileHeld(world.env.THURCAST_GPU_LOCK as string, async () => {
+      assert.match((await dialogOf(world)).text, /kept between jobs is billed while the run waits/);
+    });
+  });
+
+  test("a rented batch with no known price cannot be started, and no estimate is shown", async () => {
+    const world = makeWorld();
+    addBatch(world, rentedBatch("b1", ["anvil"]));
+    addBatch(world, batch(world, "b2", ["barrel"], [stage("concept")]));
+    withSettings(world, { prices: {} });
+    const dialog = await dialogOf(world);
+    assert.equal(dialog.confirm, false);
+    assert.match(dialog.refusal, /the cost of batch b1 is not known/);
+    assert.equal(dialog.estimate, "");
+  });
+
+  test("the estimate counts only the machines the run may rent", async () => {
+    const world = makeWorld();
+    const [fits, tooDear] = [rentedBatch("fits", ["anvil"]), rentedBatch("dear", ["barrel"])];
+    Object.assign(fits.workers["gpu"]?.rental ?? {}, { max_cost: 1 });
+    Object.assign(tooDear.workers["gpu"]?.rental ?? {}, { gpu_type: "NVIDIA Dear 80" });
+    for (const each of [fits, tooDear]) addBatch(world, each);
+    withSettings(world, { prices: { [RTX_4090]: PRICE_PER_HOUR, "NVIDIA Dear 80": 1000 } });
+    const dialog = await dialogOf(world);
+    assert.equal(dialog.confirm, true);
+    assert.match(dialog.estimate, /about \$0\.09 estimated, limited to \$1\.00, at up to \$0\.89 per hour/);
+    assert.match(dialog.text, /batch dear rents no machine for shape: rentals\.ceiling/);
+  });
+
+  test("a person's start says nothing of the agent cap, which does not hold it", async () => {
+    const world = makeWorld();
+    addBatch(world, rentedBatch("b1", ["anvil"]));
+    withSettings(world, { agentCap: 0.01 });
+    const dialog = await dialogOf(world);
+    assert.equal(dialog.confirm, true);
+    assert.doesNotMatch(dialog.text, /agent/);
+  });
+
+  test("a queue that waits for an approval says that nothing can start, not the agent cap or a busy GPU", async () => {
+    const world = makeWorld();
+    const spec = rentedBatch("b1", ["anvil"]);
+    addBatch(world, {
+      ...spec,
+      workers: { ...spec.workers, fake: fakeWorker(world, 4000) },
+      stages: [
+        { ...stage("concept"), gate: "owner" },
+        ...spec.stages.map((each) => ({ ...each, needs: ["concept"] })),
+        stage("texture", { needs: ["shape"] }),
+      ],
+    });
+    withSettings(world, { agentCap: 0 });
+    assert.equal(cli(world, "run").code, 0);
+    await whileHeld(world.env.THURCAST_GPU_LOCK as string, async () => {
+      const dialog = await dialogOf(world);
+      assert.equal(dialog.confirm, false);
+      assert.match(dialog.refusal, /no job in the queue can start now/);
+    });
+  });
+
+  test("a store that no runner works on, or that is gone, says so in the dialog", async () => {
+    const goneWorld = makeWorld();
+    const dialog = await dialogOf(makeWorld({ initialised: false }));
+    assert.equal(dialog.confirm, false);
+    assert.match(dialog.refusal, /nothing can be run on this store/);
+    const { server, base } = await dashboardOn(goneWorld);
+    try {
+      rmSync(goneWorld.store, { recursive: true });
+      const answer = await post(base, { dry_run: true });
+      assert.equal(answer.status, 409);
+      const { error } = (await answer.json()) as { error: string };
+      assert.match(error, /cannot be found: mount its disk, or change its folder on the Settings page/);
+    } finally {
+      server.kill();
+    }
+  });
+
+  test("a redo that waits in a done batch can be started", async () => {
+    const world = makeWorld();
+    addBatch(world, batch(world, "b1", ["anvil"], [stage("concept", { gate: "owner" })]));
+    assert.equal(cli(world, "run").code, 0);
+    const { server, base } = await dashboardOn(world);
+    try {
+      const redo = { asset: "anvil", round: "r1", stage: "concept", decision: "redo", comment: "rounder" };
+      const sent = await fetch(`${base}/api/stage-reviews`, {
+        method: "POST",
+        headers: asPerson(base),
+        body: JSON.stringify(redo),
+      });
+      assert.equal(sent.status, 200, await sent.text());
+      const dialog = await openDialog(browser, base);
+      assert.deepEqual(dialog.stages, ["concept 1 asset: anvil on this machine's GPU"]);
+      assert.equal(dialog.confirm, true);
+      await cancel(browser);
+    } finally {
+      server.kill();
+    }
   });
 
   test("an agent's request is refused with 403 and starts nothing", async () => {
@@ -273,7 +429,7 @@ describe("Start a run", {
     const dialog = await browser.evaluate<Dialog>(readDialog);
     assert.equal(dialog.confirm, false);
     assert.match(dialog.refusal, /the plan could not be read: .*fleet\.access/);
-    assert.doesNotMatch(dialog.text, /in the queue/);
+    assert.doesNotMatch(dialog.text, /can start now/);
     assert.equal(
       await browser.evaluate<boolean>(
         `Boolean(document.querySelector('dialog[open].start-run [data-action="start-run-copy"]'))`,
