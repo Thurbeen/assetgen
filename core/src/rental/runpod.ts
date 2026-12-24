@@ -260,9 +260,17 @@ export function runpod(options: RunpodOptions): Provider {
     }),
 
     verify: guarded(async () => {
-      const path = "/pods?limit=1";
-      await read(PodList, "GET", path, await call("GET", path));
-      return `RunPod at ${base} accepted the key`;
+      const readable = [
+        ["/pods?limit=1", PodList],
+        ["/catalog/gpus", Type.Array(CatalogGpu)],
+        [`${SECRETS}?name=thurcast`, SecretList],
+      ] as const;
+      const asked = await Promise.allSettled(
+        readable.map(async ([path, shape]) => read(shape, "GET", path, await call("GET", path))),
+      );
+      const refused = asked.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as ProviderError] : []));
+      if (refused.length) throw new ProviderError(refused.map(({ message }) => message).join("; "), refused[0]?.status);
+      return `RunPod at ${base} accepted the key: it reads pods, the GPU catalogue and secrets. Only a run shows whether it may create and delete them`;
     }),
   };
 }

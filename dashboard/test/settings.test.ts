@@ -47,7 +47,13 @@ function fakeProvider(): Promise<{ url: string; asked: string[]; server: Server 
     res.end(
       JSON.stringify(
         ok
-          ? { pods: [{ id: "pod-1", name: "someone-elses" }], pagination: { nextCursor: null, hasNextPage: false } }
+          ? req.url?.startsWith("/v2/catalog")
+            ? []
+            : {
+                pods: [{ id: "pod-1", name: "someone-elses" }],
+                pagination: { nextCursor: null, hasNextPage: false },
+                secrets: [],
+              }
           : { error: "unauthorized" },
       ),
     );
@@ -199,10 +205,15 @@ describe("the Settings page's server", () => {
     assert.equal((await post("rental-key", {})).status, 400);
   });
 
-  test("Test lists pods with the stored key on the settings file's base URL and nothing else", async () => {
+  test("Test only reads, with the stored key on the settings file's base URL", async () => {
     const res = await post("rental-test", {});
     assert.equal(res.status, 200);
-    assert.deepEqual(provider.asked, [`GET /v2/pods?limit=1000 Bearer ${KEY}`]);
+    assert.deepEqual(
+      [...provider.asked].sort(),
+      ["/v2/account/secrets?name=thurcast", "/v2/catalog/gpus", "/v2/pods?limit=1"].map(
+        (path) => `GET ${path} Bearer ${KEY}`,
+      ),
+    );
     assert.equal(JSON.stringify(await res.json()).includes(KEY), false);
   });
 

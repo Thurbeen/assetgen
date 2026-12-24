@@ -133,15 +133,14 @@ function storeExists(config: Config) {
   if (!existsSync(config.store)) throw new Refused(409, `the store ${config.store} does not exist`);
 }
 
-async function listPods(config: Config, env: NodeJS.ProcessEnv) {
+async function testKey(config: Config, env: NodeJS.ProcessEnv) {
   const found = await lookupRentalKeyAsync(env);
   if (found.status !== "found") throw new Refused(409, "no key is stored in the keychain: save one first");
   const apiKey = found.key;
   const baseUrl =
     (existsSync(config.store) ? readSettings(config.store).rentals?.baseUrl : undefined) ?? RUNPOD_BASE_URL;
   try {
-    const pods = await runpod({ baseUrl, apiKey }).listInstances();
-    return { ok: true, message: `RunPod accepted the key and lists ${pods.length} pods` };
+    return { ok: true, message: await runpod({ baseUrl, apiKey }).verify() };
   } catch (error) {
     throw new Refused(502, `RunPod refused the test: ${(error as Error).message}`);
   }
@@ -222,7 +221,7 @@ export async function settingsAction(
       );
     return done("fleet", () => switchFleet(dashboard, body, env));
   }
-  if (action === "rental-test") return done("rental-test", () => listPods(config, env));
+  if (action === "rental-test") return done("rental-test", () => testKey(config, env));
   if (action.startsWith("rental/"))
     return done(`rental-${action.split("/").at(-1)}`, () =>
       rentalAction(config, action.slice("rental/".length), body, env),

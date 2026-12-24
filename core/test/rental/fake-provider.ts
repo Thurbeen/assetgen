@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 
 export type FakeBehaviour = {
+  forbidden_reads: string[];
   refuse_create?: { status: number; detail: string };
   start_delay_ms: number;
   never_start: boolean;
@@ -82,6 +83,7 @@ const CREATE_FIELDS = new Set([
 ]);
 
 const behaviour: FakeBehaviour = {
+  forbidden_reads: [],
   start_delay_ms: 0,
   never_start: false,
   interrupt_status: "EXITED",
@@ -346,6 +348,8 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   if (request.headers.authorization !== `Bearer ${API_KEY}`)
     return problem(response, 401, "Unauthorized", "missing or invalid API key");
   const path = url.pathname.replace(/^\/v2/, "");
+  if (request.method === "GET" && behaviour.forbidden_reads.some((area) => path.startsWith(area)))
+    return problem(response, 403, "Forbidden", `this token may not read ${path}`);
   const podId = path.match(/^\/pods\/([^/]+)$/)?.[1];
   const gpuId = path.match(/^\/catalog\/gpus\/([^/]+)$/)?.[1];
   if (request.method === "POST" && path === "/pods") {

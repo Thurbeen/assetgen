@@ -54,6 +54,19 @@ test("the adapter follows the list's cursor to the last page", async (t) => {
   assert.equal((await fake.state()).requests.filter((sent) => sent.method === "GET").length, 3);
 });
 
+test("the key test names every area a run reads that the key may not", async (t) => {
+  const fake = await startProvider(t, { forbidden_reads: ["/catalog", "/account/secrets"] });
+  await assert.rejects(
+    runpod({ baseUrl: fake.url, apiKey: "test-key" }).verify(),
+    (error: unknown) =>
+      error instanceof ProviderError &&
+      /may not read \/catalog\/gpus/.test(error.message) &&
+      /may not read \/account\/secrets/.test(error.message),
+  );
+  const whole = await startProvider(t);
+  assert.match(await runpod({ baseUrl: whole.url, apiKey: "test-key" }).verify(), /accepted the key/);
+});
+
 test("the adapter reads the price of one GPU of a type for the cloud it is asked about", async (t) => {
   const fake = await startProvider(t);
   const provider = runpod({ baseUrl: fake.url, apiKey: "test-key" });
