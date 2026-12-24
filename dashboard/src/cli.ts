@@ -17,11 +17,12 @@ import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
 import { configPath, loadDashboard } from "./config.ts";
-import { CORE_COMMANDS, releaseOf } from "./core-commands.ts";
+import { CORE_COMMANDS } from "./core-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
 import { Refused } from "./review.ts";
 import { gateLines, locatedSteps, picturedGates, stepLines } from "./pictures.ts";
+import { commandIn } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { type Status, statusLines } from "./status.ts";
@@ -76,6 +77,17 @@ export const OPTIONS = {
   text: { type: "boolean" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
+
+const TAKEN_BY: Record<string, string[]> = {
+  "dry-run": ["batch run"],
+  hold: ["batch add", "final queue"],
+  list: ["final queue"],
+  asset: ["final queue"],
+  gpu: ["final queue"],
+  "max-cost": ["final queue"],
+  revision: ["final queue"],
+  "as-written": ["final queue"],
+};
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
 
@@ -212,12 +224,12 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch add": {
     usage: "batch add FILE",
-    help: "check a batch file and put it in the queue; --hold queues it on hold, over any agent cap: nothing of it runs until a person releases it",
+    help: "check a batch file and put it in the queue; --hold queues it on hold, over any agent cap: nothing of it runs until it is released with batch resume, which is held to the agent cap",
     run: (call) => {
       const file = call.args[0] as string;
       if (call.values.hold) {
         const { batch, state } = queueOnHold(store(call), jsonFile(file), file);
-        return { added: batch.name, state, release: releaseOf(batch.name) };
+        return { added: batch.name, state, release: commandIn(call.scope(), `batch resume ${batch.name}`) };
       }
       const entry = queueBatch(store(call), jsonFile(file), file, call.scope().agentTask);
       return { added: entry.batch.name, state: entry.state };
@@ -230,7 +242,7 @@ export const COMMANDS: Record<string, Command> = {
     help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them; with --wait-for-gpu the run waits for a GPU type the provider has none of; --dry-run says what would start, what it would rent and cost against each limit, and what would refuse it, and does none of it",
     run: (call): DryRunReport | ReturnType<typeof runLocally> =>
       call.values["dry-run"]
-        ? dryRunOf(call.scope().config, call.args[0])
+        ? dryRunOf(call.scope(), call.args[0])
         : runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
             waitForGpu: call.values["wait-for-gpu"] ?? false,
           }),
@@ -753,6 +765,13 @@ export async function main(argv: string[]): Promise<number> {
   }
   const [fewest, most] = arity(command.usage);
   if (args.length < fewest || args.length > most) return fail(asJson, `usage: ${NAME} ${command.usage}`, EXIT_USAGE);
+  const strayFlag = Object.keys(values).find((flag) => TAKEN_BY[flag] && !TAKEN_BY[flag].includes(name));
+  if (strayFlag)
+    return fail(
+      asJson,
+      `${name} does not take --${strayFlag}: it is for ${TAKEN_BY[strayFlag]?.join(" and ")}`,
+      EXIT_USAGE,
+    );
   try {
     const result = await command.run({ args, values, scope: scopeOf(values) });
     console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));

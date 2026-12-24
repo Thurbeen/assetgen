@@ -11,33 +11,41 @@ import { jsonFile } from "./input.ts";
 import { absolute } from "./pictures.ts";
 import { checkDraft } from "./pipeline.ts";
 import { Refused } from "./review.ts";
+import { commandIn, storeOf } from "./scope.ts";
 
 const wrongUsage = (message: string): never => {
   throw new Refused(400, message);
 };
 
-export const releaseOf = (batch: string) => `${NAME} batch resume ${batch}`;
-
-type Spend = RentalsReport & { not_deleted: string[] };
+type Spend = RentalsReport & { not_deleted: string[]; watchdog: string };
 
 const isUp = ({ state }: RentalInstance) => state !== "deleted";
 
 const HEADING_WIDTH = 14;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
 
-const machineRow = (machine: RentalInstance) =>
+const machineRow = (machine: RentalInstance, watchdogCommand: string) =>
   row(
     isUp(machine) ? "not deleted" : "machine",
     `${machine.name}  ${machine.gpu_type} for ${machine.batch}, ${usd(machine.cost)}${
       isUp(machine)
         ? machine.forgotten
-          ? ` so far, and no run uses it: ${NAME} rental watchdog deletes it`
+          ? ` so far, and no run uses it: ${watchdogCommand} deletes it`
           : " so far, in use by a run"
         : ", deleted"
     }`,
   );
 
-function spendLines({ enabled, ceiling, spent, remaining, accounts, instances, unreadable }: Spend): string[] {
+function spendLines({
+  enabled,
+  ceiling,
+  spent,
+  remaining,
+  accounts,
+  instances,
+  unreadable,
+  watchdog: watchdogCommand,
+}: Spend): string[] {
   const limit =
     ceiling === null ? "spent, no ceiling" : `spent of ${usd(ceiling)}, ${usd(Math.max(0, remaining ?? 0))} remains`;
   return [
@@ -48,7 +56,7 @@ function spendLines({ enabled, ceiling, spent, remaining, accounts, instances, u
         `${account.id}  ${usd(account.spent)}${account.ceiling === null ? "" : ` of ${usd(account.ceiling)}`}${account.enabled ? "" : ", disabled"}`,
       ),
     ),
-    ...instances.map(machineRow),
+    ...instances.map((machine) => machineRow(machine, watchdogCommand)),
     ...unreadable.map((file) => row("unknown", `${file} cannot be read: its machine may still be up`)),
   ];
 }
@@ -59,17 +67,31 @@ type LocatedReport = Omit<FinalReport, "images"> & { images: (FinalReport["image
 export const CORE_COMMANDS: Record<string, Command> = {
   "final queue": {
     usage: "final queue",
-    help: "queue one rented batch of concept images: one per row of --list FILE, or else one per picked preview of each --asset ID (repeats) or of all. Also --gpu TYPE, --max-cost USD, --revision SHA, --as-written; --hold rents nothing until a person releases it",
+    help: "queue one rented batch of concept images: one per row of --list FILE, or else one per picked preview of each --asset ID (repeats) or of all. Also --gpu TYPE, --max-cost USD, --revision SHA, --as-written; --hold rents nothing until it is released with batch resume, which is held to the agent cap",
     run: async ({ values, scope }) => {
       const { config, agentTask } = scope();
       const project = config.project ?? GENERIC_PROJECT;
       const queued = await queueFinalImages(config.store, { ...values, project }, agentTask, wrongUsage);
-      return values.hold ? { ...queued, release: releaseOf(queued.added) } : queued;
+      return {
+        ...queued,
+        dry_run: commandIn(scope(), `batch run ${queued.added} --dry-run`),
+        ...(values.hold ? { release: commandIn(scope(), `batch resume ${queued.added}`) } : {}),
+      };
     },
-    line: ({ added, assets, release }: { added: string; assets: string[]; release?: string }) =>
+    line: ({
+      added,
+      assets,
+      dry_run,
+      release,
+    }: {
+      added: string;
+      assets: string[];
+      dry_run: string;
+      release?: string;
+    }) =>
       [
         `batch ${added}: ${assets.length} final images${release ? `, on hold: ${release} releases it` : ""}`,
-        `its cost: ${NAME} batch run ${added} --dry-run`,
+        `its cost: ${dry_run}`,
       ].join("\n"),
   },
   "final report": {
@@ -93,8 +115,12 @@ export const CORE_COMMANDS: Record<string, Command> = {
     usage: "rental spend",
     help: "what rented machines cost against the ceiling, per account and per machine, and the machines with no deletion on record",
     run: ({ scope }): Spend => {
-      const report = rentalsReport(scope().config.store);
-      return { ...report, not_deleted: report.instances.filter(isUp).map(({ name }) => name) };
+      const report = rentalsReport(storeOf(scope()));
+      return {
+        ...report,
+        not_deleted: report.instances.filter(isUp).map(({ name }) => name),
+        watchdog: commandIn(scope(), "rental watchdog"),
+      };
     },
     line: (spend: Spend) => spendLines(spend).join("\n"),
   },
@@ -102,8 +128,7 @@ export const CORE_COMMANDS: Record<string, Command> = {
     usage: "rental watchdog",
     help: "delete the rented machines of this store that outlived the batch that created them; a machine a run still uses is kept, and exit 1 means the provider could not be asked or a deletion failed",
     run: ({ scope }) => {
-      const { config, env } = scope();
-      return watchdog(config.store, env, (message) => console.error(`${NAME}: ${message}`));
+      return watchdog(storeOf(scope()), scope().env, (message) => console.error(`${NAME}: ${message}`));
     },
     line: (watched: Watched) => watchdogLines(watched).join("\n"),
     failed: (watched: Watched) => !watched.ok,
@@ -111,7 +136,7 @@ export const CORE_COMMANDS: Record<string, Command> = {
   "store verify": {
     usage: "store verify",
     help: "recompute the sha256 of every file a manifest names; exit 1 when a file is missing or differs, or a manifest breaks the contract",
-    run: ({ scope }) => verifyStore(scope().config.store),
+    run: ({ scope }) => verifyStore(storeOf(scope())),
     line: (report: VerifyReport) => reportLines(report).join("\n"),
     failed: (report: VerifyReport) => !report.ok,
   },

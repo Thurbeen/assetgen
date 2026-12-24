@@ -2,7 +2,7 @@ import type { Stop } from "../documents.ts";
 import { addToQueue, readQueue } from "./queue.ts";
 import type { QueueEntry } from "./schema.ts";
 
-export const HELD_FOR_RELEASE = "queued on hold: a person releases it";
+export const HELD_FOR_RELEASE = "queued on hold until it is released";
 
 export const heldForRelease = (): Stop => ({ reason: HELD_FOR_RELEASE, at: new Date().toISOString() });
 

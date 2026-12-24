@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_PIPELINE } from "../../core/src/pipeline.ts";
@@ -15,7 +15,8 @@ import {
   writeSettings,
 } from "../../core/test/rental/support.ts";
 import { crateManifest } from "../../core/test/fixture-store.ts";
-import { batch, stage, started } from "../../core/test/runner/support.ts";
+import { tryLock } from "../../core/src/runner/lock.ts";
+import { batch, stage, started, tempDir } from "../../core/test/runner/support.ts";
 import type { DryRunReport } from "../src/dry-run.ts";
 import type { Status } from "../src/status.ts";
 import {
@@ -123,7 +124,7 @@ describe("batch run --dry-run says what a run would do and does none of it", () 
     assert.equal(plan.projected_cost, projectedCost(2));
     assert.equal(plan.ceiling, 5);
     assert.ok(Math.abs(plan.spent - 0.6) < 0.01, String(plan.spent));
-    assert.match(plan.would_refuse ?? "", /shapes is on hold.*thurcast batch resume shapes/);
+    assert.match(plan.would_refuse ?? "", /shapes is stopped \(queued on hold.*thurcast batch resume shapes/);
     const said = lines(at, "batch", "run", "shapes", "--dry-run");
     assert.match(
       said,
@@ -136,6 +137,109 @@ describe("batch run --dry-run says what a run would do and does none of it", () 
     );
     assert.deepEqual(snapshot(at.world.store), before);
     assert.deepEqual(creations(await provider.state()), []);
+  });
+});
+
+describe("a dry run agrees with the run that follows it", () => {
+  const ran = (at: Side, ...args: string[]) =>
+    JSON.parse(thurcast(at, "batch", "run", ...args, "--json").stdout) as { ran: number; refused: { batch: string }[] };
+
+  test("a redo of a done batch is planned, and the run starts it", () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern"]);
+    assert.equal(ran(at).ran, 1);
+    assert.match(answer<DryRunReport>(at, "batch", "run", "--dry-run").would_refuse ?? "", /no job in the queue can/);
+    answer(at, "review", "redo", "lantern", "r1", "concept", "--comment", "rounder");
+    for (const only of [["props"], []]) {
+      const plan = answer<DryRunReport>(at, "batch", "run", ...only, "--dry-run");
+      assert.deepEqual([plan.jobs, plan.would_refuse], [1, null]);
+    }
+    assert.equal(ran(at, "props").ran, 1);
+  });
+
+  test("a rented batch that is refused is a problem of that batch and stops no other", () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern"]);
+    answer(at, "batch", "add", fileOf("shapes.json", rentedBatch("shapes", ["crate"])), "--hold");
+    writeSettings(at.world, { enabled: false, agentCap: 9 } as Parameters<typeof writeSettings>[1]);
+    const entry = join(at.world.store, "_pipeline", "queue", "shapes.json");
+    const { stop: _, ...held } = JSON.parse(readFileSync(entry, "utf8"));
+    writeFileSync(entry, JSON.stringify({ ...held, state: "queued" }));
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.deepEqual([plan.jobs, plan.would_refuse], [1, null]);
+    assert.match(plan.problems.join("\n"), /batch shapes is refused: .*rentals\.enabled is not true/);
+    const report = ran(at);
+    assert.deepEqual([report.ran, report.refused.map(({ batch }) => batch)], [1, ["shapes"]]);
+  });
+
+  test("a batch over its limit starts none of its rented jobs and says why", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, agentCap: 9 } as object));
+    const file = fileOf("dear.json", limited("dear", 0.01));
+    answer(at, "batch", "add", file, "--hold");
+    const entry = join(at.world.store, "_pipeline", "queue", "dear.json");
+    const { stop: _, ...held } = JSON.parse(readFileSync(entry, "utf8"));
+    writeFileSync(entry, JSON.stringify({ ...held, state: "queued" }));
+    const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.equal(plan.jobs, 0);
+    assert.match(plan.would_refuse ?? "", /the limit of batch dear is \$0\.0100/);
+  });
+
+  test("a GPU another program holds is a wait, not a refusal", async () => {
+    const at = emptyProject();
+    queueLocal(at, "props", ["lantern"]);
+    const gpu = await tryLock(at.world.env.THURCAST_GPU_LOCK ?? "", "test");
+    assert.ok("release" in gpu);
+    try {
+      const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+      assert.deepEqual([plan.jobs, plan.would_refuse], [1, null]);
+      assert.match(plan.problems.join("\n"), /holds this machine's GPU/);
+    } finally {
+      await gpu.release();
+    }
+  });
+});
+
+describe("a flag, a project or a store a command cannot use is never passed over", () => {
+  test("a command refuses the flags of another one, and does nothing", () => {
+    const at = emptyProject();
+    const file = fileOf("props.json", batch(at.world, "props", ["lantern"], [stage("concept")]));
+    for (const words of [
+      ["batch", "add", file, "--dry-run"],
+      ["rental", "watchdog", "--dry-run"],
+      ["batch", "run", "--hold"],
+    ]) {
+      const { code, error } = refusal(at, ...words);
+      assert.equal(code, 2, words.join(" "));
+      assert.match(error, /does not take --(dry-run|hold)/);
+    }
+    assert.deepEqual(answer<{ batches: unknown[] }>(at, "batch", "list").batches, []);
+  });
+
+  test("the command that comes next names a project that is not the first", () => {
+    const at = emptyProject();
+    const second = tempDir("second-store");
+    answer(at, "project", "create", "second", "--name", "Second", "--profile", "generic", "--store", second);
+    const file = fileOf("props.json", batch(at.world, "props", ["lantern"], [stage("concept")]));
+    const { release } = answer<{ release: string }>(at, "batch", "add", file, "--hold", "--project", "second");
+    assert.equal(release, "thurcast batch resume props --project second");
+    const plan = answer<DryRunReport>(at, "batch", "run", "props", "--dry-run", "--project", "second");
+    assert.match(plan.would_refuse ?? "", /thurcast batch resume props --project second/);
+  });
+
+  test("a store folder that is gone is refused by name", () => {
+    const at = emptyProject();
+    rmSync(at.world.store, { recursive: true });
+    for (const words of [
+      ["store", "verify"],
+      ["batch", "run", "--dry-run"],
+      ["rental", "spend"],
+      ["rental", "watchdog"],
+    ]) {
+      const { code, error } = refusal(at, ...words);
+      assert.equal(code, 1, error);
+      assert.match(error, /the store .* cannot be found.*thurcast settings set store PATH/);
+    }
   });
 });
 
@@ -153,7 +257,7 @@ describe("batch add --hold queues a batch that only a release starts", () => {
         name: "props",
         stages: { done: 0, failed: 0, total: 1 },
         standing: "on hold",
-        reason: "queued on hold: a person releases it",
+        reason: "queued on hold until it is released",
         next: "thurcast batch resume props",
       },
     ]);
@@ -180,11 +284,16 @@ describe("final images are queued and reported on the project of the config", ()
   test("final queue --hold prepares the paid batch and final report reads it", () => {
     const at = projectWithRules();
     const list = fileOf("images.json", { images: listed });
-    const queued = answer<{ added: string; assets: string[]; release: string }>(
+    const queued = answer(
       at,
       ...["final", "queue", "--list", list, "--revision", REVISION, "--max-cost", "1.5", "--hold"],
     );
-    assert.deepEqual(queued, { added: "final-1", assets: ["blue-lantern"], release: "thurcast batch resume final-1" });
+    assert.deepEqual(queued, {
+      added: "final-1",
+      assets: ["blue-lantern"],
+      dry_run: "thurcast batch run final-1 --dry-run",
+      release: "thurcast batch resume final-1",
+    });
     assert.equal(answer<Status>(at, "status").batches[0]?.standing, "on hold");
     const plan = answer<DryRunReport>(at, "batch", "run", "final-1", "--dry-run");
     assert.deepEqual(
