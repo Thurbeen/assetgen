@@ -214,6 +214,24 @@ describe("the Asset list tab", {
     );
   });
 
+  test("after a lost connection Create saves the typed text again, and a failed dismiss does not block it", async () => {
+    await listed();
+    const { id } = rowOf("storm-lamp");
+    await browser.evaluate(
+      `(() => { window.real = window.fetch; window.fetch = (url, init) => String(url).includes("proposals/edit") ? Promise.reject(new TypeError("lost")) : window.real(url, init); })()`,
+    );
+    await retype(`.list-row[data-row="${id}"] [name="prompt"]`, "A lamp on a hook");
+    await browser.clickAt(`.list-row[data-row="${id}"] [data-action="list-dismiss"]`);
+    await browser.until(`document.querySelector('.list-row[data-row="${id}"] [role="alert"]')`, "the reason");
+    await later(200);
+    await browser.evaluate("window.fetch = window.real");
+    await press("list-create");
+    await browser.until("document.querySelector('dialog[open]')", "the question");
+    await browser.clickAt('dialog[open] button[value="ok"]');
+    await browser.until("document.querySelectorAll('.list-row a[href*=\"asset=\"]').length === 2", "both assets");
+    assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
+  });
+
   test("text put back as it was does not hide a later change", async () => {
     await listed();
     const { id, prompt } = rowOf("storm-lamp");

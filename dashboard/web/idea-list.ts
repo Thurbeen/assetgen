@@ -191,19 +191,32 @@ function onScreen({ id }: Row): Shown | undefined {
   return { id, name: now("name"), kind: now("kind"), prompt: now("prompt"), entries };
 }
 
-const isRefused = ({ id, name, prompt }: Shown) =>
-  !name || !prompt || [...refusals.keys()].some((key) => key.startsWith(`${id} `));
+const WRITTEN = ["name", "prompt"] as const;
+const isUnsaved = (row: Shown) => WRITTEN.some((field) => !row[field] || typed.has(`${row.id} ${field}`));
+
+async function saveWhatIsTyped(shown: Shown[]) {
+  await saves.catch(() => undefined);
+  for (const row of shown)
+    for (const field of WRITTEN)
+      if (row[field] && typed.has(`${row.id} ${field}`)) {
+        typed.set(`${row.id} ${field}`, row[field]);
+        void save(row.id, { [field]: row[field] });
+      }
+  await saves.catch(() => undefined);
+}
 
 async function askAndCreate() {
   notCreated.clear();
   const shown = ticked()
     .map(onScreen)
     .filter((row) => row !== undefined);
-  await saves.catch(() => undefined);
-  if (shown.some(isRefused)) {
+  await saveWhatIsTyped(shown);
+  if (shown.some(isUnsaved)) {
     redraw();
     return notify("Correct the marked rows first, or untick them.", "error");
   }
+  for (const { id } of shown) forget(id);
+  redraw();
   if (!shown.length || !(await choose(question(shown), "Create"))) return;
   working = true;
   redraw();
