@@ -4852,9 +4852,14 @@ div.stage-col {
 }
 .rv {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px 320px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   gap: 14px;
-  height: max(440px, calc(100dvh - 300px));
+  min-height: max(440px, calc(100dvh - 300px));
+}
+@media (min-width: 901px) {
+  .rv:has(.rv-others) {
+    grid-template-columns: minmax(0, 1fr) 132px 320px;
+  }
 }
 .rv-stage,
 .rv-others button,
@@ -4936,6 +4941,10 @@ div.stage-col {
   align-content: start;
   overflow-y: auto;
   padding: 4px 0 0;
+}
+.rv .inbox-detail h2 {
+  font-size: 28px;
+  overflow-wrap: anywhere;
 }
 .rv-count {
   margin: 0;
@@ -5046,7 +5055,7 @@ div.stage-col {
 @media (max-width: 900px) {
   .rv {
     grid-template-columns: minmax(0, 1fr);
-    height: auto;
+    min-height: 0;
   }
   .rv-others,
   .rv-keys {

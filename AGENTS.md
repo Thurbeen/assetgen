@@ -24,4 +24,6 @@ The gate needs `just`, `uv`, Node 26 or later, `python3`, and for the desktop ap
 
 ## Skills
 
-- [.agents/skills/thurcast](.agents/skills/thurcast/SKILL.md): run the pipeline, inspect a stage's output, re-run a stage with new params.
+- [.agents/skills/thurcast](.agents/skills/thurcast/SKILL.md): drive thurcast from an agent's chat with the `thurcast` command. Its body holds the rules for every request, and `references/` one file per journey: troubleshoot, set up, direct the art, make images, review, 3D stages, rent.
+- A new capability needs a `thurcast` command and a line in the skill that names it: `dashboard/test/skills.test.ts` fails otherwise, unless the capability is listed there with the reason it has no command. The skill never gives a page click as the only way.
+- Another project installs the skill with the skills installer: `npx skills add Thurbeen/thurcast`.

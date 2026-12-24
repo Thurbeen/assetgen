@@ -1,0 +1,25 @@
+# The 3D stages
+
+## In a project
+
+- `thurcast batch add FILE` checks a batch file and queues it; `thurcast batch list --text` shows the queue.
+- `thurcast batch run [BATCH]` runs every job that can start. A job whose result exists is skipped. It exits 1 when a job failed or a batch was refused, and its report says which.
+- `thurcast batch stop BATCH --reason "why"` stops a batch and keeps its job folders; `thurcast batch resume BATCH` lets the next run start it again.
+- `thurcast batch stop-after BATCH [STAGE]` ends the run once that stage (default `shape`) is done; later stages stay on hold until `thurcast batch resume BATCH`.
+- One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.
+- A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
+- `thurcast board show --text` says where each asset is.
+
+## One asset in a work folder, without a project
+
+This loads the real models on this machine's GPU. Use it only when the person asks for one model outside a project. Concept images for ideas of a project are `thurcast asset create`, in [images.md](images.md).
+
+1. `thurcast asset new NAME --prompt "what it is" [--image concept.png] [--profile PROFILE] --run` creates `work/NAME/` under the current folder and runs every stage.
+2. Look before judging: `concept.png`, `concept_back.png`, `concept_left.png`, `concept_right.png`, then the renders `preview_front.png`, `preview_three_quarter.png`, `preview_side.png`, `preview_back.png`. When a render looks wrong, find the first stage whose image is wrong.
+3. Fix that stage and run on from it: `thurcast asset stage STAGE work/NAME --set STAGE.KEY=VALUE`, then `thurcast asset run work/NAME --from NEXT_STAGE`.
+   - concept: the prompt wording or `concept.seed`
+   - views: `views.seed`; the view prompts are in `asset.json` under `params.views`
+   - shape: `shape.seed`, `shape.steps`, `shape.guidance`
+   - game: `game.triangles`, `game.voxel` (a fraction of the height, 0 skips it), `game.smooth`, `game.texture_size`, `game.normal_map`, `game.outline` (metres, 0 off), `game.colours` (a flat palette of that many colours, 0 off), `game.posterize`, `game.view_sharpness`
+4. Helpers for a hard shape: `thurcast asset guide work/NAME` renders the raw shape as a grey guide for each view, so the next views run draws from it; `thurcast asset rig-pose work/NAME IMAGE --view front|back|left|right` sets an approved rest-pose image for a view, then run on from `cutout`; `thurcast asset inspect work/NAME --colour-by-height` colours the model to find a wrong part.
+5. `thurcast asset show work/NAME` gives each stage's status, metrics, time and VRAM. A failed stage names its log, `work/NAME/STAGE.log`.
