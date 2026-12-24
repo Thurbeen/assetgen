@@ -271,6 +271,19 @@ describe("Review one by one shows what a decision needs", {
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-held]').length"), 0);
   });
 
+  test("Space after a click on a thumbnail opens the compared picture in the viewer", async () => {
+    await open(REDONE);
+    await browser.clickAt(compare("earlier"));
+    await browser.until(`${LABEL}.includes("r1")`, "the earlier round");
+    const compared = await browser.evaluate(SHOWN);
+    await space();
+    await browser.until(VIEWER, "the viewer");
+    assert.equal(await browser.evaluate(SHOWN), compared);
+    await browser.key("Escape");
+    await browser.until(NO_VIEWER, "the page again");
+    await browser.key("Escape");
+  });
+
   test("Space presses Approve when the keyboard put the focus there", async () => {
     await open(FILLERS[0] as string);
     await browser.evaluate(`${NOTE_FIELD}.focus()`);

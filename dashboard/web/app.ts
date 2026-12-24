@@ -3146,7 +3146,8 @@ document.addEventListener("click", (event) => {
     handlePipelineAction(action, target)
   )
     return;
-  if (event.detail > 0 && target.closest(".rv-decide, .rv-film")) regions.main.focus({ preventScroll: true });
+  if (event.detail > 0 && target.closest(".rv-decide, .rv-film, .rv-source, [data-action=inbox-view]"))
+    regions.main.focus({ preventScroll: true });
   const box = state.lightbox;
   switch (action) {
     case "style-propose":

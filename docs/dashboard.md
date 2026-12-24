@@ -204,7 +204,7 @@ To compare in place, click the thumbnail of the subject or of the earlier round:
 | --- | --- |
 | `←` `→` | Move along the list |
 | `C`, held | Show the earlier round, or the subject when there is none |
-| `Space` | Open the picture at full size; `Escape` closes it |
+| `Space` | Open the picture at full size; `Escape` closes it. When `Tab` put the focus on a button, press that button |
 | `A` | Approve |
 | `R` | Put the cursor in the redo note |
 | `Z` | Undo the last decision |
