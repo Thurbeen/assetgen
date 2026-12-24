@@ -42,6 +42,9 @@ const PINS_CHANGED: Record<"proposed" | "confirmed", string> = {
   confirmed: "The ideas that lead changed since this was confirmed. Draft a new direction to use them.",
 };
 
+const LEADS_MOVED =
+  "The ideas that lead changed while you confirmed. Your text is kept as a proposal: look at it again, then confirm it.";
+
 let base = "";
 let found: Directions | undefined;
 let unreadable = "";
@@ -120,6 +123,7 @@ async function change(work: () => Promise<Answer<unknown>>, focusAfter = ".direc
   if (!body) refused = why;
   redraw();
   if (body) focusOn(focusAfter);
+  else if (document.activeElement === document.body) focusOn(".direction-card, .empty-state .btn");
 }
 
 const propose = (rules: Rules) => write<Version>("/api/direction/propose", rules);
@@ -136,7 +140,7 @@ async function draft(): Promise<Answer<unknown>> {
   const res = await fetch(`${base}/api/direction/draft`);
   const rules = (await res.json().catch(() => ({}))) as Rules & { error?: string };
   if (!res.ok) return { status: res.status, why: rules.error ?? `The dashboard answered ${res.status}.` };
-  return proposeAndEdit(rules);
+  return propose(rules);
 }
 
 function changedRules(): Rules | undefined {
@@ -149,9 +153,9 @@ function changedRules(): Rules | undefined {
   return same ? undefined : rules;
 }
 
-async function confirm() {
+async function confirm(version: number) {
   const rules = changedRules();
-  const version = found?.waiting?.version;
+  const shown = JSON.stringify(pinned());
   refused = rules ? problemWith(rules) : "";
   if (refused) return redraw();
   const agreed = await choose(
@@ -161,20 +165,39 @@ async function confirm() {
   if (!agreed) return;
   await change(async () => {
     if (!rules) {
-      const decided = await decide(version ?? 0, "confirmed");
+      const decided = await decide(version, "confirmed");
       if (decided.body) edited = undefined;
       return decided;
     }
     const proposed = await propose(rules);
     if (!proposed.body) return proposed;
     edited = undefined;
+    if (JSON.stringify(proposed.body.references) !== shown) return { status: proposed.status, why: LEADS_MOVED };
     return decide(proposed.body.version, "confirmed");
   });
   if (!refused) notify(`Direction v${found?.in_force?.version} is in force for new images.`);
 }
 
+async function stopEditing() {
+  if (
+    changedRules() &&
+    !(await choose(
+      "<h3>Drop your changes?</h3><p>What you typed is not saved. The proposal stays as it was.</p>",
+      "Drop them",
+    ))
+  )
+    return;
+  edited = undefined;
+  refused = "";
+  redraw();
+  focusOn(".direction-card");
+}
+
 export function initIdeaDirection(options: { base: string; toast: (message: string, tone?: string) => void }) {
   ({ base, toast: notify } = options);
+  addEventListener("beforeunload", (event) => {
+    if (edited && changedRules()) event.preventDefault();
+  });
   document.addEventListener("input", ({ target }) => {
     if (!edited || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     const { directionField: field, colour } = target.dataset;
@@ -196,12 +219,7 @@ export function handleDirectionAction(action: string | undefined, target: HTMLEl
       redraw();
       focusOn("#direction-style");
     },
-    "direction-edit-stop": () => {
-      edited = undefined;
-      refused = "";
-      redraw();
-      focusOn(".direction-card");
-    },
+    "direction-edit-stop": () => void stopEditing(),
     "direction-colour-add": () => {
       edited?.palette.push({ ...NEW_COLOUR });
       redraw();
@@ -212,8 +230,8 @@ export function handleDirectionAction(action: string | undefined, target: HTMLEl
       redraw();
       focusOn('[data-action="direction-colour-add"]');
     },
-    "direction-confirm": () => void confirm(),
-    "direction-dismiss": () => waiting && void change(() => decide(waiting.version, "dismissed"), ".direction-now"),
+    "direction-confirm": () => void confirm(value),
+    "direction-dismiss": () => void change(() => decide(value, "dismissed"), ".direction-now"),
     "direction-again": () => {
       const earlier = versions.find(({ version }) => version === value);
       if (earlier) void change(() => propose(earlier.rules));
@@ -227,8 +245,8 @@ export function handleDirectionAction(action: string | undefined, target: HTMLEl
 const personOr = (by: string | undefined) => (by === "owner" ? "you" : (by ?? "someone"));
 const dayOf = (at: string | undefined) =>
   at ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
-const button = (action: string, label: string, tone = "", off = working || blockedBy() !== "") =>
-  `<button type="button" class="btn${tone ? ` ${tone}` : ""}" data-action="direction-${action}"${off ? " disabled" : ""}>${label}</button>`;
+const button = (action: string, label: string, tone = "", off = working || blockedBy() !== "", value?: number) =>
+  `<button type="button" class="btn${tone ? ` ${tone}` : ""}" data-action="direction-${action}"${value === undefined ? "" : ` data-value="${value}"`}${off ? " disabled" : ""}>${label}</button>`;
 
 const isReady = () => ideas().some(({ state }) => state === "ready");
 
@@ -241,10 +259,10 @@ function mainAction(): string {
       : found?.waiting
         ? ["confirm", `Confirm direction v${found.waiting.version}`]
         : ["change", "Change the direction"];
-  return `${button(action, label, why ? "approve main-action" : "approve", working || why !== "")}${why ? `<p class="action-reason muted">${esc(why)}</p>` : ""}`;
+  return `${button(action, label, why ? "approve main-action" : "approve", working || why !== "", found?.waiting?.version)}${why ? `<p class="action-reason muted">${esc(why)}</p>` : ""}`;
 }
 
-const needsDraft = () => !edited && found?.pins_changed === true;
+const needsDraft = () => !edited && found?.pins_changed === true && (isReady() || found.waiting !== null);
 
 function leads(references: Version["references"], page: string): string {
   if (!references.length)
@@ -295,6 +313,13 @@ function fields({ style, palette, do: wanted, dont }: Edited): Record<Exclude<Pa
 const pinned = (): Version["references"] =>
   ideas().flatMap(({ id, pinned: leading, picture }) => (leading && picture ? [{ id, sha256: picture.sha256 }] : []));
 
+function changedMeanwhile({ from }: Edited): string {
+  const latest = found?.versions.at(-1);
+  if (!latest || (latest.version === from && latest.state === "proposed")) return "";
+  const by = personOr(latest.state === "proposed" ? latest.proposed_by : latest.decided_by);
+  return `v${latest.version} was ${latest.state} by ${by} while you were editing. Confirming puts your text in force instead.`;
+}
+
 function card(shown: Version, page: string): string {
   const { rules } = shown;
   const references = edited ? pinned() : shown.references;
@@ -317,9 +342,8 @@ function card(shown: Version, page: string): string {
   const part = (name: Part, label: string, content: string) =>
     `<section class="direction-part" data-part="${name}"><h3>${label}${differs(name) ? ` <span class="is-changed">changed from v${before?.version}</span>` : ""}</h3>${content}</section>`;
   const proposed = shown.state === "proposed";
-  const newer = edited && found?.waiting && found.waiting.version !== edited.from ? found.waiting : undefined;
-  const notice = newer
-    ? `v${newer.version} was proposed by ${personOr(newer.proposed_by)} while you were editing. Confirming keeps your text; Stop editing shows theirs.`
+  const notice = edited
+    ? changedMeanwhile(edited)
     : needsDraft()
       ? PINS_CHANGED[proposed ? "proposed" : "confirmed"]
       : "";
@@ -327,7 +351,7 @@ function card(shown: Version, page: string): string {
   const acts = edited
     ? button("edit-stop", "Stop editing", "ghost", working)
     : proposed
-      ? `${needsDraft() ? "" : button("edit", "Edit before confirming")}${button("dismiss", "Dismiss", "ghost")}`
+      ? `${needsDraft() ? "" : button("edit", "Edit before confirming")}${button("dismiss", "Dismiss", "ghost", working || blockedBy() !== "", shown.version)}`
       : "";
   return `<section class="direction-card" tabindex="-1" aria-label="Direction v${shown.version}"><header><h2>${edited ? "Your changes" : `Direction v${shown.version}`}</h2>${edited ? "" : `<span class="badge state-chip s-${chip[0]}">${chip[1]}</span><span class="muted">${proposed ? `proposed by ${esc(personOr(shown.proposed_by))} · ${dayOf(shown.proposed_at)}` : `confirmed by ${esc(personOr(shown.decided_by))} · ${dayOf(shown.decided_at)}`}</span>`}</header>
     ${notice ? `<p class="direction-notice" role="status">${esc(notice)}</p>` : ""}${refusal()}
@@ -395,9 +419,11 @@ export function directionTab(page: string, loading: string): { tools: string; bo
 }
 
 export function directionInSettings(page: string): string {
-  const current = found?.in_force;
+  if (!found || unreadable)
+    return `<div class="answer"><span class="dim">Direction</span><span>${unreadable ? esc(`It could not be read: ${unreadable}`) : "Loading…"}</span></div>`;
+  const current = found.in_force;
   const style = current
     ? `<b>v${current.version}</b> ${esc(current.rules.style)}`
     : "None confirmed: the project's own style text is used.";
-  return `<div class="answer"><span class="dim">Direction</span><span>${style} <a data-nav href="${page}?tab=direction">${current ? "Open the direction" : "Set a direction"}</a></span></div>`;
+  return `<div class="answer"><span class="dim">Direction</span><div><p>${style}</p><a class="btn ghost" data-nav href="${page}?tab=direction">${current ? "Open the direction" : "Set a direction"}</a></div></div>`;
 }

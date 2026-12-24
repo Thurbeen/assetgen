@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decideDirection, proposeDirection } from "../../src/references/direction.ts";
+import { decideDirection, proposeDirection, tokensOver } from "../../src/references/direction.ts";
 import { draftDirection } from "../../src/references/draft.ts";
 import { addReference } from "../../src/references/library.ts";
 import { makeWorld } from "../runner/support.ts";
@@ -49,5 +49,29 @@ test("a draft from a long style text is short enough to be proposed", async () =
   const { store } = makeWorld();
   for (const hex of ["#c82828", "#19827d", "#ebcd3c", "#325ac8", "#f5f5f5", "#141414"]) await lead(store, hex);
   const draft = await draftDirection(store, project("Loud, bright, odd. ".repeat(60)));
-  assert.ok((await proposeDirection(store, draft, "owner")).version, "1");
+  assert.equal((await proposeDirection(store, draft, "owner")).version, 1);
 });
+
+test("a draft gives up colours before it gives up the style or the rules in force", async () => {
+  const { store } = makeWorld();
+  const eightTimes = (rule: string) => ({ style: "Painted wood.", palette: [], do: Array(8).fill(rule), dont: [] });
+  let rule = "Round every corner";
+  while (tokensOver(eightTimes(`${rule} again`)) <= 0) rule = `${rule} again`;
+  const rules = eightTimes(rule);
+  await inForce(store, rules);
+  for (const hex of ["#c82828", "#19827d", "#ebcd3c"]) await lead(store, hex);
+  const draft = await draftDirection(store, project("Plain."));
+  assert.deepEqual([draft.style, draft.do], [rules.style, rules.do]);
+  assert.equal((await proposeDirection(store, draft, "owner")).version, 2);
+});
+
+for (const [what, style] of [
+  ["a blank style text", "  "],
+  ["a long style text with no spaces inside", ` ${"wood".repeat(300)}`],
+])
+  test(`${what} still gives a draft that can be proposed`, async () => {
+    const { store } = makeWorld();
+    await lead(store, "#c82828");
+    const draft = await draftDirection(store, project(style));
+    assert.equal((await proposeDirection(store, draft, "owner")).version, 1);
+  });

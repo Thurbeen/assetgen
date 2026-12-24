@@ -1,3 +1,4 @@
+import { GENERIC_PROJECT } from "../project/generic.ts";
 import sharp from "sharp";
 import type { ProjectConfig } from "../project/schema.ts";
 import { type DirectionRules, LIMITS, type Reference } from "../schema/references.ts";
@@ -7,6 +8,7 @@ import { readLibrary, referencePath } from "./library.ts";
 const SAMPLE_SIDE = 48;
 const PALETTE_SIZE = 6;
 const FEWEST_COLOURS = 3;
+const SHORT_STYLE = 200;
 const LEAST_DISTANCE = 60;
 const CHANNEL_STEP = 32;
 
@@ -75,8 +77,10 @@ const wholeWords = (text: string, most: number) =>
 function shortEnough(rules: DirectionRules): DirectionRules {
   if (tokensOver(rules) <= 0) return rules;
   const { style, palette } = rules;
-  if (palette.length > FEWEST_COLOURS) return shortEnough({ ...rules, palette: palette.slice(0, -1) });
-  return shortEnough({ ...rules, style: wholeWords(style, style.length - 1) });
+  const shorter = wholeWords(style, style.length - 1);
+  if (palette.length > FEWEST_COLOURS || (palette.length && style.length <= SHORT_STYLE))
+    return shortEnough({ ...rules, palette: palette.slice(0, -1) });
+  return shorter ? shortEnough({ ...rules, style: shorter }) : rules;
 }
 
 export async function draftDirection(store: string, project: ProjectConfig): Promise<DirectionRules> {
@@ -87,7 +91,7 @@ export async function draftDirection(store: string, project: ProjectConfig): Pro
   const current = inForce(readDirections(store))?.rules;
   const sampled = mostUsed(pixels.flat()).map((colour) => ({ name: nameOf(colour), hex: hexOf(colour) }));
   return shortEnough({
-    style: wholeWords(current?.style ?? project.style.concept, LIMITS.style),
+    style: wholeWords((current?.style ?? project.style.concept).trim() || GENERIC_PROJECT.style.concept, LIMITS.style),
     palette: sampled.length ? sampled : (current?.palette ?? []),
     do: current?.do ?? [],
     dont: current?.dont ?? [],

@@ -222,6 +222,76 @@ describe("the Direction tab", {
     await browser.until(`/v1/.test(${TAB})`, "the Direction tab");
   });
 
+  test("a new draft over a direction in force marks what it changes before it is edited", async () => {
+    await confirm(RULES);
+    await lead("Ember", "#c82828");
+    await openTab(`document.querySelector('${button("draft")}')`);
+    await browser.clickAt(button("draft"));
+    await browser.until("document.querySelector('[data-part=palette] .is-changed')", "the mark on the palette");
+    assert.equal(await browser.evaluate("document.querySelector('#direction-style')"), null);
+  });
+
+  test("Dismiss decides the version on the page, never one that came since", async () => {
+    await lead("Lagoon", "#19827d");
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("dismiss")}')`);
+    assert.equal(await browser.evaluate(`document.querySelector('${button("dismiss")}').dataset.value`), "1");
+    await proposeDirection(store, { ...RULES, style: "Neon." }, "agent painter");
+    await browser.clickAt(button("dismiss"));
+    await browser.until(`document.querySelector('main [role="alert"]') || /Direction v2/.test(${MAIN})`, "the answer");
+    assert.equal(waiting(readDirections(store))?.version, 2);
+  });
+
+  test("my changes are not put in force with other leading ideas than the ones shown", async () => {
+    await lead("Lagoon", "#19827d");
+    const { id } = await lead("Ember", "#c82828");
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("edit")}')`);
+    await browser.clickAt(button("edit"));
+    await retype("#direction-style", "My own words.");
+    await browser.clickAt(button("confirm"));
+    await browser.until("document.querySelector('dialog[open]')", "the dialog");
+    await editReference(store, id, { pinned: false });
+    await browser.confirm("my words");
+    await browser.until(
+      `/lead changed/.test(document.querySelector('main [role="alert"]')?.textContent)`,
+      "the reason",
+    );
+    assert.equal(confirmed(), undefined);
+    assert.equal(waiting(readDirections(store))?.rules.style, "My own words.", "the text is kept as a proposal");
+    assert.notEqual(await browser.evaluate("document.activeElement.tagName"), "BODY");
+  });
+
+  test("typed changes are dropped only after a question", async () => {
+    await lead("Lagoon", "#19827d");
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("edit")}')`);
+    await browser.clickAt(button("edit"));
+    await retype("#direction-style", "My own words.");
+    await browser.clickAt(button("edit-stop"));
+    await browser.until("document.querySelector('dialog[open]')", "the question");
+    await browser.key("Escape");
+    await browser.until("!document.querySelector('dialog[open]')", "the dialog to close");
+    assert.equal(await browser.evaluate("document.querySelector('#direction-style').value"), "My own words.");
+    await browser.clickAt(button("edit-stop"));
+    await browser.confirm("dropping them");
+    await browser.until("!document.querySelector('#direction-style')", "the fields to go");
+  });
+
+  test("a direction in force can still be changed when no idea is ready any more", async () => {
+    const { id } = await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    await removeReference(store, id);
+    await openTab(`document.querySelector('${button("change")}')`);
+    assert.equal(await browser.evaluate(`document.querySelector('${button("change")}').disabled`), false);
+  });
+
+  test("Settings says when the direction cannot be read", async () => {
+    writeFileSync(join(store, DIRECTION_FILE), "{");
+    await browser.open(`${base}/p/orchard/settings/style`, `/could not be read/.test(${MAIN})`);
+    assert.doesNotMatch(await browser.evaluate<string>(MAIN), /None confirmed/);
+  });
+
   test("a phone shows the tab with no sideways scroll, and a leading idea opens from it", async () => {
     const idea: Reference = await lead("Lagoon", "#19827d");
     await proposeDirection(store, { ...RULES, style: "wordwithoutanyspace".repeat(20) }, "agent painter");

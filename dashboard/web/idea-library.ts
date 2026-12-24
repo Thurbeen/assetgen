@@ -105,7 +105,8 @@ export async function loadIdeas(): Promise<boolean> {
 }
 
 export const changesSoFar = () => changes;
-export const isBusy = () => writes > 0 || composing;
+const isPickingColour = () => document.activeElement?.matches("input[type=color]") === true;
+export const isBusy = () => writes > 0 || composing || isPickingColour();
 
 export async function write<Body>(path: string, body: unknown): Promise<Answer<Body>> {
   changes++;
