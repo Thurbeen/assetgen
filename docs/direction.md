@@ -96,7 +96,9 @@ thurcast asset create stag --kind creature --prompt "A stag" --subject 5b1e9c40d
 
 The Pose field appears in New asset and in Change once a subject is chosen. It is saved with the asset: the redraw, the side views, the [rig pose](rig.md) and the review checklist follow it. With `as-drawn`, the views keep the picked image's pose, and only the rig pose step asks for a rest pose. Another kind or another subject puts a row of the list back to its usual pose. Objects, riders and still kinds have no pose to choose, and an asset without a subject keeps the [pose rule](project-config.md) of its body.
 
-POSERESULTS
+The rest poses were checked on klein 4B at 4 steps with four flat figures in action poses (a sprinting robot, a lunging brute, a galloping deer, a beast rearing on its hind legs) and four seeds each. All 16 images stood in the rest pose with the right number of limbs. Side and back views drawn from one image of the robot, the deer and the beast kept it. A new pose costs some likeness: thin limbs get thicker, round fists become hands, colours move between parts, and the beast's back still sloped in the side view.
+
+There is no rest pose for more than four legs or for none, because no wording tried gave one: a crab kept its claws raised, in the rig pose step too, and a snake stayed coiled. Draw such a subject at rest.
 
 ## The asset list
 
