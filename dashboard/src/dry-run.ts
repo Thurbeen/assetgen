@@ -1,7 +1,7 @@
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { usd } from "../../core/src/estimate.ts";
-import { batchLimitName, overCeiling, projectedSeconds } from "../../core/src/rental/budget.ts";
+import { batchLimitName, overCeiling, projectedSeconds, usd as exactUsd } from "../../core/src/rental/budget.ts";
 import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
 import { plansOfGroup, rentedGroupOf, rentedGroupsOf } from "../../core/src/rental/provisioner.ts";
 import type { RentalSettings } from "../../core/src/rental/schema.ts";
@@ -121,6 +121,10 @@ function rentalRefusal(store: string, batch: Batch, rental: PlannedRental): stri
   const missing = missingSetting(settings);
   if (missing || !settings) return missing;
   const { worker, max_cost, projected_cost: projected } = rental;
+  const group = rentedGroupsOf(batch).find((each) => each.worker === worker);
+  const highest = group?.spec.max_price_per_hour ?? Infinity;
+  if (rental.price_per_hour > highest)
+    return `every GPU type of batch ${batch.name} is over the ${exactUsd(highest)} per hour it allows`;
   const limits = [
     { name: "rentals.ceiling", ceiling: settings.ceiling, spent: spent(store, Date.now()) },
     {
@@ -132,8 +136,7 @@ function rentalRefusal(store: string, batch: Batch, rental: PlannedRental): stri
   const over = limits.flatMap(({ ceiling, ...limit }) =>
     ceiling === undefined ? [] : (overCeiling({ ...limit, ceiling, projected }) ?? []),
   );
-  const account = rentedGroupsOf(batch).find((group) => group.worker === worker)?.account;
-  return over[0] ?? accountsRefuse(store, settings, projected, account);
+  return over[0] ?? accountsRefuse(store, settings, projected, group?.account);
 }
 
 function planOf(store: string, entry: QueueEntry, labels: Labels): BatchPlan {
@@ -234,11 +237,17 @@ export function dryRunOf(scope: Scope, only?: string): DryRunReport {
 const HEADING_WIDTH = 14;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
 
-const rentalRow = ({ gpu_type, gpu_count, batch, jobs, stages, projected_cost, max_cost }: PlannedRental) =>
-  row(
+const typesOf = ({ gpu_type, gpu_count, fallback_gpus = [] }: PlannedRental) =>
+  `${gpu_count > 1 ? `${gpu_count} × ` : ""}${[gpu_type, ...fallback_gpus].join(" or ")}`;
+
+const rentalRow = (rental: PlannedRental) => {
+  const { batch, jobs, stages, projected_cost, max_cost } = rental;
+  const limit = max_cost === null ? "no batch limit" : `batch limit ${usd(max_cost)}`;
+  return row(
     "would rent",
-    `${gpu_count > 1 ? `${gpu_count} × ` : ""}${gpu_type} for ${batch}: ${jobs} jobs of ${stages.join(", ")}, about ${usd(projected_cost)}, ${max_cost === null ? "no batch limit" : `batch limit ${usd(max_cost)}`}`,
+    `${typesOf(rental)} for ${batch}: ${jobs} jobs of ${stages.join(", ")}, about ${usd(projected_cost)}, ${limit}`,
   );
+};
 
 export function dryRunLines(plan: DryRunReport): string[] {
   return [

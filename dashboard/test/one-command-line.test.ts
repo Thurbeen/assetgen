@@ -270,6 +270,28 @@ describe("a dry run agrees with the run that follows it", () => {
     assert.match(problems.join("\n"), /together.*the later ones may be refused/);
   });
 
+  test("a machine that may be one of several types is planned at the price it may reach", async (t) => {
+    const at = emptyProject();
+    writeSettings(at.world, enabled(await startProvider(t)));
+    const machine = (highest: number) =>
+      rentedWorker({
+        price_per_hour: 0.4,
+        fallback_gpus: [{ gpu_type: "NVIDIA L40", price_per_hour: 0.8 }],
+        max_price_per_hour: highest,
+      });
+    queueRented(at, rentedBatch("either", ["crate"], {}, { workers: { gpu: machine(1) } }));
+    const either = answer<DryRunReport>(at, "batch", "run", "--dry-run");
+    assert.deepEqual([either.rentals[0]?.price_per_hour, either.jobs], [0.8, 1]);
+    assert.match(
+      lines(at, "batch", "run", "--dry-run"),
+      /would rent\s+NVIDIA GeForce RTX 4090 or NVIDIA L40 for either/,
+    );
+    queueRented(at, rentedBatch("none", ["robot"], {}, { workers: { gpu: machine(0.1) } }));
+    const none = answer<DryRunReport>(at, "batch", "run", "none", "--dry-run");
+    assert.equal(none.jobs, 0);
+    assert.match(none.would_refuse ?? "", /over the \$0\.1000 per hour it allows/);
+  });
+
   test("a GPU another program holds is a wait, not a refusal", async () => {
     const at = emptyProject();
     queueLocal(at, "props", ["lantern"]);
@@ -408,6 +430,24 @@ describe("final images are queued and reported on the project of the config", ()
       [join(folder, "final/final-1/final.png")],
     );
     assert.ok(isAbsolute(images[0]?.picture ?? ""));
+  });
+
+  test("any GPU type that holds the model can be asked for, up to a price", () => {
+    const at = projectWithRules();
+    const queue = [
+      "final",
+      "queue",
+      "--list",
+      fileOf("images.json", { images: listed }),
+      "--revision",
+      REVISION,
+      "--hold",
+    ];
+    answer(at, ...queue, "--any-gpu", "--as-written", "--max-price", "0.7");
+    const [rental] = answer<DryRunReport>(at, "batch", "run", "final-1", "--dry-run").rentals;
+    assert.deepEqual([rental?.gpu_type, rental?.fallback_gpus], ["NVIDIA A40", ["NVIDIA RTX A6000"]]);
+    const both = refusal(at, ...queue, "--any-gpu", "--gpu", "NVIDIA A40");
+    assert.deepEqual([both.code, /--gpu or --any-gpu/.test(both.error)], [2, true]);
   });
 
   test("wrong flags are wrong usage, and an unknown batch is refused", () => {

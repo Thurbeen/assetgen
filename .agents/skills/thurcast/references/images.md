@@ -29,7 +29,7 @@
 
 Final images are drawn by a stronger model on a rented machine, so they cost money: read [rent.md](rent.md) first.
 
-1. `thurcast final queue [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. Without `--list` it takes the picked previews. Always pass `--hold`.
+1. `thurcast final queue [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. Without `--list` it takes the picked previews. `--any-gpu` lets it use any listed GPU type that holds the model, the cheapest first, and `--max-price USD` leaves out those above a price per hour. Always pass `--hold`.
 2. `thurcast batch run BATCH --dry-run --text` prints the projected cost against each limit. Give it to the person.
 3. Releasing and starting it is the person's decision: they press Release on the Activity page, then Start a run on the Pipeline page. `thurcast batch resume BATCH` does it only under the agent cap.
 4. `thurcast final report BATCH` lists each image with its absolute path, preview, seed, reviewer and measured cost.

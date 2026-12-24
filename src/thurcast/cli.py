@@ -89,6 +89,7 @@ APP_SWITCHES = (
     "--wait-for-gpu",
     "--dry-run",
     "--hold",
+    "--any-gpu",
     "--as-written",
 )
 APP_CRASHED = 3
