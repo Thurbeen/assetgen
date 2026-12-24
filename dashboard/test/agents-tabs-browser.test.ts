@@ -179,4 +179,23 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
         await browser.evaluate<string>(`${last}.querySelector("pre").textContent`),
       );
     });
+
+  test("a For agents panel opened just before a late answer redraws the page stays open", async () => {
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const ask = window.fetch;
+        window.fetch = async (...asked) => {
+          const res = await ask(...asked);
+          if (!String(asked[0]).endsWith("/api/direction")) return res;
+          const answer = await res.json();
+          await new Promise((resolve) => { window.answerNow = resolve; });
+          return { ok: res.ok, status: res.status, json: async () => answer };
+        };
+      })()`,
+    });
+    await browser.open(`${project}/settings/style`, "document.querySelector('.agents-fold') && window.answerNow");
+    await browser.evaluate(`document.querySelector(".agents-fold > summary").click(); window.answerNow()`);
+    await browser.until(`!/Loading/.test(document.querySelector(".style-facts").textContent)`, "the late answer");
+    assert.equal(await browser.evaluate(`document.querySelector(".agents-fold").open`), true);
+  });
 });
