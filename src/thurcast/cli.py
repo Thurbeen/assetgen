@@ -55,14 +55,14 @@ APP_COMMANDS = {
     "estimate": ("pick", "redo", "only"),
     "sheet": ("previews", "compare", "asset"),
     "settings": ("get", "set"),
-    "idea": ("list", "add", "add-asset", "edit", "remove", "group"),
-    "direction": ("show", "draft", "propose"),
+    "idea": ("list", "add", "add-asset", "edit", "remove", "group", "ready", "unready", "pin", "unpin"),
+    "direction": ("show", "draft", "propose", "confirm", "dismiss"),
     "final": ("queue", "report"),
     "rental": ("spend", "watchdog", "provider", "account", "order"),
     "store": ("verify",),
 }
 APP_RUN_VERBS = ("list", "show")
-APP_ASSET_VERBS = ("create", "proposals", "propose", "edit-proposal")
+APP_ASSET_VERBS = ("create", "proposals", "propose", "edit-proposal", "create-listed")
 RENAMED_NOUNS = ("reference",)
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"

@@ -49,7 +49,13 @@ import {
   workflow,
 } from "./steps.ts";
 
-export type Scope = { dashboard: Dashboard; config: Config; env: NodeJS.ProcessEnv; agentTask?: string };
+export type Scope = {
+  dashboard: Dashboard;
+  config: Config;
+  env: NodeJS.ProcessEnv;
+  agentTask?: string;
+  statedByThePerson?: boolean;
+};
 export type Setup = { configFile: string; env: NodeJS.ProcessEnv; running: boolean };
 export type Input = Record<string, unknown>;
 

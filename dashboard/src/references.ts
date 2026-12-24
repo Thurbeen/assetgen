@@ -50,10 +50,11 @@ import {
   ReferenceEdit,
 } from "../../core/src/schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../../core/src/workers/klein/style.ts";
+import { decidedBy } from "../../core/src/decided-by.ts";
 import { type Config, controlOf, letsSomeoneIn } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 
-type Asked = { config: Config; agentTask?: string };
+type Asked = { config: Config; agentTask?: string; statedByThePerson?: boolean };
 
 const PERSON = "owner";
 const STATUS_OF: Record<string, number> = {
@@ -65,8 +66,11 @@ const STATUS_OF: Record<string, number> = {
 const CONFLICT = 409;
 const INPUTS = ["the entry", "the asset", "the direction", "the proposed asset"];
 
-const by = ({ agentTask }: Asked) => agentTask ?? PERSON;
-const limitsOf = ({ agentTask }: Asked) => ({ draftsOnly: agentTask !== undefined });
+const actsForThePerson = ({ agentTask, statedByThePerson }: Asked) =>
+  agentTask === undefined || statedByThePerson === true;
+const by = ({ agentTask, statedByThePerson }: Asked) =>
+  statedByThePerson ? decidedBy(agentTask) : (agentTask ?? PERSON);
+const limitsOf = (asked: Asked) => ({ draftsOnly: !actsForThePerson(asked) });
 const styleProject = (config: Config) => config.project ?? GENERIC_PROJECT;
 
 async function refusing<Result>(work: () => Result | Promise<Result>): Promise<Result> {
@@ -247,7 +251,7 @@ export const propose = (asked: Asked, body: unknown) =>
 
 export function decide(asked: Asked, body: unknown) {
   const { version, decision } = fieldsOf(body);
-  if (asked.agentTask)
+  if (!actsForThePerson(asked))
     throw new Refused(403, "only a person confirms or dismisses a direction", { code: "person-only" });
   if (typeof version !== "number") throw new Refused(400, "version must be a number");
   if (decision !== "confirmed" && decision !== "dismissed")
@@ -297,7 +301,8 @@ function shownIn(row: unknown): Shown {
 
 export async function createFromList(asked: Asked, body: unknown) {
   const { rows } = fieldsOf(body);
-  if (asked.agentTask) throw new Refused(403, "only a person creates assets from the list", { code: "person-only" });
+  if (!actsForThePerson(asked))
+    throw new Refused(403, "only a person creates assets from the list", { code: "person-only" });
   if (!Array.isArray(rows) || !rows.length)
     throw new Refused(400, "rows must list each asset to create as it was shown");
   const shown = await refusing(() => rows.map(shownIn));
