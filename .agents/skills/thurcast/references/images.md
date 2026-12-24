@@ -27,11 +27,11 @@
 
 ## Final images on a rented GPU
 
-Final images are drawn by a stronger model on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued and reported with the second command line, from the repository's `core` folder, until `thurcast` has these commands:
+Final images are drawn by a stronger model on a rented machine, so they cost money: read [rent.md](rent.md) first.
 
-- `node src/cli.ts final queue --store STORE --project PROJECT.json [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file, which the person names. Always pass `--hold`.
-- `node src/cli.ts run --dry-run --store STORE --batch BATCH` prints the projected cost. Give it to the person.
-- Releasing and starting it is the person's decision and act. This second command line does not hold you under the agent cap, so never run its `run` without `--dry-run`, its `resume`, or `final queue` without `--hold`.
-- `node src/cli.ts final report --store STORE --batch BATCH` lists each image with its preview, seed, reviewer and measured cost.
+1. `thurcast final queue [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. Without `--list` it takes the picked previews. Always pass `--hold`.
+2. `thurcast batch run BATCH --dry-run --text` prints the projected cost against each limit. Give it to the person.
+3. Releasing and starting it is the person's decision: they press Release, then Start a run, on the Pipeline page. `thurcast batch resume BATCH` does it only under the agent cap.
+4. `thurcast final report BATCH` lists each image with its absolute path, preview, seed, reviewer and measured cost.
 
 Every final image is reviewed by a person before it is shown or shared. That review has no command yet: `status` lists it as `review its images`, and the person does it on the Review page.
