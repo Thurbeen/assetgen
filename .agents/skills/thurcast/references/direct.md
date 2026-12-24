@@ -4,9 +4,9 @@ An idea is a picture, a GIF, an existing asset or a sentence. Ideas start as dra
 
 ## Ideas
 
-- `thurcast reference list --text` shows the ideas, their state and groups.
-- Add a picture: `thurcast reference add FILE --title "Brass lantern" --group "Lighting" --note "what to take from it"`. Add a sentence: the same without FILE. Add an existing asset: `thurcast reference add-asset ASSET`.
-- Change or remove a draft: `thurcast reference edit ID ...`, `thurcast reference remove ID`. Rename a group: `thurcast reference group FROM TO`.
+- `thurcast idea list --text` shows the ideas, their state and groups.
+- Add a picture: `thurcast idea add FILE --title "Brass lantern" --group "Lighting" --note "what to take from it"`. Add a sentence: the same without FILE. Add an existing asset: `thurcast idea add-asset ASSET`.
+- Change or remove a draft: `thurcast idea edit ID ...`, `thurcast idea remove ID`. Rename a group: `thurcast idea group FROM TO`.
 - Marking an idea ready and pinning it are decisions of the person. There is no command for them yet: say that the idea is saved as a draft and that it becomes ready on the Ideas page.
 
 ## Direction

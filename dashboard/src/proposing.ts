@@ -16,7 +16,7 @@ export function rowsIn(file: string): unknown[] {
 async function whyNothingIsProposed(scope: Scope): Promise<string> {
   const { entries } = await ROUTES["GET /api/references"](scope);
   if (entries.length === 0)
-    return `no idea yet: ${commandIn(scope, "reference add FILE --title TEXT")}, or --title and --note with no file, adds a draft`;
+    return `no idea yet: ${commandIn(scope, "idea add FILE --title TEXT")}, or --title and --note with no file, adds a draft`;
   if (entries.some(({ state }) => state === "ready")) return "every ready idea already has a row";
   const drafts = entries.length === 1 ? "1 draft waits" : `${entries.length} drafts wait`;
   return `no idea is ready: ${drafts}; a person marks an idea ready on the Ideas page, then run this again`;

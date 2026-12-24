@@ -371,15 +371,15 @@ describe("the ideas of a project over the API and the command line", () => {
   test("the command line adds, edits, groups and proposes as an agent does", async () => {
     const file = join(root, "shell.png");
     writeFileSync(file, await flatPng("#3366aa"));
-    const added = await cli<Entry>("reference", "add", file, "--title", "Shell", "--group", "Beach", "--tag", "sea");
+    const added = await cli<Entry>("idea", "add", file, "--title", "Shell", "--group", "Beach", "--tag", "sea");
     assert.equal(added.code, 0, added.error);
     assert.deepEqual([added.body.title, added.body.state], ["Shell", "draft"]);
     const { id } = added.body;
-    const idea = await cli<Entry>("reference", "add", "--title", "Dunes", "--note", "Low sun", "--group", "Beach");
+    const idea = await cli<Entry>("idea", "add", "--title", "Dunes", "--note", "Low sun", "--group", "Beach");
     assert.equal(idea.body.kind, "text");
-    assert.equal((await cli("reference", "edit", id, "--take", "palette", "--note", "Only the blue")).code, 0);
-    assert.deepEqual((await cli("reference", "group", "Beach", "Shore")).body, { group: "Shore", entries: 2 });
-    const listed = (await cli<Library>("reference", "list")).body.entries.find((entry) => entry.id === id);
+    assert.equal((await cli("idea", "edit", id, "--take", "palette", "--note", "Only the blue")).code, 0);
+    assert.deepEqual((await cli("idea", "group", "Beach", "Shore")).body, { group: "Shore", entries: 2 });
+    const listed = (await cli<Library>("idea", "list")).body.entries.find((entry) => entry.id === id);
     assert.deepEqual([listed?.note, listed?.group], ["Only the blue", "Shore"]);
     const rules = join(root, "rules.json");
     writeFileSync(rules, JSON.stringify((await cli("direction", "draft")).body));
@@ -391,7 +391,7 @@ describe("the ideas of a project over the API and the command line", () => {
     const created = await cli<{ batch: string }>("asset", "create", "teapot", "--kind", "prop", "--prompt", "A teapot");
     assert.equal(created.code, 0, created.error);
     assert.ok(existsSync(join(world.store, "_pipeline", "queue", `${created.body.batch}.json`)));
-    assert.deepEqual((await cli("reference", "remove", id)).body, { removed: id });
+    assert.deepEqual((await cli("idea", "remove", id)).body, { removed: id });
     assert.ok(!readFileSync(join(world.store, "_pipeline", "references.json"), "utf8").includes(id));
   });
 });

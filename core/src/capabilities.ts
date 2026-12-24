@@ -240,12 +240,12 @@ export const CAPABILITIES: Capability[] = [
     pages: ["/ideas"],
     file: "_pipeline/references.json and _pipeline/references/",
     commands: [
-      "reference list",
-      "reference add [FILE] --title TEXT",
-      "reference add-asset ASSET",
-      "reference edit ID --note TEXT",
-      "reference remove ID",
-      "reference group FROM TO",
+      "idea list",
+      "idea add [FILE] --title TEXT",
+      "idea add-asset ASSET",
+      "idea edit ID --note TEXT",
+      "idea remove ID",
+      "idea group FROM TO",
     ],
     routes: [
       "GET /api/references",

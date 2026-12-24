@@ -29,10 +29,10 @@ The rule keeps an honest agent out; it is not a security boundary. Whoever holds
 ## Ideas
 
 ```sh
-thurcast reference add lamp.png --title "Street lamp" --group Harbour --take palette --take lighting
-thurcast reference add --title "Harbour at dusk" --note "Lamps on wet stone" --group Harbour
-thurcast reference add-asset kettle
-thurcast reference list
+thurcast idea add lamp.png --title "Street lamp" --group Harbour --take palette --take lighting
+thurcast idea add --title "Harbour at dusk" --note "Lamps on wet stone" --group Harbour
+thurcast idea add-asset kettle
+thurcast idea list
 ```
 
 Every idea starts as a draft. A draft never feeds a direction or an image. An agent changes drafts only, and groups that hold only drafts; a person marks an idea ready (a text idea needs its note, a picture something to take from it) and pins at most 6 ready pictures; a text idea never leads. `--take` says what to take from a picture: `palette`, `shape`, `material`, `lighting` or `motion`; the default is palette, material and lighting.
