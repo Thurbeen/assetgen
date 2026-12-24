@@ -17,9 +17,9 @@ import {
 import { loadDashboard } from "../src/config.ts";
 import { inbox } from "../src/inbox.ts";
 
-function inboxOf(store: string) {
+function inboxOf(store: string, more: object = {}) {
   const file = join(tempDir("inbox-config"), "dashboard.json");
-  writeFileSync(file, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store }] }));
+  writeFileSync(file, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store, ...more }] }));
   const { groups, total } = inbox(loadDashboard(file, undefined).projects[0] as Parameters<typeof inbox>[0]);
   const named = (list: "items" | "decided" | "failed") =>
     groups.flatMap((group) => group[list].map(({ asset, stage: at }) => `${asset} ${at}`)).sort();
@@ -63,4 +63,14 @@ test("a redo is decided until it runs, failed once its run failed, and waiting o
   const failed = inboxOf(world.store);
   assert.deepEqual([failed.failed, failed.decided, failed.waiting], [["lamp concept"], [], ["stool concept"]]);
   assert.equal(failed.groups[0]?.failed[0]?.reason, "out of memory");
+});
+
+test("a store that another program writes lists its decided and failed images too", () => {
+  const { store, findings, reviewed } = liveStore();
+  const { groups, decided, failed } = inboxOf(store, { qa: { findings, reviewed } });
+  assert.deepEqual(decided, ["lantern concept"]);
+  assert.deepEqual(failed, ["crate concept"]);
+  const { decision, by, round } = groups.flatMap((group) => group.decided)[0] ?? {};
+  assert.deepEqual({ decision, by, round }, { decision: "approved", by: "owner", round: "glow-fix" });
+  assert.match(groups.flatMap((group) => group.failed)[0]?.reason ?? "", /out of memory/);
 });
