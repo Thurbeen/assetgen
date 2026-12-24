@@ -1,8 +1,10 @@
 import { rentalsReport } from "./rentals-report.ts";
 import { readEvents } from "./runner/journal.ts";
 import { readQueue, Refusal } from "./runner/queue.ts";
-import { agentCapOf } from "./rental/settings.ts";
-import type { Placement } from "./runner/schema.ts";
+import { gpuChoicesOf, projectedSeconds } from "./rental/budget.ts";
+import { costOfSeconds } from "./rental/ledger.ts";
+import { agentCapOf, readSettings } from "./rental/settings.ts";
+import type { Batch, Placement } from "./runner/schema.ts";
 import { placementIn, savedPipeline } from "./runner/stage-settings.ts";
 
 export type StageToRun = { stage: string; worker?: string; placement?: Placement };
@@ -196,6 +198,25 @@ export function refuseOverAgentCap(
   const refusal = capRefusal(estimate(readHistory(store), asRun, assets), agentCapOf(store), dearest);
   if (refusal) throw new Refusal(`${agentTask}: ${refusal}`);
 }
+
+function dearestOf(store: string, { workers, stages, assets }: Batch): number {
+  const prices = readSettings(store).rentals?.prices ?? {};
+  const costs = Object.entries(workers).map(([name, { rental }]) => {
+    if (!rental?.fallback_gpus) return 0;
+    const jobs = assets.length * stages.filter(({ worker }) => worker === name).length;
+    const perHour = gpuChoicesOf(rental).map(
+      ({ gpu_type, price_per_hour }) => prices[gpu_type] ?? price_per_hour ?? rental.max_price_per_hour ?? Infinity,
+    );
+    const highest = Math.min(Math.max(...perHour), rental.max_price_per_hour ?? Infinity);
+    return costOfSeconds(highest * (rental.gpu_count ?? 1), projectedSeconds(rental, jobs));
+  });
+  return costs.reduce((sum, cost) => sum + cost, 0);
+}
+
+export const refuseBatchOverAgentCap = (store: string, batch: Batch, agentTask: string | undefined) => {
+  if (agentTask !== undefined)
+    refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask, dearestOf(store, batch));
+};
 
 export function redoStages(store: string, asset: string, stage: string): StageToRun[] {
   const entry = readQueue(store).findLast(

@@ -620,7 +620,9 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       last = tried.record;
       if ("held" in tried) return refused(group, tried.held, tried.record);
       passedOver.push(because(account, choices.length === 1 ? tried.passed : `${gpu_type}: ${tried.passed}`));
-      if (tried.record) asked.reusable.set(account.id, tried.record);
+      const costNothing = tried.record !== undefined && tried.record.deleted_at === tried.record.created_at;
+      if (tried.record && costNothing) asked.reusable.set(account.id, tried.record);
+      else if (tried.record) asked.reusable.delete(account.id);
       if (tried.why === "account refused") asked.refusing.add(account.id);
       if (tried.why === "type refused") asked.refusing.add(ofType(account, gpu_type));
       mayBeFreeLater ||= tried.why === "ask again" || (tried.why === "no answer" && asked.waits);
@@ -632,7 +634,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
 
   type Tried =
     | { url: string; pollMs: number | undefined }
-    | { passed: string; why: "not asked" | "no answer"; record?: undefined }
+    | { passed: string; why: "not asked" | "no answer" | "ask again"; record?: undefined }
     | { passed: string; why: "ask again" | "type refused" | "account refused"; record: RentalInstance }
     | { stop: string; record?: undefined }
     | { held: string; record: RentalInstance };
@@ -654,6 +656,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       pricePerHour = (await provider.priceOf(gpuType, spec.cloud ?? DEFAULT_CLOUD)) * count;
     } catch (error) {
       if (error instanceof RentalRefusal) return { passed: error.message, why: "not asked" };
+      if (error instanceof ProviderError && error.status === TOO_MANY_REQUESTS)
+        return { passed: error.message, why: "ask again" };
       if (error instanceof ProviderError)
         return { passed: error.message, why: isAnswer(error) ? "not asked" : "no answer" };
       throw error;
@@ -741,6 +745,11 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         trouble(
           `the creation of ${record.name} failed and the provider could not be asked whether it exists: run thurcast rentals watchdog`,
         );
+        return { held: `no instance was created: ${error.message}`, record };
+      }
+      if (!answered) {
+        if (left === 0) writeInstance(store, record);
+        else close(record, "refused");
         return { held: `no instance was created: ${error.message}`, record };
       }
       if ((error instanceof OutOfStock && left === 0) || isTooSoon) {

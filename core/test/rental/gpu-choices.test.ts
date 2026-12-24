@@ -14,6 +14,7 @@ import {
   rentedBatch,
   rentedWorker,
   startProvider,
+  writeAccountSettings,
   writeSettings,
 } from "./support.ts";
 
@@ -168,4 +169,44 @@ test("a stop pressed while one type is asked for keeps the next from being rente
   assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
   assert.equal(await run.exited, 1);
   assert.equal((await provider.state()).created.length, 0);
+});
+
+test("no other type is asked for after a creation without an answer, and the machine is found later", async (t) => {
+  const { world, provider } = await choosing(t, []);
+  await provider.behave({ lost_creates: 1, lists_nothing: true });
+  assert.equal(cliJson<RunReport>(world, "run").code, 1);
+  assert.equal((await provider.state()).created.length, 1);
+  assert.equal(instanceRecords(world)[0]?.deleted_at, null);
+  await provider.behave({ lists_nothing: false });
+  cli(world, "rentals", "watchdog");
+  assert.deepEqual((await provider.state()).pods, []);
+});
+
+test("a machine that was created without an answer and deleted stays in the cost", async (t) => {
+  const { world, provider } = await choosing(t, []);
+  await provider.behave({ lost_creates: 1 });
+  cliJson<RunReport>(world, "run");
+  assert.deepEqual((await provider.state()).pods, []);
+  const [first] = instanceRecords(world);
+  assert.notEqual(first?.deleted_at, first?.created_at);
+  assert.equal((await provider.state()).created.length, 1);
+});
+
+test("a price the provider will not tell yet does not end the wait", async (t) => {
+  const { world, provider } = await choosing(t, []);
+  await provider.behave({ refuse_catalog: 429 });
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => (waitOf(world)?.attempts ?? 0) >= 2, "two rounds of attempts");
+  await provider.behave({ refuse_catalog: null });
+  assert.equal(await run.exited, 0);
+});
+
+test("a dry run refuses when no account has enough left", async (t) => {
+  const { world, provider } = await choosing(t, []);
+  writeAccountSettings(world, {
+    ...enabled(provider),
+    accounts: [{ id: "main", provider: "runpod", label: "Main", enabled: true, ceiling: 0.1 }],
+  });
+  assert.match(cliJson<DryRun>(world, "run", "--dry-run").report.would_refuse ?? "", /account/);
+  assert.equal(cliJson<RunReport>(world, "run").code, 1);
 });

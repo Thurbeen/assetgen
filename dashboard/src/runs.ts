@@ -92,9 +92,10 @@ function rentalEstimate(store: string): { estimate: RentalEstimate; refused: str
         ceiling: report.ceiling,
         waitSeconds,
         pricePerHour: Math.max(0, ...report.rentals.map((rental) => rental.price_per_hour * rental.gpu_count)),
-        limit: report.rentals.some(({ max_cost }) => max_cost === null)
-          ? null
-          : report.rentals.reduce((sum, { max_cost }) => sum + (max_cost ?? 0), 0),
+        limit:
+          report.rentals.length === 0 || report.rentals.some(({ max_cost }) => max_cost === null)
+            ? null
+            : report.rentals.reduce((sum, { max_cost }) => sum + (max_cost ?? 0), 0),
       },
       refused: report.would_refuse,
     };

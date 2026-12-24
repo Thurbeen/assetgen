@@ -1,7 +1,7 @@
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { fileWithinRound, loadManifest } from "./runner/plan.ts";
-import { refuseOverAgentCap } from "./estimate.ts";
+import { refuseBatchOverAgentCap } from "./estimate.ts";
 import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { recordReview } from "./runner/reviews.ts";
@@ -83,7 +83,7 @@ export function approveGate2(
     );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch B for ${asset} is refused: ${problems.join("; ")}`);
-  refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  refuseBatchOverAgentCap(store, batch, agentTask);
   const review = recordReview(
     store,
     {

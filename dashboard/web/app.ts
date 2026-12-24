@@ -4407,7 +4407,7 @@ const plannedRow = (planned: PlannedStage) =>
 
 function rentalLine(rental: NonNullable<RunPlan["rental"]>): string {
   const ceiling = rental.ceiling === null ? "no ceiling set" : `ceiling ${usd(rental.ceiling)}`;
-  return `<p class="start-run-estimate">Renting: about ${usd(rental.projected)} estimated${rental.limit === null ? "" : `, limited to ${usd(rental.limit)}`}, at up to ${usd(rental.pricePerHour)} per hour. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>
+  return `<p class="start-run-estimate">Renting: about ${usd(rental.projected)} estimated${rental.limit === null ? "" : `, limited to ${usd(rental.limit)}`}${rental.pricePerHour > 0 ? `, at up to ${usd(rental.pricePerHour)} per hour` : ""}. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>
     <p class="start-run-wait">If no machine is free, the run waits for one for up to ${span(rental.waitSeconds)}. Waiting costs nothing, and you can stop it on the Activity page.</p>`;
 }
 

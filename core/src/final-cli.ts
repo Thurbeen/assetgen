@@ -1,7 +1,7 @@
-import { DEFAULT_MAX_COST, dearestCost, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
+import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
 import { readFinalList } from "./final-list.ts";
 import { readProject } from "./project/index.ts";
-import { refuseOverAgentCap } from "./estimate.ts";
+import { refuseBatchOverAgentCap } from "./estimate.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
 
 export type FinalOptions = {
@@ -42,7 +42,7 @@ export async function queueFinalImages(
     anyGpu: options["any-gpu"] ?? false,
     ...(maxPrice === undefined ? {} : { maxPrice }),
   });
-  if (!options.hold) refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask, dearestCost(batch));
+  if (!options.hold) refuseBatchOverAgentCap(store, batch, agentTask);
   queueableBatch(store, batch);
   listed?.keepPictures();
   const entry = addToQueue(

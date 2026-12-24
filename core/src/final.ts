@@ -3,8 +3,7 @@ import { designFile, pickedBy, PREVIEW_STAGE } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { specOf } from "./gate-1.ts";
 import { finalPrompt, type ProjectConfig, usualPose } from "./project/index.ts";
-import { gpuChoicesOf, projectedSeconds } from "./rental/budget.ts";
-import { costOf, costOfSeconds, readInstances } from "./rental/ledger.ts";
+import { costOf, readInstances } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
 import { refusingInWords } from "./references/create.ts";
 import { loadManifest, readReviews } from "./runner/plan.ts";
@@ -226,10 +225,12 @@ const pixelsOf = ({ params }: Batch["assets"][number]) => {
   const { width, height } = params[FINAL_STAGE] as KleinParams;
   return width * height;
 };
+const hasReferences = ({ params }: Batch["assets"][number]) =>
+  (params[FINAL_STAGE] as KleinParams).draws.some(({ references = [] }) => references.length > 0);
 const largestOf = (assets: Batch["assets"]) => Math.max(...assets.map(pixelsOf));
 
 const vramNeeded = (variant: keyof typeof KLEIN_VARIANTS, assets: Batch["assets"]) =>
-  largestOf(assets) <= LARGEST_MEASURED_PIXELS
+  largestOf(assets) <= LARGEST_MEASURED_PIXELS && !assets.some(hasReferences)
     ? KLEIN_VARIANTS[variant].min_vram_mib
     : Math.max(VRAM_MIB_ABOVE_MEASURED, KLEIN_VARIANTS[variant].min_vram_mib);
 
@@ -238,7 +239,7 @@ function gpusToAskFor(vramMib: number, { gpu, anyGpu, maxPrice }: FinalRental) {
     const gpu_type = gpu ?? DEFAULT_GPU;
     const listed = LISTED_GPUS.find((each) => each.gpu_type === gpu_type);
     if (listed && listed.vram_mib < vramMib)
-      throw new Refusal(`${gpu_type} has ${listed.vram_mib} MiB and the largest image needs ${vramMib} MiB`);
+      throw new Refusal(`${gpu_type} has ${listed.vram_mib} MiB and the images need ${vramMib} MiB`);
     if (listed && maxPrice !== undefined && listed.price_per_hour > maxPrice)
       throw new Refusal(`${gpu_type} costs $${listed.price_per_hour} per hour, over --max-price ${maxPrice}`);
     return { gpu_type, ...(listed ? { price_per_hour: listed.price_per_hour } : {}) };
@@ -283,13 +284,6 @@ function finalRental(model: FinalModel, assets: Batch["assets"], asWritten: bool
     secrets: { HF_TOKEN: "huggingface" },
   };
   return spec;
-}
-
-export function dearestCost({ workers, assets }: Batch): number {
-  const rental = workers[WORKER]?.rental;
-  if (!rental) return 0;
-  const dearest = Math.max(...gpuChoicesOf(rental).map(({ price_per_hour }) => price_per_hour ?? 0));
-  return costOfSeconds(dearest, projectedSeconds(rental, assets.length));
 }
 
 function nextRound(store: string): string {

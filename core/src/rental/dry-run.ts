@@ -56,6 +56,7 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
   const lines: string[] = [];
   let overBatchLimit: string | undefined;
   let overEveryPrice: string | undefined;
+  let overEveryAccount: string | undefined;
   const spentSoFar = spent(store, Date.now());
   const leftInAnAccount = (named: string | undefined) =>
     Math.max(
@@ -100,6 +101,8 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
       const price = affordable.length ? Math.max(...affordable) : Math.min(...prices);
       const others = spec.fallback_gpus?.length ?? 0;
       const cost = costOfSeconds(price * count, seconds);
+      if (cost > leftInAnAccount(group.account))
+        overEveryAccount ??= `no enabled account has the ${usd(cost)} of batch ${batch.name} left under its ceiling`;
       planned.push({
         batch: batch.name,
         worker: group.worker,
@@ -134,6 +137,7 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
       : (missingSetting(rentals) ??
         overEveryPrice ??
         overBatchLimit ??
+        overEveryAccount ??
         (rentals?.ceiling === undefined
           ? undefined
           : overCeiling({ ceiling: rentals.ceiling, spent: spentSoFar, projected: total })) ??
