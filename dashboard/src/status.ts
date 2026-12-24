@@ -119,8 +119,14 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const rows = rowsOf(report);
   const decisions = decisionsIn(rows);
   const waiting = [...decisions, ...imagesToReview(config, decisions), ...directionToConfirm(config.store)];
-  const batches = batchStandings(report, runnerWorks).filter(
-    ({ standing, stages }) => standing !== "done" && (standing === "refused" || stages.total > 0),
+  const batches = batchStandings(report, runnerWorks).map(
+    ({ name, standing, stages, reason, next }): BatchStanding => ({
+      name,
+      standing,
+      stages,
+      ...(reason === undefined ? {} : { reason }),
+      ...(next === undefined ? {} : { next }),
+    }),
   );
   const { rentals } = report;
   const { cap, problems } = agentCap(config.store);

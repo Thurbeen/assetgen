@@ -11,7 +11,18 @@ import {
   startProvider,
   writeSettings,
 } from "../../core/test/rental/support.ts";
-import { addBatch, cli, until } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  cliStart,
+  leaveARunningJob,
+  stage,
+  started,
+  tempDir,
+  until,
+} from "../../core/test/runner/support.ts";
+import { retopoBatch, FAKE_QUADWILD } from "../../core/test/stages/retopo-batch.ts";
 import { Browser, findChromium } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -71,6 +82,8 @@ async function activity(t: TestContext, behaviour: object, settings: RentalSetti
   return { world, provider, browser, open, start, shot };
 }
 
+const dear = { "NVIDIA GeForce RTX 4090": { secure: 500, community: 500 } };
+
 const REFUSED = [
   {
     name: "no stock",
@@ -98,7 +111,7 @@ const REFUSED = [
   },
   {
     name: "over the ceiling",
-    behaviour: { prices: { "NVIDIA GeForce RTX 4090": { secure: 500, community: 500 } } },
+    behaviour: { prices: dear },
     says: /over a spending limit\. Nothing was charged/,
     next: "Open the spending limits",
   },
@@ -139,7 +152,7 @@ for (const size of sizes)
     const held = `document.querySelector('dialog[open] .start-run-held')`;
     await browser.until(held, "the held batches");
     await shot(`dialog-${size.name}`);
-    assert.match(await browser.evaluate<string>(textOf(held)), /b2.*1 asset.*Release/s);
+    assert.match(await browser.evaluate<string>(textOf(held)), /b2.*1 job.*Release/s);
     await browser.evaluate(`${held}.querySelector("button").click()`);
     await browser.until(`document.querySelector('dialog[open].start-run') && !${held}`, "the plan with both");
     assert.match(
@@ -151,3 +164,67 @@ for (const size of sizes)
     await browser.evaluate(`document.querySelector('dialog[open].start-run button[value="ok"]').click()`);
     await browser.until(`!${ROW}`, "both batches to end");
   });
+
+const rowOf = (name: string) => `document.querySelector('[data-batch-row="${name}"]')`;
+
+test("a machine that starts is shown as running, and one that ended before its first job with its cost", {
+  skip,
+}, async (t) => {
+  const { world, browser, open } = await activity(t, { never_start: true, prices: dear }, { ceiling: 100 });
+  await open();
+  const run = cliStart(world, "run");
+  await browser.until(`/is starting/.test(${textOf(ROW)})`, "the machine that starts");
+  assert.equal(await browser.evaluate(`${ROW}.dataset.standing`), "running");
+  assert.equal(await browser.evaluate(`${ROW}.querySelector(".btn")`), null);
+  run.child.kill("SIGTERM");
+  await run.exited;
+  await browser.until(`/Ended before its first job/.test(${textOf(ROW)})`, "the end");
+  const text = await browser.evaluate<string>(textOf(ROW));
+  assert.match(text, /cost \$\d+\.\d\d/);
+  assert.doesNotMatch(text, /Nothing was charged/);
+});
+
+test("Release keeps the focus on its own batch", { skip }, async (t) => {
+  const { world, browser, open } = await activity(t, {});
+  addBatch(world, rentedBatch("b2", ["lantern"]));
+  for (const name of ["b1", "b2"]) assert.equal(cli(world, "stop", "--batch", name, "--reason", "on hold").code, 0);
+  await open();
+  await browser.evaluate(`${ROW}.querySelector(".btn").focus()`);
+  await browser.evaluate(`document.activeElement.click()`);
+  await browser.until(`${ROW}?.dataset.standing === "ready to start"`, "the release");
+  const focused = `document.activeElement.closest("[data-batch-row]")?.dataset.batchRow`;
+  assert.equal(await browser.evaluate(focused), "b1");
+  assert.equal(await browser.evaluate(`document.activeElement.dataset.action`), "start-run");
+  assert.match(await browser.evaluate<string>(textOf(`document.getElementById("announce")`)), /b1: ready to start/);
+});
+
+test("each row offers only a step that can work", { skip }, async (t) => {
+  const { world, browser, open } = await activity(t, {});
+  assert.equal(cli(world, "stop", "--batch", "b1", "--reason", "on hold").code, 0);
+  const half = join(tempDir("half"), "go");
+  addBatch(world, batch(world, "half", ["bell"], [stage("train", { params: { hold_until_file: half } })]));
+  await leaveARunningJob(world);
+  assert.equal(cli(world, "stop", "--batch", "half", "--reason", "the card is needed").code, 0);
+  addBatch(world, await retopoBatch("retopo", [process.execPath, FAKE_QUADWILD]));
+  assert.equal(cli(world, "run", "--batch", "retopo").code, 0);
+  addBatch(world, batch(world, "old", ["lamp"], [stage("concept")]));
+  assert.equal(cli(world, "stop", "--batch", "old", "--reason", "replaced").code, 0);
+  addBatch(world, batch(world, "new", ["lamp"], [stage("concept", { params: { colour: "blue" } })]));
+  const go = join(tempDir("busy"), "go");
+  addBatch(world, batch(world, "busy", ["crate"], [stage("train", { params: { hold_until_file: go } })]));
+  const before = started(world).length;
+  const run = cliStart(world, "run", "--batch", "busy");
+  await until(() => started(world).length > before, "the run");
+  await open();
+  await browser.until(rowOf("busy"), "the rows");
+  assert.match(await browser.evaluate<string>(textOf(rowOf("retopo"))), /check of .* did not pass.*Open /s);
+  assert.equal(await browser.evaluate(rowOf("old")), null);
+  assert.match(
+    await browser.evaluate<string>(textOf(rowOf("half"))),
+    /You can release it once the run that works now ends/,
+  );
+  assert.equal(await browser.evaluate(`${rowOf("half")}.querySelector(".btn")`), null);
+  assert.match(await browser.evaluate<string>(textOf(ROW)), /Release/);
+  writeFileSync(go, "");
+  await run.exited;
+});

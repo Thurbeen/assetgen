@@ -17,13 +17,15 @@ export type Standing =
 
 export type StageCounts = { done: number; failed: number; total: number };
 
-export type BatchStanding = {
-  name: string;
-  standing: Standing;
-  stages: StageCounts;
-  reason?: string;
-  next?: string;
+export type BatchStanding = { name: string; standing: Standing; stages: StageCounts; reason?: string; next?: string };
+
+export type NextStep =
+  "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun";
+export type BatchRow = BatchStanding & {
+  step?: NextStep;
+  later?: string;
   refusal?: RefusedStart;
+  failedCheck?: { asset: string; stage: string };
 };
 
 export type Waiting = {
@@ -41,6 +43,7 @@ type ReportRun = Report["assets"][number]["runs"][number];
 type ReportStep = ReportRun["steps"][number];
 export type Placed = { asset: string; run: ReportRun; step: ReportStep };
 
+const NEXT_RUN = "It starts with the next run, once this one ends.";
 const BEHIND_A_RUN = "another run is working: start it when that run ends";
 
 export const startOf = (batch: string) => `${NAME} batch run ${batch}`;
@@ -89,9 +92,11 @@ export type RefusedStart = {
   attempts: number;
   at: string;
   said: string;
+  cost?: number;
 };
 
 const CAUSES: [RefusalCause, RegExp][] = [
+  ["other", /may still be billed/],
   ["stopped", /the wait was stopped|the runner was stopped/],
   ["no stock", /no longer any instances available|does not have the resources|none was free/],
   ["limit", /ceiling|the limit of batch|the batch allows/],
@@ -100,13 +105,17 @@ const CAUSES: [RefusalCause, RegExp][] = [
 
 export const causeOf = (said: string): RefusalCause => CAUSES.find(([, words]) => words.test(said))?.[0] ?? "other";
 
-const refusedStart = ({ gpu_type, fallback_gpus = [], attempts, last_at }: RentalWait, said: string): RefusedStart => ({
+const refusedStart = (
+  { gpu_type, fallback_gpus = [], attempts, last_at, cost }: RentalWait,
+  said: string,
+): RefusedStart => ({
   cause: causeOf(said),
   gpu_type,
   others: fallback_gpus.length,
   attempts,
   at: last_at,
   said,
+  ...(cost === undefined ? {} : { cost }),
 });
 
 function stageCounts(rows: Placed[], batch: Placed[]): StageCounts {
@@ -119,53 +128,93 @@ function stageCounts(rows: Placed[], batch: Placed[]): StageCounts {
   };
 }
 
-type Stand = Omit<BatchStanding, "name" | "stages">;
-type Seen = { rows: Placed[]; waiting: Waiting[]; waits: RentalWait[]; runnerWorks: boolean };
+type Stand = Omit<BatchRow, "name" | "stages">;
+type Seen = {
+  rows: Placed[];
+  waiting: Waiting[];
+  waits: RentalWait[];
+  starting: Map<string, string>;
+  runnerWorks: boolean;
+};
 
 const RUNNER_ENDED = /^the runner ended/;
 
+const startNow = (name: string, runnerWorks: boolean): Omit<Stand, "standing"> =>
+  runnerWorks ? { reason: BEHIND_A_RUN, later: NEXT_RUN } : { next: startOf(name), step: "start" };
+
+function settingFor(refusal: RefusedStart): Omit<Stand, "standing"> {
+  if (refusal.cause === "limit") return { refusal, step: "limits" };
+  if (refusal.cause === "key") return { refusal, step: "keys" };
+  return refusal.said.includes("rentals.") ? { refusal, step: "rental settings" } : { refusal };
+}
+
+function releaseNow(run: ReportRun, batch: Placed[], runnerWorks: boolean): Omit<Stand, "standing"> {
+  const waitsForTheRun = runnerWorks && (run.state !== "stopped" || batch.some(({ step }) => step.state === "stopped"));
+  return waitsForTheRun ? { later: "You can release it once the run that works now ends." } : { step: "release" };
+}
+
+function failedStand(name: string, rows: Placed[], failed: Placed[], runnerWorks: boolean): Stand {
+  const check = failed.find((row) => isFailedCheck(rows, row));
+  if (check && failed.every((row) => isFailedCheck(rows, row)))
+    return { standing: "failed", step: "rerun", failedCheck: { asset: check.asset, stage: check.step.stage } };
+  const { step, later } = startNow(name, runnerWorks);
+  return { standing: "failed", ...(step ? { step } : {}), ...(later ? { later } : {}) };
+}
+
 function machineStand(name: string, wait: RentalWait, runnerWorks: boolean): Stand {
-  const start = runnerWorks ? { reason: BEHIND_A_RUN } : { next: startOf(name) };
+  const start = startNow(name, runnerWorks);
   const why = [wait.ended, start.reason].filter(Boolean).join("; ");
   if (wait.ended !== undefined)
     return RUNNER_ENDED.test(wait.ended)
       ? { ...start, standing: "ready to start", reason: why }
-      : { ...start, standing: "refused", reason: why, refusal: refusedStart(wait, wait.ended) };
+      : { ...start, standing: "refused", reason: why, ...settingFor(refusedStart(wait, wait.ended)) };
   const asked = `asked ${wait.attempts} ${wait.attempts === 1 ? "time" : "times"} for a ${wait.gpu_type} since ${wait.since}`;
   return {
     standing: "waiting for a machine",
+    step: "stop waiting",
     reason: `${asked}${wait.until ? `, until ${wait.until}` : ""}; nothing is charged while it waits`,
   };
 }
 
 function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Stand {
-  const { rows, waiting, waits, runnerWorks } = seen;
+  const { rows, waiting, waits, starting, runnerWorks } = seen;
   const chips = batch.map(({ step }) => step.chip);
-  if (run.refusal) return { standing: "refused", reason: run.refusal };
+  if (run.refusal)
+    return {
+      standing: "refused",
+      reason: run.refusal,
+      ...(run.refusal.includes("rentals.") ? { step: "rental settings" as const } : {}),
+    };
   if (run.stop)
     return {
       standing: run.stop.startsWith("stopped after") ? "on hold" : "stopped",
       reason: run.stop,
       next: resumeOf(name),
+      ...releaseNow(run, batch, runnerWorks),
     };
   const ofBatch = waits.filter((each) => each.batch === name);
   const wait = ofBatch.find((each) => each.ended === undefined) ?? ofBatch[0];
   if (wait) return machineStand(name, wait, runnerWorks);
+  const machine = starting.get(name);
+  if (machine && runnerWorks) return { standing: "running", reason: `its rented ${machine} is starting` };
   if (chips.includes("running"))
     return runnerWorks
       ? { standing: "running" }
-      : { standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name) };
-  if (batch.some((row) => isFailed(rows, row))) return { standing: "failed" };
+      : { standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name), step: "start" };
+  const failed = batch.filter((row) => isFailed(rows, row));
+  if (failed.length) return failedStand(name, rows, failed, runnerWorks);
   const decisions = waiting.filter((each) => each.batch === name);
-  if (decisions.some((each) => each.for === "you")) return { standing: "waiting for you" };
+  if (decisions.some((each) => each.for === "you")) return { standing: "waiting for you", step: "review" };
   if (decisions.length) return { standing: "waiting for an agent" };
   if (batch.some(({ step }) => step.kind === "stage" && step.chip === "queued"))
-    return runnerWorks
-      ? { standing: "ready to start", reason: BEHIND_A_RUN }
-      : { standing: "ready to start", next: startOf(name) };
+    return { standing: "ready to start", ...startNow(name, runnerWorks) };
   const blocked = batch.find(({ step }) => step.chip === "blocked" || step.chip === "waiting-for-you");
   if (blocked)
-    return { standing: "on hold", reason: blocked.step.detail, ...(run.stopAfter ? { next: resumeOf(name) } : {}) };
+    return {
+      standing: "on hold",
+      reason: blocked.step.detail,
+      ...(run.stopAfter ? { next: resumeOf(name), ...releaseNow(run, batch, runnerWorks) } : {}),
+    };
   return { standing: "done" };
 }
 
@@ -187,19 +236,25 @@ export const rowsOf = (report: Report): Placed[] => report.assets.flatMap(latest
 export const decisionsIn = (rows: Placed[]): Waiting[] =>
   rows.filter((row) => waitsForADecision(rows, row)).map(decisionOf);
 
-export function batchStandings(report: Report, runnerWorks: boolean): BatchStanding[] {
+export function batchStandings(report: Report, runnerWorks: boolean): BatchRow[] {
   const rows = rowsOf(report);
   const waiting = decisionsIn(rows);
   const waits = "waits" in report ? report.waits : [];
+  const starting = new Map(
+    report.rentals.instances
+      .filter(({ state }) => state === "starting")
+      .map(({ batch, gpu_type }) => [batch, gpu_type]),
+  );
   const runs = new Map(report.assets.flatMap((asset) => asset.runs).map((run) => [run.batch, run]));
   return [...runs]
-    .map(([name, run]): BatchStanding => {
+    .map(([name, run]): BatchRow => {
       const batch = rows.filter((row) => row.run.batch === name);
       return {
         name,
         stages: stageCounts(rows, batch),
-        ...standOf(name, run, batch, { rows, waiting, waits, runnerWorks }),
+        ...standOf(name, run, batch, { rows, waiting, waits, starting, runnerWorks }),
       };
     })
+    .filter(({ standing, stages }) => standing !== "done" && (standing === "refused" || stages.total > 0))
     .sort((a, b) => STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing));
 }
