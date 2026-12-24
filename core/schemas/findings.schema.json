@@ -2,10 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/findings.schema.json",
   "type": "object",
-  "required": [
-    "version",
-    "findings"
-  ],
+  "required": ["version", "findings"],
   "properties": {
     "version": {
       "type": "integer",
@@ -15,16 +12,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "id",
-          "round",
-          "stage",
-          "source",
-          "severity",
-          "status",
-          "what",
-          "at"
-        ],
+        "required": ["id", "round", "stage", "source", "severity", "status", "what", "at"],
         "properties": {
           "id": {
             "type": "string"
@@ -45,26 +33,13 @@
             "type": "string"
           },
           "source": {
-            "enum": [
-              "check",
-              "qa",
-              "person",
-              "runner"
-            ]
+            "enum": ["check", "qa", "person", "runner"]
           },
           "severity": {
-            "enum": [
-              "minor",
-              "major",
-              "blocker"
-            ]
+            "enum": ["minor", "major", "blocker"]
           },
           "status": {
-            "enum": [
-              "open",
-              "fixed",
-              "closed"
-            ]
+            "enum": ["open", "fixed", "closed"]
           },
           "what": {
             "type": "string"

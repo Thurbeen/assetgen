@@ -2,13 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/manifest.schema.json",
   "type": "object",
-  "required": [
-    "version",
-    "project",
-    "id",
-    "kind",
-    "rounds"
-  ],
+  "required": ["version", "project", "id", "kind", "rounds"],
   "properties": {
     "version": {
       "type": "integer",
@@ -27,10 +21,7 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": [
-          "created_at",
-          "stages"
-        ],
+        "required": ["created_at", "stages"],
         "properties": {
           "created_at": {
             "$ref": "common.schema.json#/$defs/timestamp"
@@ -50,17 +41,7 @@
             "type": "object",
             "additionalProperties": {
               "type": "object",
-              "required": [
-                "state",
-                "job_key",
-                "inputs",
-                "params",
-                "tool",
-                "image",
-                "outputs",
-                "metrics",
-                "provenance"
-              ],
+              "required": ["state", "job_key", "inputs", "params", "tool", "image", "outputs", "metrics", "provenance"],
               "properties": {
                 "state": {
                   "enum": [
@@ -114,13 +95,7 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": [
-                      "name",
-                      "passed",
-                      "value",
-                      "limit",
-                      "message"
-                    ],
+                    "required": ["name", "passed", "value", "limit", "message"],
                     "properties": {
                       "name": {
                         "type": "string",
@@ -155,12 +130,7 @@
                 },
                 "provenance": {
                   "type": "object",
-                  "required": [
-                    "model_revision",
-                    "tool_versions",
-                    "seed",
-                    "assetgen_commit"
-                  ],
+                  "required": ["model_revision", "tool_versions", "seed", "assetgen_commit"],
                   "properties": {
                     "model_revision": {
                       "anyOf": [
@@ -200,10 +170,7 @@
                 },
                 "stop": {
                   "type": "object",
-                  "required": [
-                    "reason",
-                    "at"
-                  ],
+                  "required": ["reason", "at"],
                   "properties": {
                     "reason": {
                       "type": "string"

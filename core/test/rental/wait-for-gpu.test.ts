@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { StepsReport } from "../../src/steps.ts";
 import { stepsReport } from "../../src/steps.ts";
 import { addBatch, cli, cliJson, cliStart, until, type World } from "../runner/support.ts";
+import type { DryRun } from "../../src/rental/dry-run.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
 import {
   creations,
   enabled,
+  fakeKeychain,
   instanceRecords,
   type Provider,
   RTX_4090,
@@ -16,6 +18,7 @@ import {
   rentedBatch,
   type RentalSettings,
   startProvider,
+  writeAccountSettings,
   writeSettings,
 } from "./support.ts";
 
@@ -145,4 +148,105 @@ test("a runner killed while it waits is shown as ended", async (t) => {
   run.child.kill("SIGKILL");
   await run.exited;
   assert.match(waitOf(world)?.ended ?? "", /the runner ended/);
+});
+
+async function twoBatches(t: TestContext, more: RentalSettings = {}) {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  const settings = enabled(provider, { ...SOON, ...more });
+  writeSettings(world, settings);
+  addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 1000 }));
+  addBatch(world, rentedBatch("b2", ["barrel"], { sleep_ms: 10 }));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(async () => (await provider.state()).posts.length === 1, "the first batch's job");
+  return { world, provider, settings, run };
+}
+
+const waitsFor = (world: World, name: string) => {
+  const report = stepsReport(world.store) as Extract<StepsReport, { runner: true }>;
+  return report.waits.some(({ batch, ended }) => batch === name && ended === undefined);
+};
+
+test("no other machine is kept while a batch waits for one", async (t) => {
+  const { world, provider, run } = await twoBatches(t, { idleWindowSeconds: 600 });
+  await provider.behave({ refuse_create: NO_STOCK });
+  await until(() => waitsFor(world, "b2"), "the second batch to wait");
+  await until(async () => (await provider.state()).pods.length === 0, "the idle machine to be deleted");
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  assert.equal(await run.exited, 1);
+});
+
+test("rentals turned off while a batch runs keep the next one from renting, and the machine is still deleted", async (t) => {
+  const { world, provider, settings, run } = await twoBatches(t, { idleWindowSeconds: 1 });
+  writeSettings(world, { ...settings, enabled: false });
+  assert.equal(await run.exited, 1);
+  assert.equal((await provider.state()).created.length, 1);
+  assert.deepEqual((await provider.state()).pods, []);
+  assert.equal(instanceRecords(world)[0]?.deleted_at === null, false);
+});
+
+test("settings that cannot be read end the wait, and nothing is rented for any job", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { refuse_create: NO_STOCK });
+  const settings = enabled(provider, { gpuRetrySeconds: 0.3 });
+  writeSettings(world, settings);
+  addBatch(world, rentedBatch("b1", ["anvil", "barrel"]));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => waitOf(world) !== undefined, "the wait");
+  writeFileSync(join(world.store, "_pipeline", "settings.json"), "{ broken");
+  await provider.behave({ refuse_create: null });
+  assert.equal(await run.exited, 1);
+  assert.equal((await provider.state()).created.length, 0);
+  writeSettings(world, settings);
+  assert.match(waitOf(world)?.ended ?? "", /settings.json/);
+});
+
+test("once a machine is found the page no longer says it waits, and a stop is refused", async (t) => {
+  const { world, provider, run } = await waiting(t);
+  await provider.behave({ refuse_create: null, start_delay_ms: 2000 });
+  await until(async () => (await provider.state()).pods.length === 1, "a machine");
+  await until(() => waitOf(world) === undefined, "the wait to leave the report");
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 1);
+  assert.equal(await run.exited, 0);
+});
+
+test("an account that refuses for another reason is not asked again while another one has no stock", async (t) => {
+  const world = rentalWorld();
+  const soldOut = await startProvider(t, { refuse_create: NO_STOCK });
+  const broke = await startProvider(t, { refuse_create: { status: 402, detail: "insufficient balance" } });
+  const keychain = fakeKeychain(t, world.env);
+  const account = (id: string, provider: Provider) => {
+    keychain.seed(
+      ["service", "thurcast-test", "kind", "rental-account", "provider", "runpod", "account", id],
+      "test-key",
+    );
+    return { id, provider: "runpod", label: id, baseUrl: provider.url, enabled: true };
+  };
+  const accounts = [account("one", soldOut), account("two", broke)];
+  writeAccountSettings(world, { enabled: true, ceiling: 100, pollMs: 10, ...SOON, accounts, order: ["one", "two"] });
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(async () => (await asked(soldOut)) >= 6, "six attempts");
+  assert.equal(await asked(broke), 1);
+  assert.equal(instanceRecords(world).length, 2);
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  assert.equal(await run.exited, 1);
+});
+
+test("a provider that does not answer for a moment does not end the wait", async (t) => {
+  const { provider, run } = await waiting(t);
+  await provider.behave({ prices_down: true });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await provider.behave({ prices_down: false, refuse_create: null });
+  assert.equal(await run.exited, 0);
+});
+
+test("a dry run leaves a stopped batch out unless it is asked for by name", async (t) => {
+  const { world } = await withoutStock(t);
+  addBatch(world, rentedBatch("b2", ["barrel"]));
+  assert.equal(cli(world, "stop", "--batch", "b1", "--reason", "another one takes its place").code, 0);
+  const planned = (...only: string[]) =>
+    cliJson<DryRun>(world, "run", "--dry-run", ...only).report.rentals.map(({ batch }) => batch);
+  assert.deepEqual(planned(), ["b2"]);
+  assert.deepEqual(planned("--batch", "b1"), ["b1"]);
 });

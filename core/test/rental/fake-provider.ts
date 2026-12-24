@@ -15,6 +15,7 @@ export type FakeBehaviour = {
   prices: Record<string, { secure: number; community: number }>;
   cut_transfers: number;
   cut_input_transfers: number;
+  prices_down: boolean;
   ignore_stop_at: boolean;
   tell_secrets: boolean;
   refuse_secret_delete: boolean;
@@ -92,6 +93,7 @@ const behaviour: FakeBehaviour = {
   prices: {},
   cut_transfers: 0,
   cut_input_transfers: 0,
+  prices_down: false,
   ignore_stop_at: false,
   tell_secrets: false,
   refuse_secret_delete: false,
@@ -405,6 +407,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     );
   if (request.method === "GET" && gpuId) {
     const id = decodeURIComponent(gpuId);
+    if (behaviour.prices_down) return problem(response, 503, "Service Unavailable", "try again");
     const price = behaviour.prices[id];
     return price
       ? send(response, 200, { id, name: id, manufacturer: "NVIDIA", memory: 24, secure: true, community: true, price })

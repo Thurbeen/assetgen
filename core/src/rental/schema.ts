@@ -319,6 +319,7 @@ export const RentalWait = Type.Object(
   {
     version: Version(2),
     batch: Name,
+    worker: Type.String(),
     gpu_type: Type.String(),
     since: Timestamp,
     until: Type.Optional(

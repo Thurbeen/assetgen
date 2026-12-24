@@ -440,9 +440,9 @@ export function stepsReport(store: string, now = Date.now(), live: LiveSources =
     const picks = picksOf(asset.id, reviews, manifests.get(asset.id));
     if (picks.length) asset.picks = picks;
   }
-  const unfinished = new Set(
-    entries.filter(({ state }) => ["queued", "waiting", "running"].includes(state)).map(({ batch }) => batch.name),
+  const over = new Set(
+    entries.filter(({ state }) => ["done", "stopped"].includes(state)).map(({ batch }) => batch.name),
   );
-  const waits = readWaits(store).filter((wait) => unfinished.has(wait.batch));
+  const waits = readWaits(store).filter((wait) => !over.has(wait.batch));
   return { store, runner: true, live: false, assets: [...assets.values()], rentals, waits };
 }

@@ -2,16 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/project.schema.json",
   "type": "object",
-  "required": [
-    "name",
-    "canvas",
-    "style",
-    "framing",
-    "front_phrases",
-    "facing_redraws",
-    "pose",
-    "kinds"
-  ],
+  "required": ["name", "canvas", "style", "framing", "front_phrases", "facing_redraws", "pose", "kinds"],
   "properties": {
     "$schema": {
       "type": "string"
@@ -22,12 +13,7 @@
     },
     "canvas": {
       "type": "object",
-      "required": [
-        "width",
-        "height",
-        "square_side",
-        "steps"
-      ],
+      "required": ["width", "height", "square_side", "steps"],
       "properties": {
         "width": {
           "type": "integer",
@@ -50,10 +36,7 @@
     },
     "style": {
       "type": "object",
-      "required": [
-        "concept",
-        "edit"
-      ],
+      "required": ["concept", "edit"],
       "properties": {
         "concept": {
           "type": "string",
@@ -71,10 +54,7 @@
       "description": "background, light and margin, added to the concept and every view; shadows go in shadow"
     },
     "shadow": {
-      "enum": [
-        "none",
-        "ground"
-      ],
+      "enum": ["none", "ground"],
       "description": "none (the default): no cast shadow on the ground, only the subject's own shading; ground: a soft shadow under it"
     },
     "consistency": {
@@ -100,15 +80,10 @@
     },
     "pose": {
       "type": "object",
-      "required": [
-        "humanoid"
-      ],
+      "required": ["humanoid"],
       "properties": {
         "humanoid": {
-          "enum": [
-            "A",
-            "T"
-          ],
+          "enum": ["A", "T"],
           "description": "the rig-ready pose of an animated humanoid"
         }
       },
@@ -119,18 +94,10 @@
       "patternProperties": {
         "^[a-z0-9][a-z0-9_-]*$": {
           "type": "object",
-          "required": [
-            "body",
-            "views"
-          ],
+          "required": ["body", "views"],
           "properties": {
             "body": {
-              "enum": [
-                "humanoid",
-                "creature",
-                "rider",
-                "object"
-              ],
+              "enum": ["humanoid", "creature", "rider", "object"],
               "description": "humanoid: two arms and two legs; creature: any other body with limbs; rider: a humanoid on a mount, two parts with a skeleton each; object: no limbs"
             },
             "animated": {
@@ -140,12 +107,7 @@
             "views": {
               "type": "array",
               "items": {
-                "enum": [
-                  "back",
-                  "left",
-                  "right",
-                  "top"
-                ]
+                "enum": ["back", "left", "right", "top"]
               },
               "uniqueItems": true,
               "description": "the views drawn after the front, which is the concept itself"
@@ -159,12 +121,7 @@
               "description": "a flat 2D image such as an icon: drawn from the front only, flat, centred unless its background has no field"
             },
             "background": {
-              "enum": [
-                "field",
-                "dark",
-                "full-bleed",
-                "composed"
-              ],
+              "enum": ["field", "dark", "full-bleed", "composed"],
               "description": "field (the default): the project's framing; dark: one subject on a plain black field; full-bleed: a tileable texture edge to edge; composed: a full design with its own background"
             }
           },
@@ -182,46 +139,25 @@
             "views": {
               "type": "array",
               "items": {
-                "enum": [
-                  "back",
-                  "left",
-                  "right",
-                  "top"
-                ]
+                "enum": ["back", "left", "right", "top"]
               },
               "uniqueItems": true,
               "description": "replaces the views of the asset's kind"
             },
             "body": {
-              "enum": [
-                "humanoid",
-                "creature",
-                "rider",
-                "object"
-              ],
+              "enum": ["humanoid", "creature", "rider", "object"],
               "description": "humanoid: two arms and two legs; creature: any other body with limbs; rider: a humanoid on a mount, two parts with a skeleton each; object: no limbs"
             },
             "rig_pose": {
               "type": "array",
               "items": {
-                "enum": [
-                  "front",
-                  "back",
-                  "left",
-                  "right",
-                  "top"
-                ]
+                "enum": ["front", "back", "left", "right", "top"]
               },
               "uniqueItems": true,
               "description": "the views redrawn from the approved concept for the 3D step; an animated asset gets all its views by default"
             },
             "background": {
-              "enum": [
-                "field",
-                "dark",
-                "full-bleed",
-                "composed"
-              ],
+              "enum": ["field", "dark", "full-bleed", "composed"],
               "description": "field (the default): the project's framing; dark: one subject on a plain black field; full-bleed: a tileable texture edge to edge; composed: a full design with its own background"
             },
             "reason": {
@@ -289,9 +225,7 @@
     },
     "pipeline": {
       "type": "object",
-      "required": [
-        "stages"
-      ],
+      "required": ["stages"],
       "properties": {
         "name": {
           "type": "string",
@@ -301,12 +235,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": [
-              "id",
-              "label",
-              "kind",
-              "steps"
-            ],
+            "required": ["id", "label", "kind", "steps"],
             "properties": {
               "id": {
                 "type": "string",
@@ -319,11 +248,7 @@
                 "description": "the name every surface shows"
               },
               "kind": {
-                "enum": [
-                  "run",
-                  "gate",
-                  "agent"
-                ],
+                "enum": ["run", "gate", "agent"],
                 "description": "run: a worker does it; gate: someone decides before assets go on; agent: an agent does it"
               },
               "steps": {
@@ -348,12 +273,7 @@
                 "description": "what kind of step it is; a gate is a review"
               },
               "place": {
-                "enum": [
-                  "local-gpu",
-                  "rented-gpu",
-                  "local-cpu",
-                  "any"
-                ],
+                "enum": ["local-gpu", "rented-gpu", "local-cpu", "any"],
                 "description": "where its steps run"
               },
               "gpu": {
@@ -367,10 +287,7 @@
                 "description": "the rental account a rented-gpu stage asks, or any; any when absent"
               },
               "storage": {
-                "enum": [
-                  "store",
-                  "bulk"
-                ],
+                "enum": ["store", "bulk"],
                 "description": "the storage root its outputs go to: the project's store or its bulk folder"
               },
               "worker": {
@@ -382,11 +299,7 @@
                 "description": "the worker's model or script"
               },
               "decides": {
-                "enum": [
-                  "owner",
-                  "editor",
-                  "agent"
-                ],
+                "enum": ["owner", "editor", "agent"],
                 "description": "a gate's decider: owner or editor is a human gate, agent is not"
               },
               "reviews": {
@@ -432,13 +345,7 @@
                 "description": "next (the default), done, or the id of the stage an asset goes to"
               },
               "on_fail": {
-                "enum": [
-                  "retry-once",
-                  "retry-3",
-                  "back",
-                  "block",
-                  "skip"
-                ],
+                "enum": ["retry-once", "retry-3", "back", "block", "skip"],
                 "description": "what happens to an asset when it fails"
               },
               "board": {
@@ -465,12 +372,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": [
-              "id",
-              "label",
-              "place",
-              "stages"
-            ],
+            "required": ["id", "label", "place", "stages"],
             "properties": {
               "id": {
                 "type": "string",
@@ -481,11 +383,7 @@
                 "minLength": 1
               },
               "place": {
-                "enum": [
-                  "home",
-                  "rented",
-                  "cpu"
-                ],
+                "enum": ["home", "rented", "cpu"],
                 "description": "where the lane's stages run"
               },
               "stages": {
@@ -504,23 +402,15 @@
           "type": "object",
           "properties": {
             "previews": {
-              "enum": [
-                "klein-4b",
-                "klein-base-4b"
-              ],
+              "enum": ["klein-4b", "klein-base-4b"],
               "description": "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision"
             },
             "batch-a": {
-              "enum": [
-                "klein-4b",
-                "klein-base-4b"
-              ],
+              "enum": ["klein-4b", "klein-base-4b"],
               "description": "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision"
             },
             "final": {
-              "enum": [
-                "flux-3-image-klein"
-              ],
+              "enum": ["flux-3-image-klein"],
               "description": "the model that redraws a picked preview as a final image, on a rented GPU"
             }
           },
@@ -531,11 +421,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": [
-              "id",
-              "label",
-              "stages"
-            ],
+            "required": ["id", "label", "stages"],
             "properties": {
               "id": {
                 "type": "string",

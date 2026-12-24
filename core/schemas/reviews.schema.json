@@ -2,10 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/reviews.schema.json",
   "type": "object",
-  "required": [
-    "version",
-    "entries"
-  ],
+  "required": ["version", "entries"],
   "properties": {
     "version": {
       "type": "integer",
@@ -15,16 +12,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "asset",
-          "round",
-          "stage",
-          "decision",
-          "comment",
-          "outputs",
-          "by",
-          "at"
-        ],
+        "required": ["asset", "round", "stage", "decision", "comment", "outputs", "by", "at"],
         "properties": {
           "asset": {
             "type": "string"
@@ -36,11 +24,7 @@
             "type": "string"
           },
           "decision": {
-            "enum": [
-              "approved",
-              "redo",
-              "qa-passed"
-            ]
+            "enum": ["approved", "redo", "qa-passed"]
           },
           "comment": {
             "type": "string"

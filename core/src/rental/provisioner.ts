@@ -36,7 +36,7 @@ import {
   startTimeoutMs,
 } from "./settings.ts";
 import { openFindingWhenUnder, sampledSeconds, writeBatchRecord } from "./utilisation.ts";
-import { clearWait, isAskedToStopWaiting, writeWait } from "./waiting.ts";
+import { clearWait, isAskedToStopWaiting, stopIsHonoured, writeWait } from "./waiting.ts";
 
 export type RentedGroup = { batch: Batch; worker: string; spec: RentalSpec; stages: string[]; account?: string };
 
@@ -76,6 +76,7 @@ type Ceiling = { name: string; ceiling: number; spent: () => number };
 
 const IDLE_CHECK_MS = 50;
 const WAIT_CHECK_MS = 250;
+const STOPPED_WAITING = "the wait was stopped";
 const WORKER_PROBE_TIMEOUT_MS = 5000;
 const DEFAULT_CLOUD = "SECURE";
 const NOT_A_NAME_CHARACTER = /[^A-Za-z0-9._+-]/g;
@@ -123,6 +124,9 @@ function addTransfers(record: RentalInstance, transferred: Transferred) {
     retries: transfers.retries + transferred.retries,
   };
 }
+
+const TOO_MANY_REQUESTS = 429;
+const isAnswer = ({ status }: ProviderError) => status !== undefined && status < 500 && status !== TOO_MANY_REQUESTS;
 
 const idOf = (group: RentedGroup) => `${group.batch.name}/${group.worker}`;
 
@@ -201,7 +205,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     const account = accountsOf(rentals).find((each) => each.id === id);
     return account !== undefined && accountKey(account, rentals, env) !== undefined;
   };
-  const providerOfRecord = (record: RentalInstance) => providerIn(accountOf(record));
+  const creators = new Map<string, Provider>();
+  const providerOfRecord = (record: RentalInstance) => creators.get(record.name) ?? providerIn(accountOf(record));
   const spentBy = (account: string) => spentIn(readInstances(store), accountOf, account, Date.now());
 
   const ceilingsOverEveryAccount = ({ batch, worker, spec }: RentedGroup): Ceiling[] => [
@@ -297,7 +302,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       if (value === undefined) throw new RentalRefusal(missingSecret(name));
       if (!provider.secrets) throw new RentalRefusal(`${provider.name} keeps no secrets, and the worker needs one`);
       secretValues.add(value);
-      const kept = `${record.name}-${variable}`.replace(NOT_A_SECRET_CHARACTER, "-");
+      const kept = `${record.name}-${variable}-${Date.now().toString(36)}`.replace(NOT_A_SECRET_CHARACTER, "-");
       record.secrets = [...(record.secrets ?? []), kept];
       writeInstance(store, record);
       await provider.secrets.create(kept, value);
@@ -376,6 +381,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
   const firstWait = (group: RentedGroup, since: number): RentalWait => ({
     version: 2,
     batch: group.batch.name,
+    worker: group.worker,
     gpu_type: group.spec.gpu_type,
     since: new Date(since).toISOString(),
     attempts: 1,
@@ -456,6 +462,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     const deadline = Date.now() + allowedMs;
     for (;;) {
       if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
+      if (takesTheStop()) return { problem: STOPPED_WAITING, ended: "stopped" };
       const reached = ceilingsOf(group, account).find(({ ceiling, spent }) => spent() >= ceiling);
       if (reached)
         return {
@@ -463,7 +470,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
           ended: "budget",
         };
       if (Date.now() >= oldestAt(record)) return { problem: tooOld(instance.id), ended: "max-age" };
-      const now = await providerIn(account.id)
+      const now = await providerOfRecord(record)
         .getInstance(instance.id)
         .catch((error: unknown) => (error instanceof ProviderError ? instance : Promise.reject(error)));
       if (!now || ["stopped", "failed", "deleted"].includes(now.status))
@@ -489,44 +496,57 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
 
   async function rent(group: RentedGroup, jobs: number, probePath: string): Promise<Placed> {
     const since = Date.now();
-    const until = since + gpuWaitSeconds(rentals) * 1000;
-    const refusedIn = new Map<string, RentalInstance>();
+    const asked: Asked = { outOfStock: new Map(), refusing: new Set() };
     for (let attempts = 1; ; attempts += 1) {
-      const tried = await rentNow(group, jobs, probePath, refusedIn);
-      if (!("outOfStock" in tried)) {
-        if ("url" in tried) clearWait(store, group.batch.name);
-        return tried;
-      }
-      if (!mayWait) return refused(group, tried.outOfStock, tried.record);
+      const unreadable = readTheSettingsAgain();
+      if (unreadable) return refused(group, `no instance was created: ${unreadable}`);
+      const tried = await rentNow(group, jobs, probePath, asked);
+      if (!("tryAgain" in tried)) return tried;
+      if (!mayWait) return refused(group, tried.tryAgain, tried.record);
+      if (attempts === 1) for (const session of [...sessions.values()]) await release(session, "drained");
+      const until = since + gpuWaitSeconds(rentals) * 1000;
       const wait = { ...firstWait(group, since), until: new Date(until).toISOString(), attempts };
       waits.set(idOf(group), wait);
       writeWait(store, wait);
-      if (attempts === 1) {
-        const { gpu_type, until } = wait;
+      if (attempts === 1)
         publish(
           rentalEvent(idOf(group), group.batch.name, "waiting", {
             worker: group.worker,
             stages: group.stages,
-            gpu_type,
-            until,
+            gpu_type: wait.gpu_type,
+            until: wait.until,
           }),
         );
-      }
       const ended = await pauseBeforeTheNextAttempt(until);
       if (ended) {
         mayWait = false;
         return refused(group, `no ${group.spec.gpu_type} was rented: ${ended}`, tried.record);
       }
+    }
+  }
+
+  function readTheSettingsAgain(): string | undefined {
+    try {
       rentals = readSettings(store).rentals ?? {};
       providers.clear();
+      return undefined;
+    } catch (error) {
+      return (error as Error).message;
     }
+  }
+
+  function takesTheStop(): boolean {
+    if (!isAskedToStopWaiting(store)) return false;
+    stopIsHonoured(store);
+    mayWait = false;
+    return true;
   }
 
   async function pauseBeforeTheNextAttempt(until: number): Promise<string | undefined> {
     const next = Math.min(until, Date.now() + gpuRetryMs(rentals));
     for (;;) {
       if (stopping) return "the runner was stopped while it waited";
-      if (isAskedToStopWaiting(store)) return "the wait was stopped";
+      if (takesTheStop()) return STOPPED_WAITING;
       const left = next - Date.now();
       if (left <= 0) break;
       await sleep(Math.min(left, WAIT_CHECK_MS));
@@ -534,14 +554,15 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     return Date.now() >= until ? "none was free in the longest time a run waits" : undefined;
   }
 
-  type OutOfStockEverywhere = { outOfStock: string; record: RentalInstance | undefined };
+  type Asked = { outOfStock: Map<string, RentalInstance>; refusing: Set<string> };
+  type AskedInVain = { tryAgain: string; record: RentalInstance | undefined };
 
   async function rentNow(
     group: RentedGroup,
     jobs: number,
     probePath: string,
-    refusedIn: Map<string, RentalInstance>,
-  ): Promise<Placed | OutOfStockEverywhere> {
+    asked: Asked,
+  ): Promise<Placed | AskedInVain> {
     const missing = missingSetting(rentals);
     if (missing) return refused(group, `no instance was created: ${missing}`);
     const absent = Object.values(group.spec.secrets ?? {}).find((name) => lookupSecret(env, name) === undefined);
@@ -556,27 +577,26 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     const because = (account: RentalAccount, why: string) =>
       candidates.length === 1 ? why : `account ${account.id}: ${why}`;
     let last: RentalInstance | undefined;
-    let outOfStock = false;
-    for (const account of candidates) {
-      const tried = await rentIn(account, group, jobs, probePath, refusedIn.get(account.id));
+    let mayBeFreeLater = false;
+    for (const account of candidates.filter(({ id }) => !asked.refusing.has(id))) {
+      const tried = await rentIn(account, group, jobs, probePath, asked.outOfStock.get(account.id));
       if ("url" in tried) return tried;
       if ("stop" in tried) return refused(group, `no instance was created: ${tried.stop}; ${jobs} jobs remain`, last);
       last = tried.record;
       if ("held" in tried) return refused(group, tried.held, tried.record);
       passedOver.push(because(account, tried.passed));
-      if (tried.outOfStock) {
-        outOfStock = true;
-        refusedIn.set(account.id, tried.record);
-      }
+      if (tried.why === "out of stock") asked.outOfStock.set(account.id, tried.record);
+      if (tried.why === "refused") asked.refusing.add(account.id);
+      mayBeFreeLater ||= tried.why === "out of stock" || (tried.why === "no answer" && asked.outOfStock.size > 0);
     }
     const why = `no instance was created: ${passedOver.join("; ")}`;
-    return outOfStock ? { outOfStock: why, record: last } : refused(group, why, last);
+    return mayBeFreeLater ? { tryAgain: why, record: last } : refused(group, why, last);
   }
 
   type Tried =
     | { url: string; pollMs: number | undefined }
-    | { passed: string; record?: RentalInstance; outOfStock?: false }
-    | { passed: string; record: RentalInstance; outOfStock: true }
+    | { passed: string; why: "not asked" | "no answer"; record?: undefined }
+    | { passed: string; why: "out of stock" | "refused"; record: RentalInstance }
     | { stop: string; record?: undefined }
     | { held: string; record: RentalInstance };
 
@@ -595,7 +615,9 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       provider = account.enabled ? providerIn(account.id) : providerOf(account, rentals, env);
       pricePerHour = (await provider.priceOf(spec.gpu_type, spec.cloud ?? DEFAULT_CLOUD)) * count;
     } catch (error) {
-      if (error instanceof RentalRefusal || error instanceof ProviderError) return { passed: error.message };
+      if (error instanceof RentalRefusal) return { passed: error.message, why: "not asked" };
+      if (error instanceof ProviderError)
+        return { passed: error.message, why: isAnswer(error) ? "not asked" : "no answer" };
       throw error;
     }
     const seconds = projectedSeconds(spec, jobs);
@@ -603,7 +625,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     const overEverywhere = overAny(ceilingsOverEveryAccount(group), projected);
     if (overEverywhere) return { stop: overEverywhere };
     const overAccount = overAny(ceilingsOf(group, account), projected);
-    if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain` };
+    if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain`, why: "not asked" };
 
     const record: RentalInstance = {
       version: 2,
@@ -639,6 +661,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       Math.min(oldestAt(record), Date.now() + nearestCeiling(group, account, pricePerHour).leftMs),
     ).toISOString();
     let instance: Instance;
+    creators.set(record.name, provider);
     try {
       const secrets = await secretEnv(provider, group, record);
       instance = await provider.createInstance({
@@ -663,7 +686,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       );
       const { secrets } = record;
       await forgetSecrets(record);
-      const answered = !(error instanceof ProviderError) || (error.status !== undefined && error.status < 500);
+      const answered = !(error instanceof ProviderError) || isAnswer(error);
       if (secrets && !answered) record.secrets = secrets;
       if (left === undefined) {
         writeInstance(store, record);
@@ -675,13 +698,15 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       if (error instanceof OutOfStock && left === 0) {
         if (earlier) writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
         else close(record, "refused", record.created_at);
-        return { passed: error.message, record, outOfStock: true };
+        return { passed: error.message, why: "out of stock", record };
       }
       close(record, "refused", left === 0 ? record.created_at : undefined);
-      return { passed: error.message, record };
+      return { passed: error.message, why: "refused", record };
     }
     try {
       record.id = instance.id;
+      clearWait(store, { batch: group.batch.name, worker: group.worker });
+      waits.delete(idOf(group));
       if (instance.pricePerHour > 0) record.price_per_hour = instance.pricePerHour;
       const stopTaken = isNoLaterThan(instance.stopAt, stopAt);
       if (stopTaken) record.stop_at = stopAt;
@@ -907,7 +932,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     async lost(group: RentedGroup): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;
-      const instance = await providerIn(session.account.id)
+      const instance = await providerOfRecord(session.record)
         .getInstance(session.id)
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
       if (session.limitReason !== undefined) return session.limitReason;
