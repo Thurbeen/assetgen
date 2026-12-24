@@ -20,4 +20,5 @@ An idea is a picture, a GIF, an existing asset or a sentence. Ideas start as dra
 - `thurcast asset propose` proposes one asset per ready group and per ready written idea. With only drafts it proposes nothing.
 - `thurcast asset propose FILE` adds your own rows. FILE is a JSON array: `[{"name": "lantern", "kind": "prop", "prompt": "a brass lantern", "entries": ["ID"], "subject": "ID", "pose": "as-drawn"}]`; `subject` and `pose` are optional.
 - `thurcast asset proposals --text` lists the rows, and `thurcast asset edit-proposal ID --name ... --kind ... --prompt ...` corrects one.
-- To draw an asset now, without the list: `thurcast asset create` ([images.md](images.md)).
+- Creating the assets of the list is the person's decision and has no command yet: the person does it on the Ideas page. The palette is edited on the page too.
+- When the person asks for one asset by name, outside the list: `thurcast asset create` ([images.md](images.md)).

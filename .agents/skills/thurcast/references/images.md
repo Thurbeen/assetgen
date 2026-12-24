@@ -7,7 +7,7 @@
 - It queues a batch that draws the designs with the direction in force, and prints the batch name and what is missing for the style.
 - `--use` names ready ideas that lend their style; without it the pinned ones are used. `--subject` names the one ready picture whose form and colours the asset keeps: name the subject in the prompt and leave the style to the direction. With a subject, a character is drawn in a rest pose on two legs; `--pose four-legs` is for a four-legged creature and `--pose as-drawn` keeps the pose of the subject.
 - An idea that is still a draft is refused: see [direct.md](direct.md).
-- Then run the batch: `thurcast batch run BATCH`. Previews are drawn on this machine and cost nothing.
+- Then run the batch: `thurcast batch run BATCH`. Previews are drawn on this machine and cost nothing, unless the project moved that stage to a rented machine: `thurcast pipeline show --text` says where each stage runs.
 
 ## Show the designs and record the pick
 
@@ -29,9 +29,9 @@
 
 Final images are drawn by a stronger model on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued and reported with the second command line, from the repository's `core` folder, until `thurcast` has these commands:
 
-- `node src/cli.ts final queue --store STORE --project PROJECT.json [--list FILE | --asset ID...] --max-cost USD --hold` queues the batch on hold, which rents nothing.
+- `node src/cli.ts final queue --store STORE --project PROJECT.json [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file, which the person names. Always pass `--hold`.
 - `node src/cli.ts run --dry-run --store STORE --batch BATCH` prints the projected cost. Give it to the person.
-- Releasing and starting it is the person's decision.
+- Releasing and starting it is the person's decision and act. This second command line does not hold you under the agent cap, so never run its `run` without `--dry-run`, its `resume`, or `final queue` without `--hold`.
 - `node src/cli.ts final report --store STORE --batch BATCH` lists each image with its preview, seed, reviewer and measured cost.
 
-Every final image is reviewed by a person before it is shown or shared ([review.md](review.md)).
+Every final image is reviewed by a person before it is shown or shared. That review has no command yet: `status` lists it as `review its images`, and the person does it on the Review page.
