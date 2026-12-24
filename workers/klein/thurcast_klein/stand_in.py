@@ -94,6 +94,9 @@ class StandIn:
             pen.rectangle((width * 5 // 8, height * 3 // 8, width * 7 // 8, height // 2), fill=colour)
         return image
 
+    def captions(self) -> list[str]:
+        return []
+
     def peak_vram_mib(self) -> int:
         return 0
 

@@ -24,6 +24,13 @@ export function stagesFedBy(manifest: Manifest | undefined, sha256: string): str
   return [...new Set(fed)];
 }
 
+export function pickedBy(review: Review): number | undefined {
+  const files = Object.keys(review.outputs).filter((path) => DESIGN_OUTPUT.test(path));
+  const only = files.length === 1 ? files[0] : undefined;
+  const design = Number(PICKED.exec(review.comment)?.[1] ?? DESIGN_OUTPUT.exec(only ?? "")?.[1]);
+  return review.stage === PREVIEW_STAGE && review.decision === "approved" && design ? design : undefined;
+}
+
 export function picksOf(asset: string, reviews: Review[], manifest: Manifest | undefined): PastPick[] {
   const picks = reviews.flatMap((review) => {
     const design = Number(PICKED.exec(review.comment)?.[1]);

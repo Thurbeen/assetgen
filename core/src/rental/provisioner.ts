@@ -19,6 +19,8 @@ import {
 } from "./ledger.ts";
 import type { RunnerEvent } from "../runner/schema.ts";
 import { type Instance, type Provider, ProviderError } from "./provider.ts";
+import { lookupSecret } from "./keychain.ts";
+import { missingSecret } from "./secrets.ts";
 import type { GpuSample, RentalAccount, RentalInstance, RentalSettings, RentalSpec } from "./schema.ts";
 import {
   connect,
@@ -73,6 +75,8 @@ const IDLE_CHECK_MS = 50;
 const WORKER_PROBE_TIMEOUT_MS = 5000;
 const DEFAULT_CLOUD = "SECURE";
 const NOT_A_NAME_CHARACTER = /[^A-Za-z0-9._+-]/g;
+const NOT_A_SECRET_CHARACTER = /[^A-Za-z0-9._-]/g;
+const MASK = "***";
 
 export function rentedGroupOf(batch: Batch, stageName: string): RentedGroup | undefined {
   const definition = batch.stages.find((stage) => stage.stage === stageName);
@@ -255,10 +259,44 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     );
   };
 
+  const secretValues = new Set<string>();
+  const masked = (text: string) => [...secretValues].reduce((said, value) => said.replaceAll(value, MASK), text);
+
   const trouble = (message: string) => {
     troubled = true;
-    warn(message);
+    warn(masked(message));
   };
+
+  async function forgetSecrets(record: RentalInstance) {
+    if (!record.secrets) return;
+    const kept: string[] = [];
+    for (const id of record.secrets)
+      try {
+        await providerOfRecord(record).secrets?.delete(id);
+      } catch (error) {
+        if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
+        kept.push(id);
+        trouble(`the secret ${id} made for ${record.name} could not be deleted from the provider: ${error.message}`);
+      }
+    record.secrets = kept;
+    if (kept.length === 0) delete record.secrets;
+    save(record);
+  }
+
+  async function secretEnv(provider: Provider, group: RentedGroup, record: RentalInstance) {
+    const references: Record<string, string> = {};
+    for (const [variable, name] of Object.entries(group.spec.secrets ?? {})) {
+      const value = lookupSecret(env, name);
+      if (value === undefined) throw new RentalRefusal(missingSecret(name));
+      if (!provider.secrets) throw new RentalRefusal(`${provider.name} keeps no secrets, and the worker needs one`);
+      secretValues.add(value);
+      const kept = `${record.name}-${variable}`.replace(NOT_A_SECRET_CHARACTER, "-");
+      record.secrets = [...(record.secrets ?? []), await provider.secrets.create(kept, value)];
+      save(record);
+      references[variable] = provider.secrets.reference(kept);
+    }
+    return references;
+  }
 
   function account(record: RentalInstance) {
     const batch = writeBatchRecord(store, record.batch, Date.now());
@@ -287,6 +325,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   }
 
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
+    await forgetSecrets(record);
     try {
       if (record.id === null) await deleteByName(providerOfRecord(record), record.name);
       else await providerOfRecord(record).deleteInstance(record.id);
@@ -325,7 +364,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     });
   }
 
-  function refused(group: RentedGroup, reason: string, record?: RentalInstance): Placed {
+  function refused(group: RentedGroup, said: string, record?: RentalInstance): Placed {
+    const reason = masked(said);
     endedIn.set(idOf(group), reason);
     if (!record)
       publish(
@@ -430,6 +470,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
   async function rent(group: RentedGroup, jobs: number, probePath: string): Promise<Placed> {
     const missing = missingSetting(rentals);
     if (missing) return refused(group, `no instance was created: ${missing}`);
+    const absent = Object.values(group.spec.secrets ?? {}).find((name) => lookupSecret(env, name) === undefined);
+    if (absent) return refused(group, `no instance was created: ${missingSecret(absent)}`);
     const candidates = candidatesFor(group);
     if (candidates.length === 0)
       return refused(
@@ -507,6 +549,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     ).toISOString();
     let instance: Instance;
     try {
+      const secrets = await secretEnv(provider, group, record);
       instance = await provider.createInstance({
         name: record.name,
         image: spec.image,
@@ -519,10 +562,12 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         ...(spec.disk_gb === undefined ? {} : { diskGb: spec.disk_gb }),
         ...(spec.cloud === undefined ? {} : { cloud: spec.cloud }),
         ...(spec.volume === undefined ? {} : { volume: spec.volume }),
-        ...(spec.env === undefined ? {} : { env: spec.env }),
+        ...(spec.min_cuda === undefined ? {} : { minCuda: spec.min_cuda }),
+        ...(spec.env === undefined && spec.secrets === undefined ? {} : { env: { ...spec.env, ...secrets } }),
       });
     } catch (error) {
-      if (!(error instanceof ProviderError)) throw error;
+      await forgetSecrets(record);
+      if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
       const left = await deleteByName(provider, record.name).catch((failure: unknown) =>
         failure instanceof ProviderError ? undefined : Promise.reject(failure),
       );
@@ -553,6 +598,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     }
 
     const started = await untilTheWorkerAnswers(group, account, record, instance, spec.port, probePath);
+    await forgetSecrets(record);
     if ("problem" in started) {
       await remove(record, started.ended);
       return { held: started.problem, record };
@@ -627,12 +673,15 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         continue;
       }
       swept.push({ name: instance.name, id: instance.id, reason });
+      if (record) await forgetSecrets(record);
       if (record) closeNow({ ...record, id: record.id ?? instance.id }, "watchdog");
     }
     if (alone)
       for (const record of open)
-        if (!all.some((instance) => instance.name === record.name))
+        if (!all.some((instance) => instance.name === record.name)) {
+          await forgetSecrets(record);
           close(record, "watchdog", record.id === null ? record.created_at : undefined);
+        }
     return swept;
   }
 
@@ -640,6 +689,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
     get troubled() {
       return troubled;
     },
+
+    masked,
 
     isLive: (group: RentedGroup) => sessions.has(idOf(group)),
 

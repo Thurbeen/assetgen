@@ -20,6 +20,8 @@ const Draw = Type.Object(
 
 export const KLEIN_MODELS = ["klein-4b", "klein-base-4b"] as const;
 
+export const FINAL_MODEL_NAMES = ["flux-3-image-klein"] as const;
+
 const MODEL_PINS =
   "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision";
 
@@ -27,8 +29,18 @@ export const KleinModel = Type.Enum([...KLEIN_MODELS], { description: MODEL_PINS
 
 export type KleinModel = Static<typeof KleinModel>;
 
+export const FinalModel = Type.Enum([...FINAL_MODEL_NAMES], {
+  description: "the model that redraws a picked preview as a final image, on a rented GPU",
+});
+
+export type FinalModel = Static<typeof FinalModel>;
+
 const drawing = {
-  model: Type.Optional(Type.Enum([...KLEIN_MODELS], { description: `${MODEL_PINS}; klein-base-4b when absent` })),
+  model: Type.Optional(
+    Type.Enum([...KLEIN_MODELS, ...FINAL_MODEL_NAMES], {
+      description: `${MODEL_PINS}; flux-3-image-klein draws final images; klein-base-4b when absent`,
+    }),
+  ),
   variant: Type.Optional(Type.String({ description: "a variant the worker declares; default when absent" })),
   tier: Type.Optional(
     Type.Enum(["draft", "final"], {

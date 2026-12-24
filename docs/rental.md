@@ -99,6 +99,24 @@ A stage with `"placement": "rented"` runs on a rented instance. Its worker in th
 - Rented stages that name the same worker share one instance and run back to back. The other fields are in `core/schemas/batch.schema.json`.
 - A rented card can run another variant than the local card, and the same seed then draws a different image. Rerun an approved asset on the variant of its approved round.
 
+Two optional fields narrow the machine: `min_ram_gb` is its least memory and `min_cuda` the least CUDA version of its driver. `command` replaces the image's own.
+
+### Secrets on a rented machine
+
+`secrets` in the `rental` block maps an environment variable of the worker to a secret saved with `secret save`: `{ "HF_TOKEN": "huggingface" }`.
+
+```mermaid
+flowchart LR
+  K[OS keychain] --> A[RunPod account secret, one per machine]
+  A --> E[the worker's environment]
+  E --> W[the worker answers] --> X[account secret deleted]
+```
+
+- The batch, the instance record and the provenance hold the secret's name, never its value, and the runner masks the value in every result and error.
+- A run whose secret is not saved rents nothing and says so.
+- The account secret is deleted when the worker answers, and also when the machine fails or is deleted. The watchdog deletes one that a dead runner left.
+- The account's own API key is never sent to a machine.
+
 ## What the runner does
 
 - **Whole batch first.** No instance is created while a job of the stage still waits on a local stage, another worker or an approval. One instance then serves every job of the stage.

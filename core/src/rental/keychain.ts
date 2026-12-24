@@ -111,3 +111,23 @@ export async function storeAccountKeyAsync(key: string, env: NodeJS.ProcessEnv, 
 export async function clearAccountKeyAsync(env: NodeJS.ProcessEnv, account: AccountRef) {
   await runAsync(env, ["clear", ...accountAttributes(env, account)], undefined, TIMEOUT_MS);
 }
+
+const secretAttributes = (env: NodeJS.ProcessEnv, name: string) => [
+  "service",
+  envVar(env, "KEYCHAIN_SERVICE") || NAME,
+  "kind",
+  "secret",
+  "name",
+  name,
+];
+
+export const lookupSecret = (env: NodeJS.ProcessEnv, name: string): string | undefined =>
+  lookupIn(env, secretAttributes(env, name));
+
+export function storeSecret(env: NodeJS.ProcessEnv, name: string, label: string, value: string) {
+  run(env, ["store", "--label", `${NAME} ${label}`, ...secretAttributes(env, name)], value);
+}
+
+export function clearSecret(env: NodeJS.ProcessEnv, name: string) {
+  run(env, ["clear", ...secretAttributes(env, name)]);
+}

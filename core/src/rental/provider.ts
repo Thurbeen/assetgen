@@ -21,6 +21,7 @@ export type InstanceRequest = {
   stopAt: string;
   command?: string[];
   minRamGb?: number;
+  minCuda?: string;
   diskGb?: number;
   cloud?: Cloud;
   volume?: { id: string; path: string };
@@ -39,8 +40,15 @@ export class ProviderError extends Error {
 
 export type GpuOffer = { id: string; vramMib: number };
 
+export interface ProviderSecrets {
+  create(name: string, value: string): Promise<string>;
+  delete(id: string): Promise<void>;
+  reference(name: string): string;
+}
+
 export interface Provider {
   readonly name: string;
+  readonly secrets?: ProviderSecrets;
   createInstance(request: InstanceRequest): Promise<Instance>;
   getInstance(id: string): Promise<Instance | undefined>;
   listInstances(): Promise<Instance[]>;

@@ -174,6 +174,21 @@
                 "minimum": 1,
                 "description": "the least system memory of the instance; any when absent"
               },
+              "min_cuda": {
+                "type": "string",
+                "pattern": "^\\d+\\.\\d+$",
+                "description": "the least CUDA version of the host's driver, as major.minor; any when absent"
+              },
+              "secrets": {
+                "type": "object",
+                "patternProperties": {
+                  "^[A-Z][A-Z0-9_]*$": {
+                    "enum": ["huggingface"],
+                    "description": "a secret of the OS keychain, saved with secret save NAME; huggingface is a Hugging Face access token"
+                  }
+                },
+                "description": "environment variables of the instance whose values are read from the OS keychain when it is rented and passed as secrets of the provider; the batch holds only their names"
+              },
               "disk_gb": {
                 "type": "integer",
                 "minimum": 1

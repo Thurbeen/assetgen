@@ -408,10 +408,14 @@
             "batch-a": {
               "enum": ["klein-4b", "klein-base-4b"],
               "description": "klein-4b is distilled FLUX.2 klein 4B, klein-base-4b is FLUX.2 klein base 4B; the worker pins each by revision"
+            },
+            "final": {
+              "enum": ["flux-3-image-klein"],
+              "description": "the model that redraws a picked preview as a final image, on a rented GPU"
             }
           },
           "additionalProperties": false,
-          "description": "the image model each drawing stage uses; previews default to klein-4b, batch A to klein-base-4b"
+          "description": "the image model each drawing stage uses; previews default to klein-4b, batch A to klein-base-4b, final images to flux-3-image-klein"
         },
         "gates": {
           "type": "array",

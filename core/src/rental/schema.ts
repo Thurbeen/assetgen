@@ -1,6 +1,7 @@
 import Type, { type Static } from "typebox";
 import { MapOf, Name, NAME_PATTERN, Timestamp, Version } from "../schema/common.ts";
 import type { GpuSample as GpuSampleSchema } from "../schema/store-v2.ts";
+import { SecretName } from "./secrets.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -54,6 +55,18 @@ export const RentalSpec = Type.Object(
     ),
     min_ram_gb: Type.Optional(
       Type.Integer({ minimum: 1, description: "the least system memory of the instance; any when absent" }),
+    ),
+    min_cuda: Type.Optional(
+      Type.String({
+        pattern: "^\\d+\\.\\d+$",
+        description: "the least CUDA version of the host's driver, as major.minor; any when absent",
+      }),
+    ),
+    secrets: Type.Optional(
+      Type.Record(Type.String({ pattern: "^[A-Z][A-Z0-9_]*$" }), SecretName, {
+        description:
+          "environment variables of the instance whose values are read from the OS keychain when it is rented and passed as secrets of the provider; the batch holds only their names",
+      }),
     ),
     disk_gb: Type.Optional(Type.Integer({ minimum: 1 })),
     cloud: Type.Optional(Cloud),
@@ -217,6 +230,11 @@ export const RentalInstance = Type.Object(
     deleted_at: Type.Union([Timestamp, Type.Null()], {
       description: "null while the instance may still exist: it is billed until this is set",
     }),
+    secrets: Type.Optional(
+      Type.Array(Type.String(), {
+        description: "the ids of the provider's secrets made for this instance and not deleted yet; never their values",
+      }),
+    ),
     stop_at: Type.Optional(
       Type.Unsafe<string>({
         ...Timestamp,

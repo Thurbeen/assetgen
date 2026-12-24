@@ -46,6 +46,8 @@ const Pod = Type.Object({
   runtime: Type.Optional(Type.Union([Type.Object({ ports: Type.Optional(Type.Array(Port)) }), Type.Null()])),
 });
 
+const Secret = Type.Object({ id: Type.String({ minLength: 1 }) });
+
 const ListedPod = Type.Object({ id: Type.String({ minLength: 1 }), name: Type.String() });
 
 const PodList = Type.Object({
@@ -103,6 +105,7 @@ const createBody = ({
   stopAt,
   command,
   minRamGb,
+  minCuda,
   diskGb,
   cloud,
   volume,
@@ -114,6 +117,7 @@ const createBody = ({
     id: gpuType,
     count: gpuCount,
     ...(minRamGb === undefined ? {} : { minRamPerGpu: Math.ceil(minRamGb / gpuCount) }),
+    ...(minCuda === undefined ? {} : { minCudaVersion: minCuda }),
   },
   ports: [`${port}/tcp`],
   stopAt,
@@ -190,6 +194,19 @@ export function runpod(options: RunpodOptions): Provider {
 
   return {
     name: "runpod",
+
+    secrets: {
+      create: guarded(async (name: string, value: string) => {
+        const path = "/account/secrets";
+        return (await read(Secret, "POST", path, await call("POST", path, { name, value }))).id;
+      }),
+      delete: guarded(async (id: string) => {
+        const path = `/account/secrets/${encodeURIComponent(id)}`;
+        const response = await call("DELETE", path);
+        if (!response.ok && response.status !== NOT_FOUND) throw await refusal("DELETE", path, response);
+      }),
+      reference: (name: string) => `{{ RUNPOD_SECRET_${name} }}`,
+    },
 
     createInstance: guarded(async (request: InstanceRequest) =>
       instanceOf(await read(Pod, "POST", "/pods", await call("POST", "/pods", createBody(request)))),

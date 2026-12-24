@@ -223,6 +223,53 @@ export const rigPosePrompt = (project: ProjectConfig, asset: ProjectAsset, view:
     view === "front" ? sentence(asset.prompt) : withoutFrontPhrases(asset.prompt, project.front_phrases),
   );
 
+const FINAL_IMAGE =
+  "Redraw the subject of the first image, once, as a finished high-detail image: the same design, proportions, parts and colours in the same places.";
+
+const SAME_POSE = "Keep its silhouette.";
+
+const FINAL_POSE =
+  "The figure is whole and seen straight from the front, with the right number of limbs and each one complete. A weapon or held item stays clear of the body and hides none of it.";
+
+const POSE_CORRECTED =
+  "Where the first image shows another pose or view, change the pose and the view and keep the design.";
+
+const ORIGINAL =
+  "The second image is the original of this subject: take a detail from it where the first image lost it.";
+
+const ORDINALS = ["first", "second", "third", "fourth", "fifth"];
+
+export type FinalReferences = { redrawn: 0 | 1 | 2; samples: number };
+
+const sampleRules = ({ redrawn, samples }: FinalReferences) =>
+  Array.from({ length: samples }, (_, at) => {
+    const lent = redrawn ? "surface material, finish" : "palette, surface material, lighting";
+    return `Take only the ${lent} and level of detail from the ${ORDINALS[redrawn + at]} image, and none of its objects.`;
+  });
+
+export function finalPrompt(
+  project: ProjectConfig,
+  asset: ProjectAsset,
+  references: FinalReferences,
+  style = references.redrawn ? project.style.edit : project.style.concept,
+): string {
+  const pose = poseRule(project, asset);
+  const redraws = references.redrawn > 0;
+  return joined(
+    redraws ? FINAL_IMAGE : undefined,
+    references.redrawn === 2 ? ORIGINAL : undefined,
+    sentence(asset.prompt),
+    VIEW_RULES.front.prompt,
+    flatRule(project, asset),
+    ...(pose ? [pose, FINAL_POSE] : []),
+    redraws ? (pose ? POSE_CORRECTED : SAME_POSE) : undefined,
+    sentence(framingRule(project, asset)),
+    shadowOf(project, asset),
+    ...sampleRules(references),
+    style,
+  );
+}
+
 export const viewPrompt = (project: ProjectConfig, asset: ProjectAsset, side: Side): string =>
   joined(
     project.view_wording?.[side] ?? VIEW_RULES[side].prompt,

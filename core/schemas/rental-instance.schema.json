@@ -114,6 +114,13 @@
       ],
       "description": "null while the instance may still exist: it is billed until this is set"
     },
+    "secrets": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "the ids of the provider's secrets made for this instance and not deleted yet; never their values"
+    },
     "stop_at": {
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",

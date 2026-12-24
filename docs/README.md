@@ -19,6 +19,7 @@ The production system in `core/`:
 Stages and workers:
 
 - [Image worker](image-worker.md): FLUX.2 klein, the concept and views stages.
+- [Final images](final-images.md): concept images with FLUX 3 on a rented GPU, the list format and the licence.
 - [Cutout](cutout.md): BiRefNet through ONNX Runtime.
 - [Retopology](retopology.md): QuadWild-BiMDF in a container.
 - [Blender worker](blender-worker.md), [Bake](bake.md) and [Rig](rig.md).

@@ -83,7 +83,7 @@ function specIn(store: string, { asset, stage }: Drawn, drew: (batchRound: strin
     .findLast((candidate) => candidate.id === asset && candidate.brief !== undefined);
 }
 
-const specOf = (store: string, drawn: Drawn) =>
+export const specOf = (store: string, drawn: Drawn) =>
   specIn(store, drawn, (batchRound) => batchRound === drawn.round) ??
   specIn(store, drawn, (batchRound) => isRedoOf(batchRound, drawn.round));
 

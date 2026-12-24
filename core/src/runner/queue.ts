@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { parseBatch, parseQueueEntry, parseStoreMarker } from "../documents.ts";
+import { parseBatch, parseQueueEntry, parseStoreMarker, type Stop } from "../documents.ts";
 import { readJson } from "../store.ts";
 import { IN_PROCESS_STAGES } from "../stages/index.ts";
 import { own, writeJsonAtomic } from "./files.ts";
@@ -101,7 +101,7 @@ export function writeEntry(store: string, entry: QueueEntry) {
   writeJsonAtomic(entryPath(store, entry.batch.name), parseQueueEntry(entry, entryPath(store, entry.batch.name)));
 }
 
-export function addToQueue(store: string, document: unknown, source = "the batch"): QueueEntry {
+export function addToQueue(store: string, document: unknown, source = "the batch", stop?: Stop): QueueEntry {
   assertRunnerStore(store);
   const batch = parseBatch(document, source);
   const problems = batchProblems(batch);
@@ -109,7 +109,12 @@ export function addToQueue(store: string, document: unknown, source = "the batch
   if (existsSync(entryPath(store, batch.name)))
     throw new Refusal(`batch ${batch.name} is already in the queue; give the new one another name`);
   mkdirSync(queueDir(store), { recursive: true });
-  const entry: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
+  const entry: QueueEntry = {
+    version: 2,
+    added_at: new Date().toISOString(),
+    batch,
+    ...(stop ? { state: "stopped", stop } : { state: "queued" }),
+  };
   writeEntry(store, entry);
   return entry;
 }

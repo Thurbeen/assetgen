@@ -15,6 +15,7 @@ export type FakeBehaviour = {
   cut_transfers: number;
   cut_input_transfers: number;
   ignore_stop_at: boolean;
+  tell_secrets: boolean;
 };
 
 export type FakePodView = {
@@ -31,6 +32,8 @@ export type FakeState = {
   pods: FakePodView[];
   requests: { method: string; path: string; status: number }[];
   created: Record<string, unknown>[];
+  booted: Record<string, string>[];
+  secrets: string[];
   posts: { pod: string; asset: string; stage: string; job_key: string }[];
   completed: { pod: string; asset: string; stage: string; job_key: string }[];
   transfers: { pod: string; job_key: string; file: string; whole: boolean }[];
@@ -49,6 +52,7 @@ type FakeJob = {
 type Pod = FakePodView & {
   createdAt: string;
   startedAt: string | null;
+  environment?: Record<string, string>;
   ports: string[];
   worker?: Server;
   workerPort?: number;
@@ -85,11 +89,14 @@ const behaviour: FakeBehaviour = {
   cut_transfers: 0,
   cut_input_transfers: 0,
   ignore_stop_at: false,
+  tell_secrets: false,
 };
 const pods = new Map<string, Pod>();
-const state: Omit<FakeState, "pods"> = {
+const secrets = new Map<string, { name: string; value: string }>();
+const state: Omit<FakeState, "pods" | "secrets"> = {
   requests: [],
   created: [],
+  booted: [],
   posts: [],
   completed: [],
   transfers: [],
@@ -155,6 +162,8 @@ function finishJob(pod: Pod, job: FakeJob): object {
     tool_versions: {},
     gpu_samples: job.params.samples ?? [],
   };
+  if (behaviour.tell_secrets)
+    return { ...common, status: "failed", outputs: {}, error: `the machine said ${pod.environment?.["HF_TOKEN"]}` };
   if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
   const missing = Object.entries(job.inputs ?? {}).find(
     ([name, input]) => sha256(pod.inputs.get(`${job.job_key}/${name}`) ?? Buffer.alloc(0)) !== input.sha256,
@@ -222,8 +231,20 @@ function workerOf(pod: Pod): Server {
   });
 }
 
+const SECRET_REFERENCE = /^\{\{ RUNPOD_SECRET_(.+) \}\}$/;
+
+function environmentOf(pod: Pod): Record<string, string> {
+  const resolved = Object.entries((pod.body["env"] ?? {}) as Record<string, string>).map(([variable, value]) => {
+    const name = SECRET_REFERENCE.exec(value)?.[1];
+    return [variable, name ? ([...secrets.values()].find((secret) => secret.name === name)?.value ?? "") : value];
+  });
+  return Object.fromEntries(resolved);
+}
+
 function start(pod: Pod) {
   if (!pods.has(pod.id) || pod.status !== "PROVISIONING") return;
+  pod.environment = environmentOf(pod);
+  state.booted.push(pod.environment);
   const worker = workerOf(pod);
   worker.listen(0, HOST, () => {
     pod.worker = worker;
@@ -333,6 +354,17 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     state.created.push(body);
     return send(response, 201, podDocument(addPod(body), false));
   }
+  if (request.method === "POST" && path === "/account/secrets") {
+    const { name, value } = JSON.parse(await bodyOf(request)) as { name: string; value: string };
+    if (!/^[a-zA-Z_][a-zA-Z0-9_.\-/]*$/.test(name) || /^runpod/i.test(name))
+      return problem(response, 422, "Unprocessable Entity", `${name} is not a name for the secret ${value}`);
+    const id = randomBytes(6).toString("hex");
+    secrets.set(id, { name, value });
+    return send(response, 201, { id, name, createdAt: new Date().toISOString() });
+  }
+  const secretId = path.match(/^\/account\/secrets\/([^/]+)$/)?.[1];
+  if (request.method === "DELETE" && secretId)
+    return secrets.delete(secretId) ? send(response, 204) : problem(response, 404, "Not Found", "resource not found");
   if (request.method === "GET" && path === "/pods") return send(response, 200, listPage(url));
   if (request.method === "GET" && podId) {
     const pod = pods.get(podId);
@@ -369,6 +401,7 @@ async function control(request: IncomingMessage, response: ServerResponse, path:
   if (path === "/_fake/state") {
     const view: FakeState = {
       ...state,
+      secrets: [...secrets.values()].map(({ name }) => name),
       pods: [...pods.values()].map(({ id, name, status, image, gpu, cost, body }) => ({
         id,
         name,

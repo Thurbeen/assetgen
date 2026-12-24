@@ -8,6 +8,7 @@ from typing import Any
 from .jobs import sha256_of
 
 FRONT = "front"
+BARRED_BY_LICENCE = ("flux-3-image-klein",)
 SYNTHETIC_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 
 
@@ -49,6 +50,7 @@ class SourceAsset:
     prompt: str
     views: tuple[str, ...]
     approved: bool
+    barred: bool
 
 
 def latest_entries(approvals: Path) -> dict[str, dict[str, Any]]:
@@ -58,19 +60,25 @@ def latest_entries(approvals: Path) -> dict[str, dict[str, Any]]:
     return latest
 
 
+def model_revisions(manifest: dict[str, Any]) -> list[str]:
+    stages = [stage for drawn in manifest.get("rounds", {}).values() for stage in drawn["stages"].values()]
+    return [stage.get("provenance", {}).get("model_revision") or "" for stage in stages]
+
+
 def read_asset(store: Path, entry: dict[str, Any]) -> SourceAsset:
     folder = store / entry["asset"]
     manifest = folder / "manifest.json"
-    kind = json.loads(manifest.read_text()).get("kind", "") if manifest.exists() else ""
+    recorded = json.loads(manifest.read_text()) if manifest.exists() else {}
     described = folder / "work" / entry["round"] / "asset.json"
     prompt = json.loads(described.read_text()).get("prompt", "") if described.exists() else ""
     return SourceAsset(
         id=entry["asset"],
-        kind=kind,
+        kind=recorded.get("kind", ""),
         round=entry["round"],
         prompt=prompt,
         views=tuple(entry.get("views", ())),
         approved=entry.get("decision") == "approved",
+        barred=any(model in revision for revision in model_revisions(recorded) for model in BARRED_BY_LICENCE),
     )
 
 
@@ -96,7 +104,7 @@ def build(
     pairs: list[dict[str, Any]] = []
     pose_breaks: list[dict[str, Any]] = []
     for asset in sorted(assets.values(), key=lambda asset: asset.id):
-        if not asset.approved or FRONT not in asset.views or not front_of(store, asset).exists():
+        if asset.barred or not asset.approved or FRONT not in asset.views or not front_of(store, asset).exists():
             continue
         broken = profile.pose_breaks.get(asset.id, ()) if profile.animated(asset.kind) else ()
         if broken:
@@ -157,6 +165,7 @@ def build(
         "held_out": sorted(held_out),
         "evaluate": [item["asset"] for item in evaluation],
         "pose_breaks": pose_breaks,
+        "barred_by_licence": sorted(asset.id for asset in assets.values() if asset.barred),
     }
 
 

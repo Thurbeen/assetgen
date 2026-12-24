@@ -23,6 +23,7 @@ import { reportLines, verifyStore } from "./verify.ts";
 const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
        node core/src/cli.ts check mesh|uv|texture|silhouette|lod ...   (check --help)
        node core/src/cli.ts project check|rules ...   (project --help)
+       node core/src/cli.ts secret save|check|remove huggingface   (secret --help)
        node core/src/cli.ts capabilities [--json]   everything the tool can do; needs no store
 
   verify             recompute the sha256 of every file a manifest names; exit 1 when a
@@ -46,6 +47,16 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      instances that have no deletion on record
   rentals watchdog   delete every rented instance of this store that outlived the batch
                      that created it
+  final queue --project FILE [--list FILE | --asset ID...] [--gpu TYPE] [--max-cost USD]
+              [--revision SHA] [--hold]
+                     queue one rented batch of concept images: one per row of the list, or
+                     else one per picked preview (of each --asset, or all of them).
+                     docs/final-images.md has the list format, the default GPU and limit;
+                     the machine runs the worker of the pushed commit SHA, this checkout's
+                     when absent. --hold queues it stopped, over any agent cap: nothing
+                     runs until it is released, by resume or on the Pipeline page
+  final report --batch NAME
+                     each final image with its preview, seed, reviewer and measured cost
   gate-2 approve ASSET ROUND TEMPLATE --seed N [--by NAME]
                      approve the cutouts of gate 2, keep HQ seed N, and queue batch B
                      from the TEMPLATE file (a batch without assets) with that seed only
@@ -93,6 +104,13 @@ function options() {
         seed: { type: "string" },
         try: { type: "string" },
         every: { type: "string" },
+        project: { type: "string" },
+        asset: { type: "string", multiple: true },
+        gpu: { type: "string" },
+        "max-cost": { type: "string" },
+        list: { type: "string" },
+        revision: { type: "string" },
+        hold: { type: "boolean", default: false },
         base: { type: "string" },
         by: { type: "string" },
         reason: { type: "string" },
@@ -114,6 +132,11 @@ if (process.argv[2] === "capabilities") {
       : capabilityLines(NAME, CORE_CLI).join("\n"),
   );
   process.exit(0);
+}
+
+if (process.argv[2] === "secret") {
+  const { runSecret } = await import("./secret-cli.ts");
+  process.exit(await runSecret(process.argv.slice(3)));
 }
 
 if (process.argv[2] === "project") {
@@ -255,6 +278,21 @@ async function main(): Promise<number> {
     const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`));
     print(report, () => runLines(report));
     return report.ok ? 0 : EXIT_FAILED;
+  }
+  if (command === "final" && rest.length === 1 && rest[0] === "queue") {
+    const { queueFinalImages } = await import("./final-cli.ts");
+    const queued = queueFinalImages(store as string, values, agentTask, refuse);
+    print(queued, () => [
+      `added batch ${queued.added}: ${queued.assets.length} final images; run --dry-run --batch ${queued.added} shows what it would cost`,
+    ]);
+    return 0;
+  }
+  if (command === "final" && rest.length === 1 && rest[0] === "report") {
+    if (!values.batch) refuse("final report needs --batch NAME");
+    const { finalReport, finalReportLines } = await import("./final.ts");
+    const report = finalReport(store as string, values.batch);
+    print(report, () => finalReportLines(report));
+    return 0;
   }
   if (command === "gate-2" && rest.length === 4 && rest[0] === "approve") {
     const [, asset, round, template] = rest as [string, string, string, string];

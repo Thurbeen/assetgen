@@ -115,6 +115,7 @@ def draw_job(model: Model, planned: Planned, sampler: Sampler, jobs_in_batch: in
     for draw, image in zip(params["draws"], images, strict=True):
         image.save(out / draw["output"])
         outputs[draw["output"]] = sha256_of(out / draw["output"])
+    captions = model.captions()
     return {
         "version": 2,
         "job_key": key,
@@ -128,6 +129,7 @@ def draw_job(model: Model, planned: Planned, sampler: Sampler, jobs_in_batch: in
             "draw_seconds": round(drawn - loaded, 3),
             "seconds": round(time.monotonic() - started, 3),
             "peak_vram_mib": model.peak_vram_mib(),
+            **({"captions": captions} if captions else {}),
         },
         "model_revision": model.revision_of(planned.variant.model),
         "tool_versions": model.tool_versions(),

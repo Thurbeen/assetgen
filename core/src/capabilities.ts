@@ -179,6 +179,18 @@ export const CAPABILITIES: Capability[] = [
     ],
     routes: ["POST /api/stage-reviews"],
   }),
+  entry(
+    "pipeline.final",
+    "pipeline",
+    "Draw concept images on a rented GPU, from a list or from picked previews, and see their cost",
+    {
+      core: [
+        "final queue --project FILE [--list FILE] [--asset ID] [--gpu TYPE] [--hold] [--max-cost USD]",
+        "final report --batch NAME",
+      ],
+      limit: AGENT_CAP,
+    },
+  ),
   entry("review.gate-2", "review", "Approve the views at gate 2 and keep one seed", {
     pages: ["/review"],
     core: ["gate-2 approve ASSET ROUND TEMPLATE --seed N"],
@@ -378,6 +390,15 @@ export const CAPABILITIES: Capability[] = [
         "POST /api/settings/rental/accounts/ID/disable",
       ],
       limit: "an account switches on only with a key",
+    },
+  ),
+  entry(
+    "rental.secret",
+    "rental",
+    "Save, check or remove the Hugging Face token that rented GPUs download models with",
+    {
+      file: "the OS keychain",
+      core: ["secret save huggingface", "secret check huggingface", "secret remove huggingface"],
     },
   ),
   entry("rental.spend", "rental", "See what rented GPUs cost and which are still alive", {
