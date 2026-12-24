@@ -2667,6 +2667,7 @@ function undoHeld() {
 function selectAgain(held: Held, images: HeldImage[]) {
   state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
   state.gridNote = held.note;
+  document.getElementById("grid-note")?.blur();
 }
 
 const UNCONFIRMED_KEY = `review-unconfirmed:${PROJECT_ID}:`;
