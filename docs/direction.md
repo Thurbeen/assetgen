@@ -76,7 +76,7 @@ The subject's colours win over the direction's palette, here and when a picked d
 
 The figure also keeps the subject's pose, so the project's rig-ready pose is not asked for: draw the subject in the pose you want, or use the [rig pose](rig.md) step later.
 
-With no subject, a reference lends its style, not what it shows: the prompt names what to take from each picture and forbids drawing the objects in it. That was checked by eye on klein 4B at one seed, with two references and two assets: no image drew either reference. Look at the designs before a pick all the same.
+With no subject, a reference lends its style, not what it shows: the prompt names what to take from each picture and forbids drawing the objects in it. The model does not always obey: two objects lent their style only, but a style picture of a whole armoured figure gave its body to all three assets drawn with it. Choose style pictures that show an object or a surface, or give the asset a subject, and look at the designs before a pick.
 
 A subject was checked on klein 4B at 4 steps, with three flat figures (a thin one, a round one on four legs, a broad one), one detailed style picture, a direction with other colours, and three seeds each. All nine images kept the outline, the number of limbs and the main colours, and gained the detail. Small parts still drift: horns, eyes, hands or a head can take another of the subject's colours, and round hands can grow fingers. With the subject ticked as style instead, the same figures were lost. 8 steps in place of 4 kept the form less well in the one case tried.
 
