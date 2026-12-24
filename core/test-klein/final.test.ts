@@ -356,6 +356,58 @@ test("a preview sent back after its final image was queued rents nothing", async
   assert.deepEqual((await provider.state()).created, []);
 });
 
+const rentalOf = (world: World, name: string) =>
+  readQueue(world.store).find(({ batch }) => batch.name === name)?.batch.workers.final?.rental;
+
+test("any GPU asks for every listed type that holds the model, cheapest first, up to the highest price", async (t) => {
+  const { world, project } = await previewed(t);
+  pick(world, "lamp");
+  const queue = (...more: string[]) => rentalOf(world, queueFinal(world, project, "--hold", ...more).report.added);
+  const small = join(world.env.HOME ?? "", "small.json");
+  writeFileSync(
+    small,
+    JSON.stringify({ images: [{ id: "small", kind: "icon", prompt: "A clay lamp", width: 512, height: 512 }] }),
+  );
+  const written = rentalOf(
+    world,
+    queueFinal(world, project, "--hold", "--list", small, "--any-gpu", "--as-written").report.added,
+  );
+  assert.equal(written?.gpu_type, A40);
+  const prices = written?.fallback_gpus?.map(({ price_per_hour }) => price_per_hour ?? 0) ?? [];
+  assert.deepEqual(
+    prices,
+    [...prices].sort((a, b) => a - b),
+  );
+  assert.equal(written?.max_price_per_hour, 2.19);
+  const types = (rental: ReturnType<typeof rentalOf>) => rental?.fallback_gpus?.map(({ gpu_type }) => gpu_type) ?? [];
+  assert.ok(types(written).includes("NVIDIA GeForce RTX 5090"));
+  assert.ok(!types(queue("--any-gpu")).includes("NVIDIA GeForce RTX 5090"));
+  assert.deepEqual(types(queue("--any-gpu", "--as-written", "--max-price", "0.7")), ["NVIDIA RTX A6000"]);
+  assert.equal(queue("--as-written")?.fallback_gpus, undefined);
+  const both = cli(world, "final", "queue", "--project", project, "--gpu", A40, "--any-gpu");
+  assert.equal(both.code, 2);
+  assert.match(both.stderr, /--gpu or --any-gpu/);
+});
+
+test("a batch of 150 icons drawn as written fits the batch limit on the dearest GPU", async (t) => {
+  const { world, project } = await previewed(t, { drawn: false });
+  const images = Array.from({ length: 150 }, (_, n) => ({
+    id: `icon-${n}`,
+    kind: "icon",
+    prompt: "A clay lamp",
+    width: 512,
+    height: 512,
+  }));
+  const list = join(world.env.HOME ?? "", "icons.json");
+  writeFileSync(list, JSON.stringify({ images }));
+  const { added } = queueFinal(world, project, "--list", list, "--any-gpu", "--as-written").report;
+  assert.equal(rentalOf(world, added)?.seconds_per_job, 16);
+  const dry = cliJson<DryRun>(world, "run", "--dry-run", "--batch", added).report;
+  assert.equal(dry.rentals[0]?.price_per_hour, 2.19);
+  assert.equal(dry.rentals[0]?.max_cost, 2);
+  assert.ok(dry.projected_cost < 2);
+});
+
 test("a prompt is drawn as written when asked, and rewritten otherwise", async (t) => {
   const { world, project } = await previewed(t);
   pick(world, "walker");
@@ -447,4 +499,25 @@ test("the worker pins the model the core names", () => {
   );
   for (const [name, { repo, revision }] of Object.entries(FINAL_MODELS))
     assert.ok(pinned.stdout.includes(`'${name}': '${repo}@${revision}'`), pinned.stdout + pinned.stderr);
+});
+
+test("a picture larger than the measured one is not sent to a card with less memory, and sets the estimate", async (t) => {
+  const { world, project } = await previewed(t, { drawn: false });
+  const list = join(world.env.HOME ?? "", "large.json");
+  const image = (id: string, side: number) => ({ id, kind: "icon", prompt: "A clay lamp", width: side, height: side });
+  writeFileSync(list, JSON.stringify({ images: [image("small", 512), image("large", 2048)] }));
+  const { added } = queueFinal(world, project, "--list", list, "--any-gpu", "--as-written").report;
+  const rental = rentalOf(world, added);
+  assert.ok(!rental?.fallback_gpus?.some(({ gpu_type }) => gpu_type === "NVIDIA GeForce RTX 5090"));
+  assert.equal(rental?.seconds_per_job, 193);
+});
+
+test("a named GPU over the highest price is refused before it is queued", async (t) => {
+  const { world, project } = await previewed(t);
+  pick(world, "lamp");
+  const commit = "a".repeat(40);
+  const queue = ["final", "queue", "--project", project, "--revision", commit];
+  const done = cli(world, ...queue, "--gpu", A40, "--max-price", "0.5");
+  assert.equal(done.code, 1);
+  assert.match(done.stderr, /0\.59/);
 });

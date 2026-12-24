@@ -47,6 +47,25 @@ export const RentalSpec = Type.Object(
           "the listed price of one GPU when the batch was built, in USD per hour, for the projected cost of a dry run when rentals.prices has none; a run asks the provider",
       }),
     ),
+    fallback_gpus: Type.Optional(
+      Type.Array(
+        Type.Object(
+          { gpu_type: Type.String({ minLength: 1 }), price_per_hour: Type.Optional(Type.Unsafe<number>(Usd)) },
+          closed,
+        ),
+        {
+          minItems: 1,
+          description:
+            "other GPU types that run the worker, asked for in this order when the provider has none of gpu_type; one that costs more than a limit allows is passed over",
+        },
+      ),
+    ),
+    max_price_per_hour: Type.Optional(
+      Type.Unsafe<number>({
+        ...Usd,
+        description: "the most one GPU may cost, in USD per hour; a type above it is passed over",
+      }),
+    ),
     max_cost: Type.Optional(
       Type.Number({
         exclusiveMinimum: 0,
@@ -329,6 +348,7 @@ export const RentalWait = Type.Object(
     batch: Name,
     worker: Type.String(),
     gpu_type: Type.String(),
+    fallback_gpus: Type.Optional(Type.Array(Type.String())),
     since: Timestamp,
     until: Type.Optional(
       Type.Unsafe<string>({ ...Timestamp, description: "when the wait ends if no machine is free by then" }),

@@ -2,9 +2,18 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { capRefusal, estimate, historyKey, queueStarts, readHistory } from "../src/estimate.ts";
+import {
+  capRefusal,
+  estimate,
+  historyKey,
+  queueStarts,
+  readHistory,
+  refuseBatchOverAgentCap,
+} from "../src/estimate.ts";
 import { readQueue, writeEntry } from "../src/runner/queue.ts";
+import type { Batch } from "../src/runner/schema.ts";
 import { stepsReport } from "../src/steps.ts";
+import { rentedWorker } from "./rental/support.ts";
 import { addBatch, batch, makeWorld, stage, type World } from "./runner/support.ts";
 
 const START = Date.parse("2026-01-05T10:00:00Z");
@@ -122,6 +131,7 @@ test("the agent cap refuses a rented run over it or without a cost history, and 
     1,
   );
   assert.match(capRefusal(known, 0) ?? "", /estimate of \$0\.50 is over the agent cap of \$0\.00/);
+  assert.match(capRefusal(known, 1, 1.5) ?? "", /estimate of \$1\.50 is over the agent cap of \$1\.00/);
   assert.equal(capRefusal(known, 1), undefined);
   const unknown = estimate(
     { durations: new Map(), rentals: new Map() },
@@ -210,4 +220,26 @@ test("no start time is given when nothing runs, the running job is past its hist
   assert.deepEqual([...queueStarts(history, [{ ...running, placement: "rented" }, queued(0)], now)], []);
   assert.deepEqual([...queueStarts(history, [running, queued(0, { placement: "rented" }), queued(1)], now)], [[0, 40]]);
   assert.deepEqual([...queueStarts(history, [running, queued(0, { slots: 3 }), queued(1)], now)], [[0, 40]]);
+});
+
+test("a batch with several GPU types is held against the dearest one, however it is queued or resumed", () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil"], [stage("shape")])).code, 0);
+  rented(world, "pod-a", 200, 2, 100);
+  writeFileSync(
+    join(world.store, "_pipeline", "settings.json"),
+    JSON.stringify({ version: 2, rentals: { agentCap: 1 } }),
+  );
+  const shape = { ...stage("shape"), worker: "fake", placement: "rented" as const };
+  const plain = rentedWorker({ startup_seconds: 600, seconds_per_job: 3000, price_per_hour: 0.5 });
+  const several = rentedWorker({
+    startup_seconds: 600,
+    seconds_per_job: 3000,
+    price_per_hour: 0.5,
+    fallback_gpus: [{ gpu_type: "NVIDIA Dear 80", price_per_hour: 2 }],
+  });
+  const queued = (fake: typeof plain) => ({ ...batch(world, "b2", ["anvil"], [shape]), workers: { fake } }) as Batch;
+  assert.doesNotThrow(() => refuseBatchOverAgentCap(world.store, queued(plain), "task-a"));
+  assert.throws(() => refuseBatchOverAgentCap(world.store, queued(several), "task-a"), /estimate of \$2\.00 is over/);
+  assert.doesNotThrow(() => refuseBatchOverAgentCap(world.store, queued(several), undefined));
 });

@@ -1,7 +1,7 @@
 import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
 import { readFinalList } from "./final-list.ts";
 import { readProject } from "./project/index.ts";
-import { refuseOverAgentCap } from "./estimate.ts";
+import { refuseBatchOverAgentCap } from "./estimate.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
 
 export type FinalOptions = {
@@ -9,6 +9,8 @@ export type FinalOptions = {
   list?: string | undefined;
   asset?: string[] | undefined;
   gpu?: string | undefined;
+  "any-gpu"?: boolean | undefined;
+  "max-price"?: string | undefined;
   "max-cost"?: string | undefined;
   revision?: string | undefined;
   hold?: boolean | undefined;
@@ -24,6 +26,10 @@ export async function queueFinalImages(
   if (!options.project) return refuse("final queue needs --project FILE");
   const maxCost = Number(options["max-cost"] ?? DEFAULT_MAX_COST);
   if (!(maxCost > 0 && Number.isFinite(maxCost))) return refuse("--max-cost takes a number of USD above 0");
+  const maxPrice = options["max-price"] === undefined ? undefined : Number(options["max-price"]);
+  if (maxPrice !== undefined && !(maxPrice > 0 && Number.isFinite(maxPrice)))
+    return refuse("--max-price takes a number of USD per hour above 0");
+  if (options.gpu !== undefined && options["any-gpu"]) return refuse("final queue takes --gpu or --any-gpu, not both");
   if (options.list !== undefined && options.asset) return refuse("final queue takes --list or --asset, not both");
   const listed = options.list === undefined ? undefined : await readFinalList(store, options.list);
   const batch = finalBatch(store, {
@@ -33,8 +39,10 @@ export async function queueFinalImages(
     maxCost,
     asWritten: options["as-written"] ?? false,
     ...(options.gpu === undefined ? {} : { gpu: options.gpu }),
+    anyGpu: options["any-gpu"] ?? false,
+    ...(maxPrice === undefined ? {} : { maxPrice }),
   });
-  if (!options.hold) refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  if (!options.hold) refuseBatchOverAgentCap(store, batch, agentTask);
   queueableBatch(store, batch);
   listed?.keepPictures();
   const entry = addToQueue(

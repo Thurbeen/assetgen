@@ -175,6 +175,31 @@
                           "minimum": 0,
                           "description": "the listed price of one GPU when the batch was built, in USD per hour, for the projected cost of a dry run when rentals.prices has none; a run asks the provider"
                         },
+                        "fallback_gpus": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["gpu_type"],
+                            "properties": {
+                              "gpu_type": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "price_per_hour": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "minItems": 1,
+                          "description": "other GPU types that run the worker, asked for in this order when the provider has none of gpu_type; one that costs more than a limit allows is passed over"
+                        },
+                        "max_price_per_hour": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "the most one GPU may cost, in USD per hour; a type above it is passed over"
+                        },
                         "max_cost": {
                           "type": "number",
                           "exclusiveMinimum": 0,

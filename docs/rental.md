@@ -154,6 +154,10 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 - The runner works on nothing else in the store while it waits.
 - `_pipeline/rentals/waits/<batch>--<worker>.json` holds what the page shows: since when, how many attempts, and why it ended. The next run clears it.
 
+## More than one GPU type
+
+`fallback_gpus` in a worker's `rental` block lists other GPU types that run it. When the provider has none of `gpu_type`, they are asked for in that order, and still one machine is rented. A type is passed over when it costs more than `max_price_per_hour`, or when the batch would pass a ceiling or its limit at that price. A dry run and the start dialog show the dearest type that fits. A type the provider refuses for itself is not asked for again in that run, and the others still are. A waiting run asks for all of the rest each time.
+
 ## The watchdog
 
 ```sh
@@ -191,6 +195,6 @@ Each change of an instance record is published in the runner's [event stream](ru
 
 - The worker's address is taken from the pod's `runtime.ports`, as `http://<ip>:<public>` for the `private` port. That mapping is read from RunPod's example, not stated in its docs; check it on the first real run.
 - `DELETE` answering 404 counts as deleted. A pod in a list that does not match the published shape is kept by id and name as failed, so someone else's pod cannot break the watchdog.
-- A refused creation is followed by a lookup and delete of that name, in case the creation went through after all. The two answers that say there is no machine need no lookup.
+- A refused creation is followed by a lookup and delete of that name, in case the creation went through after all. The two answers that say there is no machine need no lookup unless their status is 5xx. After one without an answer (no connection, a timeout, 5xx) no other type or account is asked: a machine may exist that is not listed yet. Its record stays open, and the next run or the watchdog deletes the machine or closes the record. A dry run leaves that record out of what was spent.
 - `gpuTypes` reads `GET /catalog/gpus` and takes `memory` as GB, the shape of one GPU in `GET /catalog/gpus/{id}`. Check both shapes against a real answer before using `gpuTypes`. `verify` reads `GET /pods?limit=1`, and asks `GET /catalog/gpus` and `GET /account/secrets` only whether the key may read them. A key that may not read secrets passes with a warning.
 - A RunPod key needs `catalog:read`, and read and write on pods; a worker with a secret, such as the final images, also needs read and write on secrets. The key test shows the reads only: whether the key may create and delete shows on the first run.

@@ -180,6 +180,7 @@ export function readJsonFile<Document>(path: string): Document {
 
 export function instanceRecords(world: World): {
   name: string;
+  gpu_type: string;
   provider: string;
   account?: string;
   id: string | null;
@@ -188,6 +189,7 @@ export function instanceRecords(world: World): {
   created_at: string;
   running_at: string | null;
   deleted_at: string | null;
+  stop_at?: string;
   price_per_hour: number;
   jobs: number;
   transfers?: { files: number; bytes: number; retries: number };

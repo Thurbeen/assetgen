@@ -4,7 +4,7 @@ import type { StagePlan } from "../runner/plan.ts";
 import { ensureStoreId, storeIdOf } from "../runner/queue.ts";
 import type { Batch, BatchState } from "../runner/schema.ts";
 import { JobFailure, type Transferred } from "../runner/transport.ts";
-import { batchLimitName, overCeiling, projectedSeconds, usd } from "./budget.ts";
+import { batchLimitName, fallbacksOf, gpuChoicesOf, overCeiling, projectedSeconds, usd } from "./budget.ts";
 import { accountKey, accountOfRecord, accountsOf, orderedAccounts } from "./accounts.ts";
 import {
   billedSeconds,
@@ -128,6 +128,9 @@ function addTransfers(record: RentalInstance, transferred: Transferred) {
 }
 
 const TOO_MANY_REQUESTS = 429;
+const ACCOUNT_REFUSALS = [401, 402, 403];
+const refusesTheAccount = (error: ProviderError | RentalRefusal) =>
+  error instanceof RentalRefusal || (error.status !== undefined && ACCOUNT_REFUSALS.includes(error.status));
 const isAnswer = ({ status }: ProviderError) => status !== undefined && status < 500 && status !== TOO_MANY_REQUESTS;
 
 const idOf = (group: RentedGroup) => `${group.batch.name}/${group.worker}`;
@@ -385,6 +388,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     batch: group.batch.name,
     worker: group.worker,
     gpu_type: group.spec.gpu_type,
+    ...fallbacksOf(group.spec),
     since: new Date(since).toISOString(),
     attempts: 1,
     last_at: new Date().toISOString(),
@@ -498,7 +502,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
 
   async function rent(group: RentedGroup, jobs: number, probePath: string): Promise<Placed> {
     const since = Date.now();
-    const asked: Asked = { outOfStock: new Map(), refusing: new Set() };
+    const asked: Asked = { reusable: new Map(), refusing: new Set(), waits: false };
     for (let attempts = 1; ; attempts += 1) {
       const unreadable = readTheSettingsAgain();
       if (unreadable) return refused(group, `no instance was created: ${unreadable}`);
@@ -554,7 +558,8 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     }
   }
 
-  const notRented = ({ spec }: RentedGroup, why: string) => `no ${spec.gpu_type} was rented: ${why}`;
+  const notRented = ({ spec }: RentedGroup, why: string) =>
+    `no ${spec.gpu_type}${spec.fallback_gpus ? ` or other listed type` : ""} was rented: ${why}`;
 
   function takesTheStop(): boolean {
     if (!isAskedToStopWaiting(store)) return false;
@@ -575,7 +580,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     return Date.now() >= until ? "none was free in the longest time a run waits" : undefined;
   }
 
-  type Asked = { outOfStock: Map<string, RentalInstance>; refusing: Set<string> };
+  type Asked = { reusable: Map<string, RentalInstance>; refusing: Set<string>; waits: boolean };
   type AskedInVain = { tryAgain: string; record: RentalInstance | undefined };
 
   async function rentNow(
@@ -599,31 +604,45 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       candidates.length === 1 ? why : `account ${account.id}: ${why}`;
     let last: RentalInstance | undefined;
     let mayBeFreeLater = false;
-    for (const account of candidates.filter(({ id }) => !asked.refusing.has(id))) {
-      const tried = await rentIn(account, group, jobs, probePath, asked.outOfStock.get(account.id));
+    const choices = gpuChoicesOf(group.spec);
+    const offers = choices.flatMap(({ gpu_type }) => candidates.map((account) => ({ gpu_type, account })));
+    const ofType = (account: RentalAccount, gpuType: string) => `${account.id}/${gpuType}`;
+    const isAsked = ({ gpu_type, account }: (typeof offers)[number]) =>
+      !asked.refusing.has(account.id) && !asked.refusing.has(ofType(account, gpu_type));
+    for (const offer of offers) {
+      const { gpu_type, account } = offer;
+      if (!isAsked(offer)) continue;
+      if (passedOver.length > 0 && mayWait && takesTheStop())
+        return refused(group, notRented(group, STOPPED_WAITING), last);
+      const tried = await rentIn(account, group, gpu_type, jobs, probePath, asked.reusable.get(account.id));
       if ("url" in tried) return tried;
       if ("stop" in tried) return refused(group, `no instance was created: ${tried.stop}; ${jobs} jobs remain`, last);
       last = tried.record;
       if ("held" in tried) return refused(group, tried.held, tried.record);
-      passedOver.push(because(account, tried.passed));
-      if (tried.why === "out of stock") asked.outOfStock.set(account.id, tried.record);
-      if (tried.why === "refused") asked.refusing.add(account.id);
-      mayBeFreeLater ||= tried.why === "out of stock" || (tried.why === "no answer" && asked.outOfStock.size > 0);
+      passedOver.push(because(account, choices.length === 1 ? tried.passed : `${gpu_type}: ${tried.passed}`));
+      const costNothing = tried.record !== undefined && tried.record.deleted_at === tried.record.created_at;
+      if (tried.record && costNothing) asked.reusable.set(account.id, tried.record);
+      else if (tried.record) asked.reusable.delete(account.id);
+      if (tried.why === "account refused") asked.refusing.add(account.id);
+      if (tried.why === "type refused") asked.refusing.add(ofType(account, gpu_type));
+      mayBeFreeLater ||= tried.why === "ask again" || (tried.why === "no answer" && asked.waits);
     }
     const why = `no instance was created: ${passedOver.join("; ")}`;
-    return mayBeFreeLater ? { tryAgain: why, record: last } : refused(group, why, last);
+    asked.waits = mayBeFreeLater && offers.some(isAsked);
+    return asked.waits ? { tryAgain: why, record: last } : refused(group, why, last);
   }
 
   type Tried =
     | { url: string; pollMs: number | undefined }
-    | { passed: string; why: "not asked" | "no answer"; record?: undefined }
-    | { passed: string; why: "out of stock" | "refused"; record: RentalInstance }
+    | { passed: string; why: "not asked" | "no answer" | "ask again"; record?: undefined }
+    | { passed: string; why: "ask again" | "type refused" | "account refused"; record: RentalInstance }
     | { stop: string; record?: undefined }
     | { held: string; record: RentalInstance };
 
   async function rentIn(
     account: RentalAccount,
     group: RentedGroup,
+    gpuType: string,
     jobs: number,
     probePath: string,
     earlier: RentalInstance | undefined,
@@ -634,17 +653,25 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
     let pricePerHour: number;
     try {
       provider = account.enabled ? providerIn(account.id) : providerOf(account, rentals, env);
-      pricePerHour = (await provider.priceOf(spec.gpu_type, spec.cloud ?? DEFAULT_CLOUD)) * count;
+      pricePerHour = (await provider.priceOf(gpuType, spec.cloud ?? DEFAULT_CLOUD)) * count;
     } catch (error) {
       if (error instanceof RentalRefusal) return { passed: error.message, why: "not asked" };
+      if (error instanceof ProviderError && error.status === TOO_MANY_REQUESTS)
+        return { passed: error.message, why: "ask again" };
       if (error instanceof ProviderError)
         return { passed: error.message, why: isAnswer(error) ? "not asked" : "no answer" };
       throw error;
     }
+    if (spec.max_price_per_hour !== undefined && pricePerHour > spec.max_price_per_hour * count)
+      return {
+        passed: `it costs ${usd(pricePerHour)} per hour, over the ${usd(spec.max_price_per_hour * count)} the batch allows`,
+        why: "not asked",
+      };
     const seconds = projectedSeconds(spec, jobs);
     const projected = costOfSeconds(pricePerHour, seconds);
     const overEverywhere = overAny(ceilingsOverEveryAccount(group), projected);
-    if (overEverywhere) return { stop: overEverywhere };
+    if (overEverywhere)
+      return spec.fallback_gpus ? { passed: overEverywhere, why: "not asked" } : { stop: overEverywhere };
     const overAccount = overAny(ceilingsOf(group, account), projected);
     if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain`, why: "not asked" };
 
@@ -660,7 +687,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       round: group.batch.round,
       worker: group.worker,
       stages: group.stages,
-      gpu_type: spec.gpu_type,
+      gpu_type: gpuType,
       gpu_count: count,
       price_per_hour: pricePerHour,
       projected_seconds: seconds,
@@ -688,7 +715,7 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       instance = await provider.createInstance({
         name: record.name,
         image: spec.image,
-        gpuType: spec.gpu_type,
+        gpuType,
         gpuCount: count,
         port: spec.port,
         stopAt,
@@ -702,15 +729,16 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
       });
     } catch (error) {
       if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
+      const isTooSoon = error instanceof ProviderError && error.status === TOO_MANY_REQUESTS;
       const left =
-        error instanceof OutOfStock && isAnswer(error)
+        (error instanceof OutOfStock && isAnswer(error)) || isTooSoon
           ? 0
           : await deleteByName(provider, record.name).catch((failure: unknown) =>
               failure instanceof ProviderError ? undefined : Promise.reject(failure),
             );
       const { secrets } = record;
       await forgetSecrets(record);
-      const answered = !(error instanceof ProviderError) || isAnswer(error);
+      const answered = !(error instanceof ProviderError) || isAnswer(error) || isTooSoon;
       if (secrets && !answered) record.secrets = secrets;
       if (left === undefined) {
         writeInstance(store, record);
@@ -719,13 +747,22 @@ export function openRentals({ store, env, warn, publish: publishNow, waitForGpu 
         );
         return { held: `no instance was created: ${error.message}`, record };
       }
-      if (error instanceof OutOfStock && left === 0) {
+      if (!answered && !(error instanceof OutOfStock)) {
+        if (left === 0) {
+          writeInstance(store, Object.assign(record, { stop_at: stopAt }));
+          trouble(
+            `the creation of ${record.name} had no answer and no machine of that name is listed yet: the next run looks again, and so does thurcast rentals watchdog`,
+          );
+        } else close(record, "refused");
+        return { held: `no instance was created: ${error.message}`, record };
+      }
+      if ((error instanceof OutOfStock && left === 0) || isTooSoon) {
         if (earlier) writeInstance(store, Object.assign(record, { deleted_at: record.created_at, ended: "refused" }));
         else close(record, "refused", record.created_at);
-        return { passed: error.message, why: "out of stock", record };
+        return { passed: error.message, why: "ask again", record };
       }
       close(record, "refused", left === 0 ? record.created_at : undefined);
-      return { passed: error.message, why: "refused", record };
+      return { passed: error.message, why: refusesTheAccount(error) ? "account refused" : "type refused", record };
     }
     try {
       record.id = instance.id;

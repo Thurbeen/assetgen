@@ -4,7 +4,7 @@ import type { BatchBTemplate } from "./gate-2.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { isProduced, loadManifest } from "./runner/plan.ts";
-import { refuseOverAgentCap } from "./estimate.ts";
+import { refuseBatchOverAgentCap } from "./estimate.ts";
 import { readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
 import type { QueueEntry, Worker } from "./runner/schema.ts";
@@ -131,7 +131,7 @@ export function approveWinner(
     },
     "batch B",
   );
-  refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  refuseBatchOverAgentCap(store, batch, agentTask);
   const queued: QueueEntry = { ...entry, state: "queued", batch };
   writeEntry(store, queued);
   const review = recordReview(

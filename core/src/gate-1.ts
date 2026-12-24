@@ -1,4 +1,4 @@
-import { estimate, type RunEstimate, readHistory, refuseOverAgentCap } from "./estimate.ts";
+import { estimate, type RunEstimate, readHistory, refuseBatchOverAgentCap } from "./estimate.ts";
 import { designFile, PREVIEW_STAGE, picksOf, stagesFedBy, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { own } from "./runner/files.ts";
@@ -183,7 +183,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
     );
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
-  refuseOverAgentCap(store, batch.stages, batch.assets.length, request.agentTask);
+  refuseBatchOverAgentCap(store, batch, request.agentTask);
   const review = recordReview(store, pick, new Date(), { choosesOne: true });
   if (supersedes)
     writeEntry(store, {

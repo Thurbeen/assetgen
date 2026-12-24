@@ -6,6 +6,11 @@ import type { AddressInfo } from "node:net";
 export type FakeBehaviour = {
   forbidden_reads: string[];
   refuse_create?: { status: number; detail: string } | null;
+  sold_out: string[];
+  refuse_types: string[];
+  lost_creates: number;
+  lists_nothing: boolean;
+  refuse_catalog: number | null;
   start_delay_ms: number;
   never_start: boolean;
   interrupt_on_post?: number;
@@ -92,6 +97,11 @@ const CREATE_FIELDS = new Set([
 
 const behaviour: FakeBehaviour = {
   forbidden_reads: [],
+  sold_out: [],
+  refuse_types: [],
+  lost_creates: 0,
+  lists_nothing: false,
+  refuse_catalog: null,
   start_delay_ms: 0,
   never_start: false,
   interrupt_status: "EXITED",
@@ -370,7 +380,7 @@ function createProblems(body: Record<string, unknown>): string[] {
 function listPage(url: URL) {
   const limit = Number(url.searchParams.get("limit") ?? 1000);
   const from = Number(url.searchParams.get("cursor") ?? 0);
-  const all = [...pods.values()];
+  const all = behaviour.lists_nothing ? [] : [...pods.values()];
   const next = from + limit < all.length ? String(from + limit) : null;
   return {
     pods: all.slice(from, from + limit).map((pod) => podDocument(pod, false)),
@@ -386,16 +396,27 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     return problem(response, 403, "Forbidden", `this token may not read ${path}`);
   const podId = path.match(/^\/pods\/([^/]+)$/)?.[1];
   const gpuId = path.match(/^\/catalog\/gpus\/([^/]+)$/)?.[1];
+  if (gpuId && behaviour.refuse_catalog !== null)
+    return problem(response, behaviour.refuse_catalog, "Refused", "slow down");
   if (request.method === "POST" && path === "/pods") {
     const body = JSON.parse(await bodyOf(request)) as Record<string, unknown>;
     const problems = createProblems(body);
     if (problems.length)
       return problem(response, 422, "Unprocessable Entity", "the body does not match the contract", problems);
     await new Promise((resolve) => setTimeout(resolve, behaviour.create_delay_ms));
+    if (behaviour.sold_out.includes((body["gpu"] as { id: string }).id))
+      return problem(response, 400, "Bad Request", "There are no longer any instances available");
+    if (behaviour.refuse_types.includes((body["gpu"] as { id: string }).id))
+      return problem(response, 400, "Bad Request", "this GPU type has no machine with that much memory");
     if (behaviour.refuse_create)
       return problem(response, behaviour.refuse_create.status, "Refused", behaviour.refuse_create.detail);
     state.created.push(body);
-    return send(response, 201, podDocument(addPod(body), false));
+    const pod = addPod(body);
+    if (behaviour.lost_creates > 0) {
+      behaviour.lost_creates -= 1;
+      return problem(response, 504, "Gateway Timeout", "no answer in time");
+    }
+    return send(response, 201, podDocument(pod, false));
   }
   if (request.method === "POST" && path === "/account/secrets") {
     const { name, value } = JSON.parse(await bodyOf(request)) as { name: string; value: string };

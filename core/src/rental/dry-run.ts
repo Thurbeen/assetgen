@@ -2,8 +2,18 @@ import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } fr
 import { stagesHeldAfter } from "../runner/queue.ts";
 import { Refusal } from "../runner/queue.ts";
 import { queueAsRun } from "../runner/stage-settings.ts";
-import { batchLimitName, overCeiling, projectedSeconds, usd } from "./budget.ts";
-import { costOfSeconds, spent, spentByGroup } from "./ledger.ts";
+import {
+  batchLimitName,
+  type GpuChoice,
+  fallbacksOf,
+  gpuChoicesOf,
+  overCeiling,
+  projectedSeconds,
+  usd,
+} from "./budget.ts";
+import { accountOfRecord, orderedAccounts } from "./accounts.ts";
+import { costOf, costOfSeconds, readInstances, spentIn } from "./ledger.ts";
+import type { RentalInstance } from "./schema.ts";
 import { plansOfGroup, rentedGroupsOf } from "./provisioner.ts";
 import { missingSetting, readSettings, SETTINGS_FILE } from "./settings.ts";
 
@@ -11,6 +21,7 @@ export type PlannedRental = {
   batch: string;
   worker: string;
   gpu_type: string;
+  fallback_gpus?: string[];
   gpu_count: number;
   image: string;
   stages: string[];
@@ -30,6 +41,8 @@ export type DryRun = {
   would_refuse: string | null;
 };
 
+const isLookedForFirst = ({ id, deleted_at }: RentalInstance) => id === null && deleted_at === null;
+
 export function dryRun(store: string, only?: string): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
   const entries = queueAsRun(store).filter((entry) =>
@@ -45,6 +58,21 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
   const planned: PlannedRental[] = [];
   const lines: string[] = [];
   let overBatchLimit: string | undefined;
+  let overEveryPrice: string | undefined;
+  let overEveryAccount: string | undefined;
+  const now = Date.now();
+  const records = readInstances(store).filter((record) => !isLookedForFirst(record));
+  const costOfAll = (some: RentalInstance[]) => some.reduce((sum, record) => sum + costOf(record, now), 0);
+  const spentSoFar = costOfAll(records);
+  const leftInAnAccount = (named: string | undefined) =>
+    Math.max(
+      ...orderedAccounts(rentals)
+        .filter(({ id, enabled }) => (named === undefined ? enabled : id === named))
+        .map(
+          ({ id, ceiling }) =>
+            (ceiling ?? Infinity) - spentIn(records, (record) => accountOfRecord(record, rentals), id, now),
+        ),
+    );
   for (const { batch } of entries) {
     const held = stagesHeldAfter(batch);
     const plans = planBatch(store, batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
@@ -54,18 +82,39 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
         (plan) => plan.kind === "runnable" || (plan.kind === "waiting" && !plan.blockedByFailure),
       ).length;
       if (jobs === 0) continue;
-      const price = rentals?.prices?.[spec.gpu_type] ?? spec.price_per_hour;
-      if (price === undefined)
+      const priceOf = ({ gpu_type, price_per_hour }: GpuChoice): number => {
+        const price = rentals?.prices?.[gpu_type] ?? price_per_hour;
+        if (price !== undefined) return price;
         throw new Refusal(
-          `rentals.prices has no price for ${spec.gpu_type} in ${SETTINGS_FILE} and the batch lists none: a dry run reads its prices there and asks the provider nothing`,
+          `rentals.prices has no price for ${gpu_type} in ${SETTINGS_FILE} and the batch lists none: a dry run reads its prices there and asks the provider nothing`,
         );
+      };
       const count = spec.gpu_count ?? 1;
       const seconds = projectedSeconds(spec, jobs);
+      const batchSpent = costOfAll(
+        records.filter((record) => record.batch === batch.name && record.worker === group.worker),
+      );
+      const prices = gpuChoicesOf(spec).map(priceOf);
+      const highest = spec.max_price_per_hour ?? Infinity;
+      if (prices.every((price) => price > highest))
+        overEveryPrice ??= `every GPU type of batch ${batch.name} is over the ${usd(highest)} per hour it allows`;
+      const earlierInThisRun = planned.reduce((sum, rental) => sum + rental.projected_cost, 0);
+      const left = Math.min(
+        (spec.max_cost ?? Infinity) - batchSpent,
+        (rentals?.ceiling ?? Infinity) - spentSoFar - earlierInThisRun,
+        leftInAnAccount(group.account),
+      );
+      const affordable = prices.filter((price) => price <= highest && costOfSeconds(price * count, seconds) <= left);
+      const price = affordable.length ? Math.max(...affordable) : Math.min(...prices);
+      const others = spec.fallback_gpus?.length ?? 0;
       const cost = costOfSeconds(price * count, seconds);
+      if (cost > leftInAnAccount(group.account))
+        overEveryAccount ??= `no enabled account has the ${usd(cost)} of batch ${batch.name} left under its ceiling`;
       planned.push({
         batch: batch.name,
         worker: group.worker,
         gpu_type: spec.gpu_type,
+        ...fallbacksOf(spec),
         gpu_count: count,
         image: spec.image,
         stages: group.stages,
@@ -79,22 +128,23 @@ export function dryRun(store: string, only?: string): { report: DryRun; lines: s
         overBatchLimit ??= overCeiling({
           name: batchLimitName(batch.name),
           ceiling: spec.max_cost,
-          spent: spentByGroup(store, batch.name, group.worker, Date.now()),
+          spent: batchSpent,
           projected: cost,
         });
       lines.push(
-        `batch ${batch.name}, worker ${group.worker}: would create 1 instance with ${count} × ${spec.gpu_type} (image ${spec.image}) for ${jobs} jobs of ${group.stages.join(", ")}: ` +
+        `batch ${batch.name}, worker ${group.worker}: would create 1 instance with ${count} × ${spec.gpu_type}${others ? ` or, when none is free, one of ${others} other types` : ""} (image ${spec.image}) for ${jobs} jobs of ${group.stages.join(", ")}: ` +
           `${spec.startup_seconds} s start-up + ${jobs} × ${spec.seconds_per_job} s = ${seconds} s at ${count} × $${price} per hour = ${usd(cost)}${spec.max_cost === undefined ? "" : `, limited to ${usd(spec.max_cost)}`}`,
       );
     }
   }
   const total = planned.reduce((sum, rental) => sum + rental.projected_cost, 0);
-  const spentSoFar = spent(store, Date.now());
   const wouldRefuse =
     planned.length === 0
       ? null
       : (missingSetting(rentals) ??
+        overEveryPrice ??
         overBatchLimit ??
+        overEveryAccount ??
         (rentals?.ceiling === undefined
           ? undefined
           : overCeiling({ ceiling: rentals.ceiling, spent: spentSoFar, projected: total })) ??

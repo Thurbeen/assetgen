@@ -18,7 +18,14 @@ import { Refused } from "./review.ts";
 
 export type PlannedStage = { stage: string; label: string; assets: string[]; where: string };
 
-export type RentalEstimate = { projected: number; spent: number; ceiling: number | null; waitSeconds: number };
+export type RentalEstimate = {
+  projected: number;
+  spent: number;
+  ceiling: number | null;
+  waitSeconds: number;
+  pricePerHour: number;
+  limit: number | null;
+};
 
 export type RunPlan = {
   batches: number;
@@ -32,7 +39,11 @@ export type RunPlan = {
 function whereItRuns(batch: Batch, stage: string): string {
   const definition = batch.stages.find((each) => each.stage === stage);
   const place = definition ? executorOf(definition).place : "local";
-  if (place === "rented") return `on a rented ${rentedGroupOf(batch, stage)?.spec.gpu_type ?? "GPU"}`;
+  if (place === "rented") {
+    const spec = rentedGroupOf(batch, stage)?.spec;
+    const others = spec?.fallback_gpus?.length ?? 0;
+    return `on a rented ${spec?.gpu_type ?? "GPU"}${others ? ` or one of ${others} other types` : ""}`;
+  }
   if (place === "cpu") return "on this machine's CPU";
   if (place === "auto") return "on this machine's GPU or a rented one";
   return "on this machine's GPU";
@@ -75,12 +86,25 @@ function rentalEstimate(store: string): { estimate: RentalEstimate; refused: str
   try {
     const { report } = dryRun(store);
     return {
-      estimate: { projected: report.projected_cost, spent: report.spent, ceiling: report.ceiling, waitSeconds },
+      estimate: {
+        projected: report.projected_cost,
+        spent: report.spent,
+        ceiling: report.ceiling,
+        waitSeconds,
+        pricePerHour: Math.max(0, ...report.rentals.map((rental) => rental.price_per_hour * rental.gpu_count)),
+        limit:
+          report.rentals.length === 0 || report.rentals.some(({ max_cost }) => max_cost === null)
+            ? null
+            : report.rentals.reduce((sum, { max_cost }) => sum + (max_cost ?? 0), 0),
+      },
       refused: report.would_refuse,
     };
   } catch (error) {
     if (error instanceof Refusal)
-      return { estimate: { projected: 0, spent: 0, ceiling: null, waitSeconds }, refused: error.message };
+      return {
+        estimate: { projected: 0, spent: 0, ceiling: null, waitSeconds, pricePerHour: 0, limit: null },
+        refused: error.message,
+      };
     throw error;
   }
 }

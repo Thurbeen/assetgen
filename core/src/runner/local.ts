@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { envVar } from "../compat.ts";
 import { parseBatch } from "../documents.ts";
-import { refuseOverAgentCap } from "../estimate.ts";
+import { refuseBatchOverAgentCap, refuseOverAgentCap } from "../estimate.ts";
 import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
@@ -76,13 +76,13 @@ export function runLines(report: RunReport): string[] {
 
 export function queueBatch(store: string, raw: unknown, file: string, agentTask: string | undefined) {
   const batch = parseBatch(raw, file);
-  refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask);
+  refuseBatchOverAgentCap(store, batch, agentTask);
   return addToQueue(store, batch, file);
 }
 
 export function resumeCapped(store: string, name: string, agentTask: string | undefined) {
   const stopped = readQueue(store).find((entry) => entry.batch.name === name)?.batch;
-  if (stopped) refuseOverAgentCap(store, stopped.stages, stopped.assets.length, agentTask);
+  if (stopped) refuseBatchOverAgentCap(store, stopped, agentTask);
   return resumeBatch(store, name);
 }
 

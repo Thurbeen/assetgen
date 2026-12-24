@@ -414,6 +414,7 @@ type RentalWait = {
   batch: string;
   worker: string;
   gpu_type: string;
+  fallback_gpus?: string[];
   since: string;
   until?: string;
   attempts: number;
@@ -4028,7 +4029,7 @@ function rentalWait(wait: RentalWait): string {
   if (wait.ended)
     return `<div class="rental-wait ended" data-wait="${esc(wait.batch)}"><b>No machine for ${esc(wait.batch)}</b><p>${esc(wait.ended.replace(/\.$/, ""))}. Start a run to try again.</p></div>`;
   const until = wait.until ? ` The wait ends ${esc(clock(wait.until))}.` : "";
-  return `<div class="rental-wait" data-wait="${esc(wait.batch)}" role="status"><b>Waiting for an ${esc(wait.gpu_type)}</b><p>${esc(wait.batch)} starts by itself when one is free. Asked ${counted(wait.attempts, "time", "times")} since ${esc(clock(wait.since))}.${until} Nothing is charged while it waits.</p><button type="button" class="btn" data-action="stop-waiting">Stop waiting</button></div>`;
+  return `<div class="rental-wait" data-wait="${esc(wait.batch)}" role="status"><b>Waiting for an ${esc(wait.gpu_type)}${wait.fallback_gpus?.length ? ` or one of ${wait.fallback_gpus.length} other types` : ""}</b><p>${esc(wait.batch)} starts by itself when one is free. Asked ${counted(wait.attempts, "time", "times")} since ${esc(clock(wait.since))}.${until} Nothing is charged while it waits.</p><button type="button" class="btn" data-action="stop-waiting">Stop waiting</button></div>`;
 }
 
 function runsSection(): string {
@@ -4382,7 +4383,14 @@ type RunPlan = {
   batches: number;
   jobs: number;
   stages: PlannedStage[];
-  rental: { projected: number; spent: number; ceiling: number | null; waitSeconds: number } | null;
+  rental: {
+    projected: number;
+    spent: number;
+    ceiling: number | null;
+    waitSeconds: number;
+    pricePerHour: number;
+    limit: number | null;
+  } | null;
   problems: string[];
   refused: string | null;
 };
@@ -4399,7 +4407,7 @@ const plannedRow = (planned: PlannedStage) =>
 
 function rentalLine(rental: NonNullable<RunPlan["rental"]>): string {
   const ceiling = rental.ceiling === null ? "no ceiling set" : `ceiling ${usd(rental.ceiling)}`;
-  return `<p class="start-run-estimate">Renting: ${usd(rental.projected)} estimated. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>
+  return `<p class="start-run-estimate">Renting: about ${usd(rental.projected)} estimated${rental.limit === null ? "" : `, limited to ${usd(rental.limit)}`}${rental.pricePerHour > 0 ? `, at up to ${usd(rental.pricePerHour)} per hour` : ""}. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>
     <p class="start-run-wait">If no machine is free, the run waits for one for up to ${span(rental.waitSeconds)}. Waiting costs nothing, and you can stop it on the Activity page.</p>`;
 }
 
