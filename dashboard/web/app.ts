@@ -456,7 +456,7 @@ type RentalWait = {
   ended?: string;
 };
 type RefusedStart = {
-  cause: "stopped" | "limit" | "batch limit" | "no stock" | "key" | "other";
+  cause: "stopped" | "limit" | "batch limit" | "agent cap" | "no stock" | "key" | "other";
   gpu_type: string;
   others: number;
   attempts: number;
@@ -4559,6 +4559,7 @@ const REFUSED_WORDS: Record<RefusedStart["cause"], (gpu: string) => string> = {
   limit: () => "it would go over a spending limit.",
   "batch limit": () =>
     "it would go over the limit written in this batch. Another run ends the same way unless the price falls.",
+  "agent cap": () => "an agent started this run, and it was not allowed to rent.",
   key: () => "a key is missing, or is not allowed to do this.",
   other: (gpu) => `RunPod did not rent out ${gpu}.`,
 };
@@ -4602,10 +4603,16 @@ const settingsLink = (label: string) => `<a class="btn" href="${BASE}/settings/r
 const rowButton = (action: string, batch: string, label: string) =>
   `<button type="button" class="btn" data-action="${action}" data-batch="${esc(batch)}" aria-label="${label}: ${esc(batch)}">${label}</button>`;
 
-function nextForBatch({ name, standing, step, later, failedCheck }: BatchStanding): string {
+const startLabel = ({ standing, refusal }: BatchStanding) => {
+  if (standing === "ready to start") return "Start a run";
+  return refusal?.cause === "agent cap" ? "Start it yourself" : "Try again";
+};
+
+function nextForBatch(batch: BatchStanding): string {
+  const { name, step, later, failedCheck } = batch;
   const steps: Record<NonNullable<typeof step>, () => string> = {
     release: () => rowButton("run-release", name, "Release"),
-    start: () => rowButton("start-run", name, standing === "ready to start" ? "Start a run" : "Try again"),
+    start: () => rowButton("start-run", name, startLabel(batch)),
     "stop waiting": () => rowButton("stop-waiting", name, "Stop waiting"),
     review: () => `<a class="btn" href="${BASE}/review" data-nav>Review</a>`,
     limits: () => settingsLink("Open the spending limits"),

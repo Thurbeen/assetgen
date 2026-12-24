@@ -88,7 +88,16 @@ const dear = { "NVIDIA GeForce RTX 4090": { secure: 500, community: 500 } };
 const FALLBACK = "NVIDIA A40";
 const usual = { refuse_create: null, prices: { "NVIDIA GeForce RTX 4090": { secure: 0.89, community: 0.5 } } };
 
-const REFUSED = [
+type RefusedCase = {
+  name: string;
+  behaviour: object;
+  rental?: object;
+  agentCap?: number;
+  says: RegExp;
+  next: string;
+};
+
+const REFUSED: RefusedCase[] = [
   {
     name: "a machine too small",
     behaviour: refusal(500, "This machine does not have the resources to deploy your pod."),
@@ -132,6 +141,24 @@ const REFUSED = [
     says: /over a spending limit.*the batch allows/s,
     next: "Open the spending limits",
   },
+  ...[
+    { name: "an agent's run over the agent cap", behaviour: {} },
+    {
+      name: "one type over the ceiling, the other over the agent cap",
+      behaviour: {
+        prices: {
+          "NVIDIA GeForce RTX 4090": { secure: 500, community: 500 },
+          [FALLBACK]: { secure: 0.4, community: 0.4 },
+        },
+      },
+      rental: { fallback_gpus: [{ gpu_type: FALLBACK }] },
+    },
+  ].map((each) => ({
+    ...each,
+    agentCap: 0,
+    says: /an agent started this run, and it was not allowed to rent\. Nothing was charged.*may not rent this/s,
+    next: "Start it yourself",
+  })),
 ];
 
 test("a refused start says why on the batch, with one next step", { skip }, async (t) => {
@@ -154,8 +181,9 @@ test("a refused start says why on the batch, with one next step", { skip }, asyn
   await browser.until(`${ROW}.querySelector(".btn")`, "the next step");
   await rowSays("b1", /RunPod did not have an NVIDIA GeForce RTX 4090 free\. Nothing was charged/, "Try again");
   await shot("refused-no-stock");
-  for (const [index, { name, behaviour, rental, says, next }] of REFUSED.entries()) {
+  for (const [index, { name, behaviour, rental, agentCap, says, next }] of REFUSED.entries()) {
     await t.test(name, async () => {
+      if (agentCap !== undefined) writeSettings(world, enabled(provider, { ceiling: 1, agentCap }));
       const spec = rentedBatch(`refused-${index}`, [`lamp-${index}`]);
       Object.assign(spec.workers["gpu"]?.rental ?? {}, rental ?? {});
       assert.equal(addBatch(world, spec).code, 0);
