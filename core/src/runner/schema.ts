@@ -150,6 +150,9 @@ const BatchAsset = Type.Object(
           entries: Type.Optional(
             Type.Array(Type.String(), { description: "ids of the reference library entries the asset came from" }),
           ),
+          subject: Type.Optional(
+            Type.String({ description: "the one of these entries whose picture gives the form and the colours" }),
+          ),
         },
         {
           ...closed,

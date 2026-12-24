@@ -26,7 +26,7 @@ The app commands act on the first project of the dashboard config; `--project ID
 2. A person marks an idea ready and pins it. Drafts never feed an image.
 3. `$ direction show`, then `$ direction draft` for a starting point; write the rules as JSON and `$ direction propose <rules.json>`. Only a person confirms it: report that it waits, and do not look for a way around it.
 4. `$ asset propose` lists one asset per ready group and written idea; `$ asset propose <rows.json>` adds your own rows, and `$ asset edit-proposal <id>` corrects one. Only a person creates assets from the list, in the app: report that it waits.
-5. `$ asset create <name> --kind <kind> --prompt "<what it is>" [--use <id>]` queues the first designs, drawn with the direction in force. Name the subject in the prompt and leave the style to the direction. Then run the batch it names, and gate 1 follows.
+5. `$ asset create <name> --kind <kind> --prompt "<what it is>" [--use <id>] [--subject <id>]` queues the first designs, drawn with the direction in force. Every picture lends its style only, unless `--subject` names the one ready picture whose form and colours the asset keeps. Name the subject in the prompt and leave the style to the direction. Then run the batch it names, and gate 1 follows.
 
 ## Batches
 

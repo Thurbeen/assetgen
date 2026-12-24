@@ -10,7 +10,7 @@ import {
   sidesOf,
   viewPrompt,
 } from "../../project/index.ts";
-import { type PinnedFile, type StyleImage, styleReferences, withStyleClause } from "./style.ts";
+import { type PinnedFile, type StyleImage, type SubjectImage, styleReferences, withReferenceClauses } from "./style.ts";
 import type { Draw, KleinModel, KleinParams, ViewsParams } from "./schema.ts";
 
 export const KLEIN_TOOL = { name: "klein", version: "1.0.0" };
@@ -45,6 +45,8 @@ export type KleinAsset = {
   height?: number;
   direction?: number;
   entries?: string[];
+  subject?: string;
+  subjectImage?: SubjectImage;
   styleImages?: StyleImage[];
 };
 
@@ -68,8 +70,8 @@ export function canvasOf(
 }
 
 export const conceptDraw = (asset: KleinAsset, profile: ProjectConfig): Pick<Draw, "prompt" | "references"> => ({
-  prompt: withStyleClause(conceptPrompt(profile, asset, asset.style), asset.styleImages),
-  references: Object.keys(styleReferences(asset.styleImages)),
+  prompt: withReferenceClauses(conceptPrompt(profile, asset, asset.style), asset),
+  references: Object.keys(styleReferences(asset)),
 });
 
 export const conceptParams = (asset: KleinAsset, profile: ProjectConfig): KleinParams => ({
@@ -90,8 +92,10 @@ export const finalConceptParams = (asset: KleinAsset, profile: ProjectConfig): K
   ],
 });
 
-export const styleInputsOf = (stage: string, { styleImages }: KleinAsset): Pick<Batch["assets"][number], "inputs"> =>
-  styleImages?.length ? { inputs: { [stage]: styleReferences(styleImages) } } : {};
+export function styleInputsOf(stage: string, asset: KleinAsset): Pick<Batch["assets"][number], "inputs"> {
+  const references = styleReferences(asset);
+  return Object.keys(references).length ? { inputs: { [stage]: references } } : {};
+}
 
 const viewFile = (side: Side) => `concept_${side}.png`;
 

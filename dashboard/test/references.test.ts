@@ -269,6 +269,34 @@ describe("the ideas of a project over the API and the command line", () => {
     assert.equal(renamed.body.name, "ship-bell", renamed.error);
   });
 
+  test("the subject of an asset goes through the API and the command line, and its origin names it", async () => {
+    type Row = { id: string; subject?: string; entries: string[] };
+    const form = (await send("/api/references/upload", await flatPng("#5a3c96"))).body.id as string;
+    const paint = (await send("/api/references/upload", await flatPng("#96643c"))).body.id as string;
+    for (const id of [form, paint]) await send("/api/references/edit", { id, state: "ready" });
+    const asset = { id: "golem", kind: "prop", prompt: "A stone golem", entries: [paint], subject: form };
+    assert.equal((await send("/api/assets/create", asset)).status, 200);
+    type Origin = { origin: { subject: string | null; entries: { id: string }[] } };
+    const { origin } = await read<Origin>("/api/asset/origin?id=golem");
+    assert.deepEqual([origin.subject, origin.entries.map(({ id }) => id)], [form, [form, paint]]);
+
+    const made = await cli("asset", "create", "imp", "--kind", "prop", "--prompt", "An imp", "--subject", form);
+    assert.equal(made.code, 0, made.error);
+    assert.equal((await read<Origin>("/api/asset/origin?id=imp")).origin.subject, form);
+
+    const file = join(root, "subjects.json");
+    writeFileSync(
+      file,
+      JSON.stringify([{ name: "ogre", kind: "prop", prompt: "An ogre", entries: [paint], subject: form }]),
+    );
+    const [row] = (await cli<{ added: Row[] }>("asset", "propose", file)).body.added;
+    assert.deepEqual([row?.subject, row?.entries], [form, [form, paint]]);
+    const other = await cli<Row>("asset", "edit-proposal", row?.id ?? "", "--subject", paint);
+    assert.equal(other.body.subject, paint, other.error);
+    const none = await cli<Row>("asset", "edit-proposal", row?.id ?? "", "--subject", "");
+    assert.equal(none.body.subject, undefined, none.error);
+  });
+
   test("an agent drafts, groups and proposes; marking ready, pinning and confirming stay with a person", async () => {
     const agent = { ...fromThePage(), "x-thurcast-task": "painter" };
     const added = await send("/api/references", { title: "Fog", note: "Thin fog" }, agent);

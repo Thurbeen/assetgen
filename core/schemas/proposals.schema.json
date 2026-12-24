@@ -47,6 +47,11 @@
             "uniqueItems": true,
             "description": "ids of the ready ideas it is drawn from"
           },
+          "subject": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "description": "id of the one idea whose picture gives the form and the colours; the other pictures are style"
+          },
           "from": {
             "type": "string",
             "description": "the group or written idea it was proposed for, so it is not proposed twice"

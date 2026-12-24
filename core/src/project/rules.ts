@@ -1,6 +1,6 @@
 import { type Body, type Kind, type ProjectConfig, parseProject, SIDES, type Side, type View } from "./schema.ts";
 
-export type ProjectAsset = { id: string; kind: string; prompt: string };
+export type ProjectAsset = { id: string; kind: string; prompt: string; subject?: string };
 
 export type ViewRule = { camera: string; facing: string; prompt: string };
 
@@ -124,6 +124,9 @@ export function poseRule(project: ProjectConfig, asset: AssetRef): string | unde
   return body === "humanoid" ? POSES[project.pose.humanoid] : POSES.creature;
 }
 
+const posedAsDrawn = (project: ProjectConfig, asset: ProjectAsset): string | undefined =>
+  asset.subject === undefined ? poseRule(project, asset) : undefined;
+
 const joined = (...parts: (string | undefined)[]) =>
   parts
     .map((part) => part?.trim())
@@ -143,7 +146,7 @@ function flatRule(project: ProjectConfig, asset: AssetRef): string | undefined {
 const frontRules = (project: ProjectConfig, asset: ProjectAsset) => [
   VIEW_RULES.front.prompt,
   flatRule(project, asset),
-  poseRule(project, asset),
+  posedAsDrawn(project, asset),
   sentence(framingRule(project, asset)),
   shadowOf(project, asset),
 ];
@@ -192,7 +195,7 @@ export const rigPosePrompt = (project: ProjectConfig, asset: ProjectAsset, view:
 export const viewPrompt = (project: ProjectConfig, asset: ProjectAsset, side: Side): string =>
   joined(
     project.view_wording?.[side] ?? VIEW_RULES[side].prompt,
-    poseRule(project, asset),
+    posedAsDrawn(project, asset),
     CONSISTENCY,
     project.consistency,
     sentence(framingRule(project, asset)),

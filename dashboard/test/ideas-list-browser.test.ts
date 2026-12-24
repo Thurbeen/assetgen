@@ -125,6 +125,33 @@ describe("the Asset list tab", {
     assert.equal(await browser.evaluate(`${CREATE}.disabled`), true, "nothing is ticked any more");
   });
 
+  test("a row's subject is chosen with its ideas, shown on the row and carried into the asset", async () => {
+    const { crate, rope } = await dock();
+    await proposeFromIdeas(store, GENERIC_PROJECT, by);
+    await openList(`${ROWS} === 2`);
+    const row = `.list-row[data-row="${rowOf("dock-props").id}"]`;
+    const chooseSubject = async (id: string) => {
+      await browser.clickAt(`${row} [data-action="list-ideas"]`);
+      await browser.until("document.querySelector('dialog[open] [name=\"subject\"]')", "the subject field");
+      await browser.evaluate(`document.querySelector('dialog[open] [name="subject"]').value = ${JSON.stringify(id)}`);
+      await browser.clickAt('dialog[open] button[value="ok"]');
+    };
+    await chooseSubject(rope.id);
+    await browser.until(`/Subject: Rope/.test(document.querySelector('${row}').textContent)`, "the subject on the row");
+    await chooseSubject("");
+    await browser.until(`!/Subject:/.test(document.querySelector('${row}').textContent)`, "no subject");
+    assert.equal(rowOf("dock-props").subject, undefined);
+    await chooseSubject(rope.id);
+    await browser.until(`/Subject: Rope/.test(document.querySelector('${row}').textContent)`, "the subject again");
+    await browser.clickAt(field("storm-lamp", "tick"));
+    await press("list-create");
+    await browser.until("document.querySelector('dialog[open]')", "the question");
+    await browser.clickAt('dialog[open] button[value="ok"]');
+    await browser.until(`document.querySelector('.list-row a[href*="asset=dock-props"]')`, "the asset");
+    const brief = readQueue(store)[0]?.batch.assets[0]?.brief;
+    assert.deepEqual([brief?.subject, brief?.entries], [rope.id, [rope.id, crate.id]]);
+  });
+
   test("proposing again adds only new ideas and keeps an edited row", async () => {
     await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);

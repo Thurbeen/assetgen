@@ -94,6 +94,7 @@ export const rulesText = ({ style, palette, do: wanted, dont }: DirectionRules):
     .join(" ");
 
 const REDRAW = "Redraw this subject alone. Keep its design and proportions.";
+const REDRAW_IN_ITS_COLOURS = "Redraw this subject alone. Keep its design, its colours and its proportions.";
 
 export type StyleInForce = { style: string; editStyle: string; direction?: number };
 
@@ -101,4 +102,10 @@ export function styleInForce(project: ProjectConfig, confirmed: DirectionVersion
   if (!confirmed) return { style: project.style.concept, editStyle: project.style.edit };
   const text = rulesText(confirmed.rules);
   return { style: text, editStyle: `${REDRAW} ${text}`, direction: confirmed.version };
+}
+
+export function styleAroundASubject(project: ProjectConfig, confirmed: DirectionVersion | undefined): StyleInForce {
+  if (!confirmed) return styleInForce(project, confirmed);
+  const text = rulesText({ ...confirmed.rules, palette: [] });
+  return { style: text, editStyle: `${REDRAW_IN_ITS_COLOURS} ${text}`, direction: confirmed.version };
 }

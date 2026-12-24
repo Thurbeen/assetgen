@@ -104,12 +104,15 @@ export const NewAsset = Type.Object(
     kind: text,
     prompt: text,
     entries: Type.Optional(Type.Array(text)),
+    subject: Type.Optional(text),
     seed: Type.Optional(Type.Integer({ minimum: 0 })),
     designs: Type.Optional(Type.Integer({ minimum: 1 })),
   },
   closed,
 );
 export type NewAsset = Static<typeof NewAsset>;
+
+const SUBJECT = "id of the one idea whose picture gives the form and the colours; the other pictures are style";
 
 const rowFields = {
   name: Type.String({
@@ -120,12 +123,20 @@ const rowFields = {
   kind: Type.String({ minLength: 1 }),
   prompt: Type.String({ maxLength: LIMITS.note, description: "what the asset is" }),
   entries: Type.Array(Name, { uniqueItems: true, description: "ids of the ready ideas it is drawn from" }),
+  subject: Type.Optional(Type.String({ pattern: NAME_PATTERN, description: SUBJECT })),
 };
 export const ProposedRow = Type.Object(rowFields, closed);
 export type ProposedRow = Static<typeof ProposedRow>;
 
 export const ProposalEdit = Type.Partial(
-  Type.Object({ ...rowFields, state: Type.Enum(["proposed", "dismissed"]) }, closed),
+  Type.Object(
+    {
+      ...rowFields,
+      subject: Type.String({ pattern: `^$|${NAME_PATTERN}`, description: `${SUBJECT}; empty for none` }),
+      state: Type.Enum(["proposed", "dismissed"]),
+    },
+    closed,
+  ),
 );
 export type ProposalEdit = Static<typeof ProposalEdit>;
 

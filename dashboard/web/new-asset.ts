@@ -4,10 +4,11 @@ import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
 import { esc } from "./labels.ts";
 
-type Asked = { id: string; kind: string; prompt: string; entries: string[] };
+type Drawn = { entries: string[]; subject?: string };
+type Asked = Drawn & { id: string; kind: string; prompt: string };
 type Start = Partial<Asked> & { leftOut?: number };
 type Created = { asset: string; batch: string; direction: number | null };
-type Origin = { direction: number | null; entries: { id: string; title?: string }[] };
+type Origin = { direction: number | null; subject: string | null; entries: { id: string; title?: string }[] };
 
 const USUAL_KIND = "prop";
 const HEADING = "new-asset-heading";
@@ -30,7 +31,7 @@ const isPicture = ({ kind }: Idea) => kind !== "text";
 
 function tooMany(entries: string[]): string {
   const most = ideaLibrary()?.limits.style_images ?? 0;
-  const over = entries.filter((id) => ideaOf(id)?.picture).length - most;
+  const over = picturesIn(entries).length - most;
   return over > 0 ? `An image is drawn from at most ${most} pictures: untick ${over}.` : "";
 }
 
@@ -41,7 +42,7 @@ export const cannotCreate = () =>
       ? `This project's store cannot take new assets yet. <a href="${base}/settings/projects">See Projects and storage</a>`
       : "";
 const countOf = (entries: string[]) =>
-  `${entries.filter((id) => ideaOf(id)?.picture).length} of ${ideaLibrary()?.limits.style_images} pictures`;
+  `${picturesIn(entries).length} of ${ideaLibrary()?.limits.style_images} pictures`;
 
 function option(idea: Idea, ticked: boolean): string {
   const { id, title, url = "", still_urls: [still = url] = [] } = idea;
@@ -51,13 +52,27 @@ function option(idea: Idea, ticked: boolean): string {
   return `<label><input type="checkbox" name="entries" value="${esc(id)}"${isPicture(idea) ? " data-picture" : ""}${ticked ? " checked" : ""}>${face}<span>${esc(title)}</span></label>`;
 }
 
-function ideasField(entries: string[]): string {
+const picturesIn = (entries: string[]) =>
+  entries.flatMap((id) => {
+    const idea = ideaOf(id);
+    return idea?.picture ? [idea] : [];
+  });
+
+const subjectOptions = (entries: string[], subject = ""): string =>
+  [{ id: "", title: "None: every picture is style" }, ...picturesIn(entries)]
+    .map(({ id, title }) => `<option value="${esc(id)}"${id === subject ? " selected" : ""}>${esc(title)}</option>`)
+    .join("");
+
+const subjectField = ({ entries, subject }: Drawn) =>
+  `<label class="new-asset-subject"${picturesIn(entries).length ? "" : " hidden"}>Subject <select name="subject">${subjectOptions(entries, subject)}</select><span class="muted">The asset keeps the form and colours of its subject. The other pictures and the direction give the detail and finish.</span></label>`;
+
+function ideasField({ entries, subject }: Drawn): string {
   const ready = ideas().filter(({ state }) => state === "ready");
   return `<fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
     ready.length
       ? `<div class="new-asset-ideas">${ready.map((idea) => option(idea, entries.includes(idea.id))).join("")}</div>`
       : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
-  }</fieldset>`;
+  }</fieldset>${subjectField({ entries, ...(subject ? { subject } : {}) })}`;
 }
 
 const reasonField = (html: string) => `<p class="new-asset-why" role="alert">${html}</p>`;
@@ -69,41 +84,53 @@ function form(asked: Asked, why: string, leftOut: number): string {
     <div class="new-asset-two"><label>Name <input name="id" required maxlength="${ideaLibrary()?.limits.text.assetName}" autocomplete="off" spellcheck="false" placeholder="rope-coil" value="${esc(asked.id)}"></label>
     <label>Kind <select name="kind">${(ideaLibrary()?.kinds ?? []).map((kind) => `<option${kind === asked.kind ? " selected" : ""}>${esc(kind)}</option>`).join("")}</select></label></div>
     <label>What it is <textarea name="prompt" rows="3" required maxlength="${most}" placeholder="A coil of thick rope on a wooden post">${esc(asked.prompt)}</textarea></label>
-    ${ideasField(asked.entries)}
+    ${ideasField(asked)}
     ${leftOut ? `<p class="muted">${leftOut} ${leftOut === 1 ? "draft is" : "drafts are"} left out: a draft is never used.</p>` : ""}
-    <p class="muted">Direction: ${direction ? `v${direction.version}, confirmed` : "none confirmed: the project's own style text is used"}. A picture lends its style, not its subject.</p>
+    <p class="muted">Direction: ${direction ? `v${direction.version}, confirmed` : "none confirmed: the project's own style text is used"}.</p>
     ${reasonField(why)}`;
 }
 
-export async function pickIdeas(name: string, entries: string[]): Promise<string[] | undefined> {
-  const why = tooMany(entries);
+export async function pickIdeas(name: string, drawn: Drawn): Promise<Drawn | undefined> {
+  const why = tooMany(drawn.entries);
   const answered = await choose(
-    `<h3 id="${HEADING}">Ideas ${esc(name)} comes from</h3>${ideasField(entries)}${reasonField(why)}`,
+    `<h3 id="${HEADING}">Ideas ${esc(name)} comes from</h3>${ideasField(drawn)}${reasonField(why)}`,
     "Use these",
     { className: "new-asset", labelledBy: HEADING, confirmDisabled: why !== "" },
   );
-  return answered && read(new FormData(answered)).entries;
+  if (!answered) return undefined;
+  const { entries, subject } = read(new FormData(answered));
+  return { entries, ...(subject ? { subject } : {}) };
 }
 
-const read = (data: FormData): Asked => ({
-  id: nameFrom(String(data.get("id") ?? "")),
-  kind: String(data.get("kind") ?? ""),
-  prompt: String(data.get("prompt") ?? "").trim(),
-  entries: data.getAll("entries").map(String),
-});
+function read(data: FormData): Asked {
+  const entries = data.getAll("entries").map(String);
+  const subject = String(data.get("subject") ?? "");
+  return {
+    id: nameFrom(String(data.get("id") ?? "")),
+    kind: String(data.get("kind") ?? ""),
+    prompt: String(data.get("prompt") ?? "").trim(),
+    entries,
+    ...(entries.includes(subject) ? { subject } : {}),
+  };
+}
 
 function followTicks({ target }: Event) {
   if (!(target instanceof HTMLInputElement) || target.name !== "entries") return;
   const dialog = target.closest("dialog.new-asset");
   const fields = dialog?.querySelector("form");
   if (!dialog || !fields) return;
-  const { entries } = read(new FormData(fields));
+  const { entries, subject } = read(new FormData(fields));
   const isCreating = fields.elements.namedItem("id") !== null;
   const why = (isCreating && cannotCreate()) || tooMany(entries);
   const [count, reason, create] = [".new-asset-count", ".new-asset-why", 'button[value="ok"]'].map((part) =>
     dialog.querySelector(part),
   );
   if (count) count.textContent = countOf(entries);
+  const subjects = fields.elements.namedItem("subject");
+  if (subjects instanceof HTMLSelectElement) {
+    subjects.innerHTML = subjectOptions(entries, subject);
+    subjects.closest("label")?.toggleAttribute("hidden", !picturesIn(entries).length);
+  }
   if (reason) {
     reason.innerHTML = why;
     if (why) reason.scrollIntoView({ block: "nearest" });
@@ -189,11 +216,11 @@ export async function loadOrigin(asset: string) {
 export function cameFrom(asset: string): string {
   const found = origin?.asset === asset ? origin.found : null;
   if (!found) return "";
-  const { direction, entries } = found;
+  const { direction, subject, entries } = found;
   const links = entries.map(({ id, title }) =>
     title === undefined
       ? `<li class="muted">An idea removed since</li>`
-      : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a></li>`,
+      : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a>${id === subject ? `<span class="muted">subject: its form and colours</span>` : ""}</li>`,
   );
   return `<section class="came-from" aria-label="Came from"><h2>Came from</h2>${links.length ? `<ul>${links.join("")}</ul>` : `<p class="muted">No idea: its description alone.</p>`}<p class="muted">Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.${links.length ? " The pictures were copied into the asset, so a later change on the board does not alter it." : ""}</p></section>`;
 }

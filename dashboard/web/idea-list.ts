@@ -25,6 +25,7 @@ type Row = {
   kind: string;
   prompt: string;
   entries: string[];
+  subject?: string;
   asset?: string;
   proposed_by: string;
 };
@@ -34,7 +35,7 @@ const LOST_ANSWER =
   "The dashboard gave no answer. The assets may exist already: look at the rows before you try again.";
 const NOTHING_READY = "The list is proposed from ready ideas. Mark at least one idea ready on the board first.";
 const FACES = 3;
-const FIELDS = ["name", "kind", "prompt", "entries", "state"];
+const FIELDS = ["name", "kind", "prompt", "entries", "subject", "state"];
 const PERSON = "owner";
 
 let base = "";
@@ -153,11 +154,12 @@ async function dismiss(row: Row) {
 }
 
 async function changeIdeas(row: Row) {
-  const entries = await pickIdeas(
-    row.name,
-    row.entries.filter((id) => isReady(id)),
-  );
-  if (entries) await save(row.id, { entries });
+  const { entries, subject } = row;
+  const drawn = await pickIdeas(row.name, {
+    entries: entries.filter(isReady),
+    ...(subject && isReady(subject) ? { subject } : {}),
+  });
+  if (drawn) await save(row.id, { subject: "", ...drawn });
 }
 
 function question(asked: Shown[]): string {
@@ -178,14 +180,22 @@ function outcome({ created, refused }: Made): string {
     .join(" ");
 }
 
-type Shown = Pick<Row, "id" | Field | "entries">;
+type Shown = Pick<Row, "id" | Field | "entries" | "subject">;
 
 function onScreen({ id }: Row): Shown | undefined {
   const row = document.querySelector<HTMLElement>(rowSelector(id));
   if (!row) return undefined;
   const now = (field: Field) => cleaned(field, row.querySelector<HTMLInputElement>(`[name="${field}"]`)?.value ?? "");
   const entries = row.dataset.entries?.split(" ").filter(Boolean) ?? [];
-  return { id, name: now("name"), kind: now("kind"), prompt: now("prompt"), entries };
+  const { subject } = row.dataset;
+  return {
+    id,
+    name: now("name"),
+    kind: now("kind"),
+    prompt: now("prompt"),
+    entries,
+    ...(subject ? { subject } : {}),
+  };
 }
 
 const WRITTEN = ["name", "prompt"] as const;
@@ -289,7 +299,7 @@ function smallFace({ kind, title, url = "", still_urls: [still = url] = [] }: Id
     : `<img loading="lazy" decoding="async" src="${esc(still)}" alt="">`;
 }
 
-function from({ entries, state, name }: Row, off: string): string {
+function from({ entries, subject, state, name }: Row, off: string): string {
   const known = entries.map(ideaOf).filter((idea) => idea !== undefined);
   const faces = known
     .slice(0, FACES)
@@ -304,7 +314,8 @@ function from({ entries, state, name }: Row, off: string): string {
     state === "proposed"
       ? `<button type="button" class="btn ghost" data-action="list-ideas" aria-label="Change the ideas of ${esc(name)}"${off}>Change</button>`
       : "";
-  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer ready.</p>` : ""}</div>`;
+  const kept = subject && ideaOf(subject)?.title;
+  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer ready.</p>` : ""}</div>`;
 }
 
 function listRow(row: Row): string {
@@ -316,11 +327,13 @@ function listRow(row: Row): string {
   const limits = ideaLibrary()?.limits.text;
   const refusal = notCreated.get(id);
   const why = [
-    ...FIELDS.flatMap((field) => refusals.get(`${id} ${field}`) ?? []),
-    ...(refusal?.cause === causeOf(row) ? [refusal.why] : []),
+    ...new Set([
+      ...FIELDS.flatMap((field) => refusals.get(`${id} ${field}`) ?? []),
+      ...(refusal?.cause === causeOf(row) ? [refusal.why] : []),
+    ]),
   ].join(" ");
   const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
-  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>
+  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>
     <label class="list-name"><span class="list-label">Name</span><input class="mono" id="name-${esc(id)}" name="name" autocomplete="off" spellcheck="false" maxlength="${limits?.assetName}" value="${now("name", name)}"${off}></label>
     <label class="list-kind"><span class="list-label">Kind</span><select id="kind-${esc(id)}" name="kind"${off}>${kinds.map((one) => `<option${one === kind ? " selected" : ""}>${esc(one)}</option>`).join("")}</select></label>
     <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>

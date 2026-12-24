@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { kindOf, type ProjectConfig } from "../project/index.ts";
-import { copyFileAtomic } from "../runner/files.ts";
+import { copyFileAtomic, writeFileAtomic } from "../runner/files.ts";
 import { addToQueue, assertRunnerStore, readQueue, Refusal } from "../runner/queue.ts";
 import { NAME_PATTERN } from "../schema/common.ts";
 import type { NewAsset, Picture, Reference } from "../schema/references.ts";
@@ -12,9 +12,11 @@ import { PROMPT_TOKENS, promptTokens } from "../workers/klein/length.ts";
 import type { KleinParams } from "../workers/klein/schema.ts";
 import type { KleinAsset } from "../workers/klein/index.ts";
 import { holdsAnAsset } from "../store.ts";
-import { MAX_STYLE_IMAGES, type StyleImage } from "../workers/klein/style.ts";
-import { inForce, readDirections, styleInForce } from "./direction.ts";
-import { changingStyle, readLibrary, referencePath } from "./library.ts";
+import { MAX_STYLE_IMAGES, type StyleImage, type SubjectImage } from "../workers/klein/style.ts";
+import { subjectColours } from "./colours.ts";
+import { inForce, readDirections, styleAroundASubject, styleInForce } from "./direction.ts";
+import { changingStyle, readLibrary, referencePath, sha256Of } from "./library.ts";
+import { swatchOf } from "./swatch.ts";
 
 const COPIES = "references";
 const FIRST_ROUND = "r1";
@@ -49,7 +51,7 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
-export type Origin = { direction: number | null; entries: { id: string; title?: string }[] };
+export type Origin = { direction: number | null; subject: string | null; entries: { id: string; title?: string }[] };
 
 export function originOf(store: string, asset: string): Origin | null {
   const brief = readQueue(store)
@@ -59,6 +61,7 @@ export function originOf(store: string, asset: string): Origin | null {
   const library = readLibrary(store);
   return {
     direction: brief.direction ?? null,
+    subject: brief.subject ?? null,
     entries: (brief.entries ?? []).map((id) => {
       const title = library.find((entry) => entry.id === id)?.title;
       return { id, ...(title === undefined ? {} : { title }) };
@@ -82,13 +85,19 @@ export function assetsByEntry(store: string): Map<string, string[]> {
   return new Map([...uses].map(([entry, assets]) => [entry, [...assets]]));
 }
 
-export function chosen(library: Reference[], ids: string[]): Reference[] {
-  const entries = [...new Set(ids)].map((id) => {
+export const withSubject = (ids: string[], subject: string | undefined): string[] =>
+  subject ? [...new Set([subject, ...ids])] : ids;
+
+export function chosen(library: Reference[], ids: string[], subject?: string): Reference[] {
+  const entries = [...new Set(withSubject(ids, subject))].map((id) => {
     const entry = library.find((candidate) => candidate.id === id);
     if (!entry) throw new Refusal(`no entry ${id} in the library`);
     if (entry.state !== "ready") throw new Refusal(`${entry.title} (${id}) is a draft: mark it ready to use it`);
     return entry;
   });
+  const named = entries.find(({ id }) => id === subject);
+  if (named && !isUsable(named))
+    throw new Refusal(`${named.title} (${named.id}) has no picture: only a picture can be the subject`);
   if (entries.filter(isUsable).length > MAX_STYLE_IMAGES)
     throw new Refusal(`an image is drawn from at most ${MAX_STYLE_IMAGES} pictures: choose fewer`);
   return entries;
@@ -96,11 +105,11 @@ export function chosen(library: Reference[], ids: string[]): Reference[] {
 
 type Sample = { entry: Usable; still: Picture["stills"][number]; at: number };
 
-function samplesOf(entries: Usable[]): Sample[] {
+function samplesOf(entries: Usable[], subject: string | undefined): Sample[] {
   const first = entries.flatMap((entry) => entry.picture.stills.slice(0, 1).map((still) => ({ entry, still, at: 1 })));
-  const more = entries.flatMap((entry) =>
-    entry.picture.stills.slice(1).map((still, index) => ({ entry, still, at: index + 2 })),
-  );
+  const more = entries
+    .filter(({ id }) => id !== subject)
+    .flatMap((entry) => entry.picture.stills.slice(1).map((still, index) => ({ entry, still, at: index + 2 })));
   return [...first, ...more].slice(0, MAX_STYLE_IMAGES);
 }
 
@@ -113,6 +122,20 @@ const styleImageOf = (sample: Sample): StyleImage => ({
   takes: sample.entry.takes,
   note: sample.entry.note,
 });
+
+async function subjectImageOf(store: string, sample: Sample): Promise<SubjectImage> {
+  const colours = await subjectColours(referencePath(store, sample.still.file));
+  const { takes: _lent, ...pinned } = styleImageOf(sample);
+  return { ...pinned, colours: colours.map(({ name, hex }) => `${name} ${hex}`) };
+}
+
+type Swatch = { image: StyleImage; bytes: Uint8Array };
+
+async function swatchFrom(store: string, sample: Sample): Promise<Swatch> {
+  const bytes = await swatchOf(referencePath(store, sample.still.file));
+  const file = copyName(sample).replace(/\.png$/, "-swatch.png");
+  return { image: { ...styleImageOf(sample), name: file, file, sha256: sha256Of(bytes) }, bytes };
+}
 
 const copyInto = (store: string, asset: string, sample: Sample) =>
   copyFileAtomic(referencePath(store, sample.still.file), join(store, asset, copyName(sample)));
@@ -152,34 +175,47 @@ export function refusingInWords<Result>(work: () => Result): Result {
   }
 }
 
-export function createWhileHeld(store: string, project: ProjectConfig, asked: NewAsset): Created {
+function leadingWith(store: string, subject: string | undefined): string[] {
+  const leading = leadingEntries(store).filter((id) => id !== subject);
+  return subject ? leading.slice(0, MAX_STYLE_IMAGES - 1) : leading;
+}
+
+export async function createWhileHeld(store: string, project: ProjectConfig, asked: NewAsset): Promise<Created> {
   assertRunnerStore(store);
   refuseABadName(store, asked.id);
   if (!asked.prompt.trim()) throw new Refusal("the asset needs a prompt: say what it is");
   refusingInWords(() => kindOf(project, asked.kind));
   const confirmed = inForce(readDirections(store));
-  const entries = chosen(readLibrary(store), asked.entries ?? leadingEntries(store));
-  const samples = samplesOf(entries.filter(isUsable));
+  const subject = asked.subject || undefined;
+  const entries = chosen(readLibrary(store), asked.entries ?? leadingWith(store, subject), subject);
+  const samples = samplesOf(entries.filter(isUsable), subject);
+  const form = subject ? samples[0] : undefined;
+  const others = form ? samples.slice(1) : samples;
+  const swatches = form ? await Promise.all(others.map((sample) => swatchFrom(store, sample))) : [];
   const asset: KleinAsset = {
     id: asked.id,
     kind: asked.kind,
     prompt: asked.prompt.trim(),
     seed: asked.seed ?? DEFAULT_SEED,
-    ...styleInForce(project, confirmed),
+    ...(subject ? styleAroundASubject : styleInForce)(project, confirmed),
     ...(entries.length ? { entries: entries.map(({ id }) => id) } : {}),
+    ...(subject ? { subject } : {}),
+    ...(form ? { subjectImage: await subjectImageOf(store, form) } : {}),
+    styleImages: form ? swatches.map(({ image }) => image) : others.map(styleImageOf),
   };
-  const batchOf = (styleImages: StyleImage[]) =>
+  const batch = refusingInWords(() =>
     previewBatch({
       name: batchNameOf(asked.id),
       project: project.name,
       round: FIRST_ROUND,
       profile: project,
-      assets: [{ ...asset, styleImages }],
+      assets: [asset],
       ...(asked.designs === undefined ? {} : { designs: asked.designs }),
-    });
-  const batch = refusingInWords(() => batchOf(samples.map(styleImageOf)));
+    }),
+  );
   refuseALongPrompt(batch);
-  for (const sample of samples) copyInto(store, asked.id, sample);
+  for (const sample of form ? [form] : others) copyInto(store, asked.id, sample);
+  for (const { image, bytes } of swatches) writeFileAtomic(join(store, asked.id, image.file), bytes);
   const queued = addToQueue(store, batch, `the new asset ${asked.id}`);
   return {
     asset: asked.id,
