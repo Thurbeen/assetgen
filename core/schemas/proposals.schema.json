@@ -2,7 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/proposals.schema.json",
   "type": "object",
-  "required": ["version", "proposals"],
+  "required": [
+    "version",
+    "proposals"
+  ],
   "properties": {
     "version": {
       "type": "integer",
@@ -12,7 +15,16 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "state", "name", "kind", "prompt", "entries", "proposed_by", "proposed_at"],
+        "required": [
+          "id",
+          "state",
+          "name",
+          "kind",
+          "prompt",
+          "entries",
+          "proposed_by",
+          "proposed_at"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -20,7 +32,11 @@
             "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
           },
           "state": {
-            "enum": ["proposed", "created", "dismissed"]
+            "enum": [
+              "proposed",
+              "created",
+              "dismissed"
+            ]
           },
           "name": {
             "type": "string",
@@ -53,7 +69,11 @@
             "description": "id of the one idea whose picture gives the form and the colours; the other pictures are style"
           },
           "pose": {
-            "enum": ["two-legs", "four-legs", "as-drawn"],
+            "enum": [
+              "two-legs",
+              "four-legs",
+              "as-drawn"
+            ],
             "description": "how an animated asset with a subject stands: a rest pose to rig from, on two or on four legs, or the pose its subject has"
           },
           "from": {

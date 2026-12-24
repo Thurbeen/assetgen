@@ -2,11 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/settings.schema.json",
   "type": "object",
-  "required": ["version"],
+  "required": [
+    "version"
+  ],
   "properties": {
     "version": {
       "type": "integer",
-      "enum": [2, 3]
+      "enum": [
+        2,
+        3
+      ]
     },
     "rentals": {
       "type": "object",
@@ -41,6 +46,16 @@
           "minimum": 0,
           "description": "how long a new instance may take to answer before it is deleted; 600 when absent"
         },
+        "gpuWaitSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "the longest a run started on the dashboard, or with --wait-for-gpu, waits for a GPU type the provider has none of; 43200 when absent"
+        },
+        "gpuRetrySeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how long such a run pauses before it asks the provider again; 60 when absent"
+        },
         "maxInstanceSeconds": {
           "type": "number",
           "minimum": 0,
@@ -67,7 +82,12 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "provider", "label", "enabled"],
+            "required": [
+              "id",
+              "provider",
+              "label",
+              "enabled"
+            ],
             "properties": {
               "id": {
                 "type": "string",

@@ -38,6 +38,7 @@ import {
 } from "./plan.ts";
 import { assertRunnerStore, PIPELINE, readQueue, Refusal, stagesHeldAfter, stoppedAfter, writeEntry } from "./queue.ts";
 import type { Batch, BatchState, QueueEntry, RunnerEvent, StorageRoot, Worker } from "./schema.ts";
+import { clearWaits } from "../rental/waiting.ts";
 import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
@@ -66,6 +67,7 @@ export type RunOptions = {
   warn?: (message: string) => void;
   env?: NodeJS.ProcessEnv;
   onRentals?: (rentals: Rentals) => void;
+  waitForGpu?: boolean;
 };
 
 export type RunReport = {
@@ -303,7 +305,14 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     rentals: [],
     batches: [],
   };
-  const rentals = openRentals({ store, env: options.env ?? process.env, warn, publish });
+  clearWaits(store);
+  const rentals = openRentals({
+    store,
+    env: options.env ?? process.env,
+    warn,
+    publish,
+    waitForGpu: options.waitForGpu ?? false,
+  });
   options.onRentals?.(rentals);
   const noBatchRuns = () => new Map<string, BatchState>();
   const pipeline = savedPipeline(store);

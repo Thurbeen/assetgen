@@ -127,7 +127,16 @@
       "description": "when the provider stops the instance by itself; it is not billed for compute after that"
     },
     "ended": {
-      "enum": ["drained", "interrupted", "refused", "start-timeout", "budget", "max-age", "stopped", "watchdog"]
+      "enum": [
+        "drained",
+        "interrupted",
+        "refused",
+        "start-timeout",
+        "budget",
+        "max-age",
+        "stopped",
+        "watchdog"
+      ]
     },
     "jobs": {
       "type": "integer",
@@ -136,7 +145,11 @@
     },
     "sampled": {
       "type": "object",
-      "required": ["model_load", "compute", "waiting"],
+      "required": [
+        "model_load",
+        "compute",
+        "waiting"
+      ],
       "properties": {
         "model_load": {
           "type": "number",
@@ -156,7 +169,11 @@
     },
     "transfers": {
       "type": "object",
-      "required": ["files", "bytes", "retries"],
+      "required": [
+        "files",
+        "bytes",
+        "retries"
+      ],
       "properties": {
         "files": {
           "type": "integer",

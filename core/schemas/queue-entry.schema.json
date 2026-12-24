@@ -2,21 +2,42 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/queue-entry.schema.json",
   "type": "object",
-  "required": ["version", "state", "added_at", "batch"],
+  "required": [
+    "version",
+    "state",
+    "added_at",
+    "batch"
+  ],
   "properties": {
     "version": {
       "type": "integer",
       "const": 2
     },
     "state": {
-      "enum": ["queued", "running", "waiting", "stopped", "done", "failed", "refused"]
+      "enum": [
+        "queued",
+        "running",
+        "waiting",
+        "stopped",
+        "done",
+        "failed",
+        "refused"
+      ]
     },
     "added_at": {
       "$ref": "common.schema.json#/$defs/timestamp"
     },
     "batch": {
       "type": "object",
-      "required": ["version", "name", "project", "round", "workers", "stages", "assets"],
+      "required": [
+        "version",
+        "name",
+        "project",
+        "round",
+        "workers",
+        "stages",
+        "assets"
+      ],
       "properties": {
         "version": {
           "type": "integer",
@@ -39,16 +60,26 @@
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["transport", "tool", "image", "variants"],
+            "required": [
+              "transport",
+              "tool",
+              "image",
+              "variants"
+            ],
             "properties": {
               "transport": {
                 "anyOf": [
                   {
                     "type": "object",
-                    "required": ["kind", "argv"],
+                    "required": [
+                      "kind",
+                      "argv"
+                    ],
                     "properties": {
                       "kind": {
-                        "enum": ["subprocess"]
+                        "enum": [
+                          "subprocess"
+                        ]
                       },
                       "argv": {
                         "type": "array",
@@ -63,10 +94,15 @@
                   },
                   {
                     "type": "object",
-                    "required": ["kind", "url"],
+                    "required": [
+                      "kind",
+                      "url"
+                    ],
                     "properties": {
                       "kind": {
-                        "enum": ["http"]
+                        "enum": [
+                          "http"
+                        ]
                       },
                       "url": {
                         "type": "string",
@@ -86,10 +122,15 @@
                   },
                   {
                     "type": "object",
-                    "required": ["kind", "stage"],
+                    "required": [
+                      "kind",
+                      "stage"
+                    ],
                     "properties": {
                       "kind": {
-                        "enum": ["in-process"]
+                        "enum": [
+                          "in-process"
+                        ]
                       },
                       "stage": {
                         "type": "string",
@@ -118,7 +159,9 @@
                 "type": "object",
                 "additionalProperties": {
                   "type": "object",
-                  "required": ["min_vram_mib"],
+                  "required": [
+                    "min_vram_mib"
+                  ],
                   "properties": {
                     "min_vram_mib": {
                       "type": "integer",
@@ -132,7 +175,13 @@
               },
               "rental": {
                 "type": "object",
-                "required": ["image", "gpu_type", "port", "startup_seconds", "seconds_per_job"],
+                "required": [
+                  "image",
+                  "gpu_type",
+                  "port",
+                  "startup_seconds",
+                  "seconds_per_job"
+                ],
                 "properties": {
                   "image": {
                     "type": "string",
@@ -197,7 +246,9 @@
                     "type": "object",
                     "patternProperties": {
                       "^[A-Z][A-Z0-9_]*$": {
-                        "enum": ["huggingface"],
+                        "enum": [
+                          "huggingface"
+                        ],
                         "description": "a secret of the OS keychain, saved with secret save NAME; huggingface is a Hugging Face access token"
                       }
                     },
@@ -208,12 +259,18 @@
                     "minimum": 1
                   },
                   "cloud": {
-                    "enum": ["SECURE", "COMMUNITY"],
+                    "enum": [
+                      "SECURE",
+                      "COMMUNITY"
+                    ],
                     "description": "the provider's cloud tier; the provider's own default when absent"
                   },
                   "volume": {
                     "type": "object",
-                    "required": ["id", "path"],
+                    "required": [
+                      "id",
+                      "path"
+                    ],
                     "properties": {
                       "id": {
                         "type": "string",
@@ -249,7 +306,13 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["stage", "worker", "needs", "params", "gate"],
+            "required": [
+              "stage",
+              "worker",
+              "needs",
+              "params",
+              "gate"
+            ],
             "properties": {
               "stage": {
                 "type": "string",
@@ -273,11 +336,20 @@
                 "additionalProperties": {}
               },
               "gate": {
-                "enum": ["checks", "qa", "owner"],
+                "enum": [
+                  "checks",
+                  "qa",
+                  "owner"
+                ],
                 "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
               },
               "placement": {
-                "enum": ["local", "cpu", "rented", "auto"],
+                "enum": [
+                  "local",
+                  "cpu",
+                  "rented",
+                  "auto"
+                ],
                 "description": "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: the pipeline stage that covers it decides, else local"
               },
               "gpu": {
@@ -291,7 +363,10 @@
                 "description": "the id of an account in rentals.accounts; any account when absent"
               },
               "storage": {
-                "enum": ["store", "bulk"],
+                "enum": [
+                  "store",
+                  "bulk"
+                ],
                 "description": "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set"
               },
               "parallel": {
@@ -313,7 +388,11 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["id", "kind", "params"],
+            "required": [
+              "id",
+              "kind",
+              "params"
+            ],
             "properties": {
               "id": {
                 "type": "string",
@@ -338,7 +417,10 @@
                   "patternProperties": {
                     "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$": {
                       "type": "object",
-                      "required": ["file", "sha256"],
+                      "required": [
+                        "file",
+                        "sha256"
+                      ],
                       "properties": {
                         "file": {
                           "$ref": "common.schema.json#/$defs/store_path"
@@ -360,7 +442,10 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["stage", "round"],
+                  "required": [
+                    "stage",
+                    "round"
+                  ],
                   "properties": {
                     "stage": {
                       "type": "string",
@@ -379,7 +464,10 @@
               },
               "brief": {
                 "type": "object",
-                "required": ["prompt", "seed"],
+                "required": [
+                  "prompt",
+                  "seed"
+                ],
                 "properties": {
                   "prompt": {
                     "type": "string",
@@ -420,7 +508,11 @@
                     "description": "the one of these entries whose picture gives the form and the colours"
                   },
                   "pose": {
-                    "enum": ["two-legs", "four-legs", "as-drawn"],
+                    "enum": [
+                      "two-legs",
+                      "four-legs",
+                      "as-drawn"
+                    ],
                     "description": "how an animated asset with a subject stands: a rest pose to rig from, on two or on four legs, or the pose its subject has"
                   }
                 },
@@ -447,7 +539,10 @@
     },
     "stop": {
       "type": "object",
-      "required": ["reason", "at"],
+      "required": [
+        "reason",
+        "at"
+      ],
       "properties": {
         "reason": {
           "type": "string"

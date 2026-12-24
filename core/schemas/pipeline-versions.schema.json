@@ -2,7 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/pipeline-versions.schema.json",
   "type": "object",
-  "required": ["version", "versions"],
+  "required": [
+    "version",
+    "versions"
+  ],
   "properties": {
     "version": {
       "type": "number",
@@ -12,7 +15,11 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["n", "at", "pipeline"],
+        "required": [
+          "n",
+          "at",
+          "pipeline"
+        ],
         "properties": {
           "n": {
             "type": "integer",
@@ -24,7 +31,9 @@
           },
           "pipeline": {
             "type": "object",
-            "required": ["stages"],
+            "required": [
+              "stages"
+            ],
             "properties": {
               "name": {
                 "type": "string",
@@ -34,7 +43,12 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["id", "label", "kind", "steps"],
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "steps"
+                  ],
                   "properties": {
                     "id": {
                       "type": "string",
@@ -47,7 +61,11 @@
                       "description": "the name every surface shows"
                     },
                     "kind": {
-                      "enum": ["run", "gate", "agent"],
+                      "enum": [
+                        "run",
+                        "gate",
+                        "agent"
+                      ],
                       "description": "run: a worker does it; gate: someone decides before assets go on; agent: an agent does it"
                     },
                     "steps": {
@@ -72,7 +90,12 @@
                       "description": "what kind of step it is; a gate is a review"
                     },
                     "place": {
-                      "enum": ["local-gpu", "rented-gpu", "local-cpu", "any"],
+                      "enum": [
+                        "local-gpu",
+                        "rented-gpu",
+                        "local-cpu",
+                        "any"
+                      ],
                       "description": "where its steps run"
                     },
                     "gpu": {
@@ -86,7 +109,10 @@
                       "description": "the rental account a rented-gpu stage asks, or any; any when absent"
                     },
                     "storage": {
-                      "enum": ["store", "bulk"],
+                      "enum": [
+                        "store",
+                        "bulk"
+                      ],
                       "description": "the storage root its outputs go to: the project's store or its bulk folder"
                     },
                     "worker": {
@@ -98,7 +124,11 @@
                       "description": "the worker's model or script"
                     },
                     "decides": {
-                      "enum": ["owner", "editor", "agent"],
+                      "enum": [
+                        "owner",
+                        "editor",
+                        "agent"
+                      ],
                       "description": "a gate's decider: owner or editor is a human gate, agent is not"
                     },
                     "reviews": {
@@ -144,7 +174,13 @@
                       "description": "next (the default), done, or the id of the stage an asset goes to"
                     },
                     "on_fail": {
-                      "enum": ["retry-once", "retry-3", "back", "block", "skip"],
+                      "enum": [
+                        "retry-once",
+                        "retry-3",
+                        "back",
+                        "block",
+                        "skip"
+                      ],
                       "description": "what happens to an asset when it fails"
                     },
                     "board": {

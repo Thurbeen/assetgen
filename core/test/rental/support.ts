@@ -67,6 +67,8 @@ export type RentalSettings = {
   startTimeoutSeconds?: number;
   pollMs?: number;
   maxInstanceSeconds?: number;
+  gpuWaitSeconds?: number;
+  gpuRetrySeconds?: number;
 };
 
 export function writeSettings(world: World, rentals: RentalSettings | undefined) {

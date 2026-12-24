@@ -2,7 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/manifest-v1.schema.json",
   "type": "object",
-  "required": ["project", "id", "kind", "rounds"],
+  "required": [
+    "project",
+    "id",
+    "kind",
+    "rounds"
+  ],
   "properties": {
     "project": {
       "type": "string"
@@ -24,7 +29,12 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["label", "user_prompt", "profile", "stages"],
+        "required": [
+          "label",
+          "user_prompt",
+          "profile",
+          "stages"
+        ],
         "properties": {
           "label": {
             "type": "string"

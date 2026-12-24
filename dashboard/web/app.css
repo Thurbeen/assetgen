@@ -6835,6 +6835,24 @@ div.stage-col {
   gap: 6px;
 }
 
+.rental-wait {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--state-running-ink);
+}
+.rental-wait.ended {
+  border-color: var(--state-failed-ink);
+}
+.rental-wait p {
+  margin: 0;
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+}
+
 .start-run-refusal {
   color: var(--state-failed-ink);
 }

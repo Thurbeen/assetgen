@@ -2,7 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/rental-batch.schema.json",
   "type": "object",
-  "required": ["version", "batch", "instances", "jobs", "billed_seconds", "cost", "split", "compute_share"],
+  "required": [
+    "version",
+    "batch",
+    "instances",
+    "jobs",
+    "billed_seconds",
+    "cost",
+    "split",
+    "compute_share"
+  ],
   "properties": {
     "version": {
       "type": "integer",
@@ -35,7 +44,13 @@
     },
     "split": {
       "type": "object",
-      "required": ["startup", "model_load", "compute", "waiting", "idle"],
+      "required": [
+        "startup",
+        "model_load",
+        "compute",
+        "waiting",
+        "idle"
+      ],
       "properties": {
         "startup": {
           "type": "number",

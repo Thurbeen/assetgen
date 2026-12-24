@@ -141,6 +141,19 @@ const RentalSettings = Type.Object(
         description: "how long a new instance may take to answer before it is deleted; 600 when absent",
       }),
     ),
+    gpuWaitSeconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description:
+          "the longest a run started on the dashboard, or with --wait-for-gpu, waits for a GPU type the provider has none of; 43200 when absent",
+      }),
+    ),
+    gpuRetrySeconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description: "how long such a run pauses before it asks the provider again; 60 when absent",
+      }),
+    ),
     maxInstanceSeconds: Type.Optional(
       Type.Unsafe<number>({
         ...Seconds,
@@ -301,3 +314,22 @@ export type RentalBatch = Static<typeof RentalBatch>;
 export type Cloud = Static<typeof Cloud>;
 
 export type GpuSample = Static<typeof GpuSampleSchema>;
+
+export const RentalWait = Type.Object(
+  {
+    version: Version(2),
+    batch: Name,
+    gpu_type: Type.String(),
+    since: Timestamp,
+    until: Type.Optional(
+      Type.Unsafe<string>({ ...Timestamp, description: "when the wait ends if no machine is free by then" }),
+    ),
+    attempts: Type.Integer({ minimum: 1 }),
+    last_at: Timestamp,
+    ended: Type.Optional(
+      Type.String({ description: "why no machine was rented; absent while the run still waits for one" }),
+    ),
+  },
+  { ...closed, description: "a batch that has no rented machine: the wait for one, or why there is none" },
+);
+export type RentalWait = Static<typeof RentalWait>;

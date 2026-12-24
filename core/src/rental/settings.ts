@@ -27,6 +27,8 @@ export const SETTINGS_FILE = "_pipeline/settings.json";
 const DEFAULT_START_TIMEOUT_SECONDS = 600;
 const DEFAULT_POLL_MS = 1000;
 const DEFAULT_MAX_INSTANCE_SECONDS = 4 * 3600;
+const DEFAULT_GPU_WAIT_SECONDS = 12 * 3600;
+const DEFAULT_GPU_RETRY_SECONDS = 60;
 
 export class RentalRefusal extends Error {}
 
@@ -188,6 +190,9 @@ export const startTimeoutMs = (rentals: RentalSettings, declaredSeconds: number)
   (rentals.startTimeoutSeconds ?? Math.max(DEFAULT_START_TIMEOUT_SECONDS, declaredSeconds)) * 1000;
 export const maxInstanceSeconds = (rentals: RentalSettings) =>
   rentals.maxInstanceSeconds ?? DEFAULT_MAX_INSTANCE_SECONDS;
+export const gpuWaitSeconds = (rentals: RentalSettings | undefined) =>
+  rentals?.gpuWaitSeconds ?? DEFAULT_GPU_WAIT_SECONDS;
+export const gpuRetryMs = (rentals: RentalSettings) => (rentals.gpuRetrySeconds ?? DEFAULT_GPU_RETRY_SECONDS) * 1000;
 export const pollMs = (rentals: RentalSettings) => rentals.pollMs ?? DEFAULT_POLL_MS;
 
 export const agentCapOf = (store: string): number => readSettings(store).rentals?.agentCap ?? 0;

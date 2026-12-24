@@ -43,6 +43,7 @@ export function runLocally(
   store: string,
   only: string | undefined,
   warn: (message: string) => void,
+  { waitForGpu = false }: { waitForGpu?: boolean } = {},
 ): Promise<RunReport> {
   const fleet = fleetPublisher();
   if (!fleet) warn("fleet is not installed: events are not published");
@@ -54,6 +55,7 @@ export function runLocally(
     gpuLock: envVar(process.env, "GPU_LOCK") || GPU_LOCK_NAME,
     commit: commit(),
     warn,
+    waitForGpu,
     ...(only === undefined ? {} : { only }),
   });
 }

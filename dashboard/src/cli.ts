@@ -52,6 +52,7 @@ export const OPTIONS = {
   pose: { type: "string" },
   designs: { type: "string" },
   check: { type: "boolean", default: false },
+  "wait-for-gpu": { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
@@ -196,10 +197,19 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch run": {
     usage: "batch run [BATCH]",
-    help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them",
-    run: (call) => runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`)),
+    help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them; with --wait-for-gpu the run waits for a GPU type the provider has none of",
+    run: (call) =>
+      runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
+        waitForGpu: call.values["wait-for-gpu"] ?? false,
+      }),
     line: (result: Awaited<ReturnType<typeof runLocally>>) => runLines(result).join("\n"),
     failed: (result: Awaited<ReturnType<typeof runLocally>>) => !result.ok,
+  },
+  "batch stop-waiting": {
+    usage: "batch stop-waiting",
+    help: "end the wait of a run that has no rented machine yet",
+    ...onRoute("POST /api/runs/stop-waiting", (operation, { scope }) => operation(scope())),
+    line: (result: { stopped: string[] }) => `stopped waiting: ${result.stopped.join(", ")}`,
   },
   "batch stop": {
     usage: "batch stop BATCH",

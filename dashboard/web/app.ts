@@ -410,6 +410,15 @@ type Rentals = {
   unreadable: string[];
   accounts: { id: string; provider: string; label: string; enabled: boolean; ceiling: number | null; spent: number }[];
 };
+type RentalWait = {
+  batch: string;
+  gpu_type: string;
+  since: string;
+  until?: string;
+  attempts: number;
+  last_at: string;
+  ended?: string;
+};
 type StepsReport = {
   runner: boolean;
   live: boolean;
@@ -417,6 +426,7 @@ type StepsReport = {
   reason?: string;
   assets: { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] }[];
   rentals: Rentals;
+  waits?: RentalWait[];
 };
 type AdapterLoop = {
   loop: string;
@@ -2772,6 +2782,9 @@ document.addEventListener("click", (event) => {
       );
       return;
     }
+    case "stop-waiting":
+      void sendRunAction("runs/stop-waiting", {}, "The run stops waiting");
+      return;
     case "run-release": {
       const batch = target.closest<HTMLElement>("[data-batch]")?.dataset.batch ?? "";
       void sendRunAction("batches/resume", { batch }, `batch ${batch} released`);
@@ -4010,6 +4023,13 @@ function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string 
   </li>`;
 }
 
+function rentalWait(wait: RentalWait): string {
+  if (wait.ended)
+    return `<div class="rental-wait ended" data-wait="${esc(wait.batch)}"><b>No machine for ${esc(wait.batch)}</b><p>${esc(wait.ended)}. Nothing was charged. Start a run to try again.</p></div>`;
+  const until = wait.until ? ` The wait ends ${esc(clock(wait.until))}.` : "";
+  return `<div class="rental-wait" data-wait="${esc(wait.batch)}" role="status"><b>Waiting for an ${esc(wait.gpu_type)}</b><p>${esc(wait.batch)} starts by itself when one is free. Asked ${counted(wait.attempts, "time", "times")} since ${esc(clock(wait.since))}.${until} Nothing is charged while it waits.</p><button type="button" class="btn" data-action="stop-waiting">Stop waiting</button></div>`;
+}
+
 function runsSection(): string {
   const report = state.steps;
   const tools = `<div class="segmented" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button type="button" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
@@ -4031,7 +4051,7 @@ function runsSection(): string {
   const rows = shown.map(({ asset, runs }) => runAssetRow(asset, runs)).join("");
   const more = groups.length - shown.length;
   return section(
-    `<details class="fold stage-counts" data-fold="stageCountsOpen"${state.stageCountsOpen ? " open" : ""}><summary>Counts by stage</summary>${stageTable(report)}</details>
+    `${(report.waits ?? []).map(rentalWait).join("")}<details class="fold stage-counts" data-fold="stageCountsOpen"${state.stageCountsOpen ? " open" : ""}><summary>Counts by stage</summary>${stageTable(report)}</details>
     ${rows ? `<ul class="run-assets" aria-label="Runs by asset">${rows}</ul>${more ? `<div class="more"><button class="btn ghost" data-action="more-run-assets">Show ${Math.min(RUN_ASSETS_PAGE, more)} more assets</button></div>` : ""}` : waitingFor("empty", state.runFilter === "all" ? "No batch in the queue yet." : "No run matches this filter.")}`,
     tools,
   );
@@ -4361,7 +4381,7 @@ type RunPlan = {
   batches: number;
   jobs: number;
   stages: PlannedStage[];
-  rental: { projected: number; spent: number; ceiling: number | null } | null;
+  rental: { projected: number; spent: number; ceiling: number | null; waitSeconds: number } | null;
   problems: string[];
   refused: string | null;
 };
@@ -4378,7 +4398,8 @@ const plannedRow = (planned: PlannedStage) =>
 
 function rentalLine(rental: NonNullable<RunPlan["rental"]>): string {
   const ceiling = rental.ceiling === null ? "no ceiling set" : `ceiling ${usd(rental.ceiling)}`;
-  return `<p class="start-run-estimate">Renting: ${usd(rental.projected)} estimated. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>`;
+  return `<p class="start-run-estimate">Renting: ${usd(rental.projected)} estimated. Spent so far ${usd(rental.spent)}, ${ceiling}.</p>
+    <p class="start-run-wait">If no machine is free, the run waits for one for up to ${span(rental.waitSeconds)}. Waiting costs nothing, and you can stop it on the Activity page.</p>`;
 }
 
 const unreadPlan = (reason: string): RunPlan => ({

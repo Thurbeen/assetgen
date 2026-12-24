@@ -2,7 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thurcast.invalid/schemas/references.schema.json",
   "type": "object",
-  "required": ["version", "entries"],
+  "required": [
+    "version",
+    "entries"
+  ],
   "properties": {
     "version": {
       "type": "integer",
@@ -37,11 +40,19 @@
             "maxLength": 120
           },
           "kind": {
-            "enum": ["image", "gif", "asset", "text"],
+            "enum": [
+              "image",
+              "gif",
+              "asset",
+              "text"
+            ],
             "description": "image: a still; gif: an animated image; asset: a picture of an asset of this store; text: an idea in words"
           },
           "state": {
-            "enum": ["draft", "ready"],
+            "enum": [
+              "draft",
+              "ready"
+            ],
             "description": "a draft never feeds a direction, an image or a proposed asset; only a ready entry does"
           },
           "group": {
@@ -62,7 +73,13 @@
           "takes": {
             "type": "array",
             "items": {
-              "enum": ["palette", "shape", "material", "lighting", "motion"],
+              "enum": [
+                "palette",
+                "shape",
+                "material",
+                "lighting",
+                "motion"
+              ],
               "description": "what to take from the reference"
             },
             "uniqueItems": true
@@ -79,7 +96,16 @@
           },
           "picture": {
             "type": "object",
-            "required": ["file", "sha256", "type", "bytes", "width", "height", "frames", "stills"],
+            "required": [
+              "file",
+              "sha256",
+              "type",
+              "bytes",
+              "width",
+              "height",
+              "frames",
+              "stills"
+            ],
             "properties": {
               "file": {
                 "$ref": "common.schema.json#/$defs/store_path"
@@ -88,7 +114,12 @@
                 "$ref": "common.schema.json#/$defs/sha256"
               },
               "type": {
-                "enum": ["image/png", "image/jpeg", "image/webp", "image/gif"],
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/webp",
+                  "image/gif"
+                ],
                 "description": "read from the file's own bytes"
               },
               "bytes": {
@@ -111,7 +142,10 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["file", "sha256"],
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
                   "properties": {
                     "file": {
                       "$ref": "common.schema.json#/$defs/store_path"

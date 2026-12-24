@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 
 export type FakeBehaviour = {
   forbidden_reads: string[];
-  refuse_create?: { status: number; detail: string };
+  refuse_create?: { status: number; detail: string } | null;
   start_delay_ms: number;
   never_start: boolean;
   interrupt_on_post?: number;
