@@ -87,7 +87,7 @@ function decisionOf({ asset, run, step }: Placed): Waiting {
   return { ...about, what: "approve or redo", next: `${NAME} review approve ${asset} ${round} ${stage}` };
 }
 
-export type RefusalCause = "stopped" | "limit" | "batch limit" | "no stock" | "key" | "other";
+export type RefusalCause = "stopped" | "limit" | "batch limit" | "agent cap" | "no stock" | "key" | "other";
 export type RefusedStart = {
   cause: RefusalCause;
   gpu_type: string;
@@ -104,6 +104,7 @@ const CAUSES: [RefusalCause, RegExp][] = [
   ["stopped", /the wait was stopped|the runner was stopped/],
   ["no stock", /no longer any instances available|does not have the resources|none was free/],
   ["limit", /ceiling/],
+  ["agent cap", /may not rent this/],
   ["key", /answered 40[13]\b|\bkey\b|secret/i],
   ["batch limit", /the limit of batch|the batch allows/],
 ];
@@ -167,6 +168,7 @@ function settingFor(refusal: RefusedStart): Omit<Stand, "standing"> {
   if (refusal.mayBeUp) return { refusal, step: "machine" };
   if (refusal.cause === "limit") return { refusal, step: "limits" };
   if (refusal.cause === "key") return { refusal, step: "keys" };
+  if (refusal.cause === "agent cap") return { refusal };
   return refusal.said.includes("rentals.") ? { refusal, step: "rental settings" } : { refusal };
 }
 

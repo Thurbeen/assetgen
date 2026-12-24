@@ -132,6 +132,13 @@ const REFUSED = [
     says: /over a spending limit.*the batch allows/s,
     next: "Open the spending limits",
   },
+  {
+    name: "an agent's run over the agent cap",
+    behaviour: {},
+    agentCap: 0,
+    says: /an agent started this run, and it may not rent at this price\. Nothing was charged.*may not rent this/s,
+    next: "Start it yourself",
+  },
 ];
 
 test("a refused start says why on the batch, with one next step", { skip }, async (t) => {
@@ -154,8 +161,9 @@ test("a refused start says why on the batch, with one next step", { skip }, asyn
   await browser.until(`${ROW}.querySelector(".btn")`, "the next step");
   await rowSays("b1", /RunPod did not have an NVIDIA GeForce RTX 4090 free\. Nothing was charged/, "Try again");
   await shot("refused-no-stock");
-  for (const [index, { name, behaviour, rental, says, next }] of REFUSED.entries()) {
+  for (const [index, { name, behaviour, rental, agentCap, says, next }] of REFUSED.entries()) {
     await t.test(name, async () => {
+      if (agentCap !== undefined) writeSettings(world, enabled(provider, { ceiling: 1, agentCap }));
       const spec = rentedBatch(`refused-${index}`, [`lamp-${index}`]);
       Object.assign(spec.workers["gpu"]?.rental ?? {}, rental ?? {});
       assert.equal(addBatch(world, spec).code, 0);
