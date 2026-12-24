@@ -108,6 +108,38 @@ describe("a new asset from chosen ideas", {
     assert.match(await browser.evaluate<string>("document.querySelector('.came-from').textContent"), /removed/);
   });
 
+  test("one ticked picture can be the subject: it is saved with the asset and named in Came from", async () => {
+    const form = await picture("Clay golem", "#7a48b8", { pinned: true });
+    const paint = await picture("Worn brass", "#b08d3c", { pinned: true });
+    const { version } = await proposeDirection(store, RULES, by);
+    await decideDirection(store, version, "confirmed", by);
+    const SUBJECTS = `[...${DIALOG}.querySelectorAll('[name="subject"] option')].map((one) => one.textContent)`;
+    const choose = (id: string) =>
+      browser.evaluate(`${DIALOG}.querySelector('[name="subject"]').value = ${JSON.stringify(id)}`);
+    const tick = (id: string) => browser.evaluate(`${DIALOG}.querySelector('[value="${id}"][name="entries"]').click()`);
+    await openNew();
+    assert.deepEqual(await browser.evaluate(SUBJECTS), ["None: every picture is style", "Clay golem", "Worn brass"]);
+    assert.equal(await browser.evaluate(`${DIALOG}.querySelector('[name="subject"]').value`), "", "style by default");
+    await choose(form.id);
+    await tick(form.id);
+    assert.deepEqual(await browser.evaluate(SUBJECTS), ["None: every picture is style", "Worn brass"]);
+    assert.equal(await browser.evaluate(`${DIALOG}.querySelector('[name="subject"]').value`), "");
+    await tick(form.id);
+    await choose(form.id);
+    await create("golem", "A clay golem");
+    await browser.until("location.search.includes('asset=golem')", "the new asset to open");
+    assert.deepEqual(
+      queued().map(({ brief }) => [brief?.subject, brief?.entries]),
+      [[form.id, [form.id, paint.id]]],
+    );
+    await browser.until(
+      `/Clay golem\\s*subject/.test(document.querySelector('.came-from')?.textContent)`,
+      "the subject in Came from",
+    );
+    const text = await browser.evaluate<string>("document.querySelector('.came-from').textContent");
+    assert.doesNotMatch(text, /Worn brass\s*subject/);
+  });
+
   test("a fourth picture is refused with a sentence, and a written idea does not count as one", async () => {
     for (const [title, hex] of [
       ["One", "#19827d"],

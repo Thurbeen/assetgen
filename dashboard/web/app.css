@@ -7494,6 +7494,9 @@ div.stage-col {
   overflow: hidden;
   font-size: 12px;
 }
+.new-asset-subject[hidden] {
+  display: none;
+}
 .new-asset-why {
   margin: 8px 0 0;
   color: var(--state-failed-ink);

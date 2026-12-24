@@ -104,6 +104,7 @@ function provenanceIn(
       ...(text(params.profile) ? [`profile ${params.profile}`] : []),
       ...(brief?.direction ? [`direction ${brief.direction}`] : []),
       ...(brief?.entries?.length ? [`ideas ${brief.entries.join(", ")}`] : []),
+      ...(brief?.subject ? [`subject ${brief.subject}`] : []),
       ...(text(params.style) ? [`style ${params.style}`] : []),
     ],
   };
