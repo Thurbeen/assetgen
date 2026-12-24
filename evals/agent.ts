@@ -7,9 +7,14 @@ import type { World } from "./world.ts";
 const TIME_LIMIT_MS = 10 * 60 * 1000;
 const TOOLS = ["Bash", "Read", "Glob", "Grep", "Skill"];
 const SKILL = "thurcast";
+const ONLY_PRINT = ["echo", "printf"];
 
 export async function askAgent(agent: string, request: string, world: World, transcript: string): Promise<void> {
-  const allowed = [`Skill(${SKILL})`, `Bash(${SKILL}:*)`, `Read(/${world.home}/**)`];
+  const allowed = [
+    `Skill(${SKILL})`,
+    ...[SKILL, ...ONLY_PRINT].map((program) => `Bash(${program}:*)`),
+    `Read(/${world.home}/**)`,
+  ];
   const child = spawn(
     agent,
     [
