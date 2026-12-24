@@ -811,7 +811,7 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
       else writeInstance(store, record);
     },
 
-    async lost(group: RentedGroup): Promise<string | undefined> {
+    async lost(group: RentedGroup, isStuck = false): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;
       const instance = await providerIn(session.account.id)
@@ -819,8 +819,8 @@ export function openRentals({ store, env, warn, publish: publishNow }: RentalsOp
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
       if (session.limitReason !== undefined) return session.limitReason;
       const status = instance === "unreachable" ? "the provider cannot be reached" : (instance?.status ?? "deleted");
-      if (status === "running" && (await answers(session.url))) return undefined;
-      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? "its worker stopped answering" : status}); the next run rents again and repeats only the job it was running`;
+      if (status === "running" && !isStuck && (await answers(session.url))) return undefined;
+      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${isStuck ? "did not finish a job" : "stopped answering"}` : status}); the next run rents again and repeats only the job it was running`;
       await release(session, "interrupted", reason);
       endedIn.set(idOf(group), reason);
       return reason;

@@ -212,6 +212,7 @@ function finalRental(model: FinalModel, { revision, gpu = DEFAULT_GPU, maxCost =
     port: PORT,
     startup_seconds: 900,
     seconds_per_job: 300,
+    max_job_seconds: 600,
     ...(price === undefined ? {} : { price_per_hour: price }),
     max_cost: maxCost,
     command: ["bash", "-c", workerCommand(revision, model)],

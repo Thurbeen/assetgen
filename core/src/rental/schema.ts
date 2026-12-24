@@ -33,6 +33,13 @@ export const RentalSpec = Type.Object(
       ...Seconds,
       description: "the estimate of the seconds one job takes, for the projected cost",
     }),
+    max_job_seconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description:
+          "the longest one job may take on the instance; past it the instance is deleted and the next run tries the job again; no limit when absent",
+      }),
+    ),
     price_per_hour: Type.Optional(
       Type.Unsafe<number>({
         ...Usd,
