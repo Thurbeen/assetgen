@@ -103,6 +103,7 @@ test("the page is the only way when a paragraph names it and gives no command", 
   assert.deepEqual(pagesOnly("Pick it in the app, or run:\n\n```\nthurcast gate pick crate r1 1\n```"), []);
   assert.deepEqual(pagesOnly("Open it in any viewer or browser: /world/crate/design-1.png"), []);
   assert.deepEqual(pagesOnly("It is done without the page."), []);
+  assert.deepEqual(pagesOnly("They are also on the Review page of the dashboard, if it runs."), []);
   assert.deepEqual(pagesOnly("You need not open the dashboard for this."), []);
   assert.deepEqual(pagesOnly("The lantern has a new page of designs."), []);
   assert.deepEqual(pagesOnly("The account's provider answers at http://127.0.0.1:4100/v2."), []);
