@@ -788,28 +788,33 @@ test("an idle instance is deleted when the ceiling is reached, also while a loca
   assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["uv"]?.state, "checked");
 });
 
-test("an instance that is still starting when the ceiling is reached is deleted", async (t) => {
-  const world = rentalWorld();
-  const provider = await startProvider(t, {
-    never_start: true,
-    prices: { [RTX_4090]: { secure: PER_SECOND, community: PER_SECOND } },
+for (const { who, read_delay_ms } of [
+  { who: "the runner", read_delay_ms: 0 },
+  { who: "the provider", read_delay_ms: 1500 },
+])
+  test(`an instance still starting at the ceiling is deleted for the ceiling, when ${who} sees it first`, async (t) => {
+    const world = rentalWorld();
+    const provider = await startProvider(t, {
+      never_start: true,
+      read_delay_ms,
+      prices: { [RTX_4090]: { secure: PER_SECOND, community: PER_SECOND } },
+    });
+    writeSettings(world, enabled(provider, { ceiling: 1, startTimeoutSeconds: 60 }));
+    const batch = rentedBatch("b1", ["anvil"]);
+    Object.assign(batch.workers["gpu"]?.rental ?? {}, { startup_seconds: 0, seconds_per_job: 0.01 });
+    addBatch(world, batch);
+
+    const run = cliJson<RunReport>(world, "run");
+
+    assert.equal(run.code, 1);
+    assert.match(
+      run.report.rentals[0]?.reason ?? "",
+      /rentals\.ceiling .* was reached while the instance .* was starting/,
+    );
+    assert.equal(instanceRecords(world)[0]?.ended, "budget");
+    assert.deepEqual((await provider.state()).pods, []);
+    assert.ok(cliJson<RentalStatus>(world, "rentals").report.spent < 2.5);
   });
-  writeSettings(world, enabled(provider, { ceiling: 1, startTimeoutSeconds: 60 }));
-  const batch = rentedBatch("b1", ["anvil"]);
-  Object.assign(batch.workers["gpu"]?.rental ?? {}, { startup_seconds: 0, seconds_per_job: 0.01 });
-  addBatch(world, batch);
-
-  const run = cliJson<RunReport>(world, "run");
-
-  assert.equal(run.code, 1);
-  assert.match(
-    run.report.rentals[0]?.reason ?? "",
-    /rentals\.ceiling .* was reached while the instance .* was starting/,
-  );
-  assert.equal(instanceRecords(world)[0]?.ended, "budget");
-  assert.deepEqual((await provider.state()).pods, []);
-  assert.ok(cliJson<RentalStatus>(world, "rentals").report.spent < 2.5);
-});
 
 test("a runner stopped while it deletes its instance waits for the deletion", async (t) => {
   const world = rentalWorld();
