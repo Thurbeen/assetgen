@@ -663,7 +663,7 @@ ${helpOf(Object.values(COMMANDS))}
   --config FILE   the dashboard config; default: the same config the app reads
   --project ID    the project to act on; default: the first one listed
   --json          print JSON; the default when stdout is not a terminal
-  --text          print the lines a person reads, also when stdout is not a terminal
+  --text          print the lines a person reads, also when stdout is not a terminal; --json wins over it
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config

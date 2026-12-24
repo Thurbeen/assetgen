@@ -1,31 +1,27 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
-import { batch, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import {
+  batch,
+  cliStart,
+  makeWorld,
+  stage,
+  started,
+  tempDir,
+  until,
+  type World,
+} from "../../core/test/runner/support.ts";
+import { FAKE_QUADWILD, retopoBatch } from "../../core/test/stages/retopo-batch.ts";
+import type { Status } from "../src/status.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
 
 type Side = { world: World; config: string };
-
-type Status = {
-  project: string;
-  runner: { working: boolean; gpu_busy: boolean };
-  batches: {
-    name: string;
-    standing: string;
-    jobs: { done: number; failed: number; total: number };
-    reason?: string;
-    next?: string;
-  }[];
-  running: { batch: string; asset: string; stage: string }[];
-  waiting_for_you: { what: string; asset?: string; stage?: string; round?: string; next: string }[];
-  failed: { batch: string; asset: string; stage: string; error: string; next: string }[];
-  spend: { rentals: string; spent: number; ceiling: number | null; agent_cap: number; machines_up: unknown[] };
-};
 
 function thurcast(at: Side, ...args: string[]) {
   const done = spawnSync(process.execPath, [CLI, ...args, "--config", at.config], {
@@ -42,10 +38,17 @@ function statusOf(at: Side): Status {
   return JSON.parse(done.stdout);
 }
 
-function batchFile(spec: unknown): string {
+function linesOf(at: Side): string {
+  const done = thurcast(at, "status", "--text");
+  assert.equal(done.code, 0, `${done.stdout}\n${done.stderr}`);
+  return done.stdout;
+}
+
+function queue(at: Side, spec: unknown) {
   const file = join(tempDir("status-batch"), "batch.json");
   writeFileSync(file, JSON.stringify(spec));
-  return file;
+  const added = thurcast(at, "batch", "add", file, "--json");
+  assert.equal(added.code, 0, added.stderr);
 }
 
 function projectWithRules(): Side {
@@ -72,16 +75,19 @@ function projectWithRules(): Side {
   return at;
 }
 
+const standingOf = (status: Status, name: string) => status.batches.find((each) => each.name === name);
+
 describe("thurcast status answers what runs, what waits and for whom, what failed and what it cost", () => {
   const at = projectWithRules();
 
   test("an empty project has nothing queued, nothing waiting and rentals off", () => {
     const status = statusOf(at);
     assert.equal(status.project, "demo");
+    assert.deepEqual(status.problems, []);
     assert.deepEqual(status.runner, { working: false, gpu_busy: false });
     assert.deepEqual(status.batches, []);
     assert.deepEqual(status.running, []);
-    assert.deepEqual(status.waiting_for_you, []);
+    assert.deepEqual(status.waiting, []);
     assert.deepEqual(status.failed, []);
     assert.deepEqual(status.spend, {
       rentals: "off",
@@ -90,22 +96,26 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
       remaining: null,
       agent_cap: 0,
       machines_up: [],
+      unreadable_records: 0,
     });
+    assert.match(linesOf(at), /nothing\s+runs, waits or failed/);
   });
 
   test("a queued batch is ready to start and names the command that starts it", () => {
-    const previews = batch(
-      at.world,
-      "previews-kettle",
-      [{ id: "kettle", kind: "hero", brief: { prompt: "One kettle", seed: 7 }, params: {} }],
-      [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+    queue(
+      at,
+      batch(
+        at.world,
+        "previews-kettle",
+        [{ id: "kettle", kind: "hero", brief: { prompt: "One kettle", seed: 7 }, params: {} }],
+        [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
+      ),
     );
-    assert.equal(thurcast(at, "batch", "add", batchFile(previews), "--json").code, 0);
     assert.deepEqual(statusOf(at).batches, [
       {
         name: "previews-kettle",
+        stages: { done: 0, failed: 0, total: 1 },
         standing: "ready to start",
-        jobs: { done: 0, failed: 0, total: 1 },
         next: "thurcast batch run previews-kettle",
       },
     ]);
@@ -114,28 +124,27 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
   test("after its run the previews wait for the person, with the command that decides", () => {
     assert.equal(thurcast(at, "batch", "run", "--json").code, 0);
     const status = statusOf(at);
-    assert.deepEqual(status.waiting_for_you, [
+    assert.deepEqual(status.waiting, [
       {
-        what: "pick a design",
+        for: "you",
+        batch: "previews-kettle",
         asset: "kettle",
-        stage: "preview",
         round: "r1",
+        what: "pick a design",
+        stage: "preview",
         next: "thurcast gate pick kettle r1 DESIGN",
       },
     ]);
     assert.deepEqual(status.batches, [
-      { name: "previews-kettle", standing: "waiting for you", jobs: { done: 1, failed: 0, total: 1 } },
+      { name: "previews-kettle", stages: { done: 1, failed: 0, total: 1 }, standing: "waiting for you" },
     ]);
   });
 
-  test("a failed stage is listed with its error and the command that tries it again", () => {
-    const failing = batch(
-      at.world,
-      "shapes",
-      ["anvil"],
-      [stage("concept", { params: { fail: "the model ran out of memory" } })],
+  test("a failed stage is listed with its error, its batch's counts and the command that tries it again", () => {
+    queue(
+      at,
+      batch(at.world, "shapes", ["anvil"], [stage("concept", { params: { fail: "the model ran out of memory" } })]),
     );
-    assert.equal(thurcast(at, "batch", "add", batchFile(failing), "--json").code, 0);
     assert.equal(thurcast(at, "batch", "run", "shapes", "--json").code, 1);
     const status = statusOf(at);
     assert.equal(status.failed.length, 1);
@@ -145,19 +154,155 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
       { batch: "shapes", asset: "anvil", stage: "concept", next: "thurcast batch run shapes" },
     );
     assert.match(failed?.error ?? "", /the model ran out of memory/);
-    const shapes = status.batches.find((each) => each.name === "shapes");
-    assert.equal(shapes?.standing, "failed");
-    assert.deepEqual(shapes?.jobs, { done: 0, failed: 1, total: 1 });
+    assert.deepEqual(standingOf(status, "shapes"), {
+      name: "shapes",
+      stages: { done: 0, failed: 1, total: 1 },
+      standing: "failed",
+    });
   });
 
   test("--text prints the same facts as lines when stdout is not a terminal", () => {
-    const done = thurcast(at, "status", "--text");
-    assert.equal(done.code, 0, done.stderr);
-    assert.match(done.stdout, /^project demo/);
-    assert.match(done.stdout, /waiting for you\s+kettle\s+pick a design: thurcast gate pick kettle r1 DESIGN/);
-    assert.match(done.stdout, /failed\s+shapes\s+anvil concept: .*the model ran out of memory/);
-    assert.match(done.stdout, /next: thurcast batch run shapes/);
-    assert.match(done.stdout, /shapes: 0 of 1 stages done, 1 failed/);
-    assert.match(done.stdout, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per run/);
+    const lines = linesOf(at);
+    assert.match(lines, /^project demo/);
+    assert.match(lines, /waiting for you\s+kettle\s+pick a design: thurcast gate pick kettle r1 DESIGN/);
+    assert.match(
+      lines,
+      /failed\s+shapes {2}0 of 1 stages done, 1 failed\n\s+anvil concept: .*the model ran out of memory\n\s+next: thurcast batch run shapes/,
+    );
+    assert.match(lines, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per run/);
+  });
+
+  test("a failed stage that a later batch produced is no longer listed", () => {
+    queue(at, batch(at.world, "shapes-again", ["anvil"], [stage("concept", { params: { files: ["a.txt"] } })]));
+    assert.equal(thurcast(at, "batch", "run", "shapes-again", "--json").code, 0);
+    const status = statusOf(at);
+    assert.deepEqual(status.failed, []);
+    assert.equal(standingOf(status, "shapes"), undefined);
+  });
+});
+
+describe("thurcast status names every standing a batch can have", () => {
+  test("a refused batch is listed with the reason", () => {
+    const at = projectWithRules();
+    queue(at, batch(at.world, "needs-bulk", ["urn"], [stage("concept", { storage: "bulk" })]));
+    thurcast(at, "batch", "run", "--json");
+    const refused = standingOf(statusOf(at), "needs-bulk");
+    assert.equal(refused?.standing, "refused");
+    assert.match(refused?.reason ?? "", /bulk/);
+    assert.match(linesOf(at), /refused\s+needs-bulk .*bulk/);
+  });
+
+  test("a stopped batch and a batch held after a stage name the command that resumes them", () => {
+    const at = projectWithRules();
+    queue(at, batch(at.world, "halted", ["urn"], [stage("concept")]));
+    assert.equal(thurcast(at, "batch", "stop", "halted", "--reason", "wrong prompt", "--json").code, 0);
+    queue(at, batch(at.world, "held", ["vase"], [stage("concept"), stage("shape", { needs: ["concept"] })]));
+    assert.equal(thurcast(at, "batch", "stop-after", "held", "concept", "--json").code, 0);
+    assert.equal(thurcast(at, "batch", "run", "held", "--json").code, 0);
+    const status = statusOf(at);
+    assert.deepEqual(standingOf(status, "halted"), {
+      name: "halted",
+      stages: { done: 0, failed: 0, total: 1 },
+      standing: "stopped",
+      reason: "wrong prompt",
+      next: "thurcast batch resume halted",
+    });
+    const held = standingOf(status, "held");
+    assert.equal(held?.standing, "on hold");
+    assert.match(held?.reason ?? "", /stopped after concept/);
+    assert.equal(held?.next, "thurcast batch resume held");
+  });
+
+  test("a stage whose check failed gives the reason and counts as failed, not as done", async () => {
+    const at = projectWithRules();
+    queue(at, await retopoBatch("retopo", [process.execPath, FAKE_QUADWILD]));
+    thurcast(at, "batch", "run", "retopo", "--json");
+    const status = statusOf(at);
+    const failed = status.failed.find((each) => each.batch === "retopo");
+    assert.ok(failed, JSON.stringify(status, null, 1));
+    assert.notEqual(failed.error, "");
+    assert.equal(failed.next, `thurcast batch rerun ${failed.asset} ${failed.stage} --set KEY=VALUE`);
+    const retopo = standingOf(status, "retopo");
+    assert.equal(retopo?.standing, "failed");
+    assert.equal(retopo?.stages.failed, status.failed.length);
+    assert.equal(retopo?.stages.done, (retopo?.stages.total ?? 0) - status.failed.length);
+  });
+
+  test("a gate an agent decides waits for an agent, in the lines and in the JSON alike", () => {
+    const at = projectWithRules();
+    queue(
+      at,
+      batch(
+        at.world,
+        "drafts",
+        ["anvil"],
+        [stage("concept", { gate: "owner" }), stage("shape", { needs: ["concept"] })],
+      ),
+    );
+    assert.equal(thurcast(at, "batch", "run", "--json").code, 0);
+    assert.equal(standingOf(statusOf(at), "drafts")?.standing, "waiting for you");
+    const { pipeline } = pipelineOf(at.world.store);
+    savePipeline(at.world.store, {
+      ...pipeline,
+      stages: pipeline.stages.map((each) =>
+        each.kind === "gate" && each.steps.includes("concept") ? { ...each, decides: "agent" as const } : each,
+      ),
+    });
+    const status = statusOf(at);
+    assert.equal(standingOf(status, "drafts")?.standing, "waiting for an agent");
+    assert.deepEqual(
+      status.waiting.map((each) => [each.for, each.asset, each.next]),
+      [["an agent", "anvil", "thurcast review approve anvil r1 concept"]],
+    );
+    assert.match(
+      linesOf(at),
+      /waiting for an agent\s+anvil\s+approve or redo: thurcast review approve anvil r1 concept/,
+    );
+  });
+
+  test("while a run works, its stage is running and a batch behind it has no command to start it", async () => {
+    const at = projectWithRules();
+    const release = join(tempDir("status-hold"), "go");
+    const waits = { hold_until_file: release };
+    queue(at, batch(at.world, "slow", ["anvil"], [stage("concept", { params: waits })]));
+    queue(at, batch(at.world, "other", ["bucket"], [stage("shape", { params: waits })]));
+    const runner = cliStart(at.world, "run", "--batch", "slow");
+    try {
+      await until(() => started(at.world).length >= 1, "the stage to start");
+      const status = statusOf(at);
+      assert.equal(status.runner.working, true);
+      assert.deepEqual(
+        status.running.map(({ batch, asset, stage, on }) => ({ batch, asset, stage, on })),
+        [{ batch: "slow", asset: "anvil", stage: "concept", on: "this machine" }],
+      );
+      assert.equal(standingOf(status, "slow")?.standing, "running");
+      const other = standingOf(status, "other");
+      assert.equal(other?.standing, "ready to start");
+      assert.equal(other?.next, undefined);
+      assert.match(other?.reason ?? "", /another run is working/);
+      assert.match(linesOf(at), /running\s+slow {2}anvil concept, on this machine/);
+    } finally {
+      writeFileSync(release, "");
+      await runner.exited;
+    }
+  });
+
+  test("settings that cannot be read are a problem on the answer, not a crash", () => {
+    const at = projectWithRules();
+    mkdirSync(join(at.world.store, "_pipeline"), { recursive: true });
+    writeFileSync(join(at.world.store, "_pipeline", "settings.json"), JSON.stringify({ rentals: { agentCap: "a lot" } }));
+    const status = statusOf(at);
+    assert.equal(status.spend.agent_cap, null);
+    assert.match(status.problems.join("\n"), /rental settings cannot be read/);
+    assert.match(linesOf(at), /agent cap unknown/);
+  });
+
+  test("a rental record that cannot be read is counted, since its machine may still be up", () => {
+    const at = projectWithRules();
+    const records = join(at.world.store, "_pipeline", "rentals", "instances");
+    mkdirSync(records, { recursive: true });
+    writeFileSync(join(records, "broken.json"), "{not json");
+    assert.equal(statusOf(at).spend.unreadable_records, 1);
+    assert.match(linesOf(at), /machine unknown\s+1 rental records cannot be read/);
   });
 });

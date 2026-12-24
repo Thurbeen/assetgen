@@ -104,7 +104,7 @@ def run_app_command(argv: list[str]) -> None:
     node = shutil.which("node")
     if not node:
         error = "the app commands need Node on the path"
-        as_json = "--json" in argv or not sys.stdout.isatty()
+        as_json = "--json" in argv or ("--text" not in argv and not sys.stdout.isatty())
         print(json.dumps({"error": error}) if as_json else f"{compat.NAME}: {error}", file=sys.stderr)
         sys.exit(APP_CRASHED)
     code = subprocess.run([node, str(APP_CLI), *argv], check=False).returncode
