@@ -37,6 +37,7 @@ import { defaultPipelineState } from "./pipeline.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
 import { startRun } from "./runs.ts";
+import { bulkReviewsWritten } from "./bulk-review.ts";
 import { thumbnail } from "./thumbnail.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
@@ -607,6 +608,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
         return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
+      if (req.method === "POST" && path === "/api/stage-reviews/bulk")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews/bulk"](scope, body));
+      if (req.method === "POST" && path === "/api/stage-reviews/bulk/estimate")
+        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews/bulk/estimate"](scope, body));
       if (req.method === "POST" && path === "/api/designs/pick")
         return await postJson(req, res, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
       if (req.method === "POST" && path === "/api/stages/rerun")
@@ -638,7 +643,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path.startsWith("/reference/")) return sendReference(config, res, path.slice(11));
       if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
       if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
-      if (path === "/api/inbox") return await answer(res, () => ROUTES["GET /api/inbox"](scope));
+      if (path === "/api/inbox") {
+        if (url.searchParams.has("settled")) await bulkReviewsWritten(config);
+        return await answer(res, () => ROUTES["GET /api/inbox"](scope));
+      }
       if (path === "/api/status") return await answer(res, () => ROUTES["GET /api/status"](scope));
       if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
       if (path === "/api/findings") return sendJson(res, 200, findings(config));

@@ -577,7 +577,11 @@ describe("every step of every run, through the dashboard", () => {
       await browser.evaluate(
         `document.querySelector('.inbox-detail [data-step="crate|r1|concept"] [data-action=step-approve]').click()`,
       );
-      await browser.until("!document.querySelector('[data-step=\"crate|r1|concept\"]')", "the approval to land");
+      await browser.until(
+        "!document.querySelector('[data-step=\"crate|r1|concept\"]')",
+        "the approval to leave the list",
+      );
+      await browser.decisionWritten();
       const report = await steps();
       assert.equal(step(report, "crate", "concept.gate").state, "done");
       assert.equal(step(report, "crate", "shape").detail, "ready to run");
@@ -635,7 +639,8 @@ describe("every step of every run, through the dashboard", () => {
         `(() => { const note = document.querySelector('${card} textarea'); note.value = "thin left arm"; note.dispatchEvent(new Event("input", { bubbles: true })); })()`,
       );
       await browser.evaluate(`document.querySelector('${card} [data-action=step-approve]').click()`);
-      await browser.until(`!document.querySelector('${card}')`, "the approval to land");
+      await browser.until(`!document.querySelector('${card}')`, "the approval to leave the list");
+      await browser.decisionWritten();
       const gate = step(await steps("gate2"), "scout", "cutout.gate");
       assert.equal(gate.state, "done");
       assert.equal(gate.decisions.at(-1)?.comment, "kept seed 2: thin left arm");
@@ -694,7 +699,8 @@ describe("every step of every run, through the dashboard", () => {
       await browser.evaluate(`document.querySelector('${card} input[value="3"]').click()`);
       await browser.until(`document.querySelector('${card} input[value="3"]').checked`, "try 3 picked");
       await browser.evaluate(`document.querySelector('${card} [data-action=step-approve]').click()`);
-      await browser.until(`!document.querySelector('${card}')`, "the approval to land");
+      await browser.until(`!document.querySelector('${card}')`, "the approval to leave the list");
+      await browser.decisionWritten();
       const gate = step(await steps("tries"), "scout", "winner.gate");
       assert.equal(gate.state, "done");
       assert.equal(gate.decisions.at(-1)?.comment, "picked try 3 over the automatic try 2");

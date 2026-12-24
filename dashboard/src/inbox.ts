@@ -1,9 +1,19 @@
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import type { Config } from "./config.ts";
+import { type PictureFile, widestOf } from "./picture-size.ts";
 import { reviewState } from "./review.ts";
 import { steps } from "./steps.ts";
 
-export type InboxItem = { asset: string; kind: string; batch: string; round: string; stage: string; gate: string };
+export type InboxItem = {
+  asset: string;
+  kind: string;
+  batch: string;
+  round: string;
+  stage: string;
+  gate: string;
+  width: number | null;
+  height: number | null;
+};
 export type InboxGroup = { stage: string; label: string; n: number; items: InboxItem[] };
 
 type ReportStep = ReturnType<typeof steps>["assets"][number]["runs"][number]["steps"][number];
@@ -16,6 +26,11 @@ const waitsOnAPerson = (run: ReportStep[], gate: ReportStep) =>
   gate.decides !== "agent" &&
   (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
   run.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");
+
+const imagesOf = (run: ReportStep[], stage: string): PictureFile[] =>
+  run
+    .filter((step) => step.kind === "stage" && step.stage === stage)
+    .flatMap((step) => step.outputs.filter(({ media }) => media === "image"));
 
 export function inbox(config: Config): { total: number; groups: InboxGroup[]; labels: Record<string, string> } {
   const groups = new Map<string, InboxGroup>();
@@ -44,6 +59,7 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
         round: gate.round ?? run.round,
         stage: gate.stage,
         gate: gate.gate ?? "owner",
+        ...widestOf(config, imagesOf(run.steps, gate.stage)),
       });
     }
   const review = reviewState(config);
@@ -57,6 +73,10 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
       round: item.round,
       stage: IMAGE_REVIEW,
       gate: "owner",
+      ...widestOf(
+        config,
+        Object.values(item.views).map(({ path, sha }) => ({ path, sha256: sha })),
+      ),
     });
   }
   const sorted = [...groups.values()].sort((a, b) => a.n - b.n);

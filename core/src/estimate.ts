@@ -232,8 +232,13 @@ export const refuseBatchOverAgentCap = (store: string, batch: Batch, agentTask: 
     refuseOverAgentCap(store, batch.stages, batch.assets.length, agentTask, dearestOf(store, batch));
 };
 
-export function redoStages(store: string, asset: string, stage: string): StageToRun[] {
-  const entry = readQueue(store).findLast(
+export function redoStages(
+  store: string,
+  asset: string,
+  stage: string,
+  queue: ReturnType<typeof readQueue> = readQueue(store),
+): StageToRun[] {
+  const entry = queue.findLast(
     (candidate) =>
       candidate.batch.assets.some((spec) => spec.id === asset) &&
       candidate.batch.stages.some((definition) => definition.stage === stage),

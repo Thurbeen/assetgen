@@ -40,7 +40,6 @@ describe("Review shows one decision at a time on a lit stage", {
   const page = (path: string) => `${dashboard.base}/p/demo${path}`;
   const inbox = async () =>
     (await (await fetch(page("/api/inbox"))).json()) as { total: number; groups: { items: { asset: string }[] }[] };
-
   before(async () => {
     world = makeWorld();
     const pictures = tempDir("review-stage-pictures");
@@ -59,6 +58,8 @@ describe("Review shows one decision at a time on a lit stage", {
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
     dashboard = await startDashboard(["--config", config]);
     browser = await Browser.launch(chromium as string);
+    await browser.open(page("/review"), "document.querySelector('[data-mode=one]')");
+    await browser.evaluate("document.querySelector('[data-mode=one]').click()");
   });
 
   after(async () => {
@@ -124,6 +125,7 @@ describe("Review shows one decision at a time on a lit stage", {
     const next = await name();
     assert.notEqual(next, second);
     assert.ok(WAITING.includes(next), next);
+    await browser.decisionWritten();
     const after = await inbox();
     assert.equal(after.total, WAITING.length + LATER.length - 1);
     assert.ok(!after.groups.flatMap((g) => g.items).some((i) => i.asset === second));
@@ -146,6 +148,7 @@ describe("Review shows one decision at a time on a lit stage", {
       "the next decision",
     );
     assert.ok(WAITING.includes(await name()));
+    await browser.decisionWritten();
     assert.ok(!(await inbox()).groups.flatMap((g) => g.items).some((i) => i.asset === redone));
   });
 

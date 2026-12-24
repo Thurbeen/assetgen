@@ -515,6 +515,8 @@ export const PAGE_PLUMBING: Plumbing[] = [
   { route: "GET /welcome", serves: "the first-run setup page" },
   { route: "POST /api/onboarding/progress", serves: "where the setup page stopped" },
   { route: "GET /api/home", serves: "the Pipeline page's start report" },
+  { route: "POST /api/stage-reviews/bulk", serves: "the decision a person holds on the Review page" },
+  { route: "POST /api/stage-reviews/bulk/estimate", serves: "the cost of a redo of several images on the Review page" },
 ];
 
 export const POST_BODIES: Record<string, string> = {

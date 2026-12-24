@@ -92,12 +92,13 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
       const cut: string[] = [];
       for (const path of PAGES) {
         await browser.open(`${dashboard.base}/p/demo${path}`, "document.querySelector('#main h1')");
-        if (path === "/review")
+        if (path === "/review") {
+          await browser.until("document.querySelector('[data-mode=one]')", "the view switch");
+          await browser.evaluate("document.querySelector('[data-mode=one]').click()");
           await browser.until(
             `[...document.querySelectorAll('.rv-film img')].length > 0 && [...document.querySelectorAll('.rv-film img')].every((i) => i.complete)`,
             "the Review thumbnails",
           );
-        if (path === "/review")
           assert.deepEqual(
             await browser.evaluate<number[]>(
               "[...document.querySelectorAll('.rv-film .inbox-item')].map((e) => Math.round(e.getBoundingClientRect().width)).filter((w) => w < 44)",
@@ -105,6 +106,7 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
             [],
             "every film thumbnail stays a 44 px touch target",
           );
+        }
         if (path === "/pipeline")
           await browser.until("document.querySelectorAll('.next-minis .pic').length > 1", "the next decision's views");
         await browser.until("document.querySelector('.machine-pulse')", "the machine dot");

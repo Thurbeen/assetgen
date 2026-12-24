@@ -1,0 +1,93 @@
+export type Tile = { key: string; asset: string };
+export type TilePicture = { large: string; inGame: string };
+
+export const IN_GAME_SIZES = [48, 64, 96] as const;
+
+const root = document.createElement("div");
+const grid = document.createElement("div");
+export const gridBar = document.createElement("div");
+grid.className = "rv-grid";
+grid.setAttribute("role", "group");
+grid.setAttribute("aria-label", "Waiting images");
+gridBar.className = "rv-bar";
+gridBar.setAttribute("role", "group");
+gridBar.setAttribute("aria-label", "Decide the selected images");
+root.append(grid, gridBar);
+
+const tiles = new Map<string, HTMLElement>();
+
+function lazyImage(src: string): HTMLImageElement {
+  const image = document.createElement("img");
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.alt = "";
+  image.draggable = false;
+  image.src = src;
+  return image;
+}
+
+function makeTile({ key, asset }: Tile, picture: TilePicture | undefined): HTMLElement {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "rv-tile";
+  el.title = asset;
+  Object.assign(el.dataset, { action: "grid-tile", asset, key });
+  el.setAttribute("aria-pressed", "false");
+  const pictures = document.createElement("span");
+  pictures.className = "rv-tile-picture";
+  if (picture) {
+    const inGame = document.createElement("span");
+    inGame.className = "rv-in-game";
+    inGame.append(lazyImage(picture.inGame));
+    pictures.append(lazyImage(picture.large), inGame);
+  }
+  const name = document.createElement("span");
+  name.className = "rv-tile-name";
+  name.textContent = asset;
+  el.append(pictures, name);
+  return el;
+}
+
+const canGainPicture = (el: HTMLElement, picture: () => TilePicture | undefined) =>
+  !el.querySelector("img") && picture() !== undefined;
+
+function syncTiles(wanted: Tile[], selected: Set<string>, pictureOf: (key: string) => TilePicture | undefined) {
+  const keys = new Set(wanted.map(({ key }) => key));
+  for (const [key, el] of tiles) {
+    if (keys.has(key)) continue;
+    el.remove();
+    tiles.delete(key);
+  }
+  let at = grid.firstElementChild;
+  for (const tile of wanted) {
+    let el = tiles.get(tile.key);
+    if (!el || canGainPicture(el, () => pictureOf(tile.key))) {
+      const made = makeTile(tile, pictureOf(tile.key));
+      if (el === at) at = at?.nextElementSibling ?? null;
+      el?.remove();
+      tiles.set(tile.key, made);
+      el = made;
+    }
+    if (el === at) at = at.nextElementSibling;
+    else grid.insertBefore(el, at);
+    const pressed = String(selected.has(tile.key));
+    if (el.getAttribute("aria-pressed") !== pressed) el.setAttribute("aria-pressed", pressed);
+  }
+}
+
+export const focusedInGrid = () =>
+  root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
+
+export function dockGrid(
+  slot: HTMLElement,
+  wanted: Tile[],
+  selected: Set<string>,
+  pictureOf: (key: string) => TilePicture | undefined,
+  kept: { focus: HTMLElement | undefined; scroll: number },
+) {
+  syncTiles(wanted, selected, pictureOf);
+  if (root.parentElement === slot) return;
+  slot.replaceChildren(root);
+  scrollTo(scrollX, kept.scroll);
+  kept.focus?.focus({ preventScroll: true });
+}
