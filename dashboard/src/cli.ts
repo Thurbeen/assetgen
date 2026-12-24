@@ -3,26 +3,28 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { capabilityLines, CORE_CLI } from "../../core/src/capabilities.ts";
-import { NAME } from "../../core/src/compat.ts";
+import { envVar, NAME } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { fleetPublisher, silent } from "../../core/src/runner/events.ts";
 import { queueOnHold } from "../../core/src/runner/hold.ts";
-import { queueBatch, runLines, runLocally } from "../../core/src/runner/local.ts";
+import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { SHAPE_STAGE } from "../../core/src/seeds.ts";
-import type { RunReport } from "../../core/src/runner/runner.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
+import { proposeReady, rowsIn } from "./proposing.ts";
 import { configPath, loadDashboard } from "./config.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
+import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
 import { Refused } from "./review.ts";
-import { gateLines, locatedSteps, picturedGates, stepLines } from "./pictures.ts";
-import { commandIn } from "./scope.ts";
+import { gateLines, locatedSteps, locatedTimeline, picturedGates, stepLines, timelineLines } from "./pictures.ts";
+import { withCapAdvice } from "./cap-advice.ts";
+import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { type Status, statusLines } from "./status.ts";
@@ -144,9 +146,17 @@ function edits(sets: string[]): Record<string, unknown> {
   );
 }
 
+const DESIGN = /^(?:design-)?([1-9][0-9]*)(?:\.png)?$/;
+
+function designNumber(design = ""): number {
+  const number = DESIGN.exec(design)?.[1];
+  if (!number) throw new Usage(`${design} is not a design: type its number, such as 2, or its file name`);
+  return Number(number);
+}
+
 const pick = (replace: boolean, restore: boolean) =>
   onRoute("POST /api/designs/pick", (operation, { args: [asset, round, design], scope }) =>
-    operation(scope(), { asset, round, design: Number(design), replace, restore }),
+    operation(scope(), { asset, round, design: designNumber(design), replace, restore }),
   );
 
 const review = (decision: string) =>
@@ -207,7 +217,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: "project show",
     help: "the project's summary: its kinds and what waits for review",
     ...onRoute("GET /api/summary", (operation, { scope }) => operation(scope())),
-    line: (result: { project: { id: string; name: string } }) => `${result.project.id}: ${result.project.name}`,
+    line: projectLines,
   },
   "project create": {
     usage: "project create ID",
@@ -244,15 +254,16 @@ export const COMMANDS: Record<string, Command> = {
   "batch run": {
     usage: "batch run [BATCH]",
     help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them; with --wait-for-gpu the run waits for a GPU type the provider has none of; --dry-run says what would start, what it would rent and cost against each limit, and what would refuse it, and does none of it",
-    run: (call): DryRunReport | ReturnType<typeof runLocally> =>
-      call.values["dry-run"]
-        ? dryRunOf(call.scope(), call.args[0])
-        : runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
-            waitForGpu: call.values["wait-for-gpu"] ?? false,
-          }),
-    line: (result: DryRunReport | RunReport) =>
-      ("dry_run" in result ? dryRunLines(result) : runLines(result)).join("\n"),
-    failed: (result: DryRunReport | RunReport) => "ok" in result && !result.ok,
+    run: async (call): Promise<DryRunReport | RunAnswer> => {
+      if (call.values["dry-run"]) return dryRunOf(call.scope(), call.args[0]);
+      const report = await runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
+        waitForGpu: call.values["wait-for-gpu"] ?? false,
+      });
+      return withFixes(call.scope(), report);
+    },
+    line: (result: DryRunReport | RunAnswer) =>
+      ("dry_run" in result ? dryRunLines(result) : runAnswerLines(result)).join("\n"),
+    failed: (result: DryRunReport | RunAnswer) => "ok" in result && !result.ok,
   },
   "batch stop-waiting": {
     usage: "batch stop-waiting",
@@ -407,7 +418,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: "estimate pick ASSET ROUND DESIGN",
     help: "what a gate pick would run, where, about how long and what it costs, from the store's history",
     ...onRoute("GET /api/estimate", (operation, { args: [asset, round, design], scope }) =>
-      operation(scope(), { asset, round, design } as Input),
+      operation(scope(), { asset, round, design: designNumber(design) } as Input),
     ),
     line: estimated,
   },
@@ -435,9 +446,12 @@ export const COMMANDS: Record<string, Command> = {
   },
   "run show": {
     usage: "run show ASSET",
-    help: "the timeline of one asset: its rounds, stages and reviews",
-    ...onRoute("GET /api/asset", (operation, { args: [id], scope }) => operation(scope(), { id } as Input)),
-    line: () => "use --json to read the timeline",
+    help: "one asset: its runs and the state of each step, its rounds of views and its preview designs, with the absolute path of each file",
+    run: ({ args: [id], scope }) => {
+      const timeline = ROUTES["GET /api/asset"](scope(), { id });
+      return locatedTimeline(scope().config, timeline, ROUTES["GET /api/steps"](scope()));
+    },
+    line: timelineLines,
   },
   "sheet previews": {
     usage: "sheet previews [ASSET...]",
@@ -462,7 +476,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: "settings get",
     help: "the settings the app shows: whether rentals are on, their ceiling and the rental key's state",
     ...onRoute("GET /api/settings", (operation, { scope }) => operation(scope())),
-    line: (result: { rental: { enabled: boolean } }) => `rentals ${result.rental.enabled ? "on" : "off"}`,
+    line: settingsLines,
   },
   "settings set": {
     usage: "settings set KEY VALUE",
@@ -667,9 +681,9 @@ Object.assign(COMMANDS, {
     usage: "asset propose [FILE]",
     help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE}], subject and pose optional; only a person creates them, in the app',
     run: ({ args: [file], scope }: Call) =>
-      ROUTES["POST /api/proposals"](scope(), file === undefined ? {} : { rows: jsonFile(file) }),
-    line: ({ added }: { added: { name: string }[] }) =>
-      added.length ? `proposed: ${added.map(({ name }) => name).join(", ")}` : "every ready idea already has a row",
+      file === undefined ? proposeReady(scope()) : ROUTES["POST /api/proposals"](scope(), { rows: rowsIn(file) }),
+    line: ({ added, reason }: Awaited<ReturnType<typeof proposeReady>>) =>
+      reason ?? `proposed: ${added.map(({ name }) => name).join(", ")}`,
   },
   "asset edit-proposal": {
     usage: "asset edit-proposal ID",
@@ -714,11 +728,13 @@ function scopeOf(values: Values): () => Scope {
   let scope: Scope | undefined;
   return () => {
     if (scope) return scope;
+    const path = configPath(values.config);
+    const hasStore = Boolean(values.store || envVar(process.env, "STORE"));
     let dashboard: ReturnType<typeof loadDashboard>;
     try {
-      dashboard = loadDashboard(configPath(values.config), values.store);
+      dashboard = loadDashboard(path, values.store);
     } catch (error) {
-      throw new Usage(`the dashboard config cannot be read: ${(error as Error).message}`);
+      throw new Usage(configProblem(path, hasStore, error as Error));
     }
     const config = values.project
       ? dashboard.projects.find((project) => project.id === values.project)
@@ -727,6 +743,14 @@ function scopeOf(values: Values): () => Scope {
     scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(process.env, values.session) };
     return scope;
   };
+}
+
+function storeProblem(scope: () => Scope): string | undefined {
+  try {
+    return missingStore(scope());
+  } catch {
+    return undefined;
+  }
 }
 
 function fail(asJson: boolean, error: string, code: number): number {
@@ -776,15 +800,18 @@ export async function main(argv: string[]): Promise<number> {
       `${name} does not take --${strayFlag}: it is for ${TAKEN_BY[strayFlag]?.join(" and ")}`,
       EXIT_USAGE,
     );
+  const scope = scopeOf(values);
   try {
-    const result = await command.run({ args, values, scope: scopeOf(values) });
+    const result = await command.run({ args, values, scope });
     console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));
     return command.failed?.(result as never) ? EXIT_REFUSED : 0;
   } catch (error) {
     if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused && error.status === 400) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused || error instanceof Refusal || error instanceof ContractError)
-      return fail(asJson, error.message, EXIT_REFUSED);
+      return fail(asJson, withCapAdvice(name, error.message), EXIT_REFUSED);
+    const missing = storeProblem(scope);
+    if (missing) return fail(asJson, missing, EXIT_REFUSED);
     return fail(asJson, `the command itself failed: ${(error as Error).stack ?? String(error)}`, EXIT_CRASHED);
   }
 }

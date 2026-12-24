@@ -444,12 +444,19 @@ describe("the agent cap holds on the command line as on the route", () => {
 
   after(() => server?.kill());
 
+  const errorOf = (stderr: string) => (JSON.parse(stderr) as { error: string }).error;
+  const assertRouteErrorWithAdvice = (stderr: string, route: { error: string }) => {
+    const [refused, advice] = errorOf(stderr).split(". To go on: ");
+    assert.equal(refused, route.error);
+    assert.equal(advice, "a person can do this in the app");
+  };
+
   test("a Fleet Task's pick that would rent is refused with the same error as on the route", async () => {
     const done = await runAs({ FLEET_TASK: "kettle-builder" }, "gate", "pick", "kettle", "r1", "1");
     const route = await pickRoute({ "x-thurcast-task": "kettle-builder" });
     assert.equal(route.status, 409);
     assert.equal(done.code, 1, done.stderr);
-    assert.deepEqual(JSON.parse(done.stderr), await route.json());
+    assertRouteErrorWithAdvice(done.stderr, (await route.json()) as { error: string });
     assert.match(done.stderr, /Fleet Task kettle-builder: refused/);
   });
 
@@ -519,7 +526,7 @@ describe("the agent cap holds on the command line as on the route", () => {
     });
     assert.equal(route.status, 409);
     assert.equal(redo.code, 1, redo.stderr);
-    assert.deepEqual(JSON.parse(redo.stderr), await route.json());
+    assertRouteErrorWithAdvice(redo.stderr, (await route.json()) as { error: string });
   });
 
   test("estimate pick and estimate redo answer as the estimate route does", async () => {

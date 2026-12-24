@@ -132,6 +132,9 @@ test("the agent cap refuses a rented run over it or without a cost history, and 
   );
   assert.match(capRefusal(known, 0) ?? "", /estimate of \$0\.50 is over the agent cap of \$0\.00/);
   assert.match(capRefusal(known, 1, 1.5) ?? "", /estimate of \$1\.50 is over the agent cap of \$1\.00/);
+  assert.ok(known);
+  const tiny = { ...known, cost: 0.0004 };
+  assert.match(capRefusal(tiny, 0) ?? "", /estimate of \$0\.0004 is over the agent cap of \$0\.0000/);
   assert.equal(capRefusal(known, 1), undefined);
   const unknown = estimate(
     { durations: new Map(), rentals: new Map() },

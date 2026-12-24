@@ -188,8 +188,9 @@ function pictureIn(config: Config, asset: string, manifest: string): string | un
   return undefined;
 }
 
-export function assetTimeline(config: Config, asset: string) {
-  const row = coverageRows(config).find((r) => r.id === asset);
+export function assetTimeline(config: Config, asset: string, queuedKind?: string) {
+  const queued = queuedKind === undefined ? undefined : { kind: queuedKind, round: undefined, present: [] };
+  const row = coverageRows(config).find((r) => r.id === asset) ?? queued;
   if (!row) return undefined;
   const manifest = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
   const current = Object.entries(row.round ? currentViews(config, asset, row.round, row.present) : {}).map(
