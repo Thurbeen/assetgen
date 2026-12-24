@@ -61,6 +61,11 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      when absent. The model's own rewriter expands each prompt first;
                      --as-written draws them as they are. --hold queues it stopped, over any agent cap: nothing
                      runs until it is released, by resume or on the Pipeline page
+  dense queue --project FILE --list FILE [--seeds N,N] [--resolution 1024|1536]
+              [--triangles N] [--gpu TYPE] [--max-cost USD] [--revision SHA] [--hold]
+                     queue one rented batch of dense 3D shapes, one per picture of the list
+                     and seed, with TRELLIS.2 then Direct3D-V3. docs/dense-shapes.md has the
+                     list format and the defaults; --hold and --revision as for final queue
   final report --batch NAME
                      each final image with its preview, seed, reviewer and measured cost
   gate-2 approve ASSET ROUND TEMPLATE --seed N [--by NAME]
@@ -117,6 +122,9 @@ function options() {
         "max-price": { type: "string" },
         "max-cost": { type: "string" },
         list: { type: "string" },
+        seeds: { type: "string" },
+        resolution: { type: "string" },
+        triangles: { type: "string" },
         revision: { type: "string" },
         hold: { type: "boolean", default: false },
         "as-written": { type: "boolean", default: false },
@@ -287,6 +295,14 @@ async function main(): Promise<number> {
     const queued = await queueFinalImages(store as string, values, agentTask, refuse);
     print(queued, () => [
       `added batch ${queued.added}: ${queued.assets.length} final images; run --dry-run --batch ${queued.added} shows what it would cost`,
+    ]);
+    return 0;
+  }
+  if (command === "dense" && rest.length === 1 && rest[0] === "queue") {
+    const { queueDenseShapes } = await import("./dense-cli.ts");
+    const queued = await queueDenseShapes(store as string, values, agentTask, refuse);
+    print(queued, () => [
+      `added batch ${queued.added}: dense shapes of ${queued.assets.length} pictures; run --dry-run --batch ${queued.added} shows what it would cost`,
     ]);
     return 0;
   }

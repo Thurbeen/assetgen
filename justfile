@@ -10,7 +10,7 @@ default:
     @just --list
 
 # Everything CI checks, on this checkout. Run it before pushing.
-gate: workflows large-files lint audit python-audit typescript app python python-types blender klein quadwild (private-content "--range" "origin/main..HEAD")
+gate: workflows large-files lint audit python-audit typescript app python python-types blender klein dense quadwild (private-content "--range" "origin/main..HEAD")
 
 # Type check and test each TypeScript package. The dashboard imports the core, so the core is installed first.
 typescript *PACKAGES=typescript_packages:
@@ -89,6 +89,19 @@ klein:
     cd workers/klein && uv run --locked mypy
     cd workers/klein && ./generate-contract.sh && test -z "$(git status --porcelain -- thurcast_klein/contract)"
     cd core && npm ci && npm run test:klein
+
+# Lint, type check and test the dense shape worker, its two ComfyUI workflows against the interface of the pinned nodes, and its stage against the fake GPU provider. Downloads no model.
+dense:
+    cd workers/dense && uv run --locked ruff check
+    cd workers/dense && uv run --locked ruff format --check
+    cd workers/dense && uv run --locked mypy
+    cd workers/dense && ./generate-contract.sh && test -z "$(git status --porcelain -- thurcast_dense/contract)"
+    cd workers/dense && uv run --locked python -m unittest
+    cd core && npm ci && npm run test:dense
+
+# Post the dense shape workflows to the pinned ComfyUI on the CPU, with empty model files, and write the interface of its nodes. Not in the gate: it installs 6 GB. Run it after a change of ComfyUI's commit or of a workflow.
+dense-comfyui:
+    cd workers/dense && UV_PROJECT_ENVIRONMENT=.venv-comfyui uv run --locked --no-dev --group comfyui check_comfyui.py
 
 # Build the QuadWild-BiMDF image the retopo stage runs. $THURCAST_CONTAINER names the engine, podman by default.
 quadwild-image:

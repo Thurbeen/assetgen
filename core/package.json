@@ -16,6 +16,7 @@
     "test:python": "node --test \"test-python/**/*.test.ts\"",
     "test:blender": "node --test \"test-blender/**/*.test.ts\"",
     "test:klein": "node --test \"test-klein/**/*.test.ts\"",
+    "test:dense": "node --test \"test-dense/**/*.test.ts\"",
     "test:quadwild": "node --test \"test-quadwild/**/*.test.ts\""
   },
   "dependencies": {

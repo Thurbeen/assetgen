@@ -8,6 +8,7 @@ import * as StoreV2 from "./schema/store-v2.ts";
 import { ProjectConfig } from "./project/schema.ts";
 import { Directions, Proposals, References } from "./schema/references.ts";
 import { PipelineVersions } from "./schema/pipeline.ts";
+import { DenseParams } from "./workers/dense/schema.ts";
 import { KleinParams } from "./workers/klein/schema.ts";
 
 export type ManifestV1 = Static<typeof StoreV1.ManifestV1>;
@@ -45,6 +46,7 @@ export const SCHEMAS = {
   event: RunnerEvent,
   store: StoreMarker,
   "klein-params": KleinParams,
+  "dense-params": DenseParams,
   project: ProjectConfig,
   "pipeline-versions": PipelineVersions,
   settings: Settings,

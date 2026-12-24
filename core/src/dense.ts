@@ -1,0 +1,141 @@
+import { parseBatch } from "./documents.ts";
+import { DEFAULT_GPU, DEFAULT_MAX_COST } from "./final.ts";
+import type { RentalSpec } from "./rental/schema.ts";
+import { own } from "./runner/files.ts";
+import { readQueue, Refusal } from "./runner/queue.ts";
+import type { Batch } from "./runner/schema.ts";
+import type { DenseModel, DenseParams } from "./workers/dense/schema.ts";
+import type { ListedPicture } from "./dense-list.ts";
+
+const WORKER = "dense";
+const PORT = 8188;
+const SOURCE = "https://github.com/Thurbeen/thurcast";
+const COMMIT = /^[0-9a-f]{40}$/;
+const COARSE_FILE = "coarse.glb";
+
+export const DEFAULT_RESOLUTION = 1536;
+export const DEFAULT_TRIANGLES = 200_000;
+
+const LISTED_PRICES: Record<string, number> = {
+  "NVIDIA A40": 0.59,
+  "NVIDIA RTX A6000": 0.69,
+  "NVIDIA L40S": 1.09,
+  "NVIDIA A100-SXM4-80GB": 2.19,
+};
+
+const WORKER_IMAGE_DIGEST = "sha256:35e37aa267c069ff269aa81e984358451c73b6f092756d8441dabe9066f940a1";
+const WORKER_IMAGE = `ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie@${WORKER_IMAGE_DIGEST}`;
+
+const STARTUP_SECONDS = 900;
+const LONGEST_JOB_SECONDS = 2700;
+const DRAW_SECONDS_PER_JOB = 300;
+const LARGEST_OUTPUT_MB_PER_JOB = 400;
+const SLOWEST_MB_PER_SECOND_HOME = 8;
+const SECONDS_PER_JOB = DRAW_SECONDS_PER_JOB + LARGEST_OUTPUT_MB_PER_JOB / SLOWEST_MB_PER_SECOND_HOME;
+
+export const DENSE_MODELS: Record<DenseModel, Pick<DenseParams, "repository" | "revision" | "licence">> = {
+  "trellis-2": {
+    repository: "Comfy-Org/TRELLIS.2",
+    revision: "430a9d09b2416687018c8fe8edced2ad4858a439",
+    licence: "MIT",
+  },
+  "direct3d-v3": {
+    repository: "Comfy-Org/Direct3D-v3",
+    revision: "d6b7eb5bc6ca5909b14d58597931144b80558d91",
+    licence: "MIT",
+  },
+};
+
+export type Shape = Pick<DenseParams, "resolution" | "triangles">;
+
+export type DenseRequest = Shape & {
+  project: string;
+  pictures: ListedPicture[];
+  seeds: number[];
+  revision: string;
+  gpu?: string;
+  maxCost?: number;
+};
+
+export const denseStage = (model: DenseModel, seed: number): string => `${model}-seed-${seed}`;
+
+const workerCommand = (revision: string) =>
+  [
+    "git init -q /thurcast",
+    "cd /thurcast",
+    `git fetch -q --depth 1 ${SOURCE} ${revision}`,
+    "git checkout -q FETCH_HEAD",
+    "cd workers/dense",
+    `exec uv run --locked --no-dev --group comfyui worker.py --host 0.0.0.0 --port ${PORT} --jobs-dir /jobs`,
+  ].join(" && ");
+
+function denseRental({ revision, gpu = DEFAULT_GPU, maxCost = DEFAULT_MAX_COST }: DenseRequest): RentalSpec {
+  if (!COMMIT.test(revision)) throw new Refusal(`${revision} is not a full commit of thurcast`);
+  const price = own(LISTED_PRICES, gpu);
+  return {
+    image: WORKER_IMAGE,
+    gpu_type: gpu,
+    port: PORT,
+    startup_seconds: STARTUP_SECONDS,
+    seconds_per_job: SECONDS_PER_JOB,
+    max_job_seconds: LONGEST_JOB_SECONDS,
+    ...(price === undefined ? {} : { price_per_hour: price }),
+    max_cost: maxCost,
+    command: ["bash", "-c", workerCommand(revision)],
+    min_ram_gb: 48,
+    min_cuda: "13.0",
+    disk_gb: 100,
+    cloud: "SECURE",
+  };
+}
+
+function stagesOf(seed: number, { resolution, triangles }: Shape): Batch["stages"] {
+  const params = (model: DenseModel): DenseParams => ({ model, ...DENSE_MODELS[model], seed, resolution, triangles });
+  const coarse = denseStage("trellis-2", seed);
+  const rented = { worker: WORKER, gate: "checks", placement: "rented" } as const;
+  return [
+    { ...rented, stage: coarse, needs: [], params: params("trellis-2") },
+    {
+      ...rented,
+      stage: denseStage("direct3d-v3", seed),
+      needs: [coarse],
+      takes: { [coarse]: [COARSE_FILE] },
+      params: params("direct3d-v3"),
+    },
+  ];
+}
+
+function nextRound(store: string): string {
+  const taken = new Set(readQueue(store).map((entry) => entry.batch.name));
+  for (let n = 1; ; n += 1) if (!taken.has(`dense-${n}`)) return `dense-${n}`;
+}
+
+export function denseBatch(store: string, request: DenseRequest): Batch {
+  const name = nextRound(store);
+  const stages = request.seeds.flatMap((seed) => stagesOf(seed, request));
+  return parseBatch(
+    {
+      version: 2,
+      name,
+      project: request.project,
+      round: name,
+      workers: {
+        [WORKER]: {
+          transport: { kind: "http", url: `http://127.0.0.1:${PORT}` },
+          tool: { name: "dense", version: "1.0.0" },
+          image: WORKER_IMAGE_DIGEST,
+          variants: { default: { min_vram_mib: 24_000 } },
+          rental: denseRental(request),
+        },
+      },
+      stages,
+      assets: request.pictures.map(({ id, kind, input, pin }) => ({
+        id,
+        kind,
+        params: {},
+        inputs: Object.fromEntries(stages.map(({ stage }) => [stage, { [input]: pin }])),
+      })),
+    },
+    "the dense shapes",
+  );
+}

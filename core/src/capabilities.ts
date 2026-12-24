@@ -213,6 +213,12 @@ export const CAPABILITIES: Capability[] = [
       limit: AGENT_CAP,
     },
   ),
+  entry("pipeline.dense", "pipeline", "Make dense 3D shapes from pictures on a rented GPU", {
+    core: [
+      "dense queue --project FILE --list FILE [--seeds N,N] [--resolution 1024|1536] [--triangles N] [--gpu TYPE] [--max-cost USD] [--revision SHA] [--hold]",
+    ],
+    limit: AGENT_CAP,
+  }),
   entry("review.gate-2", "review", "Approve the views at gate 2 and keep one seed", {
     pages: ["/review"],
     core: ["gate-2 approve ASSET ROUND TEMPLATE --seed N"],
