@@ -199,7 +199,9 @@ export function instanceRecords(world: World): {
   transfers?: { files: number; bytes: number; retries: number };
 }[] {
   const dir = join(world.store, "_pipeline", "rentals", "instances");
-  return existsSync(dir) ? readdirSync(dir).map((file) => readJsonFile(join(dir, file))) : [];
+  if (!existsSync(dir)) return [];
+  const records = readdirSync(dir).filter((file) => file.endsWith(".json"));
+  return records.map((file) => readJsonFile(join(dir, file)));
 }
 
 export const creations = (state: FakeState) =>
