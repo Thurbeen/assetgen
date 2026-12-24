@@ -8,16 +8,11 @@ import { IMAGE_REVIEW, type InboxItem, inbox } from "./inbox.ts";
 import { steps } from "./steps.ts";
 
 export type Standing =
-  | "on hold"
-  | "ready to start"
-  | "waiting for you"
-  | "running"
-  | "refused"
-  | "stopped"
-  | "failed"
-  | "done";
+  "on hold" | "ready to start" | "waiting for you" | "running" | "refused" | "stopped" | "failed" | "done";
 
-export type BatchStanding = { name: string; standing: Standing; reason?: string; next?: string };
+export type JobCounts = { done: number; failed: number; total: number };
+
+export type BatchStanding = { name: string; standing: Standing; jobs: JobCounts; reason?: string; next?: string };
 
 export type RunningStage = {
   batch: string;
@@ -33,7 +28,14 @@ export type WaitingForYou = { what: string; asset?: string; stage?: string; roun
 
 export type FailedStage = { batch: string; asset: string; stage: string; error: string; next: string };
 
-export type MachineUp = { name: string; batch: string; gpu_type: string; state: string; cost: number; forgotten: boolean };
+export type MachineUp = {
+  name: string;
+  batch: string;
+  gpu_type: string;
+  state: string;
+  cost: number;
+  forgotten: boolean;
+};
 
 export type Status = {
   project: string;
@@ -92,28 +94,42 @@ const STANDING_ORDER: Standing[] = [
   "done",
 ];
 
-function standingOf(name: string, placed: Placed[], waitsForYou: boolean, runnerWorks: boolean): BatchStanding {
+function jobCounts(placed: Placed[]): JobCounts {
+  const stages = placed.filter(({ step }) => step.kind === "stage");
+  return {
+    done: stages.filter(({ step }) => step.state === "done").length,
+    failed: stages.filter(({ step }) => step.state === "failed").length,
+    total: stages.length,
+  };
+}
+
+type Stand = Omit<BatchStanding, "name" | "jobs">;
+
+function standOf(name: string, placed: Placed[], waitsForYou: boolean, runnerWorks: boolean): Stand {
   const run = placed[0]?.run;
   const chips = placed.map(({ step }) => step.chip);
   const stageChips = placed.filter(({ step }) => step.kind === "stage").map(({ step }) => step.chip);
-  if (run?.refusal) return { name, standing: "refused", reason: run.refusal };
-  if (run?.stop) return { name, standing: "stopped", reason: run.stop, next: `${NAME} batch resume ${name}` };
+  if (run?.refusal) return { standing: "refused", reason: run.refusal };
+  if (run?.stop) return { standing: "stopped", reason: run.stop, next: `${NAME} batch resume ${name}` };
   if (chips.includes("running"))
     return runnerWorks
-      ? { name, standing: "running" }
-      : { name, standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name) };
-  if (chips.includes("failed")) return { name, standing: "failed", next: startOf(name) };
-  if (waitsForYou || chips.includes("waiting-for-you")) return { name, standing: "waiting for you" };
-  if (stageChips.includes("queued")) return { name, standing: "ready to start", next: startOf(name) };
+      ? { standing: "running" }
+      : { standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name) };
+  if (chips.includes("failed")) return { standing: "failed", next: startOf(name) };
+  if (waitsForYou || chips.includes("waiting-for-you")) return { standing: "waiting for you" };
+  if (stageChips.includes("queued")) return { standing: "ready to start", next: startOf(name) };
   const blocked = placed.find(({ step }) => step.chip === "blocked");
   if (blocked)
     return {
-      name,
       standing: "on hold",
       reason: blocked.step.detail,
       ...(run?.stopAfter ? { next: `${NAME} batch resume ${name}` } : {}),
     };
-  return { name, standing: "done" };
+  return { standing: "done" };
+}
+
+function standingOf(name: string, placed: Placed[], waitsForYou: boolean, runnerWorks: boolean): BatchStanding {
+  return { name, jobs: jobCounts(placed), ...standOf(name, placed, waitsForYou, runnerWorks) };
 }
 
 function runningStage({ asset, run, step }: Placed): RunningStage {
@@ -175,7 +191,14 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
       agent_cap: agentCapOf(config.store),
       machines_up: rentals.instances
         .filter((instance) => instance.state !== "deleted")
-        .map(({ name, batch, gpu_type, state, cost, forgotten }) => ({ name, batch, gpu_type, state, cost, forgotten })),
+        .map(({ name, batch, gpu_type, state, cost, forgotten }) => ({
+          name,
+          batch,
+          gpu_type,
+          state,
+          cost,
+          forgotten,
+        })),
     },
   };
 }
@@ -186,8 +209,14 @@ const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 const clock = (at: string) => new Date(at).toTimeString().slice(0, 5);
 
-function batchRows({ name, standing, reason, next }: BatchStanding): string[] {
-  return [row(standing, [name, reason].filter(Boolean).join("  ")), ...(next ? [row("", `next: ${next}`)] : [])];
+const countsOf = ({ done, failed, total }: JobCounts) =>
+  `${done} of ${total} stages done${failed ? `, ${failed} failed` : ""}`;
+
+function batchRows({ name, standing, jobs, reason, next }: BatchStanding): string[] {
+  return [
+    row(standing, [name, countsOf(jobs), reason].filter(Boolean).join("  ")),
+    ...(next ? [row("", `next: ${next}`)] : []),
+  ];
 }
 
 export function statusLines(found: Status): string[] {
@@ -202,12 +231,17 @@ export function statusLines(found: Status): string[] {
         `${each.batch}  ${each.asset} ${each.stage}, on ${each.on}${each.since ? ` since ${clock(each.since)}` : ""}${each.progress ? `, ${each.progress}` : ""}${each.cost === undefined ? "" : `, ${usd(each.cost)} so far`}`,
       ),
     ),
-    ...found.waiting_for_you.map((each) => row("waiting for you", `${each.asset ?? ""}  ${each.what}: ${each.next}`.trim())),
+    ...found.waiting_for_you.map((each) =>
+      row("waiting for you", `${each.asset ?? ""}  ${each.what}: ${each.next}`.trim()),
+    ),
     ...found.failed.flatMap((each) => [
       row("failed", `${each.batch}  ${each.asset} ${each.stage}: ${firstLine(each.error)}`),
       row("", `next: ${each.next}`),
     ]),
     ...found.batches.filter(({ standing }) => !listedElsewhere.has(standing)).flatMap(batchRows),
+    ...found.batches
+      .filter(({ standing }) => standing === "failed")
+      .map((batch) => row("", `${batch.name}: ${countsOf(batch.jobs)}`)),
     ...spend.machines_up.map((machine) =>
       row(
         machine.forgotten ? "machine forgotten" : "machine up",

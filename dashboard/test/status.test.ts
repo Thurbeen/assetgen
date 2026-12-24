@@ -14,7 +14,13 @@ type Side = { world: World; config: string };
 type Status = {
   project: string;
   runner: { working: boolean; gpu_busy: boolean };
-  batches: { name: string; standing: string; reason?: string; next?: string }[];
+  batches: {
+    name: string;
+    standing: string;
+    jobs: { done: number; failed: number; total: number };
+    reason?: string;
+    next?: string;
+  }[];
   running: { batch: string; asset: string; stage: string }[];
   waiting_for_you: { what: string; asset?: string; stage?: string; round?: string; next: string }[];
   failed: { batch: string; asset: string; stage: string; error: string; next: string }[];
@@ -45,7 +51,18 @@ function batchFile(spec: unknown): string {
 function projectWithRules(): Side {
   const world = makeWorld({ initialised: false });
   const at = { world, config: join(tempDir("status-config"), "dashboard.json") };
-  const created = thurcast(at, "project", "create", "demo", "--name", "Demo", "--profile", "generic", "--store", world.store);
+  const created = thurcast(
+    at,
+    "project",
+    "create",
+    "demo",
+    "--name",
+    "Demo",
+    "--profile",
+    "generic",
+    "--store",
+    world.store,
+  );
   assert.equal(created.code, 0, created.stderr);
   const project = join(tempDir("status-project"), "project.json");
   writeFileSync(project, JSON.stringify(PROFILE));
@@ -66,7 +83,14 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.deepEqual(status.running, []);
     assert.deepEqual(status.waiting_for_you, []);
     assert.deepEqual(status.failed, []);
-    assert.deepEqual(status.spend, { rentals: "off", spent: 0, ceiling: null, remaining: null, agent_cap: 0, machines_up: [] });
+    assert.deepEqual(status.spend, {
+      rentals: "off",
+      spent: 0,
+      ceiling: null,
+      remaining: null,
+      agent_cap: 0,
+      machines_up: [],
+    });
   });
 
   test("a queued batch is ready to start and names the command that starts it", () => {
@@ -78,7 +102,12 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     );
     assert.equal(thurcast(at, "batch", "add", batchFile(previews), "--json").code, 0);
     assert.deepEqual(statusOf(at).batches, [
-      { name: "previews-kettle", standing: "ready to start", next: "thurcast batch run previews-kettle" },
+      {
+        name: "previews-kettle",
+        standing: "ready to start",
+        jobs: { done: 0, failed: 0, total: 1 },
+        next: "thurcast batch run previews-kettle",
+      },
     ]);
   });
 
@@ -94,11 +123,18 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
         next: "thurcast gate pick kettle r1 DESIGN",
       },
     ]);
-    assert.deepEqual(status.batches, [{ name: "previews-kettle", standing: "waiting for you" }]);
+    assert.deepEqual(status.batches, [
+      { name: "previews-kettle", standing: "waiting for you", jobs: { done: 1, failed: 0, total: 1 } },
+    ]);
   });
 
   test("a failed stage is listed with its error and the command that tries it again", () => {
-    const failing = batch(at.world, "shapes", ["anvil"], [stage("concept", { params: { fail: "the model ran out of memory" } })]);
+    const failing = batch(
+      at.world,
+      "shapes",
+      ["anvil"],
+      [stage("concept", { params: { fail: "the model ran out of memory" } })],
+    );
     assert.equal(thurcast(at, "batch", "add", batchFile(failing), "--json").code, 0);
     assert.equal(thurcast(at, "batch", "run", "shapes", "--json").code, 1);
     const status = statusOf(at);
@@ -109,7 +145,9 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
       { batch: "shapes", asset: "anvil", stage: "concept", next: "thurcast batch run shapes" },
     );
     assert.match(failed?.error ?? "", /the model ran out of memory/);
-    assert.equal(status.batches.find((each) => each.name === "shapes")?.standing, "failed");
+    const shapes = status.batches.find((each) => each.name === "shapes");
+    assert.equal(shapes?.standing, "failed");
+    assert.deepEqual(shapes?.jobs, { done: 0, failed: 1, total: 1 });
   });
 
   test("--text prints the same facts as lines when stdout is not a terminal", () => {
@@ -119,6 +157,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.match(done.stdout, /waiting for you\s+kettle\s+pick a design: thurcast gate pick kettle r1 DESIGN/);
     assert.match(done.stdout, /failed\s+shapes\s+anvil concept: .*the model ran out of memory/);
     assert.match(done.stdout, /next: thurcast batch run shapes/);
+    assert.match(done.stdout, /shapes: 0 of 1 stages done, 1 failed/);
     assert.match(done.stdout, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per run/);
   });
 });
