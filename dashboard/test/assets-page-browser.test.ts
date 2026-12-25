@@ -326,4 +326,40 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       bare.server.kill();
     }
   });
+
+  test("an asset drawn by the final stage shows that image on its tile, in its panel and in its rounds", async () => {
+    const world = makeWorld();
+    const folder = scratchFolder();
+    const drawn = (stageName: string, file: string, id: string) => ({
+      id,
+      kind: "prop",
+      params: {
+        [stageName]: { copies: { [file]: writePng(folder, `${id}-${stageName}`, 48, 48, () => [90, 90, 90, 255]) } },
+      },
+    });
+    const concepts = [drawn("concept", "concept.png", "lamp-redrawn")];
+    const finals = ["lamp-final", "lamp-redrawn"].map((id) => drawn("final", "final.png", id));
+    assert.equal(addBatch(world, batch(world, "concept-1", concepts, [stage("concept")])).code, 0);
+    assert.equal(addBatch(world, { ...batch(world, "final-1", finals, [stage("final")]), round: "final-1" }).code, 0);
+    assert.equal(cli(world, "run").code, 0);
+    const config = join(tempDir("dashboard-assets-final"), "dashboard.json");
+    writeFileSync(config, JSON.stringify({ projects: [{ id: "finals", name: "Finals", store: world.store }] }));
+    const finished = await startDashboard(["--config", config]);
+    const loaded = (selector: string) =>
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].some((i) => i.naturalWidth > 0 && i.src.includes("/final/final-1/final.png"))`;
+    try {
+      for (const viewport of [DESKTOP, PHONE])
+        for (const { id } of finals) {
+          await browser.viewport(viewport);
+          await browser.open(`${finished.base}/p/finals/assets`, `document.querySelector('[data-asset="${id}"]')`);
+          await browser.until(loaded(`[data-asset="${id}"] img`), `the final image on the tile of ${id}`);
+          await browser.evaluate(`document.querySelector('[data-asset="${id}"]').click()`);
+          await browser.until(loaded(".asset-hero img"), `the final image in the panel of ${id}`);
+          await browser.evaluate("document.querySelector('.asset-rounds').open = true");
+          await browser.until(loaded(".asset-rounds img"), `the final image in the rounds of ${id}`);
+        }
+    } finally {
+      finished.server.kill();
+    }
+  });
 });
