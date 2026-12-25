@@ -1,5 +1,13 @@
 import { emptyState } from "./empty-state.ts";
 import {
+  assetsBeside,
+  handleIdeaAssetsAction,
+  initIdeaAssets,
+  isFoundByAsset,
+  loadAssetStates,
+  wantedWithNoIdea,
+} from "./idea-assets.ts";
+import {
   directionInForce,
   directionTab,
   directionTabMark,
@@ -210,6 +218,7 @@ function putFullIdInAddress() {
 }
 
 export async function loadIdeasPage(): Promise<boolean> {
+  if (tabNow() === "board") void loadAssetStates().catch(() => undefined);
   const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
   putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
@@ -276,6 +285,7 @@ export function initIdeas(options: {
   shownTab: () => string | null;
   openIdea: () => string | null;
   isSheet: () => boolean;
+  thumbnailOf: (path: string) => string;
 }) {
   ({ onPage, shownTab, openIdea, isSheet } = options);
   page = `${options.base}/ideas`;
@@ -284,6 +294,7 @@ export function initIdeas(options: {
   initIdeaDirection(options);
   initIdeaStart(options);
   initIdeaList(options);
+  initIdeaAssets(options);
   initIdeaLibrary({ ...options, afterLoading: closeWhenGone });
   closePanel = () => {
     const was = openIdea();
@@ -370,6 +381,7 @@ export function handleIdeasAction(action: string | undefined, target: HTMLElemen
     handleIdeaPanelAction(action, target) ||
     handleDirectionAction(action, target) ||
     handleListAction(action, target) ||
+    handleIdeaAssetsAction(action, target) ||
     handleStartAction(action)
   )
     return true;
@@ -443,28 +455,35 @@ function card(idea: Idea): string {
 
 const newestFirst = (a: Idea, b: Idea) => b.added_at.localeCompare(a.added_at);
 
+const searched = () => query.trim().toLowerCase();
+
 function matching(): Idea[] {
-  const words = query.trim().toLowerCase();
+  const words = searched();
   return ideas().filter(
     (idea) =>
       (shownState === "all" || idea.state === shownState) &&
       (!shownKinds.size || shownKinds.has(idea.kind)) &&
-      `${idea.title}\n${idea.note}\n${idea.group}`.toLowerCase().includes(words),
+      (`${idea.title}\n${idea.note}\n${idea.group}`.toLowerCase().includes(words) || isFoundByAsset(idea, words)),
   );
 }
+
+const everyIdeaOf = (name: string) => ideas().filter((idea) => idea.group === name);
 
 function group(name: string, members: Idea[], folded: boolean): string {
   const shown = folded ? [] : members.slice(0, shownIn.get(name) ?? GROUP_PAGE);
   const more = folded ? 0 : members.length - shown.length;
   const drafts = members.filter(({ state }) => state === "draft").length;
   const label = esc(name || "Not grouped");
+  const showMoreIdeas = more
+    ? `<button type="button" class="btn ghost" data-action="ideas-more">Show ${Math.min(more, GROUP_PAGE)} more</button>`
+    : "";
   const off = working || blockedBy() ? " disabled" : "";
   const rename = name ? `<button type="button" class="btn ghost" data-action="ideas-rename"${off}>Rename</button>` : "";
   const ready = drafts
     ? `<button type="button" class="btn ghost" data-action="ideas-group-ready"${off}>Mark ${drafts} ready</button>`
     : "";
   return `<section class="idea-group" data-group="${esc(name)}"><header><button type="button" class="idea-fold" data-action="ideas-fold" aria-expanded="${!folded}" aria-label="${folded ? "Open" : "Close"} ${label}"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.next}"/></svg></button><h2>${label}</h2><span class="idea-count mono">${members.length - drafts} of ${members.length} ready</span><span class="idea-group-acts">${rename}${ready}</span></header>
-    ${folded ? "" : `<ul class="idea-grid">${shown.map(card).join("")}</ul>`}${more ? `<button type="button" class="btn ghost" data-action="ideas-more">Show ${Math.min(more, GROUP_PAGE)} more</button>` : ""}</section>`;
+    ${folded ? "" : `<div class="idea-row"><div class="idea-own"><ul class="idea-grid">${shown.map(card).join("")}</ul>${showMoreIdeas}</div>${assetsBeside(name, everyIdeaOf(name), searched())}</div>`}</section>`;
 }
 
 function groups(shown: Idea[]): string {
@@ -481,6 +500,13 @@ function groups(shown: Idea[]): string {
       ),
     )
     .join("");
+}
+
+function found(): string {
+  const shown = matching();
+  const wanted = wantedWithNoIdea(searched());
+  const onlyWanted = !shown.length && searched() !== "" && wanted !== "";
+  return `${onlyWanted ? "" : groups(shown)}${wanted}`;
 }
 
 const inForm = () =>
@@ -524,7 +550,7 @@ function tools(): string {
     ([kind, label]) =>
       `<button type="button" class="chip" data-action="ideas-kind" data-value="${kind}" aria-pressed="${shownKinds.has(kind)}">${label}</button>`,
   ).join("");
-  return `<div class="idea-tools"><label class="search"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.search}"/></svg><input type="search" id="idea-search" aria-label="Search ideas" placeholder="Search ${all.length} ideas" enterkeyhint="search" value="${esc(query)}"></label>
+  return `<div class="idea-tools"><label class="search"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.search}"/></svg><input type="search" id="idea-search" aria-label="Search ideas and assets" placeholder="Search ideas and assets" enterkeyhint="search" value="${esc(query)}"></label>
     <div class="segmented" role="group" aria-label="State">${segment("all", "All", all.length)}${segment("draft", "Drafts", count("draft"))}${segment("ready", "Ready", count("ready"))}</div>
     <div class="chips" role="group" aria-label="Kind">${kinds}</div>
     <button type="button" class="btn ghost" data-action="ideas-choose" aria-pressed="${choosing}"${blockedBy() ? " disabled" : ""}>${choosing ? "Done selecting" : "Select"}</button></div>`;
@@ -589,7 +615,7 @@ export function ideasPage(
       "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and nothing is drawn from a draft.",
       { label: "Add ideas", action: "ideas-add", off: blocked !== "" },
       blocked ? reason(blocked) : inForm(),
-    )}`;
+    )}${wantedWithNoIdea("")}`;
   const open = ideaOf(openIdea());
-  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${start}${tabs("board")}${blocked ? "" : composer()}${tray()}${tools()}${groups(matching())}${chosenBar()}${doorsTo("assets.ideas")}</div>${open ? ideaPanel(open, face(open)) : ""}`;
+  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${start}${tabs("board")}${blocked ? "" : composer()}${tray()}${tools()}${found()}${chosenBar()}${doorsTo("assets.ideas")}</div>${open ? ideaPanel(open, face(open)) : ""}`;
 }

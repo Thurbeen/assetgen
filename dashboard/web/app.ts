@@ -4113,6 +4113,7 @@ initIdeas({
   shownTab: () => (route() === "ideas" ? filters().get("tab") : null),
   openIdea: () => (route() === "ideas" ? filters().get("idea") : null),
   isSheet: () => sheetWindow.matches,
+  thumbnailOf: (path) => thumbnailOf(path),
 });
 setInterval(() => {
   if (route() === "ideas" && !document.hidden) refreshIdeasPage().catch(() => undefined);
