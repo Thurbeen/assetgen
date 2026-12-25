@@ -270,7 +270,7 @@ test("a stop asked for during an attempt that fails for another reason does not 
   addBatch(world, rentedBatch("b2", ["barrel"]));
   await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, create_delay_ms: 1000 });
   const before = await asked(provider);
-  await new Promise((resolve) => setTimeout(resolve, 1200));
+  await until(async () => (await asked(provider)) > before, "the attempt that will fail");
   cli(world, "rentals", "stop-waiting");
   await run.exited;
   assert.ok((await asked(provider)) > before);

@@ -86,6 +86,10 @@ describe("Ideas draws its board without waiting for the summary", {
       `${JSON.stringify([...IDEAS_REQUESTS, "/api/capabilities"])}.every((path) => performance.getEntriesByType("resource").some(({ name }) => name.endsWith(path)))`,
       "every answer but the summary",
     );
+    await browser.until(
+      "document.body.offsetHeight > 0 && document.fonts.status === 'loaded'",
+      "the fonts of the cards",
+    );
     const places = `JSON.stringify([...document.querySelectorAll('.idea-card')].map((card) => card.getBoundingClientRect()))`;
     const before = await browser.evaluate<string>(places);
     await browser.evaluate(`window.firstCard = ${CARD}`);
