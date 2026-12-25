@@ -13,7 +13,7 @@ A pipeline saved by an earlier release, `_pipeline/pipeline.json`, used to fill 
 - **When:** the first time a command, the runner or the dashboard reads or adds to the queue of a store with a saved pipeline. A runner does it as it starts. While one works on the store, or when the store cannot be written, a read only shows the settings and writes nothing.
 - **What:** each batch in the queue that is not done gets the settings its saved stage would have filled, in its own file `_pipeline/queue/<name>.json`, only where the batch leaves them out. None of them is part of the job key, so no finished job runs again.
 - **Once:** `_pipeline/pipeline-carried-over.json` records it. A pipeline saved later, in Settings, changes no batch. While a run works on the store and the settings are not carried over yet, such a save is refused.
-- **Not carried over:** a batch that is done, and a batch made later, also one that a new approval at gate 1 or gate 2 makes again from its template. They run where the file or the template says, else locally: write `placement` in a template whose stages rent.
+- **Not carried over:** a batch that is done, and a batch made later, also one that a new approval at gate 1 or gate 2 makes again from its template. They run where the file or the template says, else locally: write `placement` in a template whose stages rent. A batch added while the carry-over waits for a run to end is placed locally too, and still takes the other saved settings.
 
 The way back: `pipeline.json` is left as it is, and the release before this one reads it again.
 
