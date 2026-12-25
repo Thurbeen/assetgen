@@ -131,6 +131,19 @@ The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. 
 
 A link is a `created` row of `_pipeline/proposals.json` with an empty prompt, so the list leaves it out and it does not count towards the 500 waiting rows. A link to an asset created from the list has its own row, so the row that asked for the asset stays as it was. `asset unlink` also takes the ideas out of that row, and its other fields stay. "Used by" on an idea and "Came from" on an asset show both kinds. `used_by.links` and the `linked_by` of an origin's idea say who made a link; an idea the asset was drawn from has neither, and `asset unlink` does not take it out of the batch's record. Propose a list adds no row for a group whose ideas are exactly those of a linked asset.
 
+## What the board shows
+
+Each group on the board is a row: its ideas on the left, and on the right the assets that come from any of them, each once.
+
+| Tile | Shows | Opens |
+| --- | --- | --- |
+| An existing asset | its picture, its name, its state, 2D or 3D | the asset on the Assets page |
+| A wanted asset | its name, "wanted", and 2D or 3D when `ends_as` is set | its row on the asset list |
+
+A link or a wanted asset an agent made says "by" and the agent's name. The order is failed, waiting for you, running, queued, blocked, done, then wanted. An asset that never went through the pipeline has no state and comes after done. A group shows six tiles, three on a phone, and "+N more" opens the rest in place. A group with none says "no asset yet".
+
+Below the groups, "Wanted, no idea" lists the wanted assets that name no idea on the board, one folded row per family with its count. Rows with no family are under "no family". The search also matches asset names, and shows the assets it found first.
+
 ## Decisions a person states in a chat
 
 A person who works through a coding agent states these decisions in the chat, and the agent records them with a command:

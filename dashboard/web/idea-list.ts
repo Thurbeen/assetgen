@@ -1,3 +1,4 @@
+import type { ResultType } from "./asset-types.ts";
 import { emptyState } from "./empty-state.ts";
 import { choose } from "./fleet-control.ts";
 import { directionInForce } from "./idea-direction.ts";
@@ -18,7 +19,7 @@ import { nameFrom } from "./names.ts";
 import { cannotCreate, pickIdeas, poseName, usualPoseOf } from "./new-asset.ts";
 
 type Field = "name" | "kind" | "prompt";
-type Row = {
+export type ListRow = {
   id: string;
   state: "proposed" | "created" | "dismissed";
   name: string;
@@ -28,8 +29,11 @@ type Row = {
   subject?: string;
   pose?: string;
   asset?: string;
+  ends_as?: ResultType;
+  family?: string;
   proposed_by: string;
 };
+type Row = ListRow;
 type Undo = { label: string; run: () => void };
 
 const LOST_ANSWER =
@@ -52,7 +56,7 @@ const refusals = new Map<string, string>();
 const notCreated = new Map<string, { why: string; cause: string }>();
 
 const shownRows = () => (rows ?? []).filter(({ state }) => state !== "dismissed");
-const waitingRows = () => (rows ?? []).filter(({ state }) => state === "proposed");
+export const waitingRows = () => (rows ?? []).filter(({ state }) => state === "proposed");
 const ticked = () => waitingRows().filter(({ id }) => tickedIds.has(id));
 const rowAt = (target: Element) => {
   const id = target.closest<HTMLElement>("[data-row]")?.dataset.row;
@@ -126,6 +130,7 @@ function saveField(row: Row, field: Field, text: string) {
   void save(row.id, { [field]: value });
 }
 
+export const rowAnchor = (id: string) => `row-${id}`;
 const rowSelector = (id: string) => `.list-row[data-row="${CSS.escape(id)}"]`;
 const focusOn = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 
@@ -341,7 +346,7 @@ function listRow(row: Row): string {
     ]),
   ].join(" ");
   const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
-  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && tickedIds.has(id) ? " checked" : ""}${off}>
+  return `<li class="list-row" id="${rowAnchor(esc(id))}" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && tickedIds.has(id) ? " checked" : ""}${off}>
     <label class="list-name"><span class="list-label">Name</span><input class="mono" id="name-${esc(id)}" name="name" autocomplete="off" spellcheck="false" maxlength="${limits?.assetName}" value="${now("name", name)}"${off}></label>
     <label class="list-kind"><span class="list-label">Kind</span><select id="kind-${esc(id)}" name="kind"${off}>${kinds.map((one) => `<option${one === kind ? " selected" : ""}>${esc(one)}</option>`).join("")}</select></label>
     <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>
@@ -357,7 +362,7 @@ function createTool(): string {
   const why =
     cannotCreate() ||
     (count ? "" : waitingRows().length ? "Tick an asset to create it." : "Every asset in the list is created.");
-  return `<button type="button" class="btn approve main-action" data-action="list-create"${why || working ? " disabled" : ""}${why ? ` aria-describedby="list-off"` : ""}>${working ? "Working…" : `Create ${counted(count)}`}</button>${why ? reason(why) : ""}`;
+  return `<button type="button" class="btn approve main-action" data-action="list-create"${why || working ? " disabled" : ""}${why ? ` aria-describedby="list-off"` : ""}>${working ? "Working…" : count ? `Create ${counted(count)}` : "Create assets"}</button>${why ? reason(why) : ""}`;
 }
 
 export function listTab(page: string, loading: string): { tools: string; body: string } {

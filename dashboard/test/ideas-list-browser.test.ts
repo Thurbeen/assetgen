@@ -106,6 +106,7 @@ describe("the Asset list tab", {
       browser.evaluate(`[...document.querySelectorAll('.list-row [name="tick"]:checked')].map(({ id }) => id).sort()`);
     assert.deepEqual(await tickedRows(), []);
     assert.equal(await browser.evaluate(`${CREATE}.disabled`), true);
+    assert.equal(await browser.evaluate(`${CREATE}.textContent`), "Create assets");
     assert.equal(
       await browser.evaluate("document.querySelector('.action-reason').textContent"),
       "Tick an asset to create it.",
