@@ -1,24 +1,68 @@
 import type * as Three from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { dressModel, type Look, readModel } from "./model-look.ts";
+import { MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
 
 type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
-type Viewer = { url: string; el: HTMLElement; close(): void };
+type Viewer = { url: string; root: HTMLElement; window: HTMLDialogElement; close(): void };
 
 const TURN_SPEED = 1.2;
 const FIELD_OF_VIEW = 32;
 const FRAMING_MARGIN = 1.25;
 const MAX_PIXEL_RATIO = 2;
 const KEY_TURN_DEGREES = 15;
-const KEY_TURNS: Record<string, number> = { ArrowLeft: -KEY_TURN_DEGREES, ArrowRight: KEY_TURN_DEGREES };
+const KEY_MOVE_SHARE = 0.12;
+const LOWEST_TILT_DEGREES = 5;
+const ZOOM_STEP = 1.25;
+const NEAREST_SHARE = 0.15;
+const FARTHEST_SHARE = 4;
+const ARROWS: Record<string, [right: number, up: number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+};
+
+const VIEWER_KEYS = new Set([...Object.keys(ARROWS), "+", "=", "-", "0"]);
+
+const LOOK_KEY = "model-look";
+const FIRST_LOOK: Look = { surface: "texture", triangles: "off", backFaces: false, bones: false };
+let look: Look = keptLook();
+
+function keptLook(): Look {
+  try {
+    return { ...FIRST_LOOK, ...(JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") as Partial<Look>) };
+  } catch {
+    return FIRST_LOOK;
+  }
+}
+
+function keepLook() {
+  try {
+    localStorage.setItem(LOOK_KEY, JSON.stringify(look));
+  } catch (error) {
+    console.warn("The look of the 3D viewer is not kept.", error);
+  }
+}
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer | undefined;
 
-export const turntableFocused = () => docked !== undefined && document.activeElement === docked.el;
+const SLOT = "[data-turntable][data-model]";
+export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
 
-export function dockTurntable(slot: HTMLElement | null, refocus = false) {
+type Held = { focused: HTMLElement | undefined; partsScrolled: number };
+
+const partsOf = (viewer: Viewer | undefined) => viewer?.root.querySelector(".mv-parts");
+
+export const heldInTurntable = (): Held => ({
+  focused: docked?.root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined,
+  partsScrolled: partsOf(docked)?.scrollTop ?? 0,
+});
+
+export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled }: Held) {
   const url = slot?.dataset.model;
   if (!slot || !url) {
     docked?.close();
@@ -29,8 +73,9 @@ export function dockTurntable(slot: HTMLElement | null, refocus = false) {
     docked?.close();
     docked = openViewer(url, slot.dataset.label ?? "3D model");
   }
-  if (docked.el.parentElement !== slot) slot.replaceChildren(docked.el);
-  if (refocus) docked.el.focus({ preventScroll: true });
+  if (!docked.window.open && docked.root.parentElement !== slot) slot.replaceChildren(docked.root);
+  partsOf(docked)?.scrollTo(0, partsScrolled);
+  if (focused?.isConnected) focused.focus({ preventScroll: true });
 }
 
 function loadThree(): Promise<Modules> {
@@ -42,28 +87,50 @@ function loadThree(): Promise<Modules> {
 }
 
 function openViewer(url: string, label: string): Viewer {
+  const root = document.createElement("div");
+  root.className = "model-viewer";
+  const stage = document.createElement("div");
+  stage.className = "mv-stage";
   const el = document.createElement("div");
   el.className = "turntable-view";
   el.setAttribute("role", "img");
-  el.setAttribute("aria-label", `${label}. Drag or use the left and right arrow keys to turn it.`);
+  el.setAttribute(
+    "aria-label",
+    `${label}. Drag or use the arrow keys to turn it, Shift and an arrow to move it, plus and minus to zoom.`,
+  );
   el.tabIndex = 0;
   el.dataset.turning = "false";
   el.dataset.loaded = "false";
+  stage.append(el);
+  root.append(stage);
+  const fullWindow = document.createElement("dialog");
+  fullWindow.className = "mv-window";
+  fullWindow.setAttribute("aria-label", label);
+  document.body.append(fullWindow);
+  root.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || !VIEWER_KEYS.has(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  root.addEventListener("touchstart", (event) => event.stopPropagation(), { passive: true });
   const closers: (() => void)[] = [];
   let open = true;
   const viewer: Viewer = {
     url,
-    el,
+    root,
+    window: fullWindow,
     close() {
       open = false;
       for (const close of closers.splice(0).reverse()) close();
-      el.remove();
+      root.remove();
+      fullWindow.remove();
     },
   };
   void loadThree()
-    .then((modules) => (open ? show(modules, url, el, closers, () => open) : undefined))
-    .catch(() => {
+    .then((modules) => (open ? show(modules, url, { root, stage, el, fullWindow }, closers, () => open) : undefined))
+    .catch((error) => {
       if (!open) return;
+      console.error(error);
       el.dataset.failed = "true";
       el.removeAttribute("role");
       el.removeAttribute("aria-label");
@@ -72,10 +139,12 @@ function openViewer(url: string, label: string): Viewer {
   return viewer;
 }
 
+type Places = { root: HTMLElement; stage: HTMLElement; el: HTMLElement; fullWindow: HTMLDialogElement };
+
 async function show(
   [three, { GLTFLoader }, { OrbitControls }]: Modules,
   url: string,
-  el: HTMLElement,
+  { root, stage, el, fullWindow }: Places,
   closers: (() => void)[],
   isOpen: () => boolean,
 ) {
@@ -90,8 +159,6 @@ async function show(
   scene.add(key);
   const camera = new three.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.01, 1000);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enablePan = false;
-  renderer.domElement.style.touchAction = "pan-y";
   controls.autoRotateSpeed = TURN_SPEED;
   closers.push(() => {
     controls.dispose();
@@ -100,13 +167,35 @@ async function show(
     renderer.forceContextLoss();
   });
 
+  const centre = new three.Vector3();
+  let distance = 1;
+  let radius = 1;
+  let mixer: Three.AnimationMixer | undefined;
+  let playing: number | undefined;
+
   const draw = () => renderer.render(scene, camera);
+  const framing = () => {
+    const up = three.MathUtils.degToRad(FIELD_OF_VIEW / 2);
+    const across = Math.atan(Math.tan(up) * camera.aspect);
+    return (radius * FRAMING_MARGIN) / Math.sin(Math.min(up, across));
+  };
+  const reframe = () => {
+    const next = framing();
+    controls.maxDistance = next * FARTHEST_SHARE;
+    camera.position
+      .sub(controls.target)
+      .multiplyScalar(next / distance)
+      .add(controls.target);
+    distance = next;
+    controls.update();
+  };
   const fit = () => {
     const { width, height } = el.getBoundingClientRect();
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    reframe();
     draw();
   };
   const resized = new ResizeObserver(fit);
@@ -114,19 +203,28 @@ async function show(
   closers.push(() => resized.disconnect());
 
   let onScreen = false;
-  let drivenByKeys = false;
+  let isHeld = false;
   let frame = 0;
-  const tick = () => {
+  let before = 0;
+  const tick = (now: number) => {
+    if (playing !== undefined) mixer?.update((now - before) / 1000);
+    before = now;
     controls.update();
     draw();
     frame = requestAnimationFrame(tick);
   };
   const pace = () => {
-    const turning = onScreen && !drivenByKeys && !reducedMotion.matches && el.dataset.loaded === "true";
-    controls.autoRotate = turning;
-    el.dataset.turning = String(turning);
-    if (turning && !frame) frame = requestAnimationFrame(tick);
-    if (!turning && frame) {
+    const isReady = onScreen && el.dataset.loaded === "true";
+    const isTurning = isReady && !isHeld && !reducedMotion.matches;
+    const isDrawing = isTurning || (isReady && playing !== undefined);
+    controls.autoRotate = isTurning;
+    el.dataset.turning = String(isTurning);
+    el.dataset.drawing = String(isDrawing);
+    if (isDrawing && !frame) {
+      before = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+    if (!isDrawing && frame) {
       cancelAnimationFrame(frame);
       frame = 0;
     }
@@ -137,65 +235,176 @@ async function show(
   });
   seen.observe(el);
   reducedMotion.addEventListener("change", pace);
-  const reset = () => {
-    controls.reset();
-    draw();
-  };
-  const showAzimuth = () => {
+
+  const report = () => {
     const degrees = Math.round(three.MathUtils.radToDeg(controls.getAzimuthalAngle()));
     el.dataset.azimuth = String(three.MathUtils.euclideanModulo(degrees, 360));
+    el.dataset.distance = String(controls.getDistance());
+    el.dataset.moved = String(controls.target.distanceTo(centre) > radius / 1000);
   };
-  const turnByKey = (event: KeyboardEvent) => {
-    const degrees = KEY_TURNS[event.key];
-    const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
-    if (degrees === undefined || modified || el.dataset.loaded !== "true") return;
-    event.preventDefault();
-    drivenByKeys = true;
-    pace();
-    const offset = camera.position.clone().sub(controls.target);
-    offset.applyAxisAngle(camera.up, three.MathUtils.degToRad(degrees));
-    camera.position.copy(controls.target).add(offset);
+  const settle = () => {
     controls.update();
-    showAzimuth();
+    report();
     draw();
   };
-  const handBackToAutoTurn = () =>
-    queueMicrotask(() => {
-      if (document.activeElement === el || !el.isConnected) return;
-      drivenByKeys = false;
-      pace();
-    });
-  el.addEventListener("keydown", turnByKey);
-  el.addEventListener("blur", handBackToAutoTurn);
+  const hold = () => {
+    isHeld = true;
+    pace();
+  };
+  const reset = () => {
+    lookFrom(MODEL_VIEWS["Three-quarter"]);
+    isHeld = false;
+    pace();
+    settle();
+  };
+  const lookFrom = (direction: readonly [number, number, number]) => {
+    controls.target.copy(centre);
+    camera.position.copy(centre).add(new three.Vector3(...direction).normalize().multiplyScalar(distance));
+  };
+  const turnBy = (right: number, up: number) => {
+    const offset = new three.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    offset.theta += three.MathUtils.degToRad(right * KEY_TURN_DEGREES);
+    const lowest = three.MathUtils.degToRad(LOWEST_TILT_DEGREES);
+    const tilted = offset.phi - three.MathUtils.degToRad(up * KEY_TURN_DEGREES);
+    offset.phi = three.MathUtils.clamp(tilted, lowest, Math.PI - lowest);
+    camera.position.setFromSpherical(offset).add(controls.target);
+  };
+  const moveBy = (right: number, up: number) => {
+    const step = new three.Vector3(right, up, 0).multiplyScalar(radius * KEY_MOVE_SHARE);
+    step.applyQuaternion(camera.quaternion);
+    camera.position.sub(step);
+    controls.target.sub(step);
+  };
+  const zoom = (step: 1 | -1) => {
+    hold();
+    const offset = camera.position.clone().sub(controls.target);
+    offset.multiplyScalar(step === 1 ? 1 / ZOOM_STEP : ZOOM_STEP);
+    offset.clampLength(controls.minDistance, controls.maxDistance);
+    camera.position.copy(controls.target).add(offset);
+    settle();
+  };
+
+  const onKey = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const arrow = ARROWS[event.key];
+    const run = arrow
+      ? () => {
+          hold();
+          if (event.shiftKey) moveBy(...arrow);
+          else turnBy(...arrow);
+          settle();
+        }
+      : { "+": () => zoom(1), "=": () => zoom(1), "-": () => zoom(-1), "0": reset }[event.key];
+    run?.();
+  };
+  controls.addEventListener("start", hold);
   controls.addEventListener("change", draw);
-  controls.addEventListener("end", showAzimuth);
+  controls.addEventListener("end", report);
   renderer.domElement.addEventListener("dblclick", reset);
+  renderer.domElement.addEventListener("webglcontextrestored", draw);
   closers.push(() => {
     seen.disconnect();
     reducedMotion.removeEventListener("change", pace);
-    el.removeEventListener("keydown", turnByKey);
-    el.removeEventListener("blur", handBackToAutoTurn);
     cancelAnimationFrame(frame);
     frame = 0;
   });
 
-  const model = (await new GLTFLoader().loadAsync(url)).scene;
+  const loaded = await new GLTFLoader().loadAsync(url);
+  const model = loaded.scene;
   if (!isOpen()) return disposeAll(model, three);
+  const { meshes, facts } = readModel(
+    model,
+    loaded.animations.map(({ name }, index) => name || `clip ${index + 1}`),
+  );
+  const dress = dressModel(three, model, meshes, facts);
+  closers.push(dress.dispose);
   scene.add(model);
+  if (dress.skeleton) scene.add(dress.skeleton);
   const bounds = new three.Box3().setFromObject(model);
-  const centre = bounds.getCenter(new three.Vector3());
-  const radius = bounds.getBoundingSphere(new three.Sphere()).radius || 1;
-  const distance = (radius * FRAMING_MARGIN) / Math.sin(three.MathUtils.degToRad(FIELD_OF_VIEW / 2));
-  camera.position.copy(centre).add(new three.Vector3(0.6, 0.35, 1).normalize().multiplyScalar(distance));
-  camera.near = distance / 100;
-  camera.far = distance * 100;
-  controls.target.copy(centre);
-  controls.minDistance = radius;
-  controls.maxDistance = distance * 4;
+  bounds.getCenter(centre);
+  radius = bounds.getBoundingSphere(new three.Sphere()).radius || 1;
+  distance = framing();
+  camera.near = radius / 50;
+  camera.far = radius * 1000;
+  controls.minDistance = radius * NEAREST_SHARE;
+  controls.maxDistance = distance * FARTHEST_SHARE;
+  lookFrom(MODEL_VIEWS["Three-quarter"]);
   controls.update();
-  controls.saveState();
+
+  const hidden = new Set<number>();
+  let isMoving = false;
+  if (loaded.animations.length) mixer = new three.AnimationMixer(model);
+
+  const tools = modelTools({
+    view(name: ModelView) {
+      hold();
+      lookFrom(MODEL_VIEWS[name]);
+      settle();
+    },
+    zoom,
+    reset,
+    toggleMove() {
+      isMoving = !isMoving;
+      steer();
+      refresh();
+    },
+    toggleFull: () => (fullWindow.open ? fullWindow.close() : fill()),
+    change(changed) {
+      look = { ...look, ...changed };
+      refresh();
+      keepLook();
+    },
+    togglePart(index) {
+      if (!hidden.delete(index)) hidden.add(index);
+      refresh();
+    },
+    play(clip) {
+      const isPaused = playing !== clip;
+      const animation = loaded.animations[clip];
+      if (isPaused && animation) {
+        for (const other of loaded.animations) if (other !== animation) mixer?.clipAction(other).stop();
+        mixer?.clipAction(animation).play();
+      }
+      playing = isPaused ? clip : undefined;
+      pace();
+      refresh();
+    },
+  });
+  const steer = () => {
+    controls.touches.ONE = isMoving ? three.TOUCH.PAN : three.TOUCH.ROTATE;
+    controls.mouseButtons.LEFT = isMoving ? three.MOUSE.PAN : three.MOUSE.ROTATE;
+    renderer.domElement.style.touchAction = isMoving || fullWindow.open ? "none" : "pan-y";
+    if (isMoving) hold();
+  };
+  const refresh = () => {
+    dress.apply(look, hidden);
+    tools.show({ look, facts, parts: dress.parts(hidden), isMoving, isFull: fullWindow.open, playing });
+    draw();
+  };
+  const settleIn = () => {
+    steer();
+    refresh();
+    fit();
+    el.focus({ preventScroll: true });
+  };
+  const fill = () => {
+    fullWindow.append(root);
+    fullWindow.showModal();
+    settleIn();
+  };
+  fullWindow.addEventListener("close", () => {
+    if (!isOpen()) return;
+    turntableSlotOnPage()?.replaceChildren(root);
+    settleIn();
+  });
+  root.addEventListener("keydown", onKey);
+
+  stage.append(tools.onStage);
+  root.append(tools.below);
   el.dataset.loaded = "true";
-  showAzimuth();
+  steer();
+  refresh();
+  report();
   fit();
   pace();
 }

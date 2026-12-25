@@ -91,7 +91,7 @@ import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
-import { dockTurntable, turntableFocused } from "./turntable.ts";
+import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -648,6 +648,7 @@ const state = {
   drafts: {} as Record<string, { text: string }>,
   reviewView: "front",
   inboxView: 0,
+  inboxStill: false,
   compared: undefined as { item: string; source: Source } | undefined,
   filmAt: undefined as string | undefined,
   inboxStamp: undefined as string | undefined,
@@ -1406,14 +1407,14 @@ function render() {
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   const keep = dockFocus();
-  const keepTurntable = turntableFocused();
+  const keepTurntable = heldInTurntable();
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
   const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
   patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
-  dockTurntable(document.querySelector<HTMLElement>(".asset-panel [data-turntable][data-model]"), keepTurntable);
+  dockTurntable(turntableSlotOnPage(), keepTurntable);
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1606,6 +1607,7 @@ const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => ti
 function pickInInbox(item: InboxItem | undefined) {
   if (!item) return;
   state.compared = undefined;
+  state.inboxStill = false;
   state.inboxView = 0;
   const params = filters();
   pointAt(params, item);
@@ -1617,10 +1619,7 @@ function setFilter(key: string, value: string | undefined) {
   const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
-  if (key === "type") {
-    params.delete("asset");
-    params.delete("batch");
-  }
+  if (key === "type") for (const opened of ["asset", "batch", "model"]) params.delete(opened);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
   assetsShown = ASSET_PAGE;
@@ -2022,7 +2021,7 @@ const typesOf = (asset: string): ResultType[] => boardRow(asset)?.types ?? ["2d"
 function typeHref(type: ResultType, asset?: string): string {
   const params = filters();
   params.set("type", type);
-  params.delete("stage");
+  for (const opened of ["stage", "model"]) params.delete(opened);
   if (asset) params.set("asset", asset);
   else params.delete("asset");
   return `${location.pathname}?${params}`;
@@ -2267,7 +2266,7 @@ function stepBlock(asset: string, name: string): string {
       : `<p class="muted" role="status">Loading the steps…</p>`;
   const step = stageStepOf(asset, name);
   const files = step?.outputs.length
-    ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a></li>`).join("")}</ul>`
+    ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}</li>`).join("")}</ul>`
     : `<p class="muted">No file yet: this step has not run for this asset.</p>`;
   const made = step?.outputs.find((file) => file.media === "image")?.path ?? step?.outputs[0]?.path;
   return `<div class="asset-step" data-step="${esc(name)}"><h3 class="mono">${esc(name)}</h3>${files}${made ? provenancePanel(made) : ""}
@@ -2276,12 +2275,20 @@ function stepBlock(asset: string, name: string): string {
 
 let heroView: { asset: string; type: ResultType; view?: string } | undefined;
 
+const isShownModel = ({ media, place, url }: StepFile) => media === "model" && place !== "missing" && Boolean(url);
+
+function modelLink(asset: string, { name, path }: StepFile): string {
+  const kept = galleryAsset() === asset ? Object.fromEntries(filters()) : {};
+  const href = routeHref("gallery", { ...kept, type: "3d", asset, model: path });
+  return `<a class="stage-model" data-nav href="${esc(href)}">Show ${esc(name)} in 3D</a>`;
+}
+
 function finishedModel(asset: string): StepFile | undefined {
+  const asked = filters().get("model");
   const path = boardRow(asset)?.model?.model;
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
-  return runs
-    .flatMap((run) => run.steps.flatMap((step) => step.outputs))
-    .findLast((file) => file.path === path && file.place !== "missing" && file.url);
+  const models = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
+  return models.findLast((file) => file.path === asked) ?? models.findLast((file) => file.path === path);
 }
 
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
@@ -2300,7 +2307,7 @@ function assetHero(id: string, current: { view: string; path: string; round: str
     ? `<img decoding="async" width="640" height="640" src="${small(path, 640)}" srcset="${small(path, 320)} 320w, ${small(path, 640)} 640w" sizes="(max-width: 760px) 92vw, 400px" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
   const stage = showsModel
-    ? `<div class="asset-lit turntable" data-turntable data-model="${esc(model.url)}" data-label="${esc(id)}, 3D model"></div>`
+    ? turntableSlot(model.url, id, "turntable-slot")
     : shown
       ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(shown.view)}, round ${esc(shown.round)}, larger">${picture}<span class="tag">${esc(shown.view)} · ${esc(shown.round)}</span></button>`
       : `<span class="asset-lit" data-turntable>${picture}</span>`;
@@ -3115,6 +3122,7 @@ function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   }
   state.inboxView = 0;
+  state.inboxStill = false;
   render();
 }
 
@@ -3248,6 +3256,7 @@ document.addEventListener("click", (event) => {
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
+    if (nav.matches(".stage-model")) heroView = undefined;
     navigate(nav.getAttribute("href") ?? "/");
     return;
   }
@@ -3281,8 +3290,13 @@ document.addEventListener("click", (event) => {
       if (event.detail === 0) compareWith(state.compared?.source === source ? undefined : source);
       return;
     }
+    case "inbox-model":
+      state.compared = undefined;
+      state.inboxStill = false;
+      return render();
     case "inbox-view":
       state.compared = undefined;
+      state.inboxStill = true;
       state.inboxView = Number(target.closest<HTMLElement>("[data-index]")?.dataset.index ?? 0);
       return render();
     case "inbox-approve-images":
@@ -4468,7 +4482,7 @@ function stageTable(report: StepsReport): string {
       .join("")}</tbody></table></div></section>`;
 }
 
-function filesBlock(title: string, files: StepFile[], group: string): string {
+function filesBlock(title: string, files: StepFile[], group: string, asset?: string): string {
   if (!files.length) return "";
   const images = files.filter((f) => f.media === "image" && f.url);
   lightboxGroups[group] = images.map((f) => ({ src: f.url, label: f.name }));
@@ -4476,8 +4490,9 @@ function filesBlock(title: string, files: StepFile[], group: string): string {
     if (f.media === "image" && f.url)
       return `<button class="thumb" data-lightbox="${esc(group)}" data-index="${images.indexOf(f)}" data-place="${f.place}" title="${FILE_PLACE[f.place]}"><img loading="lazy" src="${esc(f.url)}" alt="${esc(f.name)}"><span class="tag">${esc(f.name)} · ${FILE_PLACE[f.place]}</span></button>`;
     const label = `${f.media === "model" ? "3D model" : "file"} · ${f.name} · ${FILE_PLACE[f.place]}`;
+    const turn = asset && isShownModel(f) ? modelLink(asset, f) : "";
     return f.url
-      ? `<a class="btn ghost file" href="${esc(f.url)}" download>${esc(label)}</a>`
+      ? `<a class="btn ghost file" href="${esc(f.url)}" download>${esc(label)}</a>${turn}`
       : `<span class="mono">${esc(label)}</span>`;
   };
   return `<div class="files"><div class="mono note">${title}</div><div class="file-row">${files.map(tile).join("")}</div></div>`;
@@ -4729,7 +4744,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${state.steps?.runner ? failedStepNext(asset, { name: run.batch, standing: state.steps.batches?.find(({ name }) => name === run.batch)?.standing }, step, run.steps) : ""}
-    ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`)}
+    ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`, asset)}
     ${metrics}${checks}${findings}${decisions}${stepDecision(asset, run, step)}${state.steps?.runner && step.kind === "stage" && step.round && step.outputs.length ? rerunButton(asset, step.stage, step.round) : ""}
     ${step.log ? `<details class="log"><summary>Log</summary><pre>${esc(step.log)}</pre></details>` : ""}
   </li>`;
@@ -5429,6 +5444,16 @@ type Picture = { view: string; url: string; path: string };
 type Source = "earlier" | "subject";
 type Listed = { item: InboxItem; label: string };
 
+function outputsToDecide(item: InboxItem): StepFile[] {
+  const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
+  return run?.steps.find((s) => s.kind === "stage" && s.stage === item.stage)?.outputs ?? [];
+}
+
+const modelToDecide = (item: InboxItem) => outputsToDecide(item).findLast(isShownModel);
+
+const turntableSlot = (url: string, asset: string, className: string) =>
+  `<div class="${className}" data-turntable data-model="${esc(url)}" data-label="${esc(asset)}, 3D model"></div>`;
+
 function inboxPictures(item: InboxItem): Picture[] {
   if (item.stage === IMAGE_REVIEW_STAGE) {
     const drawn = [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
@@ -5436,9 +5461,7 @@ function inboxPictures(item: InboxItem): Picture[] {
     );
     return Object.entries(drawn?.views ?? {}).map(([view, file]) => ({ view, url: img(file.path), path: file.path }));
   }
-  const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
-  const made = run?.steps.find((s) => s.kind === "stage" && s.stage === item.stage);
-  return (made?.outputs ?? [])
+  return outputsToDecide(item)
     .filter((file) => file.media === "image" && file.url)
     .map((file) => ({ view: file.name.replace(/\.[^.]+$/, ""), url: file.url, path: file.path }));
 }
@@ -5769,7 +5792,8 @@ function stagePicture(item: InboxItem, pictures: Picture[]): string {
 }
 
 function inboxStage(item: InboxItem, pictures: Picture[]): string {
-  const shown = shownPicture(pictures);
+  const model = state.inboxStill ? undefined : modelToDecide(item);
+  const shown = model ? undefined : shownPicture(pictures);
   const stamp = state.inboxStamped && state.inboxStamp === item.asset ? " show" : "";
   const others = pictures
     .map((p, i) =>
@@ -5779,10 +5803,17 @@ function inboxStage(item: InboxItem, pictures: Picture[]): string {
     )
     .join("");
   const dots =
-    pictures.length > 1
+    pictures.length > (model ? 0 : 1)
       ? `<div class="rv-dots" role="group" aria-label="Views">${pictures.map((p, i) => `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="${esc(p.view)}" aria-pressed="${p === shown}"></button>`).join("")}</div>`
       : "";
-  return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div><span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+  const modelButton =
+    !model && modelToDecide(item)
+      ? `<button type="button" class="btn rv-model" data-action="inbox-model">${icon("prop", "sm")} Turn the 3D model</button>`
+      : "";
+  if (model)
+    return `<div class="rv-stage rv-turns">${turntableSlot(model.url, item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div><span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+    ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
+  return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div>${modelButton}<span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
 }
 
@@ -5791,7 +5822,8 @@ function compareWith(source: Source | undefined) {
   const frame = regions.main.querySelector<HTMLElement>(".rv-shown");
   if (!item || !frame || state.inboxStamp) return;
   state.compared = source && { item: tileKey(item), source };
-  frame.innerHTML = stagePicture(item, inboxPictures(item));
+  const showsModelAlone = !source && frame.closest(".rv-turns");
+  frame.innerHTML = showsModelAlone ? "" : stagePicture(item, inboxPictures(item));
   for (const thumbnail of regions.main.querySelectorAll<HTMLElement>("[data-compare]"))
     thumbnail.setAttribute("aria-pressed", String(thumbnail.dataset.compare === source));
   painted.delete(regions.main);
