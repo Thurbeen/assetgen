@@ -214,13 +214,17 @@ const headers = { "content-type": "application/json" };
 
 export const editedVersion = () => editor.loaded?.version;
 
-export async function loadPipeline(force = false) {
+async function readPipeline(): Promise<PipelineState> {
+  const res = await fetch(`${base}/api/pipeline`);
+  if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
+  return (await res.json()) as PipelineState;
+}
+
+export async function loadPipeline(force = false, known?: PipelineState) {
   if (!force && location.hash === "#limits") editor.open.add("pl-advanced");
   if (!force && location.hash === "#fields-limits") editor.open.add(ALL_LIMITS);
   if (editor.loaded && !force) return;
-  const res = await fetch(`${base}/api/pipeline`);
-  if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
-  const loaded = (await res.json()) as PipelineState;
+  const loaded = known ?? (await readPipeline());
   editor.loaded = loaded;
   if (editor.dirty && loaded.version !== editor.base) editor.changedElsewhere = loaded.version;
   if (!editor.dirty) {

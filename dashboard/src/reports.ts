@@ -11,6 +11,7 @@ export type ReportQuestion = {
   scope: Scope;
   device?: unknown;
   writes: number;
+  query: string;
   known: string[];
 };
 export type ReportAnswer = { id: number } & (
@@ -58,9 +59,13 @@ function startReporter(name: string): Reporter {
 
 export const storeWritten = ({ store }: Config) => writesTo.set(store, (writesTo.get(store) ?? 0) + 1);
 
-type Asking = { known?: string[]; device?: unknown };
+type Asking = { known?: string[]; device?: unknown; query?: string };
 
-export function askReport(name: ReportName, scope: Scope, { known = [], device }: Asking = {}): Promise<Told> {
+export function askReport(
+  name: ReportName,
+  scope: Scope,
+  { known = [], device, query = "" }: Asking = {},
+): Promise<Told> {
   const { store } = scope.config;
   const { worker, asked } = reporters.get(reporterOf(scope.config)) ?? startReporter(reporterOf(scope.config));
   const id = ++questions;
@@ -71,6 +76,7 @@ export function askReport(name: ReportName, scope: Scope, { known = [], device }
       scope: { ...scope, env: { ...scope.env } },
       device,
       known,
+      query,
       writes: writesTo.get(store) ?? 0,
     } satisfies ReportQuestion);
     asked.set(id, { resolve, reject });

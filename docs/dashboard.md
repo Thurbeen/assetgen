@@ -158,6 +158,23 @@ A list beside or under the model gives its triangles, vertices, meshes, material
 
 An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`). Each state's colours are four tokens in `:root` of `web/app.css`, and `test/state-tokens.test.ts` fails on a state rule that has a colour of its own.
 
+### Pipeline page
+
+The page draws what it has first. The track of stages waits for two small reports, and each address is read once per load:
+
+```text
+GET api/summary ──┐
+                  ├─► track, counts, reasons, next decision ─► GET api/workflow/graph?short ─► pictures, estimates
+GET api/pipeline ─┘                                                        │
+                                             a stage opens ─► GET api/workflow/graph?row=STAGE ─► its asset list
+                                             a step opens ──► GET api/workflow/graph?node=STEP ─► its asset list
+                                             your gate opens ─► GET api/steps?state=waiting-for-you&stage=STEP
+```
+
+- The summary carries the counts of each row and the next decision, so a live update moves them without a request. The page reads the short graph again only when an update says something else than what it shows.
+- `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page never reads the whole report.
+- `dashboard/test/pipeline-load-browser.test.ts` holds the page to this on a store of 564 assets: the reports, their bytes, and the settled page.
+
 ## Agents and spend
 
 A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). It is queued either way, and the answer has `estimate` when it would rent. An agent's answer also has `warning` when its own run would be refused a machine: `rentals.agentCap` is checked [when a machine is rented](rental.md#estimates-and-the-agent-cap). A person on the page is asked to confirm with the estimate first.

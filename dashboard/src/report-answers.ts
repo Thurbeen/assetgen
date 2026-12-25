@@ -4,6 +4,7 @@ import type { Config } from "./config.ts";
 import { home } from "./home.ts";
 import { monitor } from "./monitor.ts";
 import { forgetPictureSizes } from "./picture-size.ts";
+import { graphAsked } from "./pipeline-track.ts";
 import { forgetNewestPictures, reviewState } from "./review.ts";
 import {
   changesWithTheClock,
@@ -11,9 +12,9 @@ import {
   nothingRead,
   readingTheStoreOnce,
   steps,
+  stepsAsked,
   type StoreRead,
   workflow,
-  workflowGraph,
 } from "./steps.ts";
 import { signatureOf } from "./store-signature.ts";
 import { tagOf } from "./tag.ts";
@@ -41,9 +42,10 @@ function homePage({ dashboard, config }: Scope) {
 const FROM_THE_STORE = {
   summary: ROUTES["GET /api/summary"],
   "start of one project": ({ config }: Scope) => startOf(config),
-  steps: ROUTES["GET /api/steps"],
+  steps: (scope: Scope, query: URLSearchParams) =>
+    query.size ? stepsAsked(scope.config, query) : ROUTES["GET /api/steps"](scope),
   workflow: ROUTES["GET /api/workflow"],
-  "workflow/graph": ({ config }: Scope) => workflowGraph(config),
+  "workflow/graph": ({ config }: Scope, query: URLSearchParams) => graphAsked(config, query),
   paths: ROUTES["GET /api/paths"],
   board: ROUTES["GET /api/board"],
   inbox: ROUTES["GET /api/inbox"],
@@ -88,8 +90,8 @@ function keptAnswer({ answers }: Kept, name: string, make: () => Answer["body"])
 
 const isFromTheStore = (name: ReportName): name is FromTheStore => Object.hasOwn(FROM_THE_STORE, name);
 
-const answerFromTheStore = (kept: Kept, name: FromTheStore, scope: Scope) =>
-  keptAnswer(kept, name, () => JSON.stringify(FROM_THE_STORE[name](scope)));
+const answerFromTheStore = (kept: Kept, name: FromTheStore, scope: Scope, query = "") =>
+  keptAnswer(kept, `${name}?${query}`, () => JSON.stringify(FROM_THE_STORE[name](scope, new URLSearchParams(query))));
 
 const monitors = new Map<string, { at: number; state: ReturnType<typeof monitor> }>();
 
@@ -108,12 +110,17 @@ function liveUpdate(kept: Kept, scope: Scope, device: unknown): string {
   return `{"summary":${answerFromTheStore(kept, "summary", scope).body},${JSON.stringify(rest).slice(1)}`;
 }
 
-export function answerReport(kept: Kept, name: ReportName, scope: Scope, device?: unknown): Answer {
+export function answerReport(
+  kept: Kept,
+  name: ReportName,
+  scope: Scope,
+  { device, query }: { device?: unknown; query?: string } = {},
+): Answer {
   const isFirstReport = kept.read.reports.size === 0;
   const answer = readingTheStoreOnce(() => {
     if (name === "live") return tagged(liveUpdate(kept, scope, device));
     if (name === "steps, gzipped") return keptAnswer(kept, name, () => gzippedSteps(scope.config));
-    if (isFromTheStore(name)) return answerFromTheStore(kept, name, scope);
+    if (isFromTheStore(name)) return answerFromTheStore(kept, name, scope, query);
     return tagged(JSON.stringify(FROM_THE_MACHINE_TOO[name](scope)));
   }, kept.read);
   if (isFirstReport) kept.at = Date.now();

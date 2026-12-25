@@ -183,11 +183,24 @@ const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));
 
 export const stepsAndBatches = (config: Config) => withBatches(config, reportOf(config), runnerWorksOn(config));
 
+export function stepsAsked(config: Config, query: URLSearchParams) {
+  const report = stepsAndBatches(config);
+  const asksFor = (key: string, value: string) => !query.has(key) || query.has(key, value);
+  const assets = report.assets.filter(({ runs }) =>
+    runs.some(
+      ({ batch, steps }) =>
+        asksFor("batch", batch) && steps.some(({ stage, chip }) => asksFor("stage", stage) && asksFor("state", chip)),
+    ),
+  );
+  const shown = new Set(assets.flatMap(({ runs }) => runs.map(({ batch }) => batch)));
+  return { ...report, assets, batches: report.batches.filter(({ name }) => shown.has(name)) };
+}
+
 export const gzippedSteps = (config: Config): Buffer => gzipSync(JSON.stringify(stepsAndBatches(config)));
 
 const TRAINING_LANES = DEFAULT_WORKFLOW.lanes.filter((lane) => lane.id === "adapters");
 
-function pipelineSpec(config: Config) {
+export function pipelineSpec(config: Config) {
   const spec = workflowSpecOf(pipelineOf(config.store, config.project).pipeline);
   const taken = new Set(spec.lanes.flatMap((lane) => lane.stages));
   const training = TRAINING_LANES.filter(
@@ -236,7 +249,17 @@ function stageToRun(report: StepsReport, node: GraphNode): StageToRun {
 const nodeEstimate = (report: StepsReport, history: History, node: GraphNode) =>
   wouldRun(node) ? { estimate: estimate(history, [stageToRun(report, node)], 1) } : {};
 
-export function workflowGraph(config: Config) {
+type PictureOf = (asset: string) => string | undefined;
+
+function readingEachPictureOnce(config: Config): PictureOf {
+  const pictures = new Map<string, string | undefined>();
+  return (asset) => {
+    if (!pictures.has(asset)) pictures.set(asset, newestPicture(config, asset));
+    return pictures.get(asset);
+  };
+}
+
+export function workflowGraph(config: Config, pictureOf: PictureOf = readingEachPictureOnce(config)) {
   const base = `/p/${config.id}`;
   const runUrl = (asset: string, batch: string) => `${base}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   const flow = workflow(config);
@@ -253,11 +276,6 @@ export function workflowGraph(config: Config) {
     asset.state === "waiting-for-you" && !agentGates.has(node.id)
       ? `${base}/review?asset=${encodeURIComponent(asset.asset)}&batch=${encodeURIComponent(asset.batch)}`
       : runUrl(asset.asset, asset.batch);
-  const pictures = new Map<string, string | undefined>();
-  const pictureOf = (asset: string) => {
-    if (!pictures.has(asset)) pictures.set(asset, newestPicture(config, asset));
-    return pictures.get(asset);
-  };
   return {
     ...graph,
     runner: flow.runner,

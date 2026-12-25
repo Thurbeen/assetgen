@@ -109,6 +109,36 @@ describe("every page draws the configured pipeline", {
     assert.deepEqual(await browser.evaluate<Drawn[]>(drawn(".workflow-simple [data-row]", ".row-label")), want);
   });
 
+  test("the Pipeline page opened from Settings after a save draws the saved stages with no live update", async () => {
+    await browser.send("Network.enable");
+    await browser.send("Network.setBlockedURLs", { urls: ["*/events"] });
+    try {
+      await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
+      await browser.evaluate(
+        `document.querySelector('.pl-row[data-stage="gate-1"] [data-action="pipeline-down"]').click()`,
+      );
+      await browser.until(
+        `document.querySelector('.pl-savebar-text')?.textContent.trim() === 'Unsaved changes'`,
+        "the edit to pass the check",
+      );
+      await browser.evaluate(`document.querySelector('[data-action="pipeline-save"]').click()`);
+      await browser.until(`!document.querySelector('.pl-unsaved')`, "the save");
+      const saved = (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as { pipeline: { stages: Stage[] } };
+      await browser.evaluate(`document.querySelector('a[data-nav][href="/p/orchard/pipeline"]').click()`);
+      await browser.until(`document.querySelector('.workflow-simple [data-row]')`, "the track");
+      await browser.until(
+        `performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/workflow/graph?short'))`,
+        "the pictures of the track",
+      );
+      assert.deepEqual(
+        await browser.evaluate<Drawn[]>(drawn(".workflow-simple [data-row]", ".row-label")),
+        expected(saved.pipeline.stages),
+      );
+    } finally {
+      await browser.send("Network.setBlockedURLs", { urls: [] });
+    }
+  });
+
   test("the workflow page names each stage's compute, gate and storage", async () => {
     await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple [data-row]')");
     const meta = await browser.evaluate<Record<string, string>>(

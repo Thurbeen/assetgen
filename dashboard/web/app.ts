@@ -138,6 +138,31 @@ type Summary = {
   palette: boolean;
   device: boolean;
   counts: Counts;
+  assets: number;
+  neverRun: number;
+  track: Track & { pipelineVersion: number };
+  next?: NextDecision;
+};
+type TrackAsset = { asset: string; url: string; picture?: string };
+type TrackRow = {
+  id: string;
+  outside?: Pick<Stage, "label" | "steps" | "place">;
+  counts: Record<ChipState, number>;
+  blocked: string[];
+  assets: number;
+  percent?: number;
+  slots?: number;
+  silent_since?: string;
+  nodes?: string[];
+  first?: TrackAsset[];
+};
+type Track = { rows: TrackRow[]; running: number; blocked: number; finished: number; firstFinished?: TrackAsset[] };
+type NextDecision = {
+  asset: string;
+  round: string;
+  label: string;
+  views: { view: string; path: string }[];
+  picture?: string;
 };
 type ProjectNames = Pick<Summary, "title" | "projects">;
 type Device = {
@@ -545,6 +570,7 @@ type WorkflowGraph = Omit<GraphData, "nodes"> & {
   nodes: (GraphNodeData & { lane: GraphLane | null })[];
   rentals: { ceiling: number | null; spent: number; remaining: number | null; warning: boolean };
 };
+type ShortGraph = WorkflowGraph & { track: Track };
 type RunFilter = "all" | "review" | "failed" | "running";
 type Pending = {
   bar?: HTMLElement;
@@ -613,7 +639,10 @@ const state = {
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
   stages: undefined as PipelineState | undefined,
+  graph: undefined as ShortGraph | undefined,
   graphNode: undefined as string | undefined,
+  wholeNode: undefined as WorkflowNode | undefined,
+  wholeRow: undefined as { id: string; assets: string[] } | undefined,
   runFilter: "all" as RunFilter,
   runOpen: undefined as string | undefined,
   runAssetsOpen: new Set<string>(),
@@ -735,7 +764,8 @@ const APP_PAGES: Record<AppPage, { path: string; label: string }> = {
   style: { path: "/settings/style", label: "Style" },
 };
 const isAppPage = (r: Route): r is AppPage => Object.hasOwn(APP_PAGES, r);
-const editsPipeline = (r: Route) => r === "pipeline" || r === "workflow" || r === "fields";
+const inPipelineSettings = (r: Route) => r === "pipeline" || r === "fields";
+const editsPipeline = (r: Route) => r === "workflow" || inPipelineSettings(r);
 type Place = { label: string; path: string; icon: IconKey };
 const PLACES = {
   ideas: { label: "Ideas", path: "/ideas", icon: "ideas" },
@@ -953,8 +983,91 @@ async function loadFindings() {
   render();
 }
 
+let pipelineFromBoot: Promise<PipelineState> | undefined;
+let stepsAreOfOneGate = false;
+
+async function loadTrackPage() {
+  const reading = pipelineFromBoot ?? getJson<PipelineState>("/api/pipeline");
+  pipelineFromBoot = undefined;
+  try {
+    const stages = await reading;
+    state.stages = stages;
+    await loadPipeline(editedVersion() !== stages.version, stages);
+    if (state.summary && state.summary.track.pipelineVersion !== stages.version) await loadSummary();
+    render();
+    await loadTrackDetails();
+  } catch (error) {
+    refreshWorkflowSoon();
+    throw error;
+  }
+}
+
+async function loadTrackDetails() {
+  const summary = JSON.stringify(state.summary);
+  mustReadTrackAgain = false;
+  trackShownFor = undefined;
+  const graph = await getJson<ShortGraph>("/api/workflow/graph?short");
+  state.graph = graph;
+  if (!graph.nodes.some(({ id }) => id === state.graphNode)) state.graphNode = undefined;
+  if (!showsSteps() || !state.graphNode) state.wholeNode = undefined;
+  render();
+  await loadOpenPanels();
+  trackShownFor = summary;
+  if (trackIsBehind()) refreshWorkflowSoon();
+}
+
+async function loadOpenPanels() {
+  const stage = filters().get("stage");
+  await Promise.all([
+    showsSteps() && state.graphNode ? loadWholeNode(state.graphNode) : undefined,
+    stage ? loadWholeRow(stage) : undefined,
+    stage ? loadCapabilities().catch(() => undefined) : undefined,
+  ]);
+  render();
+}
+
+function readTrackLater() {
+  mustReadTrackAgain = true;
+  refreshWorkflowSoon();
+}
+
+async function loadWholeRow(id: string) {
+  if (!state.stages || !pickedStage(state.stages)) return;
+  const row = await getJson<{ id: string; assets: string[] }>(`/api/workflow/graph?row=${encodeURIComponent(id)}`);
+  if (filters().get("stage") === id) state.wholeRow = row;
+}
+
+const isOpenStep = (id: string) => route() === "workflow" && state.graphNode === id;
+
+function showOpenStep() {
+  render();
+  if (state.graphNode) loadWholeNode(state.graphNode).then(render, readTrackLater);
+}
+
+async function loadWholeNode(id: string) {
+  const node = await getJson<WorkflowNode>(`/api/workflow/graph?node=${encodeURIComponent(id)}`);
+  if (!isOpenStep(id)) return;
+  state.wholeNode = node;
+  if (node.kind === "user gate") await loadStepsWaitingAt(node);
+}
+
+async function loadStepsWaitingAt({ id, assets }: WorkflowNode) {
+  const stages = new Set(assets.filter((asset) => asset.state === "waiting-for-you").map(({ stage }) => stage));
+  if (!stages.size) return;
+  const asked = new URLSearchParams([["state", "waiting-for-you"], ...[...stages].map((stage) => ["stage", stage])]);
+  const steps = await getJson<StepsReport>(`/api/steps?${asked}`);
+  if (!isOpenStep(id)) return;
+  state.steps = steps;
+  stepsAreOfOneGate = true;
+}
+
 async function loadPage(force: boolean) {
   const r = route();
+  if (r !== "workflow" && stepsAreOfOneGate) {
+    state.steps = undefined;
+    stepsAreOfOneGate = false;
+  }
+  if (r !== "workflow") pipelineFromBoot = undefined;
   void loadTimeline(force);
   void loadAssetVersions(force);
   const inspected = galleryAsset();
@@ -991,14 +1104,6 @@ async function loadPage(force: boolean) {
         () => undefined,
       ),
     ]);
-  if (r === "workflow" && (force || !state.review))
-    void getJson<Review>("/api/review").then(
-      (review) => {
-        state.review = review;
-        render();
-      },
-      () => undefined,
-    );
   await listLoaded;
   if (r === "style" && (force || !state.board))
     void getJson<AssetBoard>("/api/board").then(
@@ -1016,14 +1121,8 @@ async function loadPage(force: boolean) {
     void loadCapabilities().then(redraw, () => undefined);
     await ideasLoaded;
   }
-  if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
-  if (r === "workflow")
-    [state.start, state.stages] = await Promise.all([
-      getJson<StartReport>("/api/start").catch(() => state.start),
-      getJson<PipelineState>("/api/pipeline"),
-      loadInbox().catch(() => undefined),
-      loadCapabilities().catch(() => undefined),
-    ]);
+  if (r === "inbox" || inPipelineSettings(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
+  if (r === "workflow") await loadTrackPage();
   if (r === "inbox")
     [state.review, state.steps, state.workflow] = await Promise.all([
       getJson<Review>("/api/review"),
@@ -1031,8 +1130,6 @@ async function loadPage(force: boolean) {
       getJson<WorkflowGraph>("/api/workflow/graph"),
       loadInbox(),
     ]);
-  if (r === "workflow" && (force || !state.workflow))
-    state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
   if (STEPS_ROUTES.includes(r) && (force || !state.steps)) state.steps = await getJson<StepsReport>("/api/steps");
   const settingsWanted = inSettings(r) && (force || !state.settings);
   await Promise.all([
@@ -1048,7 +1145,7 @@ async function loadPage(force: boolean) {
           },
         )
       : undefined,
-    editsPipeline(r) ? loadPipeline(force) : undefined,
+    inPipelineSettings(r) ? loadPipeline(force) : undefined,
     r === "rental" || r === "fields" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
 }
@@ -3526,8 +3623,10 @@ document.addEventListener("click", (event) => {
     case "start-run-copy":
       return void copyStartCommands(target);
     case "workflow-steps":
+      localStorage.setItem(WORKFLOW_VIEW_KEY, "steps");
+      return showOpenStep();
     case "workflow-simple":
-      localStorage.setItem(WORKFLOW_VIEW_KEY, action === "workflow-steps" ? "steps" : "simple");
+      localStorage.setItem(WORKFLOW_VIEW_KEY, "simple");
       return render();
     case "graph-close": {
       const was = state.graphNode;
@@ -3971,11 +4070,15 @@ function connect() {
   const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
-    const { summary, monitor, device } = JSON.parse((event as MessageEvent).data) as {
+    const { summary, monitor, device, pipelineVersion } = JSON.parse((event as MessageEvent).data) as {
       summary: Summary;
       monitor: Monitor;
       device?: Device;
+      pipelineVersion: number;
     };
+    mustReadTrackAgain ||=
+      state.monitor !== undefined && JSON.stringify(state.monitor.latest) !== JSON.stringify(monitor.latest);
+    newestPipeline = pipelineVersion;
     state.device = device;
     const before = state.summary?.counts;
     state.summary = summary;
@@ -3985,14 +4088,14 @@ function connect() {
     const changed = before
       ? JSON.stringify(before) !== JSON.stringify(summary.counts)
       : !pageLoaded && loadsInFlight === 0;
-    if (changed) {
+    if (changed && route() !== "workflow") {
       const r = route();
       const composing = document.activeElement instanceof HTMLTextAreaElement;
       if (r === "qa") state.findings = undefined;
       if (r === "review" && !composing) state.review = undefined;
       load((r === "all" && !composing) || (ASSET_ROUTES.includes(r) && r !== "all")).catch(() => undefined);
     }
-    refreshWorkflow().catch(() => undefined);
+    void refreshWorkflow();
     if (state.switcherOpen && changed) toggleSwitcher(true);
     const active = document.activeElement;
     const typing =
@@ -4030,31 +4133,33 @@ function connect() {
   };
 }
 
-const opensGate = () => state.workflow?.nodes.find((node) => node.id === state.graphNode)?.kind === "user gate";
-
+const WORKFLOW_RETRY_MS = 5000;
+let workflowRetry: number | undefined;
 let workflowFetching = false;
+let trackShownFor: string | undefined;
+let mustReadTrackAgain = false;
+let newestPipeline: number | undefined;
+
+const pipelineIsBehind = () =>
+  !state.stages || (newestPipeline !== undefined && newestPipeline !== state.stages.version);
+const trackIsBehind = () =>
+  mustReadTrackAgain || pipelineIsBehind() || !state.graph || trackShownFor !== JSON.stringify(state.summary);
+
+function refreshWorkflowSoon() {
+  clearTimeout(workflowRetry);
+  workflowRetry = setTimeout(() => void refreshWorkflow(), WORKFLOW_RETRY_MS);
+}
 
 async function refreshWorkflow() {
+  if (route() !== "workflow" || !trackIsBehind()) return;
   const typing = document.activeElement instanceof HTMLTextAreaElement;
-  if (route() !== "workflow" || document.hidden || typing || state.stepSending || workflowFetching) return;
+  const isBusy = typing || state.stepSending || workflowFetching || loadsInFlight > 0 || !pageLoaded;
+  if (document.hidden || isBusy) return refreshWorkflowSoon();
   workflowFetching = true;
   try {
-    const [graph, report, stages] = await Promise.all([
-      getJson<WorkflowGraph>("/api/workflow/graph"),
-      opensGate() ? getJson<StepsReport>("/api/steps") : Promise.resolve(state.steps),
-      getJson<PipelineState>("/api/pipeline"),
-    ]);
-    const reloadsDraft = stages.version !== editedVersion();
-    if (reloadsDraft) await loadPipeline(true);
-    if (
-      !reloadsDraft &&
-      JSON.stringify([graph, report, stages]) === JSON.stringify([state.workflow, state.steps, state.stages])
-    )
-      return;
-    state.workflow = graph;
-    state.steps = report;
-    state.stages = stages;
-    render();
+    await (pipelineIsBehind() ? loadTrackPage() : loadTrackDetails());
+  } catch {
+    refreshWorkflowSoon();
   } finally {
     workflowFetching = false;
   }
@@ -4062,15 +4167,7 @@ async function refreshWorkflow() {
 
 initGraph((id) => {
   state.graphNode = id;
-  render();
-  if (opensGate())
-    getJson<StepsReport>("/api/steps").then(
-      (report) => {
-        state.steps = report;
-        render();
-      },
-      () => undefined,
-    );
+  showOpenStep();
 });
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initRental({ base: BASE, toast, refresh: render });
@@ -4164,6 +4261,10 @@ async function startWithTheGrid() {
 
 function start() {
   if (onGrid()) return startWithTheGrid();
+  if (route() === "workflow") {
+    pipelineFromBoot = getJson<PipelineState>("/api/pipeline");
+    pipelineFromBoot.catch(() => undefined);
+  }
   connect();
   return Promise.all([addIcons().catch(() => undefined), loadSummary()]).then(onRoute);
 }
@@ -4245,7 +4346,7 @@ const STATUS_TONE: Record<string, string> = { proposed: "wait", sampled: "warn",
 
 const START_STATES: ChipState[] = ["waiting-for-you", "running", "queued", "blocked", "failed", "done"];
 
-function projectState(p: StartProject): string {
+function projectState(p: Pick<StartProject, "id" | "assets" | "neverRun" | "states">): string {
   const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
   if (p.assets === 0)
     return `<p class="start-next">This project has no assets yet, so every stage is empty. <a data-nav href="${ROUTE_PATH.ideas}">Start on Ideas</a>: add what you have, confirm a direction, then create the first assets. Or list them in a batch file and run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
@@ -5217,7 +5318,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
     node.links.gate
       ? `<a class="btn" href="${esc(node.links.gate)}" data-nav>${icon("approve", "sm")} Open the gate</a>`
       : "",
-    `<a class="btn ghost" href="${esc(node.links.review)}" data-nav>${icon("review", "sm")} Show these assets</a>`,
+    `<a class="btn ghost"${node.links.review ? ` href="${esc(node.links.review)}" data-nav` : ""}>${icon("review", "sm")} Show these assets</a>`,
     `<a class="btn ghost" href="${esc(node.links.runs)}" data-nav>${icon("runs", "sm")} Runs</a>`,
   ].join("");
   return `<aside class="card graph-panel" aria-label="Details of ${esc(node.label)}" data-panel="${esc(node.id)}">
@@ -5232,7 +5333,7 @@ function nodePanel(node: WorkflowGraph["nodes"][number]): string {
 }
 
 type WorkflowNode = WorkflowGraph["nodes"][number];
-type StageRow = { stage: Stage; nodes: WorkflowNode[] };
+type StageRow = TrackRow & { stage: Stage };
 
 const WORKFLOW_VIEW_KEY = `workflow-view:${PROJECT_ID}`;
 const SHARED_WORKFLOW_VIEW_KEY = "workflow-view";
@@ -5243,54 +5344,31 @@ if (shared !== null) {
 }
 const showsSteps = () => localStorage.getItem(WORKFLOW_VIEW_KEY) === "steps";
 
-const PLACE_OF_LANE = { home: "local-gpu", rented: "rented-gpu", cpu: "local-cpu" } as const;
+const PICTURES_SHOWN = 3;
 
-function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
-  const all = pipeline.pipeline.stages;
-  const shown = shownStages(all);
-  const rows = new Map<string, StageRow>(shown.map((stage) => [stage.id, { stage, nodes: [] }]));
-  const visibleAtOrBefore = (id: string) => {
-    const at = all.findIndex((stage) => stage.id === id);
-    if (at < 0) return undefined;
-    return (
-      all.slice(0, at + 1).findLast((stage) => stage.board !== false) ?? all.slice(at).find((s) => s.board !== false)
-    );
+function shownTrack(): Track | undefined {
+  const details = state.graph?.track;
+  const track = state.summary?.track ?? details;
+  if (!track || !details) return track;
+  const detailsOf = new Map(details.rows.map((row) => [row.id, row]));
+  return {
+    ...track,
+    firstFinished: details.firstFinished,
+    rows: track.rows.map((row) => ({
+      ...row,
+      nodes: detailsOf.get(row.id)?.nodes,
+      first: detailsOf.get(row.id)?.first,
+    })),
   };
-  for (const node of report.nodes) {
-    const own = node.kind === "user gate" ? node.gate : node.lane?.id;
-    const stage = own ? visibleAtOrBefore(own) : undefined;
-    const key = stage?.id ?? (node.lane ? `outside:${node.lane.id}` : `outside:step:${node.id}`);
-    const row = rows.get(key) ?? {
-      stage: {
-        id: key,
-        label: node.lane?.label ?? node.label,
-        kind: "run",
-        steps: [],
-        ...(node.lane
-          ? { place: PLACE_OF_LANE[node.lane.place] }
-          : node.runs === "rental"
-            ? { place: "rented-gpu" as const }
-            : {}),
-      },
-      nodes: [],
-    };
-    row.nodes.push(node);
-    if (!stage && node.stage && !row.stage.steps.includes(node.stage)) row.stage.steps.push(node.stage);
-    rows.set(key, row);
-  }
-  const drawn = [...rows.values()].filter(
-    (row) => shown.includes(row.stage) || row.nodes.some((node) => !node.planned),
-  );
-  const ownStep = (row: StageRow) => row.stage.id.startsWith("outside:step:");
-  return [...drawn.filter(ownStep), ...drawn.filter((row) => !ownStep(row))];
 }
 
-const countsOf = (row: StageRow) =>
-  Object.fromEntries(
-    CHIP_ORDER.map((name) => [name, row.nodes.reduce((sum, node) => sum + node.counts[name], 0)]),
-  ) as Record<ChipState, number>;
-
-const PICTURES_SHOWN = 3;
+function stageRows({ rows }: Track, pipeline: PipelineState): StageRow[] {
+  const saved = new Map(pipeline.pipeline.stages.map((stage) => [stage.id, stage]));
+  return rows.flatMap((row) => {
+    const stage: Stage | undefined = row.outside ? { id: row.id, kind: "run", ...row.outside } : saved.get(row.id);
+    return stage ? [{ ...row, stage }] : [];
+  });
+}
 
 const picturesOf = new WeakMap<Review, Map<string, Record<string, { path: string }>>>();
 function viewsOf(asset: string): Record<string, { path: string }> {
@@ -5325,41 +5403,26 @@ function pic(asset: string, path = pictureOf(asset), width: 160 | 320 = 160): st
   }</span>`;
 }
 
-type StageAsset = WorkflowNode["assets"][number];
+const RESERVED_PICTURE = `<span class="pic" aria-hidden="true"></span>`;
 
-const assetsAt = (row: StageRow): StageAsset[] =>
-  [...new Map(row.nodes.flatMap((node) => node.assets.map((a) => [a.asset, a] as const))).values()].sort(
-    (a, b) => CHIP_ORDER.indexOf(a.state) - CHIP_ORDER.indexOf(b.state),
-  );
+const picturesOrTheirSpace = (assets: TrackAsset[] | undefined, count: number) =>
+  assets
+    ? assets.map(({ asset, picture }) => pic(asset, picture)).join("")
+    : RESERVED_PICTURE.repeat(Math.min(count, PICTURES_SHOWN));
 
-const uniqueAssets = (rows: StageRow[], chip: ChipState) => [
-  ...new Set(
-    rows.flatMap((row) =>
-      assetsAt(row)
-        .filter((a) => a.state === chip)
-        .map((a) => a.asset),
-    ),
-  ),
-];
+const shelf = (assets: TrackAsset[] | undefined, count: number) =>
+  `<span class="station-pics">${picturesOrTheirSpace(assets, count)}${count > PICTURES_SHOWN ? `<span class="more">+${count - PICTURES_SHOWN}</span>` : ""}</span>`;
 
-const shelf = (assets: string[]) =>
-  `<span class="station-pics">${assets
-    .slice(0, PICTURES_SHOWN)
-    .map((asset) => pic(asset))
-    .join(
-      "",
-    )}${assets.length > PICTURES_SHOWN ? `<span class="more">+${assets.length - PICTURES_SHOWN}</span>` : ""}</span>`;
+function estimateOf({ nodes }: StageRow) {
+  const mine = (state.graph?.nodes ?? []).filter(({ id }) => nodes?.includes(id));
+  return combined(mine.flatMap(({ estimate }) => (estimate ? [estimate] : [])));
+}
 
 function stageRow(row: StageRow, picked: string | undefined): string {
-  const totals = countsOf(row);
-  const count = (name: ChipState) => totals[name];
+  const { stage, slots, percent, blocked: reasons, silent_since: silentSince } = row;
+  const count = (name: ChipState) => row.counts[name];
   const states = CHIP_ORDER.filter((name) => count(name) > 0);
-  const running = row.nodes.flatMap((node) => (node.percent === undefined ? [] : [node.percent]));
-  const percent = running.length ? Math.round(running.reduce((a, b) => a + b, 0) / running.length) : undefined;
-  const reasons = [...new Set(row.nodes.flatMap((node) => node.blocked))];
-  const [silentSince] = row.nodes.flatMap((node) => node.silent_since ?? []).sort();
-  const slots = Math.max(0, ...row.nodes.map((node) => node.slots ?? 0));
-  const capped = slots > 0 && count("running") + count("queued") > 0;
+  const capped = slots !== undefined && count("running") + count("queued") > 0;
   const counts: [ChipState, string][] = states.map((name) => [
     name,
     withPercent(
@@ -5368,15 +5431,12 @@ function stageRow(row: StageRow, picked: string | undefined): string {
     ),
   ]);
   if (capped && count("running") === 0) counts.unshift(["running", `0 of ${slots} running`]);
-  const estimate = combined(row.nodes.flatMap((node) => (node.estimate ? [node.estimate] : [])));
-  const { stage } = row;
+  const estimate = estimateOf(row);
   const gate = stage.kind === "gate";
-  const here = assetsAt(row).map((a) => a.asset);
-  const pickable = !stage.id.startsWith("outside:");
-  const tag = pickable ? "button" : "div";
-  return `<li class="stage-row station${cannotRun(totals) ? " greyed" : ""}${gate ? " is-gate" : ""}" id="stage-${esc(stage.id)}" data-row="${esc(stage.id)}" data-assets="${here.length}">
-    <${tag} class="stage-col"${pickable ? ` type="button" data-action="stage-pick" aria-pressed="${picked === stage.id}"` : ""}${estimate ? ` title="${esc(estimateText(estimate))}"` : ""}>
-    ${shelf(here)}<span class="station-node" aria-hidden="true"></span>
+  const tag = row.outside ? "div" : "button";
+  return `<li class="stage-row station${cannotRun(row.counts) ? " greyed" : ""}${gate ? " is-gate" : ""}" id="stage-${esc(stage.id)}" data-row="${esc(stage.id)}" data-assets="${row.assets}">
+    <${tag} class="stage-col"${row.outside ? "" : ` type="button" data-action="stage-pick" aria-pressed="${picked === stage.id}"`}${estimate ? ` title="${esc(estimateText(estimate))}"` : ""}>
+    ${shelf(row.first, row.assets)}<span class="station-node" aria-hidden="true"></span>
     <b class="row-label">${stageIcon(stage)} ${esc(stage.label)}</b>
     <span class="note row-meta">${esc(stageDoes(stage, state.stages?.places ?? {}))}</span>
     <span class="row-counts">${counts.length ? counts.map(([name, text]) => `<span class="station-count s-${name}" data-state="${name}">${esc(text)}</span>`).join("") : `<span class="station-count">planned</span>`}</span>
@@ -5397,7 +5457,9 @@ function pickStage(id: string | undefined) {
   else params.delete("stage");
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   render();
-  if (params.has("stage") && narrowWindow.matches) scrollTo(0, 0);
+  if (!params.has("stage")) return;
+  loadOpenPanels().catch(readTrackLater);
+  if (narrowWindow.matches) scrollTo(0, 0);
 }
 
 const CONCERN_HREFS = () =>
@@ -5406,14 +5468,16 @@ const CONCERN_HREFS = () =>
   ) as Record<Concern, string>;
 
 function hereNow(row: StageRow | undefined): string {
-  const here = row ? assetsAt(row) : [];
-  if (!here.length) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
-  const pictures = here
-    .slice(0, PICTURES_SHOWN)
-    .map((a) => `<a data-nav href="${esc(a.url)}" aria-label="${esc(a.asset)}: its run">${pic(a.asset)}</a>`)
-    .join("");
-  const all = routeHref("all", { assets: here.map((a) => a.asset).join(",") });
-  return `<div class="stage-here"><span class="station-pics">${pictures}</span><span class="note">${here.length} here now</span><a class="btn ghost" data-nav href="${esc(all)}">See all</a></div>`;
+  if (!row?.assets) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
+  const pictures =
+    row.first
+      ?.map(
+        (a) => `<a data-nav href="${esc(a.url)}" aria-label="${esc(a.asset)}: its run">${pic(a.asset, a.picture)}</a>`,
+      )
+      .join("") ?? picturesOrTheirSpace(undefined, row.assets);
+  const here = state.wholeRow?.id === row.id ? state.wholeRow.assets : undefined;
+  const all = here ? ` data-nav href="${esc(routeHref("all", { assets: here.join(",") }))}"` : "";
+  return `<div class="stage-here"><span class="station-pics">${pictures}</span><span class="note">${row.assets} here now</span><a class="btn ghost"${all}>See all</a></div>`;
 }
 
 function stagePanelFor(pipeline: PipelineState, picked: Stage, rows: StageRow[]): string {
@@ -5430,52 +5494,33 @@ function stagePanelFor(pipeline: PipelineState, picked: Stage, rows: StageRow[])
     status: edit?.status ?? "",
     editable: pipeline.editable,
     here: hereNow(row),
-    now:
-      row && countsOf(row).running > 0
-        ? "runs now"
-        : row && countsOf(row)["waiting-for-you"] > 0
-          ? "waits for you"
-          : "",
+    now: row && row.counts.running > 0 ? "runs now" : row && row.counts["waiting-for-you"] > 0 ? "waits for you" : "",
   });
 }
 
-const nothingWaits = () => state.inbox !== undefined && !state.inbox.groups.some((g) => g.items.length);
+const nothingWaits = () => state.summary !== undefined && !state.summary.next;
 
 function nextDecision(): string {
-  const group = state.inbox?.groups.find((g) => g.items.length);
-  const item = group?.items[0];
+  const next = state.summary?.next;
   const title = `<h3>Your next decision</h3>`;
-  if (!group || !item)
-    return `<section class="next-decision panel is-quiet" aria-label="Your next decision">${title}<p class="note">${state.inbox ? "Nothing waits for you. An asset comes here when it reaches a gate." : "Loading…"}</p></section>`;
-  const waiting = waitingForYou();
-  const views = Object.entries(viewsOf(item.asset));
-  const minis = views
-    .slice(0, 4)
-    .map(([view, v]) => pic(`${item.asset} ${view}`, v.path))
-    .join("");
-  return `<section class="next-decision panel" aria-label="Your next decision">${pic(item.asset, views[0]?.[1].path, 320)}
-    <div class="next-body">${title}<h2>${esc(item.asset)}</h2><p class="note">${esc(group.label)} · round ${esc(item.round)}</p>
+  if (!next)
+    return `<section class="next-decision panel is-quiet" aria-label="Your next decision">${title}<p class="note">${state.summary ? "Nothing waits for you. An asset comes here when it reaches a gate." : "Loading…"}</p></section>`;
+  const minis = next.views.map(({ view, path }) => pic(`${next.asset} ${view}`, path)).join("");
+  return `<section class="next-decision panel" aria-label="Your next decision">${pic(next.asset, next.picture, 320)}
+    <div class="next-body">${title}<h2>${esc(next.asset)}</h2><p class="note">${esc(next.label)} · round ${esc(next.round)}</p>
     ${minis ? `<div class="next-minis">${minis}</div>` : ""}
-    <a class="btn approve big" data-nav href="${esc(routeHref("inbox", { asset: item.asset }))}">Review ${waiting} ${icon("approve", "sm")}</a></div></section>`;
+    <a class="btn approve big" data-nav href="${esc(routeHref("inbox", { asset: next.asset }))}">Review ${waitingForYou()} ${icon("approve", "sm")}</a></div></section>`;
 }
 
-function restPanels(rows: StageRow[]): string {
-  const last = rows.findLast((row) => !row.stage.id.startsWith("outside:"));
-  const finished = last
-    ? assetsAt(last)
-        .filter((a) => a.state === "done")
-        .map((a) => a.asset)
-    : [];
-  const blocked = uniqueAssets(rows, "blocked").length;
+function restPanels({ finished, firstFinished, blocked }: Track): string {
   return `<div class="pipeline-side">
-    <section class="panel" aria-label="Finished"><h3>Finished</h3>${finished.length ? shelf(finished) : `<p class="note">Nothing has finished yet.</p>`}</section>
+    <section class="panel" aria-label="Finished"><h3>Finished</h3>${finished ? shelf(firstFinished, finished) : `<p class="note">Nothing has finished yet.</p>`}</section>
     ${blocked ? `<section class="panel" aria-label="Blocked"><h3>Blocked <span class="mono">${blocked}</span></h3><p class="note">They wait for a rerun or a fix before they move on.</p><a class="btn ghost" data-nav href="${esc(routeHref("gallery", { state: "blocked" }))}">See them in Assets</a></section>` : ""}
   </div>`;
 }
 
-function leadLine(rows: StageRow[]): string {
+function leadLine({ running }: Track): string {
   const waiting = waitingForYou();
-  const running = uniqueAssets(rows, "running").length;
   return `${waiting} ${waiting === 1 ? "asset waits" : "assets wait"} for you. ${running} ${running === 1 ? "is" : "are"} running.`;
 }
 
@@ -6102,41 +6147,46 @@ function inboxView(): string {
   ${agentNote}`;
 }
 
+function stepGraph(): string {
+  const { graph, wholeNode } = state;
+  if (!graph) return waitingFor("queue", "Loading the pipeline…");
+  const short = graph.nodes.find((node) => node.id === state.graphNode);
+  const selected = short && wholeNode?.id === short.id ? { ...wholeNode, ...short, ...listsOf(wholeNode) } : short;
+  return `<div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(graph, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
+}
+
+const listsOf = ({ assets, links }: WorkflowNode) => ({ assets, links });
+
 function workflowView(): string {
-  const report = state.workflow;
   const pipeline = state.stages;
-  const current = state.start?.projects.find((p) => p.id === PROJECT_ID);
+  const { summary } = state;
+  const track = shownTrack();
   const stageCount = pipeline?.pipeline.stages.length;
-  const rows = report && pipeline ? stageRows(report, pipeline) : [];
   const intro = (tools = "") =>
     placeIntro(
-      `pipeline${pipeline ? ` version ${pipeline.version} · ${stageCount} stages` : ""}${current ? ` · ${current.assets} ${current.assets === 1 ? "asset" : "assets"}` : ""}`,
-      report ? leadLine(rows) : "",
+      `pipeline${pipeline ? ` version ${pipeline.version} · ${stageCount} stages` : ""}${summary ? ` · ${summary.assets} ${summary.assets === 1 ? "asset" : "assets"}` : ""}`,
+      track ? leadLine(track) : "",
       tools,
     );
-  if (!report || !pipeline || !state.start) return `${intro()}${waitingFor("queue", "Loading the pipeline…")}`;
+  if (!track || !pipeline) return `${intro()}${waitingFor("queue", "Loading the pipeline…")}`;
   const firstUse =
-    current && (current.assets === 0 || current.neverRun === current.assets)
-      ? `<section class="panel first-use" data-project="${esc(current.id)}">${projectState(current)}</section>`
+    summary && (summary.assets === 0 || summary.neverRun === summary.assets)
+      ? `<section class="panel first-use" data-project="${esc(summary.project.id)}">${projectState({ ...summary, id: summary.project.id, states: summary.counts.states })}</section>`
       : "";
   const steps = showsSteps();
   const toggle = `<button class="btn ghost" id="workflow-toggle" data-action="${steps ? "workflow-simple" : "workflow-steps"}">${steps ? "Show stages" : "Show steps"}</button>`;
-  const tools = `<div class="workflow-tools">${report.nodes.length ? toggle : ""}${pipelineLink()}${startRunButton(nothingWaits() ? "approve" : "ghost")}${steps && report.nodes.length ? graphTools() : ""}</div>`;
-  const notice =
-    report.nodes.length === 0 || report.nodes.some((node) => !node.planned)
-      ? ""
-      : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`;
+  const tools = `<div class="workflow-tools">${toggle}${pipelineLink()}${startRunButton(nothingWaits() ? "approve" : "ghost")}${steps ? graphTools() : ""}</div>`;
+  const notice = track.rows.some(({ assets }) => assets > 0)
+    ? ""
+    : `<p class="mono note">Nothing has run yet: every stage is planned.</p>`;
+  const top = `${intro(tools)}${firstUse}${notice}`;
+  if (steps) return `${top}${stepGraph()}`;
+  const rows = stageRows(track, pipeline);
   const picked = pickedStage(pipeline);
-  const track = `<div class="pipeline-body${picked ? " has-stage" : ""}"><ol class="workflow-simple track" aria-label="Stages" style="--stages: ${rows.length}">${rows
+  return `${top}<div class="pipeline-body${picked ? " has-stage" : ""}"><ol class="workflow-simple track" aria-label="Stages" style="--stages: ${rows.length}">${rows
     .map((row) => stageRow(row, picked?.id))
     .join("")}</ol>
-    <div class="pipeline-lower">${nextDecision()}${picked ? stagePanelFor(pipeline, picked, rows) : restPanels(rows)}</div></div>`;
-  if (!report.nodes.length)
-    return `${intro(tools)}${firstUse}<p class="mono note">No run is in the queue yet.</p>${track}`;
-  if (!steps) return `${intro(tools)}${firstUse}${notice}${track}`;
-  const selected = report.nodes.find((node) => node.id === state.graphNode);
-  return `${intro(tools)}${firstUse}${notice}
-    <div class="workflow-graph${selected ? " with-panel" : ""}">${graphMarkup(report, selected?.id)}${selected ? nodePanel(selected) : ""}</div>`;
+    <div class="pipeline-lower">${nextDecision()}${picked ? stagePanelFor(pipeline, picked, rows) : restPanels(track)}</div></div>`;
 }
 
 async function askWithEstimate(
@@ -6229,6 +6279,11 @@ async function rerunFromHere(button: HTMLElement) {
   );
 }
 
+async function readTrackAgain() {
+  await loadSummary();
+  await loadTrackDetails();
+}
+
 async function sendRunAction(path: string, body: object, done: string) {
   try {
     const res = await fetch(`${BASE}/api/${path}`, {
@@ -6239,8 +6294,8 @@ async function sendRunAction(path: string, body: object, done: string) {
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
     toast(done);
-    state.steps = await getJson<StepsReport>("/api/steps");
-    if (route() === "workflow") state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
+    if (route() === "workflow") await readTrackAgain();
+    else state.steps = await getJson<StepsReport>("/api/steps");
   } catch (error) {
     toast(`Not sent: ${(error as Error).message}`, "error");
   }
@@ -6310,8 +6365,8 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
     forgetNotes(key);
     toast(`${holder.dataset.stage} of ${asset}: design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}`);
+    if (route() === "workflow") return await readTrackAgain();
     state.steps = await getJson<StepsReport>("/api/steps");
-    if (route() === "workflow") state.workflow = await getJson<WorkflowGraph>("/api/workflow/graph");
     state.summary = await getJson<Summary>("/api/summary");
     await loadInbox();
   } catch (error) {

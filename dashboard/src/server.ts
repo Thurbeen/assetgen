@@ -545,8 +545,9 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     const path = scoped ? (scoped[2] ?? "/") : url.pathname;
     if (req.method === "POST") beforeAnswering(res, () => storeWritten(config));
     const scope: Scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(req) };
-    const report = (name: ReportName, headers?: Record<string, string>) =>
-      sendReport(req, res, (known) => askReport(name, scope, { known }), headers);
+    const query = url.searchParams.toString();
+    const report = (name: ReportName, headers?: Record<string, string>, asked = "") =>
+      sendReport(req, res, (known) => askReport(name, scope, { known, query: asked }), headers);
     try {
       if (req.method === "GET" && path === "/api/projects")
         return await answer(res, () => ROUTES["GET /api/projects"](scope));
@@ -641,14 +642,14 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/asset/origin")
         return await answer(res, () => ROUTES["GET /api/asset/origin"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/steps")
-        return acceptsGzip(req)
+        return acceptsGzip(req) && !query
           ? await report("steps, gzipped", { "Content-Encoding": "gzip", Vary: "Accept-Encoding" })
-          : await report("steps", { Vary: "Accept-Encoding" });
+          : await report("steps", { Vary: "Accept-Encoding" }, query);
       if (path === "/api/estimate")
         return await answer(res, () => ROUTES["GET /api/estimate"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/stages/rerun")
         return await answer(res, () => ROUTES["GET /api/stages/rerun"](scope, Object.fromEntries(url.searchParams)));
-      if (path === "/api/workflow/graph") return await report("workflow/graph");
+      if (path === "/api/workflow/graph") return await report("workflow/graph", {}, query);
       if (path === "/api/workflow") return await report("workflow");
       if (path === "/api/pipeline") return await report("pipeline");
       if (path === "/api/board") return await report("board");

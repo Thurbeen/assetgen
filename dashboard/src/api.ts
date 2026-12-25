@@ -54,6 +54,7 @@ import {
   workflow,
   readingTheStoreOnce,
 } from "./steps.ts";
+import { nextDecisionOf, trackOf } from "./pipeline-track.ts";
 
 export type Scope = {
   dashboard: Dashboard;
@@ -90,6 +91,7 @@ function summaryOf(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
   const status = projectStates(config);
+  const queue = inbox(config);
   return {
     ...projects(dashboard),
     project: projectOf(config),
@@ -97,9 +99,11 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     palette: Boolean(config.palette),
     device: Boolean(config.device),
     rentals: status.rentals,
+    assets: status.assets,
+    neverRun: status.neverRun,
     counts: {
       directionsWaiting: directionsWaiting(config),
-      review: inbox(config).total,
+      review: queue.total,
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
       approved: review.approved.length,
@@ -110,6 +114,8 @@ function summaryOf(dashboard: Dashboard, config: Config) {
       runs: runCounts(config),
       states: status.states,
     },
+    track: trackOf(config),
+    next: nextDecisionOf(config, queue, review),
     workflowDigest: createHash("sha1")
       .update(JSON.stringify(workflow(config)))
       .digest("hex")

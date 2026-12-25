@@ -7,8 +7,8 @@ import { signatureOf } from "./store-signature.ts";
 
 const waiting: ReportQuestion[] = [];
 
-function answered({ id, name, scope, device, writes, known }: ReportQuestion, files: string): ReportAnswer {
-  const { body, tag } = answerReport(keptFor(scope, writes, files), name, scope, device);
+function answered({ id, name, scope, device, query, writes, known }: ReportQuestion, files: string): ReportAnswer {
+  const { body, tag } = answerReport(keptFor(scope, writes, files), name, scope, { device, query });
   return known.includes(tag) ? { id, unchanged: tag } : { id, body, tag };
 }
 
