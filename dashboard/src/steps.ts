@@ -87,12 +87,31 @@ function ordered(config: Config, steps: Step[]): Step[] {
 
 const LIVE_REPORT_TTL_MS = 4000;
 const liveReports = new Map<string, { at: number; report: StepsReport }>();
+const sharedRead = new Map<string, StepsReport>();
+let sharingARead = 0;
+
+export function readingTheStoreOnce<T>(work: () => T): T {
+  sharingARead++;
+  try {
+    return work();
+  } finally {
+    if (--sharingARead === 0) sharedRead.clear();
+  }
+}
+
+function readStore(config: Config, now: number): StepsReport {
+  const kept = sharingARead ? sharedRead.get(config.id) : undefined;
+  if (kept) return kept;
+  const report = stepsReport(config.store, now, { findings: config.qa.findings, reviewed: config.qa.reviewed });
+  if (sharingARead) sharedRead.set(config.id, report);
+  return report;
+}
 
 export function reportOf(config: Config): StepsReport {
   const now = Date.now();
   const kept = liveReports.get(config.id);
   if (kept && now - kept.at < LIVE_REPORT_TTL_MS) return kept.report;
-  const report = stepsReport(config.store, now, { findings: config.qa.findings, reviewed: config.qa.reviewed });
+  const report = readStore(config, now);
   if (report.live) liveReports.set(config.id, { at: now, report });
   return report;
 }
