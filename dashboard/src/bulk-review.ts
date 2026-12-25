@@ -7,7 +7,15 @@ import { IMAGE_REVIEW } from "./inbox.ts";
 import { recordDecision, Refused } from "./review.ts";
 import { stageReview } from "./steps.ts";
 
-type Group = { decision: string; round: string; stage: string; assets: string[]; seed?: unknown; try?: unknown };
+type Group = {
+  decision: string;
+  round: string;
+  stage: string;
+  assets: string[];
+  seen?: Record<string, unknown>;
+  seed?: unknown;
+  try?: unknown;
+};
 type Image = { asset: string; round: string; stage: string };
 
 const isText = (value: unknown): value is string => typeof value === "string";
@@ -29,14 +37,16 @@ function requestOf(body: unknown): { groups: Group[]; comment: string } {
 }
 
 const recordOne = (config: Config, group: Group, asset: string, comment: string) => {
-  const { assets: _, ...shared } = group;
+  const { assets: _, seen: seenByAsset, ...shared } = group;
+  const seen = seenByAsset?.[asset];
   return group.stage === IMAGE_REVIEW
     ? recordDecision(config, {
         asset,
         round: group.round,
+        seen,
         ...(group.decision === "approved" ? { decision: "approve" } : { decision: "comment", text: comment }),
       })
-    : stageReview(config, { ...shared, asset, comment });
+    : stageReview(config, { ...shared, asset, comment, seen });
 };
 
 function reasonOf(error: unknown): string {

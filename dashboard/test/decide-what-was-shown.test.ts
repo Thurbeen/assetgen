@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { Browser, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+
+const chromium = findChromium();
+const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
+const ASSETS = Array.from({ length: 20 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
+const NOT_SHOWN = /was drawn again since it was shown/;
+
+type Manifest = { rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }> };
+
+describe("a decision counts only for the files that were on screen", () => {
+  let world: World;
+  let dashboard: { server: ChildProcess; base: string };
+  const unused = [...ASSETS];
+  const nextAsset = () => unused.pop() as string;
+  let size = 64;
+
+  const manifestOf = (asset: string) => join(world.store, asset, "manifest.json");
+  const outputsOf = (asset: string) =>
+    (JSON.parse(readFileSync(manifestOf(asset), "utf8")) as Manifest).rounds.r1?.stages.final?.outputs ?? {};
+  const seenOf = (asset: string) => Object.values(outputsOf(asset)).map((sha) => sha.slice(0, 12));
+  const decided = () => {
+    const file = join(world.store, "_pipeline", "reviews.json");
+    const { entries } = existsSync(file)
+      ? (JSON.parse(readFileSync(file, "utf8")) as { entries: { asset: string }[] })
+      : { entries: [] };
+    return entries.map(({ asset }) => asset);
+  };
+  const drawAgainInPlace = (asset: string) => {
+    const manifest = JSON.parse(readFileSync(manifestOf(asset), "utf8")) as Manifest;
+    const outputs = manifest.rounds.r1?.stages.final?.outputs ?? {};
+    size += 8;
+    for (const file of Object.keys(outputs)) {
+      writeFileSync(join(world.store, asset, file), markedPng(size, size));
+      outputs[file] = createHash("sha256").update(markedPng(size, size)).digest("hex");
+    }
+    writeFileSync(manifestOf(asset), JSON.stringify(manifest));
+  };
+  const send = async (path: string, body: object) => {
+    const answer = await fetch(`${dashboard.base}/p/demo/api/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: dashboard.base },
+      body: JSON.stringify(body),
+    });
+    return { status: answer.status, body: (await answer.json()) as { error?: string; failed?: { error: string }[] } };
+  };
+
+  before(async () => {
+    world = makeWorld();
+    const picture = join(tempDir("shown-pictures"), "cup.png");
+    writeFileSync(picture, markedPng(size, size));
+    const final = stage("final", { gate: "owner", params: { files: [], copies: { "final.png": picture } } });
+    assert.equal(addBatch(world, batch(world, "cups", ASSETS, [final])).code, 0);
+    assert.equal(cli(world, "run").code, 0);
+    const config = join(tempDir("dashboard-shown"), "dashboard.json");
+    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+    dashboard = await startDashboard(["--config", config]);
+  });
+
+  after(() => dashboard?.server.kill());
+
+  for (const decision of ["approved", "redo"])
+    test(`${decision} is refused for a picture drawn again in the same round, and recorded for the shown one`, async () => {
+      const asset = nextAsset();
+      const request = { asset, round: "r1", stage: "final", decision, comment: "thicker handle" };
+      const seen = seenOf(asset);
+      drawAgainInPlace(asset);
+      const refused = await send("stage-reviews", { ...request, seen });
+      assert.equal(refused.status, 409);
+      assert.match(refused.body.error ?? "", NOT_SHOWN);
+      assert.ok(!decided().includes(asset));
+      assert.equal((await send("stage-reviews", { ...request, seen: seenOf(asset) })).status, 200);
+      assert.ok(decided().includes(asset));
+    });
+
+  test("a bulk approval records the shown pictures and names the one drawn again", async () => {
+    const [kept, redrawn] = [nextAsset(), nextAsset()];
+    const seen = { [kept]: seenOf(kept), [redrawn]: seenOf(redrawn) };
+    drawAgainInPlace(redrawn);
+    const { body } = await send("stage-reviews/bulk", {
+      groups: [{ decision: "approved", round: "r1", stage: "final", assets: [kept, redrawn], seen }],
+      comment: "",
+    });
+    assert.equal(body.failed?.length, 1);
+    assert.match(body.failed[0]?.error ?? "", NOT_SHOWN);
+    assert.ok(decided().includes(kept));
+    assert.ok(!decided().includes(redrawn));
+  });
+
+  describe("on the Review page", {
+    skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, () => {
+    let browser: Browser;
+    const SHOWN = "document.querySelector('.inbox-detail h2')?.textContent ?? ''";
+    const HEARS_NOTHING =
+      "window.EventSource = class extends EventTarget { close() {} }; window.setInterval = () => 0;";
+
+    before(async () => {
+      browser = await Browser.launch(chromium as string);
+      await browser.viewport(DESKTOP);
+      await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: HEARS_NOTHING });
+    });
+
+    after(() => browser?.close());
+
+    const open = async (view: "one" | "grid", ready: string) => {
+      const page = `${dashboard.base}/p/demo/review`;
+      await browser.open(page, "document.querySelector('.rv-stage img, .rv-tile img')");
+      await browser.evaluate(`localStorage.setItem("review-mode:demo", "${view}")`);
+      await browser.open(page, ready);
+    };
+
+    test("Approve is not recorded for a picture drawn again unseen, and the new picture is then shown", async () => {
+      await open("one", "document.querySelector('.rv-stage img')?.complete");
+      const asset = await browser.evaluate<string>(SHOWN);
+      const picture = `document.querySelector('.inbox-item[data-asset="${asset}"] img')?.getAttribute('src')`;
+      const before = await browser.evaluate<string>(picture);
+      drawAgainInPlace(asset);
+      await browser.key("a");
+      await browser.until("document.querySelector('.rv-stamp')", "the stamp");
+      await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+      await browser.until(
+        "/not recorded: .*drawn again/.test(document.querySelector('.toast.error')?.textContent)",
+        "the refusal",
+      );
+      assert.ok(!decided().includes(asset));
+      await browser.until(
+        `(${picture} ?? ${JSON.stringify(before)}) !== ${JSON.stringify(before)}`,
+        "the new picture in the list",
+      );
+    });
+
+    describe("while an agent approves a list from the chat", () => {
+      const APPROVE = "document.querySelector('[data-action=step-approve]')";
+      const INBOX_READS =
+        "performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/api/inbox')).length";
+      const ERROR = "document.querySelector('.toast.error')?.textContent ?? ''";
+      let live: Browser;
+
+      before(async () => {
+        live = await Browser.launch(chromium as string);
+        await live.viewport(DESKTOP);
+      });
+      after(() => live?.close());
+
+      const approvedFromTheChat = async (asset: string) => {
+        const reads = await live.evaluate<number>(INBOX_READS);
+        const request = { round: "r1", stage: "final", decision: "approved", comment: "" };
+        assert.equal((await send("stage-reviews", { ...request, asset })).status, 200);
+        await live.until(`${INBOX_READS} > ${reads}`, "the page to read the list again");
+        await sleep(300);
+      };
+      const openOne = async () => {
+        const page = `${dashboard.base}/p/demo/review`;
+        await live.open(page, "document.querySelector('.rv-stage img, .rv-tile img')");
+        await live.evaluate(`localStorage.setItem("review-mode:demo", "one")`);
+        await live.open(page, `document.querySelector('.rv-stage img')?.complete && ${APPROVE}`);
+        await sleep(500);
+        return live.evaluate<string>(SHOWN);
+      };
+      const pressApprove = async () => {
+        const point = await live.evaluate<{ x: number; y: number }>(
+          `(() => { const box = ${APPROVE}.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`,
+        );
+        const mouse = (type: string) =>
+          live.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+        await mouse("mousePressed");
+        return () => mouse("mouseReleased");
+      };
+      const nothingMoreIsRecorded = async (before: string[]) => {
+        await live.evaluate("window.dispatchEvent(new Event('pagehide'))");
+        await sleep(500);
+        assert.deepEqual(decided(), before);
+      };
+
+      for (const [how, decide] of [
+        ["the released click", async (release: () => Promise<unknown>) => void (await release())],
+        ["the A key", async () => live.key("a")],
+      ] as const)
+        test(`${how} on Approve approves no other picture`, async () => {
+          const shown = await openOne();
+          const release = await pressApprove();
+          await approvedFromTheChat(shown);
+          const before = decided();
+          assert.equal(await live.evaluate(SHOWN), shown, "the decided picture is still on screen");
+          await decide(release);
+          await live.until(`${ERROR}.includes("moved on from ${shown}.")`, "the refusal");
+          await nothingMoreIsRecorded(before);
+          await live.evaluate("window.dispatchEvent(new Event('blur'))");
+        });
+
+      test("a redo with its note asks for no other picture", async () => {
+        const shown = await openOne();
+        await live.evaluate(
+          "(() => { const note = document.querySelector('.rv-dock textarea, .step-actions textarea'); note.focus(); note.value = 'a wider base'; note.dispatchEvent(new Event('input', { bubbles: true })); })()",
+        );
+        await approvedFromTheChat(shown);
+        const before = decided();
+        await live.evaluate("document.querySelector('[data-action=step-redo]').click()");
+        await sleep(300);
+        await nothingMoreIsRecorded(before);
+      });
+    });
+
+    test("a grid approval leaves out the picture drawn again unseen", async () => {
+      await open("grid", "document.querySelectorAll('.rv-tile').length > 1");
+      const [kept, redrawn] = await browser.evaluate<string[]>(
+        "[...document.querySelectorAll('.rv-tile')].slice(0, 2).map((tile) => { (tile.matches('[data-action=grid-tile]') ? tile : tile.querySelector('[data-action=grid-tile]')).click(); return tile.dataset.key.split('|')[0]; })",
+      );
+      drawAgainInPlace(redrawn as string);
+      await browser.evaluate("document.querySelector('[data-action=grid-approve]').click()");
+      await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+      await browser.until(
+        "/not recorded: .*drawn again/.test(document.querySelector('.toast.error')?.textContent)",
+        "the refusal",
+      );
+      assert.ok(decided().includes(kept as string));
+      assert.ok(!decided().includes(redrawn as string));
+    });
+  });
+});
