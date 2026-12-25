@@ -107,7 +107,7 @@ weave, dye
 
 `pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The pipeline only gives a path the label of the stage that covers its first step, the step to suggest next, and which gates an agent decides; it never hides a batch.
 
-A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, an owner gate that an agent decides counts as waiting for you, and a job whose runner ended counts as running until the next run. The line of the batch says who it really waits for.
+A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, an owner gate that an agent decides counts as waiting for you, a job whose runner ended counts as running until the next run, and a job that failed stays failed when its batch is stopped, as in `thurcast status`. The line of the batch says who it really waits for.
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 

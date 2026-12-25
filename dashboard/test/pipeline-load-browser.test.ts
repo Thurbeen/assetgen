@@ -217,7 +217,12 @@ describe("one load of the Pipeline page on a large store", {
   test("the settled page and the panel of a stage are the ones on record", async () => {
     await onEveryPage(RECORDER);
     await load();
-    const track = await browser.evaluate<object>(TRACK_PAGE);
+    const track = await browser.evaluate<{ failed: string; stations: { counts: string[] }[] }>(TRACK_PAGE);
+    const failedAtTheSteps = track.stations
+      .flatMap(({ counts }) => counts)
+      .filter((count) => count.startsWith("failed: "))
+      .reduce((sum, count) => sum + Number.parseInt(count.slice("failed: ".length), 10), 0);
+    assert.match(track.failed, new RegExp(`^Failed ${failedAtTheSteps}\\D`));
     await browser.evaluate(`document.querySelector('[data-row="batch-b"] [data-action="stage-pick"]').click()`);
     await settle();
     const stagePanel = await browser.evaluate<object>(STAGE_PANEL);

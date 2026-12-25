@@ -169,7 +169,9 @@ type Track = {
   running: number;
   finished: number;
   blocked: number;
-  problems: number;
+  failed: number;
+  refused: number;
+  problemBatches: number;
   firstProblems: Problem[];
 };
 type PathsReport = { paths: TrackPath[]; answers: { finished: { shown: PathAsset[] } } };
@@ -5414,10 +5416,14 @@ function problemOf({ name, title, standing, reason, failure }: Problem): string 
   return `<p class="problem">${commandName(asset)} ${commandName(step)}<br>${esc(error)}</p>${next}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}`;
 }
 
-function failedPanel({ problems, firstProblems }: Track): string {
-  if (!problems) return "";
-  const more = problems - firstProblems.length;
-  return `<section class="panel" aria-label="Failed"><h3>Failed <span class="mono">${problems}</span></h3>${firstProblems.map(problemOf).join("")}${more > 0 ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.runs}">See ${more} more on Activity</a>` : ""}</section>`;
+function failedPanel({ failed, refused, problemBatches, firstProblems }: Track): string {
+  const heading = Object.entries({ Failed: failed, Refused: refused })
+    .filter(([, count]) => count > 0)
+    .map(([word, count]) => `${word} <span class="mono">${count}</span>`)
+    .join(" ");
+  if (!heading) return "";
+  const more = problemBatches - firstProblems.length;
+  return `<section class="panel" aria-label="Failed"><h3>${heading}</h3>${firstProblems.map(problemOf).join("")}${more > 0 ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.runs}">See ${counted(more, "more batch", "more batches")} on Activity</a>` : ""}</section>`;
 }
 
 const REASONS_SHOWN = 3;
@@ -5427,7 +5433,9 @@ function blockedPanel({ paths, blocked }: Track): string {
   const reasons = paths
     .flatMap(({ steps }) => steps)
     .flatMap((step) => step.blocked.map((reason) => `<li>${commandName(step.name)}: ${esc(reason)}</li>`));
-  return `<section class="panel" aria-label="Blocked"><h3>Blocked <span class="mono">${blocked}</span></h3><p class="note">They wait for a rerun or a fix before they move on.</p>${reasons.length ? `<ul class="blocked-why">${reasons.slice(0, REASONS_SHOWN).join("")}</ul>` : ""}<a class="btn ghost" data-nav href="${esc(routeHref("gallery", { state: "blocked" }))}">See them in Assets</a></section>`;
+  const more = reasons.length - REASONS_SHOWN;
+  const shown = [...reasons.slice(0, REASONS_SHOWN), ...(more > 0 ? [`<li>and ${more} more</li>`] : [])];
+  return `<section class="panel" aria-label="Blocked"><h3>Blocked <span class="mono">${blocked}</span></h3><p class="note">They wait for a rerun or a fix before they move on.</p>${shown.length ? `<ul class="blocked-why">${shown.join("")}</ul>` : ""}<a class="btn ghost" data-nav href="${esc(routeHref("gallery", { state: "blocked" }))}">See them in Assets</a></section>`;
 }
 
 function restPanels(track: Track): string {

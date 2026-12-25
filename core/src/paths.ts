@@ -173,7 +173,9 @@ function groupsOf(batches: Batch[]): Batch[][] {
 }
 
 function jobState({ run, step }: Pick<Row, "run" | "step">) {
-  const chips = run.steps.filter(({ stage }) => stage === step.stage).map(({ chip }) => chip);
+  const here = run.steps.filter(({ stage }) => stage === step.stage);
+  if (here.some(({ state }) => state === "failed")) return "failed";
+  const chips = here.map(({ chip }) => chip);
   return STATE_ORDER.find((state) => chips.includes(state)) ?? step.chip;
 }
 

@@ -171,10 +171,18 @@ GET api/pipeline ─┘                                                │
 
 - **A line of steps** per [path](pipeline.md#paths), in the order of their `needs`. With several paths each line has its label above it, and `no approval asked` beside the label when none of its steps has an owner gate. A step shows up to three assets, where its jobs ran, its counts, why it is blocked and since when a rented machine gives no answer. A step with an owner gate is marked as a gate and counts what waits for you. A step is dim when it is blocked and none of its jobs ran.
 - **Your next decision**: the first asset of the Review queue with its picture, and the button that opens Review.
-- **Finished**, **Failed** and **Blocked**. Failed says which job failed, why and what happens next. Blocked gives each step's reason.
+- **Finished**, **Failed** and **Blocked**. Failed counts the failed jobs, as the steps and `thurcast status` do, and says which job failed, why and what happens next. A batch that was refused is counted beside it as Refused. Blocked gives each step's reason.
 - **The stage panel**: a step that a stage of the saved pipeline covers opens that stage's settings. Its save is the next version of the pipeline.
 
 Edit stages opens Settings › Pipeline. On a phone in portrait the steps are stacked.
+
+Three facts are not on this page. A command shows each:
+
+| Fact | Where it is |
+| --- | --- |
+| The rounds of an [adapter loop](adapters.md): the kept one and the approvals to the next | `node core/src/cli.ts adapters --store STORE`. The batch of a round is on Activity like any batch. |
+| What a stage would cost | `thurcast estimate only ASSET STAGE` for one asset, `thurcast batch run --dry-run` for all that would start. On the page, Run only this stage asks with the estimate. |
+| How many jobs of a step this machine runs at once | `slots` of each step in `thurcast run list --json`. The running jobs are counted on the step and in `thurcast board show`. |
 
 - The summary carries `track`: the lines with the counts and reasons of each step, and the first failures. It also carries the next decision, so a live update moves them without a request. The page reads `GET api/paths`, the report `thurcast board show` prints, again only when an update says something else than what it shows.
 - `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page does not read it.

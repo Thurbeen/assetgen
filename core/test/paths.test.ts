@@ -194,6 +194,26 @@ describe("a step says whether any of its jobs ran", () => {
   });
 });
 
+describe("a job that failed in a batch stopped later", () => {
+  test("is failed at its step, as in the list of failures, and what waits for it is blocked by the stop", () => {
+    const world = makeWorld();
+    const broken = { id: "chest", kind: "prop", params: { fold: { fail: "a hole" } } };
+    const stages = [stage("fold", { params: { files: ["a.png"] } }), stage("crease", { needs: ["fold"] })];
+    assert.equal(addBatch(world, batch(world, "boxes", ["crate", broken], stages)).code, 0);
+    cli(world, "run");
+    assert.equal(cli(world, "stop", "--batch", "boxes", "--reason", "wrong size").code, 0);
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    assert.deepEqual(
+      paths[0]?.steps.map(({ counts, blocked }) => [counts.failed, counts.blocked, blocked]),
+      [
+        [1, 0, []],
+        [0, 1, ["wrong size"]],
+      ],
+    );
+    assert.equal(answers.failed, 1);
+  });
+});
+
 describe("the steps of a path follow their needs", () => {
   let world: World;
   const report = () => stepsReport(world.store);

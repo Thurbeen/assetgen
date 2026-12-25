@@ -15,7 +15,9 @@ export type Track = {
   running: number;
   finished: number;
   blocked: number;
-  problems: number;
+  failed: number;
+  refused: number;
+  problemBatches: number;
   firstProblems: Problem[];
 };
 type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure">;
@@ -26,11 +28,11 @@ const trackStep = ({ needs: _needs, shown: _shown, ...step }: PathStep): TrackSt
 
 const isProblem = ({ failure, standing }: PathBatch) => failure !== undefined || standing === "refused";
 
-const problemOf = ({ name, title, standing, reason, failure }: PathBatch): Problem => ({
+export const problemOf = ({ name, title, standing, reason, failure }: Problem): Problem => ({
   name,
   title,
   standing,
-  reason,
+  ...(reason === undefined ? {} : { reason: firstLine(reason) }),
   ...(failure ? { failure: { ...failure, error: firstLine(failure.error) } } : {}),
 });
 
@@ -51,7 +53,9 @@ export function trackOf(config: Config): Track {
     running: answers.running.jobs,
     finished: answers.finished.assets,
     blocked: answers.blocked,
-    problems: problems.length,
+    failed: answers.failed,
+    refused: problems.filter(({ failure }) => !failure).length,
+    problemBatches: problems.length,
     firstProblems: problems.slice(0, PROBLEMS_SHOWN).map(problemOf),
   };
 }

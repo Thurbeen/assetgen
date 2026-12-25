@@ -2,23 +2,35 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
+import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { problemOf } from "../src/pipeline-track.ts";
+import { thurcast } from "./command-support.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 
 type Step = { name: string; counts: Record<string, number>; blocked: string[]; shown?: { asset: string }[] };
 type Paths = { paths: { steps: Step[] }[] };
-type Track = Paths & { problems: number; firstProblems: { name: string; failure: { asset: string; error: string } }[] };
+type Track = Paths & {
+  failed: number;
+  refused: number;
+  firstProblems: { name: string; failure: { asset: string; error: string } }[];
+};
 type Steps = { assets: { id: string; runs: { batch: string }[] }[]; batches: { name: string }[] };
 
 let dashboard: RunningDashboard;
+let config: string;
+let world: World;
 
 before(async () => {
-  const world = makeWorld();
+  world = makeWorld();
   const cracks = { id: "chest", kind: "prop", params: { fold: { fail: "the mesh has a hole" } } };
   addBatch(world, batch(world, "mugs-1", ["mug", "jug"], [stage("concept", { gate: "owner" })]));
-  addBatch(world, batch(world, "boxes-1", ["crate", cracks], [stage("fold"), stage("crease", { needs: ["fold"] })]));
+  const alsoCracks = { ...cracks, id: "trunk" };
+  addBatch(
+    world,
+    batch(world, "boxes-1", ["crate", cracks, alsoCracks], [stage("fold"), stage("crease", { needs: ["fold"] })]),
+  );
   cli(world, "run");
-  const config = join(tempDir("dashboard-track"), "dashboard.json");
+  config = join(tempDir("dashboard-track"), "dashboard.json");
   writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
   dashboard = await startDashboard(["--config", config]);
 });
@@ -32,17 +44,32 @@ const named = ({ assets }: Steps) => assets.map(({ id }) => id).sort();
 
 test("the summary says what the track, the next decision and the first use show", async () => {
   const summary = await read<{ assets: number; neverRun: number; track: Track; next: { asset: string } }>("summary");
-  assert.deepEqual([summary.assets, summary.neverRun, summary.next.asset], [4, 0, "mug"]);
+  assert.deepEqual([summary.assets, summary.neverRun, summary.next.asset], [5, 0, "mug"]);
   const steps = stepsOf(summary.track);
-  assert.equal(steps.get("fold")?.counts.failed, 1);
+  assert.equal(steps.get("fold")?.counts.failed, 2);
   assert.deepEqual(steps.get("crease")?.blocked, ["fold is not produced yet"]);
   assert.equal(steps.get("concept")?.counts["waiting-for-you"], 2);
   assert.ok([...steps.values()].every(({ shown }) => shown === undefined));
   const [problem] = summary.track.firstProblems;
   assert.deepEqual(
-    [summary.track.problems, problem?.name, problem?.failure.asset, problem?.failure.error],
-    [1, "boxes-1", "chest", "the mesh has a hole"],
+    [summary.track.failed, summary.track.refused, problem?.name, problem?.failure.asset, problem?.failure.error],
+    [2, 0, "boxes-1", "chest", "the mesh has a hole"],
   );
+});
+
+test("the track counts the failed jobs that thurcast status lists", async () => {
+  const { track } = await read<{ track: Track }>("summary");
+  const status = JSON.parse(thurcast({ world, config }, "status").stdout) as { failed: unknown[] };
+  assert.equal(track.failed, status.failed.length);
+  const atTheSteps = [...stepsOf(track).values()].reduce((sum, { counts }) => sum + (counts["failed"] ?? 0), 0);
+  assert.equal(track.failed, atTheSteps);
+});
+
+test("a live update carries only the first line of a refusal and of an error", () => {
+  const refused = { name: "rugs-1", standing: "refused", reason: "the loom is broken\n  at the shed" } as const;
+  assert.equal(problemOf(refused).reason, "the loom is broken");
+  const failure = { asset: "mat", step: "weave", kind: "stage", error: "a hole\n  in row 3", others: 0 } as const;
+  assert.equal(problemOf({ ...refused, failure }).failure?.error, "a hole");
 });
 
 test("the paths name the few assets the track draws, and a stage in full names them all", async () => {
@@ -57,12 +84,16 @@ test("the paths name the few assets the track draws, and a stage in full names t
 
 test("the steps can be asked by step name, batch and state", async () => {
   const failed = await read<Steps>("steps?stage=fold&state=failed");
-  assert.deepEqual(named(failed), ["chest"]);
+  assert.deepEqual(named(failed), ["chest", "trunk"]);
   assert.deepEqual(
     failed.batches.map(({ name }) => name),
     ["boxes-1"],
   );
-  assert.deepEqual(named(await read<Steps>("steps?stage=fold&stage=crease&batch=boxes-1")), ["chest", "crate"]);
+  assert.deepEqual(named(await read<Steps>("steps?stage=fold&stage=crease&batch=boxes-1")), [
+    "chest",
+    "crate",
+    "trunk",
+  ]);
   assert.deepEqual(named(await read<Steps>("steps?stage=fold&batch=mugs-1")), []);
   assert.deepEqual(named(await read<Steps>("steps?state=waiting-for-you")), ["jug", "mug"]);
 });

@@ -300,8 +300,8 @@ describe("the Pipeline page is drawn from the batches", {
         "window.EventSource = class extends EventTarget { constructor() { super(); window.live = this; } close() {} };",
     });
     const update = JSON.parse(await firstUpdate());
-    const send = (problems: object[]) => {
-      const track = { ...update.summary.track, problems: problems.length, firstProblems: problems };
+    const send = (counts: { failed: number; refused: number }, problems: object[]) => {
+      const track = { ...update.summary.track, ...counts, firstProblems: problems };
       const data = JSON.stringify({ ...update, summary: { ...update.summary, track } });
       return browser.evaluate(
         `window.live.dispatchEvent(new MessageEvent("update", { data: ${JSON.stringify(data)} })); true`,
@@ -311,10 +311,42 @@ describe("the Pipeline page is drawn from the batches", {
     try {
       await open();
       assert.match(await failed(), /the mesh has a hole/);
-      await send([{ name: "rugs-1", title: "Winter rugs", standing: "refused", reason: "the loom is broken" }]);
-      assert.equal(await failed(), "Failed 1Winter rugs was refused: the loom is broken");
-      await send([]);
+      const refusal = { name: "rugs-1", title: "Winter rugs", standing: "refused", reason: "the loom is broken" };
+      await send({ failed: 0, refused: 1 }, [refusal]);
+      assert.equal(await failed(), "Refused 1Winter rugs was refused: the loom is broken");
+      const failure = { asset: "chest", step: "fold", kind: "stage", error: "the mesh has a hole", others: 5 };
+      await send({ failed: 6, refused: 1 }, [{ name: "boxes-1", standing: "failed", failure }, refusal]);
+      assert.match(await failed(), /^Failed 6 Refused 1\s*chest fold.*5 other failures in this batch/);
+      await send({ failed: 0, refused: 0 }, []);
       assert.equal(await failed(), "");
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
+  test("the reasons of the blocked steps end with how many more there are", async () => {
+    await browser.viewport(VIEWPORTS[0]);
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `const send = window.fetch;
+        window.EventSource = class extends EventTarget { close() {} };
+        window.fetch = async (...args) => {
+          const res = await send(...args);
+          if (!String(args[0]).endsWith("/api/summary")) return res;
+          const summary = await res.json();
+          const [first, ...rest] = summary.track.paths.flatMap(({ steps }) => steps);
+          first.blocked = ["a", "b", "c", "d", "e"];
+          for (const step of rest) step.blocked = [];
+          return new Response(JSON.stringify(summary));
+        };`,
+    });
+    try {
+      await open();
+      assert.deepEqual(
+        await browser.evaluate<string[]>(
+          `[...document.querySelectorAll('.blocked-why li')].map((line) => line.textContent.split(": ").at(-1))`,
+        ),
+        ["a", "b", "c", "and 2 more"],
+      );
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     }
