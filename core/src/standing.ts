@@ -309,7 +309,7 @@ export const heldIn = (report: object, store: string): Set<string> =>
 
 const asksNoApproval = (steps: ReportStep[]) => steps.length > 0 && steps.every((step) => step.gate !== "owner");
 
-const firstToRead = (a: BatchRow, b: BatchRow) =>
+export const firstToRead = (a: Pick<BatchRow, "standing">, b: Pick<BatchRow, "standing">) =>
   STANDING_ORDER.indexOf(a.standing) - STANDING_ORDER.indexOf(b.standing);
 
 export function everyBatch(report: StandingReport, runnerWorks: boolean, held: Set<string>): BatchRow[] {

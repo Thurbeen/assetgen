@@ -38,6 +38,8 @@ describe("a decision in a batch whose step a later batch does again", () => {
     const { paths, answers } = answer<PathsReport>(at, "board", "show");
     assert.equal(answers.waitingForYou, 1);
     assert.equal(paths[0]?.batches.find(({ name }) => name === "old")?.standing, "waiting for you");
+    assert.deepEqual(answers.next, { batch: "old", standing: "waiting for you" });
+    assert.match(lines(at, "board", "show"), /^ {4}old {2}waiting for you, .*1 done again in a later batch$/m);
   });
 
   test("two batches that share one finished job ask for one decision", () => {

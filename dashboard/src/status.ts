@@ -287,7 +287,7 @@ function batchLine({
     cost > 0 && usd(cost),
     starter && `started by ${starter}`,
     reason,
-    redone && "done again in a later batch",
+    redone !== undefined && `${redone} done again in a later batch`,
   )}`;
 }
 

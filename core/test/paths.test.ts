@@ -6,7 +6,7 @@ import { pathsOf } from "../src/paths.ts";
 import type { Pipeline } from "../src/pipeline.ts";
 import { HELD_FOR_RELEASE, queueOnHold } from "../src/runner/hold.ts";
 import { stepsReport } from "../src/steps.ts";
-import { addBatch, batch, cli, makeWorld, stage, type World } from "./runner/support.ts";
+import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
 const add = (world: World, ...[name, assets, stages, more]: [string, string[], ReturnType<typeof stage>[], object?]) =>
   assert.equal(addBatch(world, batch(world, name, assets, stages, more)).code, 0);
@@ -184,6 +184,42 @@ describe("a path keeps every batch", () => {
     assert.equal(batchWhen(false)?.standing, "ready to start");
   });
 
+  test("a batch of which a later batch redoes one asset still says what it waits for", () => {
+    const world = makeWorld();
+    const draws = (file: string) => stage("draw", { gate: "owner", params: { files: [file] } });
+    add(world, "pair", ["urn", "crate"], [draws("a.png")]);
+    cli(world, "run");
+    const outputs = readManifestJson(world, "crate").rounds.r1?.stages["draw"]?.outputs ?? {};
+    review(world, [{ asset: "crate", stage: "draw", decision: "approved", outputs }]);
+    add(world, "redraw", ["urn"], [draws("b.png")], { round: "r2" });
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    assert.deepEqual(
+      paths[0]?.batches.map(({ name, standing, done, total, redone }) => [name, standing, done, total, redone]),
+      [
+        ["pair", "waiting for you", 2, 2, 1],
+        ["redraw", "ready to start", 0, 1, undefined],
+      ],
+    );
+    assert.deepEqual(answers.next, { batch: "pair", standing: "waiting for you" });
+  });
+
+  test("a redo queued behind the running job is ready to start", () => {
+    const world = makeWorld();
+    add(world, "works", ["urn"], [stage("draw")]);
+    add(world, "behind", ["urn"], [stage("draw", { params: { files: ["b.png"] } })], { round: "r2" });
+    const report = stepsReport(world.store);
+    const step = report.assets[0]?.runs[0]?.steps[0];
+    assert.ok(step);
+    step.state = "running";
+    assert.deepEqual(
+      pathsOf(report).paths[0]?.batches.map(({ name, standing, total }) => [name, standing, total]),
+      [
+        ["works", "running", 1],
+        ["behind", "ready to start", 1],
+      ],
+    );
+  });
+
   test("a batch held for release is on hold", () => {
     const world = makeWorld();
     queueOnHold(world.store, batch(world, "later", ["urn"], [stage("draw")]), "later.json");
@@ -208,7 +244,7 @@ describe("a path keeps every batch", () => {
     assert.deepEqual(
       paths[0]?.batches.map(({ name, standing, done, total, redone }) => [name, standing, done, total, redone]),
       [
-        ["first", "failed", 0, 1, true],
+        ["first", "failed", 0, 1, 1],
         ["again", "done", 1, 1, undefined],
       ],
     );
