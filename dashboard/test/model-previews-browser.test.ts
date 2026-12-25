@@ -92,7 +92,11 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       await browser.evaluate(`${tile(BROKEN)}.scrollIntoView()`);
       await browser.until(`${says(tile(BROKEN))}.includes('holds no mesh')`, "the reason of the broken model", 20_000);
       await browser.evaluate(`${tile(ADDED)}.scrollIntoView()`);
-      await browser.until(`${source(tile(ADDED))}?.includes('&still=')`, "the still of the added model", 20_000);
+      await browser.until(
+        `${source(tile(ADDED))}?.includes('&still=') && ${isDrawn(tile(ADDED))}`,
+        "the still of the added model",
+        20_000,
+      );
       const silent = `[...document.querySelectorAll('.asset-tile')].filter((one) => !one.querySelector('img') && !one.querySelector('.preview-says')).length`;
       assert.equal(await browser.evaluate(silent), 0);
       await shoot("assets-after");
