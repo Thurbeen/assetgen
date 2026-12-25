@@ -9,20 +9,15 @@ type Mode = "agent" | "new-seed" | "settings";
 type Subject = { assets: string[]; version?: string };
 type Draft = Subject & { comment: string; mode: Mode; from: string; edits: Edits };
 type Request = { id: string; assets: string[]; comment: string; asked_at: string; state: string };
-type Queued = { title: string; state: string; warning?: string };
+type Queued = { batch: string; title: string; state: string; warning?: string };
 type Answer = { assets?: { asset: string; version: number }[]; batches?: Queued[]; error?: string };
-type RunPlan = {
-  batches: number;
-  stages: { assets: string[] }[];
-  rental: { projected: number } | null;
-  refused: string | null;
-};
 type Outcome = { said: string; tone?: string; opens?: "activity" };
 
 const HEADING = "regenerate-heading";
 const SETTLES_MS = 300;
 const LONG_MESSAGE_MS = 15_000;
 const FOLLOWS_EVERY_MS = 3000;
+const FOLLOWS_FOR_MS = 30 * 60 * 1000;
 const LOST_ANSWER =
   "The dashboard gave no answer. It may have been recorded: look at the asset and at Activity before you try again.";
 
@@ -321,25 +316,28 @@ const recordedText = (assets: string[], comment: string): Outcome => ({
   said: `Request recorded for ${listed(assets)}: “${comment}”. Nothing runs. It is on the page of ${assets.length === 1 ? "the asset" : "each asset"} until your agent answers it.`,
 });
 
-async function whyNotStarted(assets: string[], batches: number): Promise<string | undefined> {
-  const read = await post<RunPlan>("/api/runs/start", { dry_run: true });
-  if ("refused" in read) return read.refused;
-  const { refused, rental, stages, batches: ready } = read.answer;
-  if (refused) return refused;
-  if ((rental?.projected ?? 0) > 0) return "the next run would rent a GPU, so start it yourself";
-  const startsOnlyThese = ready === batches && stages.every((stage) => stage.assets.every((id) => assets.includes(id)));
-  if (!startsOnlyThese) return "the next run would start other work too, so start it yourself";
-  const started = await post("/api/runs/start", {});
+async function whyNotStarted(batches: Queued[]): Promise<string | undefined> {
+  const [only, ...others] = batches;
+  if (!only || others.length) return "the assets have different steps, so start the run yourself";
+  const started = await post("/api/runs/start", { batch: only.batch });
   return "refused" in started ? started.refused : undefined;
 }
 
-const followed = new Map<string, { version: number; read: string }>();
+const followed = new Map<string, { version: number; read: string; until: number }>();
 let following: number | undefined;
+
+function stopFollowing(asset: string) {
+  followed.delete(asset);
+  if (followed.size) return;
+  clearInterval(following);
+  following = undefined;
+}
 
 async function followTheShownAsset() {
   const asset = shownAsset();
   const awaited = asset === null ? undefined : followed.get(asset);
   if (asset === null || !awaited || document.hidden) return;
+  if (Date.now() > awaited.until) return stopFollowing(asset);
   const res = await fetch(`${base}/api/asset-steps?asset=${encodeURIComponent(asset)}`);
   if (!res.ok) return;
   const read = await res.text();
@@ -349,14 +347,12 @@ async function followTheShownAsset() {
     followed.set(asset, { ...awaited, read });
     return refresh();
   }
-  followed.delete(asset);
-  if (followed.size) return;
-  clearInterval(following);
-  following = undefined;
+  stopFollowing(asset);
 }
 
 function follow(assets: { asset: string; version: number }[]) {
-  for (const { asset, version } of assets) followed.set(asset, { version, read: "" });
+  const until = Date.now() + FOLLOWS_FOR_MS;
+  for (const { asset, version } of assets) followed.set(asset, { version, read: "", until });
   following ??= window.setInterval(() => void followTheShownAsset().catch(() => undefined), FOLLOWS_EVERY_MS);
 }
 
@@ -371,12 +367,8 @@ async function queuedText({ assets = [], batches = [] }: Answer, mayStart: boole
       opens: "activity",
     };
   }
-  const why = mayStart
-    ? await whyNotStarted(
-        assets.map(({ asset }) => asset),
-        batches.length,
-      )
-    : "a step may rent a GPU, so start the run yourself";
+  if (mayStart) notify(`${versions}: queued, starting…`);
+  const why = mayStart ? await whyNotStarted(batches) : "a step may rent a GPU, so start the run yourself";
   if (!why) follow(assets);
   return why
     ? { said: `${versions}: queued, not started: ${why}.${warnings}`, opens: "activity" }

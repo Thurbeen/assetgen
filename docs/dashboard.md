@@ -131,7 +131,7 @@ On Assets, an asset opens over the whole window: its picture, or its finished mo
 
 **Start from** keeps the steps before the one you pick. The plan says for each step whether it runs again, is kept, waits or cannot be repeated, with the reason, and where it runs. For several assets the cost is on top and the plan of each asset is folded.
 
-When a step rents a GPU, the plan shows the expected cost and the limits, and the button reads **Queue on hold**. Nothing is rented until you release the batch on Activity and start a run. A new version that rents nothing starts only when no other work is ready to start; otherwise it stays queued and the page says why. Nothing is approved: every result waits for its review.
+When a step rents a GPU, the plan shows the expected cost and the limits, and the button reads **Queue on hold**. Nothing is rented until you release the batch on Activity and start a run. A new version that rents nothing starts alone: other batches in the queue stay there. It stays queued, and the page says why, when another run works on the store, when a step may rent a GPU, or when several assets with different steps need a batch each. Nothing is approved: every result waits for its review.
 
 `Escape` closes the sheet and keeps what you typed until you leave the page or open the sheet for other assets. An open request shows as a line on the asset, and **Withdraw** closes it. Only a person can send from the sheet or withdraw: the page uses `POST /api/regenerate` and `POST /api/regenerate/dismiss`, and both refuse an agent.
 

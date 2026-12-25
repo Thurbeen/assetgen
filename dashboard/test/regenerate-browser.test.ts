@@ -127,6 +127,9 @@ describe("Regenerate, on the asset page and on the list", {
     answer(at, "batch", "add", fileOf("b.json", batch(at.world, "pots-1", ["teapot"], [concept])));
     answer(at, "batch", "run", "pots-1");
     answer(at, "asset", "add-model", "teapot", modelFile("one"), "--still", pictureFile("still", [9, 9, 9]));
+    const waits = stage("picture", { gate: "owner", params: { seed: 1 } });
+    answer(at, "batch", "add", fileOf("b.json", batch(at.world, "stoves-1", ["stove"], [waits])));
+    answer(at, "batch", "run", "stoves-1");
     page = await pageOn(at);
   });
 
@@ -318,7 +321,7 @@ describe("Regenerate, on the asset page and on the list", {
     assert.deepEqual(requestFor(at, "horn"), []);
   });
 
-  test("a new version is queued and not started when a run would start other work too", async () => {
+  test("only the new version starts, and other work in the queue stays there", async () => {
     const { at, browser } = page;
     const other = batch(at.world, "other-1", ["ladle"], [stage("picture", { params: { seed: 1 } })]);
     answer(at, "batch", "add", fileOf("b.json", other));
@@ -329,10 +332,18 @@ describe("Regenerate, on the asset page and on the list", {
     await confirmSays(page, "Regenerate now");
     await confirm(page);
     await closed(page);
-    await browser.until(TOASTS, "what happened");
-    assert.match(await browser.evaluate(TOASTS), /Version 2 of horn: queued, not started: .*other work/);
+    await browser.until(`${VERSIONS}.includes('Version 2')`, "the new version", RUN_ENDS_MS);
     const states = Object.fromEntries(queuedIn(at).map(({ name, state }) => [name, state]));
     assert.equal(states["other-1"], "queued");
+  });
+
+  test("beside a waiting review, Regenerate is never the coral control", async () => {
+    const { browser } = page;
+    await openAsset(page, "stove");
+    await browser.until(`document.querySelector('.asset-bar a[href*="review"]')`, "the link to the review");
+    const look = `document.querySelector('${CONTROL}').className`;
+    assert.match(await browser.evaluate(look), /\bghost\b/);
+    assert.doesNotMatch(await browser.evaluate(look), /\bapprove\b/);
   });
 });
 

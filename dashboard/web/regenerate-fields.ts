@@ -59,9 +59,9 @@ function control(field: Field, edits: Edits): string {
     ? ""
     : ` placeholder="${esc(field.recorded.map(({ asset, value }) => `${asset}: ${valueText(value)}`).join(", "))}"`;
   const names = `data-setting="${esc(nameOf(field))}"${differs}`;
-  const isLong = field.recorded.some(({ value }) => textOf(value).length > LONG_TEXT);
+  const isLong = field.recorded.some(({ value }) => textOf(value).length > LONG_TEXT || textOf(value).includes("\n"));
   return isLong
-    ? `<textarea rows="3" ${names}>${esc(now)}</textarea>`
+    ? `<textarea rows="3" ${names}>\n${esc(now)}</textarea>`
     : `<input type="text" autocomplete="off" ${names} value="${esc(now)}">`;
 }
 

@@ -616,7 +616,7 @@ export const POST_BODIES: Record<string, string> = {
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]},"base":0}',
   "POST /api/pipeline/check":
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
-  "POST /api/runs/start": '{"dry_run?":true}',
+  "POST /api/runs/start": '{"dry_run?":true,"batch?":"BATCH"}',
   "POST /api/runs/stop-waiting": "{}",
   "POST /api/settings/rental/accounts":
     '{"id":"ID","provider":"PROVIDER","label?":"TEXT","baseUrl?":"URL","ceiling?":25}',

@@ -2624,7 +2624,7 @@ const versionToRegenerate = (asset: string) =>
 function mainActionOf(asset: string): "review" | "regenerate" | undefined {
   const timeline = state.timelineOf === asset ? state.timeline : undefined;
   if (typeof timeline === "object" && allAssets().some((each) => each.asset === asset)) return "review";
-  const isKnown = state.review && (typeof timeline === "object" || timeline === "missing");
+  const isKnown = state.board && state.review && (typeof timeline === "object" || timeline === "missing");
   const waits = boardRow(asset)?.state === "waiting-for-you";
   return isKnown && !waits && versionToRegenerate(asset) !== undefined ? "regenerate" : undefined;
 }
