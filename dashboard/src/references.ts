@@ -25,6 +25,7 @@ import {
   proposeAssets,
   proposeFromIdeas,
 } from "../../core/src/references/proposals.ts";
+import { fullIdeaId, shortIdeaIds } from "../../core/src/references/idea-ids.ts";
 import { linkAssets, unlinkAsset } from "../../core/src/references/links.ts";
 import { isOnlyALink, readProposals } from "../../core/src/references/proposals-file.ts";
 import { draftDirection } from "../../core/src/references/draft.ts";
@@ -115,10 +116,30 @@ const withUrls = (config: Config, entry: Reference) => {
   };
 };
 
+const answeredEntry = (config: Config, entry: Reference) => ({
+  ...withUrls(config, entry),
+  short: shortIdeaIds(readLibrary(config.store)).get(entry.id) ?? entry.id,
+});
+
 const answered = async (config: Config, added: Promise<Added>) => {
   const { duplicate, ...entry } = await added;
-  return { ...withUrls(config, entry), duplicate: duplicate === true };
+  return { ...answeredEntry(config, entry), duplicate: duplicate === true };
 };
+
+type NamesIdeas = { entries?: string[]; subject?: string };
+
+function withFullIds<Named extends NamesIdeas>({ store }: Config, named: Named): Named {
+  const library = readLibrary(store);
+  const { entries, subject } = named;
+  return {
+    ...named,
+    ...(entries === undefined ? {} : { entries: [...new Set(entries.map((id) => fullIdeaId(library, id)))] }),
+    ...(subject === undefined ? {} : { subject: fullIdeaId(library, subject) }),
+  };
+}
+
+const ideaIdIn = ({ store }: Config, fields: Record<string, unknown>) =>
+  fullIdeaId(readLibrary(store), textIn(fields, "id"));
 
 function cannotCreateIn(store: string): string | null {
   try {
@@ -152,9 +173,11 @@ export function library({ config }: Asked) {
     const entries = readLibrary(config.store);
     const versions = readDirections(config.store);
     const uses = usesByEntry(config.store);
+    const shortIds = shortIdeaIds(entries);
     return {
       entries: entries.map((entry) => ({
         ...withUrls(config, entry),
+        short: shortIds.get(entry.id) ?? entry.id,
         used_by: {
           directions: versions
             .filter(({ references }) => references.some(({ id }) => id === entry.id))
@@ -217,15 +240,15 @@ export function uploadEntry(asked: Asked, body: unknown) {
 export function editEntry(asked: Asked, body: unknown) {
   const { id, ...fields } = fieldsOf(body);
   return refusing(async () =>
-    withUrls(
+    answeredEntry(
       asked.config,
-      await editReference(asked.config.store, textIn({ id }, "id"), editIn(fields), limitsOf(asked)),
+      await editReference(asked.config.store, ideaIdIn(asked.config, { id }), editIn(fields), limitsOf(asked)),
     ),
   );
 }
 
 export const removeEntry = (asked: Asked, body: unknown) =>
-  refusing(() => removeReference(asked.config.store, textIn(fieldsOf(body), "id"), limitsOf(asked)));
+  refusing(() => removeReference(asked.config.store, ideaIdIn(asked.config, fieldsOf(body)), limitsOf(asked)));
 
 export function renameEntries(asked: Asked, body: unknown) {
   const { from, to } = fieldsOf(body);
@@ -265,7 +288,9 @@ export function decide(asked: Asked, body: unknown) {
 }
 
 export const newAsset = ({ config }: Asked, body: unknown) =>
-  refusing(() => createAsset(config.store, styleProject(config), parse(NewAsset, body, "the asset")));
+  refusing(() =>
+    createAsset(config.store, styleProject(config), withFullIds(config, parse(NewAsset, body, "the asset"))),
+  );
 
 export const proposals = ({ config }: Asked) =>
   refusing(() => ({ proposals: readProposals(config.store).filter((row) => !isOnlyALink(row)) }));
@@ -277,7 +302,7 @@ export function linkToIdeas(asked: Asked, body: unknown) {
   return refusing(() =>
     linkAssets(
       asked.config.store,
-      links.map((link) => parse(AssetLink, link, "the link")),
+      links.map((link) => withFullIds(asked.config, parse(AssetLink, link, "the link"))),
       by(asked),
     ),
   );
@@ -287,7 +312,9 @@ export function unlinkFromIdeas({ config }: Asked, body: unknown) {
   const { asset, entries = [] } = fieldsOf(body);
   if (!Array.isArray(entries) || !entries.every((id) => typeof id === "string"))
     throw new Refused(400, "entries must list the ids of ideas; empty for all of them");
-  return refusing(() => unlinkAsset(config.store, textIn({ asset }, "asset"), entries));
+  return refusing(() =>
+    unlinkAsset(config.store, textIn({ asset }, "asset"), withFullIds(config, { entries }).entries),
+  );
 }
 
 export function proposeList(asked: Asked, body: unknown) {
@@ -300,7 +327,7 @@ export function proposeList(asked: Asked, body: unknown) {
     proposeAssets(
       store,
       project,
-      rows.map((row) => parse(ProposedRow, row, "the proposed asset")),
+      rows.map((row) => withFullIds(asked.config, parse(ProposedRow, row, "the proposed asset"))),
       by(asked),
     ),
   );
@@ -315,14 +342,14 @@ export function editProposed(asked: Asked, body: unknown) {
       asked.config.store,
       styleProject(asked.config),
       textIn({ id }, "id"),
-      parse(ProposalEdit, fields, "the proposed asset"),
+      withFullIds(asked.config, parse(ProposalEdit, fields, "the proposed asset")),
     ),
   );
 }
 
-function shownIn(row: unknown): Shown {
+function shownIn(config: Config, row: unknown): Shown {
   const { id, ...rest } = fieldsOf(row);
-  return { id: textIn({ id }, "id"), ...parse(ProposedRow, rest, "the proposed asset") };
+  return { id: textIn({ id }, "id"), ...withFullIds(config, parse(ProposedRow, rest, "the proposed asset")) };
 }
 
 export async function createFromList(asked: Asked, body: unknown) {
@@ -331,7 +358,7 @@ export async function createFromList(asked: Asked, body: unknown) {
     throw new Refused(403, "only a person creates assets from the list", { code: "person-only" });
   if (!Array.isArray(rows) || !rows.length)
     throw new Refused(400, "rows must list each asset to create as it was shown");
-  const shown = await refusing(() => rows.map(shownIn));
+  const shown = await refusing(() => rows.map((row) => shownIn(asked.config, row)));
   const created = [];
   const refused = [];
   for (const row of shown)

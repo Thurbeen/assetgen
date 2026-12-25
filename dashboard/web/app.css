@@ -7486,15 +7486,28 @@ body:has(.rv-bar) .toasts {
   gap: 12px;
 }
 .idea-card {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+}
+.idea-short {
+  align-self: start;
+  padding: 4px 8px;
+  color: var(--muted);
+  font: 12px var(--mono);
+  user-select: all;
+}
+.idea-panel > header .idea-short {
+  align-self: center;
+  margin-right: auto;
 }
 .idea-open {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  flex: 1;
   width: 100%;
-  height: 100%;
   padding: 8px;
   color: var(--text);
   text-align: left;

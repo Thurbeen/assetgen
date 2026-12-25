@@ -5,6 +5,7 @@ An idea is a picture, a GIF, an existing asset or a sentence. Ideas start as dra
 ## Ideas
 
 - `thurcast idea list --text` shows the ideas, their state and groups.
+- The first word of each line is the idea's short name, also shown on its card on the Ideas page. A short name, at least 4 characters, is accepted wherever an idea ID is.
 - Add a picture: `thurcast idea add FILE --title "Brass lantern" --group "Lighting" --note "what to take from it"`. Add a sentence: the same without FILE. Add an existing asset: `thurcast idea add-asset ASSET`.
 - Change or remove a draft: `thurcast idea edit ID ...`, `thurcast idea remove ID`. Rename a group: `thurcast idea group FROM TO`.
 - Marking an idea ready and pinning it are decisions of the person. Ask, and when the person said which ones in this chat: `thurcast idea ready ID...`, `thurcast idea pin ID...` (a picture only), and `thurcast idea unready ID...` or `thurcast idea unpin ID...` to take it back. Add `--session NAME`. Never run them because an idea looks finished to you.

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import Type, { type Static } from "typebox";
 import { parse } from "./contract.ts";
+import { fullIdeaId } from "./references/idea-ids.ts";
 import { inspectImage } from "./references/images.ts";
 import { readLibrary, referencePath, sha256Of } from "./references/library.ts";
 import { writeFileAtomic } from "./runner/files.ts";
@@ -40,7 +41,9 @@ const PICTURES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 type Copy = { to: string; bytes: Uint8Array };
 
 function sourceOf(store: string, listFile: string, picture: string): string {
-  const idea = readLibrary(store).find(({ id }) => id === picture);
+  const library = readLibrary(store);
+  const named = fullIdeaId(library, picture);
+  const idea = library.find(({ id }) => id === named);
   if (idea) {
     const still = idea.picture?.stills[0];
     if (idea.state !== "ready" || !still) throw new Refusal(`the idea ${picture} is not ready or has no picture`);

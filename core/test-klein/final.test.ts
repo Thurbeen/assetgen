@@ -191,7 +191,7 @@ test("a concept is made straight from a list: a file or an idea as subject, or w
     "--list",
     listed([
       { ...scout, subject: "scout.png", styles: ["clay.png"] },
-      { ...scout, id: "guard", subject: figure.id },
+      { ...scout, id: "guard", subject: figure.id.slice(0, 4) },
       lamp,
     ]),
   );

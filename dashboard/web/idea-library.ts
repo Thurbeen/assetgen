@@ -2,6 +2,7 @@ import { controlled } from "./fleet-control.ts";
 
 export type Idea = {
   id: string;
+  short: string;
   title: string;
   kind: "image" | "gif" | "asset" | "text";
   state: "draft" | "ready";
@@ -62,6 +63,12 @@ const newestEditOf = new Map<string, number>();
 export const ideaLibrary = () => library;
 export const ideas = () => library?.entries ?? [];
 export const ideaOf = (id: string | null) => ideas().find((idea) => idea.id === id);
+const SHORTEST_NAME = 4;
+export function ideaNamed(name: string | null): Idea | undefined {
+  if (!name || name.length < SHORTEST_NAME) return undefined;
+  const matches = ideas().filter(({ id }) => id.startsWith(name));
+  return matches.length === 1 ? matches[0] : undefined;
+}
 export const isComposing = () => composing;
 export const isUnreadable = () => unreadable !== "";
 export const groupNames = () => [...new Set(ideas().map(({ group }) => group))].filter(Boolean).sort();
