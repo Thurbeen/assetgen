@@ -1,3 +1,4 @@
+import type { TitleOf } from "../../core/src/runner/titles.ts";
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { machineRefusal, usd } from "../../core/src/estimate.ts";
@@ -101,19 +102,29 @@ function stagesToStart(batch: Batch, plans: StagePlan[], labels: Labels): StageT
   });
 }
 
-function rentalsOf(store: string, name: string): { rentals: PlannedRental[]; unpriced?: string } {
+function rentalsOf(
+  store: string,
+  name: string,
+  notQueuedYet: QueueEntry[],
+): { rentals: PlannedRental[]; unpriced?: string } {
   try {
-    return { rentals: dryRun(store, name).report.rentals };
+    return { rentals: dryRun(store, name, notQueuedYet).report.rentals };
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
     return { rentals: [], unpriced: error.message };
   }
 }
 
-function planOf(store: string, spending: Spending, entry: QueueEntry, labels: Labels): BatchPlan {
+function planOf(
+  store: string,
+  spending: Spending,
+  entry: QueueEntry,
+  labels: Labels,
+  notQueuedYet: QueueEntry[],
+): BatchPlan {
   const { batch } = entry;
   const refusals = entryProblems(store, batch);
-  const { rentals: wholeRentals, unpriced } = rentalsOf(store, batch.name);
+  const { rentals: wholeRentals, unpriced } = rentalsOf(store, batch.name, notQueuedYet);
   if (refusals.length)
     return {
       stages: [],
@@ -147,8 +158,8 @@ function planOf(store: string, spending: Spending, entry: QueueEntry, labels: La
   };
 }
 
-function entriesOf(scope: Scope, store: string, only: string | undefined): QueueEntry[] {
-  const entries = queueAsRun(store);
+function entriesOf(scope: Scope, store: string, only: string | undefined, notQueuedYet: QueueEntry[]): QueueEntry[] {
+  const entries = queueAsRun(store, undefined, notQueuedYet);
   if (only === undefined) return entries.filter(({ state }) => state !== "stopped");
   const named = entries.filter(({ batch }) => batch.name === only);
   if (named.length === 0)
@@ -165,12 +176,12 @@ const RUNNER_WORKS = "another runner is working on this store: wait for it to en
 
 const sumOf = (rentals: PlannedRental[]) => rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
 
-export function dryRunOf(scope: Scope, only?: string): DryRunReport {
+export function dryRunOf(scope: Scope, only?: string, notQueuedYet: QueueEntry[] = []): DryRunReport {
   const store = storeOf(scope);
   assertRunnerStore(store);
-  const entries = entriesOf(scope, store, only);
+  const entries = entriesOf(scope, store, only, notQueuedYet);
   const spending = spendingOf(store);
-  const plans = entries.map((entry) => planOf(store, spending, entry, scope.config.steps.labels));
+  const plans = entries.map((entry) => planOf(store, spending, entry, scope.config.steps.labels, notQueuedYet));
   const stopped = entries.filter(({ state }) => state === "stopped").map((entry) => stoppedText(scope, entry));
   const stages = stopped.length ? [] : plans.flatMap((plan) => plan.stages);
   const rentals = plans.flatMap((plan) => plan.rentals);
@@ -228,25 +239,31 @@ const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}
 const namesOf = ({ gpu_type, gpu_count, fallback_gpus = [] }: PlannedRental) =>
   `${gpu_count > 1 ? `${gpu_count} × ` : ""}${[gpu_type, ...fallback_gpus].join(" or ")}`;
 
-const rentalRow = (rental: PlannedRental) => {
+const rentalRow = (rental: PlannedRental, titleOf: TitleOf) => {
   const { batch, jobs, stages, projected_cost, max_cost } = rental;
   const limit = max_cost === null ? "no batch limit" : `batch limit ${usd(max_cost)}`;
   return row(
     "would rent",
-    `${namesOf(rental)} for ${batch}: ${jobs} jobs of ${stages.join(", ")}, about ${usd(projected_cost)}, ${limit}`,
+    `${namesOf(rental)} for ${titleOf(batch)}: ${jobs} jobs of ${stages.join(", ")}, about ${usd(projected_cost)}, ${limit}`,
   );
 };
 
-export function dryRunLines(plan: DryRunReport): string[] {
+export function costLines(plan: DryRunReport, titleOf: TitleOf): string[] {
   return [
-    ...plan.stages.map(({ label, assets, where }) => row("would start", `${label}: ${assets.join(", ")}, ${where}`)),
-    ...plan.rentals.map(rentalRow),
+    ...plan.rentals.map((rental) => rentalRow(rental, titleOf)),
     row(
       "spend",
       `${usd(plan.spent)} spent, ${plan.ceiling === null ? "no ceiling" : `ceiling ${usd(plan.ceiling)}`}, agent cap ${usd(plan.agent_cap)} per machine, rentals ${plan.rentals_on ? "on" : "off"}`,
     ),
     ...(plan.would_refuse ? [row("would refuse", plan.would_refuse)] : []),
     ...plan.problems.filter((problem) => problem !== plan.would_refuse).map((problem) => row("problem", problem)),
+  ];
+}
+
+export function dryRunLines(plan: DryRunReport, titleOf: TitleOf): string[] {
+  return [
+    ...plan.stages.map(({ label, assets, where }) => row("would start", `${label}: ${assets.join(", ")}, ${where}`)),
+    ...costLines(plan, titleOf),
     "dry run: nothing was rented, started or written",
   ];
 }

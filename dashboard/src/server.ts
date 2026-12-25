@@ -1,15 +1,16 @@
 import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { PERSONAL_WRITES, ROUTES, type Scope, summary } from "./api.ts";
+import { PERSONAL_WRITES, ROUTES, type Scope } from "./api.ts";
 import { AGENT_TASK_HEADER } from "../../core/src/capabilities.ts";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
+import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { envVar } from "../../core/src/compat.ts";
 import {
   type AccessControl,
@@ -22,23 +23,23 @@ import {
   DEFAULT_TITLE,
   loadDashboard,
 } from "./config.ts";
-import { home } from "./home.ts";
 import { audit, caller, headerOf } from "./access.ts";
 import { MAX_REFERENCE_BYTES, tooLarge } from "../../core/src/references/images.ts";
 import { referenceFile } from "../../core/src/references/library.ts";
-import { monitor } from "./monitor.ts";
 import { detect, saveProgress } from "./onboarding.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
-import { pipelineOf } from "../../core/src/pipeline.ts";
 import { defaultPipelineState } from "./pipeline.ts";
-import { findings, Refused, recordDecision, reviewState } from "./review.ts";
+import { dismissOnThePage, regenerateOnThePage } from "./regenerate.ts";
+import { findings, Refused, recordDecision } from "./review.ts";
 import { settingsAction } from "./settings.ts";
 import { takeRunStarter } from "../../core/src/run-starter.ts";
 import { startRun } from "./runs.ts";
 import { bulkReviewsWritten } from "./bulk-review.ts";
-import { smallPicture, versionOf } from "./small-pictures.ts";
-import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
+import { smallPicture, storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
+import { askReport, askText, startOfEveryProject, storeWritten, type Told } from "./reports.ts";
+import type { ReportName } from "./report-answers.ts";
+import { storeFile } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const AGENTS_GONE = "/pipeline?gone=agents";
@@ -132,33 +133,8 @@ export function webManifest(dashboard: Dashboard) {
   };
 }
 
-function homePage(dashboard: Dashboard, config: Config) {
-  const report = steps(config);
-  const flow = workflow(config);
-  return home({
-    projectId: config.id,
-    projects: dashboard.projects.map((project) => ({ id: project.id, title: project.name })),
-    assets: report.assets,
-    rentalsEnabled: report.rentals.enabled,
-    gates: flow.gates,
-    positions: flow.assets,
-  });
-}
-
-function storeImage(config: Config, relativePath: string): string | undefined {
-  const root = realpathSync(rootHolding(config.store, relativePath));
-  const path = resolve(root, relativePath);
-  const inStore =
-    extname(path) === ".png" &&
-    path.startsWith(root + sep) &&
-    existsSync(path) &&
-    statSync(path).isFile() &&
-    realpathSync(path).startsWith(root + sep);
-  return inStore ? path : undefined;
-}
-
 function sendImage(config: Config, res: ServerResponse, relativePath: string) {
-  const path = storeImage(config, relativePath);
+  const path = storedPicture(config.store, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
   send(res, 200, "image/png", readFileSync(path), { "Cache-Control": "max-age=300" });
 }
@@ -174,30 +150,12 @@ async function sendThumbnail(
 ) {
   if (!THUMBNAIL_WIDTHS.includes(width))
     return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
-  const path = storeImage(config, relativePath);
+  const path = storedPicture(config.store, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
   const version = versionOf(path, width);
-  const headers = { ETag: `"${version}"`, "Cache-Control": "no-cache" };
+  const headers = { ETag: pictureTag(version), "Cache-Control": "no-cache" };
   if (req.headers["if-none-match"] === headers.ETag) return void res.writeHead(304, headers).end();
   send(res, 200, "image/png", await smallPicture(path, width, version), headers);
-}
-
-function sharedSnapshot(dashboard: Dashboard, config: Config, device: () => unknown) {
-  let cached: { at: number; data: string } | undefined;
-  return () => {
-    if (!cached || Date.now() - cached.at >= PUSH_INTERVAL_MS - 100) {
-      cached = {
-        at: Date.now(),
-        data: JSON.stringify({
-          summary: summary(dashboard, config),
-          monitor: monitor(config),
-          device: device(),
-          pipelineVersion: pipelineOf(config.store, config.project).version,
-        }),
-      };
-    }
-    return cached.data;
-  };
 }
 
 const openStreams = new Set<ServerResponse>();
@@ -213,28 +171,27 @@ function opensStream(res: ServerResponse) {
   return true;
 }
 
-function events(snapshot: () => string, req: IncomingMessage, res: ServerResponse) {
+function events(snapshot: () => Promise<string>, req: IncomingMessage, res: ServerResponse) {
   if (!opensStream(res)) return;
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   let last = "";
-  const push = () => {
-    let data: string;
+  let isAsking = false;
+  const push = async () => {
+    if (isAsking) return;
+    isAsking = true;
+    let message = ": error\n\n";
     try {
-      data = snapshot();
+      const data = await snapshot();
+      const digest = createHash("sha1")
+        .update(data.replace(/"at":\d+/, ""))
+        .digest("hex");
+      message = digest === last ? ": idle\n\n" : `event: update\ndata: ${data}\n\n`;
+      last = digest;
     } catch (error) {
       console.error(error);
-      res.write(": error\n\n");
-      return;
     }
-    const digest = createHash("sha1")
-      .update(data.replace(/"at":\d+/, ""))
-      .digest("hex");
-    if (digest !== last) {
-      last = digest;
-      res.write(`event: update\ndata: ${data}\n\n`);
-    } else {
-      res.write(": idle\n\n");
-    }
+    isAsking = false;
+    if (!res.writableEnded && !res.destroyed) res.write(message);
   };
   push();
   const timer = setInterval(push, PUSH_INTERVAL_MS);
@@ -279,6 +236,37 @@ function agentTaskOf(req: IncomingMessage): string | undefined {
 async function answer(res: ServerResponse, run: () => unknown) {
   try {
     sendJson(res, 200, await run());
+  } catch (error) {
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    throw error;
+  }
+}
+
+const tagsKnownBy = (req: IncomingMessage) =>
+  (req.headers["if-none-match"] ?? "").split(",").map((tag) => tag.trim().replace(/^W\//, ""));
+
+async function sendReport(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ask: (known: string[]) => Promise<Told>,
+  headers: Record<string, string> = {},
+) {
+  try {
+    const { tag, body } = await ask(tagsKnownBy(req));
+    const kept = { ETag: tag, "Cache-Control": "private, no-cache", ...headers };
+    if (body === undefined) res.writeHead(304, kept).end();
+    else send(res, 200, "application/json; charset=utf-8", body, kept);
+  } catch (error) {
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    throw error;
+  }
+}
+
+async function answerSmall(req: IncomingMessage, res: ServerResponse, run: () => unknown) {
+  if (!acceptsGzip(req)) return answer(res, run);
+  try {
+    const body = gzipSync(JSON.stringify(await run()));
+    send(res, 200, "application/json; charset=utf-8", body, { "Content-Encoding": "gzip", Vary: "Accept-Encoding" });
   } catch (error) {
     if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
     throw error;
@@ -513,6 +501,7 @@ export function serve(load: () => Dashboard | undefined, configFile: string, nam
   const reload = () => {
     dashboard = load();
     projects = dashboard && handler(dashboard, names, port);
+    for (const stream of openStreams) stream.end();
   };
   return async (req: IncomingMessage, res: ServerResponse) => {
     if (!addressedHere(req.headers.host, names, port))
@@ -533,14 +522,19 @@ export function serve(load: () => Dashboard | undefined, configFile: string, nam
   };
 }
 
+function beforeAnswering(res: ServerResponse, act: () => void) {
+  const writeHead = res.writeHead.bind(res) as (...head: unknown[]) => ServerResponse;
+  res.writeHead = (...head: unknown[]) => {
+    act();
+    return writeHead(...head);
+  };
+}
+
 const PROJECT_PATH = /^\/p\/([^/]+)(\/.*)?$/;
 
 export function handler(dashboard: Dashboard, names: Set<string>, port: number) {
   const first = dashboard.projects[0] as Config;
   const device = watchDevice(first);
-  const snapshots = new Map(
-    dashboard.projects.map((project) => [project.id, sharedSnapshot(dashboard, project, device)]),
-  );
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!addressedHere(req.headers.host, names, port))
@@ -549,8 +543,11 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     const config = scoped ? dashboard.projects.find((project) => project.id === scoped[1]) : first;
     if (!config) return send(res, 404, "text/plain", "no such project");
     const path = scoped ? (scoped[2] ?? "/") : url.pathname;
-    const snapshot = snapshots.get(config.id) as () => string;
+    if (req.method === "POST") beforeAnswering(res, () => storeWritten(config));
     const scope: Scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(req) };
+    const query = url.searchParams.toString();
+    const report = (name: ReportName, headers?: Record<string, string>, asked = "") =>
+      sendReport(req, res, (known) => askReport(name, scope, { known, query: asked }), headers);
     try {
       if (req.method === "GET" && path === "/api/projects")
         return await answer(res, () => ROUTES["GET /api/projects"](scope));
@@ -564,6 +561,14 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "POST" && path === "/api/runs/start")
         return await personRoute("Start a run", controlOf(config), req, res, (control, who, body, agentTask) =>
           startRun(dashboard, config, control, who, body, agentTask),
+        );
+      if (req.method === "POST" && path === "/api/regenerate")
+        return await personRoute("Regenerate", controlOf(config), req, res, (control, who, body) =>
+          regenerateOnThePage(scope, control, who, body),
+        );
+      if (req.method === "POST" && path === "/api/regenerate/dismiss")
+        return await personRoute("Withdraw", controlOf(config), req, res, (control, who, body) =>
+          dismissOnThePage(scope, control, who, body),
         );
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);
@@ -604,42 +609,51 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/direction") return await answer(res, () => ROUTES["GET /api/direction"](scope));
       if (path === "/api/direction/draft") return await answer(res, () => ROUTES["GET /api/direction/draft"](scope));
       if (path.startsWith("/reference/")) return sendReference(config, res, path.slice(11));
-      if (path === "/api/start") return await answer(res, () => ROUTES["GET /api/start"](scope));
-      if (path === "/api/summary") return await answer(res, () => ROUTES["GET /api/summary"](scope));
+      if (path === "/api/start") return await sendReport(req, res, (known) => startOfEveryProject(scope, known));
+      if (path === "/api/summary") return await report("summary");
       if (path === "/api/inbox") {
         if (url.searchParams.has("settled")) await bulkReviewsWritten(config);
-        return await answer(res, () => ROUTES["GET /api/inbox"](scope));
+        return await report("inbox");
       }
-      if (path === "/api/status") return await answer(res, () => ROUTES["GET /api/status"](scope));
-      if (path === "/api/monitor") return sendJson(res, 200, monitor(config));
+      if (path === "/api/status") return await report("status");
+      if (path === "/api/monitor") return await report("monitor");
       if (path === "/api/findings") return sendJson(res, 200, findings(config));
-      if (path === "/api/review") return sendJson(res, 200, reviewState(config));
+      if (path === "/api/review") return await report("review");
       if (path === "/api/device")
         return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
-      if (path === "/api/home") return sendJson(res, 200, homePage(dashboard, config));
-      if (path === "/events") return events(snapshot, req, res);
+      if (path === "/api/home") return await report("home");
+      if (path === "/events") return events(() => askText("live", scope, device()), req, res);
       if (path === "/api/asset")
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/asset-steps")
+        return await answer(res, () => ROUTES["GET /api/asset-steps"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/asset-versions")
+        return await answerSmall(req, res, () =>
+          ROUTES["GET /api/asset-versions"](scope, Object.fromEntries(url.searchParams)),
+        );
+      if (path === "/api/asset-compare")
+        return await answer(res, () => ROUTES["GET /api/asset-compare"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/regenerate/plan")
+        return await answer(res, () => ROUTES["GET /api/regenerate/plan"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/regenerate/requests")
+        return await answer(res, () => ROUTES["GET /api/regenerate/requests"](scope));
       if (path === "/api/proposals") return await answer(res, () => ROUTES["GET /api/proposals"](scope));
       if (path === "/api/asset/origin")
         return await answer(res, () => ROUTES["GET /api/asset/origin"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/steps")
-        return acceptsGzip(req)
-          ? send(res, 200, "application/json; charset=utf-8", gzippedSteps(config), {
-              "Content-Encoding": "gzip",
-              Vary: "Accept-Encoding",
-            })
-          : await answer(res, () => ROUTES["GET /api/steps"](scope));
+        return acceptsGzip(req) && !query
+          ? await report("steps, gzipped", { "Content-Encoding": "gzip", Vary: "Accept-Encoding" })
+          : await report("steps", { Vary: "Accept-Encoding" }, query);
       if (path === "/api/estimate")
         return await answer(res, () => ROUTES["GET /api/estimate"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/stages/rerun")
         return await answer(res, () => ROUTES["GET /api/stages/rerun"](scope, Object.fromEntries(url.searchParams)));
-      if (path === "/api/workflow/graph") return sendJson(res, 200, workflowGraph(config));
-      if (path === "/api/workflow") return await answer(res, () => ROUTES["GET /api/workflow"](scope));
-      if (path === "/api/pipeline") return await answer(res, () => ROUTES["GET /api/pipeline"](scope));
-      if (path === "/api/board") return await answer(res, () => ROUTES["GET /api/board"](scope));
-      if (path === "/api/paths") return await answer(res, () => ROUTES["GET /api/paths"](scope));
+      if (path === "/api/workflow/graph") return await report("workflow/graph", {}, query);
+      if (path === "/api/workflow") return await report("workflow");
+      if (path === "/api/pipeline") return await report("pipeline");
+      if (path === "/api/board") return await report("board");
+      if (path === "/api/paths") return await report("paths");
       if (path === "/api/provenance") {
         const found = provenanceOf(config.store, url.searchParams.get("path") ?? "");
         return found ? sendJson(res, 200, found) : send(res, 404, "text/plain", "not found");

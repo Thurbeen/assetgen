@@ -130,7 +130,7 @@ describe("batch run --dry-run says what a run would do and does none of it", () 
     const said = lines(at, "batch", "run", "shapes", "--dry-run");
     assert.match(
       said,
-      /would rent\s+NVIDIA GeForce RTX 4090 for shapes: 2 jobs of shape, about \$0\.16, batch limit \$2\.00/,
+      /would rent\s+NVIDIA GeForce RTX 4090 for Shape for lantern and crate: 2 jobs of shape, about \$0\.16, batch limit \$2\.00/,
     );
     assert.match(said, /spend\s+\$0\.60 spent, ceiling \$5\.00/);
     assert.match(
@@ -293,7 +293,7 @@ describe("a dry run agrees with the run that follows it", () => {
     assert.deepEqual([either.rentals[0]?.price_per_hour, either.jobs], [0.8, 1]);
     assert.match(
       lines(at, "batch", "run", "--dry-run"),
-      /would rent\s+NVIDIA GeForce RTX 4090 or NVIDIA L40 for either/,
+      /would rent\s+NVIDIA GeForce RTX 4090 or NVIDIA L40 for Shape for crate/,
     );
     queueRented(at, rentedBatch("none", ["robot"], {}, { workers: { gpu: machine(0.1) } }));
     const none = answer<DryRunReport>(at, "batch", "run", "none", "--dry-run");
@@ -426,12 +426,14 @@ describe("batch add --hold queues a batch that only a release starts", () => {
     const file = fileOf("props.json", batch(at.world, "props", ["lantern"], [stage("concept")]));
     assert.deepEqual(answer(at, "batch", "add", file, "--hold"), {
       added: "props",
+      title: "Concept for lantern",
       state: "stopped",
       release: "thurcast batch resume props",
     });
     assert.deepEqual(answer<Status>(at, "status").batches, [
       {
         name: "props",
+        title: "Concept for lantern",
         stages: { done: 0, failed: 0, total: 1 },
         approval: "none asked",
         standing: "on hold",
@@ -450,7 +452,10 @@ describe("batch add --hold queues a batch that only a release starts", () => {
     const at = emptyProject();
     writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, agentCap: 0 }));
     const file = fileOf("shapes.json", rentedBatch("shapes", ["crate"]));
-    assert.match(lines(at, "batch", "add", file, "--hold"), /batch shapes: on hold.*thurcast batch resume shapes/);
+    assert.match(
+      lines(at, "batch", "add", file, "--hold"),
+      /batch Shape for crate: on hold.*thurcast batch resume shapes/,
+    );
     assert.match(lines(at, "batch", "resume", "shapes"), /warning: this would be refused at the start.*agent cap/);
     const plan = answer<DryRunReport>(at, "batch", "run", "shapes", "--dry-run");
     assert.match(
@@ -458,7 +463,10 @@ describe("batch add --hold queues a batch that only a release starts", () => {
       /a run an agent starts rents no machine for shape.*agent cap of \$0\.00 per machine/,
     );
     const other = fileOf("other.json", rentedBatch("other", ["barrel"]));
-    assert.match(lines(at, "batch", "add", other), /batch other: queued\n(.*\n)*warning: this would be refused/);
+    assert.match(
+      lines(at, "batch", "add", other),
+      /batch Shape for barrel: queued\n(.*\n)*warning: this would be refused/,
+    );
   });
 });
 
@@ -539,7 +547,14 @@ describe("rental spend and rental watchdog", () => {
   test("spend is shown against the ceiling, per account and per machine, with the machines not deleted on record", () => {
     const at = emptyProject();
     writeSettings(at.world, { enabled: true, ceiling: 5 });
-    recordInstances(at, [instance("old", { deleted_at: new Date().toISOString() }), instance("up", {})]);
+    recordInstances(at, [
+      instance("old", {
+        deleted_at: new Date().toISOString(),
+        sampled: { model_load: 300, compute: 1800, waiting: 100 },
+        transfers: { files: 4, bytes: 1000, retries: 0, seconds: 900 },
+      }),
+      instance("up", {}),
+    ]);
 
     const spend = answer<{ spent: number; ceiling: number; not_deleted: string[]; accounts: { spent: number }[] }>(
       at,
@@ -552,6 +567,10 @@ describe("rental spend and rental watchdog", () => {
     const said = lines(at, "rental", "spend");
     assert.match(said, /spend\s+rentals on, \$1\.20 spent of \$5\.00, \$3\.80 remains/);
     assert.match(said, /machine\s+old\s+NVIDIA GeForce RTX 4090 for b1, \$0\.60, deleted/);
+    assert.match(
+      said,
+      /old .*the card computed 50 % of 3600 s paid: start-up 100 s, load 300 s, compute 1800 s, waiting 1400 s; files moved for 900 s/,
+    );
     assert.match(said, /not deleted\s+up .*thurcast rental watchdog/);
   });
 

@@ -309,18 +309,32 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
+  const smallTouchTargets = () =>
+    browser.evaluate<string[]>(`(() => {
+    const visible = ${VISIBLE}; const name = ${NAME};
+    return [...document.querySelectorAll("a, button, select, summary, textarea, input")].filter(visible).filter((e) => !e.closest("main p, main li, main dd, main .pf-note, main .pf-fact small") || e.matches("button, input, select"))
+      .map((e) => { const r = e.getBoundingClientRect(); return { n: name(e), w: Math.round(r.width), h: Math.round(r.height) }; })
+      .filter((x) => x.w < ${MIN_TOUCH_TARGET} || x.h < ${MIN_TOUCH_TARGET}).map((x) => x.n + " " + x.w + "x" + x.h);
+  })()`);
+
   test("every touch target is at least 44 px on touch screens", async () => {
-    for (const viewport of touchViewports) {
+    for (const viewport of touchViewports)
       for (const route of PAGES) {
         await at(viewport, route);
-        const small = await browser.evaluate<string[]>(`(() => {
-          const visible = ${VISIBLE}; const name = ${NAME};
-          return [...document.querySelectorAll("a, button, select, summary, textarea, input")].filter(visible).filter((e) => !e.closest("main p, main li, main dd, main .pf-note, main .pf-fact small") || e.matches("button, input, select"))
-            .map((e) => { const r = e.getBoundingClientRect(); return { n: name(e), w: Math.round(r.width), h: Math.round(r.height) }; })
-            .filter((x) => x.w < ${MIN_TOUCH_TARGET} || x.h < ${MIN_TOUCH_TARGET}).map((x) => x.n + " " + x.w + "x" + x.h);
-        })()`);
-        assert.deepEqual(small, [], `${viewport.name} ${route}`);
+        assert.deepEqual(await smallTouchTargets(), [], `${viewport.name} ${route}`);
       }
+  });
+
+  test("every touch target of the Pipeline page is at least 44 px before the web fonts are there", async () => {
+    await browser.send("Network.enable");
+    await browser.send("Network.setBlockedURLs", { urls: ["*.woff2"] });
+    try {
+      for (const viewport of touchViewports) {
+        await at(viewport, "/pipeline");
+        assert.deepEqual(await smallTouchTargets(), [], viewport.name);
+      }
+    } finally {
+      await browser.send("Network.setBlockedURLs", { urls: [] });
     }
   });
 

@@ -40,6 +40,7 @@ import {
   write,
 } from "./idea-library.ts";
 import { askGroup, confirmRemoval, handleIdeaPanelAction, ideaPanel, initIdeaPanel } from "./idea-panel.ts";
+import { loadProjectName } from "./idea-panel-assets.ts";
 import { ICONS } from "./icons.ts";
 import { handleStartAction, initIdeaStart, startSteps } from "./idea-start.ts";
 import { esc } from "./labels.ts";
@@ -218,9 +219,10 @@ function putFullIdInAddress() {
   history.replaceState(null, "", `${location.pathname}?${params}`);
 }
 
-export async function loadIdeasPage(): Promise<boolean> {
-  if (tabNow() === "board") void loadAssetStates().catch(() => undefined);
-  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+async function loadIdeasAndTabs(): Promise<boolean> {
+  const drawn = Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  void loadProjectName().catch(() => undefined);
+  const loads = await drawn;
   putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
   const failed = loads.find((load) => load.status === "rejected");
@@ -228,8 +230,17 @@ export async function loadIdeasPage(): Promise<boolean> {
   return false;
 }
 
+export function loadIdeasPage(): Promise<boolean> {
+  const loaded = loadIdeasAndTabs();
+  void loadAssetStates().catch(() => undefined);
+  return loaded;
+}
+
 export async function refreshIdeasPage() {
-  if (!isBusy() && (await loadIdeasPage())) redraw();
+  if (isBusy()) return;
+  const loaded = loadIdeasAndTabs();
+  if (tabNow() === "board") void loadAssetStates().catch(() => undefined);
+  if (await loaded) redraw();
 }
 
 function closeWhenGone(before: Idea[]) {
@@ -304,7 +315,7 @@ export function initIdeas(options: {
       .querySelector<HTMLElement>(`.idea-card[data-idea="${CSS.escape(was ?? "")}"] .idea-open`)
       ?.focus({ preventScroll: true });
   };
-  initIdeaPanel({ close: closePanel, openIdea, toast: options.toast });
+  initIdeaPanel({ base: options.base, close: closePanel, openIdea, toast: options.toast });
   picker.type = "file";
   picker.id = "idea-files";
   picker.multiple = true;

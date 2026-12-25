@@ -44,7 +44,10 @@ describe("a stage with many assets on the Pipeline page", {
     assert.equal(full.more, "+5");
     for (const s of stations) assert.ok(s.shown <= 3, JSON.stringify(s));
     await browser.evaluate(`document.querySelector('[data-row="${full.row}"] [data-action="stage-pick"]').click()`);
-    await browser.until(`document.querySelector('.stage-panel .stage-here a.btn')`, "how many are here");
+    await browser.until(
+      `document.querySelector('.stage-panel .stage-here a.btn[href]')`,
+      "the stage panel and its list",
+    );
     const here = await browser.evaluate<{ text: string; href: string; top: number }>(`(() => {
       const here = document.querySelector('.stage-panel .stage-here');
       return { text: here.textContent, href: here.querySelector('a.btn')?.getAttribute('href') ?? '', top: document.querySelector('.stage-panel').getBoundingClientRect().top };

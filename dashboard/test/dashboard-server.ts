@@ -7,6 +7,14 @@ const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "serve
 const LISTENING = /dashboard on http:\/\/[^:]+:(\d+)\//;
 const START_TIMEOUT_MS = 20_000;
 
+const fetchOnAnyConnection = globalThis.fetch;
+
+globalThis.fetch = function fetchOnItsOwnConnection(input, init) {
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.set("connection", "close");
+  return fetchOnAnyConnection(input, { ...init, headers });
+};
+
 export type RunningDashboard = { server: ChildProcess; port: number; base: string; output: string[] };
 
 export type DashboardOptions = { env?: NodeJS.ProcessEnv; stdin?: "pipe" | "ignore" };

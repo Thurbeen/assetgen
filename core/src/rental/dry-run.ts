@@ -1,6 +1,7 @@
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../runner/plan.ts";
 import { stagesHeldAfter } from "../runner/queue.ts";
 import { Refusal } from "../runner/queue.ts";
+import type { QueueEntry } from "../runner/schema.ts";
 import { queueAsRun } from "../runner/stage-settings.ts";
 import {
   batchLimitName,
@@ -43,9 +44,13 @@ export type DryRun = {
 
 const isLookedForFirst = ({ id, deleted_at }: RentalInstance) => id === null && deleted_at === null;
 
-export function dryRun(store: string, only?: string): { report: DryRun; lines: string[] } {
+export function dryRun(
+  store: string,
+  only?: string,
+  notQueuedYet: QueueEntry[] = [],
+): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
-  const entries = queueAsRun(store).filter((entry) =>
+  const entries = queueAsRun(store, undefined, notQueuedYet).filter((entry) =>
     only === undefined ? entry.state !== "stopped" : entry.batch.name === only,
   );
   if (only !== undefined && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);

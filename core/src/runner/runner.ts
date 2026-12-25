@@ -22,7 +22,7 @@ import { copyFileAtomic, own, writeFileAtomic, writeJsonAtomic } from "./files.t
 import { busyUsers, type Card, type GpuProbe } from "./gpu.ts";
 import { lock, type Lock, runnerLockName, tryLock } from "./lock.ts";
 import { openFinding } from "./findings.ts";
-import { keepWorkerLog, recordEvent } from "./journal.ts";
+import { forgetWorkerLog, keepWorkerLog, recordEvent } from "./journal.ts";
 import {
   applyReviews,
   checksNotPassed,
@@ -44,6 +44,8 @@ import { ended, foundEnded, notStarted, onAMachine, onThisComputer, started, typ
 import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
+  followAnswers,
+  forgetOnMachine,
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
@@ -51,12 +53,16 @@ import {
   type JobRun,
   jobsSentTogether,
   leftWorkerEnds,
+  MachineSilent,
   resultOfAnEarlierRun,
   runOnWorker,
+  sendToMachine,
   sendTogether,
   type Transferred,
   transferInputs,
   transferOutputs,
+  WAITS_TO_COME_BACK,
+  WORKS_ON_THE_JOB,
 } from "./transport.ts";
 import { fileIn, jobsFolder, newFileIn } from "../bulk.ts";
 
@@ -86,6 +92,18 @@ export type RunReport = {
 };
 
 type PlannedJob = StagePlan & Todo;
+
+const MOST_PIECES_ON_A_MACHINE = 3;
+
+type PlaceInLine = {
+  isFirst: boolean;
+  cardIsFree: Promise<unknown>;
+  othersEnded: Promise<unknown>;
+  sent: () => void;
+  computed: () => void;
+};
+
+class NeverBegun extends Error {}
 
 type Outcome = { state: "ran" } | { state: "failed"; error: string } | { state: "held"; reason: string };
 
@@ -139,6 +157,11 @@ function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mi
       `the worker ${job.identity.tool.name} declares no variant ${name}; it has ${Object.keys(worker.variants).join(", ") || "none"}`,
     );
   return { name, ...variant };
+}
+
+function whyUnusable(error: JobFailure): string | undefined {
+  if (error instanceof JobOverdue) return "did not finish a job";
+  return error instanceof MachineSilent ? "stopped answering" : undefined;
 }
 
 const seedOf = (job: PlannedJob): number | null => {
@@ -409,6 +432,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     manifests.set(job.asset, manifest);
     const round = own(manifest.rounds, job.round) ?? {
       created_at: new Date().toISOString(),
+      version: job.version,
       ...(job.redo ? { redo_of: job.redo.of, comment: job.redo.comment } : {}),
       stages: {},
     };
@@ -449,7 +473,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     },
   });
 
-  const attempts = new Map<string, { run: StepRun; result?: JobResult }>();
+  const attempts = new Map<string, { run: StepRun; result?: JobResult; cardFreeAt?: Date }>();
   const askedBy = (job: PlannedJob) => ({
     batch: job.batch.name,
     startedBy: options.startedBy,
@@ -469,6 +493,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     if (attempt && result.job_key === job.key) attempt.result = result;
   };
 
+  const leftTheCard = (job: PlannedJob) => {
+    const attempt = attempts.get(job.key);
+    if (attempt) attempt.cardFreeAt = new Date();
+  };
+
   const reported = (job: PlannedJob, result: JobResult, atCommit: string) => ({
     metrics: result.metrics,
     provenance: {
@@ -486,7 +515,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       record(job, {
         state: "failed",
         error,
-        run: ended(attempt.run, attempt.result),
+        run: ended(attempt.run, attempt.result, attempt.cardFreeAt),
         ...(attempt.result ? reported(job, attempt.result, commit) : {}),
       });
     else if (before?.run)
@@ -532,7 +561,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         what: check.message,
       });
     record(job, { state: "produced", ...produced });
-    await publish(stageEvent(job, "produced"));
+    await publish(stageEvent(job, "produced", run.seconds === undefined ? {} : { seconds: run.seconds }));
     if (notPassed.length > 0) return { state: "ran" };
     record(job, { state: "checked", ...produced });
     await publish(stageEvent(job, "checked"));
@@ -541,14 +570,36 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
 
   const finishAttempt = (job: PlannedJob, dir: string, document: Job, result: JobResult) => {
     answered(job, result);
-    const run = attempts.get(job.key)?.run ?? notStarted(askedBy(job));
-    return finish(job, dir, document, result, commit, ended(run, result));
+    const attempt = attempts.get(job.key);
+    const run = attempt?.run ?? notStarted(askedBy(job));
+    return finish(job, dir, document, result, commit, ended(run, result, attempt?.cardFreeAt));
   };
 
   let plans: StagePlan[] = [];
 
-  const attemptRented = async (job: PlannedJob, group: RentedGroup): Promise<Outcome> => {
+  const endFolder = (job: PlannedJob, dir: string) => {
+    try {
+      keepWorkerLog(store, dir, job.key);
+    } catch (error) {
+      warn(`the log of job ${job.key} is not kept: ${(error as Error).message}`);
+    }
+    rmSync(dir, { recursive: true, force: true });
+  };
+
+  let lastTransfer: Promise<unknown> = Promise.resolve();
+  const oneTransferAtATime = (transfer: () => Promise<void>): Promise<void> => {
+    const moved = lastTransfer.then(transfer);
+    lastTransfer = moved.catch(() => undefined);
+    return moved;
+  };
+
+  const attemptRented = async (
+    job: PlannedJob,
+    group: RentedGroup,
+    { isFirst, cardIsFree, othersEnded, sent, computed }: PlaceInLine,
+  ): Promise<Outcome> => {
     const dir = join(jobsDir(store), job.key);
+    let hasBegun = false;
     const outcome = await (async (): Promise<Outcome> => {
       const worker = own(job.batch.workers, workerNameOf(job));
       if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
@@ -556,19 +607,33 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if ("held" in placed) return { state: "held", reason: placed.held };
       const document = jobDocument(job, commit);
       prepareFolder(store, job, document, dir);
-      const machine = rentals.machineOf(group);
-      await start(job, machine ? onAMachine(machine) : {});
+      const begin = async () => {
+        hasBegun = true;
+        forgetWorkerLog(store, job.key);
+        const machine = rentals.machineOf(group);
+        await start(job, machine ? onAMachine(machine) : {});
+      };
+      if (isFirst) await begin();
+      const pollMs = placed.pollMs ?? DEFAULT_POLL_MS;
       const onTheInstance: Worker = {
         ...worker,
-        transport: {
-          kind: "http",
-          url: placed.url,
-          ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
-        },
+        transport: { kind: "http", url: placed.url, poll_ms: pollMs },
       };
-      const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
       const { max_job_seconds: longestSeconds } = group.spec;
       const longest = longestSeconds === undefined ? {} : { longestSeconds };
+      const answers = followAnswers(dir, pollMs, rentals.masked);
+      const transfer = (move: (transferred: Transferred) => Promise<void>) => {
+        answers.rest();
+        return oneTransferAtATime(async () => {
+          const transferred: Transferred = { files: 0, bytes: 0, retries: 0, seconds: 0 };
+          const from = performance.now();
+          answers.heard();
+          await move(transferred).finally(() => {
+            transferred.seconds = (performance.now() - from) / 1000;
+            rentals.countTransfers(group, transferred);
+          });
+        });
+      };
       const result = await rentals
         .onTheInstance(group, async (signal) => {
           const run = {
@@ -578,33 +643,93 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
             workers: job.batch.workers,
             signal,
             sentOnlyHere: true,
+            answers,
             ...longest,
           };
-          await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
-          const reply = await runOnWorker(onTheInstance, run);
+          await transfer((transferred) => transferInputs(placed.url, run, pollMs, transferred));
+          await sendToMachine(placed.url, run);
+          sent();
+          if (!isFirst) {
+            answers.rest();
+            await cardIsFree;
+            const ended = rentals.whyEnded(group);
+            if (ended !== undefined) throw new JobFailure(ended);
+            await begin();
+            answers.heard();
+          }
+          answers.say({ message: WORKS_ON_THE_JOB });
+          const reply = await runOnWorker(onTheInstance, run, true);
+          leftTheCard(job);
+          computed();
           const result = JSON.parse(rentals.masked(JSON.stringify(reply))) as typeof reply;
           answered(job, result);
-          await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
+          answers.say({ message: WAITS_TO_COME_BACK });
+          await transfer((transferred) => transferOutputs(placed.url, run, result, pollMs, transferred));
           return result;
         })
         .catch(async (error: unknown) => {
-          rentals.transferFailed(group, transferred);
-          const lost = error instanceof JobFailure ? await rentals.lost(group, error instanceof JobOverdue) : undefined;
-          throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
-        });
-      rentals.observe(group, result.gpu_samples ?? [], transferred);
-      return await finishAttempt(job, dir, document, result);
+          if (!(error instanceof JobFailure)) throw error;
+          const said = `${error.message}${answers.lastSeen()}`;
+          answers.rest();
+          await othersEnded;
+          const endedBefore = rentals.whyEnded(group);
+          if (!hasBegun && endedBefore !== undefined) throw new NeverBegun(endedBefore);
+          const lost = await rentals.lost(group, whyUnusable(error));
+          if (!hasBegun && lost !== undefined) throw new NeverBegun(lost);
+          throw new JobFailure(lost === undefined ? said : `${lost}: ${said}`);
+        })
+        .finally(answers.end);
+      rentals.observe(group, result.gpu_samples ?? []);
+      return await finishAttempt(job, dir, document, result).finally(() => forgetOnMachine(placed.url, job.key));
     })().catch(async (error: unknown): Promise<Outcome> => {
+      if (error instanceof NeverBegun) return { state: "held", reason: error.message };
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
       return fail(job, rentals.masked(error.message));
     });
-    if (outcome.state !== "held") rmSync(dir, { recursive: true, force: true });
+    if (existsSync(dir)) endFolder(job, dir);
     return outcome;
+  };
+
+  type Underway = { group: RentedGroup; ended: Promise<void> };
+  const underway = new Map<string, Underway>();
+  let cardIsFree: Promise<void> = Promise.resolve();
+  let broken: { error: unknown } | undefined;
+
+  const takeOnTheMachine = async (job: PlannedJob, group: RentedGroup, note: (outcome: Outcome) => void) => {
+    const { promise: isSent, resolve: sent } = Promise.withResolvers<void>();
+    const { promise: isComputed, resolve: computed } = Promise.withResolvers<void>();
+    const others = [...underway.values()].map(({ ended }) => ended);
+    const line = { isFirst: others.length === 0, cardIsFree, othersEnded: Promise.all(others), sent, computed };
+    cardIsFree = Promise.all([cardIsFree, isComputed]).then(() => undefined);
+    const ended = attemptRented(job, group, line)
+      .then(note)
+      .catch((error: unknown) => {
+        broken ??= { error };
+      })
+      .finally(() => {
+        underway.delete(job.key);
+        computed();
+        sent();
+      });
+    underway.set(job.key, { group, ended });
+    await isSent;
   };
 
   const onALiveInstance = (plan: StagePlan): boolean => {
     const group = rentedGroupOf(plan.batch, plan.stage);
     return group !== undefined && rentals.isLive(group);
+  };
+
+  const isSameGroup = (one: RentedGroup, other: RentedGroup) =>
+    one.batch === other.batch && one.worker === other.worker;
+
+  const nextBeside = (group: RentedGroup, startable: StagePlan[], heldKeys: ReadonlySet<string>) => {
+    if (underway.size >= MOST_PIECES_ON_A_MACHINE || !rentals.hasRoomFor(group, underway.size + 1)) return undefined;
+    const ofTheMachine = startable.filter((plan) => {
+      const own = rentedGroupOf(plan.batch, plan.stage);
+      return own !== undefined && isSameGroup(own, group);
+    });
+    return nextJob(ofTheMachine, new Set([...heldKeys, ...underway.keys()]));
   };
 
   const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException =>
@@ -741,12 +866,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         outcome.state === "held" ||
         (outcome.state === "failed" && own(job.batch.workers, workerNameOf(job))?.transport.kind === "http");
       if (workerMayStillHoldIt) continue;
-      try {
-        keepWorkerLog(store, dirOf(job), job.key);
-      } catch (error) {
-        warn(`the log of job ${job.key} is not kept: ${(error as Error).message}`);
-      }
-      rmSync(dirOf(job), { recursive: true, force: true });
+      endFolder(job, dirOf(job));
     }
     return outcomes;
   };
@@ -766,16 +886,24 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   await removeJobFoldersNotIn(store, everyValidEntry.flatMap(plansOf));
   try {
     for (;;) {
+      if (broken) throw broken.error;
       readTheReviews();
       plans = runnable.flatMap(activePlansOf);
       for (const plan of plans)
         if (plan.kind === "runnable" && plan.previous?.state === "stopped")
           held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
       const heldKeys = new Set(held.keys());
-      await rentals.settle(plans, heldKeys);
+      const [working] = underway.values();
+      await rentals.settle(plans, heldKeys, working?.group);
       const deferred = deferredStages(plans);
       const startable = plans.filter((plan) => !deferred.has(stageOf(plan)));
-      const job = nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys);
+      const job = working
+        ? nextBeside(working.group, startable, heldKeys)
+        : (nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys));
+      if (!job && working) {
+        await Promise.race([...underway.values()].map(({ ended }) => ended));
+        continue;
+      }
       if (!job) {
         if (await rentals.idles()) continue;
         break;
@@ -789,11 +917,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         setState(entry, "running");
         await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
       }
-      const group = rentedGroupOf(job.batch, job.stage);
-      const outcomes = group
-        ? new Map([[job, await attemptRented(job, group)]])
-        : await attemptTogether(jobsToSendWith(job, startable, heldKeys));
-      for (const [sent, outcome] of outcomes) {
+      const note = (sent: PlannedJob, outcome: Outcome) => {
         if (outcome.state === "held") held.set(sent.key, outcome.reason);
         else if (outcome.state === "failed") {
           failed.set(sent.key, outcome.error);
@@ -802,10 +926,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           ranKeys.add(sent.key);
           counts.ran += 1;
         }
-      }
+      };
+      const group = rentedGroupOf(job.batch, job.stage);
+      if (group) await takeOnTheMachine(job, group, (outcome) => note(job, outcome));
+      else
+        for (const [sent, outcome] of await attemptTogether(jobsToSendWith(job, startable, heldKeys)))
+          note(sent, outcome);
     }
   } finally {
     await rentals.closeAll();
+    await Promise.all([...underway.values()].map(({ ended }) => ended));
   }
 
   const stillDeferred = deferredStages(runnable.flatMap(activePlansOf));
@@ -867,11 +997,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           reason: `stopped: ${entry.stop?.reason ?? "by a person"}`,
         });
   for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
-  report.rentals = rentals.outcomes(runnable.flatMap(activePlansOf), rentedGroups);
+  const plansLeft = runnable.flatMap(activePlansOf);
+  report.rentals = rentals.outcomes(plansLeft, rentedGroups);
+  const leftWorkToRepeat = ({ batch, worker }: RentalOutcome) =>
+    plansLeft.some((plan) => plan.kind === "runnable" && plan.batch.name === batch && workerNameOf(plan) === worker);
   report.ok =
     report.failed.length === 0 &&
     report.refused.length === 0 &&
     !rentals.troubled &&
-    !report.rentals.some((rental) => rental.outcome === "refused");
+    !report.rentals.some(
+      (rental) => rental.outcome === "refused" || (rental.outcome === "interrupted" && leftWorkToRepeat(rental)),
+    );
   return report;
 }

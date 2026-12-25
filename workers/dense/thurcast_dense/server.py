@@ -3,14 +3,16 @@ import sys
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 from thurcast_klein.contract_check import Contract
-from thurcast_klein.gpu import Probe, Sampler, no_gpu, nvidia_smi
+from thurcast_klein.gpu import Probe, no_gpu, nvidia_smi
 from thurcast_klein.server import SCHEMAS, STAND_IN, Worker, handler_for
 
+from .activity import Activity
 from .comfy import comfyui, fetch_source
 from .contract.job import Job
-from .job import Machine, run_job
+from .job import Machine, folders_of, run_job
 from .models import ModelStore
 
 COMFYUI = "comfyui"
@@ -23,14 +25,22 @@ class DenseWorker(Worker):
     ) -> None:
         super().__init__(jobs_dir, contract, probe, sample_seconds)
         self._machine = machine
+        self._activity: Activity | None = None
+
+    def running(self, key: str) -> dict[str, Any]:
+        activity = self._activity
+        told = activity.told() if activity and activity.job_key == key else {}
+        return {**super().running(key), **told}
 
     def draw(self, jobs: list[Job]) -> None:
         for job in jobs:
             key = job["job_key"]
-            sampler = Sampler(self._probe, self._sample_seconds)
+            sampler = self.sampler()
+            activity = Activity(key, folders_of(self._jobs_dir / key).log)
+            self._activity = activity
             sampler.start(key, "load")
             try:
-                result = run_job(job, self._jobs_dir / key, self._contract, self._machine, sampler)
+                result = run_job(job, self._jobs_dir / key, self._contract, self._machine, sampler, activity)
             finally:
                 sampler.stop()
             samples = sampler.samples_of(key)
@@ -57,7 +67,7 @@ def main(arguments: list[str]) -> None:
     parser.add_argument("--model", choices=[COMFYUI, STAND_IN], default=COMFYUI)
     parser.add_argument("--schemas", type=Path, default=SCHEMAS, help="the folder of the core's JSON Schema files")
     parser.add_argument("--sample-seconds", type=float, default=SAMPLE_SECONDS, help="the time between two GPU samples")
-    parser.add_argument("--stand-in-fault", default="", help="NODE=oom, NODE=die or NODE=stall, for a test")
+    parser.add_argument("--stand-in-fault", default="", help="NODE=oom, NODE=die, NODE=stall or NODE=slow, for a test")
     parser.add_argument("--stand-in-mesh-mib", default="0", help="the size of the stand-in's full meshes, for a test")
     options = parser.parse_args(arguments)
     home = options.home or options.jobs_dir / "comfyui"

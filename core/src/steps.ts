@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
+import { keepingHashesOfUnchangedFiles } from "./runner/file-hash.ts";
 import { type RecordedEvent, ranByAnotherBatch, readEvents, readLogTail } from "./runner/journal.ts";
 import {
   applyReviews,
@@ -22,6 +23,7 @@ import { jobsToSendWith } from "./runner/runner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
 import { PIPELINE } from "./runner/queue.ts";
 import { queueAsRun } from "./runner/stage-settings.ts";
+import { batchTitles } from "./runner/titles.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
 import type { RentalWait } from "./rental/schema.ts";
 import { readWaits } from "./rental/waiting.ts";
@@ -41,6 +43,9 @@ export type StepProgress = {
   total?: number;
   unit?: string;
   message?: string;
+  since?: string;
+  silent_since?: string;
+  last_sign_at?: string;
   gpu_memory_mib?: number;
   series: Record<string, [number, number][]>;
   samples: StepFile[];
@@ -84,6 +89,7 @@ export type Step = {
 
 export type Run = {
   batch: string;
+  title?: string;
   state: BatchState;
   round: string;
   refusal?: string;
@@ -185,6 +191,9 @@ export function readProgress(store: string, jobKey: string): StepProgress | unde
     ...(total !== undefined ? { total } : {}),
     ...(typeof raw.unit === "string" ? { unit: raw.unit } : {}),
     ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+    ...(typeof raw.since === "string" ? { since: raw.since } : {}),
+    ...(typeof raw.silent_since === "string" ? { silent_since: raw.silent_since } : {}),
+    ...(typeof raw.last_sign_at === "string" ? { last_sign_at: raw.last_sign_at } : {}),
     ...(memory !== undefined ? { gpu_memory_mib: memory } : {}),
     series,
     samples,
@@ -357,6 +366,22 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
   return { ...shared, state: "queued", detail: withNote(GATE_WAITS[gate]) };
 }
 
+const startOf = ({ started_at }: Step) => (started_at ? Date.parse(started_at) : Number.POSITIVE_INFINITY);
+
+export function inTheOrderTheyRan<Each extends Step>(steps: Each[]): Each[] {
+  const waiting = steps.filter(({ kind }) => kind === "stage");
+  const ordered: Each[] = [];
+  while (waiting.length) {
+    const ready = waiting.filter(({ needs = [] }) => !waiting.some(({ stage }) => needs.includes(stage)));
+    const next = (ready.length ? ready : waiting).reduce((first, step) =>
+      startOf(step) < startOf(first) ? step : first,
+    );
+    waiting.splice(waiting.indexOf(next), 1);
+    ordered.push(next, ...steps.filter(({ kind, stage }) => kind !== "stage" && stage === next.stage));
+  }
+  return ordered;
+}
+
 const slotsOf = (batch: Batch, definition: Batch["stages"][number]) => {
   const worker = own(batch.workers, definition.worker);
   return definition.placement === "rented" || !worker ? {} : { slots: jobsSentTogether(worker) };
@@ -387,7 +412,7 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
 }
 
 export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}): StepsReport =>
-  readingManifestsOnce(() => readSteps(store, now, live));
+  keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live)));
 
 function readSteps(store: string, now: number, live: LiveSources): StepsReport {
   const rentals = rentalsReport(store, now);
@@ -422,6 +447,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     rentals: rentals.instances,
     ahead: queuePositions(entries, plansByEntry),
   };
+  const titles = batchTitles(entries);
   const assets = new Map<string, AssetSteps>();
   for (const entry of entries) {
     const { batch } = entry;
@@ -439,6 +465,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
                   definition.placement,
                   rentalOf(context.rentals, batch.name, definition.stage),
                 ),
+                ...(definition.label ? { label: definition.label } : {}),
                 needs: definition.needs,
                 ...slotsOf(batch, definition),
               },
@@ -449,6 +476,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
       const asset = assets.get(spec.id) ?? { id: spec.id, kind: spec.kind, runs: [] };
       asset.runs.push({
         batch: batch.name,
+        title: titles.get(batch.name) ?? batch.name,
         state: refusal ? "refused" : entry.state,
         round: batch.round,
         ...(refusal ? { refusal } : {}),

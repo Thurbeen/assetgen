@@ -11,6 +11,13 @@ import {
   redraw,
   removeIdea,
 } from "./idea-library.ts";
+import {
+  assetsFromIdea,
+  copyForTheChat,
+  handlePanelAssetsAction,
+  initPanelAssets,
+  type Notify,
+} from "./idea-panel-assets.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 
@@ -94,10 +101,12 @@ export const saveOpenField = () => {
 };
 
 export function initIdeaPanel(options: {
+  base: string;
   close: () => void;
   openIdea: () => string | null;
-  toast: (message: string, tone?: string) => void;
+  toast: Notify;
 }) {
+  initPanelAssets(options);
   ({ close, openIdea, toast: notify } = options);
   document.addEventListener("change", (event) => {
     const field = event.target;
@@ -125,6 +134,7 @@ export function handleIdeaPanelAction(action: string | undefined, target: HTMLEl
   const idea = ideaOf(target.closest<HTMLElement>(".idea-panel")?.dataset.idea ?? null);
   const value = target.closest<HTMLElement>("[data-value]")?.dataset.value ?? "";
   if (!idea) return false;
+  if (handlePanelAssetsAction(action, idea, value)) return true;
   if (action === "idea-state") void save(idea.id, "state", { state: value === "ready" ? "ready" : "draft" });
   else if (action === "idea-lead") void save(idea.id, "pinned", { pinned: !idea.pinned });
   else if (action === "idea-take")
@@ -155,7 +165,7 @@ const size = (bytes: number) =>
     : `${(bytes / KILOBYTE / KILOBYTE).toFixed(1)} MB`;
 
 function facts({ picture, added_by, used_by }: Idea): string {
-  const used = [...(used_by?.directions ?? []).map((v) => `direction ${v}`), ...(used_by?.assets ?? [])];
+  const directions = (used_by?.directions ?? []).map((v) => `direction ${v}`);
   const about = picture
     ? [
         picture.type.replace("image/", ""),
@@ -165,7 +175,7 @@ function facts({ picture, added_by, used_by }: Idea): string {
         `sha256 ${picture.sha256.slice(0, SHOWN_HASH)}`,
       ]
     : ["text"];
-  return `<p class="mono idea-about">${esc([...about, `added by ${added_by === "owner" ? "you" : added_by}`].join(" · "))}<br>${used.length ? `Used by ${esc(used.join(", "))}` : "Not used yet"}</p>`;
+  return `<p class="mono idea-about">${esc([...about, `added by ${added_by === "owner" ? "you" : added_by}`].join(" · "))}${directions.length ? `<br>Used by ${directions.join(", ")}` : ""}</p>`;
 }
 
 function takes(idea: Idea): string {
@@ -192,7 +202,9 @@ export function ideaPanel(idea: Idea, face: string): string {
     `<button type="button" data-action="idea-state" data-value="${state}" aria-pressed="${idea.state === state}">${label}</button>`;
   return `<aside class="asset-panel idea-panel" data-idea="${esc(idea.id)}" data-keep-scroll="idea" aria-label="Idea ${esc(idea.title)}" tabindex="-1">
     <header><h2>${KIND_NAMES[idea.kind]}</h2><code class="idea-short">${esc(idea.short)}</code><button type="button" class="btn ghost" data-action="idea-close"><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg> Close</button></header>
+    ${copyForTheChat()}
     ${idea.kind === "text" ? "" : face}
+    ${assetsFromIdea(idea)}
     <label class="idea-field"><span>Title</span><input id="idea-title" data-idea-field="title" autocomplete="off" maxlength="${text?.title}" value="${textIn(idea, "title")}"></label>${refusal(idea, "title")}
     <label class="idea-field"><span>${idea.kind === "text" ? "The idea" : "What to take from it"}</span><textarea id="idea-note" data-idea-field="note" rows="3" maxlength="${text?.note}">${textIn(idea, "note")}</textarea></label>${refusal(idea, "note")}
     ${takes(idea)}${groupField(idea)}

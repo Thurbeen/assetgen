@@ -58,8 +58,11 @@ test("a job that passes its longest time ends the machine, and the next run draw
   const { world, provider, run, state } = await drawTwo(t, { never_finish: true }, {}, { max_job_seconds: 0.5 });
   assert.equal(run.code, 1);
   assert.deepEqual(state.pods, []);
-  assert.equal(state.posts.length, 1);
   assert.equal(instanceRecords(world)[0]?.ended, "interrupted");
+  assert.deepEqual(
+    [run.report.failed, run.report.waiting].map((jobs) => jobs.map(({ asset }) => asset)),
+    [["anvil"], ["barrel"]],
+  );
   assert.match(run.report.failed[0]?.error ?? "", /did not end within 0.5 s/);
 
   await provider.behave({ never_finish: false });

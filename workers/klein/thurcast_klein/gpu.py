@@ -63,6 +63,10 @@ class Sampler:
             self._close_sample()
             self._job, self._phase = job_key, phase
 
+    def phase_of(self, job_key: str) -> Phase | None:
+        with self._guard:
+            return self._phase if self._job == job_key else None
+
     def stop(self) -> None:
         self._stopped.set()
         self._thread.join()

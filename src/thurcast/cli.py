@@ -50,10 +50,11 @@ APP_COMMANDS = {
     "batch": ("list", "add", "run", "stop-waiting", "stop", "resume", "stop-after", "only", "rerun-params", "rerun"),
     "pipeline": ("show", "save", "check"),
     "board": ("show",),
+    "step": ("run",),
     "gate": ("list", "pick", "repick", "restore"),
     "review": ("approve", "redo", "pass"),
     "estimate": ("pick", "redo", "only"),
-    "sheet": ("previews", "compare", "asset"),
+    "sheet": ("previews", "compare", "asset", "versions"),
     "settings": ("get", "set"),
     "idea": ("list", "add", "add-asset", "edit", "remove", "group", "ready", "unready", "pin", "unpin"),
     "direction": ("show", "draft", "propose", "confirm", "dismiss"),
@@ -64,12 +65,19 @@ APP_COMMANDS = {
 APP_RUN_VERBS = ("list", "show")
 APP_ASSET_VERBS = (
     "list",
+    "steps",
+    "versions",
+    "compare",
     "add-model",
+    "regenerate",
+    "requests",
+    "request-dismiss",
     "create",
     "proposals",
     "propose",
     "edit-proposal",
     "create-listed",
+    "dismiss",
     "link",
     "unlink",
 )
@@ -91,6 +99,8 @@ APP_SWITCHES = (
     "--any-gpu",
     "--as-written",
     "--all",
+    "--new-seed",
+    "--sheet",
 )
 APP_CRASHED = 3
 

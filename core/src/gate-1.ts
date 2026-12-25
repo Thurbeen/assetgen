@@ -44,7 +44,8 @@ function refuseAnUnconfirmedReplace(store: string, { asset, round, design, repla
   );
 }
 
-const drawsConcepts = ({ batch }: QueueEntry) => batch.stages.some(({ stage }) => stage === CONCEPT);
+const drawsConcepts = ({ batch }: QueueEntry) =>
+  !batch.regenerates && batch.stages.some(({ stage }) => stage === CONCEPT);
 
 const batchAOf = (entry: QueueEntry, asset: string) =>
   drawsConcepts(entry)

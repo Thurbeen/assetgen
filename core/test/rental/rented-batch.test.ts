@@ -39,6 +39,8 @@ type RentalStatus = {
   open: { name: string }[];
 };
 
+const LONG_ENOUGH_TO_SEND_A_PIECE_BACK_MS = 2000;
+
 test("with rentals disabled a rented batch creates nothing and the message names rentals.enabled", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t);
@@ -226,7 +228,7 @@ test("an instance left by a killed runner is deleted by the watchdog, and an ins
   await provider.seedPod("someone-elses-pod");
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 5000 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the first job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the first job to reach the instance");
   runner.child.kill("SIGKILL");
   await runner.exited;
   assert.equal((await provider.state()).pods.length, 2);
@@ -250,7 +252,7 @@ test("the next run deletes the instance a killed runner left before it rents aga
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 400 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill("SIGKILL");
   await runner.exited;
 
@@ -275,7 +277,7 @@ test("an instance older than rentals.maxInstanceSeconds is deleted by the watchd
   writeSettings(world, enabled(provider, { maxInstanceSeconds: 2 }));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 60_000 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill("SIGSTOP");
   await new Promise((resolve) => setTimeout(resolve, 2000));
 
@@ -291,7 +293,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
   const world = rentalWorld();
   const provider = await startProvider(t, { interrupt_on_post: 2 });
   writeSettings(world, enabled(provider));
-  addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"], { sleep_ms: 200 }));
+  addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"], { sleep_ms: LONG_ENOUGH_TO_SEND_A_PIECE_BACK_MS }));
 
   const first = cliJson<RunReport>(world, "run");
 
@@ -317,7 +319,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
   const state = await provider.state();
   assert.deepEqual(
     state.posts.map((post) => post.asset),
-    ["anvil", "barrel", "barrel", "crate"],
+    ["anvil", "barrel", "crate", "barrel", "crate"],
   );
   assert.deepEqual(
     state.completed.map((job) => job.asset),
@@ -330,7 +332,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
 
   const third = cliJson<RunReport>(world, "run");
   assert.equal(third.report.ran, 0);
-  assert.equal((await provider.state()).posts.length, 4);
+  assert.equal((await provider.state()).posts.length, 5);
   assert.equal(creations(await provider.state()).length, 2);
 });
 
@@ -462,7 +464,7 @@ async function killedMidJob(
   signal: NodeJS.Signals = "SIGKILL",
 ) {
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill(signal);
   return runner.exited;
 }
@@ -788,15 +790,17 @@ test("an idle instance is deleted when the ceiling is reached, also while a loca
   assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["uv"]?.state, "checked");
 });
 
-for (const { who, read_delay_ms } of [
+for (const { who, ...behaviour } of [
   { who: "the runner", read_delay_ms: 0 },
   { who: "the provider", read_delay_ms: 1500 },
+  { who: "the provider, whose clock is ahead,", stop_early_ms: 500 },
+  { who: "the provider, which bills less than its listed price,", billed_share: 0.01 },
 ])
   test(`an instance still starting at the ceiling is deleted for the ceiling, when ${who} sees it first`, async (t) => {
     const world = rentalWorld();
     const provider = await startProvider(t, {
       never_start: true,
-      read_delay_ms,
+      ...behaviour,
       prices: { [RTX_4090]: { secure: PER_SECOND, community: PER_SECOND } },
     });
     writeSettings(world, enabled(provider, { ceiling: 1, startTimeoutSeconds: 60 }));
@@ -815,6 +819,18 @@ for (const { who, read_delay_ms } of [
     assert.deepEqual((await provider.state()).pods, []);
     assert.ok(cliJson<RentalStatus>(world, "rentals").report.spent < 2.5);
   });
+
+test("a starting instance that reaches its maximum age is recorded so when the provider stops it a moment early", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { never_start: true, stop_early_ms: 500 });
+  writeSettings(world, enabled(provider, { maxInstanceSeconds: 2, startTimeoutSeconds: 60 }));
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.match(run.report.rentals[0]?.reason ?? "", /reached its maximum age of 2 s/);
+  assert.equal(instanceRecords(world)[0]?.ended, "max-age");
+});
 
 test("a runner stopped while it deletes its instance waits for the deletion", async (t) => {
   const world = rentalWorld();
@@ -838,7 +854,7 @@ test("a lost job is rented for again while another asset's next rented stage wai
   const world = rentalWorld();
   const provider = await startProvider(t, { interrupt_on_post: 2 });
   writeSettings(world, enabled(provider));
-  const batch = rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 200 });
+  const batch = rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: LONG_ENOUGH_TO_SEND_A_PIECE_BACK_MS });
   batch.stages = [
     { ...present(batch.stages[0]), gate: "owner" },
     { ...present(batch.stages[0]), stage: "refine", needs: ["shape"] },

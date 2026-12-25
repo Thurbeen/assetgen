@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import { renameSync, writeFileSync } from "node:fs";
-import { createServer, request, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { Server, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -11,48 +9,13 @@ import { scratchFolder, writePng } from "../../core/test/mesh/shapes.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+import { holdingBack } from "./holding-back.ts";
 
 const chromium = findChromium();
 const THUMBNAIL = "/thumb/crate/concept/r1/concept.png";
 const TILE = "document.querySelector('.asset-tile img')";
 const PICTURE = "document.querySelector('.asset-tile img')?.naturalWidth > 0";
 const TEXT = "document.querySelector('main').textContent";
-
-async function holdingBack(
-  port: number,
-  held: Set<string>,
-  asked: string[],
-  streams: Set<ServerResponse>,
-): Promise<{ front: Server; base: string; release: (path: string) => void }> {
-  const waiting: { path: string; answer: () => void }[] = [];
-  const release = (path: string) => {
-    held.delete(path);
-    for (const each of waiting.filter((one) => one.path === path)) each.answer();
-  };
-  const front = createServer((req, res) => {
-    const path = (req.url ?? "").replace(/^\/p\/demo/, "").split("?")[0] ?? "";
-    asked.push(path);
-    if (path === "/events") {
-      streams.add(res);
-      res.on("close", () => streams.delete(res));
-    }
-    const answer = () => {
-      const headers = { ...req.headers, host: `127.0.0.1:${port}` };
-      const onward = request({ port, host: "127.0.0.1", path: req.url, method: req.method, headers }, (given) => {
-        res.writeHead(given.statusCode ?? 502, given.headers);
-        given.pipe(res);
-      });
-      onward.on("error", () => res.destroy());
-      res.on("close", () => onward.destroy());
-      req.pipe(onward);
-    };
-    if (held.has(path)) waiting.push({ path, answer });
-    else answer();
-  });
-  front.listen(0, "127.0.0.1");
-  await once(front, "listening");
-  return { front, release, base: `http://127.0.0.1:${(front.address() as AddressInfo).port}` };
-}
 
 describe("Assets draws its list from the board, without waiting for the other answers", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",

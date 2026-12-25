@@ -13,4 +13,5 @@ class DenseJobParams(TypedDict):
     seed: int
     resolution: Literal[1024, 1536]
     triangles: int
+    leave_full_mesh: NotRequired[Literal[True]]
     redo_comments: NotRequired[list[str]]

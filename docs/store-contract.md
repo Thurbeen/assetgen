@@ -37,6 +37,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `references` | `_pipeline/references.json`: the [ideas](direction.md) of the project | the dashboard and the command line |
 | `direction` | `_pipeline/direction.json`: every version of the [artistic direction](direction.md) | the dashboard and the command line |
 | `proposals` | `_pipeline/proposals.json`: the [assets proposed](direction.md#the-asset-list) from the ready ideas, and the [links](direction.md#links-from-existing-assets) from existing assets to ideas | the dashboard and the command line |
+| `regenerate-requests` | `_pipeline/regenerate-requests.json`: what a person asked to [regenerate](regenerate.md) | the dashboard and the command line |
 | `palette-proposals` | `_pipeline/palette-proposals.json` | the review dashboard |
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, version 2 | the [runner](runner.md) |
@@ -64,13 +65,24 @@ A stage of a version 2 manifest can hold `run`, which the runner writes by itsel
 | Field | Holds |
 | --- | --- |
 | `batch`, `started_by`, `attempts` | the batch that ran the job, the person or the agent who started that run, and how often the job was started |
-| `started_at`, `ended_at`, `seconds` | the last attempt, by the runner's clock; jobs sent together to one worker each count from the moment they were sent |
+| `started_at`, `ended_at`, `seconds` | the last attempt, by the runner's clock; jobs sent together to one worker each count from the moment they were sent, and a job on a rented machine counts from when the card takes it to when the card is free again, so no paid second counts for two steps |
 | `where` | `place` (`this-computer` or `rented`), the resolved `placement`, the `gpu` or `cpu: true`, and for a rented machine its `provider`, `account` and `machine`, the name of its record in `_pipeline/rentals/instances` |
 | `model` | the `repository` and `revision` the worker reported, with the `name` and `licence` that `core/src/models.ts` holds for that revision; or only the bare `name` of a worker that gave no revision |
-| `cost` | `usd` and its `basis`: 0 on this computer, and on a rented machine `price_per_hour` for the seconds of the step. The machine's start-up and idle time stay with the batch in `_pipeline/rentals/batches` |
+| `cost` | `usd` and its `basis`: 0 on this computer, and on a rented machine `price_per_hour` for the seconds of the step. The machine's start-up and idle time, and the time files take to come back after the card is free, stay with the batch in `_pipeline/rentals/batches` |
 | `origin` | only for a model added with `asset add-model`: `made: "outside"`, with the `--made-with` and `--licence` the person gave |
 
 `run` and every field in it are optional. A fact the runner does not know is absent, never guessed: a manifest from an earlier version has no `run`, a model that `core/src/models.ts` does not hold has no licence, a job that could never start has no time or place, and a result found after its runner died has no end. A job that ran once and could not start again keeps the `run` of the attempt that ran.
+
+## Versions and titles
+
+Two optional fields hold the names a person reads; a document without them stays valid, and reading one writes nothing.
+
+| Field | Holds |
+| --- | --- |
+| `rounds.<round>.version` in a manifest | the [version of the asset](pipeline.md#versions-of-an-asset) the round belongs to, a whole number from 1. The runner writes it when it creates the round |
+| `title` in a batch | what a person reads instead of the batch's name, set with `thurcast batch add FILE --title TEXT`. It is no part of a job key and names no file |
+
+An earlier version of thurcast refuses a manifest or a queue entry that holds one of them, since both schemas are closed.
 
 ## Layout
 

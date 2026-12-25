@@ -20,6 +20,7 @@ import {
   needsOf,
   noStates,
   ranks,
+  silentSince,
   STATE_ORDER,
   stepChip,
 } from "./workflow-graph.ts";
@@ -35,11 +36,16 @@ export type PathStep = {
   gate: Gate;
   where: Place[];
   shown: PathAsset[];
+  blocked: string[];
   percent?: number;
+  silent_since?: string;
 };
+
+export type PathFailure = { asset: string; step: string; kind: Step["kind"]; error: string; others: number };
 
 export type PathBatch = {
   name: string;
+  title?: string;
   standing: Standing;
   reason?: string;
   done: number;
@@ -50,6 +56,7 @@ export type PathBatch = {
   cost: number;
   started_by?: Starter;
   redone?: number;
+  failure?: PathFailure;
 };
 
 export type NextInRecipe = { step: string; label: string };
@@ -98,8 +105,18 @@ const ASSETS_SHOWN = 3;
 const unique = <Value>(values: Value[]) => [...new Set(values)];
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const isStage = (step: Step) => step.kind === "stage";
-const placeOf = ({ placement }: Step): Place => (placement === "cpu" || placement === "rented" ? placement : "local");
+const placeAsked = (placement: Step["placement"]): Place | undefined =>
+  placement === "auto" ? undefined : (placement ?? "local");
+const placeOf = ({ run, rental, placement }: Step): Place | undefined =>
+  run?.where?.placement ?? (rental ? "rented" : placeAsked(placement));
+
+function placesOf(steps: Step[]): Place[] {
+  const known = unique(steps.flatMap((step) => placeOf(step) ?? []));
+  return known.length || !steps.length ? known : ["local"];
+}
+
 const stagesOf = (runs: BatchRun[]) => runs.flatMap((run) => run.steps.filter(isStage));
+
 function batchNamed([name, jobs]: [string, Job[]]): Batch {
   const runs = jobs.map(({ run }) => run);
   return { name, jobs, runs, steps: unique(stagesOf(runs).map(({ stage }) => stage)) };
@@ -149,9 +166,14 @@ function groupsOf(batches: Batch[]): Batch[][] {
   return groups;
 }
 
-function jobState({ run, step }: Row) {
+function jobState({ run, step }: Pick<Row, "run" | "step">) {
   const chips = run.steps.filter(({ stage }) => stage === step.stage).map(({ chip }) => chip);
   return STATE_ORDER.find((state) => chips.includes(state)) ?? step.chip;
+}
+
+function whyBlocked({ run, step }: Row): string[] {
+  const blocked = run.steps.find(({ stage, chip }) => stage === step.stage && chip === "blocked");
+  return blocked && jobState({ run, step }) === "blocked" ? [run.stop ?? blocked.detail] : [];
 }
 
 const inOrderOfNeed = (a: PathAsset, b: PathAsset) =>
@@ -159,6 +181,9 @@ const inOrderOfNeed = (a: PathAsset, b: PathAsset) =>
 
 const assetsIn = (rows: Row[]): PathAsset[] =>
   rows.map((row) => ({ asset: row.asset, batch: row.run.batch, state: jobState(row) })).sort(inOrderOfNeed);
+
+const firstOfEachAsset = (assets: PathAsset[]) =>
+  [...Map.groupBy(assets, ({ asset }) => asset).values()].flatMap(([first]) => first ?? []);
 
 const firstOf = (assets: PathAsset[]) => assets.slice(0, ASSETS_SHOWN);
 
@@ -173,9 +198,11 @@ function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
     needs: unique(stages.flatMap(({ run, step }) => needsOf(run, step))),
     counts,
     gate: GATES_BY_WEIGHT.find((gate) => uses.some(({ step }) => step.gate === gate)) ?? "checks",
-    where: unique(stages.map(({ step }) => placeOf(step))),
+    where: placesOf(stages.map(({ step }) => step)),
     shown: firstOf(assetsIn(rows)),
+    blocked: unique(rows.flatMap(whyBlocked)),
     ...(percent === undefined ? {} : { percent }),
+    ...silentSince(stages.map(({ step }) => step)),
   };
 }
 
@@ -188,26 +215,39 @@ function inNeedsOrder(steps: PathStep[]): PathStep[] {
   return steps.toSorted((a, b) => (rank.get(a.name) ?? 0) - (rank.get(b.name) ?? 0));
 }
 
-function lineOf({ name, runs, jobs }: Batch, report: StandingReport, now: RunnerNow): PathBatch[] {
+function failureOf(failed: Row[]): { failure?: PathFailure } {
+  const [first] = failed;
+  if (!first) return {};
+  const { asset, step } = first;
+  const error = step.error ?? step.detail;
+  return { failure: { asset, step: step.stage, kind: step.kind, error, others: failed.length - 1 } };
+}
+
+function lineOf(
+  { name, runs, jobs }: Batch,
+  { report, failed, now }: { report: StandingReport; failed: Row[]; now: RunnerNow },
+): PathBatch[] {
   const alone = { ...report, assets: jobs.map(({ asset, run }) => ({ id: asset, runs: [run] })) };
   const [row] = everyBatch(alone, now.runnerWorks, now.held);
   if (!row) return [];
   const redone = redoneJobs(jobs);
-  const { standing, reason, stages } = row;
+  const { standing, reason, stages, title } = row;
   const machines = report.rentals.instances;
   const startedBy = machines.findLast((machine) => machine.batch === name && machine.started_by)?.started_by;
   const running = stagesOf(runs).filter(({ state }) => state === "running").length;
   return [
     {
       name,
+      ...(title === undefined ? {} : { title }),
       standing,
       ...(reason === undefined ? {} : { reason }),
       ...stages,
       running: now.runnerWorks ? running : 0,
-      where: unique(stagesOf(runs).map(placeOf)),
+      where: placesOf(stagesOf(runs)),
       cost: runs[0]?.batch_cost ?? 0,
       ...(startedBy ? { started_by: startedBy } : {}),
       ...(redone > 0 ? { redone } : {}),
+      ...failureOf(failed.filter(({ run }) => run.batch === name)),
     },
   ];
 }
@@ -234,6 +274,11 @@ function pathOf(group: Batch[], { rowsAtStep, lines, recipe }: Seen): BatchPath 
   };
 }
 
+export function assetsAtSteps(report: StepsReport, names: string[]): PathAsset[] {
+  const rows = rowsOf(withChips(report, undefined)).filter(({ step }) => isStage(step) && names.includes(step.stage));
+  return firstOfEachAsset(assetsIn(rows));
+}
+
 const runningNow = (report: StepsReport): RunnerNow => ({
   runnerWorks: report.assets.some(({ runs }) =>
     runs.some(({ steps }) => steps.some(({ state }) => state === "running")),
@@ -246,7 +291,8 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const rows = rowsOf(shown);
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);
-  const lines = batches.flatMap((batch) => lineOf(batch, shown, now));
+  const failed = rows.filter((row) => isFailed(rows, row));
+  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now }));
   const seen: Seen = {
     lines: new Map(lines.map((line) => [line.name, line])),
     rowsAtStep: Map.groupBy(stageRows, ({ step }) => step.stage),
@@ -257,19 +303,20 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const running = now.runnerWorks ? stageRows.filter(({ step }) => step.state === "running") : [];
   const forYou = decisionsInEveryRun(shown).filter((waiting) => waiting.for === "you");
   const paths = groupsOf(batches).map((group) => pathOf(group, seen));
-  const lastSteps = new Set(paths.map(({ steps }) => steps.at(-1)?.name));
-  const atTheEnd = assetsIn(stageRows.filter(({ step }) => lastSteps.has(step.stage)));
-  const finished = [
-    ...new Map(atTheEnd.filter(({ state }) => state === "done").map((each) => [each.asset, each])).values(),
-  ];
+  const steps = paths.flatMap((path) => path.steps);
+  const needed = new Set(steps.flatMap(({ needs }) => needs));
+  const atAnEnd = assetsIn(stageRows.filter(({ step }) => !needed.has(step.stage)));
+  const finished = [...Map.groupBy(atAnEnd, ({ asset }) => asset).values()].flatMap((ends) =>
+    ends.every(({ state }) => state === "done") ? ends.slice(0, 1) : [],
+  );
   const blocked = assetsIn(stageRows).filter(({ state }) => state === "blocked");
   const [first] = lines.filter(({ standing }) => WAITING.includes(standing)).sort(firstToRead);
   return {
     paths,
     answers: {
-      running: { jobs: running.length, places: unique(running.map(({ step }) => placeOf(step))) },
+      running: { jobs: running.length, places: placesOf(running.map(({ step }) => step)) },
       waitingForYou: unique(forYou.map(({ asset }) => asset)).length,
-      failed: rows.filter((row) => isFailed(rows, row)).length,
+      failed: failed.length,
       next: first ? { batch: first.name, standing: first.standing } : null,
       finished: { assets: finished.length, shown: firstOf(finished) },
       blocked: unique(blocked.map(({ asset }) => asset)).length,

@@ -626,3 +626,26 @@ describe("an estimate before every run, and the agent cap", () => {
     }
   });
 });
+
+test("a pick queues its own batch A and leaves the queued new version of the asset alone", async () => {
+  const world = makeWorld();
+  assert.equal(addBatch(world, previewed(world, "jug")).code, 0);
+  cli(world, "run");
+  const asset = { id: "jug", kind: "hero", params: {}, approved: [{ stage: "preview", round: "r1" }] };
+  const newVersion = batch(world, "regenerate-1", [asset], [stage("concept")], {
+    round: "regenerate-1",
+    regenerates: { comment: "too dark", from: { jug: 1 } },
+  });
+  assert.equal(addBatch(world, newVersion).code, 0);
+  writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+  const { base, server } = await serve(world, { batch_a: BATCH_A });
+  try {
+    const picked = await pickAt(base, "jug", 2);
+    assert.equal(picked.status, 200, await picked.clone().text());
+    assert.equal(((await picked.json()) as { batch: string }).batch, "a1-jug");
+    const kept = readQueue(world.store).find((entry) => entry.batch.name === "regenerate-1");
+    assert.deepEqual(kept?.batch, newVersion);
+  } finally {
+    server.kill();
+  }
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import {
@@ -20,13 +20,6 @@ import { loadDashboard } from "../src/config.ts";
 import { Refused } from "../src/review.ts";
 import { settingsAction } from "../src/settings.ts";
 import { startDashboard } from "./dashboard-server.ts";
-
-const closeSocketsLeftIdleWhileSpawnSyncBlocked = () => new Promise((resolve) => setTimeout(resolve, 20));
-
-const fetch = async (...request: Parameters<typeof globalThis.fetch>) => {
-  await closeSocketsLeftIdleWhileSpawnSyncBlocked();
-  return globalThis.fetch(...request);
-};
 
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
@@ -143,7 +136,11 @@ describe("the command line does what the app does", () => {
   test("a preview batch runs on the stub worker and gate 1 lists it as the route does", async () => {
     for (const at of [cli, app]) {
       useProjectConfig(at);
-      assert.deepEqual(json(at, "batch", "add", previewBatchFile(at)), { added: "previews-kettle", state: "queued" });
+      assert.deepEqual(json(at, "batch", "add", previewBatchFile(at)), {
+        added: "previews-kettle",
+        title: "Preview for kettle",
+        state: "queued",
+      });
       assert.equal((json(at, "batch", "run") as { ok: boolean }).ok, true);
     }
     server?.kill();
@@ -250,6 +247,7 @@ describe("the command line cannot start", () => {
 describe("a command and its route share one function", () => {
   const routes = ROUTES as Record<string, unknown>;
   const SERVER_SOURCE = readFileSync(SERVER, "utf8");
+  const REPORTS_SOURCE = readFileSync(join(dirname(SERVER), "report-answers.ts"), "utf8");
 
   test("every command that names a route runs that route's operation and answers with what it returns", async () => {
     const routed = Object.entries(COMMANDS).filter(([, command]) => command.route);
@@ -258,7 +256,7 @@ describe("a command and its route share one function", () => {
       const route = command.route as string;
       const real = routes[route];
       assert.ok(real, `${name} names ${route}, which is not a route`);
-      const answer = { assets: [], route };
+      const answer = { assets: [], steps: [], route };
       const calls: unknown[][] = [];
       routes[route] = (...args: unknown[]) => {
         calls.push(args);
@@ -304,8 +302,13 @@ describe("a command and its route share one function", () => {
 
   test("the server answers every one of those routes through the same table", () => {
     assert.ok(SERVER_SOURCE.includes("await ROUTES[route](scope, body)"), "a personal write runs its table entry");
-    for (const route of Object.keys(ROUTES))
-      assert.ok(route in PERSONAL_WRITES || SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
+    const answeredPerProject = "GET /api/start";
+    for (const route of Object.keys(ROUTES).filter((each) => each !== answeredPerProject))
+      assert.ok(
+        route in PERSONAL_WRITES ||
+          [SERVER_SOURCE, REPORTS_SOURCE].some((source) => source.includes(`ROUTES["${route}"]`)),
+        route,
+      );
   });
 });
 
@@ -494,7 +497,7 @@ describe("the command line warns of the agent cap as the route does", () => {
     const lines = await runAs({ FLEET_TASK: "kettle-builder" }, "batch", "resume", "rented", "--text");
     assert.match(
       lines.stdout,
-      /^batch rented: resumed\nestimate: rented, no history yet\nwarning: this would be refused/,
+      /^batch Shape for stool: resumed\nestimate: rented, no history yet\nwarning: this would be refused/,
     );
   });
 

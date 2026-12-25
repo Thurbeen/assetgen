@@ -56,8 +56,10 @@ export async function queueDenseShapes(
   if (!(Number.isInteger(triangles) && triangles > 0 && triangles <= MOST_TRIANGLES))
     return refuse(`--triangles takes a whole number from 1 to ${MOST_TRIANGLES}`);
   const { pictures, keepPictures } = await readDenseList(store, options.list);
+  const project = readProject(options.project);
   const batch = denseBatch(store, {
-    project: readProject(options.project).name,
+    project: project.name,
+    leaveFullMesh: project.dense?.leave_full_mesh ?? false,
     pictures,
     seeds,
     models,

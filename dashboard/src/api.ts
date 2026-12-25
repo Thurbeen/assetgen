@@ -6,8 +6,10 @@ import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
 import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
-import { inbox } from "./inbox.ts";
+import { inbox, waitingNow } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
+import { assetLine } from "./asset-line.ts";
+import { assetSteps, compareVersions, versionNumber } from "./asset-versions.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
 import {
   addEntry,
@@ -30,6 +32,7 @@ import {
   uploadEntry,
 } from "./references.ts";
 import { commandIn } from "./scope.ts";
+import { regeneratePlan, regenerateRequests } from "./regenerate.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
 import { paths, status } from "./status.ts";
@@ -51,6 +54,7 @@ import {
   workflow,
   readingTheStoreOnce,
 } from "./steps.ts";
+import { trackOf } from "./pipeline-track.ts";
 
 export type Scope = {
   dashboard: Dashboard;
@@ -87,6 +91,7 @@ function summaryOf(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
   const status = projectStates(config);
+  const waiting = waitingNow(config);
   return {
     ...projects(dashboard),
     project: projectOf(config),
@@ -94,9 +99,11 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     palette: Boolean(config.palette),
     device: Boolean(config.device),
     rentals: status.rentals,
+    assets: status.assets,
+    neverRun: status.neverRun,
     counts: {
       directionsWaiting: directionsWaiting(config),
-      review: inbox(config).total,
+      review: waiting.total,
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
       approved: review.approved.length,
@@ -107,6 +114,8 @@ function summaryOf(dashboard: Dashboard, config: Config) {
       runs: runCounts(config),
       states: status.states,
     },
+    track: trackOf(config),
+    next: waiting.decision,
     workflowDigest: createHash("sha1")
       .update(JSON.stringify(workflow(config)))
       .digest("hex")
@@ -144,14 +153,12 @@ function queueOf(config: Config): { waiting: number; pictures: string[] } {
   }
 }
 
+export const startOf = (config: Config) => ({ ...projectOf(config), ...projectStates(config), ...queueOf(config) });
+
 export function start(dashboard: Dashboard) {
   return {
     title: dashboard.title,
-    projects: dashboard.projects.map((config) => ({
-      ...projectOf(config),
-      ...projectStates(config),
-      ...queueOf(config),
-    })),
+    projects: dashboard.projects.map(startOf),
   };
 }
 
@@ -214,6 +221,13 @@ export const ROUTES = {
   "GET /api/paths": ({ config }: Scope) => paths(config),
   "GET /api/steps": ({ config }: Scope) => stepsAndBatches(config),
   "GET /api/asset": timeline,
+  "GET /api/asset-steps": (scope: Scope, { asset, version }: Input) =>
+    assetSteps(scope, String(asset ?? ""), versionNumber(version)),
+  "GET /api/asset-versions": (scope: Scope, { asset }: Input) => assetLine(scope, String(asset ?? "")),
+  "GET /api/asset-compare": (scope: Scope, { asset, a, b }: Input) =>
+    compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionNumber(b) }),
+  "GET /api/regenerate/plan": regeneratePlan,
+  "GET /api/regenerate/requests": regenerateRequests,
   "GET /api/proposals": (scope: Scope) => proposals(scope),
   "GET /api/asset/origin": ({ config }: Scope, input: Input) => origin({ config }, String(input.id ?? "")),
   "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),

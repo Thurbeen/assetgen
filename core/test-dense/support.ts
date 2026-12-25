@@ -27,17 +27,18 @@ const PROJECT = {
 
 export const A40 = "NVIDIA A40";
 
-export type StandIn = { process: ChildProcess; port: number };
+export type StandIn = { process: ChildProcess; port: number; jobsDir: string };
 
 export async function startStandIn(t: TestContext, ...options: string[]): Promise<StandIn> {
   if (!existsSync(PYTHON))
     throw new Error(`${PYTHON} is not there: run uv sync --locked in workers/dense, or set THURCAST_DENSE_PYTHON`);
+  const jobsDir = tempDir("thurcast-dense-");
   const child = spawn(
     PYTHON,
     [
       join(WORKER_DIR, "worker.py"),
       "--jobs-dir",
-      tempDir("thurcast-dense-"),
+      jobsDir,
       "--port",
       "0",
       "--model",
@@ -59,7 +60,7 @@ export async function startStandIn(t: TestContext, ...options: string[]): Promis
     child.stderr.on("data", (chunk) => (said += chunk));
     child.on("exit", (code) => reject(new Error(`the dense worker ended with exit code ${code}: ${said}`)));
   });
-  return { process: child, port };
+  return { process: child, port, jobsDir };
 }
 
 export function endGroup(child: ChildProcess) {
@@ -72,7 +73,14 @@ export function endGroup(child: ChildProcess) {
 
 export async function denseWorld(
   t: TestContext,
-  { pictures = 1, seeds = "1", price = 0.59, standIn = [] as string[] } = {},
+  {
+    pictures = 1,
+    seeds = "1",
+    models = "trellis-2,direct3d-v3",
+    price = 0.59,
+    standIn = [] as string[],
+    project = {},
+  } = {},
 ) {
   const world = makeWorld();
   world.env.RUNPOD_API_KEY = "test-key";
@@ -84,7 +92,7 @@ export async function denseWorld(
       return { id: `lantern-${index}`, kind: "prop", picture };
     }),
   );
-  writeFileSync(join(home, "project.json"), JSON.stringify(PROJECT));
+  writeFileSync(join(home, "project.json"), JSON.stringify({ ...PROJECT, ...project }));
   writeFileSync(join(home, "pictures.json"), JSON.stringify({ pictures: rows }));
   const worker = await startStandIn(t, ...standIn);
   const provider = await startProvider(t, {
@@ -104,6 +112,8 @@ export async function denseWorld(
     REVISION,
     "--seeds",
     seeds,
+    "--models",
+    models,
     "--hold",
   );
   assert.equal(queued.code, 0, queued.stderr);

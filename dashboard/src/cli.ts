@@ -10,8 +10,11 @@ import { queueOnHold } from "../../core/src/runner/hold.ts";
 import { estimateLine, forecastLines, type RunEstimate, type StartForecast } from "../../core/src/estimate.ts";
 import type { Starter } from "../../core/src/rental/allowance.ts";
 import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "../../core/src/run-starter.ts";
+import { rerunsAnOwnStep } from "../../core/src/own-step.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
-import { Refusal } from "../../core/src/runner/queue.ts";
+import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
+import type { QueueEntry } from "../../core/src/runner/schema.ts";
+import { batchNamed, batchTitles, type TitleOf } from "../../core/src/runner/titles.ts";
 import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
@@ -21,19 +24,23 @@ import { savePipelineFor } from "./pipeline.ts";
 import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
+import { assetLine } from "./asset-line.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
+import { DISMISS_COMMAND } from "./dismiss-command.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
-import { jsonFile } from "./input.ts";
+import { edits, jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
 import { isKnownPerson } from "./access.ts";
 import { Refused } from "./review.ts";
 import { gateLines, gatesWaiting, locatedSteps, locatedTimeline, stepLines, timelineLines } from "./pictures.ts";
 import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
-import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
-import { recordStated } from "./stated.ts";
+import { REGENERATE_COMMANDS } from "./regenerate-commands.ts";
+import { STEP_COMMANDS } from "./step-commands.ts";
+import { assetSheet, compareSheet, lineSheet, previewSheet, sheetLines } from "./sheet.ts";
+import { AS_STATED, recordStated } from "./stated.ts";
 import { pathLines, type Status, statusLines } from "./status.ts";
 
 const EXIT_REFUSED = 1;
@@ -72,6 +79,7 @@ export const OPTIONS = {
   prompt: { type: "string" },
   use: { type: "string", multiple: true },
   all: { type: "boolean" },
+  family: { type: "string" },
   subject: { type: "string" },
   pose: { type: "string" },
   designs: { type: "string" },
@@ -89,7 +97,15 @@ export const OPTIONS = {
   "max-cost": { type: "string" },
   hours: { type: "string" },
   revision: { type: "string" },
+  version: { type: "string" },
   "as-written": { type: "boolean" },
+  tool: { type: "string" },
+  from: { type: "string" },
+  input: { type: "string", multiple: true },
+  placement: { type: "string" },
+  "new-seed": { type: "boolean" },
+  request: { type: "string" },
+  sheet: { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -98,11 +114,12 @@ export const OPTIONS = {
 
 const TAKEN_BY: Record<string, string[]> = {
   all: ["asset create-listed"],
-  "dry-run": ["batch run"],
+  family: ["asset dismiss"],
+  "dry-run": ["batch run", "asset regenerate"],
   hold: ["batch add", "final queue"],
   list: ["final queue"],
   asset: ["final queue"],
-  gpu: ["final queue"],
+  gpu: ["final queue", "step run"],
   "any-gpu": ["final queue"],
   "max-price": ["final queue"],
   "max-cost": ["final queue"],
@@ -113,7 +130,15 @@ const TAKEN_BY: Record<string, string[]> = {
   licence: ["asset add-model"],
   hours: ["rental grant"],
   revision: ["final queue"],
+  version: ["asset steps", "asset regenerate"],
   "as-written": ["final queue"],
+  tool: ["step run"],
+  from: ["step run", "asset regenerate"],
+  "new-seed": ["asset regenerate"],
+  request: ["asset regenerate"],
+  input: ["step run"],
+  placement: ["step run"],
+  sheet: ["asset compare"],
 };
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
@@ -127,12 +152,15 @@ export type Command = {
   help: string;
   route?: Route;
   run: (call: Call) => unknown;
-  line: (result: never) => string;
+  line: (result: never, titleOf: TitleOf) => string;
   failed?: (result: never) => boolean;
 };
 
 const arity = (usage: string) => {
-  const words = usage.split(" ").slice(2);
+  const words = usage
+    .split(" ")
+    .slice(2)
+    .filter((word) => word !== "--");
   const fewest = words.filter((word) => !word.startsWith("[")).length;
   return [fewest, words.some((word) => /\.\.\.\]?$/.test(word)) ? Infinity : words.length] as const;
 };
@@ -151,21 +179,6 @@ const onRoute = <Name extends Route>(route: Name, run: (operation: (typeof ROUTE
   route,
   run: (call: Call) => run(ROUTES[route], call),
 });
-
-function edits(sets: string[]): Record<string, unknown> {
-  return Object.fromEntries(
-    sets.map((set) => {
-      const at = set.indexOf("=");
-      if (at < 1) throw new Usage(`--set ${set}: write KEY=VALUE`);
-      const value = set.slice(at + 1);
-      try {
-        return [set.slice(0, at), JSON.parse(value)];
-      } catch {
-        return [set.slice(0, at), value];
-      }
-    }),
-  );
-}
 
 const DESIGN = /^(?:design-)?([1-9][0-9]*)(?:\.png)?$/;
 
@@ -210,19 +223,22 @@ function starterOf({ scope, values, startedOnThePageBy: who }: Call): Starter {
 }
 
 const withForecast =
-  <Result>(line: (result: Result) => string) =>
-  (result: Result & StartForecast) =>
-    [line(result), ...forecastLines(result)].join("\n");
+  <Result>(line: (result: Result, titleOf: TitleOf) => string) =>
+  (result: Result & StartForecast, titleOf: TitleOf) =>
+    [line(result, titleOf), ...forecastLines(result)].join("\n");
 
 const ROOT_KEYS: Record<string, string> = { store: "store", bulk: "bulk", "bulk-root": "bulkRoot" };
 
+const titled = (document: unknown, title: string | undefined): unknown =>
+  title === undefined || typeof document !== "object" || document === null ? document : { ...document, title };
+
 const estimated = (result: RunEstimate | null) => (result ? estimateLine(result) : "nothing would run");
 
-const picked = withForecast((result: { batch: string | null; waiting?: string }) =>
-  result.batch ? `picked: batch ${result.batch} queued` : `picked: ${result.waiting}`,
+const picked = withForecast((result: { batch: string | null; waiting?: string }, titleOf) =>
+  result.batch ? `picked: batch ${titleOf(result.batch)} queued` : `picked: ${result.waiting}`,
 );
 
-const batchQueued = withForecast((result: { batch: string }) => `batch ${result.batch} queued`);
+const batchQueued = withForecast((result: { batch: string }, titleOf) => `batch ${titleOf(result.batch)} queued`);
 
 const decided = withForecast((result: { decision: string }) => result.decision);
 
@@ -237,7 +253,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: "status",
     help: "one answer: what runs, what waits and for whom, what failed and why, each with the command that comes next, and what rentals cost against their limits",
     ...onRoute("GET /api/status", (operation, { scope }) => operation(scope())),
-    line: (result: Status) => statusLines(result).join("\n"),
+    line: (result: Status, titleOf) => statusLines(result, new Date(), titleOf).join("\n"),
   },
   "project list": {
     usage: "project list",
@@ -270,19 +286,26 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch add": {
     usage: "batch add FILE",
-    help: "check a batch file and put it in the queue; --hold queues it on hold: nothing of it runs until it is released with batch resume, and a run an agent starts is still held to the agent cap",
+    help: "check a batch file and put it in the queue; --title TEXT is what people read instead of its name, made from its steps and assets when left out; --hold queues it on hold: nothing of it runs until it is released with batch resume, and a run an agent starts is still held to the agent cap",
     run: (call) => {
       const file = call.args[0] as string;
+      const document = titled(jsonFile(file), call.values.title);
+      const titleOf = (name: string) => batchTitles(readQueue(store(call))).get(name) ?? name;
       if (call.values.hold) {
-        const { batch, state } = queueOnHold(store(call), jsonFile(file), file);
-        return { added: batch.name, state, release: commandIn(call.scope(), `batch resume ${batch.name}`) };
+        const { batch, state } = queueOnHold(store(call), document, file);
+        return {
+          added: batch.name,
+          title: titleOf(batch.name),
+          state,
+          release: commandIn(call.scope(), `batch resume ${batch.name}`),
+        };
       }
-      const { queued, ...forecast } = queueBatch(store(call), jsonFile(file), file, call.scope().agentTask);
-      return { added: queued.batch.name, state: queued.state, ...forecast };
+      const { queued, ...forecast } = queueBatch(store(call), document, file, call.scope().agentTask);
+      return { added: queued.batch.name, title: titleOf(queued.batch.name), state: queued.state, ...forecast };
     },
     line: withForecast(
-      ({ added, state, release }: { added: string; state: string; release?: string }) =>
-        `batch ${added}: ${release ? `on hold, ${release} releases it` : state}`,
+      ({ title, state, release }: { title: string; state: string; release?: string }) =>
+        `batch ${title}: ${release ? `on hold, ${release} releases it` : state}`,
     ),
   },
   "batch run": {
@@ -296,8 +319,8 @@ export const COMMANDS: Record<string, Command> = {
       });
       return withFixes(call.scope(), report);
     },
-    line: (result: DryRunReport | RunAnswer) =>
-      ("dry_run" in result ? dryRunLines(result) : runAnswerLines(result)).join("\n"),
+    line: (result: DryRunReport | RunAnswer, titleOf) =>
+      ("dry_run" in result ? dryRunLines(result, titleOf) : runAnswerLines(result, titleOf)).join("\n"),
     failed: (result: DryRunReport | RunAnswer) => "ok" in result && !result.ok,
   },
   "batch stop-waiting": {
@@ -317,13 +340,13 @@ export const COMMANDS: Record<string, Command> = {
         jobs: await stopBatch(store(call), batch, call.values.reason, fleetPublisher() ?? silent),
       };
     },
-    line: (result: { stopped: string }) => `batch ${result.stopped}: stopped`,
+    line: (result: { stopped: string }, titleOf) => `batch ${titleOf(result.stopped)}: stopped`,
   },
   "batch resume": {
     usage: "batch resume BATCH",
     help: "clear a stop, or release a batch held after a stage: the next batch run starts its held jobs",
     ...onRoute("POST /api/batches/resume", (operation, { args: [batch], scope }) => operation(scope(), { batch })),
-    line: withForecast((result: { resumed: string }) => `batch ${result.resumed}: resumed`),
+    line: withForecast((result: { resumed: string }, titleOf) => `batch ${titleOf(result.resumed)}: resumed`),
   },
   "batch stop-after": {
     usage: "batch stop-after BATCH [STAGE]",
@@ -331,7 +354,8 @@ export const COMMANDS: Record<string, Command> = {
     ...onRoute("POST /api/batches/stop-after", (operation, { args: [batch, stage], scope }) =>
       operation(scope(), { batch, ...(stage === undefined ? {} : { stage }) }),
     ),
-    line: (result: { batch: string; stop_after: string }) => `batch ${result.batch}: stops after ${result.stop_after}`,
+    line: (result: { batch: string; stop_after: string }, titleOf) =>
+      `batch ${titleOf(result.batch)}: stops after ${result.stop_after}`,
   },
   "batch only": {
     usage: "batch only ASSET STAGE",
@@ -353,9 +377,11 @@ export const COMMANDS: Record<string, Command> = {
   "batch rerun": {
     usage: "batch rerun ASSET STAGE [ROUND]",
     help: "queue STAGE of ASSET again, as a new round, with the params of batch rerun-params and each --set KEY=VALUE (a JSON value, else text) laid over them; nothing earlier is overwritten, and the same params are refused",
-    ...onRoute("POST /api/stages/rerun", (operation, { args: [asset, stage, round], values, scope }) =>
-      operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }), params: edits(values.set ?? []) }),
-    ),
+    ...onRoute("POST /api/stages/rerun", (operation, { args: [asset = "", stage = "", round], values, scope }) => {
+      const source = { asset, stage, ...(round === undefined ? {} : { round }) };
+      const asTyped = () => rerunsAnOwnStep(scope().config.store, source);
+      return operation(scope(), { ...source, params: edits(values.set ?? [], { asTyped }) });
+    }),
     line: batchQueued,
   },
   "pipeline show": {
@@ -462,7 +488,7 @@ export const COMMANDS: Record<string, Command> = {
     usage: "run list",
     help: "every run of every asset and the state of its steps, with the absolute path of each file",
     ...onRoute("GET /api/steps", (operation, { scope }) => locatedSteps(scope().config, operation(scope()))),
-    line: stepLines,
+    line: (result: Parameters<typeof stepLines>[0]) => stepLines(result),
   },
   "run show": {
     usage: "run show ASSET",
@@ -490,6 +516,12 @@ export const COMMANDS: Record<string, Command> = {
     usage: "sheet asset ASSET",
     help: "one PNG of the newest pictures of an asset after its previews: concept, views and renders, by stage and view",
     run: ({ args: [asset], scope }) => assetSheet(scope().config, asset as string),
+    line: sheetLines,
+  },
+  "sheet versions": {
+    usage: "sheet versions ASSET",
+    help: "one PNG of every version of an asset, oldest first, four in a row, each with its number, its state and the preview of its furthest result",
+    run: ({ args: [asset = ""], scope }) => lineSheet(scope().config, asset, assetLine(scope(), asset).versions),
     line: sheetLines,
   },
   "settings get": {
@@ -620,9 +652,6 @@ const DESCRIBED = "--title, --group, --note, --source, --tag and --take (the las
 
 const asThePersonSaid = (scope: Scope): Scope => ({ ...scope, statedByThePerson: true });
 
-const AS_STATED =
-  "once the person said so in the chat; it is written to the store's record of stated decisions with this session's name";
-
 function noteStated({ config, agentTask }: Scope, decision: string, named: string[]) {
   if (named.length) recordStated(config.store, agentTask, decision, named);
 }
@@ -678,6 +707,7 @@ async function createListed({ args, values, scope }: Call) {
   for (const id of args) {
     const named = proposals.find((proposal) => proposal.id === id);
     if (!named) throw new Refusal(`no proposed asset ${id}: list them with ${NAME} asset proposals`);
+    if (named.state === "created") throw new Refusal(`${named.name} already exists as an asset: nothing was created`);
     if (named.state !== "proposed") throw new Refusal(`${id} is ${named.state}, not proposed: nothing was created`);
   }
   const chosen = proposals.filter(({ id, state }) => (args.length ? args.includes(id) : state === "proposed"));
@@ -779,9 +809,9 @@ Object.assign(COMMANDS, {
     usage: "asset create-listed [ID...]",
     help: `create the proposed assets the person chose from the list, or with --all every one still proposed, as they read now: each queues its first designs; ${AS_STATED}`,
     run: createListed,
-    line: ({ created, refused }: Awaited<ReturnType<typeof createListed>>) =>
+    line: ({ created, refused }: Awaited<ReturnType<typeof createListed>>, titleOf) =>
       [
-        ...created.map(({ name, prompt, batch }) => `${name}: batch ${batch} queued, drawn from: ${prompt}`),
+        ...created.map(({ name, prompt, batch }) => `${name}: batch ${titleOf(batch)} queued, drawn from: ${prompt}`),
         ...refused.map(({ id, error }) => `${id} refused: ${error}`),
       ].join("\n") || "no asset is proposed",
     failed: ({ refused }: Awaited<ReturnType<typeof createListed>>) => refused.length > 0,
@@ -801,12 +831,12 @@ Object.assign(COMMANDS, {
         ...(values.designs === undefined ? {} : { designs: Number(values.designs) }),
       }),
     ),
-    line: ({ batch, missing }: { batch: string; missing: string[] }) =>
-      [`batch ${batch} queued`, ...missing.map((what) => `missing: ${what}`)].join("\n"),
+    line: ({ batch, missing }: { batch: string; missing: string[] }, titleOf) =>
+      [`batch ${titleOf(batch)} queued`, ...missing.map((what) => `missing: ${what}`)].join("\n"),
   },
   "asset proposals": {
     usage: "asset proposals",
-    help: "the assets proposed for this project, with the ideas each comes from",
+    help: "the assets proposed for this project, with the ideas each comes from; the dismissed ones too",
     ...onRoute("GET /api/proposals", (operation, { scope }) => operation(scope())),
     line: ({ proposals }: { proposals: { id: string; name: string; state: string }[] }) =>
       proposals.map(({ id, name, state }) => `${id}  ${state}  ${name}`).join("\n") || "no asset proposed yet",
@@ -835,7 +865,16 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS, ASSET_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
+Object.assign(
+  COMMANDS,
+  CORE_COMMANDS,
+  ASSET_COMMANDS,
+  STEP_COMMANDS,
+  REGENERATE_COMMANDS,
+  PERSON_COMMANDS,
+  LINK_COMMANDS,
+  DISMISS_COMMAND,
+);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 
@@ -844,6 +883,16 @@ function currentWords([noun = "", ...rest]: string[]): string[] {
   if (!current) return noun ? [noun, ...rest] : [];
   console.error(`${NAME}: ${NAME} ${noun} is deprecated, use ${NAME} ${current}`);
   return [current, ...rest];
+}
+
+const THIS_COMPUTERS_GPU = "--gpu=local";
+
+function withAGpuSwitch(argv: string[]): string[] {
+  const { positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: false });
+  if (positionals[0] !== "step") return argv;
+  const commandAt = argv.indexOf("--");
+  const isAFlag = (at: number) => commandAt === -1 || at < commandAt;
+  return argv.map((word, at) => (word === "--gpu" && isAFlag(at) ? THIS_COMPUTERS_GPU : word));
 }
 
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];
@@ -900,11 +949,26 @@ function fail(asJson: boolean, error: string, code: number): number {
   return code;
 }
 
+function queueIn(scope: () => Scope): QueueEntry[] {
+  try {
+    return readQueue(scope().config.store);
+  } catch {
+    return [];
+  }
+}
+
+const NAMES_A_BATCH = /^\S+ \S+ \[?BATCH\b/;
+
+function withBatchName({ usage }: Command, [batch, ...rest]: string[], scope: () => Scope): string[] {
+  if (batch === undefined) return [];
+  return [NAMES_A_BATCH.test(usage) ? batchNamed(queueIn(scope), batch) : batch, ...rest];
+}
+
 export async function main(argv: string[]): Promise<number> {
   const startedOnThePageBy = takeRunStarter(process.env);
   let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
-    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+    parsed = parseArgs({ args: withAGpuSwitch(argv), options: OPTIONS, allowPositionals: true });
   } catch (error) {
     return fail(
       argv.includes("--json") || (!argv.includes("--text") && !process.stdout.isTTY),
@@ -946,8 +1010,12 @@ export async function main(argv: string[]): Promise<number> {
     );
   const scope = scopeOf(values);
   try {
-    const result = await command.run({ args, values, scope, startedOnThePageBy });
-    console.log(asJson ? JSON.stringify(result, null, 1) : command.line(result as never));
+    const result = await command.run({ args: withBatchName(command, args, scope), values, scope, startedOnThePageBy });
+    if (asJson) console.log(JSON.stringify(result, null, 1));
+    else {
+      const titles = batchTitles(queueIn(scope));
+      console.log(command.line(result as never, (name) => titles.get(name) ?? name));
+    }
     return command.failed?.(result as never) ? EXIT_REFUSED : 0;
   } catch (error) {
     if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);

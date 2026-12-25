@@ -13,7 +13,7 @@ type Cell = { step: string; state: string | null; next: boolean; says: string };
 
 const STRIP = (asset: string) =>
   `[...document.querySelectorAll('.asset-tile[data-asset="${asset}"] .stage-strip .cell')].map((e) => ({ step: e.dataset.step, state: e.dataset.state ?? null, next: e.classList.contains("is-next"), says: e.title }))`;
-const TABS = `[...document.querySelectorAll('.asset-stages [data-stage]')].map((e) => ({ step: e.dataset.stage, state: e.querySelector('.state-chip')?.dataset.state ?? null, next: e.classList.contains("is-next"), says: e.textContent.replace(/\\s+/g, " ").trim() }))`;
+const TABS = `[...document.querySelectorAll('.asset-stages [data-stage]')].map((e) => ({ step: e.dataset.stage, state: e.querySelector('.state-chip')?.dataset.state ?? null, next: e.classList.contains("is-next"), says: e.dataset.stage + " " + (e.querySelector(".state-chip") ?? e.querySelector("small")).textContent.trim() }))`;
 const FITS = `[...document.querySelectorAll('.asset-stages [data-stage]')].every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; })`;
 
 const drawn = (step: string, state: string, words = state): Cell => ({
@@ -118,7 +118,10 @@ describe("Assets: an asset shows the steps of its own runs", {
 
   test("a failed step says why, and what to do next", async () => {
     await browser.viewport(VIEWPORTS[0]);
-    await browser.open(`${page}?asset=mug`, "document.querySelector('.asset-step[data-step=\"glaze\"] .muted')");
+    await browser.open(
+      `${page}?asset=mug`,
+      `document.querySelector('.asset-step[data-step="glaze"] .muted') && document.querySelector('.asset-stage [data-failed-next] code')`,
+    );
     const says = await browser.evaluate<string>("document.querySelector('.asset-stage').textContent");
     assert.match(says, /failed\s+the kiln is cold/);
     assert.doesNotMatch(says, /has not run/);

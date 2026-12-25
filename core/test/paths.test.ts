@@ -60,6 +60,7 @@ describe("batches that share a step name are one path", () => {
           { asset: "lantern-2", batch: "final-2", state: "queued" },
           { asset: "lantern-3", batch: "final-3", state: "queued" },
         ],
+        blocked: [],
       },
     ]);
     assert.deepEqual(
@@ -89,14 +90,19 @@ describe("batches that share a step name are one path", () => {
 });
 
 describe("the assets of a step and those that finished their path", () => {
-  test("a step shows three assets, what needs someone first, and only the last step of a path finishes an asset", () => {
-    const world = makeWorld();
+  let world: World;
+
+  before(() => {
+    world = makeWorld();
     const crates = ["ash", "birch", "cedar", "elm"];
     const stages = [stage("fold", { params: { files: ["a.png"] } }), stage("crease", { needs: ["fold"] })];
     add(world, "crates", crates, stages);
     const broken = { id: "fir", kind: "prop", params: { fold: { fail: "a hole" } } };
     assert.equal(addBatch(world, batch(world, "broken", [broken], stages)).code, 0);
     cli(world, "run");
+  });
+
+  test("a step shows three assets, what needs someone first, and only the last step of a path finishes an asset", () => {
     const { paths, answers } = pathsOf(stepsReport(world.store));
     const [fold, crease] = paths[0]?.steps ?? [];
     const named = (shown: { asset: string; state: string }[] = []) => shown.map(({ asset, state }) => [asset, state]);
@@ -117,6 +123,52 @@ describe("the assets of a step and those that finished their path", () => {
       ["cedar", "done"],
     ]);
     assert.equal(answers.blocked, 1);
+  });
+
+  test("where a path branches, the end of each branch finishes an asset that has nothing left on another", () => {
+    const branched = makeWorld();
+    const branch = (name: string) => stage(name, { needs: ["fold"] });
+    add(branched, "bowls", ["bowl"], [stage("fold"), branch("sand")]);
+    add(branched, "crates", ["crate"], [stage("fold"), branch("paint")]);
+    const broken = { id: "chest", kind: "prop", params: { paint: { fail: "a hole" } } };
+    const both = batch(branched, "chests", [broken], [stage("fold"), branch("sand"), branch("paint")]);
+    assert.equal(addBatch(branched, both).code, 0);
+    cli(branched, "run");
+    const { finished } = pathsOf(stepsReport(branched.store)).answers;
+    assert.deepEqual(finished.shown.map(({ asset }) => asset).sort(), ["bowl", "crate"]);
+    assert.equal(finished.assets, 2);
+  });
+
+  test("a failed or blocked step says why, and a step that waits for nothing does not", () => {
+    const [path] = pathsOf(stepsReport(world.store)).paths;
+    assert.deepEqual(
+      path?.steps.map(({ blocked }) => blocked),
+      [[], ["fold is not produced yet"]],
+    );
+    const { failure } = path?.batches.find(({ failed }) => failed > 0) ?? {};
+    assert.deepEqual(
+      { ...failure, error: failure?.error.split("\n")[0] },
+      { asset: "fir", step: "fold", kind: "stage", error: "a hole", others: 0 },
+    );
+    assert.ok(path?.batches.every(({ failed, failure }) => failed > 0 || failure === undefined));
+  });
+
+  test("the place of a step is where its jobs ran, whatever was asked, and the place asked for until then", () => {
+    const report = stepsReport(world.store);
+    const asked = report.assets.flatMap(({ runs }) => runs.flatMap(({ steps }) => steps));
+    for (const step of asked.filter(({ stage }) => stage === "fold")) {
+      step.placement = step.state === "done" ? "local" : "auto";
+      if (step.state === "done") step.run = { ...step.run, where: { place: "rented", placement: "rented" } };
+      else delete step.run;
+    }
+    for (const step of asked.filter(({ stage }) => stage === "crease")) {
+      step.placement = "rented";
+      delete step.run;
+    }
+    assert.deepEqual(
+      pathsOf(report).paths[0]?.steps.map(({ where }) => where),
+      [["rented"], ["rented"]],
+    );
   });
 });
 

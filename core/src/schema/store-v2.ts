@@ -179,6 +179,13 @@ const Round = Type.Object(
     label: Type.Optional(Type.String()),
     redo_of: Type.Optional(Type.String({ description: "the round this one redraws" })),
     comment: Type.Optional(Type.String({ description: "the redo comment this round answers" })),
+    version: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description:
+          "the version of the asset the round belongs to, written when the round is created; absent in an older round, whose version is read from its inputs",
+      }),
+    ),
     stages: MapOf(Stage),
   },
   closed,

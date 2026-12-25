@@ -3,13 +3,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { kindOf, type ProjectConfig } from "../project/index.ts";
-import { readQueue, Refusal } from "../runner/queue.ts";
+import { Refusal } from "../runner/queue.ts";
 import { LIMITS, Proposal, type ProposalEdit, type ProposedRow, type Reference } from "../schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
 import { createWhileHeld, planned, poseOf, refuseDrafts, refusingInWords, withSubject } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
+import { repeated } from "./links.ts";
 import { nameFrom, shortNameFrom } from "./names.ts";
-import { groupSource, isOnlyALink, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./proposals-file.ts";
+import { assetNames, groupSource, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./proposals-file.ts";
 
 const USUAL_KIND = "prop";
 const UNNAMED = "asset";
@@ -52,7 +53,7 @@ function freeName(title: string, isTaken: (name: string) => boolean): string {
 function namesIn(store: string, proposals: Proposal[]): Set<string> {
   return new Set([
     ...proposals.filter(({ state }) => state !== "dismissed").map(({ name }) => name),
-    ...readQueue(store).flatMap(({ batch }) => batch.assets.map(({ id }) => id)),
+    ...assetNames(store),
   ]);
 }
 
@@ -85,6 +86,18 @@ function checked(store: string, project: ProjectConfig, wanted: Proposal, edit: 
   return clean;
 }
 
+function refuseTakenNames(store: string, proposals: Proposal[], names: string[], outcome: string) {
+  const made = assetNames(store);
+  const wanted = new Set(proposals.filter(({ state }) => state === "proposed").map(({ name }) => name));
+  const found: [string[], string][] = [
+    [names.filter((name) => wanted.has(name)), "already wanted"],
+    [names.filter((name) => made.has(name)), "already an asset"],
+    [repeated(names), "named twice"],
+  ];
+  const reasons = found.filter(([taken]) => taken.length).map(([taken, why]) => `${taken.join(", ")} ${why}`);
+  if (reasons.length) throw new Refusal(`${reasons.join("; ")}: ${outcome}`, { code: "name-taken" });
+}
+
 type Added = { added: Proposal[] };
 
 export const proposeFromIdeas = (store: string, project: ProjectConfig, by: string): Promise<Added> =>
@@ -108,15 +121,22 @@ export const proposeFromIdeas = (store: string, project: ProjectConfig, by: stri
 
 export const proposeAssets = (store: string, project: ProjectConfig, rows: ProposedRow[], by: string): Promise<Added> =>
   changingStyle(store, () => {
+    const proposals = readProposals(store);
     const added = rows.map((row) => checked(store, project, proposed(row, by), row));
-    saveProposals(store, [...readProposals(store), ...added]);
+    refuseTakenNames(
+      store,
+      proposals,
+      added.map(({ name }) => name),
+      "nothing was proposed",
+    );
+    saveProposals(store, [...proposals, ...added]);
     return { added };
   });
 
 function openRow(proposals: Proposal[], id: string): Proposal {
   const row = proposals.find((candidate) => candidate.id === id);
   if (!row) throw new Refusal(`no proposed asset ${id} in the list`, { code: "not-found" });
-  if (row.state === "created") throw new Refusal(`${row.name} is already created: it no longer changes here`);
+  if (row.state === "created") throw new Refusal(`${row.name} already exists as an asset: its row no longer changes`);
   return row;
 }
 
@@ -144,8 +164,39 @@ export const editProposal = (
     };
     const isDecisionOnly = Object.keys(edit).every((field) => field === "state");
     const after = isDecisionOnly ? wanted : checked(store, project, wanted, edit);
+    const isNewlyWanted = after.state === "proposed" && (before.state !== "proposed" || after.name !== before.name);
+    if (isNewlyWanted) refuseTakenNames(store, proposals, [after.name], "the row was not changed");
     saveProposals(store, replacing(proposals, after));
     return after;
+  });
+
+export type ToDismiss = { ids: string[] } | { family: string };
+
+function rowsToDismiss(proposals: Proposal[], asked: ToDismiss): Proposal[] {
+  if ("family" in asked) {
+    const wanted = proposals.filter(({ state }) => state === "proposed");
+    const family = wanted.filter((row) => row.family === asked.family);
+    if (!family.length) {
+      const known = [...new Set(wanted.flatMap((row) => row.family ?? []))].sort().join(", ") || "none";
+      throw new Refusal(`no wanted asset belongs to the family ${asked.family}; families: ${known}`, {
+        code: "not-found",
+      });
+    }
+    return family;
+  }
+  const named = [...new Set(asked.ids)].map((id) => openRow(proposals, id));
+  const earlier = named.filter(({ state }) => state === "dismissed").map(({ name }) => name);
+  if (earlier.length) throw new Refusal(`already dismissed: ${earlier.join(", ")}`);
+  return named;
+}
+
+export const dismissProposals = (store: string, asked: ToDismiss): Promise<{ dismissed: Proposal[] }> =>
+  changingStyle(store, () => {
+    const proposals = readProposals(store);
+    const chosen = new Set(rowsToDismiss(proposals, asked).map(({ id }) => id));
+    const after = proposals.map((row): Proposal => (chosen.has(row.id) ? { ...row, state: "dismissed" } : row));
+    saveProposals(store, after);
+    return { dismissed: after.filter(({ id }) => chosen.has(id)) };
   });
 
 export type Shown = ProposedRow & { id: string };
@@ -158,19 +209,6 @@ const looksLike = (row: ProposedRow, shown: ProposedRow) =>
   row.pose === shown.pose &&
   sameIdeas(row.entries, shown.entries);
 
-const queuedAs = (store: string, { name, kind, prompt, entries, subject, pose }: ProposedRow) =>
-  readQueue(store).find(({ batch }) =>
-    batch.assets.some(
-      ({ id, kind: queued, brief }) =>
-        id === name &&
-        queued === kind &&
-        brief?.prompt === prompt &&
-        brief.subject === subject &&
-        (pose === undefined || brief.pose === pose) &&
-        sameIdeas(brief.entries ?? [], entries),
-    ),
-  )?.batch.name;
-
 export const createProposed = (
   store: string,
   project: ProjectConfig,
@@ -182,21 +220,15 @@ export const createProposed = (
     if (row.state !== "proposed" || !looksLike(row, shown))
       throw new Refusal(`${row.name} changed since it was shown: look at it again`, { code: "changed" });
     const { name, kind, prompt, entries, subject, pose } = row;
-    const isTwin = proposals.some((other) => other.asset === name && !isOnlyALink(other));
-    const queued = isTwin ? undefined : queuedAs(store, row);
-    if (!queued) refuseDrafts(planned(readLibrary(store), entries, subject), name);
-    const batch =
-      queued ??
-      (
-        await createWhileHeld(store, project, {
-          id: name,
-          kind,
-          prompt,
-          entries,
-          ...(subject ? { subject } : {}),
-          ...(pose ? { pose } : {}),
-        })
-      ).batch;
+    refuseDrafts(planned(readLibrary(store), entries, subject), name);
+    const { batch } = await createWhileHeld(store, project, {
+      id: name,
+      kind,
+      prompt,
+      entries,
+      ...(subject ? { subject } : {}),
+      ...(pose ? { pose } : {}),
+    });
     const proposal: Proposal = { ...row, state: "created", asset: name };
     saveProposals(store, replacing(proposals, proposal));
     return { proposal, batch };

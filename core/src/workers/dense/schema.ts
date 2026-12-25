@@ -27,8 +27,13 @@ export const DenseParams = Type.Object(
     triangles: Type.Integer({
       minimum: 1,
       maximum: MOST_TRIANGLES,
-      description: "the most triangles of the reduced mesh; the full mesh is kept beside it",
+      description: "the most triangles of the reduced mesh",
     }),
+    leave_full_mesh: Type.Optional(
+      Type.Literal(true, {
+        description: "the full mesh is counted on the machine and left out of the outputs; absent when it comes home",
+      }),
+    ),
     redo_comments: Type.Optional(
       Type.Array(Type.String(), { description: "the redo comments the runner adds; the worker does not read them" }),
     ),

@@ -7,7 +7,7 @@ export const CHIP_ORDER: ChipState[] = ["failed", "waiting-for-you", "running", 
 const leadChip = (counts: Record<ChipState, number>): ChipState | undefined =>
   CHIP_ORDER.find((name) => counts[name] > 0);
 
-export const cannotRun = (counts: Record<ChipState, number>) => leadChip(counts) === "blocked";
+export const cannotRun = (counts: Record<ChipState, number>) => leadChip(counts) === "blocked" && counts.done === 0;
 
 export const CHIP_LABEL: Record<ChipState, string> = {
   queued: "queued",

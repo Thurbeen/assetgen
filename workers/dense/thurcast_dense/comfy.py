@@ -15,6 +15,7 @@ from typing import Any
 
 import websocket
 
+from .activity import Activity
 from .graph import COARSE_FILE, PICTURE_FILE, Workflow
 from .pins import COMFYUI_COMMIT, COMFYUI_SOURCE
 
@@ -159,7 +160,7 @@ class Comfy:
                     raise ComfyFailed(f"ComfyUI did not answer within {START_SECONDS} s") from None
                 time.sleep(0.1)
 
-    def run(self, flow: Workflow) -> Ran:
+    def run(self, flow: Workflow, activity: Activity) -> Ran:
         client = uuid.uuid4().hex
         try:
             events = websocket.create_connection(f"ws://{self._address}/ws?clientId={client}", timeout=SILENCE_SECONDS)
@@ -169,7 +170,7 @@ class Comfy:
             told = self._events(events)
             next(kind for kind, _ in told if kind == LISTENER_IS_REGISTERED)
             prompt = self.ask("/prompt", {"prompt": flow.graph, "client_id": client})["prompt_id"]
-            return self._follow(told, prompt, flow)
+            return self._follow(told, prompt, flow, activity)
         finally:
             events.close()
 
@@ -189,7 +190,9 @@ class Comfy:
             elif not message:
                 raise self._lost()
 
-    def _follow(self, told: Iterator[tuple[str, dict[str, Any]]], prompt: str, flow: Workflow) -> Ran:
+    def _follow(
+        self, told: Iterator[tuple[str, dict[str, Any]]], prompt: str, flow: Workflow, activity: Activity
+    ) -> Ran:
         ran = Ran()
         running: str | None = None
         since = stepped = time.monotonic()
@@ -201,7 +204,10 @@ class Comfy:
                 ran.seconds[running] = round(ran.seconds.get(running, 0.0) + now - since, 3)
             if kind == "executing":
                 running, since, stepped = data.get("node"), now, now
-            elif kind == "progress" and flow.graph.get(data.get("node", ""), {}).get("class_type") == SAMPLER_NODE:
+                activity.show(running or "")
+            if kind == "progress":
+                activity.show(data.get("node") or running or "", int(data["value"]), int(data["max"]))
+            if kind == "progress" and flow.graph.get(data.get("node", ""), {}).get("class_type") == SAMPLER_NODE:
                 ran.sampling_seconds.setdefault(data["node"], []).append(round(now - stepped, 3))
                 stepped = now
             elif kind == "executed" and data["node"] in flow.saved:

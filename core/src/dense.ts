@@ -30,7 +30,8 @@ const WORKER_IMAGE_DIGEST = "sha256:35e37aa267c069ff269aa81e984358451c73b6f09275
 const WORKER_IMAGE = `ghcr.io/astral-sh/uv:0.14.0-python3.13-trixie@${WORKER_IMAGE_DIGEST}`;
 
 const STARTUP_SECONDS = 900;
-const LONGEST_JOB_SECONDS = 2700;
+const LONGEST_MEASURED_JOB_SECONDS = 557;
+const LONGEST_JOB_SECONDS = Math.ceil((2 * LONGEST_MEASURED_JOB_SECONDS) / 100) * 100;
 const DRAW_SECONDS_PER_JOB = 300;
 const LARGEST_OUTPUT_MB_PER_JOB = 400;
 const SLOWEST_MB_PER_SECOND_HOME = 8;
@@ -52,6 +53,7 @@ export type DenseRequest = Shape & {
   models: readonly DenseModel[];
   revision: string;
   gpu?: string;
+  leaveFullMesh?: boolean;
   maxCost?: number;
 };
 
@@ -87,8 +89,15 @@ function denseRental({ revision, gpu = DEFAULT_GPU, maxCost = DEFAULT_MAX_COST }
   };
 }
 
-function stagesOf(seed: number, { resolution, triangles, models }: DenseRequest): Batch["stages"] {
-  const params = (model: DenseModel): DenseParams => ({ model, ...DENSE_MODELS[model], seed, resolution, triangles });
+function stagesOf(seed: number, { resolution, triangles, models, leaveFullMesh }: DenseRequest): Batch["stages"] {
+  const params = (model: DenseModel): DenseParams => ({
+    model,
+    ...DENSE_MODELS[model],
+    seed,
+    resolution,
+    triangles,
+    ...(leaveFullMesh ? { leave_full_mesh: true } : {}),
+  });
   const coarse = denseStage("trellis-2", seed);
   const rented = { worker: WORKER, gate: "checks", placement: "rented" } as const;
   const first = { ...rented, stage: coarse, needs: [], params: params("trellis-2") };

@@ -45,6 +45,21 @@ test("a job posted again under the same key is answered with its own result, nev
   assert.deepEqual(Object.keys(answer.outputs), ["second.png"]);
 });
 
+test("a job that is still running is answered with what the worker does for it", async () => {
+  const worker = await startStandInWorker(makeWorld());
+  const key = keyOf("slow");
+  assert.equal(await worker.post("/jobs", job("slow", "slow.png", "One crate [stand-in takes 400 ms]")), ACCEPTED);
+  const phases = new Set<string>();
+  for (;;) {
+    const response = await fetch(`${worker.url}/jobs/${key}`);
+    if (response.status !== ACCEPTED) break;
+    const { phase } = (await response.json()) as { phase?: string };
+    if (phase) phases.add(phase);
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+  assert.ok(phases.has("compute"), [...phases].join());
+});
+
 test("every job of a batch is answered with the fault that ended it, even when releasing the model fails as well", async () => {
   const worker = await startStandInWorker(makeWorld());
   const jobs = [

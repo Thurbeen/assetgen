@@ -85,15 +85,23 @@ export const StorageRoot = Type.Enum(["store", "bulk"], {
     "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set",
 });
 
+export const INPUT_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$";
+
+const InputNames = Type.Record(Type.String({ pattern: INPUT_PATTERN }), Type.String(), {
+  additionalProperties: false,
+  minProperties: 1,
+});
+
 const BatchStage = Type.Object(
   {
     stage: Name,
+    label: Type.Optional(Type.String({ minLength: 1, description: "the name shown for the stage; absent: its id" })),
     worker: Type.String(),
     needs: Type.Array(Name, { description: "the earlier stages whose outputs are this stage's inputs" }),
     takes: Type.Optional(
-      MapOf(Type.Array(Type.String(), { minItems: 1 }), {
+      MapOf(Type.Union([Type.Array(Type.String(), { minItems: 1 }), InputNames]), {
         description:
-          "the outputs taken from a stage named in needs, by that stage; every output of a stage it does not name",
+          "the outputs taken from a stage named in needs, by that stage: a list of outputs, or the output each input name stands for; every output of a stage it does not name",
       }),
     ),
     params: FreeForm,
@@ -117,14 +125,10 @@ const PinnedInput = Type.Object(
   { ...closed, description: "a file of the asset's folder, pinned by the sha256 it had when it was chosen" },
 );
 
-const PinnedInputs = Type.Record(
-  Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$" }),
-  PinnedInput,
-  {
-    additionalProperties: false,
-    description: "inputs by name, a relative path in the job's inputs folder",
-  },
-);
+const PinnedInputs = Type.Record(Type.String({ pattern: INPUT_PATTERN }), PinnedInput, {
+  additionalProperties: false,
+  description: "inputs by name, a relative path in the job's inputs folder",
+});
 
 const BatchAsset = Type.Object(
   {
@@ -138,9 +142,9 @@ const BatchAsset = Type.Object(
       }),
     ),
     approved: Type.Optional(
-      Type.Array(Type.Object({ stage: Name, round: Name }, closed), {
+      Type.Array(Type.Object({ stage: Name, round: Name, gate: Type.Optional(Gate) }, closed), {
         description:
-          "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not",
+          "stage records of the asset, from an earlier batch, that must stay approved, or stay past the gate they name: every stage of this batch still to run waits while one is not",
       }),
     ),
     brief: Type.Optional(
@@ -178,12 +182,30 @@ export const Batch = Type.Object(
   {
     version: Version(2),
     name: Name,
+    title: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 120,
+        description:
+          "what a person reads instead of the name; no part of any job key; absent: made from the steps and assets",
+      }),
+    ),
     project: Type.String(),
     round: Name,
     workers: MapOf(Worker),
     stages: Type.Array(BatchStage, { minItems: 1 }),
     assets: Type.Array(BatchAsset, { minItems: 1 }),
     stop_after: Type.Optional(Name),
+    regenerates: Type.Optional(
+      Type.Object(
+        { comment: Type.String({ minLength: 1 }), from: MapOf(Type.Integer({ minimum: 1 })) },
+        {
+          ...closed,
+          description:
+            "the batch makes a new version of its assets: what was wrong, and by asset the version it starts from",
+        },
+      ),
+    ),
   },
   { ...closed, title: "Batch", description: "the stages to run for a list of assets, with the workers that run them" },
 );
@@ -272,7 +294,7 @@ const AdapterRound = Type.Object(
 const AdapterLoop = Type.Object(
   {
     every: Type.Integer({ minimum: 1, description: "new approvals that queue the next round" }),
-    template: Type.Omit(Batch, ["round", "assets"], {
+    template: Type.Omit(Batch, ["round", "assets", "regenerates"], {
       description:
         "the round's batch without round and assets; round N runs as batch adapters-<loop>-N; its stage that writes a .safetensors trains",
     }),

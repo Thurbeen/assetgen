@@ -253,31 +253,6 @@ describe("the Pipeline page is drawn from the batches", {
     await browser.until(`document.querySelector('[data-step-name="tie-knots"]')`, "the step queued meanwhile", 20_000);
   });
 
-  test("the page waits for the paths, the recipe and the summary alone, asked for together", async () => {
-    await browser.viewport(VIEWPORTS[0]);
-    const notWaitedFor = ["steps", "start", "workflow/graph", "inbox", "review", "capabilities", "board", "findings"];
-    await browser.send("Network.enable");
-    await browser.send("Network.setBlockedURLs", { urls: notWaitedFor.map((path) => `*/api/${path}*`) });
-    try {
-      const { page } = await open("document.querySelector('.next-decision h2')");
-      assert.match(page, /1 job is running/);
-      const asked = await browser.evaluate<{ path: string; start: number; end: number }[]>(
-        `performance.getEntriesByType("resource").filter(({ name }) => /[/]api[/]/.test(name) && !name.endsWith("/api/events")).map(({ name, startTime, responseEnd }) => ({ path: name.split("/api/")[1], start: startTime, end: responseEnd }))`,
-      );
-      const waitedFor = asked.filter(
-        ({ path }, n) => path !== "steps" && asked.findIndex((first) => first.path === path) === n,
-      );
-      assert.deepEqual(waitedFor.map(({ path }) => path).sort(), ["paths", "pipeline", "summary"]);
-      const firstAnswer = Math.min(...waitedFor.map(({ end }) => end));
-      assert.ok(
-        waitedFor.every(({ start }) => start < firstAnswer),
-        `one wave: ${JSON.stringify(waitedFor)}`,
-      );
-    } finally {
-      await browser.send("Network.setBlockedURLs", { urls: [] });
-    }
-  });
-
   const firstUpdate = async () => {
     const stream = await fetch(`${base}/p/demo/events`);
     let text = "";
@@ -288,89 +263,20 @@ describe("the Pipeline page is drawn from the batches", {
     return text.slice(text.indexOf("data: ") + "data: ".length, text.indexOf("\n\n"));
   };
 
-  for (const arrives of ["while the page loads", "after the first draw"])
-    test(`one load reads each answer once when the first live update comes ${arrives}`, async () => {
-      await browser.viewport(VIEWPORTS[0]);
-      const update = JSON.stringify(await firstUpdate());
-      const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-        source: `window.asked = [];
-          const send = window.fetch;
-          window.fetch = (...args) => { window.asked.push(String(args[0]).split("/api/")[1]); return send(...args); };
-          window.EventSource = class extends EventTarget {
-            constructor() { super(); window.live = this; if (${arrives === "while the page loads"}) setTimeout(() => this.update()); }
-            update() { this.dispatchEvent(new MessageEvent("update", { data: ${update} })); }
-            close() {}
-          };`,
-      });
-      const asked = (after = "") =>
-        browser.evaluate<string[]>(`(async () => {
-          ${after}
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          return window.asked.filter((path) => /^(paths|pipeline|summary)$/.test(path)).sort();
-        })()`);
-      try {
-        await open();
-        assert.deepEqual(await asked(arrives === "after the first draw" ? "window.live.update();" : ""), [
-          "paths",
-          "pipeline",
-          "summary",
-        ]);
-        assert.deepEqual(
-          await asked("window.live.update(); window.live.update();"),
-          ["paths", "paths", "pipeline", "pipeline", "summary"],
-          "two later updates at once share one read",
-        );
-      } finally {
-        await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-      }
-    });
-
-  test("a page left before its first draw reads the batches again when it is opened later", async () => {
-    await browser.viewport(VIEWPORTS[0]);
-    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `window.asked = [];
-        const send = window.fetch;
-        const summaryHeld = new Promise((release) => { window.releaseSummary = release; });
-        window.fetch = async (...args) => {
-          const path = String(args[0]).split("/api/")[1];
-          window.asked.push(path);
-          if (path === "summary") await summaryHeld;
-          return send(...args);
-        };
-        window.EventSource = class extends EventTarget { close() {} };
-        window.goTo = (path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); };`,
-    });
-    const pathsAsked = "window.asked.filter((path) => path === 'paths').length";
-    try {
-      await browser.open(`${base}/p/demo/pipeline`, `${pathsAsked} === 1 && window.asked.includes("summary")`);
-      await browser.evaluate(`goTo("/p/demo/activity"); releaseSummary();`);
-      await browser.until("document.querySelector('[data-run-asset]')", "Activity");
-      await browser.evaluate(`goTo("/p/demo/pipeline")`);
-      await browser.until("document.querySelector('.station')", "the paths");
-      assert.equal(await browser.evaluate<number>(pathsAsked), 2);
-    } finally {
-      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-    }
-  });
-
-  test("a read that fails says so and is made again, with no update from the server", async () => {
+  test("pictures that could not be read are read again, with no update from the server", async () => {
     await browser.viewport(VIEWPORTS[0]);
     await browser.send("Network.enable");
     const block = (...paths: string[]) =>
       browser.send("Network.setBlockedURLs", { urls: ["events", ...paths].map((path) => `*/${path}`) });
+    const NAMED = "document.querySelector('.station .pic[title]')";
     try {
-      await block("api/steps");
-      await open("document.querySelector('main').innerText.includes('Why it failed could not be read')");
-      await block();
-      await browser.until(
-        "document.querySelector('main').innerText.includes('the mesh has a hole')",
-        "the error",
-        15_000,
-      );
       await block("api/paths");
-      await browser.open(`${base}/p/demo/pipeline`, "document.querySelector('main').innerText.includes('Loading the')");
+      const { failed, blocked } = await open();
+      assert.match(failed, /the mesh has a hole/);
+      assert.match(blocked, /fold is not produced yet/);
+      assert.equal(await browser.evaluate(`${NAMED} === null`), true);
       await block();
-      await browser.until("document.querySelector('.station')", "the paths", 15_000);
+      await browser.until(NAMED, "the pictures", 15_000);
     } finally {
       await browser.send("Network.setBlockedURLs", { urls: [] });
     }
@@ -387,76 +293,54 @@ describe("the Pipeline page is drawn from the batches", {
     }
   });
 
-  test("a failure whose rerun passed leaves the Failed panel", async () => {
+  test("a live update draws a new problem, and takes away a failure whose rerun passed", async () => {
     await browser.viewport(VIEWPORTS[0]);
     const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `const send = window.fetch;
-        window.EventSource = class extends EventTarget { constructor() { super(); window.live = this; } close() {} };
-        window.fetch = async (...args) => {
-          const res = await send(...args);
-          if (!window.passes || !String(args[0]).endsWith("/api/paths")) return res;
-          const report = await res.json();
-          for (const { steps, batches } of report.paths) {
-            for (const { counts } of steps) counts.blocked = 0;
-            for (const each of batches) each.failed = 0;
-          }
-          report.answers.failed = 0;
-          return new Response(JSON.stringify(report));
-        };`,
+      source:
+        "window.EventSource = class extends EventTarget { constructor() { super(); window.live = this; } close() {} };",
     });
+    const update = JSON.parse(await firstUpdate());
+    const send = (problems: object[]) => {
+      const track = { ...update.summary.track, problems: problems.length, firstProblems: problems };
+      const data = JSON.stringify({ ...update, summary: { ...update.summary, track } });
+      return browser.evaluate(
+        `window.live.dispatchEvent(new MessageEvent("update", { data: ${JSON.stringify(data)} })); true`,
+      );
+    };
+    const failed = async () => (await browser.evaluate<Shown>(SHOWN)).failed;
     try {
       await open();
-      const update = JSON.stringify(await firstUpdate());
-      const send = `window.live.dispatchEvent(new MessageEvent('update', { data: ${update} }))`;
-      await browser.evaluate(`${send}; window.passes = true; ${send}; true`);
-      await browser.until("!document.querySelector('[aria-label=\"Failed\"]')", "no failure");
-      assert.doesNotMatch((await browser.evaluate<Shown>(SHOWN)).page, /the mesh has a hole/);
+      assert.match(await failed(), /the mesh has a hole/);
+      await send([{ name: "rugs-1", title: "Winter rugs", standing: "refused", reason: "the loom is broken" }]);
+      assert.equal(await failed(), "Failed 1Winter rugs was refused: the loom is broken");
+      await send([]);
+      assert.equal(await failed(), "");
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     }
   });
 
-  test("a new problem is drawn once every reason is read", async () => {
+  test("the line above the title counts the paths and the steps, not the saved pipeline", async () => {
     await browser.viewport(VIEWPORTS[0]);
-    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `const send = window.fetch;
-        window.EventSource = class extends EventTarget { constructor() { super(); window.live = this; } close() {} };
-        window.fetch = async (...args) => {
-          const res = await send(...args);
-          const path = String(args[0]).split("/api/")[1];
-          if (!window.fails) return res;
-          if (path === "steps") return new Promise((resolve) => { window.answerSteps = () => resolve(res); });
-          if (path !== "paths") return res;
-          const report = await res.json();
-          for (const { batches } of report.paths) for (const each of batches) if (each.name === "rugs-1") Object.assign(each, { standing: "refused", title: "Winter rugs", reason: "the loom is broken" });
-          return new Response(JSON.stringify(report));
-        };`,
-    });
-    const FAILED = `document.querySelector('[aria-label="Failed"]').textContent`;
-    try {
-      await open();
-      const update = JSON.stringify(await firstUpdate());
-      const send = "window.live.dispatchEvent(new MessageEvent('update', { data: " + update + " }))";
-      await browser.evaluate(`${send}; window.fails = true; ${send}; true`);
-      await browser.until("window.answerSteps", "the steps to be asked for");
-      assert.doesNotMatch(await browser.evaluate<string>(FAILED), /the loom is broken/);
-      await browser.evaluate("window.answerSteps()");
-      await browser.until(`/Winter rugs was refused: the loom is broken/.test(${FAILED})`, "the refusal");
-    } finally {
-      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-    }
+    await browser.open(`${base}/p/redone/pipeline`, REASONS);
+    assert.equal(
+      await browser.evaluate("document.querySelector('.place-crumb').textContent"),
+      "Redone / 2 paths · 3 steps · 2 assets",
+    );
   });
 
-  test("a failure that a later batch made good is not called failed while the reasons load", async () => {
+  test("a step is dim only when none of its jobs ran", async () => {
     await browser.viewport(VIEWPORTS[0]);
-    await browser.send("Network.enable");
-    await browser.send("Network.setBlockedURLs", { urls: ["*/api/steps", "*/events"] });
-    try {
-      await browser.open(`${base}/p/redone/pipeline`, "document.querySelector('.station')");
-      assert.equal((await browser.evaluate<Shown>(SHOWN)).failed, "");
-    } finally {
-      await browser.send("Network.setBlockedURLs", { urls: [] });
-    }
+    const dim = (project: string) =>
+      browser
+        .open(`${base}/p/${project}/pipeline`, REASONS)
+        .then(() =>
+          browser.evaluate<string[]>(
+            `[...document.querySelectorAll('.station.greyed')].map((step) => step.dataset.stepName)`,
+          ),
+        );
+    assert.deepEqual(await dim("demo"), []);
+    assert.deepEqual(await dim("redone"), ["glaze", "fire"]);
   });
 
   test("a failure that a later batch made good is not failed now, and a stopped decision says why", async () => {

@@ -1,5 +1,24 @@
 import { readFileSync } from "node:fs";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { typedValue } from "../../core/src/typed-value.ts";
+import { Refused } from "./review.ts";
+
+export const wrongUsage = (message: string): never => {
+  throw new Refused(400, message);
+};
+
+export function edits(
+  sets: string[],
+  { asTyped = () => false }: { asTyped?: () => boolean } = {},
+): Record<string, unknown> {
+  return Object.fromEntries(
+    sets.map((set) => {
+      const at = set.indexOf("=");
+      if (at < 1) return wrongUsage(`--set ${set}: write KEY=VALUE`);
+      return [set.slice(0, at), typedValue(set.slice(at + 1), asTyped)];
+    }),
+  );
+}
 
 export function jsonFile(path: string): unknown {
   try {

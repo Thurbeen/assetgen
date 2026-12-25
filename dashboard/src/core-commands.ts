@@ -1,3 +1,4 @@
+import type { TitleOf } from "../../core/src/runner/titles.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { usd } from "../../core/src/estimate.ts";
 import { queueFinalImages } from "../../core/src/final-cli.ts";
@@ -7,15 +8,10 @@ import { type RentalInstance, type RentalsReport, rentalsReport } from "../../co
 import { reportLines, type VerifyReport, verifyStore } from "../../core/src/verify.ts";
 import { type Watched, watchdog, watchdogLines } from "../../core/src/watchdog.ts";
 import type { Command } from "./cli.ts";
-import { jsonFile } from "./input.ts";
+import { jsonFile, wrongUsage } from "./input.ts";
 import { absolute } from "./pictures.ts";
 import { checkDraft } from "./pipeline.ts";
-import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
-
-const wrongUsage = (message: string): never => {
-  throw new Refused(400, message);
-};
 
 type Spend = RentalsReport & { not_deleted: string[]; watchdog: string };
 
@@ -23,6 +19,20 @@ const isUp = ({ state }: RentalInstance) => state !== "deleted";
 
 const HEADING_WIDTH = 14;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
+
+const paidTimeText = ({ seconds, paid_time: time }: RentalInstance) =>
+  time === null
+    ? ""
+    : `; the card computed ${Math.round(time.compute_share * 100)} % of ${Math.round(seconds)} s paid: ${(
+        [
+          ["start-up", time.startup],
+          ["load", time.model_load],
+          ["compute", time.compute],
+          ["waiting", time.waiting],
+        ] as const
+      )
+        .map(([part, spent]) => `${part} ${Math.round(spent)} s`)
+        .join(", ")}; files moved for ${Math.round(time.sending)} s, mostly beside it`;
 
 const machineRow = (machine: RentalInstance, watchdogCommand: string) =>
   row(
@@ -33,7 +43,7 @@ const machineRow = (machine: RentalInstance, watchdogCommand: string) =>
           ? ` so far, and no run uses it: ${watchdogCommand} deletes it`
           : " so far, in use by a run"
         : ", deleted"
-    }`,
+    }${paidTimeText(machine)}`,
   );
 
 function spendLines({
@@ -78,19 +88,22 @@ export const CORE_COMMANDS: Record<string, Command> = {
         ...(values.hold ? { release: commandIn(scope(), `batch resume ${queued.added}`) } : {}),
       };
     },
-    line: ({
-      added,
-      assets,
-      dry_run,
-      release,
-    }: {
-      added: string;
-      assets: string[];
-      dry_run: string;
-      release?: string;
-    }) =>
+    line: (
+      {
+        added,
+        assets,
+        dry_run,
+        release,
+      }: {
+        added: string;
+        assets: string[];
+        dry_run: string;
+        release?: string;
+      },
+      titleOf: TitleOf,
+    ) =>
       [
-        `batch ${added}: ${assets.length} final images${release ? `, on hold: ${release} releases it` : ""}`,
+        `batch ${titleOf(added)}: ${assets.length} final images${release ? `, on hold: ${release} releases it` : ""}`,
         `its cost: ${dry_run}`,
       ].join("\n"),
   },

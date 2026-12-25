@@ -38,8 +38,9 @@ const rentedPod = (store: string, name: string, account: string) =>
     created_at: new Date(Date.now() - 2 * HOUR_MS).toISOString(),
     running_at: new Date(Date.now() - 2 * HOUR_MS).toISOString(),
     deleted_at: new Date(Date.now() - HOUR_MS).toISOString(),
-    jobs: 0,
-    sampled: { model_load: 0, compute: 0, waiting: 0 },
+    jobs: 4,
+    sampled: { model_load: 300, compute: 1800, waiting: 100 },
+    transfers: { files: 4, bytes: 1000, retries: 0, seconds: 900 },
   });
 
 describe("the Activity page, in a browser", { skip: chromium ? false : "no Chromium found" }, () => {
@@ -127,6 +128,14 @@ describe("the Activity page, in a browser", { skip: chromium ? false : "no Chrom
     })`);
     assert.equal(shown.rows, 40);
     assert.ok(shown.top >= 0 && shown.top < 900, `the run is ${shown.top} px down`);
+  });
+
+  test("a rented machine shows the share of its paid time in which the card computed, and where the rest went", async () => {
+    await browser.open(`${base}/p/orchard/activity?tab=machine`, "document.querySelector('main .rental .paid-time')");
+    assert.equal(
+      await browser.evaluate<string>("document.querySelector('main .rental .paid-time').textContent.trim()"),
+      "card computed 50 % of the paid time: start-up 0 s · load 5 min · compute 30 min · waiting 25 min · files moving 15 min",
+    );
   });
 
   test("no counter label appears twice on Machine and spend", async () => {

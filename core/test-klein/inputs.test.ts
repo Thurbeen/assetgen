@@ -23,12 +23,12 @@ test("the worker keeps an input sent to it in the job's folder and answers its s
     job_key: JOB_KEY,
     inputs: { [NAME]: { path: `inputs/${NAME}`, sha256: createHash("sha256").update(bytes).digest("hex") } },
   } as unknown as Job;
-  const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
+  const transferred: Transferred = { files: 0, bytes: 0, retries: 0, seconds: 0 };
 
   await transferInputs(worker.url, { dir, job, holdsGpu: false, workers: {} }, 10, transferred);
 
   assert.deepEqual(readFileSync(join(onThePod, JOB_KEY, "inputs", NAME)), bytes);
-  assert.deepEqual(transferred, { files: 1, bytes: bytes.length, retries: 0 });
+  assert.deepEqual(transferred, { files: 1, bytes: bytes.length, retries: 0, seconds: 0 });
 });
 
 test("the worker refuses with 400 an input name that climbs out of the job's folder, holds a NUL or sits under a file", async () => {
@@ -41,4 +41,15 @@ test("the worker refuses with 400 an input name that climbs out of the job's fol
   for (const name of ["..%2F..%2F..%2Fescaped.png", "bad%00name.png", "kept.png/under.png"])
     assert.equal((await put(name)).status, 400, name);
   assert.equal(existsSync(join(onThePod, "escaped.png")), false);
+});
+
+test("the worker forgets only a finished job: an unknown key or a path is refused and nothing is removed", async () => {
+  const jobsDir = join(mkdtempSync(join(tmpdir(), "pod-jobs-")), "jobs");
+  const worker = await startStandInWorker(makeWorld(), jobsDir);
+  await fetch(`${worker.url}/jobs/${JOB_KEY}/inputs/kept.png`, { method: "PUT", body: "kept" });
+
+  for (const key of [JOB_KEY, "", "..%2Fjobs", "../jobs"])
+    assert.equal((await fetch(`${worker.url}/jobs/${key}`, { method: "DELETE" })).status, 404, key);
+
+  assert.equal(readFileSync(join(jobsDir, JOB_KEY, "inputs", "kept.png"), "utf8"), "kept");
 });

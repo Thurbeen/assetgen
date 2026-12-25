@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/regenerate-requests.schema.json",
+  "type": "object",
+  "required": ["version", "requests"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "assets", "comment", "asked_at", "asked_by", "state", "batches"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+              "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+            },
+            "minItems": 1
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "description": "what the person says is wrong, in their words"
+          },
+          "from": {
+            "type": "string",
+            "description": "the first step to run again; absent: the first of the version"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "the version to start from; absent: the newest"
+          },
+          "asked_at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          },
+          "asked_by": {
+            "type": "string",
+            "description": "the person who recorded it on the page"
+          },
+          "state": {
+            "enum": ["open", "done", "dismissed"]
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+              "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+            },
+            "description": "the batches that answered it"
+          },
+          "reason": {
+            "type": "string",
+            "description": "why it was dismissed"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Regenerate requests",
+  "description": "_pipeline/regenerate-requests.json: what a person said is wrong with an asset, for an agent to turn into a new version; a request approves nothing"
+}

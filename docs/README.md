@@ -5,6 +5,7 @@ Use:
 - [Local pipeline](local-pipeline.md): install, the `thurcast` command, its profiles, VRAM and the model licences. `thurcast capabilities --json` lists every command, page and route.
 - [Dashboard](dashboard.md): its config and the files it shares, its access rules, and running it as a service.
 - [Desktop app](desktop-app.md): the Tauri window around the dashboard.
+- [Regenerate an asset](regenerate.md): a new version of a whole asset from what is wrong with it.
 - [Project config](project-config.md): a project's kinds, views, pose and style.
 - [Ideas and artistic direction](direction.md): the reference library, the confirmed direction, and creating an asset from them.
 

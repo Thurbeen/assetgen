@@ -28,10 +28,19 @@ export type FakeBehaviour = {
   cut_input_transfers: number;
   prices_down: boolean;
   ignore_stop_at: boolean;
+  stop_early_ms: number;
+  billed_share: number;
   silent_posts: number;
   lost_post_answers: number;
   silent_questions: number;
   silent_outputs: number;
+  silent_inputs: number;
+  inputs_until_silent?: number;
+  reset_inputs: number;
+  mute_worker: boolean;
+  input_bytes_per_ms: number | null;
+  output_ms_per_byte: number;
+  running: { phase?: string; step?: string; done?: number; of?: number; quiet_seconds?: number; log?: string };
   never_finish: boolean;
   tell_secrets: boolean;
   refuse_secret_delete: boolean;
@@ -57,7 +66,8 @@ export type FakeState = {
   secrets: string[];
   posts: { pod: string; asset: string; stage: string; job_key: string }[];
   completed: { pod: string; asset: string; stage: string; job_key: string }[];
-  transfers: { pod: string; job_key: string; file: string; whole: boolean }[];
+  computed: { pod: string; asset: string; stage: string; sent: number; from: number; to: number }[];
+  transfers: { pod: string; job_key: string; file: string; whole: boolean; from: number; to?: number }[];
   inputs: { pod: string; job_key: string; name: string; whole: boolean }[];
 };
 
@@ -78,6 +88,7 @@ type Pod = FakePodView & {
   worker?: Server;
   workerPort?: number;
   jobs: Map<string, { job: FakeJob; doneAt: number }>;
+  freeAt: number;
   outputs: Map<string, Buffer>;
   inputs: Map<string, Buffer>;
 };
@@ -121,10 +132,18 @@ const behaviour: FakeBehaviour = {
   cut_input_transfers: 0,
   prices_down: false,
   ignore_stop_at: false,
+  stop_early_ms: 0,
+  billed_share: 1,
   silent_posts: 0,
   lost_post_answers: 0,
   silent_questions: 0,
   silent_outputs: 0,
+  silent_inputs: 0,
+  reset_inputs: 0,
+  mute_worker: false,
+  input_bytes_per_ms: null,
+  output_ms_per_byte: 0,
+  running: {},
   never_finish: false,
   tell_secrets: false,
   refuse_secret_delete: false,
@@ -138,16 +157,30 @@ const state: Omit<FakeState, "pods" | "secrets"> = {
   booted: [],
   posts: [],
   completed: [],
+  computed: [],
   transfers: [],
   inputs: [],
 };
 
-const bytesOf = (request: IncomingMessage): Promise<Buffer> =>
-  new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => resolve(Buffer.concat(chunks)));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function bytesOf(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    chunks.push(chunk);
+    if (behaviour.input_bytes_per_ms) await pause(chunk.length / behaviour.input_bytes_per_ms);
+  }
+  return Buffer.concat(chunks);
+}
+
+function stopReadingEarly(request: IncomingMessage) {
+  const early = Number(request.headers["content-length"] ?? 0) / 20;
+  let read = 0;
+  request.on("data", (chunk: Buffer) => {
+    read += chunk.length;
+    if (read >= early) request.pause();
   });
+}
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -224,6 +257,14 @@ function finishJob(pod: Pod, job: FakeJob): object {
   return { ...common, status: "ok", outputs };
 }
 
+async function sendByteByByte(response: ServerResponse, bytes: Buffer, msPerByte: number) {
+  for (const byte of bytes) {
+    response.write(Buffer.of(byte));
+    await pause(msPerByte);
+  }
+  response.end();
+}
+
 function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: string) {
   const bytes = pod.outputs.get(`${jobKey}/${decodeURIComponent(file)}`);
   if (!bytes) return send(response, 404, { error: "no such output" });
@@ -234,8 +275,11 @@ function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: st
     return;
   }
   const whole = state.transfers.filter((transfer) => !transfer.whole).length >= behaviour.cut_transfers;
-  state.transfers.push({ pod: pod.id, job_key: jobKey, file, whole });
+  const transfer: FakeState["transfers"][number] = { pod: pod.id, job_key: jobKey, file, whole, from: Date.now() };
+  state.transfers.push(transfer);
+  response.on("finish", () => (transfer.to = Date.now()));
   response.writeHead(200, { "content-type": "application/octet-stream" });
+  if (behaviour.output_ms_per_byte > 0) return sendByteByByte(response, bytes, behaviour.output_ms_per_byte);
   response.end(whole ? bytes : bytes.subarray(0, bytes.length / 2));
 }
 
@@ -246,6 +290,16 @@ async function receiveInput(
   jobKey: string,
   name: string,
 ) {
+  const goesSilent = state.inputs.length >= (behaviour.inputs_until_silent ?? Infinity);
+  if (behaviour.silent_inputs > 0 || goesSilent) {
+    behaviour.silent_inputs -= 1;
+    state.inputs.push({ pod: pod.id, job_key: jobKey, name, whole: false });
+    return stopReadingEarly(request);
+  }
+  if (behaviour.reset_inputs > 0) {
+    behaviour.reset_inputs -= 1;
+    return request.socket.destroy();
+  }
   const bytes = await bytesOf(request);
   const whole = state.inputs.filter((input) => !input.whole).length >= behaviour.cut_input_transfers;
   const kept = whole ? bytes : bytes.subarray(0, bytes.length / 2);
@@ -255,7 +309,10 @@ async function receiveInput(
 }
 
 function workerOf(pod: Pod): Server {
+  let probed = false;
   return createServer(async (request, response) => {
+    if (behaviour.mute_worker && probed) return;
+    probed = true;
     const input = request.url?.match(/^\/jobs\/([^/]+)\/inputs\/(.+)$/);
     if (request.method === "PUT" && input)
       return receiveInput(pod, request, response, input[1] ?? "", decodeURIComponent(input[2] ?? ""));
@@ -265,17 +322,23 @@ function workerOf(pod: Pod): Server {
         behaviour.silent_posts -= 1;
         return;
       }
-      state.posts.push({ pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key });
-      if (behaviour.interrupt_on_post === state.posts.length) {
-        setTimeout(() => interrupt(pod), (job.params.sleep_ms ?? 0) / 2);
-      }
-      pod.jobs.set(job.job_key, { job, doneAt: Date.now() + (job.params.sleep_ms ?? 0) });
+      const { asset, stage } = job;
+      const sent = Date.now();
+      const from = Math.max(sent, pod.freeAt);
+      const to = from + (job.params.sleep_ms ?? 0);
+      state.posts.push({ pod: pod.id, asset, stage, job_key: job.job_key });
+      state.computed.push({ pod: pod.id, asset, stage, sent, from, to });
+      if (behaviour.interrupt_on_post === state.posts.length)
+        setTimeout(() => interrupt(pod), (from + to) / 2 - Date.now());
+      pod.freeAt = to;
+      pod.jobs.set(job.job_key, { job, doneAt: to });
       if (behaviour.lost_post_answers > 0) {
         behaviour.lost_post_answers -= 1;
         return;
       }
       return send(response, 202, { job_key: job.job_key });
     }
+    if (request.method === "DELETE") return send(response, 200, {});
     const output = request.url?.match(/^\/jobs\/([^/]+)\/outputs\/(.+)$/);
     if (request.method === "GET" && output) return sendOutput(pod, response, output[1] ?? "", output[2] ?? "");
     if (behaviour.silent_questions > 0 && state.posts.length > 0) {
@@ -284,7 +347,11 @@ function workerOf(pod: Pod): Server {
     }
     const known = pod.jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return send(response, 404, { error: "no such job" });
-    if (behaviour.never_finish || Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });
+    if (behaviour.never_finish || Date.now() < known.doneAt)
+      return send(response, 202, {
+        job_key: known.job.job_key,
+        ...behaviour.running,
+      });
     send(response, 200, finishJob(pod, known.job));
   });
 }
@@ -322,12 +389,13 @@ function addPod(body: Record<string, unknown>): Pod {
     status: "PROVISIONING",
     image: body["image"] as string,
     gpu: { id: gpu.id, count },
-    cost: Number(((behaviour.prices[gpu.id]?.[cloud] ?? 0) * count).toFixed(4)),
+    cost: Number(((behaviour.prices[gpu.id]?.[cloud] ?? 0) * count * behaviour.billed_share).toFixed(4)),
     body,
     createdAt: new Date().toISOString(),
     startedAt: null,
     ports: (body["ports"] as string[] | undefined) ?? [],
     jobs: new Map(),
+    freeAt: 0,
     outputs: new Map(),
     inputs: new Map(),
   };
@@ -339,7 +407,7 @@ function addPod(body: Record<string, unknown>): Pod {
         stopWorker(pod);
         pod.status = "EXITED";
       },
-      Math.min(Date.parse(String(body["stopAt"])) - Date.now(), MAX_TIMER_MS),
+      Math.min(Date.parse(String(body["stopAt"])) - behaviour.stop_early_ms - Date.now(), MAX_TIMER_MS),
     ).unref();
   return pod;
 }

@@ -215,9 +215,9 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
     assert.deepEqual(
       sheet.cells.map(({ stage, view, round }) => [stage, view, round]),
       [
-        ["concept", "front", "r1"],
-        ["views", "back", "r1"],
-        ["game", "preview_front", "r1"],
+        ["concept", "front", "r1-2"],
+        ["views", "back", "r1-2"],
+        ["game", "preview_front", "r1-2"],
       ],
     );
     assert.deepEqual(shownColours(sheet), ["lantern-back", "lantern-front", "lantern-render"]);
@@ -245,7 +245,7 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
       sheet.cells.map((cell) => cell.unreadable),
       [true],
     );
-    assert.match(COMMANDS["sheet previews"]?.line(sheet as never) ?? "", /cannot be read/);
+    assert.match(COMMANDS["sheet previews"]?.line(sheet as never, String) ?? "", /cannot be read/);
   });
 
   test("the lines carry the facts of the JSON", async () => {
@@ -255,7 +255,7 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
       ["asset", "lantern"],
     ]) {
       const sheet = await json<Sheet>("sheet", ...args);
-      const lines = COMMANDS[`sheet ${args[0]}`]?.line(sheet as never) ?? "";
+      const lines = COMMANDS[`sheet ${args[0]}`]?.line(sheet as never, String) ?? "";
       for (const fact of [sheet.sheet, `${sheet.width}x${sheet.height}`, ...sheet.left_out])
         assert.ok(lines.includes(fact), `${fact} in\n${lines}`);
       for (const cell of sheet.cells) {
@@ -320,7 +320,7 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
       missing?.map(({ file }) => file),
       [undefined],
     );
-    assert.ok(COMMANDS["gate list"]?.line(gates as never).includes(waiting?.pictures[0]?.file as string));
-    assert.ok(COMMANDS["run list"]?.line({ assets } as never).includes(listed[0]?.file as string));
+    assert.ok(COMMANDS["gate list"]?.line(gates as never, String).includes(waiting?.pictures[0]?.file as string));
+    assert.ok(COMMANDS["run list"]?.line({ assets } as never, String).includes(listed[0]?.file as string));
   });
 });

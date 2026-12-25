@@ -10,7 +10,7 @@ const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 export type Side = { world: World; config: string };
 
 export function thurcast(at: Side, ...args: string[]) {
-  const done = spawnSync(process.execPath, [CLI, ...args, "--config", at.config], {
+  const done = spawnSync(process.execPath, [CLI, "--config", at.config, ...args], {
     env: at.world.env,
     encoding: "utf8",
     timeout: 300_000,
@@ -19,19 +19,19 @@ export function thurcast(at: Side, ...args: string[]) {
 }
 
 export function answer<Report>(at: Side, ...args: string[]): Report {
-  const done = thurcast(at, ...args, "--json");
+  const done = thurcast(at, "--json", ...args);
   assert.equal(done.code, 0, `${args.join(" ")}: exit ${done.code}\n${done.stdout}\n${done.stderr}`);
   return JSON.parse(done.stdout) as Report;
 }
 
 export function refusal(at: Side, ...args: string[]): { code: number | null; error: string } {
-  const done = thurcast(at, ...args, "--json");
+  const done = thurcast(at, "--json", ...args);
   assert.notEqual(done.code, 0, `${args.join(" ")} was not refused: ${done.stdout}`);
   return { code: done.code, error: (JSON.parse(done.stderr) as { error: string }).error };
 }
 
 export function lines(at: Side, ...args: string[]): string {
-  const done = thurcast(at, ...args, "--text");
+  const done = thurcast(at, "--text", ...args);
   assert.equal(done.code, 0, `${args.join(" ")}: exit ${done.code}\n${done.stdout}\n${done.stderr}`);
   return done.stdout;
 }

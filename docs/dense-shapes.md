@@ -1,6 +1,6 @@
 # Dense shapes on a rented GPU
 
-`dense queue` turns up to ten pictures into detailed 3D meshes with models that an 8 GB card cannot hold, on one GPU rented for the batch. TRELLIS.2 makes a textured mesh. Direct3D-V3 then refines its shape, and has no texture. `--models trellis-2` leaves out the second.
+`dense queue` turns up to fifty pictures into detailed 3D meshes with models that an 8 GB card cannot hold, on one GPU rented for the batch. TRELLIS.2 makes a textured mesh. Direct3D-V3 then refines its shape, and has no texture. `--models trellis-2` leaves out the second.
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,15 @@ Each model is a stage of its own, so each can be judged alone and a failed refin
 | `normal_map.png` | | the predicted normal map the refinement is guided by |
 | `measurement.json` | triangles of both meshes, seconds per step, peak GPU memory | the same |
 
-Open `mesh.glb`. A `full_mesh.glb` has millions of triangles and can be several hundred MB.
+Open `mesh.glb`. A `full_mesh.glb` has millions of triangles and can be several hundred MB. No later step reads it.
+
+To leave it on the machine, add this to the [project config](project-config.md):
+
+```json
+"dense": { "leave_full_mesh": true }
+```
+
+It holds for the batches queued after that. `measurement.json` still has its triangles, but the mesh is lost when the machine is deleted, and the asset's page has no link to view it in 3D. A shape already made is made again when the same picture and seed are queued with the setting changed, on or off, which rents a GPU for it. A `--revision` older than the setting refuses the jobs once its machine is up. The projected time and cost do not change.
 
 Each record's params hold the model, its repository and revision, the licence, the seed and the resolution. The peak GPU memory is the highest of one `nvidia-smi` reading per second, so it includes what ComfyUI keeps cached and can miss a shorter peak.
 
@@ -93,7 +101,16 @@ One run of 12 jobs with both models was measured, on one A40 at resolution 1536 
 
 The projection for that run is 5100 s, 632 s above what was billed. The 350 s alone are below the 372 s billed per job; the 900 s to start cover the difference. A batch with TRELLIS.2 alone has not been measured. After a run, `measurement.json` and `thurcast rentals` have its own numbers.
 
-One job may take 2700 s, because the first job of each model also downloads its files, 25.5 GB in all for both. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, such as ten pictures with two seeds and both models, needs a second run for the rest.
+One job may take 1200 s, twice the longest one measured (557 s), rounded up. That holds for the first job of each model too, which also downloads its files, 25.5 GB in all for both: in two runs the first jobs took 215 to 361 s. Past 1200 s the machine is deleted, and the next `run` tries the job again on another. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, needs one or more further runs for the rest: the machine is deleted when it has no time left for another piece at 350 s.
+
+One long list costs less than several short ones, since the machine starts and loads the models once. `--max-cost` holds for all runs of the batch together. A run is refused when its projection does not fit in what is left, so leave room for a further start:
+
+| Fifty pictures, one seed | Projected time | Projected cost | Machines at 4 hours each |
+| --- | --- | --- | --- |
+| `trellis-2` | 18,400 s | $3.02, over the default limit of $2: give `--max-cost 4` | 2 |
+| both, the default | 35,900 s | $5.88: give `--max-cost 7` | 3 |
+
+The length of the list does not fill the disk: at most three pieces are on the machine, and each leaves it once its files are home and checked.
 
 ## Models and licences
 

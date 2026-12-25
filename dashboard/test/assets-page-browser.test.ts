@@ -134,10 +134,16 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       "no state chosen at rest",
     );
     await browser.evaluate(`document.querySelector('[data-filter="state"][data-value="done"]').click()`);
-    await browser.until("!document.querySelector('.asset-tile')", "the Done filter to hide every asset");
+    await browser.until(
+      `!document.querySelector('.asset-tile') && ${STATE_SEGMENTS}.length > 0`,
+      "the Done filter to hide every asset",
+    );
     assert.deepEqual((await browser.evaluate<[string, string][]>(STATE_SEGMENTS))[0], ["All", "false"]);
     await browser.evaluate(`document.querySelector('[data-filter="state"]').click()`);
-    await browser.until("document.querySelectorAll('.asset-tile').length === 60", "All to show every asset");
+    await browser.until(
+      `document.querySelectorAll('.asset-tile').length === 60 && ${STATE_SEGMENTS}.length > 0`,
+      "All to show every asset",
+    );
     assert.deepEqual((await browser.evaluate<[string, string][]>(STATE_SEGMENTS))[0], ["All", "true"]);
     assert.equal(await browser.evaluate<string>("location.search"), "");
   });
@@ -333,6 +339,16 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       "the rounds of the other asset",
     );
     assert.equal(await browser.evaluate(`${rounds}.open`), false);
+  });
+
+  test("a Rounds list opened just before the page redraws stays open", async () => {
+    const rounds = "document.querySelector('.asset-panel .asset-rounds')";
+    const backView = `document.querySelector('.asset-hero [data-view="back"]')`;
+    await browser.viewport(DESKTOP);
+    await browser.open(`${page}?asset=${TWO_VIEWS}`, `${rounds} && ${backView}`);
+    await browser.evaluate(`${rounds}.querySelector("summary").click(); ${backView}.click()`);
+    await browser.until(`${backView}.getAttribute("aria-pressed") === "true"`, "the page to redraw with the back view");
+    assert.equal(await browser.evaluate(`${rounds}.open`), true);
   });
 
   test("a project with no asset shows only New asset and the drawn empty state", async () => {

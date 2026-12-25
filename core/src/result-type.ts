@@ -25,8 +25,10 @@ export function typesOf(asset: AssetSteps): ResultType[] {
   return [...(hasPicture || !hasModel ? (["2d"] as const) : []), ...(hasModel ? (["3d"] as const) : [])];
 }
 
-const RENDER = /^(still|preview|render)[._]/;
+export const RENDER = /^(still|preview|render)[._]/;
 const FAVOURITE_RENDER = /^(still\.|preview_three_quarter\.)/;
+
+export const isFavouriteRender = (file: string): boolean => FAVOURITE_RENDER.test(file);
 
 export type AssetModel = { model: string; still?: string; made_from?: string };
 
@@ -37,7 +39,7 @@ export function modelOf(asset: AssetSteps, finishingStages: string[]): AssetMode
   const model = step?.outputs.findLast(isModel);
   if (!step || !model) return undefined;
   const renders = step.outputs.filter((file) => isImage(file) && RENDER.test(file.name));
-  const still = renders.find(({ name }) => FAVOURITE_RENDER.test(name)) ?? renders[0];
+  const still = renders.find(({ name }) => isFavouriteRender(name)) ?? renders[0];
   const source = step.inputs.find((file) => isImage(file) && file.path && !RENDER.test(file.name));
   return {
     model: model.path,

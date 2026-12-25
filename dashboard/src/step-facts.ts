@@ -5,7 +5,7 @@ type Run = NonNullable<Step["run"]>;
 export type StepFacts = Pick<Step, "stage" | "run" | "model_revision" | "licence" | "metrics">;
 
 const NOT_RECORDED = "not recorded";
-const PRODUCT = `${NAME.charAt(0).toUpperCase()}${NAME.slice(1)}`;
+export const PRODUCT = `${NAME.charAt(0).toUpperCase()}${NAME.slice(1)}`;
 
 const orNotRecorded = (what: string, value: string | undefined) => value ?? `${what} ${NOT_RECORDED}`;
 

@@ -1,17 +1,26 @@
-import { existsSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ContractError } from "../contract.ts";
 import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
 import { missingSetting, readSettings } from "../rental/settings.ts";
 import { readJson, readManifest } from "../store.ts";
 import { TRY_INPUT, WINNER_STAGE } from "../seeds.ts";
+import { sha256OfFileSync } from "./file-hash.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
 import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 import { bulkRootOf, fileIn } from "../bulk.ts";
+import {
+  type PlacedStep,
+  type Placement,
+  placedSteps,
+  placementOf,
+  producersOf,
+  regeneratedPlacement,
+  roundToRedraw,
+} from "../versions.ts";
 import { type Executor, executorOf, storageProblems, writesTo } from "./stage-settings.ts";
 
 export const RANK: Record<StageState, number> = {
@@ -83,7 +92,7 @@ export function entryProblems(
 const mapValues = <Value, Mapped>(map: Record<string, Value>, mapped: (value: Value) => Mapped) =>
   Object.fromEntries(Object.entries(map).map(([name, value]) => [name, mapped(value)]));
 
-const withItsOwnRecords = (manifest: Manifest): Manifest => ({
+export const withItsOwnRecords = (manifest: Manifest): Manifest => ({
   ...manifest,
   rounds: mapValues(manifest.rounds, (round) => ({
     ...round,
@@ -105,12 +114,21 @@ export function readReviews(store: string): Review[] {
   return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
 }
 
+export function reviewedManifest(store: string, asset: string): Manifest | undefined {
+  const stored = loadManifest(store, asset);
+  if (!stored) return undefined;
+  const manifest = withItsOwnRecords(stored);
+  applyReviews(store, new Map([[asset, manifest]]), readReviews(store));
+  return manifest;
+}
+
+export type HashOf = (path: string, recorded: string) => string | undefined;
+
+export const asRecorded: HashOf = (_path, recorded) => recorded;
+
 export type Decision = { state: StageState; comment: string; note?: string; requestedAt?: string; answeredBy?: string };
 
-const sha256OfFileSync = (path: string) =>
-  existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined;
-
-function decide(store: string, asset: string, record: StageRecord, entries: Review[]): Decision {
+function decide(store: string, asset: string, record: StageRecord, entries: Review[], hashOf: HashOf): Decision {
   const decisions: (Review["decision"] | undefined)[] = [];
   const comments = new Set<string>();
   const notes: string[] = [];
@@ -120,7 +138,7 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     const voided = (why: string) =>
       notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
     if (latest && latest.outputs[path] !== produced) voided("is not the file that was reviewed");
-    else if (latest && sha256OfFileSync(fileIn(store, `${asset}/${path}`)) !== produced) voided("changed");
+    else if (latest && hashOf(fileIn(store, `${asset}/${path}`), produced) !== produced) voided("changed");
     else if (latest) {
       decisions.push(latest.decision);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
@@ -142,7 +160,12 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
 
 export type Reviewed = { changed: Set<string>; decisions: Map<StageRecord, Decision> };
 
-export function applyReviews(store: string, manifests: Manifests, reviews: Review[]): Reviewed {
+export function applyReviews(
+  store: string,
+  manifests: Manifests,
+  reviews: Review[],
+  hashOf: HashOf = sha256OfFileSync,
+): Reviewed {
   const reviewed: Reviewed = { changed: new Set(), decisions: new Map() };
   for (const [asset, manifest] of manifests) {
     for (const [round, { stages }] of Object.entries(manifest.rounds)) {
@@ -153,6 +176,7 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
           asset,
           record,
           reviews.filter((entry) => entry.asset === asset && entry.round === round && entry.stage === stage),
+          hashOf,
         );
         reviewed.decisions.set(record, decision);
         if (decision.state === record.state) continue;
@@ -189,6 +213,7 @@ export type Todo = {
   identity: JobIdentity;
   inputs: JobInput[];
   round: string;
+  version: number;
   redo?: { of: string; comment: string };
   priority: number;
   previous?: StageRecord;
@@ -205,9 +230,10 @@ export type StagePlan = { batch: Batch; asset: string; stage: string } & (
 );
 
 function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
-  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {}))
-    for (const record of Object.values(stages)) if (record.job_key === key) return { record, round };
-  return undefined;
+  const ran = Object.entries(manifest?.rounds ?? {}).flatMap(([round, { stages }]) =>
+    Object.values(stages).flatMap((record) => (record.job_key === key ? [{ record, round }] : [])),
+  );
+  return ran.find(({ record }) => isProduced(record) || record.state === "redo") ?? ran[0];
 }
 
 function ranWithAnotherAdapter(
@@ -227,19 +253,49 @@ function ranWithAnotherAdapter(
   return undefined;
 }
 
-function freeRound(manifest: Manifest | undefined, stage: string, first: string): string {
+type RoundPlace = { round: string; version: number };
+
+function roundFor(
+  manifest: Manifest | undefined,
+  placed: PlacedStep[],
+  { stage, key, first }: { stage: string; key: string; first: string },
+  { version, from }: Placement,
+  claimed: Map<string, number>,
+  redo: Todo["redo"],
+): RoundPlace {
   for (let attempt = 1; ; attempt += 1) {
     const round = attempt === 1 ? first : `${first}-${attempt}`;
-    const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage);
-    if (!isProduced(record) && record?.state !== "redo") return round;
+    const made = own(manifest?.rounds ?? {}, round);
+    if (!made) {
+      if ((claimed.get(round) ?? version) !== version) continue;
+      claimed.set(round, version);
+      return { round, version };
+    }
+    const record = own(made.stages, stage);
+    if (isProduced(record) || record?.state === "redo") continue;
+    const inRound = placed.filter((step) => step.round === round);
+    const held = made.version ?? inRound[0]?.version ?? version;
+    const isThisVersion = held === version && inRound.every((step) => step.version === version);
+    const onlyTheUnfinishedStep = record !== undefined && inRound.length === 1;
+    const answersTheSame = made.redo_of === redo?.of && (made.comment ?? "") === (redo?.comment ?? "");
+    const isAnUnfinishedRerun = onlyTheUnfinishedStep && from !== undefined && held > from && answersTheSame;
+    if (record?.job_key === key || isThisVersion || isAnUnfinishedRerun) return { round, version: held };
   }
+}
+
+type Taken = { name: string; output: string };
+
+function takenFrom({ takes }: Batch["stages"][number], need: string): Taken[] | undefined {
+  const taken = own(takes ?? {}, need);
+  if (Array.isArray(taken)) return taken.map((output) => ({ name: `${need}/${output}`, output }));
+  return taken && Object.entries(taken).map(([name, output]) => ({ name, output }));
 }
 
 type Pin = [name: string, pinned: { file: string; sha256: string }];
 
-function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
+function stalePinOf(store: string, asset: string, pins: Pin[], hashOf: HashOf): string | undefined {
   for (const [, pinned] of pins) {
-    const onDisk = sha256OfFileSync(fileIn(store, `${asset}/${pinned.file}`));
+    const onDisk = hashOf(fileIn(store, `${asset}/${pinned.file}`), pinned.sha256);
     if (onDisk !== pinned.sha256)
       return `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
   }
@@ -248,11 +304,13 @@ function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefin
 
 function unapprovedOf(
   manifest: Manifest | undefined,
-  approved: { stage: string; round: string }[],
+  approved: { stage: string; round: string; gate?: Gate }[],
 ): string | undefined {
-  for (const { stage, round } of approved) {
-    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state ?? "not produced";
-    if (state !== "approved") return `${stage} in round ${round} is ${state}: this batch waits for its approval`;
+  for (const { stage, round, gate = "owner" } of approved) {
+    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state;
+    const waitsFor = gate === "owner" ? "waits for its approval" : `needs it ${GATE_NEEDS[gate]}`;
+    if (!state || RANK[state] < RANK[GATE_NEEDS[gate]])
+      return `${stage} in round ${round} is ${state ?? "not produced"}: this batch ${waitsFor}`;
   }
   return undefined;
 }
@@ -272,8 +330,11 @@ function planAsset(
   manifest: Manifest | undefined,
   decisions: Reviewed["decisions"],
   failed: FailedInThisRun,
+  hashOf: HashOf,
 ): StagePlan[] {
   const plans = new Map<string, StagePlan>();
+  const claimed = new Map<string, number>();
+  let placed: PlacedStep[] | undefined;
   const underWay = Object.values(manifest?.rounds ?? {}).some(({ stages }) =>
     Object.values(stages).some((record) => isProduced(record) || record.state === "redo"),
   );
@@ -297,14 +358,18 @@ function planAsset(
           file: path,
           sha256,
         }));
-        const taken = own(definition.takes ?? {}, need);
-        const absent = taken?.find((name) => !produced.some(({ output }) => output === name));
+        const taken = takenFrom(definition, need);
+        const outputs = new Set(produced.map(({ output }) => output));
+        const absent = taken?.find(({ output }) => !outputs.has(output))?.output;
         if (absent !== undefined) {
           blockedBy ??= `${need} has no output ${absent}`;
           blockedByFailure = true;
         }
-        for (const { output, file, sha256 } of produced)
-          if (!taken || taken.includes(output)) inputs.push({ name: `${need}/${output}`, file, sha256 });
+        const takenByOutput = taken && Map.groupBy(taken, ({ output }) => output);
+        for (const { output, file, sha256 } of produced) {
+          const names = takenByOutput ? (takenByOutput.get(output) ?? []) : [{ name: `${need}/${output}` }];
+          for (const { name } of names) inputs.push({ name, file, sha256 });
+        }
       }
     }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
@@ -351,7 +416,7 @@ function planAsset(
     }
     const key = jobKey(identity);
     const done = found !== undefined && isProduced(found.record);
-    const stalePin = done ? undefined : stalePinOf(store, spec.id, pins);
+    const stalePin = done ? undefined : stalePinOf(store, spec.id, pins, hashOf);
     const unapproved = done ? undefined : unapprovedOf(manifest, spec.approved ?? []);
     const answeredBy = found ? undefined : redone && decisions.get(redone.record)?.answeredBy;
     if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
@@ -362,13 +427,30 @@ function planAsset(
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
+      placed ??= placedSteps(manifest);
+      const producers = producersOf(placed, identity.inputs);
+      const startsFrom = redo ? undefined : own(batch.regenerates?.from ?? {}, spec.id);
+      const answering =
+        startsFrom === undefined ? redoneStep(placed, definition.stage, decisions, redo?.of) : undefined;
+      const place =
+        startsFrom === undefined
+          ? placementOf(placed, {
+              stage: definition.stage,
+              producers,
+              isSameRun: ({ record }) => record.run?.batch === batch.name,
+              ...answering,
+            })
+          : regeneratedPlacement(placed, { producers, round: batch.round, from: startsFrom });
+      const redrawn = startsFrom === undefined ? undefined : roundToRedraw(placed, startsFrom, definition.stage);
+      if (redrawn !== undefined) redo = { of: redrawn, comment: batch.regenerates?.comment ?? "" };
+      if (answering) redo ??= { of: answering.redone.round, comment: answering.comment };
       plans.set(definition.stage, {
         ...at,
         kind: "runnable",
         key,
         identity,
         inputs,
-        round: freeRound(manifest, definition.stage, batch.round),
+        ...roundFor(manifest, placed, { stage: definition.stage, key, first: batch.round }, place, claimed, redo),
         priority,
         executor: executorOf(definition),
         writes_to: writesTo(store, definition.storage),
@@ -379,6 +461,17 @@ function planAsset(
     }
   }
   return [...plans.values()];
+}
+
+function redoneStep(placed: PlacedStep[], stage: string, decisions: Reviewed["decisions"], round?: string) {
+  const redone = placed.findLast(
+    (step) => step.stage === stage && (round === undefined ? answers(step.record) : step.round === round),
+  );
+  if (!redone) return undefined;
+  const decision = decisions.get(redone.record);
+  if (decision?.state !== "redo" || (round === undefined && decision.answeredBy)) return undefined;
+  const { comment, requestedAt } = decision;
+  return { redone, comment, ...(requestedAt === undefined ? {} : { requestedAt }) };
 }
 
 function unpinnedTryOf(
@@ -400,8 +493,11 @@ export function planBatch(
   manifests: Manifests,
   decisions: Reviewed["decisions"],
   failed: FailedInThisRun = new Map(),
+  hashOf: HashOf = sha256OfFileSync,
 ): StagePlan[] {
-  return batch.assets.flatMap((spec) => planAsset(store, batch, spec, manifests.get(spec.id), decisions, failed));
+  return batch.assets.flatMap((spec) =>
+    planAsset(store, batch, spec, manifests.get(spec.id), decisions, failed, hashOf),
+  );
 }
 
 export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {

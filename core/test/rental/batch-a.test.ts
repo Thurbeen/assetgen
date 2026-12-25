@@ -136,7 +136,7 @@ test("an input that never reaches the instance whole fails its job unposted, and
   assert.equal(run.code, 1);
   assert.match(
     run.report.failed[0]?.error ?? "",
-    /the input preview\/design-2\.png did not reach the instance whole after 3 transfers: it arrived as [0-9a-f]{64}/,
+    /the input preview\/design-2\.png did not reach the machine whole after 3 transfers: it arrived as [0-9a-f]{64}/,
   );
   const state = await provider.state();
   assert.equal(state.inputs.length, 3);

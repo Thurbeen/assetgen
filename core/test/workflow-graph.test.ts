@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
+import { pathsOf } from "../src/paths.ts";
 import { stepsReport } from "../src/steps.ts";
 import { DEFAULT_WORKFLOW, workflowSpec } from "../src/workflow.ts";
 import { neverRan, stepChip, workflowGraph } from "../src/workflow-graph.ts";
@@ -275,6 +276,18 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     const preview = workflowGraph(report, usedOnly).nodes.find((n) => n.id === "preview");
     assert.deepEqual([preview?.counts.running, preview?.percent], [1, 75]);
     assert.equal(node("preview")?.percent, undefined);
+  });
+
+  test("a running node and its path step say since when the machine gives no answer", () => {
+    const report = stepsReport(world.store);
+    const step = report.assets.find((a) => a.id === "kettle")?.runs[0]?.steps.find((s) => s.stage === "preview");
+    assert.ok(step);
+    const silent_since = "2026-01-02T10:36:00.000Z";
+    Object.assign(step, { state: "running", progress: { silent_since, series: {}, samples: [] } });
+    assert.equal(workflowGraph(report, usedOnly).nodes.find((n) => n.id === "preview")?.silent_since, silent_since);
+    const steps = pathsOf(report).paths.flatMap((path) => path.steps);
+    assert.equal(steps.find(({ name }) => name === "preview")?.silent_since, silent_since);
+    assert.equal(node("preview")?.silent_since, undefined);
   });
 
   test("a stage no lane names runs on a rental when its batch places it there", () => {

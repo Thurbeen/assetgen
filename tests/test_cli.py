@@ -115,7 +115,15 @@ def app_commands() -> list[str]:
     source = (folder / "cli.ts").read_text()
     tables = source[source.index("export const COMMANDS") :] + "".join(
         (folder / name).read_text()
-        for name in ("asset-commands.ts", "core-commands.ts", "person-commands.ts", "link-commands.ts")
+        for name in (
+            "asset-commands.ts",
+            "core-commands.ts",
+            "person-commands.ts",
+            "link-commands.ts",
+            "step-commands.ts",
+            "regenerate-commands.ts",
+            "dismiss-command.ts",
+        )
     )
     commands = re.findall(r'^  "?([a-z]+(?: [a-z-]+)?)"?: \{', tables, re.MULTILINE)
     commands += re.findall(r'^COMMANDS\["([a-z -]+)"\]', source, re.MULTILINE)

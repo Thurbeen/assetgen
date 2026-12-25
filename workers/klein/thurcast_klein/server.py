@@ -49,6 +49,7 @@ class Worker:
         self._probe = probe
         self._device = None if probe is no_gpu else only_kind_of_card()
         self._sample_seconds = sample_seconds
+        self._sampler: Sampler | None = None
         self._guard = threading.Lock()
         self._results: dict[str, JobResult | None] = {}
         self._latest: dict[str, Job] = {}
@@ -82,12 +83,29 @@ class Worker:
         with self._guard:
             return key in self._results, self._results.get(key)
 
+    def running(self, key: str) -> dict[str, Any]:
+        phase = self._sampler.phase_of(key) if self._sampler else None
+        return {"job_key": key, **({"phase": phase} if phase else {})}
+
+    def sampler(self) -> Sampler:
+        self._sampler = Sampler(self._probe, self._sample_seconds)
+        return self._sampler
+
     def output_of(self, key: str, name: str) -> Path | None:
         with self._guard:
             result = self._results.get(key)
             if result is None or result["status"] != "ok" or name not in result["outputs"]:
                 return None
             return self._jobs_dir / key / self._latest[key]["output_dir"] / name
+
+    def forget(self, key: str) -> bool:
+        with self._guard:
+            if self._results.get(key) is None:
+                return False
+            del self._results[key]
+            del self._latest[key]
+        shutil.rmtree(self._jobs_dir / key, ignore_errors=True)
+        return True
 
     def input_path(self, key: str, name: str) -> Path:
         folder = (self._jobs_dir / key / INPUTS_DIR).resolve()
@@ -164,7 +182,7 @@ class KleinWorker(Worker):
 
     def draw(self, jobs: list[Job]) -> None:
         before = self._model.loads()
-        sampler = Sampler(self._probe, self._sample_seconds)
+        sampler = self.sampler()
 
         posted = {job["job_key"]: job for job in jobs}
 
@@ -254,6 +272,12 @@ def handler_for(worker: Worker) -> type[BaseHTTPRequestHandler]:
             part.replace(path)
             self._answer(HTTPStatus.OK, {"sha256": digest.hexdigest(), "bytes": path.stat().st_size})
 
+        def do_DELETE(self) -> None:
+            key = self.path.removeprefix(JOBS_PATH)
+            if not self.path.startswith(JOBS_PATH) or not worker.forget(key):
+                return self._answer(HTTPStatus.NOT_FOUND, {"error": "no finished job to forget"})
+            self._answer(HTTPStatus.OK, {"job_key": key})
+
         def _send_output(self, path: Path | None) -> None:
             if path is None or not path.is_file():
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such output"})
@@ -280,7 +304,7 @@ def handler_for(worker: Worker) -> type[BaseHTTPRequestHandler]:
             if not known:
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such job"})
             if result is None:
-                return self._answer(HTTPStatus.ACCEPTED, {"job_key": key})
+                return self._answer(HTTPStatus.ACCEPTED, worker.running(key))
             self._answer(HTTPStatus.OK, result)
 
     return Handler

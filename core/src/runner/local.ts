@@ -7,13 +7,16 @@ import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
 import { GPU_LOCK_NAME } from "./lock.ts";
+import type { StageRecord } from "../documents.ts";
 import { own } from "./files.ts";
 import { canonicalJson } from "./key.ts";
 import { applyReviews, isProduced, loadManifest, loadManifests, planBatch, readReviews } from "./plan.ts";
 import { addToQueue, Refusal, readQueue } from "./queue.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
 import { resumeBatch } from "./stop.ts";
+import { RERUN, type TitleOf } from "./titles.ts";
 import { type RunReport, runQueue } from "./runner.ts";
+import { isRoundOf } from "../versions.ts";
 
 const EXIT_FAILED = 1;
 
@@ -62,16 +65,16 @@ export function runLocally(
   });
 }
 
-export function runLines(report: RunReport): string[] {
+export function runLines(report: RunReport, titleOf: TitleOf = (name) => name): string[] {
   return [
-    ...report.refused.map((r) => `refused  batch ${r.batch}: ${r.reason}`),
-    ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${f.batch}): ${f.error}`),
-    ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${w.batch}): ${w.reason}`),
+    ...report.refused.map((r) => `refused  batch ${titleOf(r.batch)}: ${r.reason}`),
+    ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${titleOf(f.batch)}): ${f.error}`),
+    ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${titleOf(w.batch)}): ${w.reason}`),
     ...report.rentals.map(
       (r) =>
-        `rented   batch ${r.batch}, worker ${r.worker}: ${r.outcome}, ${r.jobs} jobs ran, ${r.remaining} remain${r.cost === undefined ? "" : `, $${r.cost.toFixed(4)} for ${(r.billed_seconds ?? 0).toFixed(1)} s`}${r.reason ? ` (${r.reason})` : ""}`,
+        `rented   batch ${titleOf(r.batch)}, worker ${r.worker}: ${r.outcome}, ${r.jobs} jobs ran, ${r.remaining} remain${r.cost === undefined ? "" : `, $${r.cost.toFixed(4)} for ${(r.billed_seconds ?? 0).toFixed(1)} s`}${r.reason ? ` (${r.reason})` : ""}`,
     ),
-    ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
+    ...report.batches.map((b) => `batch ${titleOf(b.name)}: ${b.state}`),
     `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
   ];
 }
@@ -92,8 +95,6 @@ export type StageOnly = { asset: string; stage: string };
 export type RerunSource = StageOnly & { round?: string };
 export type Rerun = RerunSource & { params: Record<string, unknown> };
 
-const RERUN = ".rerun-";
-
 function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
   const needed = new Set([stage]);
   for (const definition of [...batch.stages].reverse())
@@ -101,25 +102,70 @@ function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
   return batch.stages.filter((definition) => needed.has(definition.stage));
 }
 
-function sourceBatch(queue: QueueEntry[], { asset, stage }: StageOnly): Batch {
+function couldHaveMade(batch: Batch, { asset, stage }: StageOnly, { tool, image, inputs }: StageRecord): boolean {
+  const definition = batch.stages.find((candidate) => candidate.stage === stage);
+  const worker = own(batch.workers, definition?.worker ?? "");
+  const pins = own(batch.assets.find((spec) => spec.id === asset)?.inputs ?? {}, stage) ?? {};
+  return (
+    worker?.image === image &&
+    canonicalJson(worker.tool) === canonicalJson(tool) &&
+    Object.entries(pins).every(([name, { sha256 }]) => own(inputs, name) === sha256) &&
+    (definition?.needs.length !== 0 || Object.keys(inputs).every((name) => own(pins, name)))
+  );
+}
+
+export function batchThatRan(
+  queue: QueueEntry[],
+  request: StageOnly,
+  { round, record }: { round: string; record: StageRecord },
+): Batch | undefined {
+  const { asset, stage } = request;
+  const batches = queue
+    .map(({ batch }) => batch)
+    .filter((batch) => {
+      const definition = batch.stages.find((candidate) => candidate.stage === stage);
+      const worker = own(batch.workers, definition?.worker ?? "");
+      return (
+        batch.assets.some(({ id }) => id === asset) &&
+        worker?.image === record.image &&
+        canonicalJson(worker.tool) === canonicalJson(record.tool)
+      );
+    });
+  const makers = () => batches.filter((batch) => couldHaveMade(batch, request, record));
+  return (
+    batches.find(({ name }) => name === record.run?.batch) ??
+    makers().findLast((batch) => startedRound(batch, round)) ??
+    makers().at(-1)
+  );
+}
+
+const startedRound = (batch: Batch, round: string) => isRoundOf(batch.round, round);
+
+function sourceBatch(queue: QueueEntry[], request: StageOnly, made?: { round: string; record: StageRecord }): Batch {
+  const { asset, stage } = request;
   const alone = `.${asset}.${stage}`;
-  const source = queue.findLast(
+  const sources = queue.filter(
     (entry) =>
       !entry.batch.name.endsWith(alone) &&
       !entry.batch.name.includes(`${alone}${RERUN}`) &&
       entry.batch.assets.some((spec) => spec.id === asset) &&
       entry.batch.stages.some((definition) => definition.stage === stage),
-  )?.batch;
+  );
+  const makers = made ? sources.filter(({ batch }) => couldHaveMade(batch, request, made.record)) : [];
+  const source =
+    makers.findLast(({ batch }) => made && startedRound(batch, made.round)) ?? makers.at(-1) ?? sources.at(-1);
   if (!source) throw new Refusal(`no batch in the queue runs ${stage} for ${asset}`);
-  return source;
+  return source.batch;
 }
 
 function aloneBatch(source: Batch, { asset, stage }: StageOnly, name: string, params?: Record<string, unknown>): Batch {
-  const { stop_after: _held, ...rest } = source;
+  const { stop_after: _held, title: _title, ...rest } = source;
   return {
     ...rest,
     name,
-    stages: stagesUpTo(source, stage),
+    stages: stagesUpTo(source, stage).map((definition) =>
+      params && definition.stage === stage ? { ...definition, params: {} } : definition,
+    ),
     assets: source.assets
       .filter((spec) => spec.id === asset)
       .map((spec) => (params ? { ...spec, params: { ...spec.params, [stage]: params } } : spec)),
@@ -161,7 +207,7 @@ export function queueStageOnly(store: string, request: StageOnly, agentTask: str
 
 const ASSET_NAME = /^[A-Za-z0-9][\w.-]*$/;
 
-function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
+export function newestProduced(store: string, { asset, stage, round }: RerunSource) {
   if (!ASSET_NAME.test(asset) || asset.includes("..")) throw new Refusal(`${asset} is not an asset name`);
   const rounds = Object.entries(loadManifest(store, asset)?.rounds ?? {})
     .filter(([name]) => round === undefined || name === round)
@@ -170,8 +216,13 @@ function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
     .sort((a, b) => b.created - a.created);
   const found = rounds[0];
   if (!found?.record) throw new Refusal(`${asset} has no produced ${stage}${round ? ` in round ${round}` : ""}`);
-  const { redo_comments: _comments, ...params } = found.record.params;
-  return { round: found.name, record: found.record, params };
+  return { round: found.name, record: found.record };
+}
+
+function rerunRecord(store: string, request: RerunSource) {
+  const { round, record } = newestProduced(store, request);
+  const { redo_comments: _comments, ...params } = record.params;
+  return { round, record, params };
 }
 
 export function rerunSource(store: string, request: RerunSource) {
@@ -179,13 +230,19 @@ export function rerunSource(store: string, request: RerunSource) {
   return { asset: request.asset, stage: request.stage, round, params };
 }
 
+export function batchToRerun(store: string, request: RerunSource): Batch {
+  const { round, record } = newestProduced(store, request);
+  return sourceBatch(readQueue(store), request, { round, record });
+}
+
 export function rerunBatch(store: string, request: Rerun): Batch {
   const { round, record, params } = rerunRecord(store, request);
   const queue = readQueue(store);
-  const source = sourceBatch(queue, request);
+  const source = sourceBatch(queue, request, { round, record });
   const prefix = `${source.name}.${request.asset}.${request.stage}${RERUN}`;
   const earlier = queue.filter((queued) => queued.batch.name.startsWith(prefix)).length;
-  const batch = aloneBatch(source, request, `${prefix}${earlier + 1}`, { ...params, ...request.params });
+  const { regenerates: _saidOfAnotherVersion, ...repeated } = source;
+  const batch = aloneBatch(repeated, request, `${prefix}${earlier + 1}`, { ...params, ...request.params });
   const target = targetPlan(store, batch, request);
   if (target?.kind === "done")
     throw new Refusal(

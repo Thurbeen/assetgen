@@ -3,6 +3,9 @@ import { join } from "node:path";
 import { decidedBy } from "../../core/src/decided-by.ts";
 import { PIPELINE } from "../../core/src/runner/queue.ts";
 
+export const AS_STATED =
+  "once the person said so in the chat; it is written to the store's record of stated decisions with this session's name";
+
 export type Stated = { at: string; by: string; decision: string; named: string[] };
 
 const statedPath = (store: string) => join(store, PIPELINE, "stated-decisions.jsonl");

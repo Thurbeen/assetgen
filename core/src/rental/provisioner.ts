@@ -73,6 +73,7 @@ type Session = {
   limitReason?: string;
 };
 
+const PROVIDER_CLOCK_AHEAD_MS = 5_000;
 const INTERRUPTING = new Set<InstanceEnd>(["interrupted", "stopped", "max-age"]);
 
 type Ceiling = { name: string; ceiling: number; spent: () => number };
@@ -123,10 +124,12 @@ const willBeQueued = (plan: StagePlan): boolean => plan.kind === "waiting" && !p
 
 function addTransfers(record: RentalInstance, transferred: Transferred) {
   const transfers = record.transfers ?? { files: 0, bytes: 0, retries: 0 };
+  const seconds = (transfers.seconds ?? 0) + transferred.seconds;
   record.transfers = {
     files: transfers.files + transferred.files,
     bytes: transfers.bytes + transferred.bytes,
     retries: transfers.retries + transferred.retries,
+    seconds,
   };
 }
 
@@ -514,14 +517,22 @@ export function openRentals({
   ): Promise<{ url: string } | { problem: string; ended: InstanceEnd }> {
     const allowedMs = startTimeoutMs(rentals, group.spec.startup_seconds);
     const deadline = Date.now() + allowedMs;
-    const limitReached = (): { problem: string; ended: InstanceEnd } | undefined => {
+    const atTheCeiling = ({ name, ceiling }: Pick<Ceiling, "name" | "ceiling">) => ({
+      problem: `${name} ${usd(ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
+      ended: "budget" as const,
+    });
+    const atItsOldest = { problem: tooOld(instance.id), ended: "max-age" as const };
+    const limitReached = () => {
       const reached = ceilingsOf(group, account).find(({ ceiling, spent }) => spent() >= ceiling);
-      if (reached)
-        return {
-          problem: `${reached.name} ${usd(reached.ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
-          ended: "budget",
-        };
-      return Date.now() >= oldestAt(record) ? { problem: tooOld(instance.id), ended: "max-age" } : undefined;
+      if (reached) return atTheCeiling(reached);
+      return Date.now() >= oldestAt(record) ? atItsOldest : undefined;
+    };
+    const limitTheProviderStoppedAt = () => {
+      const stopAt = Date.parse(record.stop_at ?? "");
+      if (!(Date.now() + PROVIDER_CLOCK_AHEAD_MS >= stopAt)) return undefined;
+      return stopAt >= oldestAt(record)
+        ? atItsOldest
+        : atTheCeiling(nearestCeiling(group, account, record.price_per_hour));
     };
     for (;;) {
       if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
@@ -533,7 +544,8 @@ export function openRentals({
         .catch((error: unknown) => (error instanceof ProviderError ? instance : Promise.reject(error)));
       if (!now || ["stopped", "failed", "deleted"].includes(now.status))
         return (
-          limitReached() ?? {
+          limitReached() ??
+          limitTheProviderStoppedAt() ?? {
             problem: `the instance ${instance.id} ended as ${now?.status ?? "deleted"} before its worker answered`,
             ended: "interrupted",
           }
@@ -1053,8 +1065,8 @@ export function openRentals({
       try {
         return await run(session.given.signal);
       } catch (error) {
-        if (session.limitReason === undefined) throw error;
-        throw new JobFailure(session.limitReason);
+        const why = session.limitReason ?? endedIn.get(idOf(group));
+        throw why === undefined ? error : new JobFailure(why);
       }
     },
 
@@ -1069,9 +1081,12 @@ export function openRentals({
           ceilingsOf(group, session.account),
           costOfSeconds(session.record.price_per_hour, group.spec.seconds_per_job),
         );
-        if (!over) return { url: session.url, pollMs: group.spec.poll_ms };
-        const reason = `the instance ${session.id} was deleted before the next job: ${over}`;
-        await release(session, "budget", reason);
+        const hasWorked = session.record.jobs > 0;
+        const isTooOld = hasWorked && Date.now() + group.spec.seconds_per_job * 1000 > oldestAt(session.record);
+        if (!over && !isTooOld) return { url: session.url, pollMs: group.spec.poll_ms };
+        const why = over ?? `it reaches its maximum age of ${maxInstanceSeconds(rentals)} s before that job can end`;
+        const reason = `the instance ${session.id} was deleted before the next job: ${why}`;
+        await release(session, over ? "budget" : "max-age", reason);
         endedIn.set(idOf(group), reason);
         return { held: reason };
       }
@@ -1082,27 +1097,25 @@ export function openRentals({
       return renting;
     },
 
-    observe(group: RentedGroup, samples: GpuSample[], transferred: Transferred) {
+    observe(group: RentedGroup, samples: GpuSample[]) {
       const session = sessions.get(idOf(group));
       if (!session) return;
       const sampled = sampledSeconds(samples);
       session.record.jobs += 1;
       for (const part of ["model_load", "compute", "waiting"] as const) session.record.sampled[part] += sampled[part];
-      addTransfers(session.record, transferred);
       save(session.record);
     },
 
-    transferFailed(group: RentedGroup, transferred: Transferred) {
-      if (transferred.files + transferred.retries === 0) return;
+    countTransfers(group: RentedGroup, transferred: Transferred) {
       const session = sessions.get(idOf(group));
       const record = session?.record ?? releasedRecords.get(idOf(group));
       if (!record) return;
       addTransfers(record, transferred);
-      if (session) save(record);
-      else writeInstance(store, record);
+      writeInstance(store, record);
+      if (record.deleted_at !== null) writeBatchRecord(store, record.batch, Date.now());
     },
 
-    async lost(group: RentedGroup, isStuck = false): Promise<string | undefined> {
+    async lost(group: RentedGroup, whyUnusable?: string): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;
       const instance = await providerOfRecord(session.record)
@@ -1110,15 +1123,29 @@ export function openRentals({
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
       if (session.limitReason !== undefined) return session.limitReason;
       const status = instance === "unreachable" ? "the provider cannot be reached" : (instance?.status ?? "deleted");
-      if (status === "running" && !isStuck && (await answers(session.url))) return undefined;
-      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${isStuck ? "did not finish a job" : "stopped answering"}` : status}); the next run rents again and repeats only the job it was running`;
-      await release(session, "interrupted", reason);
+      if (status === "running" && whyUnusable === undefined && (await answers(session.url))) return undefined;
+      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${whyUnusable ?? "stopped answering"}` : status}); the next run rents again and makes only what was not home yet`;
       endedIn.set(idOf(group), reason);
+      session.given.abort();
+      await release(session, "interrupted", reason);
       return reason;
     },
 
-    async settle(plans: StagePlan[], held: ReadonlySet<string>) {
+    whyEnded: (group: RentedGroup): string | undefined => endedIn.get(idOf(group)),
+
+    hasRoomFor(group: RentedGroup, jobs: number): boolean {
+      const session = sessions.get(idOf(group));
+      if (!session || stopping) return false;
+      const seconds = jobs * group.spec.seconds_per_job;
+      return (
+        Date.now() + seconds * 1000 <= oldestAt(session.record) &&
+        !overAny(ceilingsOf(group, session.account), costOfSeconds(session.record.price_per_hour, seconds))
+      );
+    },
+
+    async settle(plans: StagePlan[], held: ReadonlySet<string>, working?: RentedGroup) {
       for (const session of [...sessions.values()]) {
+        if (working && idOf(working) === idOf(session.group)) continue;
         const queued = plansOfGroup(session.group, plans).some(
           (plan) => plan.kind === "runnable" && !held.has(plan.key),
         );
@@ -1138,6 +1165,10 @@ export function openRentals({
 
     async closeAll(ended: "drained" | "stopped" = "drained") {
       stopping ||= ended === "stopped";
+      for (const session of sessions.values()) {
+        endedIn.set(idOf(session.group), ended === "stopped" ? "the runner was stopped" : "the run ended");
+        session.given.abort();
+      }
       await renting?.catch(() => undefined);
       await Promise.allSettled([...releasing]);
       const failures: unknown[] = [];

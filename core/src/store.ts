@@ -90,13 +90,15 @@ function parseManifest(document: unknown, path: string): StoredManifest {
   throw new ContractError(path, [{ field: "/version", message: "must be 2, or absent for a version 1 manifest" }]);
 }
 
-type ManifestsRead = { documents: Map<string, unknown>; checked: Map<string, StoredManifest> };
+export type ManifestsRead = { documents: Map<string, unknown>; checked: Map<string, StoredManifest> };
+
+export const noManifestsRead = (): ManifestsRead => ({ documents: new Map(), checked: new Map() });
 
 let sharedManifests: ManifestsRead | undefined;
 
-export function readingManifestsOnce<T>(readAll: () => T): T {
+export function readingManifestsOnce<T>(readAll: () => T, alreadyRead = noManifestsRead()): T {
   if (sharedManifests) return readAll();
-  sharedManifests = { documents: new Map(), checked: new Map() };
+  sharedManifests = alreadyRead;
   try {
     return readAll();
   } finally {

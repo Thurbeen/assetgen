@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { DryRun } from "../src/rental/dry-run.ts";
 import { readQueue } from "../src/runner/queue.ts";
+import { writeSettings } from "./rental/support.ts";
 import { flatPng } from "./references/pictures.ts";
 import { cli, cliJson, makeWorld, type World } from "./runner/support.ts";
 
@@ -37,6 +38,8 @@ async function listed(pictures = 3) {
   writeFileSync(list, JSON.stringify({ pictures: rows }));
   return { world, home, project, list, rows };
 }
+
+const LONGEST_LIST = 50;
 
 const asked = (project: string, list: string) => [
   "dense",
@@ -94,7 +97,7 @@ test("dense queue holds a batch of both models for each picture and seed, and a 
   assert.deepEqual(readFileSync(join(world.store, "lantern-0", file)), bytes);
   const rental = entry?.batch.workers.dense?.rental;
   assert.deepEqual(rental?.secrets, undefined);
-  assert.ok((rental?.max_job_seconds ?? 0) > (rental?.startup_seconds ?? 0));
+  assert.equal(rental?.max_job_seconds, 1200);
   assert.match(rental?.command?.at(-1) ?? "", new RegExp(REVISION));
 
   const dry = cliJson<DryRun>(world, "run", "--dry-run", "--batch", "dense-1");
@@ -103,6 +106,20 @@ test("dense queue holds a batch of both models for each picture and seed, and a 
   assert.equal(machine?.jobs, 12);
   assert.equal(machine?.max_cost, 2);
   assert.equal(dry.report.projected_cost.toFixed(2), "0.84");
+});
+
+test("dense queue asks the machine to keep the full meshes only when the project says so", async () => {
+  const { world, project, list } = await listed(1);
+  const askedOf = (dense?: object) => {
+    writeFileSync(project, JSON.stringify({ ...PROJECT, ...(dense ? { dense } : {}) }));
+    const { report } = queueDense(world, project, list);
+    const batch = readQueue(world.store).find((entry) => entry.batch.name === report.added)?.batch;
+    return batch?.stages.map(({ params }) => params.leave_full_mesh);
+  };
+
+  assert.deepEqual(askedOf(), [undefined, undefined]);
+  assert.deepEqual(askedOf({ leave_full_mesh: false }), [undefined, undefined]);
+  assert.deepEqual(askedOf({ leave_full_mesh: true }), [true, true]);
 });
 
 test("dense queue takes the limit, the GPU, the resolution and the triangles it is given", async () => {
@@ -170,8 +187,24 @@ for (const [what, options, says] of [
     assert.deepEqual(readQueue(world.store), []);
   });
 
+test("the longest list is one batch of one rental, and a run refuses it while its estimate is over the limit of the batch", async () => {
+  const { world, project, list } = await listed(LONGEST_LIST);
+  writeSettings(world, { enabled: true, ceiling: 100, agentCap: 100 });
+  const plan = (batch: string) => cliJson<DryRun>(world, "run", "--dry-run", "--batch", batch).report;
+
+  assert.equal(queueDense(world, project, list, "--models", "trellis-2").code, 0);
+  const small = plan("dense-1");
+  assert.equal(small.rentals.length, 1);
+  assert.equal(small.rentals[0]?.jobs, LONGEST_LIST);
+  assert.equal(small.projected_cost.toFixed(2), "3.02");
+  assert.match(small.would_refuse ?? "", /max_cost|limit/);
+
+  assert.equal(queueDense(world, project, list, "--models", "trellis-2", "--max-cost", "4").code, 0);
+  assert.equal(plan("dense-2").would_refuse, null);
+});
+
 test("a list whose picture is not the pinned one, or that is too long, queues nothing and copies nothing", async () => {
-  const { world, project, list, rows } = await listed(11);
+  const { world, project, list, rows } = await listed(LONGEST_LIST + 1);
   assert.notEqual(refusedDense(world, project, list).code, 0);
 
   writeFileSync(list, JSON.stringify({ pictures: [{ ...rows[0], sha256: "0".repeat(64) }] }));

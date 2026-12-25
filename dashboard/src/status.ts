@@ -13,9 +13,13 @@ import { type GrantState, grantState } from "../../core/src/rental/allowance.ts"
 import { agentCapOf } from "../../core/src/rental/settings.ts";
 import type { ResultType } from "../../core/src/result-type.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
-import { assetList, countsByType } from "./asset-list.ts";
+import type { TitleOf } from "../../core/src/runner/titles.ts";
+import { readRequests } from "../../core/src/regenerate-requests.ts";
+import type { RegenerateRequest } from "../../core/src/schema/regenerate.ts";
+import { assetList, countsByType, type ListedAsset } from "./asset-list.ts";
 import type { Config } from "./config.ts";
-import { IMAGE_REVIEW, inbox, type NextDecision, waitingNow } from "./inbox.ts";
+import { type IdeaCounts, ideaCounts, ideaCountsLine } from "./idea-counts.ts";
+import { IMAGE_REVIEW, inbox } from "./inbox.ts";
 import {
   type BatchStanding,
   batchStandings,
@@ -40,9 +44,15 @@ export type RunningStage = {
   since?: string;
   cost?: number;
   progress?: string;
+  doing?: string;
+  doing_since?: string;
+  silent_since?: string;
+  last_sign_at?: string;
 };
 
 export type FailedStage = { batch: string; asset: string; stage: string; error: string; next: string };
+
+export type RequestToAnswer = Pick<RegenerateRequest, "id" | "assets" | "comment" | "asked_at"> & { next: string };
 
 export type MachineUp = {
   name: string;
@@ -59,9 +69,11 @@ export type Status = {
   problems: string[];
   runner: { working: boolean; gpu_busy: boolean };
   assets: Record<ResultType, number>;
+  ideas: IdeaCounts | null;
   batches: BatchStanding[];
   running: RunningStage[];
   waiting: Waiting[];
+  requests: RequestToAnswer[];
   failed: FailedStage[];
   spend: {
     rentals: "on" | "off";
@@ -119,6 +131,9 @@ function runningStage({ asset, run, step }: Placed): RunningStage {
     ...(progress?.step !== undefined && progress.total !== undefined
       ? { progress: `${progress.step} of ${progress.total}${progress.unit ? ` ${progress.unit}` : ""}` }
       : {}),
+    ...(progress?.since && progress.message ? { doing: progress.message, doing_since: progress.since } : {}),
+    ...(progress?.silent_since ? { silent_since: progress.silent_since } : {}),
+    ...(progress?.last_sign_at ? { last_sign_at: progress.last_sign_at } : {}),
   };
 }
 
@@ -131,11 +146,40 @@ function grantOf(store: string, problems: string[]): GrantState | null {
   }
 }
 
+function requestsToAnswer(store: string, problems: string[]): RequestToAnswer[] {
+  try {
+    return readRequests(store)
+      .filter(({ state }) => state === "open")
+      .map(({ id, assets, comment, asked_at }) => ({
+        id,
+        assets,
+        comment,
+        asked_at,
+        next: `${NAME} asset regenerate --request ${id}`,
+      }));
+  } catch (error) {
+    problems.push(`the requests to regenerate an asset cannot be read: ${(error as Error).message}`);
+    return [];
+  }
+}
+
 function agentCap(store: string): { cap: number | null; problems: string[] } {
   try {
     return { cap: agentCapOf(store), problems: [] };
   } catch (error) {
     return { cap: null, problems: [`the rental settings cannot be read: ${(error as Error).message}`] };
+  }
+}
+
+function ideasOf(store: string, assets: ListedAsset[], problems: string[]): IdeaCounts | null {
+  try {
+    return ideaCounts(
+      store,
+      assets.map(({ asset }) => asset),
+    );
+  } catch (error) {
+    problems.push(`the ideas cannot be read: ${(error as Error).message}`);
+    return null;
   }
 }
 
@@ -146,8 +190,9 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const decisions = decisionsInEveryRun(report);
   const waiting = [...decisions, ...imagesToReview(config), ...directionToConfirm(config.store)];
   const batches = batchStandings(report, runnerWorks, heldIn(report, config.store)).map(
-    ({ name, standing, stages, approval, reason, next }): BatchStanding => ({
+    ({ name, title, standing, stages, approval, reason, next }): BatchStanding => ({
       name,
+      ...(title === undefined ? {} : { title }),
       standing,
       stages,
       ...(approval === undefined ? {} : { approval }),
@@ -158,15 +203,20 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const { rentals } = report;
   const { cap, problems } = agentCap(config.store);
   const grant = grantOf(config.store, problems);
+  const requests = requestsToAnswer(config.store, problems);
+  const assets = assetList(config);
+  const ideas = ideasOf(config.store, assets, problems);
   return {
     project: config.id,
     store: config.store,
     problems: ["reason" in report ? [report.reason] : [], problems].flat(),
     runner: { working: runnerWorks, gpu_busy: isHeld(envVar(env, "GPU_LOCK") || GPU_LOCK_NAME) },
-    assets: countsByType(assetList(config)),
+    assets: countsByType(assets),
+    ideas,
     batches,
     running: runnerWorks ? rows.filter(({ step }) => step.state === "running").map(runningStage) : [],
     waiting,
+    requests,
     failed: rows.filter((row) => isFailed(rows, row)).map((row) => failedStage(rows, row)),
     spend: {
       rentals: rentals.enabled ? "on" : "off",
@@ -193,7 +243,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
 const usd = (amount: number) => `$${amount.toFixed(2)}`;
 const HEADING_WIDTH = 22;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
-const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
+export const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
 function clock(at: string, now: Date): string {
   const time = new Date(at);
@@ -206,21 +256,30 @@ const NO_APPROVAL = "no approval asked";
 const countsOf = ({ done, failed, total }: StageCounts) =>
   `${done} of ${total} stages done${failed ? `, ${failed} failed` : ""}`;
 
-function batchRows(found: Status, { name, standing, stages, approval, reason, next }: BatchStanding): string[] {
+function batchRows(
+  found: Status,
+  { name, title = name, standing, stages, approval, reason, next }: BatchStanding,
+): string[] {
   const failures = found.failed.filter((each) => each.batch === name);
   const nexts = [...new Set([...failures.map((each) => each.next), ...(next ? [next] : [])])];
   return [
-    row(standing, [name, countsOf(stages), approval && NO_APPROVAL, reason].filter(Boolean).join("  ")),
+    row(standing, [title, countsOf(stages), approval && NO_APPROVAL, reason].filter(Boolean).join("  ")),
     ...failures.map((each) => row("", `${each.asset} ${each.stage}: ${firstLine(each.error)}`)),
     ...nexts.map((each) => row("", `next: ${each}`)),
   ];
 }
 
-function runningRow(each: RunningStage, now: Date): string {
+function runningRow(each: RunningStage, now: Date, titleOf: TitleOf): string {
   const since = each.since ? ` since ${clock(each.since, now)}` : "";
   const progress = each.progress ? `, ${each.progress}` : "";
+  const doingSince = each.silent_since ?? each.doing_since;
+  const doing = each.doing && doingSince ? `, ${each.doing} since ${clock(doingSince, now)}` : "";
+  const sign = each.last_sign_at ? `, last sign of life ${clock(each.last_sign_at, now)}` : "";
   const cost = each.cost === undefined ? "" : `, ${usd(each.cost)} so far`;
-  return row("running", `${each.batch}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${cost}`);
+  return row(
+    "running",
+    `${titleOf(each.batch)}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${doing}${sign}${cost}`,
+  );
 }
 
 const budgetLine = ({ standing, left, amount, expires_at }: GrantState) =>
@@ -228,21 +287,25 @@ const budgetLine = ({ standing, left, amount, expires_at }: GrantState) =>
     ? `${usd(left)} left of ${usd(amount)} granted until ${expires_at}; revoke it with: ${NAME} rental revoke`
     : `${standing}: ${usd(left)} was left of ${usd(amount)}; agents rent nothing over the agent cap`;
 
-export function statusLines(found: Status, now = new Date()): string[] {
+export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = (name) => name): string[] {
   const { spend } = found;
   const lines = [
     `project ${found.project}`,
     ...found.problems.map((problem) => row("problem", problem)),
-    ...found.running.map((each) => runningRow(each, now)),
+    ...found.running.map((each) => runningRow(each, now, titleOf)),
     ...found.waiting.map((each) =>
       row(`waiting for ${each.for}`, `${each.asset ?? ""}  ${each.what}: ${each.next}`.trim()),
     ),
+    ...found.requests.flatMap((each) => [
+      row("asked to regenerate", `${each.assets.join(", ")}  "${firstLine(each.comment)}"`),
+      row("", `next: ${each.next}`),
+    ]),
     ...(found.batches.length ? ["batches"] : []),
     ...found.batches.flatMap((batch) => batchRows(found, batch)),
     ...spend.machines_up.map((machine) =>
       row(
         machine.forgotten ? "machine forgotten" : "machine up",
-        `${machine.name}  ${machine.gpu_type} for ${machine.batch}, ${usd(machine.cost)} so far`,
+        `${machine.name}  ${machine.gpu_type} for ${titleOf(machine.batch)}, ${usd(machine.cost)} so far`,
       ),
     ),
     ...(spend.unreadable_records
@@ -253,6 +316,7 @@ export function statusLines(found: Status, now = new Date()): string[] {
   if (found.runner.gpu_busy && found.running.length === 0)
     lines.push(row("gpu", "another program holds this machine's GPU"));
   lines.push(row("assets", `${found.assets["2d"]} in 2D, ${found.assets["3d"]} in 3D`));
+  if (found.ideas?.total) lines.push(row("ideas", ideaCountsLine(found.ideas)));
   const ceiling = spend.ceiling === null ? "no ceiling" : `ceiling ${usd(spend.ceiling)}`;
   const cap = spend.agent_cap === null ? "agent cap unknown" : `agent cap ${usd(spend.agent_cap)} per machine`;
   lines.push(row("spend", `rentals ${spend.rentals}, ${usd(spend.spent)} spent, ${ceiling}, ${cap}`));
@@ -260,23 +324,24 @@ export function statusLines(found: Status, now = new Date()): string[] {
   return lines;
 }
 
-type PathsShown = PathsReport & { answers: { decision: NextDecision | null } };
-
 function withPicture(config: Config, asset: PathAsset): PathAsset {
   const picture = newestPicture(config, asset.asset);
   return picture ? { ...asset, picture } : asset;
 }
 
-export function paths(config: Config): PathsShown {
+export function batchPaths(config: Config): PathsReport {
   const report = reportOf(config);
   const { pipeline } = pipelineOf(config.store, config.project);
-  const found = pathsOf(report, pipeline, {
+  return pathsOf(report, pipeline, {
     runnerWorks: isHeld(runnerLockName(config.store)),
     held: heldIn(report, config.store),
   });
+}
+
+export function paths(config: Config): PathsReport {
+  const found = batchPaths(config);
   const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));
   const { finished } = found.answers;
-  const { total, decision } = waitingNow(config);
   return {
     paths: found.paths.map((path) => ({
       ...path,
@@ -285,8 +350,7 @@ export function paths(config: Config): PathsShown {
     answers: {
       ...found.answers,
       finished: { ...finished, shown: pictured(finished.shown) },
-      waitingForYou: total,
-      decision,
+      waitingForYou: inbox(config).total,
     },
   };
 }
@@ -302,6 +366,7 @@ function stepLine({ name, counts, where }: PathStep): string {
 
 function batchLine({
   name,
+  title = name,
   standing,
   done,
   total,
@@ -313,7 +378,7 @@ function batchLine({
   redone,
 }: PathBatch): string {
   const starter = started_by && (started_by.kind === "person" ? started_by.who : started_by.name);
-  return `    ${name}  ${listed(
+  return `    ${title}  ${listed(
     standing,
     total > 0 && `${done} of ${total} jobs done`,
     running > 0 && `${running} running`,

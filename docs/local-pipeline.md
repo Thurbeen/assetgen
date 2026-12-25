@@ -50,7 +50,7 @@ uv run thurcast ui                                             # web interface o
 
 The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer. `thurcast capabilities --json` lists every command with its pages, file and routes, and `--help` after a noun or a command shows its usage. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
-`thurcast status` is the one answer to "where are we": what runs and where, what waits for a person or for an agent with the command that decides it, each failed stage or failed check with its reason and the command that comes next, each batch with its standing (ready to start, on hold, stopped, waiting for a machine, or refused with what the provider answered) and how many of its stages are done, the rented machines still up, how many assets have [2D pictures and 3D models](dashboard.md#2d-and-3d), and what rentals have cost against the ceiling and the agent cap.
+`thurcast status` is the one answer to "where are we": what runs and where, what waits for a person or for an agent with the command that decides it, each failed stage or failed check with its reason and the command that comes next, each batch with its standing (ready to start, on hold, stopped, waiting for a machine, or refused with what the provider answered) and how many of its stages are done, the rented machines still up, how many assets have [2D pictures and 3D models](dashboard.md#2d-and-3d), one line on the [ideas](direction.md#the-asset-list) when the project has any, and what rentals have cost against the ceiling and the agent cap.
 
 Output is JSON when stdout is not a terminal or with `--json`, else lines for a person; `--text` prints those lines also when stdout is not a terminal. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr.
 
@@ -77,6 +77,7 @@ Every command line call counts as an agent's, as a call from outside the dashboa
 | `thurcast sheet previews [ASSET...] [--round ROUND]` | A row per asset and a numbered cell per design, from its newest preview round or from `ROUND`. Without `ASSET`, every asset that has one. |
 | `thurcast sheet compare ASSET ROUND ROUND` | Two preview rounds of one asset side by side, a row per design. |
 | `thurcast sheet asset ASSET` | The newest picture of each stage and view of one asset after its previews, with its round; a stage sent back for a redo shows its last picture until the new one is drawn. Turntable frames and mattes are left out. |
+| `thurcast sheet versions ASSET` | Every version of one asset, oldest first, with its number, its state and the preview of its furthest result; a version that made nothing keeps its place and reads `no result`. |
 
 A sheet is at most 2048 px wide, four cells to a row. More than 8000 px of height is refused, with a command that asks for less. The file goes in `~/.cache/thurcast/sheets` (under `$XDG_CACHE_HOME` when it is set), which keeps the newest 50; the store is never written.
 

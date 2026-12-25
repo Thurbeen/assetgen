@@ -309,6 +309,13 @@ export const RentalInstance = Type.Object(
             description:
               "inputs sent out and outputs brought back that arrived cut short or changed and were made again",
           }),
+          seconds: Type.Optional(
+            Type.Unsafe<number>({
+              ...Seconds,
+              description:
+                "how long inputs were sent and outputs brought back, also while the card computed; absent on a record from before this was kept",
+            }),
+          ),
         },
         { ...closed, description: "the outputs brought back from the instance, each checked against its sha256" },
       ),
@@ -331,6 +338,13 @@ export const RentalBatch = Type.Object(
     billed_seconds: Seconds,
     cost: Usd,
     split: Split,
+    sending_seconds: Type.Optional(
+      Type.Unsafe<number>({
+        ...Seconds,
+        description:
+          "how long files moved to or from the instances, mostly beside the split's compute; absent on a record from before this was kept",
+      }),
+    ),
     compute_share: Type.Union([Type.Number({ minimum: 0, maximum: 1 }), Type.Null()], {
       description: "compute seconds over billed seconds; null when nothing was billed",
     }),

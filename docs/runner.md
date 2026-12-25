@@ -32,7 +32,7 @@ Each takes `--json`. `--store` defaults to `THURCAST_STORE`.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | no job failed; jobs may still wait on an approval or on the GPU, listed under `waiting` |
-| 1 | a job failed, a batch was refused, a rented instance was refused or could not be deleted, or the store is not the runner's |
+| 1 | a job failed, a batch was refused, a rented instance was refused, was lost with work left or could not be deleted, or the store is not the runner's |
 | 2 | wrong usage, or the store is not a folder |
 | 3 | the command itself failed |
 
@@ -74,6 +74,7 @@ A batch names its assets, its stages in order and the workers that run them. Its
 - An asset's `inputs.<stage>` adds an input no stage of the batch produces, such as an image approved in an earlier batch, by `file` and `sha256`. While the file on disk differs, the stage waits.
 - An asset's `brief` keeps what the asset is drawn from, so a later batch starts from the same brief (see [gate 1](image-worker.md#designs-and-gate-1)).
 - An asset's `approved` lists stages of earlier batches (`stage`, `round`) that must stay `approved`; while one is not, the batch waits.
+- A batch's `title` and a stage's `label` are optional names for people. Without a `label` a stage shows its id.
 - `gate` is what a stage's outputs must reach before a later stage uses them: `checks` needs `checked`, `qa` needs `qa-passed`, `owner` needs `approved`.
 - `placement` is `local`, `cpu`, `rented` or `auto`. `cpu` never takes the GPU. `rented` follows [Rented GPUs](rental.md). `auto` runs on the local card when the variant fits and fails the job otherwise: it never rents. Left out, the [pipeline](pipeline.md#the-pipeline-decides-where-a-batch-runs) decides, as it does for the optional `gpu`, `storage`, `parallel` and `timeout_min`.
 - A worker declares the VRAM of each variant; a job picks one with `params.variant`, else `default`. A variant above 0 MiB makes it a GPU job.
@@ -148,7 +149,7 @@ A batch with `stop_after: "<stage>"` runs up to that stage. Once every asset has
 
 Running one stage alone queues a new batch, `<batch>.<asset>.<stage>`, from the newest batch that runs that stage for that asset: that one asset, that stage and the stages it needs, and nothing after it. The stages it needs must already be done in the batch's round, so only that one job runs; otherwise it is refused with the reason the runner would wait, such as `retopo is not produced yet`. A stage already produced in the round is refused too: ask for a redo. The estimate and the warning of the agent cap apply as to any other run (`GET /api/estimate` with `alone=true`).
 
-Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them. A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The estimate and the warning apply as to a stage run alone.
+Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them. It starts from the newest batch that could have made the record, one with the same tool, image and pinned files, and prefers one of the record's own round; when none is left in the queue, it starts from the newest batch that runs the stage. A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The estimate and the warning apply as to a stage run alone.
 
 ## Provenance in the files
 
@@ -172,7 +173,7 @@ _pipeline/jobs/<job key>/
 | Transport | How a job runs |
 | --- | --- |
 | `subprocess` | `<argv…> <path of job.json>`, in the job folder. Write `result.json` to a temporary file and rename it. Output goes to `worker.log`. |
-| `http` | `GET <url>/jobs/<key>` (404 unknown, 202 running, 200 result), then `POST <url>/jobs` with the job and poll every `poll_ms` (default 1000). With `"batch": N`, up to N jobs of one batch, worker and variant go in one `POST <url>/batches` with `{"jobs": […]}`. On a rented instance, inputs and outputs travel by `PUT …/inputs/<name>` and `GET …/outputs/<path>` ([Rented GPUs](rental.md)). |
+| `http` | `GET <url>/jobs/<key>` (404 unknown, 202 running, with the worker's `phase` when it says one: `load`, `compute` or `io`; 200 result), then `POST <url>/jobs` with the job and poll every `poll_ms` (default 1000). With `"batch": N`, up to N jobs of one batch, worker and variant go in one `POST <url>/batches` with `{"jobs": […]}`. On a rented instance, inputs and outputs travel by `PUT …/inputs/<name>` and `GET …/outputs/<path>` ([Rented GPUs](rental.md)). On a rented machine, `DELETE <url>/jobs/<key>` then removes a finished job's files; a worker without it keeps them |
 | `in-process` | `{ "kind": "in-process", "stage": "views" }` runs a stage of `core/src/stages/` in the runner's process. |
 
 `core/src/runner/workers/python-stage.ts` wraps a stage of the Python pipeline (`python -m thurcast.stages.<stage>`) as a subprocess worker. Its job params are `profile`, `prompt` and the stage's own params.

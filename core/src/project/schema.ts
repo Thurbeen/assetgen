@@ -130,6 +130,19 @@ export const ProjectConfig = Type.Object(
       ),
     ),
     pipeline: Type.Optional(Pipeline),
+    dense: Type.Optional(
+      Type.Object(
+        {
+          leave_full_mesh: Type.Optional(
+            Type.Boolean({
+              description:
+                "full_mesh.glb of a dense shape is counted on the rented machine and lost with it, not brought home; false when absent",
+            }),
+          ),
+        },
+        { ...closed, description: "what the dense shape batches bring home" },
+      ),
+    ),
     workflow: Type.Optional(
       Type.Object(
         {

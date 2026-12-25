@@ -2,14 +2,15 @@
 
 ## In a project
 
-- `thurcast batch add FILE` checks a batch file and queues it, with `--hold` on hold; `thurcast batch list --text` shows the queue.
+- `thurcast batch add FILE --title "Props, second pictures"` checks a batch file and queues it, with `--hold` on hold. Without `--title` a title is made from the steps and assets. Say the title to the person, never the batch name; commands take either; `thurcast batch list --text` shows the queue.
 - `thurcast batch run [BATCH]` runs every job that can start. A job whose result exists is skipped. It exits 1 when a job failed or a batch was refused, and its report says which.
 - `thurcast batch stop BATCH --reason "why"` stops a batch and keeps its job folders; `thurcast batch resume BATCH` lets the next run start it again.
 - `thurcast batch stop-after BATCH [STAGE]` ends the run once that stage (default `shape`) is done; later stages stay on hold until `thurcast batch resume BATCH`.
 - One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.
-- A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
+- A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it. It makes the next version of the asset, and nothing earlier is overwritten.
 - `thurcast board show --text` shows the steps of each path with their counts and batches; `thurcast run list --text` says where each asset is.
-- Each step records its model, place, time and cost by itself, and `thurcast run show ASSET --text` shows them; never write these facts yourself, and report `not recorded` as it is.
+- Each step records its model, place, time and cost by itself, and `thurcast asset steps ASSET [--version N] --text` shows what made an asset, step by step; never write these facts yourself, and report `not recorded` as it is.
+- `thurcast asset versions ASSET --text` lists every version, oldest first: what changed, why, the fault of a failed one, and the path of each result and preview. A `why` that is not recorded stays so: do not offer the fault of the version before as the reason.
 - `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model and the names of its animations; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
 
 ## Add a model made elsewhere
@@ -23,11 +24,25 @@
 - While a run works on the store, the answer says `queued` and gives the `batch run` command to use once that run is over.
 - A redo cannot make this model again: fix it where it was made and add the new file with the same command.
 
+## A step of your own
+
+Run your own tool on an asset (reduce a mesh, scale it, fit it, render a comparison) through Thurcast, so that the step is recorded and can be repeated:
+
+`thurcast step run lantern "Reduce to 6 000 triangles" --tool mesh-reduce@0.3.1 --from shape --set triangles=6000 -- mesh-reduce {in} {out}`
+
+- Never write a batch file with a stage named for one use, and never do a step outside and keep your own record of it.
+- `--tool` is the program and its version, as the record will show them. A program you changed needs a new version: the same step on the same files is refused. `--from STEP` gives the newest result of that step, in the folder `{in}/STEP/`. `--input FILE` (repeats) puts a file in `{in}`.
+- The command runs with `{in}` and `{out}` replaced by its two folders. Every file it leaves in `{out}` is a result. It reads each `--set KEY=VALUE` as `THURCAST_SET_KEY`, with KEY and VALUE as you typed them. Name results with letters, digits, `.`, `_` and `-`. Give your scripts by their full path: the command runs in a folder of its own.
+- It runs on this machine's CPU, or with `--gpu` on its GPU, and never rents. `--title TEXT` is the title of the batch, made from the step and the asset when left out. `--kind` is needed only when ASSET is not in the project yet.
+- The result waits for the person's review, and the answer gives the command that approves it. While a run works on the store, or the GPU is in use, the answer says `queued` and gives the `batch run` command.
+- To repeat it with another value: `thurcast batch rerun lantern reduce-to-6-000-triangles --set triangles=3000`, then `thurcast batch run` with the batch it names. The answer of `step run` gives the step's id as `stage`. To compare two values, run it once and rerun it once, then `thurcast asset compare lantern --text`: one step, two versions. A redo runs the same command again, so prefer a rerun with a changed value.
+- A file made outside that cannot be run this way is added with `thurcast asset add-model`, above. It cannot be repeated.
+
 ## Dense shapes on a rented GPU
 
-Stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
+Stronger models than this machine can hold make detailed meshes from up to fifty pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
 
-- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`.
+- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`. With `"dense": { "leave_full_mesh": true }` in the project config, the unreduced mesh of several hundred MB is not brought home and is lost with the machine: ask the person before you set it.
 - Two models run for each picture and seed: TRELLIS.2, then Direct3D-V3, which refines the shape and has no texture. Add `--models trellis-2` when the models are reduced afterwards: the second one then adds cost and nothing visible.
 - `thurcast batch run BATCH --dry-run --text` prints the projected cost. Give it to the person: releasing and starting it is their decision, as for final images in [images.md](images.md).
 

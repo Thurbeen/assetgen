@@ -109,7 +109,31 @@ On Assets, an asset opens over the whole window: its picture, or its finished mo
 | --- | --- | --- |
 | Close | `Escape` | Returns to the list at the same place, as the browser's Back button does, however many assets were seen since. |
 | Previous and next | `K` and `J`, or the left and right arrows on a picture | Goes through the list as it is filtered. |
-| Details | `I` | Shows or hides the stages with their files and prompt, the rounds, where the asset came from and the commands: beside the asset, or in its place on a phone. An address with `stage=` opens with them shown. |
+| Details | `I` | Shows or hides the steps of the shown version, the pictures of every version, where the asset came from and the commands: beside the asset, or in its place on a phone. An address with `stage=` opens with them shown. |
+| Compare versions | | Puts two versions side by side. Shown when the asset has two versions or more. |
+| Regenerate… | | Makes a new version from what is wrong with this one. See [Regenerate](#regenerate). |
+
+**Steps.** Details starts with one line of the steps that made the shown version, in the order they ran, whatever a saved pipeline says. Each step has its picture, its name, its state and three facts: the model and its short revision (or the tool and its version), where it ran with its GPU, and its time and cost. A fact no record holds reads "not recorded". A step made elsewhere reads "made outside Thurcast", and a step the version took over reads "kept from Version N". On the newest version, the steps that wait to run follow. Pressing a step shows what made it under the line: the full revision, the licence, every recorded setting, the machine and the memory used, what the cost counts, who started it and when, and the comment it answers, then its files, its log, Rerun from here and Run only this step. A step with many files shows how many there are and the first six, and one press shows the rest. A step you ran with `thurcast step run` has the name you gave it.
+
+**Versions.** With two versions or more, a row above the asset lists each one with its date and the comment that led to it. Pressing one changes the picture, the model and the steps together, and `version=N` in the address keeps it. An address with only `model=` or `stage=` opens the newest version that holds that file or that step. When a version has no picture or model of its own, the page shows another version's and says so. Rounds keep their stored names in addresses and files; the page names versions and batch titles instead.
+
+**Compare.** `compare=1-2` in the address shows the results of the two versions side by side, as pictures (a 3D model shows its render), and under them each step with what differs: settings old → new, model, place, time and cost. A step with nothing changed reads "same settings", and a kept step appears once. With three versions or more, a list on each side picks the version. `Escape` and Close return to the asset. The page reads `GET /api/asset-steps` and `GET /api/asset-compare`, the same reports as `thurcast asset steps` and `thurcast asset compare`.
+
+### Regenerate
+
+**Regenerate…** on an opened asset opens a sheet for the asset and the version on show. On the Assets list, tick several assets and press **Regenerate…** to give them one comment. The rules are those of [thurcast asset regenerate](regenerate.md). "What is wrong?" is required. Then choose:
+
+| Choice | What happens |
+| --- | --- |
+| Ask my agent to work out the changes | The comment is recorded as a request. Nothing is queued. |
+| Same settings, another seed | The new version is queued and run at once. |
+| I change the settings myself | The recorded settings of each step that can run again become fields. Only the ones you changed are sent, and the new version is queued and run at once. |
+
+**Start from** keeps the steps before the one you pick. The plan says for each step whether it runs again, is kept, waits or cannot be repeated, with the reason, and where it runs. For several assets the cost is on top and the plan of each asset is folded.
+
+When a step rents a GPU, the plan shows the expected cost and the limits, and the button reads **Queue on hold**. Nothing is rented until you release the batch on Activity and start a run. A new version that rents nothing starts alone: other batches in the queue stay there. It stays queued, and the page says why, when another run works on the store, when a step may rent a GPU, or when several assets with different steps need a batch each. Nothing is approved: every result waits for its review.
+
+`Escape` closes the sheet and keeps what you typed until you leave the page or open the sheet for other assets. An open request shows as a line on the asset, and **Withdraw** closes it. Only a person can send from the sheet or withdraw: the page uses `POST /api/regenerate` and `POST /api/regenerate/dismiss`, and both refuse an agent.
 
 ### 3D viewer
 
@@ -126,7 +150,7 @@ One viewer (`dashboard/web/turntable.ts`) shows every model: an opened 3D asset,
 | Play or pause (`Space`), previous and next frame (`,` and `.`), the time bar | Stops at any moment and goes frame by frame, at the rate the file's keys fit: 24, 25, 30 or 60 a second, else 30. With the bar focused, the arrows step by a frame. |
 | Loop, speed | Loop starts as the file says, in `extras.loop` of the animation, else on. With it off the clip stays at its end. Half and quarter speed stay for the next clip. |
 
-The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions of its model lists them by round above the stage. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
+The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions lists them above the model. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
 
 A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves. A clip never plays by itself, and playing one holds the camera still.
 
@@ -134,22 +158,33 @@ A list beside or under the model gives its triangles, vertices, meshes, material
 
 An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`). Each state's colours are four tokens in `:root` of `web/app.css`, and `test/state-tokens.test.ts` fails on a state rule that has a colour of its own.
 
-## Pipeline page
+### Pipeline page
 
-The steps on the page are the ones batches ran or run, not the ones the saved pipeline plans. The page reads `GET /api/paths`, the report `thurcast board show` prints ([Paths](pipeline.md#paths)), so a batch of any step shows. The answers it waits for are that report, the saved pipeline and the summary, asked for together and once per load. Why a job failed or is blocked comes from `GET /api/steps`, and how to start an unused project from `GET /api/start`; both are read after the page is drawn, and only when it needs them.
+The steps on the page are the ones batches ran or run, not the ones the saved pipeline plans, so a batch of any step shows. The page draws what it has first. The track waits for two small reports, and each address is read once per load:
 
-- **A line of steps** per [path](pipeline.md#paths), in the order of their `needs`. With several paths each line has its label above it, and `no approval asked` beside the label when none of its steps has an owner gate. A step shows up to three assets, where it runs, its counts and why it is blocked. A step with an owner gate is marked as a gate and counts what waits for you.
+```text
+GET api/summary ──┐
+                  ├─► steps, counts, reasons, next decision ─► GET api/paths ─► pictures
+GET api/pipeline ─┘                                                │
+                                  a stage opens ─► GET api/workflow/graph?row=STAGE ─► its asset list
+```
+
+- **A line of steps** per [path](pipeline.md#paths), in the order of their `needs`. With several paths each line has its label above it, and `no approval asked` beside the label when none of its steps has an owner gate. A step shows up to three assets, where its jobs ran, its counts, why it is blocked and since when a rented machine gives no answer. A step with an owner gate is marked as a gate and counts what waits for you. A step is dim when it is blocked and none of its jobs ran.
 - **Your next decision**: the first asset of the Review queue with its picture, and the button that opens Review.
 - **Finished**, **Failed** and **Blocked**. Failed says which job failed, why and what happens next. Blocked gives each step's reason.
 - **The stage panel**: a step that a stage of the saved pipeline covers opens that stage's settings. Its save is the next version of the pipeline.
 
 Edit stages opens Settings › Pipeline. On a phone in portrait the steps are stacked.
 
+- The summary carries `track`: the lines with the counts and reasons of each step, and the first failures. It also carries the next decision, so a live update moves them without a request. The page reads `GET api/paths`, the report `thurcast board show` prints, again only when an update says something else than what it shows.
+- `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page does not read it.
+- `dashboard/test/pipeline-load-browser.test.ts` holds the page to this on a store of 564 assets: the reports, their bytes, and the settled page.
+
 ## Agents and spend
 
 A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). It is queued either way, and the answer has `estimate` when it would rent. An agent's answer also has `warning` when its own run would be refused a machine: `rentals.agentCap` is checked [when a machine is rented](rental.md#estimates-and-the-agent-cap). A person on the page is asked to confirm with the estimate first.
 
-Only a person starts a run on the Pipeline page, and that run is not held to the agent cap. The Start a run dialog plans as `batch run --dry-run` does: a batch that is refused is named and stops no other, a redo that waits in a done batch counts, and a job that needs a busy local GPU waits for it. The run then starts `batch run` detached, with the person's name in `THURCAST_RUN_STARTED_BY` for that one process, and answers started once that run holds the runner lock or has exited with code 0. A run that exits with another code fails at once; one that has done neither after 10 s is stopped, and the dialog says it did not start. `THURCAST_RUN_LOCK_WAIT_MS` sets another wait, in milliseconds, from 1 to 60000.
+Only a person starts a run on the page, with Start a run on the Pipeline page or with [Regenerate now](#regenerate), and that run is not held to the agent cap. `POST /api/runs/start` runs every queued batch, or only the one its `batch` names. The Start a run dialog plans as `batch run --dry-run` does: a batch that is refused is named and stops no other, a redo that waits in a done batch counts, and a job that needs a busy local GPU waits for it. The run then starts `batch run` detached, with the person's name in `THURCAST_RUN_STARTED_BY` for that one process, and answers started once that run holds the runner lock or has exited with code 0. A run that exits with another code fails at once; one that has done neither after 10 s is stopped, and the dialog says it did not start. `THURCAST_RUN_LOCK_WAIT_MS` sets another wait, in milliseconds, from 1 to 60000.
 
 ## Who may act
 
@@ -270,6 +305,8 @@ The page sends every decision of a selection in one request, `POST /api/stage-re
 ## Review decisions
 
 An asset is images told apart by the sha256 hashes in its `manifest.json`. It enters the review queue once QA has reviewed every current view with no open finding. It stays approved while every current image has a hash its approved round had, whatever the round is called now, so a round must never be redrawn in place. A comment on approved views reopens only the views it tags (`@front`, `@back`, …); a comment with no tag, or with text before the first tag, reopens all of them. A view missing at approval time can still be drawn in a new round: the asset comes back to the queue with that view new, and the approval stays in its history.
+
+To answer fast, the page hashes a reviewed or pinned file again only when its size, its modification or change time, or its inode changed, and never keeps the hash of a file written in the last two seconds. The runner and `thurcast status` hash every file every time: they are the authority when the page and a command disagree, for instance on a network or FAT mount that keeps no change time.
 
 The decisions file is the record the generator reads. It is written to a temporary file and renamed, and a file that does not parse is never overwritten:
 

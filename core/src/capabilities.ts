@@ -102,7 +102,7 @@ export const CAPABILITIES: Capability[] = [
   entry("pipeline.queue", "pipeline", "Queue a batch of assets, or list the queue", {
     pages: ["/pipeline"],
     file: "_pipeline/queue/BATCH.json",
-    commands: ["batch add FILE [--hold]", "batch list"],
+    commands: ["batch add FILE [--title TEXT] [--hold]", "batch list"],
     core: ["queue add FILE", "queue"],
   }),
   entry("pipeline.run", "pipeline", "Run every job of the queued batches that can start", {
@@ -175,11 +175,21 @@ export const CAPABILITIES: Capability[] = [
     commands: ["gate list"],
     routes: ["GET /api/inbox", "GET /api/review"],
   }),
-  entry("review.sheet", "review", "See designs, two rounds or one asset's pictures as one image to show in a chat", {
-    pages: ["/review", "/assets"],
-    file: "sheets/ in the tool's cache folder, never the store",
-    commands: ["sheet previews [ASSET...] [--round ROUND]", "sheet compare ASSET ROUND ROUND", "sheet asset ASSET"],
-  }),
+  entry(
+    "review.sheet",
+    "review",
+    "See designs, two rounds, one asset's pictures or its versions as one image to show in a chat",
+    {
+      pages: ["/review", "/assets"],
+      file: "sheets/ in the tool's cache folder, never the store",
+      commands: [
+        "sheet previews [ASSET...] [--round ROUND]",
+        "sheet compare ASSET ROUND ROUND",
+        "sheet asset ASSET",
+        "sheet versions ASSET",
+      ],
+    },
+  ),
   entry("review.pick", "review", "Pick a design at gate 1, pick again or restore an earlier pick", {
     pages: ["/review"],
     file: REVIEWS_FILE,
@@ -309,10 +319,12 @@ export const CAPABILITIES: Capability[] = [
       "asset edit-proposal ID --name NAME --prompt TEXT",
       "asset create-listed ID",
       "asset create-listed --all",
+      "asset dismiss ID...",
+      "asset dismiss --family TEXT",
     ],
     routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
     limit:
-      "an agent proposes and edits rows; creating assets from the list is the person's decision, made on the page or recorded by asset create-listed once the person said so in a chat; only a person dismisses a row",
+      "an agent proposes and edits rows; creating assets from the list and dismissing rows are the person's decisions, made on the page or recorded by asset create-listed and asset dismiss once the person said so in a chat; a dismissed row stays in the file",
   }),
   entry("assets.links", "assets", "Record which ideas an existing asset comes from, without drawing anything", {
     pages: ["/ideas", "/assets"],
@@ -337,11 +349,62 @@ export const CAPABILITIES: Capability[] = [
     commands: ["asset add-model ASSET MODEL.glb --still RENDER.png"],
     limit: "the files are copied, nothing is rented, and the result waits for a person like any other",
   }),
+  entry("assets.own-step", "assets", "Run a program of your own as a recorded step of an asset, to review and repeat", {
+    pages: ["/assets"],
+    file: "ASSET/STEP/",
+    commands: ["step run ASSET NAME --tool NAME@VERSION -- COMMAND"],
+    limit: "it runs on this computer and never rents; a GPU step waits for the one GPU",
+  }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",
     commands: ["run show ASSET"],
     routes: ["GET /api/asset?id=ASSET"],
+  }),
+  entry("assets.steps", "assets", "See what made an asset: its versions, and each step of one with its facts", {
+    pages: ["/assets"],
+    file: "ASSET/manifest.json",
+    commands: ["asset steps ASSET [--version N]"],
+    routes: ["GET /api/asset-steps?asset=ASSET&version=N"],
+    limit: "a fact a record does not hold reads not recorded",
+  }),
+  entry("assets.versions", "assets", "See every version of an asset on one line: what changed, why, and its result", {
+    file: "ASSET/manifest.json",
+    commands: ["asset versions ASSET"],
+    routes: ["GET /api/asset-versions?asset=ASSET"],
+    limit:
+      "it reads that asset's manifest, the queue and the reviews, and hashes no file: store verify checks the files",
+  }),
+  entry("assets.compare", "assets", "Compare two versions of an asset step by step, with one sheet of their pictures", {
+    pages: ["/assets"],
+    file: "ASSET/manifest.json",
+    commands: ["asset compare ASSET [N] [M] [--sheet]"],
+    routes: ["GET /api/asset-compare?asset=ASSET&a=N&b=M"],
+    limit: "the route gives the comparison without the sheet, which only the command draws",
+  }),
+  entry(
+    "assets.regenerate",
+    "assets",
+    "Make a new version of a whole asset from what is wrong with it, and keep the old one",
+    {
+      pages: ["/assets"],
+      file: "ASSET/manifest.json",
+      commands: [
+        'asset regenerate ASSET --comment "TEXT" --set STEP.KEY=VALUE',
+        'asset regenerate ASSET --comment "TEXT" --new-seed --dry-run',
+        "asset regenerate --request ID --new-seed",
+      ],
+      routes: ["GET /api/regenerate/plan?assets=ASSET,ASSET", "POST /api/regenerate"],
+      limit:
+        "only the settings that are named change; one that rents is queued on hold with its cost; it approves nothing",
+    },
+  ),
+  entry("assets.regenerate-requests", "assets", "List what a person asked to regenerate, and close a request", {
+    pages: ["/assets"],
+    file: "_pipeline/regenerate-requests.json",
+    commands: ["asset requests", 'asset request-dismiss ID --reason "TEXT"'],
+    routes: ["GET /api/regenerate/requests", "POST /api/regenerate/dismiss"],
+    limit: "a request is recorded by a person and approves nothing; the route that closes one is for a person",
   }),
   entry("assets.files", "assets", "Open a file, an image or a thumbnail from the store", {
     pages: ["/assets"],
@@ -535,6 +598,9 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
+  "POST /api/regenerate":
+    '{"mode":"agent|new-seed|settings","assets":["ASSET"],"comment":"TEXT","from?":"STEP","version?":1,"settings?":{"STEP":{"KEY":"VALUE"}}}',
+  "POST /api/regenerate/dismiss": '{"id":"ID"}',
   "POST /api/proposals":
     '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn","ends_as?":"2d|3d","family?":"TEXT"}]}',
   "POST /api/asset/link": '{"links":[{"asset":"ASSET","entries":["ID"]}]}',
@@ -567,7 +633,7 @@ export const POST_BODIES: Record<string, string> = {
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]},"base":0}',
   "POST /api/pipeline/check":
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
-  "POST /api/runs/start": '{"dry_run?":true}',
+  "POST /api/runs/start": '{"dry_run?":true,"batch?":"BATCH"}',
   "POST /api/runs/stop-waiting": "{}",
   "POST /api/settings/rental/accounts":
     '{"id":"ID","provider":"PROVIDER","label?":"TEXT","baseUrl?":"URL","ceiling?":25}',

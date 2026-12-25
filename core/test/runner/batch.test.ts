@@ -450,7 +450,7 @@ test("a batch that names an asset with a version 1 manifest is refused and the m
   assert.match(run.report.refused[0]?.reason ?? "", /hero\/manifest.json is a version 1 manifest/);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), heroManifest());
   assert.deepEqual(started(world), ["anvil/concept"]);
-  assert.match(cli(world, "status").stdout, /batch b1: refused/);
+  assert.match(cli(world, "status").stdout, /batch Concept for hero: refused/);
   const hero = stepsReport(world.store).assets.find((asset) => asset.id === "hero");
   assert.deepEqual([hero?.runs[0]?.state, hero?.previews], ["refused", undefined]);
 });
@@ -552,11 +552,12 @@ test("names that are properties of every object are plain names, and a stage can
 test("queue and status list each batch with the state of every stage", () => {
   const world = makeWorld();
   addBatch(world, batch(world, "b1", ["anvil"], twoStages()));
-  const queued = cliJson<{ batches: { name: string; state: string; assets: number; stages: string[] }[] }>(
-    world,
-    "queue",
-  );
-  assert.deepEqual(queued.report.batches, [{ name: "b1", state: "queued", assets: 1, stages: ["concept", "views"] }]);
+  const queued = cliJson<{
+    batches: { name: string; title: string; state: string; assets: number; stages: string[] }[];
+  }>(world, "queue");
+  assert.deepEqual(queued.report.batches, [
+    { name: "b1", title: "Concept, Views for anvil", state: "queued", assets: 1, stages: ["concept", "views"] },
+  ]);
   assert.equal(cliJson<StatusReport>(world, "status").report.batches[0]?.assets[0]?.stages[0]?.state, "queued");
 
   cli(world, "run");
@@ -567,7 +568,7 @@ test("queue and status list each batch with the state of every stage", () => {
     ["concept checked r1", "views checked r1"],
   );
   assert.match(cli(world, "status").stdout, /anvil\s+views\s+checked/);
-  assert.match(cli(world, "queue").stdout, /b1\s+done/);
+  assert.match(cli(world, "queue").stdout, /Concept, Views for anvil\s+done/);
 });
 
 test("every output is recorded with its sha256 and its provenance", () => {

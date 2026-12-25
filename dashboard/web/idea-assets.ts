@@ -12,7 +12,7 @@ type BoardRow = {
   picture?: string;
   model?: { still?: string };
 };
-type Tile = {
+export type Tile = {
   name: string;
   href: string;
   rank: number;
@@ -22,7 +22,7 @@ type Tile = {
   by: string | undefined;
 };
 
-const PERSON = "owner";
+export const PERSON = "owner";
 const TILES_SHOWN = 6;
 const TILES_SHOWN_ON_A_PHONE = 3;
 const NOT_ON_THE_PIPELINE = CHIP_ORDER.length;
@@ -83,8 +83,9 @@ const wantedTile = ({ id, name, ends_as: type, proposed_by: by }: ListRow): Tile
   by,
 });
 
-function tileHtml({ name, href, rank, picture, state, type, by }: Tile): string {
-  const wanted = rank === WANTED;
+function tileHtml(tile: Tile): string {
+  const { name, href, picture, state, type, by } = tile;
+  const wanted = isWanted(tile);
   return `<li class="gallery-tile asset-tile${wanted ? " is-wanted" : ""}"><a class="pic" data-nav href="${esc(href)}" aria-label="Open ${esc(name)}${wanted ? " on the asset list" : ""}">${picture}${type ? `<span class="idea-type">${TYPE_LABEL[type]}</span>` : ""}</a>
     <span class="asset-name" title="${esc(name)}">${esc(name)}</span><span class="asset-chips">${state}</span>${by && by !== PERSON ? `<span class="idea-by" title="by ${esc(by)}">by ${esc(by)}</span>` : ""}</li>`;
 }
@@ -117,6 +118,9 @@ function tilesOf(members: Idea[], words: string): Tile[] {
       a.name.localeCompare(b.name, undefined, { numeric: true }),
   );
 }
+
+export const isWanted = ({ rank }: Tile) => rank === WANTED;
+export const assetsOf = (idea: Idea) => tilesOf([idea], "");
 
 export function assetsBeside(group: string, members: Idea[], words: string): string {
   const tiles = tilesOf(members, words);
