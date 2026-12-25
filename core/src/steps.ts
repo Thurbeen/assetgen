@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
+import { keepingHashesOfUnchangedFiles } from "./runner/file-hash.ts";
 import { type RecordedEvent, ranByAnotherBatch, readEvents, readLogTail } from "./runner/journal.ts";
 import {
   applyReviews,
@@ -411,7 +412,7 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
 }
 
 export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}): StepsReport =>
-  readingManifestsOnce(() => readSteps(store, now, live));
+  keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live)));
 
 function readSteps(store: string, now: number, live: LiveSources): StepsReport {
   const rentals = rentalsReport(store, now);

@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ContractError } from "../contract.ts";
 import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
 import { missingSetting, readSettings } from "../rental/settings.ts";
 import { readJson, readManifest } from "../store.ts";
 import { TRY_INPUT, WINNER_STAGE } from "../seeds.ts";
+import { sha256OfFileSync } from "./file-hash.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
 import { adapterInputName, keptAdapter } from "../adapters.ts";
@@ -123,9 +123,6 @@ export function reviewedManifest(store: string, asset: string): Manifest | undef
 }
 
 export type Decision = { state: StageState; comment: string; note?: string; requestedAt?: string; answeredBy?: string };
-
-const sha256OfFileSync = (path: string) =>
-  existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined;
 
 function decide(store: string, asset: string, record: StageRecord, entries: Review[]): Decision {
   const decisions: (Review["decision"] | undefined)[] = [];
