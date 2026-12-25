@@ -651,8 +651,6 @@ const state = {
   inboxStill: false,
   compared: undefined as { item: string; source: Source } | undefined,
   filmAt: undefined as string | undefined,
-  inboxStamp: undefined as string | undefined,
-  inboxStamped: false,
   held: undefined as Held | undefined,
   writing: new Set<Held>(),
   asking: false,
@@ -1324,6 +1322,39 @@ async function copyPrompt(target: HTMLElement) {
   );
 }
 
+const keptSource = new WeakMap<Element, string>();
+
+function replaceKeepingUnchanged(region: HTMLElement, html: string) {
+  if (!html.includes("data-keep=")) {
+    region.innerHTML = html;
+    return;
+  }
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html;
+  const shown = new Map([...region.querySelectorAll<HTMLElement>("[data-keep]")].map((el) => [el.dataset.keep, el]));
+  const places: [Comment, HTMLElement][] = [];
+  for (const made of fresh.content.querySelectorAll<HTMLElement>("[data-keep]")) {
+    const source = made.outerHTML;
+    const was = shown.get(made.dataset.keep);
+    if (!was || keptSource.get(was) !== source) {
+      keptSource.set(made, source);
+      continue;
+    }
+    shown.delete(made.dataset.keep);
+    const place = document.createComment("");
+    made.replaceWith(place);
+    places.push([place, was]);
+  }
+  if (!places.length) {
+    region.replaceChildren(fresh.content);
+    return;
+  }
+  const stale = [...region.childNodes];
+  region.append(fresh.content);
+  for (const [place, was] of places) place.replaceWith(was);
+  for (const child of stale) child.remove();
+}
+
 function patch(region: HTMLElement, html: string) {
   if (painted.get(region) === html) return;
   const active = document.activeElement;
@@ -1342,7 +1373,7 @@ function patch(region: HTMLElement, html: string) {
     top: e.scrollTop,
     left: e.scrollLeft,
   }));
-  region.innerHTML = html;
+  replaceKeepingUnchanged(region, html);
   painted.set(region, html);
   for (const was of scrolled)
     region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`)?.scrollTo(was.left, was.top);
@@ -1365,7 +1396,33 @@ function refreshAgo() {
     el.textContent = state.lastUpdate ? ago(state.lastUpdate) : "…";
 }
 
+let aButtonIsPressed = false;
+let redrawWaitsForTheRelease = false;
+
+function releaseThePress() {
+  aButtonIsPressed = false;
+  if (redrawWaitsForTheRelease) setTimeout(render);
+}
+
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    releaseThePress();
+    aButtonIsPressed =
+      event.button === 0 && route() === "inbox" && Boolean((event.target as Element).closest?.("button"));
+  },
+  true,
+);
+for (const released of ["pointerup", "pointercancel", "keydown"])
+  window.addEventListener(released, releaseThePress, true);
+window.addEventListener("blur", releaseThePress);
+
 function render() {
+  if (aButtonIsPressed) {
+    redrawWaitsForTheRelease = true;
+    return;
+  }
+  redrawWaitsForTheRelease = false;
   announceBatches();
   const views: Record<Route, () => string> = {
     ideas: ideasView,
@@ -2734,7 +2791,7 @@ function stepInboxView(delta: number) {
 
 function stepInboxItem(delta: number) {
   const listed = listedInInbox();
-  if (!listed || state.inboxStamp) return;
+  if (!listed) return;
   const queue = gateQueue(listed);
   const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
   if (next && next !== listed.item) pickInInbox(next);
@@ -2937,29 +2994,21 @@ async function refreshReview() {
   ]);
 }
 
-async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
+function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   const listed = listedInInbox();
-  if (!listed || state.inboxStamp) return;
-  const { asset } = listed.item;
+  if (!listed) return;
   const after = neighbourOf(listed);
   const params = filters();
   if (!params.has("batch")) pointAt(params, listed.item);
   state.compared = undefined;
-  state.inboxStamp = asset;
-  state.inboxStamped = image.decision !== "redo";
-  if (hold([{ ...image, label: listed.label }], comment, "one", `?${params}`)) {
-    render();
-    if (state.inboxStamped && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-      await new Promise((done) => setTimeout(done, STAMP_MS));
-  }
-  state.inboxStamp = undefined;
+  if (hold([{ ...image, label: listed.label }], comment, "one", `?${params}`) && image.decision !== "redo") playStamp();
   forgetEmptyLists();
   moveOnFrom(listed.item, after);
 }
 
 async function decideStep(holder: HTMLElement, action: string) {
   const listed = listedInInbox();
-  if (!listed || state.asking || state.inboxStamp) return;
+  if (!listed || state.asking || holder.dataset.asset !== listed.item.asset) return;
   const key = holder.dataset.step ?? "";
   const item = { ...listed.item, round: holder.dataset.round ?? "", stage: holder.dataset.stage ?? "" };
   const comment = (state.stepNotes[key] ?? "").trim();
@@ -3283,7 +3332,6 @@ document.addEventListener("click", (event) => {
       document.querySelector(".style-edit")?.scrollIntoView({ block: "start" });
       return;
     case "inbox-pick":
-      if (state.inboxStamp) return;
       return pickInInbox(itemOf(target.closest<HTMLElement>("[data-key]")?.dataset.key));
     case "compare": {
       const source = target.closest<HTMLElement>("[data-compare]")?.dataset.compare as Source;
@@ -3303,9 +3351,9 @@ document.addEventListener("click", (event) => {
     case "inbox-redo-images": {
       const listed = listedInInbox();
       const item = listed && imageItem(listed);
-      if (state.inboxStamp) return;
       if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
-      if (action === "inbox-approve-images") return void decideShown({ item: listed.item, decision: "approved" });
+      if (action === "inbox-approve-images")
+        return event.detail > 1 ? undefined : void decideShown({ item: listed.item, decision: "approved" });
       state.reviewKey = reviewKey(item);
       return navigate(ROUTE_PATH.review);
     }
@@ -3365,7 +3413,8 @@ document.addEventListener("click", (event) => {
     case "step-qa":
     case "step-redo": {
       const holder = target.closest<HTMLElement>("[data-step]");
-      if (holder) void decideStep(holder, action);
+      const secondClickOnApprove = event.detail > 1 && action !== "step-redo";
+      if (holder && !secondClickOnApprove) void decideStep(holder, action);
       return;
     }
     case "step-pick": {
@@ -3631,7 +3680,6 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
   if (event.key === "Escape" && target.id === "grid-note") return target.blur();
   if (event.key === "Escape" && state.compared) return compareWith(undefined);
   if (typing || event.repeat || state.switcherOpen || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (state.inboxStamp) return;
   const press = (selector: string) => document.querySelector<HTMLElement>(`.inbox-detail :is(${selector})`)?.click();
   const tile = target.closest<HTMLElement>(".rv-tile");
   if (event.key === "Enter" && tile) {
@@ -3639,7 +3687,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
     return pickInInbox(itemOf(tile.dataset.key));
   }
   const control = target.closest("button, a, summary");
-  if (event.key === " " && control) return;
+  if (event.key === " " && control && !control.matches("[data-compare]")) return;
   const both: Record<string, () => void> = {
     g: () => document.querySelector<HTMLElement>('[data-action=review-mode][aria-pressed="false"]')?.click(),
     z: undoHeld,
@@ -5437,7 +5485,6 @@ const caughtUp = (sentence = "Nothing waits for you: a decision lands here when 
     href: ROUTE_PATH.workflow,
   });
 
-const STAMP_MS = 650;
 const IMAGE_REVIEW_STAGE = "image review";
 
 type Picture = { view: string; url: string; path: string };
@@ -5501,8 +5548,7 @@ function waitingItems(): Listed[] {
     ),
   );
   const waits = ({ asset, type, round }: InboxItem) =>
-    (!decided.has(decisionOf({ asset, type })) || state.inboxStamp === asset) &&
-    !(state.pending?.asset === asset && state.pending.round === round);
+    !decided.has(decisionOf({ asset, type })) && !(state.pending?.asset === asset && state.pending.round === round);
   return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
@@ -5788,13 +5834,12 @@ function stagePicture(item: InboxItem, pictures: Picture[]): string {
     ? [{ src: fileUrl(other), label: `${item.asset} · ${label}` }]
     : pictures.map(({ url, view }) => ({ src: url, label: `${item.asset} · round ${item.round} · ${view}` }));
   const index = other || !shown ? 0 : pictures.indexOf(shown);
-  return `<button type="button" class="rv-zoom" data-lightbox="inbox" data-index="${index}" aria-label="Show it at full size"><img draggable="false" src="${esc(other ? fileUrl(other) : shown?.url)}" alt="${esc(`${item.asset} ${other ? label : shown?.view}`)}"></button><span class="tag mono${other ? " rv-comparing" : ""}">${esc(label)}</span>`;
+  return `<button type="button" class="rv-zoom" data-keep="stage" data-lightbox="inbox" data-index="${index}" aria-label="Show it at full size"><img draggable="false" src="${esc(other ? fileUrl(other) : shown?.url)}" alt="${esc(`${item.asset} ${other ? label : shown?.view}`)}"></button><span class="tag mono${other ? " rv-comparing" : ""}">${esc(label)}</span>`;
 }
 
 function inboxStage(item: InboxItem, pictures: Picture[]): string {
   const model = state.inboxStill ? undefined : modelToDecide(item);
   const shown = model ? undefined : shownPicture(pictures);
-  const stamp = state.inboxStamped && state.inboxStamp === item.asset ? " show" : "";
   const others = pictures
     .map((p, i) =>
       p === shown
@@ -5811,16 +5856,16 @@ function inboxStage(item: InboxItem, pictures: Picture[]): string {
       ? `<button type="button" class="btn rv-model" data-action="inbox-model">${icon("prop", "sm")} Turn the 3D model</button>`
       : "";
   if (model)
-    return `<div class="rv-stage rv-turns">${turntableSlot(model.url, item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div><span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+    return `<div class="rv-stage rv-turns">${turntableSlot(model.url, item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div></div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
-  return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div>${modelButton}<span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+  return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div>${modelButton}</div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
 }
 
 function compareWith(source: Source | undefined) {
   const item = listedInInbox()?.item;
   const frame = regions.main.querySelector<HTMLElement>(".rv-shown");
-  if (!item || !frame || state.inboxStamp) return;
+  if (!item || !frame) return;
   state.compared = source && { item: tileKey(item), source };
   const showsModelAlone = !source && frame.closest(".rv-turns");
   frame.innerHTML = showsModelAlone ? "" : stagePicture(item, inboxPictures(item));
@@ -5829,11 +5874,24 @@ function compareWith(source: Source | undefined) {
   painted.delete(regions.main);
 }
 
+function playStamp() {
+  const stage = regions.main.querySelector(".rv-stage");
+  if (!stage || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const { left, top, width, height } = stage.getBoundingClientRect();
+  const stamp = document.createElement("span");
+  stamp.className = "rv-stamp";
+  stamp.setAttribute("aria-hidden", "true");
+  Object.assign(stamp.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  stamp.append(Object.assign(document.createElement("span"), { textContent: "Approved" }));
+  stamp.addEventListener("animationend", () => stamp.remove());
+  document.body.append(stamp);
+}
+
 function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      return `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
+      return `<button type="button" class="inbox-item" data-keep="film:${esc(tileKey(item))}" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
     })
     .join("")}</div>${ONE_BY_ONE_KEYS}`;
 }

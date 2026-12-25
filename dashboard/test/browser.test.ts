@@ -619,7 +619,7 @@ describe("thurcast dashboard in a browser", {
     await browser.until(`${shown} !== ${JSON.stringify(top)}`, "a move along the queue");
     const first = await browser.evaluate<string>(shown);
     await browser.key("a");
-    await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
+    await browser.until("document.querySelector('.rv-stamp')", "the stamp");
     await browser.until(`${shown} !== ${JSON.stringify(first)}`, "the next asset");
     await browser.evaluate("document.querySelector('.toast .btn').click()");
     await browser.until(`${shown} === ${JSON.stringify(first)}`, "the undo brings it back");
