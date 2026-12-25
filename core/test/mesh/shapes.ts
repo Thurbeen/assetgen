@@ -144,6 +144,8 @@ export function grid(cells: number, extras: Pick<Shape, "skinned"> & { withUvs?:
   };
 }
 
+const MOST_SHORT_INDICES = 65_535;
+
 export type Placement = { translation?: Point; scale?: Point };
 
 export async function writeGlb(
@@ -181,7 +183,11 @@ export async function writeGlb(
       );
     if (!corners)
       primitive.setIndices(
-        document.createAccessor().setType("SCALAR").setArray(new Uint16Array(shape.triangles.flat())).setBuffer(buffer),
+        document
+          .createAccessor()
+          .setType("SCALAR")
+          .setArray(new (positions.length > MOST_SHORT_INDICES ? Uint32Array : Uint16Array)(shape.triangles.flat()))
+          .setBuffer(buffer),
       );
     if (uvs)
       primitive.setAttribute(
