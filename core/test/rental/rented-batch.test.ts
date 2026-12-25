@@ -788,15 +788,17 @@ test("an idle instance is deleted when the ceiling is reached, also while a loca
   assert.equal(readManifestJson(world, "anvil").rounds["r1"]?.stages["uv"]?.state, "checked");
 });
 
-for (const { who, read_delay_ms } of [
+for (const { who, ...behaviour } of [
   { who: "the runner", read_delay_ms: 0 },
   { who: "the provider", read_delay_ms: 1500 },
+  { who: "the provider, whose clock is ahead,", stop_early_ms: 500 },
+  { who: "the provider, which bills less than its listed price,", billed_share: 0.01 },
 ])
   test(`an instance still starting at the ceiling is deleted for the ceiling, when ${who} sees it first`, async (t) => {
     const world = rentalWorld();
     const provider = await startProvider(t, {
       never_start: true,
-      read_delay_ms,
+      ...behaviour,
       prices: { [RTX_4090]: { secure: PER_SECOND, community: PER_SECOND } },
     });
     writeSettings(world, enabled(provider, { ceiling: 1, startTimeoutSeconds: 60 }));
@@ -815,6 +817,18 @@ for (const { who, read_delay_ms } of [
     assert.deepEqual((await provider.state()).pods, []);
     assert.ok(cliJson<RentalStatus>(world, "rentals").report.spent < 2.5);
   });
+
+test("a starting instance that reaches its maximum age is recorded so when the provider stops it a moment early", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { never_start: true, stop_early_ms: 500 });
+  writeSettings(world, enabled(provider, { maxInstanceSeconds: 2, startTimeoutSeconds: 60 }));
+  addBatch(world, rentedBatch("b1", ["anvil"]));
+
+  const run = cliJson<RunReport>(world, "run");
+
+  assert.match(run.report.rentals[0]?.reason ?? "", /reached its maximum age of 2 s/);
+  assert.equal(instanceRecords(world)[0]?.ended, "max-age");
+});
 
 test("a runner stopped while it deletes its instance waits for the deletion", async (t) => {
   const world = rentalWorld();
