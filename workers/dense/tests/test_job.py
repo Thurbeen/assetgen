@@ -124,9 +124,11 @@ class Jobs(unittest.TestCase):
         worker = Worker(self.folder, Contract(SCHEMAS), no_gpu, 1)
         job = cast(Any, {"job_key": "0" * 64})
         worker._latest[job["job_key"]] = job
-        worker.keep(job, cast(Any, {"job_key": job["job_key"], "status": "failed", "error": "ComfyUI ended"}))
+        broken = {"job_key": job["job_key"], "status": "failed", "error": "ComfyUI ended", "overdue": True}
+        worker.keep(job, cast(Any, broken))
         kept = cast(Any, worker._results[job["job_key"]])
         self.assertRegex(kept["error"], r"^ComfyUI ended \(the worker built a result that breaks .*\)$")
+        self.assertTrue(kept.get("overdue"))
 
     def test_a_mesh_that_came_out_empty_says_so(self) -> None:
         process = cast(subprocess.Popen[bytes], None)

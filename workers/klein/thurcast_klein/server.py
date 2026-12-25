@@ -159,6 +159,7 @@ class Worker:
         if problems:
             broken = f"the worker built a result that breaks the job-result schema: {'; '.join(problems)}"
             cause = result.get("error")
+            overdue = result.get("overdue", False)
             result = {
                 "version": 2,
                 "job_key": job["job_key"],
@@ -169,6 +170,8 @@ class Worker:
                 "tool_versions": {},
                 "error": f"{cause} ({broken})" if cause else broken,
             }
+            if overdue:
+                result["overdue"] = True
         with self._guard:
             if self._latest.get(job["job_key"]) is job:
                 self._results[job["job_key"]] = result
