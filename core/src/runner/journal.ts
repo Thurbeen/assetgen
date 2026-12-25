@@ -45,3 +45,13 @@ export function readLogTail(store: string, jobKey: string): string | undefined {
   const bytes = readFileSync(path);
   return bytes.subarray(Math.max(0, bytes.length - LOG_TAIL_BYTES)).toString("utf8");
 }
+
+export function ranByAnotherBatch(
+  events: RecordedEvent[],
+  jobKey: string | undefined,
+  batch: string,
+): string | undefined {
+  const start = events.findLast((event) => event.type === "thurcast.stage.running" && event.data.job_key === jobKey);
+  const runner = start?.data.batch;
+  return typeof runner === "string" && runner !== batch ? runner : undefined;
+}

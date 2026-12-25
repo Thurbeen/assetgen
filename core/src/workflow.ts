@@ -156,6 +156,7 @@ function assetPosition(asset: AssetSteps, spec: WorkflowSpec): AssetPosition | u
   const latest = positions.at(-1);
   return (
     positions.find((position) => position.status === "waits-on-user") ??
+    positions.find((position) => position.status === "running") ??
     (latest && last ? waitingForARental(latest, last, spec) : latest)
   );
 }

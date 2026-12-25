@@ -84,7 +84,8 @@ export const noStates = (): NodeCounts => ({
 });
 
 export function assetChip(asset: AssetSteps): NodeState | undefined {
-  const run = asset.runs.at(-1);
+  const run =
+    asset.runs.find((candidate) => candidate.steps.some((step) => step.state === "running")) ?? asset.runs.at(-1);
   const chips = run ? run.steps.map((step) => stepChip(run, step)) : [];
   return STATE_ORDER.find((state) => chips.includes(state));
 }
@@ -109,7 +110,9 @@ function stepReason(run: Run, step: Step): string {
   return run.steps.find((other) => other.state === "stopped")?.detail ?? run.stop ?? "batch stopped";
 }
 
-const latestRun = (asset: AssetSteps, stage: string) => asset.runs.findLast((run) => stageStep(run, stage));
+const latestRun = (asset: AssetSteps, stage: string) =>
+  asset.runs.find((run) => stageStep(run, stage)?.state === "running") ??
+  asset.runs.findLast((run) => stageStep(run, stage));
 
 function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: string) => Step | undefined) {
   return assets

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
-import { type RecordedEvent, readEvents, readLogTail } from "./runner/journal.ts";
+import { type RecordedEvent, ranByAnotherBatch, readEvents, readLogTail } from "./runner/journal.ts";
 import {
   applyReviews,
   checksNotPassed,
@@ -255,6 +255,10 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     return { ...base, ...empty, ...known, state: "failed", detail: "failed", error: previous.error ?? "" };
   if (previous?.state === "stopped")
     return { ...base, ...empty, ...known, state: "stopped", detail: `stopped: ${previous.stop?.reason ?? ""}` };
+  const elsewhere =
+    previous?.state === "running" ? ranByAnotherBatch(context.events, jobKey, plan.batch.name) : undefined;
+  if (elsewhere)
+    return { ...base, ...empty, round: plan.round, state: "queued", detail: `running in batch ${elsewhere}` };
   if (previous?.state === "running") {
     const progress = jobKey ? readProgress(context.store, jobKey) : undefined;
     return { ...base, ...empty, ...known, state: "running", detail: "running", ...(progress ? { progress } : {}) };

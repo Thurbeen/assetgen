@@ -304,6 +304,32 @@ describe("thurcast status names every standing a batch can have", () => {
     }
   });
 
+  test("a job two batches hold is running in the batch that runs it, not in the older one on hold", async () => {
+    const at = projectWithRules();
+    const release = join(tempDir("status-shared-job"), "go");
+    const same = [stage("concept", { params: { hold_until_file: release } })];
+    queue(at, batch(at.world, "older", ["anvil"], same, { round: "older" }));
+    const stopped = thurcast(at, "batch", "stop", "older", "--reason", "kept for later");
+    assert.equal(stopped.code, 0, stopped.stderr);
+    queue(at, batch(at.world, "newer", ["anvil", "crate"], same, { round: "newer" }));
+    const runner = cliStart(at.world, "run", "--batch", "newer");
+    try {
+      await until(() => statusOf(at).running.length > 0, "a job is running");
+      const status = statusOf(at);
+      assert.deepEqual([...new Set(status.running.map(({ batch }) => batch))], ["newer"]);
+      assert.deepEqual(
+        status.batches.map(({ name, standing }) => [name, standing]),
+        [["newer", "running"]],
+      );
+      const lines = linesOf(at);
+      assert.match(lines, /running\s+newer {2}anvil concept, on this machine/);
+      assert.doesNotMatch(lines, /running\s+older/);
+    } finally {
+      writeFileSync(release, "");
+      await runner.exited;
+    }
+  });
+
   test("settings that cannot be read are a problem on the answer, not a crash", () => {
     const at = projectWithRules();
     mkdirSync(join(at.world.store, "_pipeline"), { recursive: true });
