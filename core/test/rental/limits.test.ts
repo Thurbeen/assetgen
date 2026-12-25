@@ -179,7 +179,7 @@ test("a machine whose runner was killed is stopped by the provider, and costs no
   writeSettings(world, enabled(provider, { maxInstanceSeconds: 3 }));
   addBatch(world, rentedBatch("b1", ["crate"], { sleep_ms: 60_000 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill("SIGKILL");
   await runner.exited;
 

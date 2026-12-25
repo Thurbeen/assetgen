@@ -188,9 +188,10 @@ test("a piece the card never took waits when its own upload finds that the machi
   writeSettings(world, enabled(provider));
   withADrawnInput(world, ASSETS.slice(0, 2), { sleep_ms: 3000 });
 
-  const { report } = cliJson<RunReport>(world, "run");
+  const { code, report } = cliJson<RunReport>(world, "run");
 
   assert.deepEqual([assetsOf(report.failed), assetsOf(report.waiting)], [[], ["barrel"]]);
+  assert.equal(code, 1, "a lost machine with work left is no success");
   assert.equal(shapeOf(world, "anvil")?.state, "checked");
   assert.equal(instanceRecords(world)[0]?.ended, "interrupted");
 });

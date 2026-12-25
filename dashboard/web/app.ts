@@ -385,6 +385,7 @@ type Step = {
   checks: { name: string; passed: boolean; value: number | null; limit: number; message: string }[];
   findings: { id: string; source: string; severity: string; status: string; what: string }[];
   decisions: { decision: string; by: string; at: string; comment: string }[];
+  run?: { seconds?: number };
   error?: string;
   log?: string;
   run?: { cost?: { price_per_hour?: number; basis?: string } };
@@ -4874,7 +4875,8 @@ function metricsBlock(metrics: Record<string, unknown> | undefined): string {
 
 function stepItem(asset: string, run: Run, step: Step, index: number): string {
   const seconds =
-    step.started_at && step.ended_at ? (Date.parse(step.ended_at) - Date.parse(step.started_at)) / 1000 : undefined;
+    step.run?.seconds ??
+    (step.started_at && step.ended_at ? (Date.parse(step.ended_at) - Date.parse(step.started_at)) / 1000 : undefined);
   const when = [
     step.started_at ? `started ${clock(step.started_at)}` : "",
     step.ended_at ? `${step.kind === "gate" ? "decided" : "ended"} ${clock(step.ended_at)}` : "",

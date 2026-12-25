@@ -1109,6 +1109,7 @@ export function openRentals({
       if (!record) return;
       addTransfers(record, transferred);
       writeInstance(store, record);
+      if (record.deleted_at !== null) writeBatchRecord(store, record.batch, Date.now());
     },
 
     async lost(group: RentedGroup, whyUnusable?: string): Promise<string | undefined> {

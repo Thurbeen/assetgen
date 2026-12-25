@@ -1001,6 +1001,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     report.failed.length === 0 &&
     report.refused.length === 0 &&
     !rentals.troubled &&
-    !report.rentals.some((rental) => rental.outcome === "refused");
+    !report.rentals.some(
+      ({ outcome, remaining }) => outcome === "refused" || (outcome === "interrupted" && remaining > 0),
+    );
   return report;
 }

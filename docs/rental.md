@@ -207,7 +207,7 @@ flowchart LR
 - **A job that hangs.** The dense worker also reports the file it downloads or the ComfyUI step it runs, how far that step is, and its last sign of life. `thurcast status` and the step's page show them while the job runs. When such a job is cut off, its error names the step and the time without a sign of life. However the job ends, the last 16 KB of its ComfyUI log are kept with the step, as for a local job.
 - **Deletion.** The instance is deleted once no job of its batch can start, after `idleWindowSeconds`. An instance the provider will not delete keeps counting as spend and makes `run` exit 1.
 - **Interruption.** RunPod's API has no spot instances. Any loss of the instance fails the jobs whose files were not home; the next `run` rents again, and the job keys mean only what is missing runs again.
-- **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
+- **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. The piece on the card is recorded as failed with "the runner was stopped", and pieces in line wait; the next `run` makes both. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
 - **Local batches.** A run asks the provider nothing unless the queue holds a rented stage, an instance has no deletion on record, or a secret made for one is still to delete.
 
 ## A price that rises during the request

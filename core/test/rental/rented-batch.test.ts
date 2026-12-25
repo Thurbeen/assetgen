@@ -228,7 +228,7 @@ test("an instance left by a killed runner is deleted by the watchdog, and an ins
   await provider.seedPod("someone-elses-pod");
   addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 5000 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the first job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the first job to reach the instance");
   runner.child.kill("SIGKILL");
   await runner.exited;
   assert.equal((await provider.state()).pods.length, 2);
@@ -252,7 +252,7 @@ test("the next run deletes the instance a killed runner left before it rents aga
   writeSettings(world, enabled(provider));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 400 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill("SIGKILL");
   await runner.exited;
 
@@ -277,7 +277,7 @@ test("an instance older than rentals.maxInstanceSeconds is deleted by the watchd
   writeSettings(world, enabled(provider, { maxInstanceSeconds: 2 }));
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 60_000 }));
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill("SIGSTOP");
   await new Promise((resolve) => setTimeout(resolve, 2000));
 
@@ -464,7 +464,7 @@ async function killedMidJob(
   signal: NodeJS.Signals = "SIGKILL",
 ) {
   const runner = cliStart(world, "run");
-  await until(async () => (await provider.state()).posts.length === 1, "the job to reach the instance");
+  await until(async () => (await provider.state()).posts.length >= 1, "the job to reach the instance");
   runner.child.kill(signal);
   return runner.exited;
 }
