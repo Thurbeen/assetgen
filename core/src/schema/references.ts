@@ -133,6 +133,12 @@ const rowFields = {
   entries: Type.Array(Name, { uniqueItems: true, description: "ids of the ready ideas it is drawn from" }),
   subject: Type.Optional(Type.String({ pattern: NAME_PATTERN, description: SUBJECT })),
   pose: Type.Optional(SubjectPose),
+  ends_as: Type.Optional(
+    Type.Enum(["2d", "3d"], { description: "whether the wanted asset ends as a 2D image or as a 3D model" }),
+  ),
+  family: Type.Optional(
+    Type.String({ maxLength: LIMITS.group, description: "what it belongs with, for a wanted asset that has no idea" }),
+  ),
 };
 export const ProposedRow = Type.Object(rowFields, closed);
 export type ProposedRow = Static<typeof ProposedRow>;
@@ -157,20 +163,32 @@ export const Proposal = Type.Object(
     from: Type.Optional(
       Type.String({ description: "the group or written idea it was proposed for, so it is not proposed twice" }),
     ),
-    asset: Type.Optional(Type.String({ description: "the asset created from it" })),
-    proposed_by: Type.String(),
+    asset: Type.Optional(
+      Type.String({
+        description:
+          "the asset created from it; a created row with an empty prompt only links an existing asset to its ideas",
+      }),
+    ),
+    proposed_by: Type.String({ description: "who proposed the row, or who made the link" }),
     proposed_at: Timestamp,
   },
   closed,
 );
 export type Proposal = Static<typeof Proposal>;
 
+export const AssetLink = Type.Object(
+  { asset: Type.String({ minLength: 1 }), entries: Type.Array(Name, { minItems: 1 }) },
+  closed,
+);
+export type AssetLink = Static<typeof AssetLink>;
+
 export const Proposals = Type.Object(
   { version: Version(1), proposals: Type.Array(Proposal) },
   {
     ...closed,
     title: "Proposed assets",
-    description: "_pipeline/proposals.json: the assets proposed from the ready ideas; only a person creates them",
+    description:
+      "_pipeline/proposals.json: the assets proposed from the ready ideas, which only a person creates, and the links from existing assets to ideas",
   },
 );
 export type Proposals = Static<typeof Proposals>;

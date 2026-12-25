@@ -308,11 +308,19 @@ export const CAPABILITIES: Capability[] = [
       "asset proposals",
       "asset propose [FILE]",
       "asset edit-proposal ID --name NAME --prompt TEXT",
-      "asset create-listed [ID...]",
+      "asset create-listed ID",
+      "asset create-listed --all",
     ],
     routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
     limit:
       "an agent proposes and edits rows; creating assets from the list is the person's decision, made on the page or recorded by asset create-listed once the person said so in a chat; only a person dismisses a row",
+  }),
+  entry("assets.links", "assets", "Record which ideas an existing asset comes from, without drawing anything", {
+    pages: ["/ideas", "/assets"],
+    file: "_pipeline/proposals.json",
+    commands: ["asset link ASSET --use ID", "asset link FILE", "asset unlink ASSET [ID...]"],
+    routes: ["POST /api/asset/link", "POST /api/asset/unlink"],
+    limit: "an agent proposes the links and a person corrects them; a link is not a use, so draft ideas may be linked",
   }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
@@ -534,7 +542,9 @@ export const PAGE_PLUMBING: Plumbing[] = [
 
 export const POST_BODIES: Record<string, string> = {
   "POST /api/proposals":
-    '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn"}]}',
+    '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn","ends_as?":"2d|3d","family?":"TEXT"}]}',
+  "POST /api/asset/link": '{"links":[{"asset":"ASSET","entries":["ID"]}]}',
+  "POST /api/asset/unlink": '{"asset":"ASSET","entries?":["ID"]}',
   "POST /api/proposals/create":
     '{"rows":[{"id":"ID","name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn"}]}',
   "POST /api/proposals/edit":

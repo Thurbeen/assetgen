@@ -3,12 +3,12 @@ import { fileIn } from "../../core/src/bulk.ts";
 import { ContractError, parse } from "../../core/src/contract.ts";
 import { GENERIC_PROJECT, type ProjectConfig, usualPose } from "../../core/src/project/index.ts";
 import {
-  assetsByEntry,
   createAsset,
   hasAssets,
   leadingEntries,
   missingForStyle,
   originOf,
+  usesByEntry,
 } from "../../core/src/references/create.ts";
 import {
   decideDirection,
@@ -25,7 +25,8 @@ import {
   proposeAssets,
   proposeFromIdeas,
 } from "../../core/src/references/proposals.ts";
-import { readProposals } from "../../core/src/references/proposals-file.ts";
+import { linkAssets, unlinkAsset } from "../../core/src/references/links.ts";
+import { isOnlyALink, readProposals } from "../../core/src/references/proposals-file.ts";
 import { draftDirection } from "../../core/src/references/draft.ts";
 import { MAX_FRAMES, MAX_PIXELS, MAX_REFERENCE_BYTES, MAX_SIDE } from "../../core/src/references/images.ts";
 import {
@@ -41,6 +42,7 @@ import {
 } from "../../core/src/references/library.ts";
 import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import {
+  AssetLink,
   LIMITS,
   NewAsset,
   ProposalEdit,
@@ -64,7 +66,7 @@ const STATUS_OF: Record<string, number> = {
   "not-an-image": 415,
 };
 const CONFLICT = 409;
-const INPUTS = ["the entry", "the asset", "the direction", "the proposed asset"];
+const INPUTS = ["the entry", "the asset", "the direction", "the proposed asset", "the link"];
 
 const actsForThePerson = ({ agentTask, statedByThePerson }: Asked) =>
   agentTask === undefined || statedByThePerson === true;
@@ -149,7 +151,7 @@ export function library({ config }: Asked) {
     if (!existsSync(config.store)) throw new Refusal("this project's store folder cannot be found");
     const entries = readLibrary(config.store);
     const versions = readDirections(config.store);
-    const assets = assetsByEntry(config.store);
+    const uses = usesByEntry(config.store);
     return {
       entries: entries.map((entry) => ({
         ...withUrls(config, entry),
@@ -157,7 +159,10 @@ export function library({ config }: Asked) {
           directions: versions
             .filter(({ references }) => references.some(({ id }) => id === entry.id))
             .map(({ version }) => version),
-          assets: assets.get(entry.id) ?? [],
+          assets: (uses.get(entry.id) ?? []).map(({ asset }) => asset),
+          links: (uses.get(entry.id) ?? []).flatMap(({ asset, linked_by: by }) =>
+            by === undefined ? [] : { asset, by },
+          ),
         },
       })),
       groups: groupsOf(entries),
@@ -262,7 +267,28 @@ export function decide(asked: Asked, body: unknown) {
 export const newAsset = ({ config }: Asked, body: unknown) =>
   refusing(() => createAsset(config.store, styleProject(config), parse(NewAsset, body, "the asset")));
 
-export const proposals = ({ config }: Asked) => refusing(() => ({ proposals: readProposals(config.store) }));
+export const proposals = ({ config }: Asked) =>
+  refusing(() => ({ proposals: readProposals(config.store).filter((row) => !isOnlyALink(row)) }));
+
+export function linkToIdeas(asked: Asked, body: unknown) {
+  const { links } = fieldsOf(body);
+  if (!Array.isArray(links) || !links.length)
+    throw new Refused(400, 'links must be a list: [{"asset": "NAME", "entries": ["ID"]}]');
+  return refusing(() =>
+    linkAssets(
+      asked.config.store,
+      links.map((link) => parse(AssetLink, link, "the link")),
+      by(asked),
+    ),
+  );
+}
+
+export function unlinkFromIdeas({ config }: Asked, body: unknown) {
+  const { asset, entries = [] } = fieldsOf(body);
+  if (!Array.isArray(entries) || !entries.every((id) => typeof id === "string"))
+    throw new Refused(400, "entries must list the ids of ideas; empty for all of them");
+  return refusing(() => unlinkAsset(config.store, textIn({ asset }, "asset"), entries));
+}
 
 export function proposeList(asked: Asked, body: unknown) {
   const { rows } = fieldsOf(body);

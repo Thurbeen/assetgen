@@ -8,6 +8,9 @@ import { readJson } from "../store.ts";
 
 export const PROPOSALS_FILE = `${PIPELINE}/proposals.json`;
 export const MAX_PROPOSALS = 500;
+export const PROPOSAL_ID_BYTES = 6;
+
+export const isOnlyALink = ({ state, prompt }: Proposal) => state === "created" && !prompt;
 
 export function readProposals(store: string): Proposal[] {
   const path = join(store, PROPOSALS_FILE);
