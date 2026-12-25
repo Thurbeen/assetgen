@@ -7437,6 +7437,66 @@ html:has(.asset-view) {
 .idea-panel .idea-face img {
   object-fit: contain;
 }
+.idea-chat {
+  align-self: start;
+}
+.idea-comes {
+  outline: none;
+}
+.idea-comes h3 {
+  margin: 0 0 8px;
+  font: 700 15px var(--display);
+}
+.idea-comes p {
+  margin: 0;
+}
+.idea-comes ul {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.idea-comes li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+.idea-comes li > div {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  color: var(--muted);
+  font-size: 12px;
+}
+.idea-comes .pic {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  text-decoration: none;
+}
+.idea-comes .is-wanted .pic {
+  border: 1.5px dashed var(--field-line);
+  background: none;
+}
+.idea-comes .asset-name {
+  color: var(--text);
+  font: 600 13px / 18px var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.idea-asset-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.idea-comes .idea-unlink {
+  padding-inline: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
 .idea-field {
   display: grid;
   gap: 6px;
