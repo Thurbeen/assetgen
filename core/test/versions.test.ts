@@ -321,6 +321,9 @@ test("a step made from hundreds of files is placed at once", () => {
   const started = performance.now();
   const [only, ...others] = versionsOf(manifest);
   assert.deepEqual(others, []);
-  assert.deepEqual(only?.steps.map(({ stage }) => stage), ["sheets", "series"]);
+  assert.deepEqual(
+    only?.steps.map(({ stage }) => stage),
+    ["sheets", "series"],
+  );
   assert.ok(performance.now() - started < 1000, `placing took ${Math.round(performance.now() - started)} ms`);
 });
