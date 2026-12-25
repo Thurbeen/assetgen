@@ -235,6 +235,51 @@ describe("the Asset list tab groups the wanted assets by family", { skip }, () =
     await browser.until("/net changed since/.test(document.querySelector('.toast.error')?.textContent)", "why");
   });
 
+  const answersLost = (after: string) =>
+    browser.evaluate(
+      `(() => { const real = window.fetch; window.asked = 0; window.fetch = async (url, init) => { if (!String(url).includes("proposals/edit")) return real(url, init); window.asked++; ${after} throw new TypeError("lost"); }; window.answersBack = () => { window.fetch = real; }; })()`,
+    );
+
+  test("a lost connection stops a family's dismiss at its first row", async () => {
+    await openList();
+    await answersLost("");
+    await browser.clickAt(`${family("Lights")} [data-action="list-dismiss-family"]`);
+    await browser.until("/gave no answer/.test(document.querySelector('.toast.error')?.textContent)", "why");
+    assert.equal(await browser.evaluate("window.asked"), 1);
+    assert.equal(
+      await browser.evaluate("document.activeElement.dataset.action"),
+      "list-dismiss-family",
+      "the focus stays where it can be tried again",
+    );
+    assert.deepEqual(wanted(), ["lantern", "candle", "rope-coil", "net"]);
+  });
+
+  test("a dismiss whose answer was lost says so and can be undone", async () => {
+    await openList();
+    await answersLost("await real(url, init);");
+    await browser.clickAt(`${family("Dock")} [data-action="list-dismiss-family"]`);
+    await browser.until("/rope-coil may be dismissed already/.test(document.body.textContent)", "what is known");
+    await browser.until(`!document.querySelector('${family("Dock")}')`, "the row to leave");
+    await browser.evaluate("window.answersBack()");
+    await browser.evaluate("document.querySelector('.toast.error button').click()");
+    await browser.until(`document.querySelector('${family("Dock")}')`, "the row back");
+  });
+
+  test("Create leaves the focus in the search when the person went there", async () => {
+    await openList();
+    await browser.clickAt(`${family("Dock")} [name="tick-family"]`);
+    await browser.until(`!${CREATE}.disabled`, "the tick");
+    await browser.evaluate(
+      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes("proposals/create")) await new Promise((done) => setTimeout(done, 500)); return answer; }; })()`,
+    );
+    await browser.clickAt('[data-action="list-create"]');
+    await browser.confirm("creating");
+    await browser.until(`${CREATE}.textContent === "Working…"`, "the work to start");
+    await browser.clickAt("#list-search");
+    await browser.until("/the row says why/.test(document.body.textContent)", "the end of it");
+    assert.equal(await browser.evaluate("document.activeElement.id"), "list-search");
+  });
+
   test("dismissing a family leaves the focus beside it, and never takes it from the search", async () => {
     await openList();
     await browser.clickAt(`${family("Lights")} [data-action="list-dismiss-family"]`);

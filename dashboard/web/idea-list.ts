@@ -125,6 +125,10 @@ const focusOn = (...selectors: string[]) =>
     .find((found) => found !== null)
     ?.focus({ preventScroll: true });
 
+function focusIfDropped(...selectors: string[]) {
+  if (document.activeElement === document.body) focusOn(...selectors);
+}
+
 function show(shown: Row[]) {
   if (!shown.every(isFound)) query = "";
   for (const row of shown) openedFamilies.add(familyOf(row));
@@ -154,7 +158,7 @@ async function propose() {
   redraw();
   if (!body) return notify(why, "error");
   const [first] = body.added;
-  focusOn(first ? `${rowSelector(first.id)} [name="tick"]` : PROPOSE);
+  focusIfDropped(first ? `${rowSelector(first.id)} [name="tick"]` : PROPOSE);
   notify(
     first
       ? `${counted(body.added.length)} proposed. Nothing is created yet.`
@@ -162,11 +166,12 @@ async function propose() {
   );
 }
 
-type Decided = { done: Row[]; left: Row[]; why: string };
+type Decided = { done: Row[]; left: Row[]; unsure: Row[]; why: string };
 
 async function decide(asked: Row[], state: "proposed" | "dismissed"): Promise<Decided> {
   const done: Row[] = [];
   const left: Row[] = [];
+  const unsure: Row[] = [];
   let why = "";
   for (const [at, row] of asked.entries()) {
     const answer = await write<Row>("/api/proposals/edit", { id: row.id, state });
@@ -177,6 +182,7 @@ async function decide(asked: Row[], state: "proposed" | "dismissed"): Promise<De
     }
     why ||= answer.why;
     left.push(row);
+    if (answer.status === 0) unsure.push(row);
     if (answer.status === 0 || answer.status === UNAUTHORISED) {
       left.push(...asked.slice(at + 1));
       break;
@@ -187,7 +193,7 @@ async function decide(asked: Row[], state: "proposed" | "dismissed"): Promise<De
       (changed) => changed && redraw(),
       () => undefined,
     );
-  return { done, left, why };
+  return { done, left, unsure, why };
 }
 
 const named = (some: Row[]) => (some.length === 1 ? (some[0]?.name ?? "") : counted(some.length));
@@ -202,20 +208,26 @@ async function wantAgain(dismissed: Row[]) {
     });
 }
 
-async function dismiss(asked: Row[], what: string, focusAfter: string) {
+async function dismiss(asked: Row[], what: string, pressed: string, focusAfter: string) {
   working = true;
   redraw();
-  const { done, left, why } = await decide(asked, "dismissed");
+  const { done, left, unsure, why } = await decide(asked, "dismissed");
   working = false;
   redraw();
-  if (document.activeElement === document.body) focusOn(focusAfter, PROPOSE);
-  if (done.length)
-    notify(`${left.length ? `${done.length} of ${counted(asked.length)}` : what} dismissed.`, "", {
-      label: "Undo",
-      run: () => void wantAgain(done),
-    });
-  if (left.length) notify(`${named(left)} not dismissed. ${why}`, "error");
+  focusIfDropped(done.length ? focusAfter : pressed, PROPOSE);
+  const undo = { label: "Undo", run: () => void wantAgain([...done, ...unsure]) };
+  if (done.length) notify(`${left.length ? `${done.length} of ${counted(asked.length)}` : what} dismissed.`, "", undo);
+  if (unsure.length)
+    notify(
+      `The dashboard gave no answer: ${named(unsure)} may be dismissed already. Look at the list before you try again.`,
+      "error",
+      done.length ? undefined : undo,
+    );
+  else if (left.length) notify(`${named(left)} not dismissed. ${why}`, "error");
 }
+
+const familyKey = (name: string) => `family-${encodeURIComponent(name)}`;
+const dismissButton = (key: string) => `#${CSS.escape(`dismiss-${key}`)}`;
 
 function besideFamily(name: string): string {
   const at = familiesOnScreen.findIndex((family) => family.name === name);
@@ -227,11 +239,21 @@ function dismissRow(row: Row) {
   const members = familiesOnScreen.find(({ name }) => name === familyOf(row))?.members ?? [];
   const at = members.findIndex(({ id }) => id === row.id);
   const next = members[at + 1] ?? members[at - 1];
-  void dismiss([row], row.name, next ? `${rowSelector(next.id)} [name="tick"]` : besideFamily(familyOf(row)));
+  void dismiss(
+    [row],
+    row.name,
+    dismissButton(row.id),
+    next ? `${rowSelector(next.id)} [name="tick"]` : besideFamily(familyOf(row)),
+  );
 }
 
 const dismissFamily = ({ name, members }: Family) =>
-  void dismiss(members, `${counted(members.length)} of ${name || "no family"}`, besideFamily(name));
+  void dismiss(
+    members,
+    `${counted(members.length)} of ${name || "no family"}`,
+    dismissButton(familyKey(name)),
+    besideFamily(name),
+  );
 
 async function copyForTheChat({ id, name }: Row) {
   if (await copyText(`Wanted asset ${name} (row ${id}): `))
@@ -255,7 +277,8 @@ function outcome({ created, refused }: Made): string {
     ? `${counted(created.length)} created. ${created.length === 1 ? "Its previews are" : "Their previews are"} queued.`
     : "";
   const refusedOnARow = onARow.length ? `${counted(onARow.length)} not created: the row says why.` : "";
-  return [made, refusedOnARow, ...gone.map(({ error }) => `Not created: ${error}.`)].filter(Boolean).join(" ");
+  const refusedAndGone = gone.length ? `${counted(gone.length)} not created: ${gone[0]?.error}.` : "";
+  return [made, refusedOnARow, refusedAndGone].filter(Boolean).join(" ");
 }
 
 type Shown = Pick<Row, "id" | "name" | "kind" | "prompt" | "entries" | "subject" | "pose">;
@@ -288,7 +311,7 @@ async function askAndCreate() {
   });
   show(refusedRows);
   redraw();
-  focusOn(body?.created.length ? ".list-created a" : CREATE);
+  focusIfDropped(body?.created.length ? ".list-created a" : CREATE);
   if (body) return notify(outcome(body), body.refused.length ? "error" : "");
   notify(status === 0 ? LOST_ANSWER : why, "error");
 }
@@ -387,7 +410,7 @@ function familyHtml(family: Family, off: string): string {
   const open = isOpen(family);
   const label = esc(name || "no family");
   const on = members.filter(({ id }) => tickedIds.has(id)).length;
-  const key = `family-${encodeURIComponent(name)}`;
+  const key = familyKey(name);
   return `<section class="list-family" data-family="${esc(name)}"><header><input type="checkbox" id="tick-${key}" name="tick-family" aria-label="Tick the ${counted(members.length)} of ${label}"${on === members.length ? " checked" : ""}${off}><button type="button" class="list-fold" id="fold-${key}" data-action="list-fold" aria-expanded="${open}">${icon("next")}<span class="list-family-name">${label}</span><span class="list-count mono muted">${members.length}${on ? `, ${on} ticked` : ""}</span></button><button type="button" class="btn ghost icon" id="dismiss-${key}" data-action="list-dismiss-family" aria-label="Dismiss the ${counted(members.length)} of ${label}" title="Dismiss the family"${off}>${icon("close")}</button></header>${open ? `<ul class="asset-list">${members.map((row) => listRow(row, off)).join("")}</ul>` : ""}</section>`;
 }
 
