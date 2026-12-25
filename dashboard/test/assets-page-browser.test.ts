@@ -134,10 +134,16 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       "no state chosen at rest",
     );
     await browser.evaluate(`document.querySelector('[data-filter="state"][data-value="done"]').click()`);
-    await browser.until("!document.querySelector('.asset-tile')", "the Done filter to hide every asset");
+    await browser.until(
+      `!document.querySelector('.asset-tile') && ${STATE_SEGMENTS}.length > 0`,
+      "the Done filter to hide every asset",
+    );
     assert.deepEqual((await browser.evaluate<[string, string][]>(STATE_SEGMENTS))[0], ["All", "false"]);
     await browser.evaluate(`document.querySelector('[data-filter="state"]').click()`);
-    await browser.until("document.querySelectorAll('.asset-tile').length === 60", "All to show every asset");
+    await browser.until(
+      `document.querySelectorAll('.asset-tile').length === 60 && ${STATE_SEGMENTS}.length > 0`,
+      "All to show every asset",
+    );
     assert.deepEqual((await browser.evaluate<[string, string][]>(STATE_SEGMENTS))[0], ["All", "true"]);
     assert.equal(await browser.evaluate<string>("location.search"), "");
   });
