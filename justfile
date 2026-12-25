@@ -12,7 +12,7 @@ default:
 # Everything CI checks, on this checkout. Run it before pushing.
 gate: workflows large-files lint audit python-audit typescript app python python-types blender klein dense quadwild (private-content "--range" "origin/main..HEAD")
 
-# Type check and test each TypeScript package. The dashboard imports the core, so the core is installed first.
+# Type check and test each TypeScript package. The dashboard imports the core, so the core is installed first. $TEST_PART, such as 2/4, runs one part of the test files; without it all run.
 typescript *PACKAGES=typescript_packages:
     #!/usr/bin/env bash
     set -euo pipefail

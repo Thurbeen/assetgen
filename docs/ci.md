@@ -30,6 +30,8 @@ Two more checks run on a pull request:
 - `PR Title` runs `just pr-title`, which is not in the gate because a checkout has no title. The title must be a Conventional Commit, `<type>(<scope>): <subject>`, with no `(#N)` at the end: a squash merge makes it the commit on `main`. Try one with `PR_TITLE='feat(core): a subject' just pr-title`.
 - `All Checks` passes when every job of `ci.yml` passed or was skipped. It is the one name a branch rule needs for that workflow, so a new job needs no change to the repository settings.
 
+The dashboard's tests run as four parallel jobs, `dashboard 1/4` to `dashboard 4/4`. Each sets `TEST_PART`, which the `test` script passes to Node as [`--test-shard`](https://nodejs.org/api/cli.html#--test-shard). Node deals the sorted test files out in turn, so every file is in exactly one part and a new file lands in one with no list to edit. `TEST_PART=2/4 just typescript dashboard` runs one part locally, and without `TEST_PART` all of them run. When a part comes near its `timeout-minutes`, add one to `matrix.include` in `ci.yml` and renumber: `tests/test_gate.py` fails when a part is missing or listed twice.
+
 The dashboard's browser checks skip themselves when they find no Chromium (`CHROME_BIN` names one). The runner image has Chrome, and the job fails before the tests when it does not. Locally they run when a `chromium` or `google-chrome` is on the path.
 
 ## Evals
@@ -61,7 +63,7 @@ A check that belongs to an existing recipe, such as one more test command in `py
 
 The dashboard tests include `test/skills.test.ts`: it fails when a capability of `core/src/capabilities.ts` has no `thurcast` command, or when no file under `.agents/skills/` names its command, unless the test lists the capability with a reason.
 
-A new TypeScript package is one word in three places: `typescript_packages` in the justfile, `matrix.package` in `ci.yml`, and `files.includes` in `biome.json` for the linter.
+A new TypeScript package goes in three places: `typescript_packages` in the justfile, `matrix.include` in `ci.yml`, with `part: 1/1`, and `files.includes` in `biome.json` for the linter.
 
 ## Actions and tool versions
 

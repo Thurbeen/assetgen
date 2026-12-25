@@ -17,13 +17,18 @@ env:
 
 jobs:
   typescript:
-    name: ${{ matrix.package }} (TypeScript)
+    name: ${{ matrix.package }} ${{ matrix.part }} (TypeScript)
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        package: [core, dashboard]
+        include:
+          - { package: core, part: 1/1 }
+          - { package: dashboard, part: 1/4 }
+          - { package: dashboard, part: 2/4 }
+          - { package: dashboard, part: 3/4 }
+          - { package: dashboard, part: 4/4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +44,7 @@ jobs:
       - run: just typescript "$PACKAGE"
         env:
           PACKAGE: ${{ matrix.package }}
+          TEST_PART: ${{ matrix.part }}
 
   app:
     name: desktop app (Tauri)
