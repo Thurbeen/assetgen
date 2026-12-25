@@ -178,6 +178,29 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     assert.equal(await browser.evaluate(GATE), "game");
   });
 
+  test("undo comes back to the newer of two waiting models when the address opened it", async () => {
+    const at = emptyProject();
+    for (const name of ["model-1", "model-2"]) {
+      const files = [`${name}.glb`, `${name}.png`];
+      const game = stage("game", { gate: "owner", params: { files } });
+      answer(at, "batch", "add", fileOf(`${name}.json`, batch(at.world, name, ["vase"], [game])));
+      answer(at, "batch", "run", name);
+    }
+    const other = await startDashboard(["--config", at.config]);
+    const ROUND = "document.querySelector('.inbox-detail [data-stage]')?.dataset.round";
+    try {
+      await browser.viewport(DESKTOP);
+      await browser.open(`${other.base}/p/demo/review?asset=vase&batch=model-2`, `${ROUND} === "r1-2"`);
+      await browser.key("a");
+      await browser.until(`!${ROUND}`, "the decision to be held");
+      await browser.key("z");
+      await browser.until(ROUND, "the asset again");
+      assert.equal(await browser.evaluate(ROUND), "r1-2");
+    } finally {
+      other.server.kill();
+    }
+  });
+
   test("a model made by a step the pipeline does not name is the model of the asset", async () => {
     const at = emptyProject();
     const sculpt = stage("sculpt", { params: { files: ["vase.glb"] } });

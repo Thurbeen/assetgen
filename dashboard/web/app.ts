@@ -2905,7 +2905,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   const { asset } = listed.item;
   const after = neighbourOf(listed);
   const params = filters();
-  pointAt(params, listed.item);
+  if (!params.has("batch")) pointAt(params, listed.item);
   state.compared = undefined;
   state.inboxStamp = asset;
   state.inboxStamped = image.decision !== "redo";
