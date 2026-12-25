@@ -5573,6 +5573,9 @@ body:has(.rv-bar) .toasts {
 .version-diff {
   color: var(--state-waiting-for-you-line);
 }
+.version-diff ins {
+  text-decoration: none;
+}
 .version-compare {
   display: none;
 }

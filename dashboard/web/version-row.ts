@@ -7,7 +7,6 @@ import {
   NOT_RECORDED,
   type Read,
   secondsText,
-  valueText,
 } from "./asset-steps.ts";
 import { esc } from "./labels.ts";
 import { MODEL_STILL, type ModelPreview, previewSays } from "./model-preview.ts";
@@ -24,11 +23,18 @@ export type Try = {
 };
 type Result = { kind: "picture" | "model"; step: string; label: string; tries: Try[]; try_count: number };
 type Place = { place: "this-computer" | "rented"; gpu: string | null };
-type Model = { name: string | null; repository: string | null; revision: string | null };
+type Model = { name: string | null; repository?: string | null; revision: string | null };
 type Program = { name: string; version: string };
+type WordChange = { what: "words"; added: string[]; removed: string[]; more_added?: number; more_removed?: number };
+type SettingChange = { field: string; text: string } & (
+  | { what: "value"; old?: unknown; new?: unknown }
+  | WordChange
+  | { what: "rewritten"; new: string; more?: number }
+  | { what: "files" | "entries"; added: number; removed: number }
+  | { what: "order" | "spacing" }
+);
 type Change = { label: string } & (
-  | { what: "setting"; key: string; old?: unknown; new?: unknown }
-  | { what: "text"; key: string; removed: string; added: string }
+  | SettingChange
   | { what: "model"; old: Model; new: Model }
   | { what: "place"; old: Place; new: Place }
   | { what: "input"; names: string[]; count: number }
@@ -190,13 +196,8 @@ function inputWords(names: string[], count: number): string {
 }
 
 function differenceWords(change: Change): string[] {
+  if ("text" in change) return [change.text];
   switch (change.what) {
-    case "setting":
-      return [`${change.key} ${arrow(valueText(change.old), valueText(change.new))}`];
-    case "text": {
-      const parts = [change.removed && `− ${quoted(change.removed)}`, change.added && `+ ${quoted(change.added)}`];
-      return [`${change.key}: ${parts.filter(Boolean).join(" ")}`];
-    }
     case "model":
       return [modelWords(change.old, change.new)];
     case "place":
@@ -224,6 +225,23 @@ function addedWords({ results }: LineEntry, { list }: Changes): string[] {
 
 const differencesIn = ({ list }: Changes) => [...new Set(list.flatMap(differenceWords))];
 
+function markedRuns(tag: "ins" | "del", runs: string[], more = 0): string[] {
+  const sign = tag === "ins" ? "+" : "−";
+  const rest = more ? ` and ${more} more ${more === 1 ? "word" : "words"}` : "";
+  return runs.length ? [`<${tag}>${sign} ${runs.map((run) => esc(quoted(run))).join(", ")}${rest}</${tag}>`] : [];
+}
+
+function markedWords({ field, added, removed, more_added, more_removed }: SettingChange & WordChange): string {
+  return `${esc(field)}: ${[...markedRuns("ins", added, more_added), ...markedRuns("del", removed, more_removed)].join(" ")}`;
+}
+
+function markedDifferences({ list }: Changes): string[] {
+  const drawn = list.flatMap((change) =>
+    change.what === "words" ? [markedWords(change)] : differenceWords(change).map(esc),
+  );
+  return [...new Set(drawn)].map((words) => `<span class="version-diff">${words}</span>`);
+}
+
 function keptWords({ kept }: LineEntry): string[] {
   const versions = [...new Set(kept.map(({ version }) => version))];
   return versions.map((version) => {
@@ -244,7 +262,7 @@ function changedRow(entry: LineEntry, isFirst: boolean): string {
     ? [`nothing recorded differs from Version ${changed.since}`]
     : [changed.list.length ? missing("other settings") : NOT_RECORDED];
   return [
-    ...differencesIn(changed).map((words) => `<span class="version-diff">${esc(words)}</span>`),
+    ...markedDifferences(changed),
     ...addedWords(entry, changed).map(esc),
     ...leftOutWords(changed).map(esc),
     ...(changed.more ? [`${changed.more} more`] : []),

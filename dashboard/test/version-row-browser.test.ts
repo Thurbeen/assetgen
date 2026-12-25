@@ -166,6 +166,10 @@ describe("Assets: the row of versions under the picture", {
       const said = await reading();
       assert.match(said["Version 2"] ?? "", /14 Dec 2026.*approved.*started from Version 1/);
       assert.match(said.Changed ?? "", /prompt: \+ “thin wire handle”/);
+      assert.equal(
+        await browser.evaluate("document.querySelector('.version-diff ins').textContent"),
+        `+ “thin wire handle”`,
+      );
       assert.match(said.Changed ?? "", /seed 41 → 57/);
       assert.equal(said.Why, `“${HANDLE}”, your comment when you regenerated`);
       assert.match(
