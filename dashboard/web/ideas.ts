@@ -17,7 +17,6 @@ import {
 } from "./idea-direction.ts";
 import { handleListAction, initIdeaList, listTab, listTabMark, loadList } from "./idea-list.ts";
 import {
-  type Answer,
   blockedBy,
   editIdea,
   holdsDrawing,
@@ -28,59 +27,33 @@ import {
   ideas,
   initIdeaLibrary,
   isBusy,
-  isComposing,
   isUnreadable,
-  keepIdea,
   loadIdeas,
-  NO_ANSWER,
+  NOTHING_TO_TAKE,
   redraw,
-  removeIdea,
-  renameIdeas,
   UNAUTHORISED,
-  write,
 } from "./idea-library.ts";
-import { askGroup, confirmRemoval, handleIdeaPanelAction, ideaPanel, initIdeaPanel } from "./idea-panel.ts";
-import { loadProjectName } from "./idea-panel-assets.ts";
+import { handleIdeaPanelAction, ideaPanel, initIdeaPanel } from "./idea-panel.ts";
+import { copyToAddIdeas, loadProjectName } from "./idea-panel-assets.ts";
 import { ICONS } from "./icons.ts";
-import { handleStartAction, initIdeaStart, startSteps } from "./idea-start.ts";
 import { esc } from "./labels.ts";
-import { openNewAsset, startFrom } from "./new-asset.ts";
-
-type Added = Idea & { duplicate?: boolean };
-type Upload = { file: File; state: "waiting" | "sending" | "added" | "known" | "refused"; why?: string };
+import { openNewAsset } from "./new-asset.ts";
 
 const PERSON = "owner";
 const GROUP_PAGE = 12;
-const MEGABYTE = 1024 * 1024;
 const BADGES: Partial<Record<Idea["kind"], string>> = { gif: "GIF", asset: "Asset" };
-const KINDS: [Idea["kind"], string][] = [
-  ["image", "Image"],
-  ["gif", "GIF"],
-  ["text", "Text"],
-  ["asset", "Asset"],
-];
 
 let page = "";
 let notify: (message: string, tone?: string) => void = () => {};
 let shownTab: () => string | null = () => null;
-let toBoard: () => void = () => {};
-let onPage: () => boolean = () => false;
 let openIdea: () => string | null = () => null;
 let isSheet: () => boolean = () => false;
 let closePanel: () => void = () => {};
 
-let uploads: Upload[] = [];
-let sentence = "";
-let saving = false;
 let query = "";
 let shownState: Idea["state"] | "all" = "all";
-let choosing = false;
 let working = false;
-const shownKinds = new Set<string>();
-const chosen = new Set<string>();
 const shownIn = new Map<string, number>();
-const addedNow = new Set<string>();
-const picker = document.createElement("input");
 
 const foldedKey = () => `thurcast-ideas-folded:${page}`;
 function foldedGroups(): string[] {
@@ -92,123 +65,30 @@ function foldedGroups(): string[] {
   }
 }
 
-const isSending = () => uploads.some(({ state }) => state === "waiting" || state === "sending");
-const titleOf = (fileName: string) => fileName.replace(/\.\w+$/, "").slice(0, ideaLibrary()?.limits.text.title);
+const everyIdeaOf = (name: string) => ideas().filter((idea) => idea.group === name);
+const draftsIn = (some: Idea[]) => some.filter(({ state }) => state === "draft");
 
-function keep(idea: Idea) {
-  if (keepIdea(idea)) addedNow.add(idea.id);
-}
-
-async function send(file: File): Promise<Answer<Added>> {
-  const most = ideaLibrary()?.limits.bytes ?? Number.POSITIVE_INFINITY;
-  if (file.size > most)
-    return {
-      status: 0,
-      why: `Too large: ${Math.ceil(file.size / MEGABYTE)} MB, the limit is ${Math.floor(most / MEGABYTE)} MB.`,
-    };
-  return write<Added>(`/api/references/upload?${new URLSearchParams({ title: titleOf(file.name) })}`, file);
-}
-
-function settle(upload: Upload, { body, why }: Answer<Added>) {
-  if (!body) {
-    upload.state = "refused";
-    upload.why = why;
-    return;
-  }
-  upload.state = body.duplicate ? "known" : "added";
-  if (body.duplicate) upload.why = `Already on the board as ${body.title}.`;
-  keep(body);
-}
-
-async function sendAll() {
-  for (let next = uploads.find(({ state }) => state === "waiting"); next; ) {
-    next.state = "sending";
-    redraw();
-    const answer = await send(next.file).catch(() => ({ status: 0, why: NO_ANSWER }));
-    settle(next, answer);
-    if (answer.status === UNAUTHORISED)
-      for (const other of uploads.filter(({ state }) => state === "waiting")) settle(other, answer);
-    next = uploads.find(({ state }) => state === "waiting");
-  }
-  redraw();
-}
-
-function clearTray() {
-  uploads = [];
-  addedNow.clear();
-}
-
-function addFiles(files: Iterable<File>) {
-  if (blockedBy()) return notify(blockedBy(), "error");
-  if (tabNow() !== "board") toBoard();
-  const running = isSending();
-  if (!running) clearTray();
-  uploads.push(...[...files].map((file): Upload => ({ file, state: "waiting" })));
-  if (!running) void sendAll();
-}
-
-export function showSentence() {
-  const field = document.querySelector<HTMLInputElement>("#idea-text");
-  if (field && !isComposing() && field.value !== sentence) field.value = sentence;
-}
-
-async function saveSentence() {
-  const note = sentence.trim();
-  if (!note || saving) return;
-  if (blockedBy()) return notify(blockedBy(), "error");
-  saving = true;
-  sentence = "";
-  showSentence();
-  const { body, why } = await write<Added>("/api/references", {
-    title: note.slice(0, ideaLibrary()?.limits.text.title),
-    note,
-  });
-  saving = false;
-  if (body) keep(body);
-  else {
-    sentence ||= note;
-    notify(why, "error");
-  }
-  redraw();
-  showSentence();
-}
-
-const visiblyChosen = () =>
-  matching()
-    .filter(({ id }) => chosen.has(id))
-    .map(({ id }) => id);
-
-async function changeAll(ids: string[], change: (id: string) => Promise<Answer>, done: string, focusAfter: string) {
-  if (working || !ids.length) return;
+async function markGroupReady(name: string) {
+  if (working) return;
   working = true;
   redraw();
+  const drafts = draftsIn(everyIdeaOf(name));
   const refusals: string[] = [];
-  let changed = 0;
-  for (const id of ids) {
-    const { body, status, why } = await change(id);
-    if (body) changed++;
+  let marked = 0;
+  for (const { id } of drafts) {
+    const { body, status, why } = await editIdea(id, { state: "ready" });
+    if (body) marked++;
     else refusals.push(why);
     if (status === UNAUTHORISED) break;
   }
   working = false;
-  for (const id of chosen) if (!ideaOf(id)) chosen.delete(id);
-  if (changed) notify(`${changed} ${changed === 1 ? "idea" : "ideas"} ${done}`);
-  if (refusals.length) notify(`${ids.length - changed} not changed. ${refusals[0]}`, "error");
+  if (marked) notify(`${marked} ${marked === 1 ? "idea" : "ideas"} marked ready`);
+  if (refusals.length) notify(`${drafts.length - marked} not changed. ${refusals[0]}`, "error");
   redraw();
   if (document.activeElement === document.body)
-    (document.querySelector<HTMLElement>(focusAfter) ?? document.querySelector<HTMLElement>(CHOOSE))?.focus({
-      preventScroll: true,
-    });
-}
-
-const CHOOSE = '[data-action="ideas-choose"]';
-const markReady = (ids: string[], focusAfter: string) =>
-  changeAll(ids, (id) => editIdea(id, { state: "ready" }), "marked ready", focusAfter);
-
-function markChosenReady() {
-  const drafts = visiblyChosen().filter((id) => ideaOf(id)?.state === "draft");
-  if (!drafts.length) return notify("Every selected idea is ready already.");
-  void markReady(drafts, CHOOSE);
+    document
+      .querySelector<HTMLElement>(`[data-group="${CSS.escape(name)}"] :is(.idea-fold, .idea-open)`)
+      ?.focus({ preventScroll: true });
 }
 
 function putFullIdInAddress() {
@@ -250,61 +130,20 @@ function closeWhenGone(before: Idea[]) {
   closePanel();
 }
 
-async function groupChosen() {
-  const ids = visiblyChosen();
-  const name = await askGroup("Group these ideas", "Group", {
-    hint: "An empty name takes them out of their group.",
-    optional: true,
-  });
-  if (name !== undefined) await changeAll(ids, (id) => editIdea(id, { group: name }), "grouped", CHOOSE);
-}
-
-async function removeChosen() {
-  const ids = visiblyChosen();
-  if (await confirmRemoval(ids.length === 1 ? "this idea" : `these ${ids.length} ideas`))
-    await changeAll(ids, removeIdea, "removed", CHOOSE);
-}
-
-function newAssetFrom(target: HTMLElement) {
-  const opened = target.closest(".idea-panel") ? openIdea() : null;
-  const selected = target.closest(".idea-bar") ? visiblyChosen() : undefined;
-  void openNewAsset(() => {
-    const idea = ideaOf(opened);
-    if (idea) return startFrom(idea);
-    if (!selected) return {};
-    const entries = selected.filter((id) => ideaOf(id)?.state === "ready");
-    return { entries, leftOut: selected.length - entries.length };
-  });
-}
-
-async function renameGroup(from: string) {
-  const to = await askGroup(`Rename ${from}`, "Rename", {
-    value: from,
-    hint: "The name of another group joins the two.",
-  });
-  if (!to || to === from) return;
-  const { body, why } = await renameIdeas(from, to);
-  if (!body) notify(why, "error");
-  redraw();
-}
-
 export function initIdeas(options: {
   base: string;
   toast: (message: string, tone?: string, action?: { label: string; run: () => void }) => void;
   render: () => void;
   navigate: (path: string) => void;
-  onPage: () => boolean;
   shownTab: () => string | null;
   openIdea: () => string | null;
   isSheet: () => boolean;
   thumbnailOf: (path: string) => string;
 }) {
-  ({ onPage, shownTab, openIdea, isSheet } = options);
+  ({ shownTab, openIdea, isSheet } = options);
   page = `${options.base}/ideas`;
   notify = options.toast;
-  toBoard = () => options.navigate(page);
   initIdeaDirection(options);
-  initIdeaStart(options);
   initIdeaList(options);
   initIdeaAssets(options);
   initIdeaLibrary({ ...options, afterLoading: closeWhenGone });
@@ -316,54 +155,10 @@ export function initIdeas(options: {
       ?.focus({ preventScroll: true });
   };
   initIdeaPanel({ base: options.base, close: closePanel, openIdea, toast: options.toast });
-  picker.type = "file";
-  picker.id = "idea-files";
-  picker.multiple = true;
-  picker.hidden = true;
-  document.body.append(picker);
-  picker.addEventListener("change", () => {
-    addFiles([...(picker.files ?? [])]);
-    picker.value = "";
-  });
-  const carriesFiles = (event: DragEvent) => onPage() && event.dataTransfer?.types.includes("Files") === true;
-  const dropping = (on: boolean) => document.body.classList.toggle("is-dropping", on);
-  document.addEventListener("dragover", (event) => {
-    if (!carriesFiles(event)) return;
-    event.preventDefault();
-    dropping(true);
-  });
-  document.addEventListener("dragleave", (event) => {
-    if (event.relatedTarget === null) dropping(false);
-  });
-  document.addEventListener("drop", (event) => {
-    dropping(false);
-    if (!carriesFiles(event)) return;
-    event.preventDefault();
-    addFiles(event.dataTransfer?.files ?? []);
-  });
-  document.addEventListener("paste", (event) => {
-    const files = event.clipboardData?.files;
-    const typesText =
-      (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) &&
-      event.clipboardData?.types.includes("text/plain");
-    if (!onPage() || !files?.length || typesText) return;
-    event.preventDefault();
-    addFiles(files);
-  });
   document.addEventListener("input", (event) => {
-    if (!(event.target instanceof HTMLInputElement)) return;
-    if (event.target.id === "idea-text") sentence = event.target.value;
-    if (event.target.id !== "idea-search") return;
+    if (!(event.target instanceof HTMLInputElement) || event.target.id !== "idea-search") return;
     query = event.target.value;
     redraw();
-  });
-  addEventListener("beforeunload", (event) => {
-    if (isSending()) event.preventDefault();
-  });
-  document.addEventListener("submit", (event) => {
-    if (!(event.target instanceof HTMLFormElement) || !event.target.matches(".idea-write")) return;
-    event.preventDefault();
-    void saveSentence();
   });
 }
 
@@ -383,57 +178,26 @@ function fold(name: string) {
   redraw();
 }
 
-const toggled = (set: Set<string>, value: string) => {
-  if (!set.delete(value)) set.add(value);
-  redraw();
-};
-
 export function handleIdeasAction(action: string | undefined, target: HTMLElement): boolean {
   if (
     handleIdeaPanelAction(action, target) ||
     handleDirectionAction(action, target) ||
     handleListAction(action, target) ||
-    handleIdeaAssetsAction(action, target) ||
-    handleStartAction(action)
+    handleIdeaAssetsAction(action, target)
   )
     return true;
   const group = target.closest<HTMLElement>("[data-group]")?.dataset.group ?? "";
   const value = target.closest<HTMLElement>("[data-value]")?.dataset.value ?? "";
   const actions: Record<string, () => void> = {
-    "ideas-add": () => {
-      picker.accept = ideaLibrary()?.limits.types.join() ?? "";
-      picker.click();
-    },
-    "ideas-tray-done": () => {
-      clearTray();
-      redraw();
-      document.querySelector<HTMLElement>(".idea-drop")?.focus({ preventScroll: true });
-    },
+    "ideas-copy": copyToAddIdeas,
     "ideas-more": () => showMore(group),
     "ideas-fold": () => fold(group),
-    "ideas-rename": () => void renameGroup(group),
-    "ideas-group-ready": () =>
-      void markReady(
-        matching()
-          .filter((idea) => idea.group === group && idea.state === "draft")
-          .map(({ id }) => id),
-        `.idea-group[data-group="${CSS.escape(group)}"] .idea-fold`,
-      ),
+    "ideas-group-ready": () => void markGroupReady(group),
     "ideas-state": () => {
       shownState = value === "draft" || value === "ready" ? value : "all";
       redraw();
     },
-    "ideas-kind": () => toggled(shownKinds, value),
-    "ideas-choose": () => {
-      choosing = !choosing;
-      chosen.clear();
-      redraw();
-    },
-    "ideas-pick": () => toggled(chosen, target.closest<HTMLElement>("[data-idea]")?.dataset.idea ?? ""),
-    "new-asset": () => newAssetFrom(target),
-    "ideas-chosen-group": () => void groupChosen(),
-    "ideas-chosen-ready": markChosenReady,
-    "ideas-chosen-remove": () => void removeChosen(),
+    "new-asset": () => void openNewAsset(),
   };
   const act = action === undefined ? undefined : actions[action];
   act?.();
@@ -455,14 +219,20 @@ function face(idea: Idea): string {
   return `<span class="idea-face">${picture(idea)}${badge}${lead}</span>`;
 }
 
-function card(idea: Idea): string {
-  const { id, short, title, kind, state, takes } = idea;
+type InGrid = { below: string };
+
+const groupLabel = (name: string) => esc(name || "Not grouped");
+
+function card(idea: Idea, inGrid?: InGrid): string {
+  const { id, short, title, kind, state, takes, group: name } = idea;
   const chip = state === "ready" ? ["done", "Ready"] : ["queued", "Draft"];
-  const body = `${face(idea)}<span class="idea-title">${esc(title)}</span><span class="idea-facts"><span class="badge state-chip s-${chip[0]}" data-state="${state}">${chip[1]}</span>${idea.added_by === PERSON ? "" : `<span class="idea-agent" title="Added by ${esc(idea.added_by)}">agent</span>`}</span>${kind === "text" ? "" : `<span class="idea-takes">${esc(takes.join(" · ") || "nothing to take yet")}</span>`}`;
-  const control = choosing
-    ? `<button type="button" class="idea-open" data-action="ideas-pick" aria-pressed="${chosen.has(id)}">${body}</button>`
-    : `<a class="idea-open" data-nav href="${page}?idea=${encodeURIComponent(id)}"${openIdea() === id ? ` aria-current="true"` : ""}>${body}</a>`;
-  return `<li class="idea-card is-${state}${addedNow.has(id) ? " is-new" : ""}" data-idea="${esc(id)}">${control}<code class="idea-short">${esc(short)}</code></li>`;
+  const lastLine = inGrid
+    ? `<span class="idea-group-name" title="${groupLabel(name)}">${groupLabel(name)}</span>`
+    : kind === "text"
+      ? ""
+      : `<span class="idea-takes">${esc(takes.join(" · ") || NOTHING_TO_TAKE)}</span>`;
+  const body = `${face(idea)}<span class="idea-title">${esc(title)}</span><span class="idea-facts"><span class="badge state-chip s-${chip[0]}" data-state="${state}">${chip[1]}</span>${idea.added_by === PERSON ? "" : `<span class="idea-agent" title="Added by ${esc(idea.added_by)}">agent</span>`}</span>${lastLine}`;
+  return `<li class="idea-card is-${state}" data-idea="${esc(id)}"${inGrid ? ` data-group="${esc(name)}"` : ""}><a class="idea-open" data-nav href="${page}?idea=${encodeURIComponent(id)}"${openIdea() === id ? ` aria-current="true"` : ""}>${body}</a><code class="idea-short">${esc(short)}</code>${inGrid?.below ?? ""}</li>`;
 }
 
 const newestFirst = (a: Idea, b: Idea) => b.added_at.localeCompare(a.added_at);
@@ -474,44 +244,54 @@ function matching(): Idea[] {
   return ideas().filter(
     (idea) =>
       (shownState === "all" || idea.state === shownState) &&
-      (!shownKinds.size || shownKinds.has(idea.kind)) &&
       (`${idea.title}\n${idea.note}\n${idea.group}`.toLowerCase().includes(words) || isFoundByAsset(idea, words)),
   );
 }
 
-const everyIdeaOf = (name: string) => ideas().filter((idea) => idea.group === name);
+const showsEveryDraft = (name: string, members: Idea[]) =>
+  draftsIn(members).length > 0 && draftsIn(members).length === draftsIn(everyIdeaOf(name)).length;
 
-function group(name: string, members: Idea[], folded: boolean): string {
+const markReady = (name: string) =>
+  `<button type="button" class="btn ghost" data-action="ideas-group-ready" aria-label="Mark group ready: ${groupLabel(name)}"${working || blockedBy() ? " disabled" : ""}>Mark group ready</button>`;
+
+function group(name: string, members: Idea[], assets: string, folded: boolean): string {
   const shown = folded ? [] : members.slice(0, shownIn.get(name) ?? GROUP_PAGE);
   const more = folded ? 0 : members.length - shown.length;
-  const drafts = members.filter(({ state }) => state === "draft").length;
-  const label = esc(name || "Not grouped");
+  const label = groupLabel(name);
   const showMoreIdeas = more
     ? `<button type="button" class="btn ghost" data-action="ideas-more">Show ${Math.min(more, GROUP_PAGE)} more</button>`
     : "";
-  const off = working || blockedBy() ? " disabled" : "";
-  const rename = name ? `<button type="button" class="btn ghost" data-action="ideas-rename"${off}>Rename</button>` : "";
-  const ready = drafts
-    ? `<button type="button" class="btn ghost" data-action="ideas-group-ready"${off}>Mark ${drafts} ready</button>`
-    : "";
-  return `<section class="idea-group" data-group="${esc(name)}"><header><button type="button" class="idea-fold" data-action="ideas-fold" aria-expanded="${!folded}" aria-label="${folded ? "Open" : "Close"} ${label}"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.next}"/></svg></button><h2>${label}</h2><span class="idea-count mono">${members.length - drafts} of ${members.length} ready</span><span class="idea-group-acts">${rename}${ready}</span></header>
-    ${folded ? "" : `<div class="idea-row"><div class="idea-own"><ul class="idea-grid">${shown.map(card).join("")}</ul>${showMoreIdeas}</div>${assetsBeside(name, everyIdeaOf(name), searched())}</div>`}</section>`;
+  return `<section class="idea-group" data-group="${esc(name)}"><header><button type="button" class="idea-fold" data-action="ideas-fold" aria-expanded="${!folded}" aria-label="${folded ? "Open" : "Close"} ${label}"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.next}"/></svg></button><h2>${label}</h2><span class="idea-count mono">${members.length - draftsIn(members).length} of ${members.length} ready</span>${showsEveryDraft(name, members) ? markReady(name) : ""}</header>
+    ${folded ? "" : `<div class="idea-row"><div class="idea-own"><ul class="idea-grid">${shown.map((idea) => card(idea)).join("")}</ul>${showMoreIdeas}</div>${assets}</div>`}</section>`;
 }
+
+function cardsInGrid(name: string, members: Idea[]): string {
+  const offersReady = members.length > 1 && showsEveryDraft(name, members);
+  const firstDraft = offersReady ? draftsIn(members)[0] : undefined;
+  return members.map((idea) => card(idea, { below: idea === firstDraft ? markReady(name) : "" })).join("");
+}
+
+const withoutAsset = (cards: string, count: number) =>
+  `<section class="idea-without-asset" aria-labelledby="ideas-without-asset"><h2 id="ideas-without-asset">No asset yet <span class="idea-count mono">${count}</span></h2><ul class="idea-grid is-dense">${cards}</ul></section>`;
 
 function groups(shown: Idea[]): string {
   if (!shown.length) return `<p class="muted">No idea matches. Clear the search or the filters.</p>`;
   const newest = [...shown].reverse().sort(newestFirst);
   const names = [...new Set(shown.map((idea) => idea.group))].sort((a, b) => Number(a !== "") - Number(b !== ""));
   const folded = foldedGroups();
-  return names
-    .map((name) =>
-      group(
-        name,
-        newest.filter((idea) => idea.group === name),
-        folded.includes(name),
-      ),
-    )
-    .join("");
+  let rows = "";
+  let grid = "";
+  let countInGrid = 0;
+  for (const name of names) {
+    const members = newest.filter((idea) => idea.group === name);
+    const assets = assetsBeside(name, everyIdeaOf(name), searched());
+    if (assets) rows += group(name, members, assets, folded.includes(name));
+    else {
+      grid += cardsInGrid(name, members);
+      countInGrid += members.length;
+    }
+  }
+  return `${rows}${grid ? withoutAsset(grid, countInGrid) : ""}`;
 }
 
 function found(): string {
@@ -521,60 +301,13 @@ function found(): string {
   return `${onlyWanted ? "" : groups(shown)}${wanted}`;
 }
 
-const inForm = () =>
-  `<form class="idea-write"><input id="idea-text" autocomplete="off" enterkeyhint="done" maxlength="${ideaLibrary()?.limits.text.note}" placeholder="Write an idea in a sentence" aria-label="Write an idea"><button id="idea-save" class="btn">Save draft</button></form>`;
-
-const composer = () =>
-  `<div class="idea-composer"><button type="button" class="idea-drop" data-action="ideas-add"><span aria-hidden="true">+</span> Drop images or GIFs here, paste one, or click to choose files</button>${inForm()}</div>`;
-
-function trayTitle(): string {
-  const count = (state: Upload["state"]) => uploads.filter((upload) => upload.state === state).length;
-  if (isSending())
-    return `Adding ${uploads.length} ${uploads.length === 1 ? "file" : "files"}, ${count("waiting") + count("sending")} to go`;
-  const parts = [
-    `${count("added")} added as ${count("added") === 1 ? "a draft" : "drafts"}`,
-    count("refused") ? `${count("refused")} refused` : "",
-    count("known") ? `${count("known")} already here` : "",
-  ];
-  return parts.filter(Boolean).join(", ");
-}
-
-function uploadRow({ file, state, why }: Upload): string {
-  const chip = state === "refused" ? `<span class="badge state-chip s-failed">Refused</span>` : "";
-  const progress = state === "waiting" ? "waiting" : state === "sending" ? "sending" : "";
-  return `<li class="idea-upload"><span class="mono ellipsis">${esc(file.name)}</span>${chip || `<span class="muted">${progress}</span>`}${why ? `<p>${esc(why)}</p>` : ""}</li>`;
-}
-
-const tray = () =>
-  uploads.length
-    ? `<section class="idea-tray" aria-label="Files being added"><header><b role="status">${trayTitle()}</b>${isSending() ? "" : `<button type="button" class="btn ghost" data-action="ideas-tray-done">Done</button>`}</header><ul>${uploads
-        .filter(({ state }) => state !== "added")
-        .map(uploadRow)
-        .join("")}</ul></section>`
-    : "";
-
 function tools(): string {
   const all = ideas();
   const count = (state: Idea["state"]) => all.filter((idea) => idea.state === state).length;
   const segment = (value: typeof shownState, label: string, n: number) =>
     `<button type="button" data-action="ideas-state" data-value="${value}" aria-pressed="${shownState === value}">${label} <span class="mono">${n}</span></button>`;
-  const kinds = KINDS.map(
-    ([kind, label]) =>
-      `<button type="button" class="chip" data-action="ideas-kind" data-value="${kind}" aria-pressed="${shownKinds.has(kind)}">${label}</button>`,
-  ).join("");
   return `<div class="idea-tools"><label class="search"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.search}"/></svg><input type="search" id="idea-search" aria-label="Search ideas and assets" placeholder="Search ideas and assets" enterkeyhint="search" value="${esc(query)}"></label>
-    <div class="segmented" role="group" aria-label="State">${segment("all", "All", all.length)}${segment("draft", "Drafts", count("draft"))}${segment("ready", "Ready", count("ready"))}</div>
-    <div class="chips" role="group" aria-label="Kind">${kinds}</div>
-    <button type="button" class="btn ghost" data-action="ideas-choose" aria-pressed="${choosing}"${blockedBy() ? " disabled" : ""}>${choosing ? "Done selecting" : "Select"}</button></div>`;
-}
-
-function chosenBar(): string {
-  if (!choosing) return "";
-  const count = visiblyChosen().length;
-  const off = working || !count ? " disabled" : "";
-  const act = (action: string, label: string) =>
-    `<button type="button" class="btn" data-action="ideas-chosen-${action}"${off}>${label}</button>`;
-  return `<div class="idea-bar" role="group" aria-label="Selected ideas"><b role="status">${working ? "Working…" : `${count} selected`}</b><button type="button" class="btn" data-action="new-asset"${off}>New asset…</button>${act("group", "Group…")}${act("ready", "Mark ready")}${act("remove", "Remove")}</div>`;
+    <div class="segmented" role="group" aria-label="State">${segment("all", "All", all.length)}${segment("draft", "Drafts", count("draft"))}${segment("ready", "Ready", count("ready"))}</div></div>`;
 }
 
 function lead(): string {
@@ -588,10 +321,15 @@ function lead(): string {
   return `${first} ${drafts} ${drafts === 1 ? "draft waits" : "drafts wait"} for you.`;
 }
 
-const ADD = `<button type="button" class="btn approve" data-action="ideas-add">Add ideas</button>`;
-const reason = (why: string) => `<p id="ideas-off" class="action-reason muted">${esc(why)}</p>`;
-const cannotAdd = (why: string) =>
-  `<button type="button" class="btn approve main-action" data-action="ideas-add" disabled aria-describedby="ideas-off">Add ideas</button>${reason(why)}`;
+export type Waiting = { direction: boolean; review: number; reviewHref: string };
+
+function waitingLine({ direction, review, reviewHref }: Waiting): string {
+  const links = [
+    direction ? `<a data-nav href="${page}?tab=direction">a direction to confirm</a>` : "",
+    review ? `<a data-nav href="${esc(reviewHref)}">${review} in Review</a>` : "",
+  ].filter(Boolean);
+  return links.length ? `<p class="place-lead idea-waiting"><b>Waiting for you</b>: ${links.join(" · ")}</p>` : "";
+}
 
 type Tab = "board" | "direction" | "assets";
 const tabNow = (): Tab => {
@@ -615,25 +353,28 @@ export function ideasPage(...asked: Parameters<typeof newPage>): string {
   return drawnPage;
 }
 
-function newPage(head: (tools?: string) => string, waiting: string, doorsTo: (capability: string) => string): string {
+function newPage(
+  head: (tools?: string) => string,
+  loading: string,
+  doorsTo: (capability: string) => string,
+  waiting: Waiting,
+): string {
   const blocked = blockedBy();
-  const add = blocked ? cannotAdd(blocked) : ADD;
-  if (isUnreadable()) return head(add);
-  if (!ideaLibrary()) return `${head()}${waiting}`;
+  const reason = blocked ? `<p class="action-reason muted">${esc(blocked)}</p>` : "";
+  if (isUnreadable()) return `${head()}${reason}`;
+  if (!ideaLibrary()) return `${head()}${loading}`;
   const shown = tabNow();
-  const start = startSteps();
   if (shown !== "board") {
-    const { tools: act, body } = shown === "direction" ? directionTab(page, waiting) : listTab(page, waiting);
-    return `${head(act)}<p class="place-lead">${lead()}</p>${start}${tabs(shown)}${body}${doorsTo(shown === "direction" ? "assets.direction" : "assets.list")}`;
+    const { tools: act, body } = shown === "direction" ? directionTab(page, loading) : listTab(page, loading);
+    return `${head(act)}<p class="place-lead">${lead()}</p>${tabs(shown)}${body}${doorsTo(shown === "direction" ? "assets.direction" : "assets.list")}`;
   }
-  if (!ideas().length && !uploads.length)
-    return `${head()}${start}${tabs("board")}${emptyState(
+  if (!ideas().length)
+    return `${head()}${waitingLine(waiting)}${tabs("board")}${emptyState(
       "ideas",
       "Start with what you have",
-      "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and New asset draws from ready ideas only.",
-      { label: "Add ideas", action: "ideas-add", off: blocked !== "" },
-      blocked ? reason(blocked) : inForm(),
+      "Give your agent mocks, concept images, GIFs or a sentence in its chat, and each lands here as a draft.",
+      { label: "Copy for the chat", action: "ideas-copy" },
     )}${wantedWithNoIdea("")}`;
   const open = ideaOf(openIdea());
-  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head(add)}<p class="place-lead">${lead()}</p>${start}${tabs("board")}${blocked ? "" : composer()}${tray()}${tools()}${found()}${chosenBar()}${doorsTo("assets.ideas")}</div>${open ? ideaPanel(open, face(open)) : ""}`;
+  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head()}${waitingLine(waiting) || `<p class="place-lead">${lead()}</p>`}${tabs("board")}${reason}<div data-keep="ideas-found">${tools()}${found()}</div></div>${open ? ideaPanel(open, face(open)) : ""}`;
 }

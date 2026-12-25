@@ -1,4 +1,4 @@
-import { nameFrom, shortNameFrom } from "./names.ts";
+import { nameFrom } from "./names.ts";
 import { choose } from "./ask.ts";
 import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
@@ -7,7 +7,6 @@ import { readShared } from "./requests.ts";
 
 type Drawn = { id: string; kind: string; entries: string[]; subject?: string; pose?: string };
 type Asked = Drawn & { prompt: string };
-type Start = Partial<Asked> & { leftOut?: number };
 type Created = { asset: string; batch: string; direction: number | null };
 type Origin = {
   drawn: boolean;
@@ -34,10 +33,6 @@ let inspected: () => string | null = () => null;
 let opening = false;
 let creating = "";
 let origin: { asset: string; found: Origin | null } | undefined;
-
-const slugOf = ({ title }: Idea) => shortNameFrom(title, ideaLibrary()?.limits.text.assetName ?? 0);
-
-export const startFrom = (idea: Idea): Start => ({ id: slugOf(idea), prompt: idea.note, entries: [idea.id] });
 
 const isPicture = ({ kind }: Idea) => kind !== "text";
 
@@ -107,7 +102,7 @@ function ideasField(drawn: Drawn): string {
 
 const reasonField = (html: string) => `<p class="new-asset-why" role="alert">${html}</p>`;
 
-function form(asked: Asked, why: string, leftOut: number): string {
+function form(asked: Asked, why: string): string {
   const direction = directionInForce();
   const most = ideaLibrary()?.limits.text.note;
   return `<h3 id="${HEADING}">New asset</h3>
@@ -115,7 +110,6 @@ function form(asked: Asked, why: string, leftOut: number): string {
     <label>Kind <select name="kind">${(ideaLibrary()?.kinds ?? []).map((kind) => `<option${kind === asked.kind ? " selected" : ""}>${esc(kind)}</option>`).join("")}</select></label></div>
     <label>What it is <textarea name="prompt" rows="3" required maxlength="${most}" placeholder="A coil of thick rope on a wooden post">${esc(asked.prompt)}</textarea></label>
     ${ideasField(asked)}
-    ${leftOut ? `<p class="muted">${leftOut} ${leftOut === 1 ? "draft is" : "drafts are"} left out: a draft is never used.</p>` : ""}
     <p class="muted">Direction: ${direction ? `v${direction.version}, confirmed` : "none confirmed: the project's own style text is used"}.</p>
     ${reasonField(why)}`;
 }
@@ -182,12 +176,12 @@ function followTicks(target: HTMLInputElement) {
 const problemWith = ({ id, prompt }: Asked) =>
   !id ? "Give the asset a name with letters or digits." : !prompt ? "Say what the asset is." : "";
 
-export async function openNewAsset(start: () => Start) {
+export async function openNewAsset() {
   if (creating) notify(creating);
   if (opening) return;
   opening = true;
   try {
-    await askAndCreate(start);
+    await askAndCreate();
   } finally {
     opening = false;
     creating = "";
@@ -196,13 +190,10 @@ export async function openNewAsset(start: () => Start) {
 
 function focusTheOpener() {
   if (document.activeElement !== document.body) return;
-  const button = '[data-action="new-asset"]';
-  (
-    document.querySelector<HTMLElement>(`.idea-panel ${button}`) ?? document.querySelector<HTMLElement>(button)
-  )?.focus();
+  document.querySelector<HTMLElement>('[data-action="new-asset"]')?.focus();
 }
 
-async function askAndCreate(start: () => Start) {
+async function askAndCreate() {
   const loaded = await Promise.all([loadIdeas(), loadDirection()]).then(
     (changed) => {
       if (changed.some(Boolean)) render();
@@ -211,18 +202,16 @@ async function askAndCreate(start: () => Start) {
     () => false,
   );
   if (!loaded || !ideaLibrary()) return notify(blockedBy() || "The ideas could not be read. Try again.", "error");
-  const { leftOut = 0, ...given } = start();
   const kinds = ideaLibrary()?.kinds ?? [];
   let asked: Asked = {
     id: "",
     kind: kinds.includes(USUAL_KIND) ? USUAL_KIND : (kinds[0] ?? ""),
     prompt: "",
     entries: ideaLibrary()?.leading ?? [],
-    ...given,
   };
   for (let why = ""; ; ) {
     const off = cannotCreate() || tooMany(asked.entries);
-    const answered = await choose(form(asked, off || esc(why), leftOut), "Create and draw previews", {
+    const answered = await choose(form(asked, off || esc(why)), "Create and draw previews", {
       className: "new-asset",
       labelledBy: HEADING,
       confirmDisabled: off !== "",

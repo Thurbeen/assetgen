@@ -89,7 +89,6 @@ import {
   replacedText,
 } from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
-import { saveOpenField } from "./idea-panel.ts";
 import {
   handleRegenerateAction,
   initRegenerate,
@@ -101,7 +100,7 @@ import {
 } from "./regenerate.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
-import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
+import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { showStill } from "./idea-assets.ts";
@@ -1184,7 +1183,6 @@ let shownRoute: Route | undefined;
 const MACHINE_SECTIONS = ["gpu", "rentals"];
 let shownPath: string | undefined;
 function onRoute() {
-  saveOpenField();
   if (route() !== "ideas") stopWaitingForIdeas();
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
@@ -1638,7 +1636,6 @@ function render() {
     state.scrollToRun = undefined;
     (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
   }
-  if (r === "ideas") showSentence();
   if (r === "workflow") applyView();
   showHash();
   rememberWhatIsShown();
@@ -2912,8 +2909,15 @@ function pipelineContext() {
 }
 
 const ideasView = () =>
-  ideasPage(head, waitingFor("ideas", "Loading the ideas…"), (capability) =>
-    doorsPanel(doorsOf([capability], { project: pipelineContext().project }), "The same for an agent"),
+  ideasPage(
+    head,
+    waitingFor("ideas", "Loading the ideas…"),
+    (capability) => doorsPanel(doorsOf([capability], { project: pipelineContext().project }), "The same for an agent"),
+    {
+      direction: Boolean(state.summary?.counts.directionsWaiting),
+      review: waitingForYou(),
+      reviewHref: ROUTE_PATH.inbox,
+    },
   );
 
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
@@ -4339,7 +4343,6 @@ initIdeas({
   toast,
   render,
   navigate,
-  onPage: () => route() === "ideas",
   shownTab: () => (route() === "ideas" ? filters().get("tab") : null),
   openIdea: () => (route() === "ideas" ? filters().get("idea") : null),
   isSheet: () => sheetWindow.matches,

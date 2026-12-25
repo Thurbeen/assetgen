@@ -15,7 +15,7 @@ assets, text                              │                 style, palette, do
                                           its reference files and direction
 ```
 
-The Ideas page (`/ideas`) adds ideas (drop, paste or choose files, or write a sentence), edits and groups them, and is where a person marks them ready and picks the ones that lead. Its Direction tab (`/ideas?tab=direction`) drafts, edits, confirms and dismisses a direction and keeps the history. The [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve the same, and count as an agent: only a request that carries the page's three headers confirms (`thurcast capabilities --json` shows each body):
+The Ideas page (`/ideas`) shows the ideas, and is where a person marks them ready, picks the ones that lead and removes one. An agent adds, edits and groups them with `thurcast idea`. Its Direction tab (`/ideas?tab=direction`) drafts, edits, confirms and dismisses a direction and keeps the history. The [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve the same, and count as an agent: only a request that carries the page's three headers confirms (`thurcast capabilities --json` shows each body):
 
 ```sh
 curl -X POST http://127.0.0.1:8780/p/example/api/direction/decide \
@@ -34,6 +34,18 @@ thurcast idea add --title "Harbour at dusk" --note "Lamps on wet stone" --group 
 thurcast idea add-asset kettle
 thurcast idea list
 ```
+
+The page has no control for what an agent does with a command:
+
+| To | Command |
+| --- | --- |
+| add a file or a written idea | `thurcast idea add [FILE]` |
+| change a title, note, source, group or what to take | `thurcast idea edit ID` with `--title`, `--note`, `--source`, `--group` or `--take` |
+| rename a group, or join two | `thurcast idea group FROM TO` |
+| mark several ideas ready, or remove one | `thurcast idea ready ID...`, `thurcast idea remove ID` |
+| make an asset from an idea | `thurcast asset create NAME --use ID`, or `thurcast asset propose` for a list |
+
+`idea edit` changes a draft. For a ready idea, the person asks for the change, and the agent runs `thurcast idea unready ID` first.
 
 `thurcast idea list` and the Ideas page show each idea's short name, such as `1f0c`: the shortest start of its ID, 4 characters or more, that no other idea shares. A short name is accepted wherever an idea ID is; one that matches several ideas is refused with their titles.
 
@@ -54,7 +66,7 @@ thurcast asset create teapot --kind prop --prompt "A round teapot"
 thurcast asset create teapot --kind prop --prompt "A round teapot" --use 1f0c2a9b7d3e
 ```
 
-In the dashboard, New asset does the same from the Assets page, from an idea's panel and from a selection on the board. It offers ready ideas only, with the leading ones ticked. The asset's panel then shows which ideas it came from and the direction it was drawn with.
+In the dashboard, New asset does the same from the Assets page. It offers ready ideas only, with the leading ones ticked. The asset's panel then shows which ideas it came from and the direction it was drawn with.
 
 Both queue the designs of [gate 1](image-worker.md#designs-and-gate-1). Without `--use`, the image is drawn from the pinned pictures of the direction in force; at most three stills go to the model, one per picture first. Without any idea or direction the asset is still created, and the answer lists what is missing. A project with no `project_config` uses the built-in kinds `character`, `creature`, `prop` and `icon`.
 
@@ -148,18 +160,20 @@ The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. 
 
 A link is a `created` row of `_pipeline/proposals.json` with an empty prompt, so the list leaves it out and it does not count towards the 500 waiting rows. A link to an asset created from the list has its own row, so the row that asked for the asset stays as it was. `asset unlink` also takes the ideas out of that row, and its other fields stay. "Assets from this idea" on an idea and "Came from" on an asset show both kinds. `used_by.links` and the `linked_by` of an origin's idea say who made a link; an idea the asset was drawn from has neither, and `asset unlink` does not take it out of the batch's record. Propose a list adds no row for a group whose ideas are exactly those of a linked asset.
 
-An idea's panel shows its assets, and a person takes a link away there with "Not from this idea", or with `asset unlink`.
+An idea's panel shows the idea as text and its assets. Copy for the chat copies the start of a sentence that names the idea, for the change a person wants. More holds the person's decisions: draft or ready, leads the direction, remove. A person takes a link away there with "Not from this idea", or with `asset unlink`.
 
 ## What the board shows
 
-Each group on the board is a row: its ideas on the left, and on the right the assets that come from any of them, each once.
+Each group with an asset is a row: its ideas on the left, and on the right the assets that come from any of them, each once.
 
 | Tile | Shows | Opens |
 | --- | --- | --- |
 | An existing asset | its picture, its name, its state, 2D or 3D | the asset on the Assets page |
 | A wanted asset | its name, "wanted", and 2D or 3D when `ends_as` is set | its row on the asset list |
 
-A link or a wanted asset an agent made says "by" and the agent's name. The order is failed, waiting for you, running, queued, blocked, done, then wanted. An asset that never went through the pipeline has no state and comes after done. A group shows six tiles, three on a phone, and "+N more" opens the rest in place. A group with none says "no asset yet".
+A link or a wanted asset an agent made says "by" and the agent's name. The order is failed, waiting for you, running, queued, blocked, done, then wanted. An asset that never went through the pipeline has no state and comes after done. A group shows six tiles, three on a phone, and "+N more" opens the rest in place.
+
+The ideas of the groups with no asset, existing or wanted, share one grid under "No asset yet", with their count. Each card names its group, and all of them are drawn. Mark group ready is on the head of a row and, in the grid, under the first draft of a group of two ideas or more; the one idea of a smaller group is marked in its panel. It is offered only while the search and the state filter show every draft of the group.
 
 Below the groups, "Wanted, no idea" lists the wanted assets that name no idea on the board, one folded row per family with its count. Rows with no family are under "no family". The search also matches asset names, and shows the assets it found first.
 
