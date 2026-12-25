@@ -25,10 +25,13 @@ START_SECONDS = 300
 REQUEST_SECONDS = 60
 SILENCE_SECONDS = 5
 EXIT_SECONDS = 5
+KILL_SHOWS_SECONDS = 1
 LOG_TAIL_CHARACTERS = 400
 OUT_OF_MEMORY = ("OutOfMemory", "ran out of memory", "out of memory")
 SAMPLER_NODE = "KSampler"
 LISTENER_IS_REGISTERED = "status"
+
+ports_given: set[int] = set()
 
 type Command = Callable[["Folders", int], list[str]]
 
@@ -244,8 +247,7 @@ class Comfy:
             self._process.wait(EXIT_SECONDS)
         except subprocess.TimeoutExpired:
             return ComfyFailed("ComfyUI closed the connection during the job and still runs")
-        was_killed = self._process.returncode == -signal.SIGKILL
-        return (OutOfMemory if was_killed else ComfyFailed)(f"ComfyUI ended during the job{self._how_it_ended()}")
+        return ComfyFailed(f"ComfyUI ended during the job{self._how_it_ended()}")
 
     def _how_it_ended(self) -> str:
         code = self._process.poll()
@@ -260,7 +262,17 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port: int = probe.getsockname()[1]
-        return port
+        if port not in ports_given:
+            ports_given.add(port)
+            return port
+    return free_port()
+
+
+def was_killed(process: subprocess.Popen[bytes]) -> bool:
+    try:
+        return process.wait(KILL_SHOWS_SECONDS) == -signal.SIGKILL
+    except subprocess.TimeoutExpired:
+        return False
 
 
 @contextmanager
@@ -273,6 +285,10 @@ def started(command: Command, folders: Folders) -> Generator[Comfy]:
         comfy = Comfy(process, port, folders)
         comfy.wait_until_it_answers()
         yield comfy
+    except ComfyFailed as failed:
+        if not isinstance(failed, OutOfMemory) and was_killed(process):
+            raise OutOfMemory(str(failed)) from failed
+        raise
     finally:
         process.kill()
         process.wait()

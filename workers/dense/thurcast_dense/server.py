@@ -17,7 +17,7 @@ from .contract.job import Job
 from .contract.job_result import GpuSample, JobResult
 from .job import Machine, folders_of, run_job
 from .models import ModelStore
-from .room import MOST_AT_ONCE, Memory, Room, last_seconds, ram_of_the_container
+from .room import MOST_AT_ONCE, UNREADABLE, Memory, Room, last_seconds, ram_of_the_container
 
 COMFYUI = "comfyui"
 SAMPLE_SECONDS = 1.0
@@ -31,6 +31,7 @@ class DenseWorker(Worker):
         self._machine = machine
         self._activities: dict[str, Activity] = {}
         self._samplers: dict[str, Sampler] = {}
+        self._began: dict[str, float] = {}
         self._counted_until = 0.0
         self._room = Room(machine.memory)
 
@@ -52,26 +53,33 @@ class DenseWorker(Worker):
         folder = self._jobs_dir / key
         kind = f"{job['params'].get('model')} at {job['params'].get('resolution')}"
         with self._room.held(key, kind, alone) as stay:
-            began = time.monotonic()
+            self._began[key] = time.monotonic()
             sampler = Sampler(self._note_memory, self._sample_seconds)
             activity = Activity(key, folders_of(folder).log)
             self._activities[key], self._samplers[key] = activity, sampler
             sampler.start(key, "load")
             try:
                 result = run_job(job, folder, self._contract, self._machine, sampler, activity, stay)
+                sampler.stop()
+                samples = self._not_yet_counted(key, sampler.samples_of(key))
             finally:
                 sampler.stop()
-                del self._activities[key], self._samplers[key]
-                samples = self._not_yet_counted(sampler.samples_of(key), began)
+                del self._activities[key], self._samplers[key], self._began[key]
         return {**result, "gpu_samples": samples} if samples else result
 
     def _note_memory(self) -> Reading:
         reading = self._probe()
-        self._room.saw(Memory(reading[1], self._machine.ram_in_use_mib()))
+        try:
+            self._room.saw(Memory(reading[1], self._machine.ram_in_use_mib()))
+        except UNREADABLE:
+            self._room.share_no_more()
         return reading
 
-    def _not_yet_counted(self, samples: list[GpuSample], began: float) -> list[GpuSample]:
+    def _not_yet_counted(self, key: str, samples: list[GpuSample]) -> list[GpuSample]:
         with self._guard:
+            began = self._began[key]
+            if any(earlier < began for earlier in self._began.copy().values()):
+                return []
             now = time.monotonic()
             seconds = now - max(began, self._counted_until)
             self._counted_until = now

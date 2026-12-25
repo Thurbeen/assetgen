@@ -202,6 +202,7 @@ def run_job(
 ) -> JobResult:
     try:
         result = draw(plan(job, folder, contract), machine, sampler, activity, stay)
+        stay.seconds = float(result["metrics"]["seconds"]) - float(result["metrics"]["model_load_seconds"])
         stay.is_complete = True
         return result
     except JobRefused as refusal:

@@ -1,5 +1,5 @@
+import os
 import threading
-from collections import deque
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -9,8 +9,11 @@ from thurcast_klein.contract.job_result import GpuSample
 
 MOST_AT_ONCE = 2
 NEEDED_WITH_SPARE = 1.2
+LONGEST_ALONE_TO_SHARE_SECONDS = 240
 BYTES_PER_MIB = 1 << 20
 CGROUPS = Path("/sys/fs/cgroup")
+
+UNREADABLE = (OSError, ValueError, KeyError)
 
 type Kind = str
 
@@ -39,8 +42,10 @@ class Ram:
 class Stay:
     key: str
     kind: Kind
+    must_be_alone: bool = False
     was_shared: bool = False
     is_complete: bool = False
+    seconds: float = 0.0
     peak: Memory = Memory(0, 0)
 
 
@@ -48,21 +53,20 @@ class Room:
     def __init__(self, whole: Memory | None) -> None:
         self._whole = whole
         self._turn = threading.Condition()
-        self._line: deque[Stay] = deque()
+        self._line: list[Stay] = []
         self._inside: list[Stay] = []
         self._peaks: dict[Kind, Memory] = {}
 
     @contextmanager
     def held(self, key: str, kind: Kind, alone: bool = False) -> Generator[Stay]:
-        stay = Stay(key, kind)
+        stay = Stay(key, kind, must_be_alone=alone)
         with self._turn:
             if alone:
                 self._whole = None
-                self._line.appendleft(stay)
-            else:
-                self._line.append(stay)
+            self._line.append(stay)
+            self._line.sort(key=lambda waiting: not waiting.must_be_alone)
             self._turn.wait_for(lambda: self._line[0] is stay and self._fits(stay))
-            self._line.popleft()
+            self._line.pop(0)
             self._inside.append(stay)
             if len(self._inside) > 1:
                 for each in self._inside:
@@ -73,9 +77,15 @@ class Room:
         finally:
             with self._turn:
                 self._inside.remove(stay)
-                if stay.is_complete and not stay.was_shared:
+                if stay.seconds > LONGEST_ALONE_TO_SHARE_SECONDS:
+                    self._whole = None
+                if stay.is_complete and not stay.was_shared and stay.peak.card_mib > 0:
                     self._peaks[kind] = stay.peak.highest(self._peaks.get(kind, stay.peak))
                 self._turn.notify_all()
+
+    def share_no_more(self) -> None:
+        with self._turn:
+            self._whole = None
 
     def saw(self, in_use: Memory) -> None:
         with self._turn:
@@ -109,7 +119,10 @@ def ram_of_the_container(cgroups: Path = CGROUPS) -> Ram | None:
         try:
             whole = int((folder / limit).read_text()) // BYTES_PER_MIB
             in_use_mib()
-        except (OSError, ValueError, KeyError):
+            physical = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // BYTES_PER_MIB
+        except UNREADABLE:
+            continue
+        if whole > physical:
             continue
         return Ram(whole, in_use_mib)
     return None

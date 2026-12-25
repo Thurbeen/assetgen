@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -8,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "klein"))
 
 from thurcast_klein.contract.job_result import GpuSample
 
-from thurcast_dense.room import Memory, Room, last_seconds, ram_of_the_container
+from thurcast_dense.room import LONGEST_ALONE_TO_SHARE_SECONDS, Memory, Room, last_seconds, ram_of_the_container
 
 WHOLE = Memory(100, 100)
 SMALL = "small"
@@ -79,12 +80,43 @@ class Rooms(unittest.TestCase):
                     f"{prefix}active_file {4 * mib}\n{prefix}inactive_file {6 * mib}\n"
                 )
                 self.assertIsNone(ram_of_the_container(cgroups))
-                (cgroups / folder / limit).write_text(f"{48 * mib}\n")
+                (cgroups / folder / limit).write_text(f"{40 * mib}\n")
                 ram = ram_of_the_container(cgroups)
                 assert ram is not None
-                self.assertEqual((ram.whole_mib, ram.in_use_mib()), (48, 20))
-                (cgroups / folder / limit).write_text("max\n")
-                self.assertIsNone(ram_of_the_container(cgroups))
+                self.assertEqual((ram.whole_mib, ram.in_use_mib()), (40, 20))
+                for unlimited in ("max", "9223372036854771712"):
+                    (cgroups / folder / limit).write_text(f"{unlimited}\n")
+                    self.assertIsNone(ram_of_the_container(cgroups))
+
+    def test_a_piece_whose_card_was_never_read_does_not_share(self) -> None:
+        self.assertFalse(self.fits_beside(self.room_that_saw({SMALL: Memory(0, 20)}), SMALL, SMALL))
+
+    def test_a_piece_too_long_to_be_made_again_within_its_time_limit_does_not_share(self) -> None:
+        room = Room(WHOLE)
+        for seconds, fits in ((LONGEST_ALONE_TO_SHARE_SECONDS, True), (LONGEST_ALONE_TO_SHARE_SECONDS + 1, False)):
+            with room.held("first", SMALL) as stay:
+                room.saw(Memory(20, 20))
+                stay.seconds = seconds
+                stay.is_complete = True
+            self.assertEqual(self.fits_beside(room, SMALL, SMALL), fits, seconds)
+
+    def test_pieces_made_again_alone_keep_their_order(self) -> None:
+        room = Room(WHOLE)
+        order: list[str] = []
+
+        def enter(key: str) -> None:
+            with room.held(key, SMALL, alone=True):
+                order.append(key)
+
+        again = [threading.Thread(target=enter, args=(key,)) for key in ("one", "two", "three")]
+        with room.held("inside", SMALL):
+            for waiting, thread in enumerate(again, start=1):
+                thread.start()
+                while len(room._line) < waiting:
+                    time.sleep(0.001)
+        for thread in again:
+            thread.join(5)
+        self.assertEqual(order, ["one", "two", "three"])
 
     def test_only_the_last_seconds_of_samples_are_counted(self) -> None:
         def sample(seconds: float) -> GpuSample:
