@@ -74,6 +74,7 @@ A batch names its assets, its stages in order and the workers that run them. Its
 - An asset's `inputs.<stage>` adds an input no stage of the batch produces, such as an image approved in an earlier batch, by `file` and `sha256`. While the file on disk differs, the stage waits.
 - An asset's `brief` keeps what the asset is drawn from, so a later batch starts from the same brief (see [gate 1](image-worker.md#designs-and-gate-1)).
 - An asset's `approved` lists stages of earlier batches (`stage`, `round`) that must stay `approved`; while one is not, the batch waits.
+- A batch's `title` and a stage's `label` are optional names for people. Without a `label` a stage shows its id.
 - `gate` is what a stage's outputs must reach before a later stage uses them: `checks` needs `checked`, `qa` needs `qa-passed`, `owner` needs `approved`.
 - `placement` is `local`, `cpu`, `rented` or `auto`. `cpu` never takes the GPU. `rented` follows [Rented GPUs](rental.md). `auto` runs on the local card when the variant fits and fails the job otherwise: it never rents. Left out, the [pipeline](pipeline.md#the-pipeline-decides-where-a-batch-runs) decides, as it does for the optional `gpu`, `storage`, `parallel` and `timeout_min`.
 - A worker declares the VRAM of each variant; a job picks one with `params.variant`, else `default`. A variant above 0 MiB makes it a GPU job.
@@ -148,7 +149,7 @@ A batch with `stop_after: "<stage>"` runs up to that stage. Once every asset has
 
 Running one stage alone queues a new batch, `<batch>.<asset>.<stage>`, from the newest batch that runs that stage for that asset: that one asset, that stage and the stages it needs, and nothing after it. The stages it needs must already be done in the batch's round, so only that one job runs; otherwise it is refused with the reason the runner would wait, such as `retopo is not produced yet`. A stage already produced in the round is refused too: ask for a redo. The estimate and the warning of the agent cap apply as to any other run (`GET /api/estimate` with `alone=true`).
 
-Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them. A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The estimate and the warning apply as to a stage run alone.
+Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`, with the params of its record in a round (the newest that produced it when no round is given) and the edits laid over them. It starts from the newest batch that could have made the record, one with the same tool, image and pinned files, and prefers one of the record's own round; when none is left in the queue, it starts from the newest batch that runs the stage. A changed param is a new job key, so the job runs into a new round, such as `r1-2`, and the earlier round is not touched. The same params name the job already produced, and are refused: change a param, such as the seed, or ask for a redo. The estimate and the warning apply as to a stage run alone.
 
 ## Provenance in the files
 

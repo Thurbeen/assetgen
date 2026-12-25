@@ -23,6 +23,20 @@
 - While a run works on the store, the answer says `queued` and gives the `batch run` command to use once that run is over.
 - A redo cannot make this model again: fix it where it was made and add the new file with the same command.
 
+## A step of your own
+
+Run your own tool on an asset (reduce a mesh, scale it, fit it, render a comparison) through Thurcast, so that the step is recorded and can be repeated:
+
+`thurcast step run lantern "Reduce to 6 000 triangles" --tool mesh-reduce@0.3.1 --from shape --set triangles=6000 -- mesh-reduce {in} {out}`
+
+- Never write a batch file with a stage named for one use, and never do a step outside and keep your own record of it.
+- `--tool` is the program and its version, as the record will show them. A program you changed needs a new version: the same step on the same files is refused. `--from STEP` gives the newest result of that step, in the folder `{in}/STEP/`. `--input FILE` (repeats) puts a file in `{in}`.
+- The command runs with `{in}` and `{out}` replaced by its two folders. Every file it leaves in `{out}` is a result. It reads each `--set KEY=VALUE` as `THURCAST_SET_KEY`, with KEY and VALUE as you typed them. Name results with letters, digits, `.`, `_` and `-`. Give your scripts by their full path: the command runs in a folder of its own.
+- It runs on this machine's CPU, or with `--gpu` on its GPU, and never rents. `--title TEXT` is the title of the batch, made from the step and the asset when left out. `--kind` is needed only when ASSET is not in the project yet.
+- The result waits for the person's review, and the answer gives the command that approves it. While a run works on the store, or the GPU is in use, the answer says `queued` and gives the `batch run` command.
+- To repeat it with another value: `thurcast batch rerun lantern reduce-to-6-000-triangles --set triangles=3000`, then `thurcast batch run` with the batch it names. The answer of `step run` gives the step's id as `stage`. To compare two values, run it once and rerun it once, then `thurcast asset compare lantern --text`: one step, two versions. A redo runs the same command again, so prefer a rerun with a changed value.
+- A file made outside that cannot be run this way is added with `thurcast asset add-model`, above. It cannot be repeated.
+
 ## Dense shapes on a rented GPU
 
 Stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:

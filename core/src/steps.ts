@@ -458,6 +458,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
                   definition.placement,
                   rentalOf(context.rentals, batch.name, definition.stage),
                 ),
+                ...(definition.label ? { label: definition.label } : {}),
                 needs: definition.needs,
                 ...slotsOf(batch, definition),
               },

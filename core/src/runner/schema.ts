@@ -88,6 +88,7 @@ export const StorageRoot = Type.Enum(["store", "bulk"], {
 const BatchStage = Type.Object(
   {
     stage: Name,
+    label: Type.Optional(Type.String({ minLength: 1, description: "the name shown for the stage; absent: its id" })),
     worker: Type.String(),
     needs: Type.Array(Name, { description: "the earlier stages whose outputs are this stage's inputs" }),
     takes: Type.Optional(
@@ -117,14 +118,12 @@ const PinnedInput = Type.Object(
   { ...closed, description: "a file of the asset's folder, pinned by the sha256 it had when it was chosen" },
 );
 
-const PinnedInputs = Type.Record(
-  Type.String({ pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$" }),
-  PinnedInput,
-  {
-    additionalProperties: false,
-    description: "inputs by name, a relative path in the job's inputs folder",
-  },
-);
+export const INPUT_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$";
+
+const PinnedInputs = Type.Record(Type.String({ pattern: INPUT_PATTERN }), PinnedInput, {
+  additionalProperties: false,
+  description: "inputs by name, a relative path in the job's inputs folder",
+});
 
 const BatchAsset = Type.Object(
   {

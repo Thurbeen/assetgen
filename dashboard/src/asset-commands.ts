@@ -16,15 +16,12 @@ import type { StepFacts } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
 import type { Command } from "./cli.ts";
 import type { Config } from "./config.ts";
+import { wrongUsage } from "./input.ts";
 import { absolute, located } from "./pictures.ts";
-import { newestPicture, Refused } from "./review.ts";
+import { newestPicture } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
 import { type PicturePair, type VersionPictures, versionSheet } from "./sheet.ts";
 import { assetStepsLines, type ComparisonWithSheet, comparisonLines } from "./version-lines.ts";
-
-const wrongUsage = (message: string): never => {
-  throw new Refused(400, message);
-};
 
 type Row = {
   asset: string;
@@ -86,7 +83,7 @@ function pinnedPicture(config: Config, asset: string) {
   return { file: path.slice(asset.length + 1), sha256: sha256Of(readFileSync(fileIn(config.store, path))) };
 }
 
-function kindFor({ config }: Scope, asset: string, asked: string | undefined): string {
+export function kindFor({ config }: Scope, asset: string, asked: string | undefined): string {
   const known = assetList(config).find((row) => row.asset === asset)?.kind;
   if (known && asked && known !== asked) throw new Refusal(`${asset} is of the kind ${known}, not ${asked}`);
   const kind = known || asked || wrongUsage(`${asset} is not in this project yet: name its kind with --kind`);

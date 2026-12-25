@@ -73,25 +73,29 @@ function readResult(dir: string): JobResult | undefined {
   return existsSync(path) ? parseJobResult(readJson(path), path) : undefined;
 }
 
-function logTail(dir: string): string {
+export function logTail(dir: string): string {
   const path = join(dir, WORKER_LOG_FILE);
   return existsSync(path) ? readFileSync(path, "utf8").trim().slice(-ERROR_TAIL_CHARACTERS) : "";
 }
 
 const WITHOUT_A_GPU = { CUDA_VISIBLE_DEVICES: "" };
 
-function spawnAndWait(argv: string[], { dir, signal, cpuOnly }: JobRun): Promise<string> {
+export function spawnAndWait(
+  argv: string[],
+  { dir, signal, cpuOnly }: JobRun,
+  settings: Record<string, string> = {},
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const log = openSync(join(dir, WORKER_LOG_FILE), "w");
     const [command = "", ...rest] = argv;
-    const child = spawn(command, [...rest, join(dir, JOB_FILE)], {
+    const child = spawn(command, rest, {
       cwd: dir,
       stdio: ["ignore", log, log],
       ...(signal ? { signal } : {}),
-      ...(cpuOnly ? { env: { ...process.env, ...WITHOUT_A_GPU } } : {}),
+      env: { ...process.env, ...(cpuOnly ? WITHOUT_A_GPU : {}), ...settings },
     });
     closeSync(log);
-    child.on("error", (error) => reject(new JobFailure(`cannot start the worker ${command}: ${error.message}`)));
+    child.on("error", (error) => reject(new JobFailure(`cannot start ${command}: ${error.message}`)));
     child.on("spawn", () =>
       writeFileSync(join(dir, WORKER_PID_FILE), `${child.pid} ${startTimeOf(child.pid ?? 0) ?? ""}`),
     );
@@ -101,7 +105,7 @@ function spawnAndWait(argv: string[], { dir, signal, cpuOnly }: JobRun): Promise
 
 async function runSubprocess(argv: string[], run: JobRun): Promise<JobResult> {
   const { dir } = run;
-  const ending = await spawnAndWait(argv, run);
+  const ending = await spawnAndWait([...argv, join(dir, JOB_FILE)], run);
   const result = readResult(dir);
   if (result) return result;
   throw new JobFailure(`the worker ended with ${ending} and wrote no ${RESULT_FILE}: ${logTail(dir)}`);

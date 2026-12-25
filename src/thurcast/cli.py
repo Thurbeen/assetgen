@@ -50,6 +50,7 @@ APP_COMMANDS = {
     "batch": ("list", "add", "run", "stop-waiting", "stop", "resume", "stop-after", "only", "rerun-params", "rerun"),
     "pipeline": ("show", "save", "check"),
     "board": ("show",),
+    "step": ("run",),
     "gate": ("list", "pick", "repick", "restore"),
     "review": ("approve", "redo", "pass"),
     "estimate": ("pick", "redo", "only"),
