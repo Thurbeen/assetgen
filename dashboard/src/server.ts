@@ -39,7 +39,7 @@ import { settingsAction } from "./settings.ts";
 import { takeRunStarter } from "../../core/src/run-starter.ts";
 import { startRun } from "./runs.ts";
 import { bulkReviewsWritten } from "./bulk-review.ts";
-import { thumbnail } from "./thumbnail.ts";
+import { smallPicture, versionOf } from "./small-pictures.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
@@ -167,22 +167,22 @@ function sendImage(config: Config, res: ServerResponse, relativePath: string) {
 }
 
 const THUMBNAIL_WIDTHS = [160, 320, 640];
-const THUMBNAILS_KEPT = 4000;
-const THUMBNAIL_MAX_AGE_S = 86400;
-const thumbnails = new Map<string, Buffer>();
 
-function sendThumbnail(config: Config, res: ServerResponse, relativePath: string, width: number) {
+async function sendThumbnail(
+  config: Config,
+  req: IncomingMessage,
+  res: ServerResponse,
+  relativePath: string,
+  width: number,
+) {
   if (!THUMBNAIL_WIDTHS.includes(width))
     return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
   const path = storeImage(config, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
-  const key = `${path}|${statSync(path).mtimeMs}|${width}`;
-  const original = thumbnails.has(key) ? undefined : readFileSync(path);
-  const small = thumbnails.get(key) ?? thumbnail(original as Buffer, width);
-  thumbnails.delete(key);
-  if (small !== original) thumbnails.set(key, small);
-  if (thumbnails.size > THUMBNAILS_KEPT) thumbnails.delete(thumbnails.keys().next().value as string);
-  send(res, 200, "image/png", small, { "Cache-Control": `max-age=${THUMBNAIL_MAX_AGE_S}` });
+  const version = versionOf(path, width);
+  const headers = { ETag: `"${version}"`, "Cache-Control": "no-cache" };
+  if (req.headers["if-none-match"] === headers.ETag) return void res.writeHead(304, headers).end();
+  send(res, 200, "image/png", await smallPicture(path, width, version), headers);
 }
 
 function sharedSnapshot(dashboard: Dashboard, config: Config, device: () => unknown) {
@@ -692,7 +692,13 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       }
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
       if (path.startsWith("/thumb/"))
-        return sendThumbnail(config, res, decodeURIComponent(path.slice(7)), Number(url.searchParams.get("w")));
+        return await sendThumbnail(
+          config,
+          req,
+          res,
+          decodeURIComponent(path.slice(7)),
+          Number(url.searchParams.get("w")),
+        );
       if (sendStatic(res, path)) return;
       send(res, 404, "text/plain", "not found");
     } catch (error) {

@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn, type StdioOptions } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempDir } from "../../core/test/runner/support.ts";
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "server.ts");
 const LISTENING = /dashboard on http:\/\/[^:]+:(\d+)\//;
@@ -14,7 +15,7 @@ export function startDashboard(args: string[] = [], options: DashboardOptions = 
   const stdio: StdioOptions = [options.stdin ?? "ignore", "pipe", "pipe"];
   const server = spawn(process.execPath, [SERVER, "--host", "127.0.0.1", "--port", "0", ...args], {
     stdio,
-    env: options.env ?? process.env,
+    env: { XDG_CACHE_HOME: tempDir("dashboard-cache"), ...(options.env ?? process.env) },
   });
   const output: string[] = [];
   const echo = process.env.DASHBOARD_TEST_LOG ? (chunk: string) => process.stderr.write(chunk) : () => {};

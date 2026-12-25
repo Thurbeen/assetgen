@@ -130,6 +130,7 @@ type Summary = {
   device: boolean;
   counts: Counts;
 };
+type ProjectNames = Pick<Summary, "title" | "projects">;
 type Device = {
   pending?: boolean;
   cpu: { overall: number; cores: number[]; temperature?: number };
@@ -598,6 +599,9 @@ const state = {
   review: undefined as Review | undefined,
   board: undefined as AssetBoard | undefined,
   boardTried: false,
+  summaryTried: false,
+  findingsTried: false,
+  names: undefined as ProjectNames | undefined,
   stepsFailed: false,
   inbox: undefined as Inbox | undefined,
   fleet: undefined as FleetTask[] | undefined,
@@ -892,6 +896,26 @@ async function load(force = false) {
   }
 }
 
+async function loadBoard() {
+  state.board = await getJson<AssetBoard>("/api/board").catch(() => state.board);
+  state.boardTried = true;
+  render();
+}
+
+async function loadReview() {
+  state.review = await getJson<Review>("/api/review");
+  render();
+}
+
+async function loadFindings() {
+  state.findings = await getJson<{ items: Finding[] }>("/api/findings").then(
+    (found) => found.items,
+    () => state.findings,
+  );
+  state.findingsTried = true;
+  render();
+}
+
 async function loadPage(force: boolean) {
   const r = route();
   void loadTimeline(force);
@@ -900,10 +924,13 @@ async function loadPage(force: boolean) {
   if (r === "qa" && (force || !state.findings))
     state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if (ASSET_ROUTES.includes(r)) void loadCapabilities().catch(() => undefined);
-  if (ASSET_ROUTES.includes(r) && (force || !state.board)) {
-    state.board = await getJson<AssetBoard>("/api/board").catch(() => state.board);
-    state.boardTried = true;
-  }
+  const reviewIsShown = IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery";
+  const findingsAreShown = r === "review" || ASSET_ROUTES.includes(r);
+  const listLoaded = Promise.all([
+    ASSET_ROUTES.includes(r) && (force || !state.board) ? loadBoard() : undefined,
+    reviewIsShown && (force || !state.review) ? loadReview() : undefined,
+    findingsAreShown && (force || !state.findings) ? loadFindings() : undefined,
+  ]);
   if (galleryAsset() !== null && (force || !state.steps || !state.stages))
     await Promise.all([
       getJson<StepsReport>("/api/steps").then(
@@ -928,13 +955,7 @@ async function loadPage(force: boolean) {
       },
       () => undefined,
     );
-  if ((IMAGE_REVIEW_ROUTES.includes(r) || r === "gallery") && (force || !state.review))
-    state.review = await getJson<Review>("/api/review");
-  if ((r === "review" || ASSET_ROUTES.includes(r)) && (force || !state.findings))
-    state.findings = await getJson<{ items: Finding[] }>("/api/findings").then(
-      (found) => found.items,
-      () => state.findings,
-    );
+  await listLoaded;
   if (r === "style" && (force || !state.board))
     void getJson<AssetBoard>("/api/board").then(
       (board) => {
@@ -1014,8 +1035,9 @@ function onRoute() {
     state.scrollToRun = run;
     hashToShow = "";
   }
-  load().catch((error) => toast(String(error), "error"));
+  const loaded = load().catch((error) => toast(String(error), "error"));
   render();
+  return loaded;
 }
 
 const IMAGE_REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
@@ -1074,7 +1096,7 @@ const PROJECT_ID = decodeURIComponent(BASE.slice("/p/".length));
 const PROJECT_HUES = [190, 30, 130, 280, 350, 75, 230, 320];
 
 function projectHue(id: string): number {
-  const at = state.summary?.projects.findIndex((p) => p.id === id) ?? -1;
+  const at = allProjects().findIndex((p) => p.id === id);
   return PROJECT_HUES[Math.max(at, 0) % PROJECT_HUES.length] as number;
 }
 
@@ -1111,17 +1133,20 @@ function projectShelf(id: string): string {
     .join("")}</span>`;
 }
 
+const thisProject = () => state.summary?.project ?? state.names?.projects.find((p) => p.id === PROJECT_ID);
+const allProjects = () => (state.summary ?? state.names)?.projects ?? [];
+
 function projectSwitcher(): string {
-  const summary = state.summary;
-  if (!summary) return "";
+  const shown = thisProject();
+  if (!shown) return "";
   const samePage = `${routeHref(route()).slice(BASE.length)}${location.hash}`;
-  const projects = summary.projects
+  const projects = allProjects()
     .map(
       (p) =>
-        `<li><a href="/p/${encodeURIComponent(p.id)}${samePage}"${p.id === summary.project.id ? ` aria-current="true"` : ""}>${markOf(p)}<span class="switcher-name"><b>${esc(p.name)}</b>${projectCounts(p.id)}</span>${projectShelf(p.id)}</a></li>`,
+        `<li><a href="/p/${encodeURIComponent(p.id)}${samePage}"${p.id === shown.id ? ` aria-current="true"` : ""}>${markOf(p)}<span class="switcher-name"><b>${esc(p.name)}</b>${projectCounts(p.id)}</span>${projectShelf(p.id)}</a></li>`,
     )
     .join("");
-  return `<details class="switcher"${state.switcherOpen ? " open" : ""}><summary id="project-switcher" aria-label="Project: ${esc(summary.project.name)}. Switch project">${projectChip(summary.project.id)}<b>${esc(summary.project.name)}</b><span class="switcher-caret" aria-hidden="true">▾</span></summary>
+  return `<details class="switcher"${state.switcherOpen ? " open" : ""}><summary id="project-switcher" aria-label="Project: ${esc(shown.name)}. Switch project">${projectChip(shown.id)}<b>${esc(shown.name)}</b><span class="switcher-caret" aria-hidden="true">▾</span></summary>
     <ul class="switcher-list">${projects}<li><a href="/welcome" data-wizard><span class="project-mark is-new" aria-hidden="true">+</span><span class="switcher-name"><b>New project</b></span></a></li></ul></details>`;
 }
 
@@ -1164,7 +1189,7 @@ function primaryLink(item: NavItem, here: Route): string {
 }
 
 function projectMark(): string {
-  const project = state.summary?.project;
+  const project = thisProject();
   return project ? markOf(project) : "";
 }
 
@@ -1376,14 +1401,15 @@ function render() {
   const r = route();
   app.classList.toggle("review-page", reviewing());
   regions.main.setAttribute("aria-label", routeLabel(r));
-  if (state.summary)
-    document.documentElement.style.setProperty("--chip-hue", String(projectHue(state.summary.project.id)));
+  const project = thisProject();
+  if (project) document.documentElement.style.setProperty("--chip-hue", String(projectHue(project.id)));
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   const keep = dockFocus();
   const keepTurntable = turntableFocused();
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
-  patch(regions.main, views[r]());
+  const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
+  patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
@@ -1401,7 +1427,7 @@ function render() {
   showHash();
   refreshAgo();
   if (reviewing()) updateTagHints();
-  document.title = `${titleCounts()}${[routeLabel(r), state.summary?.project.name ?? "", state.summary?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
+  document.title = `${titleCounts()}${[routeLabel(r), project?.name ?? "", (state.summary ?? state.names)?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
 }
 
 function sparkPath(values: number[], width: number, height: number): { line: string; area: string } {
@@ -2019,23 +2045,25 @@ function kindSelect(): string {
     .join("")}</select>`;
 }
 
+const knowsTheFindings = () => state.findings !== undefined || state.findingsTried;
+
 function assetFilters(every: Asset[], total: number): string {
   const f = filters();
-  const count = (pred: (a: Asset) => boolean) => every.filter(pred).length;
+  const count = (pred: (a: Asset) => boolean) => (state.review ? every.filter(pred).length : "…");
   const chosen =
     ["status", "qa"].filter((key) => f.get(key)).length +
     (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0) +
     (f.get("state") === FOLDED_STATE ? 1 : 0);
   return `<div class="filters assets-bar">
-    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${total} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
+    <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="${state.review ? `Search ${total} assets` : "Search assets"}" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
     ${kindSelect()}
     ${stateSegments()}
-    <details class="fold asset-more-filters"${chosen ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
+    <details class="fold asset-more-filters" data-keep-open="asset-filters"${chosen || state.openFolds.has("asset-filters") ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
     <div class="filter-row" role="group" aria-label="More states">${stateButton(FOLDED_STATE, CHIP_LABEL[FOLDED_STATE], "chip")}</div>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
     ${(Object.keys(STATUS_LABEL) as AssetStatus[]).map((key) => `<button class="chip" aria-pressed="${(f.get("status") ?? PRESET_STATUS[route()]) === key}" data-filter="status" data-value="${key}">${STATUS_LABEL[key]} ${count((a) => a.status === key)}</button>`).join("")}</div>
     <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status">
-    ${(Object.keys(QA_LABEL) as QaStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("qa") === key}" data-filter="qa" data-value="${key}">${QA_LABEL[key]} ${count((a) => a.qa === key)}</button>`).join("")}</div>
+    ${(Object.keys(QA_LABEL) as QaStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("qa") === key}" data-filter="qa" data-value="${key}">${QA_LABEL[key]} ${knowsTheFindings() ? count((a) => a.qa === key) : "…"}</button>`).join("")}</div>
     </details>
   </div>`;
 }
@@ -2148,21 +2176,27 @@ function nothingOfType(type: ResultType, counts: TypeCounts): string {
 }
 
 function galleryView(): string {
-  if (!state.review) return `${head()}${waitingFor("gallery", "Loading every asset…")}`;
+  const type = shownType();
+  const every = assetTiles();
+  const tiles = every.filter(({ asset }) => typesOf(asset).includes(type));
+  const needsTheReview = !tiles.length && (type === "2d" || hasAModel());
+  const needsTheFindings = !tiles.length && filters().has("qa");
+  if (
+    (!state.board && !state.boardTried) ||
+    (!state.review && needsTheReview) ||
+    (!knowsTheFindings() && needsTheFindings)
+  )
+    return `${head()}${waitingFor("gallery", "Loading every asset…")}`;
   const names = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)]);
-  if (names.size === 0 && state.boardTried)
+  if (names.size === 0 && !state.board) return `${head()}${waitingFor("alert", "The assets could not be read.")}`;
+  if (names.size === 0 && state.review)
     return `${head(NEW_ASSET)}${emptyState(
       "gallery",
       "No assets yet",
       "This project has no asset: create one here, or list the ones you want in a batch and start a run.",
       { label: "Start a run", href: ROUTE_PATH.workflow },
     )}`;
-  const type = shownType();
-  if (type === "3d" && !state.board && !state.boardTried)
-    return `${head()}${waitingFor("gallery", "Loading the 3D models…")}`;
   const total = [...names].filter((asset) => typesOf(asset).includes(type)).length;
-  const every = assetTiles();
-  const tiles = every.filter(({ asset }) => typesOf(asset).includes(type));
   const counts = countTypes(every.flatMap(({ asset }) => typesOf(asset)));
   const shown = tiles.slice(0, assetsShown);
   const more = tiles.length - shown.length;
@@ -2178,8 +2212,8 @@ function galleryView(): string {
     state.timelineOf === galleryAsset() &&
     typeof state.timeline === "object" &&
     allAssets().some((a) => a.asset === galleryAsset());
-  return `${head(`<span class="sr-only" role="status">${tiles.length} of ${total} assets shown</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
-  ${typeTabs(type, counts, typeHref)}
+  return `${head(`<span class="sr-only" role="status">${state.review ? `${tiles.length} of ${total} assets shown` : "Loading the rest of the assets"}</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
+  ${typeTabs(type, state.review ? counts : { "3d": counts["3d"] }, typeHref)}
   ${assetFilters(allAssets(), total)}
   <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
 }
@@ -3715,6 +3749,7 @@ window.addEventListener("pageshow", (event) => {
 });
 
 function connect() {
+  liveSource?.close();
   const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
@@ -3729,7 +3764,9 @@ function connect() {
     state.monitor = monitor;
     state.live = true;
     state.lastUpdate = Date.now();
-    const changed = !before || JSON.stringify(before) !== JSON.stringify(summary.counts);
+    const changed = before
+      ? JSON.stringify(before) !== JSON.stringify(summary.counts)
+      : !pageLoaded && loadsInFlight === 0;
     if (changed) {
       const r = route();
       const composing = document.activeElement instanceof HTMLTextAreaElement;
@@ -3863,17 +3900,50 @@ setInterval(() => {
 }, FLEET_REFRESH_MS);
 
 if (sectionPath() === "/") history.replaceState(null, "", ROUTE_PATH.workflow);
-Promise.all([fetch("/icons.svg").then((res) => res.text()), getJson<Summary>("/api/summary")]).then(
-  ([sprite, summary]) => {
-    const holder = document.createElement("div");
-    holder.hidden = true;
-    holder.innerHTML = sprite;
-    document.body.prepend(holder);
-    state.summary = summary;
-    onRoute();
-  },
-);
-connect();
+const LONGEST_WAIT_FOR_PICTURES_MS = 3000;
+
+function picturesInViewDrawn() {
+  const inView = [...document.images].filter((image) => image.getBoundingClientRect().top < innerHeight);
+  return Promise.race([
+    Promise.allSettled(inView.map((image) => image.decode())),
+    new Promise((resolve) => setTimeout(resolve, LONGEST_WAIT_FOR_PICTURES_MS)),
+  ]);
+}
+
+async function addIcons() {
+  const holder = document.createElement("div");
+  holder.hidden = true;
+  holder.innerHTML = await fetch("/icons.svg").then((res) => res.text());
+  document.body.prepend(holder);
+}
+
+async function loadSummary() {
+  state.summary = await getJson<Summary>("/api/summary").catch(() => state.summary);
+  state.summaryTried = true;
+}
+
+async function loadNames() {
+  state.names = await getJson<ProjectNames>("/api/projects");
+  render();
+}
+
+async function startWithTheList() {
+  addIcons().catch(() => undefined);
+  loadNames().catch(() => undefined);
+  await onRoute();
+  await picturesInViewDrawn();
+  await loadSummary();
+  if (onAssetGrid()) await load(true).catch(() => undefined);
+  else onRoute();
+  connect();
+}
+
+function start() {
+  if (onAssetGrid()) return startWithTheList();
+  connect();
+  return Promise.all([addIcons().catch(() => undefined), loadSummary()]).then(onRoute);
+}
+queueMicrotask(start);
 reportUnconfirmed().catch(() => undefined);
 
 function applyChanges(colours: Swatch[], accents: { name: string; hex: string }[], changes: Change[]) {
