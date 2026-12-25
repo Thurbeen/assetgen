@@ -36,6 +36,7 @@ describe("a held batch of dense shapes, in a browser", { skip: chromium ? false 
       project: "Fixture",
       pictures: [{ id: "lantern", kind: "prop", input: "picture.png", pin }],
       seeds: [1],
+      models: ["trellis-2", "direct3d-v3"],
       resolution: 1536,
       triangles: 200_000,
       revision: "0123456789abcdef0123456789abcdef01234567",

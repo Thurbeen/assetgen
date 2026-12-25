@@ -63,11 +63,13 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      when absent. The model's own rewriter expands each prompt first;
                      --as-written draws them as they are. --hold queues it stopped: nothing
                      runs until it is released, by resume or on the Pipeline page
-  dense queue --project FILE --list FILE [--seeds N,N] [--resolution 1024|1536]
-              [--triangles N] [--gpu TYPE] [--max-cost USD] [--revision SHA] [--hold]
+  dense queue --project FILE --list FILE [--seeds N,N] [--models NAME,NAME]
+              [--resolution 1024|1536] [--triangles N] [--gpu TYPE] [--max-cost USD]
+              [--revision SHA] [--hold]
                      queue one rented batch of dense 3D shapes, one per picture of the list
-                     and seed, with TRELLIS.2 then Direct3D-V3. docs/dense-shapes.md has the
-                     list format and the defaults; --hold and --revision as for final queue
+                     and seed, with TRELLIS.2 then Direct3D-V3; --models trellis-2 leaves
+                     out the second. docs/dense-shapes.md has the list format and the
+                     defaults; --hold and --revision as for final queue
   final report --batch NAME
                      each final image with its preview, seed, reviewer and measured cost
   gate-2 approve ASSET ROUND TEMPLATE --seed N [--by NAME]
@@ -125,6 +127,7 @@ function options() {
         "max-cost": { type: "string" },
         list: { type: "string" },
         seeds: { type: "string" },
+        models: { type: "string" },
         resolution: { type: "string" },
         triangles: { type: "string" },
         revision: { type: "string" },

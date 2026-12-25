@@ -23,9 +23,10 @@
 
 ## Dense shapes on a rented GPU
 
-Two stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
+Stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
 
 - `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`.
+- Two models run for each picture and seed: TRELLIS.2, then Direct3D-V3, which refines the shape and has no texture. Add `--models trellis-2` when the models are reduced afterwards: the second one then adds cost and nothing visible.
 - `thurcast batch run BATCH --dry-run --text` prints the projected cost. Give it to the person: releasing and starting it is their decision, as for final images in [images.md](images.md).
 
 ## One asset in a work folder, without a project

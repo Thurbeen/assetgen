@@ -221,7 +221,7 @@ export const CAPABILITIES: Capability[] = [
   ),
   entry("pipeline.dense", "pipeline", "Make dense 3D shapes from pictures on a rented GPU", {
     core: [
-      "dense queue --project FILE --list FILE [--seeds N,N] [--resolution 1024|1536] [--triangles N] [--gpu TYPE] [--max-cost USD] [--revision SHA] [--hold]",
+      "dense queue --project FILE --list FILE [--seeds N,N] [--models NAME,NAME] [--resolution 1024|1536] [--triangles N] [--gpu TYPE] [--max-cost USD] [--revision SHA] [--hold]",
     ],
     limit: AGENT_CAP,
   }),

@@ -1,6 +1,6 @@
 # Dense shapes on a rented GPU
 
-`dense queue` turns up to ten pictures into detailed 3D meshes with two models that an 8 GB card cannot hold, on one GPU rented for the batch. TRELLIS.2 makes a textured mesh. Direct3D-V3 then refines its shape, and has no texture.
+`dense queue` turns up to ten pictures into detailed 3D meshes with models that an 8 GB card cannot hold, on one GPU rented for the batch. TRELLIS.2 makes a textured mesh. Direct3D-V3 then refines its shape, and has no texture. `--models trellis-2` leaves out the second.
 
 ```mermaid
 flowchart LR
@@ -25,12 +25,15 @@ node src/cli.ts run --dry-run --store ~/assets --batch dense-1
 
 | Option | Default |
 | --- | --- |
-| `--seeds` | `1`. Every picture is made once per seed, with both models. |
+| `--seeds` | `1`. Every picture is made once per seed, with each model. |
+| `--models` | `trellis-2,direct3d-v3`, or `trellis-2`. `direct3d-v3` alone is refused: it needs the coarse mesh of TRELLIS.2. |
 | `--resolution` | `1536`, or `1024` |
 | `--triangles` | `200000`, the most the reduced meshes have |
 | `--gpu` | `NVIDIA A40`, 48 GB |
 | `--max-cost` | `2` USD |
 | `--revision` | the pushed commit of this checkout; the machine runs the worker of that commit |
+
+Use `--models trellis-2` for models that are reduced afterwards. In the [measured run](#time-and-cost) Direct3D-V3 took 54% of the job time and added nothing visible to them. The batch then has one job per picture and seed, and the machine does not download the files of Direct3D-V3.
 
 A job that does not fit in the GPU's memory fails, and names the resolution and the step. It is never drawn at a lower resolution instead.
 
@@ -51,7 +54,7 @@ For another try at a shape, queue another seed. A redo runs the same seed again,
 
 ## What comes home
 
-The two models are two stages, so each can be judged alone and a failed refinement keeps the first mesh.
+Each model is a stage of its own, so each can be judged alone and a failed refinement keeps the first mesh.
 
 | File | `trellis-2-seed-N` | `direct3d-v3-seed-N` |
 | --- | --- | --- |
@@ -68,11 +71,29 @@ Each record's params hold the model, its repository and revision, the licence, t
 
 ## Time and cost
 
-The projection is 900 s to start plus 350 s per job, and a picture with one seed is two jobs. Three pictures with two seeds are 12 jobs, 5100 s, $0.84 on an A40 at $0.59 per hour.
+The projection is 900 s to start plus 350 s per job, and a picture with one seed is two jobs, or one with `--models trellis-2`. On an A40 at $0.59 per hour, three pictures with two seeds are:
 
-The 350 s are not measured. 300 s is an allowance: the authors of TRELLIS.2 report 60 s at 1536 on an H100, an A40 is several times slower, and loading, reducing and baking come on top. 50 s is the transfer home of 400 MB per job at 8 MB/s. After a first run, `measurement.json` and `thurcast rentals` have the real numbers.
+| `--models` | Jobs | Projected time | Projected cost |
+| --- | --- | --- | --- |
+| both, the default | 12 | 5100 s | $0.84 |
+| `trellis-2` | 6 | 3000 s | $0.49 |
 
-One job may take 2700 s, because the first job of each model also downloads its files, 25.5 GB in all. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, such as ten pictures with two seeds, needs a second run for the rest.
+One run of 12 jobs with both models was measured, on one A40 at resolution 1536 and 200,000 triangles:
+
+| Measured | |
+| --- | --- |
+| Billed, in all | 4468 s |
+| Start of the machine | 59 s |
+| Loading the models | 148 s |
+| Waiting for transfers | 500 s |
+| Idle | 383 s |
+| One TRELLIS.2 job, from running to produced, with its transfer | 240 to 536 s |
+| One Direct3D-V3 job, the same | 301 to 557 s |
+| Peak GPU memory | 18 to 28 GB |
+
+The projection for that run is 5100 s, 632 s above what was billed. The 350 s alone are below the 372 s billed per job; the 900 s to start cover the difference. A batch with TRELLIS.2 alone has not been measured. After a run, `measurement.json` and `thurcast rentals` have its own numbers.
+
+One job may take 2700 s, because the first job of each model also downloads its files, 25.5 GB in all for both. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, such as ten pictures with two seeds and both models, needs a second run for the rest.
 
 ## Models and licences
 
@@ -100,4 +121,4 @@ Left out on purpose:
 
 `workers/dense/thurcast_dense/graph.py` builds both workflows. `comfy_nodes.json` beside it is the interface of the nodes they use, read from the pinned ComfyUI, and `just dense` checks every node, input, option and link against it. After a change of the pinned commit or of a workflow, `just dense-comfyui` posts the workflows to the real ComfyUI on the CPU, with empty model files, and writes that interface again. It installs 6 GB and downloads no model.
 
-Only a rented run shows whether 1536 fits in 48 GB, how long a job takes and how good the meshes are.
+Only a rented run shows how long a job takes, how much GPU memory it needs and how good the meshes are.
