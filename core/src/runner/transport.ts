@@ -14,14 +14,14 @@ import {
 import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, parseJobResult } from "../documents.ts";
 import { readJson } from "../store.ts";
 import { IN_PROCESS_STAGES } from "../stages/index.ts";
 import { envVar } from "../compat.ts";
-import { own } from "./files.ts";
+import { own, writeJsonAtomic } from "./files.ts";
 import type { Batch, Worker } from "./schema.ts";
 
 export const JOB_FILE = "job.json";
@@ -36,6 +36,7 @@ const ZOMBIE = "Z";
 
 export class JobFailure extends Error {}
 export class JobOverdue extends JobFailure {}
+export class MachineSilent extends JobFailure {}
 
 export type JobRun = {
   dir: string;
@@ -46,6 +47,7 @@ export type JobRun = {
   longestSeconds?: number;
   sentOnlyHere?: boolean;
   cpuOnly?: boolean;
+  answers?: Answers;
 };
 
 function startTimeOf(pid: number): string | undefined {
@@ -116,34 +118,116 @@ type Answer = { status: number; body: string };
 const REQUEST_ATTEMPTS = 5;
 const REQUEST_RETRY_PAUSE_MS = 200;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-const SLOWEST_UPLOAD_BYTES_PER_MS = 100;
 
 const requestTimeoutMs = () => Number(envVar(process.env, "REQUEST_TIMEOUT_MS")) || DEFAULT_REQUEST_TIMEOUT_MS;
 
 const withinMs = (limitMs: number, signal?: AbortSignal) =>
   AbortSignal.any([AbortSignal.timeout(Math.ceil(limitMs)), ...(signal ? [signal] : [])]);
 
-type Sending = Pick<JobRun, "signal" | "sentOnlyHere">;
+const PROGRESS_FILE = "progress.json";
+const NO_ANSWER = "no answer from the machine";
+const SILENCES_SHOWN_PER_LIMIT = 3;
 
-type Asked = { signal?: AbortSignal | undefined; init?: RequestInit; arrived?: () => Promise<boolean> };
+type Progress = { message: string; step?: number; total?: number; unit?: "inputs" | "outputs" };
 
-async function answerOf(url: string, { signal, init }: Asked): Promise<Answer> {
+export type Answers = {
+  say: (progress: Progress) => void;
+  heard: () => void;
+  allowLonger: (extraMs: number) => void;
+  end: () => void;
+};
+
+export function followAnswers(dir: string, pollMs: number): Answers {
+  let doing: (Progress & { since: string }) | undefined;
+  let heardAt = new Date();
+  let isSilent = false;
+  const show = () => {
+    const shown = isSilent ? { ...doing, message: NO_ANSWER, silent_since: heardAt.toISOString() } : doing;
+    try {
+      writeJsonAtomic(join(dir, PROGRESS_FILE), shown);
+    } catch {
+      return;
+    }
+  };
+  let silence: NodeJS.Timeout | undefined;
+  const allowLonger = (extraMs: number) => {
+    clearTimeout(silence);
+    silence = setTimeout(
+      () => {
+        isSilent = true;
+        show();
+      },
+      pollMs + requestTimeoutMs() / SILENCES_SHOWN_PER_LIMIT + extraMs,
+    );
+  };
+  allowLonger(0);
+  return {
+    say(progress) {
+      if (progress.message === doing?.message) return;
+      doing = { ...progress, since: new Date().toISOString() };
+      show();
+    },
+    heard() {
+      heardAt = new Date();
+      allowLonger(0);
+      if (!isSilent) return;
+      isSilent = false;
+      show();
+    },
+    allowLonger,
+    end: () => clearTimeout(silence),
+  };
+}
+
+export const WORKS_ON_THE_JOB = "the machine has its inputs and works on the job";
+
+const MESSAGE_OF_PHASE: Record<string, string> = {
+  load: "preparing the model on the machine",
+  compute: "drawing on the machine",
+  io: "writing the files on the machine",
+};
+
+function messageOf(running: string): string {
+  try {
+    const { phase } = JSON.parse(running) as { phase?: unknown };
+    return (typeof phase === "string" && own(MESSAGE_OF_PHASE, phase)) || WORKS_ON_THE_JOB;
+  } catch {
+    return WORKS_ON_THE_JOB;
+  }
+}
+
+type Sending = Pick<JobRun, "signal" | "sentOnlyHere" | "answers">;
+
+type Asked = {
+  answers?: Answers | undefined;
+  signal?: AbortSignal | undefined;
+  init?: RequestInit;
+  arrived?: () => Promise<boolean>;
+};
+
+async function answerOf(url: string, { signal, init, answers }: Asked): Promise<Answer> {
   const response = await fetch(url, { ...init, signal: withinMs(requestTimeoutMs(), signal) });
-  return { status: response.status, body: await response.text() };
+  const answer = { status: response.status, body: await response.text() };
+  answers?.heard();
+  return answer;
+}
+
+const isTimeout = (error: unknown) => error instanceof Error && error.name === "TimeoutError";
+
+function causeOf(error: unknown): string {
+  const cause = (error as Error).cause;
+  return cause instanceof Error ? cause.message : (error as Error).message;
 }
 
 async function request(url: string, asked: Asked = {}): Promise<Answer> {
-  const because = (error: unknown) => {
-    const cause = (error as Error).cause;
-    return cause instanceof Error ? cause.message : (error as Error).message;
-  };
   for (let attempt = 1; ; attempt += 1) {
     try {
       if (attempt > 1 && (await asked.arrived?.())) return { status: 202, body: "" };
       return await answerOf(url, asked);
     } catch (error) {
-      if (asked.signal?.aborted || attempt === REQUEST_ATTEMPTS)
-        throw new JobFailure(`cannot reach the worker at ${url}: ${because(error)}`);
+      const said = `cannot reach the worker at ${url}: ${causeOf(error)}`;
+      if (asked.signal?.aborted) throw new JobFailure(said);
+      if (attempt === REQUEST_ATTEMPTS) throw isTimeout(error) ? new MachineSilent(said) : new JobFailure(said);
     }
     await sleep(REQUEST_RETRY_PAUSE_MS * attempt);
   }
@@ -153,19 +237,20 @@ const jobsUrl = (url: string) => `${url.replace(/\/+$/, "")}/jobs`;
 
 const tail = (text: string) => text.slice(-ERROR_TAIL_CHARACTERS);
 
+type Followed = Pick<JobRun, "signal" | "longestSeconds" | "answers">;
+
 async function pollHttp(
   url: string,
   pollMs: number,
   job: Job,
   unknownIsAnAnswer: boolean,
-  signal?: AbortSignal,
-  longestSeconds = Number.POSITIVE_INFINITY,
+  { signal, longestSeconds = Number.POSITIVE_INFINITY, answers }: Followed = {},
 ): Promise<JobResult | undefined> {
   const overdueAt = Date.now() + longestSeconds * 1000;
   const resultUrl = `${jobsUrl(url)}/${job.job_key}`;
   for (;;) {
     if (signal?.aborted) throw new JobFailure(`the wait for ${resultUrl} was given up`);
-    const polled = await request(resultUrl, { signal });
+    const polled = await request(resultUrl, { signal, answers });
     if (polled.status === 404 && unknownIsAnAnswer) return undefined;
     if (polled.status === 200) {
       try {
@@ -176,22 +261,29 @@ async function pollHttp(
       }
     }
     if (polled.status !== 202) throw new JobFailure(`GET ${resultUrl} answered ${polled.status}: ${tail(polled.body)}`);
+    answers?.say({ message: messageOf(polled.body) });
     if (Date.now() >= overdueAt) throw new JobOverdue(`the job did not end within ${longestSeconds} s`);
     await sleep(pollMs, undefined, signal ? { signal } : {}).catch(() => undefined);
   }
 }
 
-async function hasAnyOf(url: string, jobs: Job[], { signal, sentOnlyHere }: Sending = {}): Promise<boolean> {
+async function hasAnyOf(url: string, jobs: Job[], { signal, sentOnlyHere, answers }: Sending = {}): Promise<boolean> {
   for (const job of jobs) {
-    const { status } = await answerOf(`${jobsUrl(url)}/${job.job_key}`, { signal });
+    const { status } = await answerOf(`${jobsUrl(url)}/${job.job_key}`, { signal, answers });
     if (status === 202 || (status === 200 && sentOnlyHere)) return true;
   }
   return false;
 }
 
-const postJson = async (url: string, body: unknown, arrived: () => Promise<boolean>, signal?: AbortSignal) => {
+const postJson = async (
+  url: string,
+  body: unknown,
+  arrived: () => Promise<boolean>,
+  { signal, answers }: Sending = {},
+) => {
   const posted = await request(url, {
     signal,
+    answers,
     arrived,
     init: { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
   });
@@ -205,9 +297,9 @@ export async function resultOverHttp(
   url: string,
   pollMs: number,
   job: Job,
-  { signal, longestSeconds }: Pick<JobRun, "signal" | "longestSeconds"> = {},
+  followed: Followed = {},
 ): Promise<JobResult> {
-  const result = await pollHttp(url, pollMs, job, false, signal, longestSeconds);
+  const result = await pollHttp(url, pollMs, job, false, followed);
   if (!result) throw new JobFailure(`GET ${jobsUrl(url)}/${job.job_key} gave no result`);
   return result;
 }
@@ -262,16 +354,15 @@ export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): P
   if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
   const sent = alreadySent
     ? Promise.resolve()
-    : postJson(jobsUrl(transport.url), run.job, () => hasAnyOf(transport.url, [run.job], run), run.signal);
+    : postJson(jobsUrl(transport.url), run.job, () => hasAnyOf(transport.url, [run.job], run), run);
   return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run));
 }
 
 export const TRANSFER_ATTEMPTS = 3;
-const PROGRESS_FILE = "progress.json";
-
 export type Transferred = { files: number; bytes: number; retries: number };
 
-type Fetched = { sha256: string; bytes: number } | { problem: string };
+type Moved = { sha256: string; bytes: number } | { problem: string };
+type Broken = { broken: string; isSilent: boolean };
 
 function hashing(onChunk: () => void): {
   hash: ReturnType<typeof createHash>;
@@ -291,33 +382,122 @@ function hashing(onChunk: () => void): {
   return { hash, counted, through };
 }
 
-async function fetchOutput(
-  url: string,
-  jobKey: string,
-  file: string,
-  part: string,
-  signal?: AbortSignal,
-): Promise<Fetched> {
+const encodedPath = (file: string) => file.split("/").map(encodeURIComponent).join("/");
+
+const isOfThisComputersDisk = (error: unknown): error is NodeJS.ErrnoException =>
+  error instanceof Error && "syscall" in error;
+
+async function whileBytesMove<Result>(
+  { signal, answers }: JobRun,
+  transfer: (signal: AbortSignal, moved: () => void, allowLonger: (extraMs: number) => void) => Promise<Result>,
+): Promise<Result | Broken | { problem: string }> {
+  const limitMs = requestTimeoutMs();
   const silent = new AbortController();
-  const silence = setTimeout(() => silent.abort(new Error("the worker went silent")), requestTimeoutMs());
+  let silence: NodeJS.Timeout | undefined;
+  let isOver = false;
+  const allow = (ms: number) => {
+    clearTimeout(silence);
+    silence = setTimeout(() => silent.abort(new Error(`no answer for ${Math.round(ms) / 1000} s`)), ms);
+  };
+  const moved = () => {
+    if (isOver) return;
+    allow(limitMs);
+    answers?.heard();
+  };
+  const allowLonger = (extraMs: number) => {
+    if (isOver) return;
+    allow(limitMs + extraMs);
+    answers?.allowLonger(extraMs);
+  };
+  allow(limitMs);
   try {
-    const response = await fetch(`${jobsUrl(url)}/${jobKey}/outputs/${encodedPath(file)}`, {
-      signal: AbortSignal.any([silent.signal, ...(signal ? [signal] : [])]),
-    });
-    if (!response.ok || !response.body) return { problem: `the worker answered ${response.status}` };
-    const { hash, counted, through } = hashing(() => silence.refresh());
-    await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), through, createWriteStream(part));
-    return { sha256: hash.digest("hex"), bytes: counted.bytes };
+    return await transfer(AbortSignal.any([silent.signal, ...(signal ? [signal] : [])]), moved, allowLonger);
   } catch (error) {
-    if (signal?.aborted) throw new JobFailure(`the transfer of the output ${file} was given up`);
-    return { problem: `the transfer broke: ${(error as Error).message}` };
+    if (isOfThisComputersDisk(error)) throw new JobFailure(`a transfer stopped on this computer: ${error.message}`);
+    if (error instanceof SyntaxError) return { problem: `the worker's answer is not JSON: ${error.message}` };
+    const isSilent = silent.signal.aborted;
+    return { broken: isSilent ? (silent.signal.reason as Error).message : causeOf(error), isSilent };
   } finally {
+    isOver = true;
     clearTimeout(silence);
   }
 }
 
-function showTransfer(dir: string, message: string, done: number, total: number, unit: "inputs" | "outputs") {
-  writeFileSync(join(dir, PROGRESS_FILE), JSON.stringify({ step: done, total, unit, message }));
+const fetchOutput = (url: string, run: JobRun, file: string, part: string) =>
+  whileBytesMove<Moved>(run, async (signal, moved) => {
+    const response = await fetch(`${jobsUrl(url)}/${run.job.job_key}/outputs/${encodedPath(file)}`, { signal });
+    moved();
+    if (!response.ok || !response.body) return { problem: `the worker answered ${response.status}` };
+    const { hash, counted, through } = hashing(moved);
+    await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), through, createWriteStream(part));
+    return { sha256: hash.digest("hex"), bytes: counted.bytes };
+  });
+
+const UPLOAD_CHUNK_BYTES = 65_536;
+const LARGEST_SOCKET_BUFFER_BYTES = 4 * 1024 * 1024;
+const SLOWEST_UPLOAD_BYTES_PER_MS = 50;
+
+const timeToDrain = (bytes: number) => Math.min(bytes, LARGEST_SOCKET_BUFFER_BYTES) / SLOWEST_UPLOAD_BYTES_PER_MS;
+
+async function* chunksOf(bytes: Buffer, moved: () => void, allowLonger: (extraMs: number) => void) {
+  for (let at = 0; at < bytes.length; at += UPLOAD_CHUNK_BYTES) {
+    if (at > LARGEST_SOCKET_BUFFER_BYTES) moved();
+    if (at + UPLOAD_CHUNK_BYTES >= bytes.length) allowLonger(timeToDrain(bytes.length));
+    yield bytes.subarray(at, at + UPLOAD_CHUNK_BYTES);
+  }
+}
+
+const sendInput = (url: string, run: JobRun, name: string, from: string) =>
+  whileBytesMove<Moved>(run, async (signal, moved, allowLonger) => {
+    const bytes = readFileSync(from);
+    const streamed: RequestInit & { duplex: "half" } = {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream", "content-length": String(bytes.length) },
+      body: NodeReadableStream.from(chunksOf(bytes, moved, allowLonger)) as RequestInit["body"] & object,
+      duplex: "half",
+      signal,
+    };
+    const response = await fetch(`${jobsUrl(url)}/${run.job.job_key}/inputs/${encodedPath(name)}`, streamed);
+    moved();
+    const answered = await response.text();
+    if (!response.ok) return { problem: `the worker answered ${response.status}: ${tail(answered)}` };
+    const kept = JSON.parse(answered) as { sha256?: unknown; bytes?: unknown };
+    if (typeof kept.sha256 !== "string" || typeof kept.bytes !== "number")
+      return { problem: `the worker answered a body with no sha256 and bytes: ${tail(answered)}` };
+    return { sha256: kept.sha256, bytes: kept.bytes };
+  });
+
+type Transfer = {
+  doing: string;
+  sha256: string;
+  attempt: () => Promise<Moved | Broken>;
+  notWhole: (problem: string) => string;
+};
+
+async function transferWhole(
+  { doing, sha256, attempt, notWhole }: Transfer,
+  { signal }: JobRun,
+  retryPauseMs: number,
+  transferred: Transferred,
+): Promise<void> {
+  let hasStalled = false;
+  for (let tries = 1; ; tries += 1) {
+    const moved = await attempt();
+    hasStalled ||= "broken" in moved && moved.isSilent;
+    if (signal?.aborted) throw new JobFailure(`${doing} was given up`);
+    if ("sha256" in moved && moved.sha256 === sha256) {
+      transferred.files += 1;
+      transferred.bytes += moved.bytes;
+      return;
+    }
+    if (tries === TRANSFER_ATTEMPTS) {
+      if ("broken" in moved)
+        throw new (hasStalled ? MachineSilent : JobFailure)(`${doing} stopped ${tries} times: ${moved.broken}`);
+      throw new JobFailure(notWhole("problem" in moved ? moved.problem : `it arrived as ${moved.sha256}`));
+    }
+    transferred.retries += 1;
+    await sleep(retryPauseMs * tries, undefined, signal ? { signal } : {}).catch(() => undefined);
+  }
 }
 
 export async function transferOutputs(
@@ -330,64 +510,24 @@ export async function transferOutputs(
   if (result.status !== "ok") return;
   const outputs = Object.entries(result.outputs);
   for (const [index, [file, sha256]] of outputs.entries()) {
-    showTransfer(run.dir, `bringing ${file} back from the instance`, index, outputs.length, "outputs");
+    const doing = `bringing ${file} back from the machine`;
+    run.answers?.say({ step: index, total: outputs.length, unit: "outputs", message: doing });
     const target = join(run.dir, run.job.output_dir, file);
     const part = `${target}.part`;
     mkdirSync(dirname(target), { recursive: true });
-    for (let attempt = 1; ; attempt += 1) {
-      const fetched = await fetchOutput(url, run.job.job_key, file, part, run.signal).catch((error: unknown) => {
-        rmSync(part, { force: true });
-        throw error;
-      });
-      const problem =
-        "problem" in fetched
-          ? fetched.problem
-          : fetched.sha256 === sha256
-            ? undefined
-            : `its sha256 was ${fetched.sha256}`;
-      if (problem === undefined && "bytes" in fetched) {
-        renameSync(part, target);
-        transferred.files += 1;
-        transferred.bytes += fetched.bytes;
-        break;
-      }
+    const transfer: Transfer = {
+      doing,
+      sha256,
+      attempt: () => fetchOutput(url, run, file, part),
+      notWhole: (problem) =>
+        `the output ${file} did not come back whole from the machine after ${TRANSFER_ATTEMPTS} transfers: ${problem}`,
+    };
+    try {
+      await transferWhole(transfer, run, retryPauseMs, transferred);
+      renameSync(part, target);
+    } finally {
       rmSync(part, { force: true });
-      if (attempt === TRANSFER_ATTEMPTS)
-        throw new JobFailure(
-          `the output ${file} did not come back whole from the instance after ${TRANSFER_ATTEMPTS} transfers: ${problem}`,
-        );
-      transferred.retries += 1;
-      await sleep(retryPauseMs * attempt, undefined, run.signal ? { signal: run.signal } : {}).catch(() => undefined);
     }
-  }
-}
-
-const encodedPath = (file: string) => file.split("/").map(encodeURIComponent).join("/");
-
-async function sendInput(
-  url: string,
-  jobKey: string,
-  name: string,
-  from: string,
-  signal?: AbortSignal,
-): Promise<Fetched> {
-  try {
-    const body = readFileSync(from);
-    const response = await fetch(`${jobsUrl(url)}/${jobKey}/inputs/${encodedPath(name)}`, {
-      method: "PUT",
-      headers: { "content-type": "application/octet-stream" },
-      body,
-      signal: withinMs(requestTimeoutMs() + body.length / SLOWEST_UPLOAD_BYTES_PER_MS, signal),
-    });
-    const answered = await response.text();
-    if (!response.ok) return { problem: `the worker answered ${response.status}: ${tail(answered)}` };
-    const kept = JSON.parse(answered) as { sha256?: unknown; bytes?: unknown };
-    if (typeof kept.sha256 !== "string" || typeof kept.bytes !== "number")
-      return { problem: `the worker answered a body with no sha256 and bytes: ${tail(answered)}` };
-    return { sha256: kept.sha256, bytes: kept.bytes };
-  } catch (error) {
-    if (signal?.aborted) throw new JobFailure(`the transfer of the input ${name} was given up`);
-    return { problem: `the transfer broke: ${(error as Error).message}` };
   }
 }
 
@@ -399,23 +539,16 @@ export async function transferInputs(
 ): Promise<void> {
   const inputs = Object.entries(run.job.inputs);
   for (const [index, [name, { path, sha256 }]] of inputs.entries()) {
-    showTransfer(run.dir, `sending ${name} to the instance`, index, inputs.length, "inputs");
-    for (let attempt = 1; ; attempt += 1) {
-      const sent = await sendInput(url, run.job.job_key, name, join(run.dir, path), run.signal);
-      const problem =
-        "problem" in sent ? sent.problem : sent.sha256 === sha256 ? undefined : `it arrived as ${sent.sha256}`;
-      if (problem === undefined && "bytes" in sent) {
-        transferred.files += 1;
-        transferred.bytes += sent.bytes;
-        break;
-      }
-      if (attempt === TRANSFER_ATTEMPTS)
-        throw new JobFailure(
-          `the input ${name} did not reach the instance whole after ${TRANSFER_ATTEMPTS} transfers: ${problem}`,
-        );
-      transferred.retries += 1;
-      await sleep(retryPauseMs * attempt, undefined, run.signal ? { signal: run.signal } : {}).catch(() => undefined);
-    }
+    const doing = `sending ${name} to the machine`;
+    run.answers?.say({ step: index, total: inputs.length, unit: "inputs", message: doing });
+    const transfer: Transfer = {
+      doing,
+      sha256,
+      attempt: () => sendInput(url, run, name, join(run.dir, path)),
+      notWhole: (problem) =>
+        `the input ${name} did not reach the machine whole after ${TRANSFER_ATTEMPTS} transfers: ${problem}`,
+    };
+    await transferWhole(transfer, run, retryPauseMs, transferred);
   }
 }
 

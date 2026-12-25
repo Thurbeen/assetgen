@@ -13,11 +13,18 @@ import {
   stagesAnAgentDecides,
 } from "./standing.ts";
 import type { Step, StepsReport } from "./steps.ts";
-import { type NodeCounts, needsOf, noStates, ranks, STATE_ORDER, stepChip } from "./workflow-graph.ts";
+import { type NodeCounts, needsOf, noStates, ranks, silentSince, STATE_ORDER, stepChip } from "./workflow-graph.ts";
 
 export type Place = "local" | "cpu" | "rented";
 
-export type PathStep = { name: string; needs: string[]; counts: NodeCounts; gate: Gate; where: Place[] };
+export type PathStep = {
+  name: string;
+  needs: string[];
+  counts: NodeCounts;
+  gate: Gate;
+  where: Place[];
+  silent_since?: string;
+};
 
 export type PathBatch = {
   name: string;
@@ -143,6 +150,7 @@ function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
     counts,
     gate: GATES_BY_WEIGHT.find((gate) => uses.some(({ step }) => step.gate === gate)) ?? "checks",
     where: unique(stages.map(({ step }) => placeOf(step))),
+    ...silentSince(stages.map(({ step }) => step)),
   };
 }
 

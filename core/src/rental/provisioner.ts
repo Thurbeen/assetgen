@@ -1082,27 +1082,25 @@ export function openRentals({
       return renting;
     },
 
-    observe(group: RentedGroup, samples: GpuSample[], transferred: Transferred) {
+    observe(group: RentedGroup, samples: GpuSample[]) {
       const session = sessions.get(idOf(group));
       if (!session) return;
       const sampled = sampledSeconds(samples);
       session.record.jobs += 1;
       for (const part of ["model_load", "compute", "waiting"] as const) session.record.sampled[part] += sampled[part];
-      addTransfers(session.record, transferred);
       save(session.record);
     },
 
-    transferFailed(group: RentedGroup, transferred: Transferred) {
+    countTransfers(group: RentedGroup, transferred: Transferred) {
       if (transferred.files + transferred.retries === 0) return;
       const session = sessions.get(idOf(group));
       const record = session?.record ?? releasedRecords.get(idOf(group));
       if (!record) return;
       addTransfers(record, transferred);
-      if (session) save(record);
-      else writeInstance(store, record);
+      writeInstance(store, record);
     },
 
-    async lost(group: RentedGroup, isStuck = false): Promise<string | undefined> {
+    async lost(group: RentedGroup, whyUnusable?: string): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;
       const instance = await providerOfRecord(session.record)
@@ -1110,8 +1108,8 @@ export function openRentals({
         .catch((error: unknown) => (error instanceof ProviderError ? ("unreachable" as const) : Promise.reject(error)));
       if (session.limitReason !== undefined) return session.limitReason;
       const status = instance === "unreachable" ? "the provider cannot be reached" : (instance?.status ?? "deleted");
-      if (status === "running" && !isStuck && (await answers(session.url))) return undefined;
-      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${isStuck ? "did not finish a job" : "stopped answering"}` : status}); the next run rents again and repeats only the job it was running`;
+      if (status === "running" && whyUnusable === undefined && (await answers(session.url))) return undefined;
+      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${whyUnusable ?? "stopped answering"}` : status}); the next run rents again and repeats only the job it was running`;
       await release(session, "interrupted", reason);
       endedIn.set(idOf(group), reason);
       return reason;

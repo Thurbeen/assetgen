@@ -42,6 +42,8 @@ export type StepProgress = {
   total?: number;
   unit?: string;
   message?: string;
+  since?: string;
+  silent_since?: string;
   gpu_memory_mib?: number;
   series: Record<string, [number, number][]>;
   samples: StepFile[];
@@ -187,6 +189,8 @@ export function readProgress(store: string, jobKey: string): StepProgress | unde
     ...(total !== undefined ? { total } : {}),
     ...(typeof raw.unit === "string" ? { unit: raw.unit } : {}),
     ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+    ...(typeof raw.since === "string" ? { since: raw.since } : {}),
+    ...(typeof raw.silent_since === "string" ? { silent_since: raw.silent_since } : {}),
     ...(memory !== undefined ? { gpu_memory_mib: memory } : {}),
     series,
     samples,

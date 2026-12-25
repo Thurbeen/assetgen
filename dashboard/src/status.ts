@@ -33,6 +33,9 @@ export type RunningStage = {
   since?: string;
   cost?: number;
   progress?: string;
+  doing?: string;
+  doing_since?: string;
+  silent_since?: string;
 };
 
 export type FailedStage = { batch: string; asset: string; stage: string; error: string; next: string };
@@ -112,6 +115,8 @@ function runningStage({ asset, run, step }: Placed): RunningStage {
     ...(progress?.step !== undefined && progress.total !== undefined
       ? { progress: `${progress.step} of ${progress.total}${progress.unit ? ` ${progress.unit}` : ""}` }
       : {}),
+    ...(progress?.since && progress.message ? { doing: progress.message, doing_since: progress.since } : {}),
+    ...(progress?.silent_since ? { silent_since: progress.silent_since } : {}),
   };
 }
 
@@ -216,8 +221,13 @@ function batchRows(
 function runningRow(each: RunningStage, now: Date, titleOf: TitleOf): string {
   const since = each.since ? ` since ${clock(each.since, now)}` : "";
   const progress = each.progress ? `, ${each.progress}` : "";
+  const doingSince = each.silent_since ?? each.doing_since;
+  const doing = each.doing && doingSince ? `, ${each.doing} since ${clock(doingSince, now)}` : "";
   const cost = each.cost === undefined ? "" : `, ${usd(each.cost)} so far`;
-  return row("running", `${titleOf(each.batch)}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${cost}`);
+  return row(
+    "running",
+    `${titleOf(each.batch)}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${doing}${cost}`,
+  );
 }
 
 const budgetLine = ({ standing, left, amount, expires_at }: GrantState) =>

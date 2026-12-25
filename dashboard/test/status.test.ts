@@ -5,7 +5,16 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
-import { batch, cliStart, makeWorld, stage, tempDir, until, type World } from "../../core/test/runner/support.ts";
+import {
+  batch,
+  cliStart,
+  cliStartWith,
+  makeWorld,
+  stage,
+  tempDir,
+  until,
+  type World,
+} from "../../core/test/runner/support.ts";
 import {
   enabled,
   RTX_4090,
@@ -410,6 +419,24 @@ describe("thurcast status keeps what the provider answered", () => {
       assert.equal(waiting?.next, undefined);
     } finally {
       await provider.behave({ refuse_create: null });
+      await runner.exited;
+    }
+  });
+
+  test("a run whose machine gives no answer says since when", async (t) => {
+    const at = rentalProject();
+    const provider = await startProvider(t, { silent_questions: 100 });
+    writeSettings(at.world, enabled(provider));
+    addBatch(at.world, rentedBatch("b1", ["anvil"]));
+    const runner = cliStartWith(at.world, { THURCAST_REQUEST_TIMEOUT_MS: "9000" }, "run");
+    try {
+      await until(() => statusOf(at).running[0]?.silent_since !== undefined, "the silence to show");
+      assert.match(
+        linesOf(at),
+        /running\s+Shape for anvil {2}anvil shape, .*, no answer from the machine since \d\d:\d\d, /,
+      );
+    } finally {
+      await provider.behave({ silent_questions: 0 });
       await runner.exited;
     }
   });

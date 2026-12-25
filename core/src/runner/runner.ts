@@ -44,6 +44,7 @@ import { ended, foundEnded, notStarted, onAMachine, onThisComputer, started, typ
 import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
+  followAnswers,
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
@@ -51,12 +52,14 @@ import {
   type JobRun,
   jobsSentTogether,
   leftWorkerEnds,
+  MachineSilent,
   resultOfAnEarlierRun,
   runOnWorker,
   sendTogether,
   type Transferred,
   transferInputs,
   transferOutputs,
+  WORKS_ON_THE_JOB,
 } from "./transport.ts";
 import { fileIn, jobsFolder, newFileIn } from "../bulk.ts";
 
@@ -139,6 +142,11 @@ function variantOf(worker: Worker, job: PlannedJob): { name: string; min_vram_mi
       `the worker ${job.identity.tool.name} declares no variant ${name}; it has ${Object.keys(worker.variants).join(", ") || "none"}`,
     );
   return { name, ...variant };
+}
+
+function whyUnusable(error: JobFailure): string | undefined {
+  if (error instanceof JobOverdue) return "did not finish a job";
+  return error instanceof MachineSilent ? "stopped answering" : undefined;
 }
 
 const seedOf = (job: PlannedJob): number | null => {
@@ -567,9 +575,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
         },
       };
-      const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
+      const sent: Transferred = { files: 0, bytes: 0, retries: 0 };
+      const fetched: Transferred = { files: 0, bytes: 0, retries: 0 };
       const { max_job_seconds: longestSeconds } = group.spec;
       const longest = longestSeconds === undefined ? {} : { longestSeconds };
+      const answers = followAnswers(dir, placed.pollMs ?? DEFAULT_POLL_MS);
       const result = await rentals
         .onTheInstance(group, async (signal) => {
           const run = {
@@ -579,21 +589,27 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
             workers: job.batch.workers,
             signal,
             sentOnlyHere: true,
+            answers,
             ...longest,
           };
-          await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
+          await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, sent).finally(() =>
+            rentals.countTransfers(group, sent),
+          );
+          answers.say({ message: WORKS_ON_THE_JOB });
           const reply = await runOnWorker(onTheInstance, run);
           const result = JSON.parse(rentals.masked(JSON.stringify(reply))) as typeof reply;
           answered(job, result);
-          await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
+          await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, fetched).finally(() =>
+            rentals.countTransfers(group, fetched),
+          );
           return result;
         })
         .catch(async (error: unknown) => {
-          rentals.transferFailed(group, transferred);
-          const lost = error instanceof JobFailure ? await rentals.lost(group, error instanceof JobOverdue) : undefined;
+          const lost = error instanceof JobFailure ? await rentals.lost(group, whyUnusable(error)) : undefined;
           throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
-        });
-      rentals.observe(group, result.gpu_samples ?? [], transferred);
+        })
+        .finally(answers.end);
+      rentals.observe(group, result.gpu_samples ?? []);
       return await finishAttempt(job, dir, document, result);
     })().catch(async (error: unknown): Promise<Outcome> => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;

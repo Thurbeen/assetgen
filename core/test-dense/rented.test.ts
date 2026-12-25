@@ -57,3 +57,18 @@ test("a held batch runs only once released, on one machine that is deleted, and 
   assert.equal(typeof measured.seconds.decode, "number");
   assert.equal(typeof measured.peak_gpu_memory_mib, "number");
 });
+
+test("a batch with the first model alone finishes every job, and waits for nothing of the second", async (t) => {
+  const { world, provider } = await denseWorld(t, { pictures: 2, models: "trellis-2" });
+  cli(world, "resume", "--batch", "dense-1");
+
+  const ran = cliJson<RunReport>(world, "run");
+
+  assert.equal(ran.code, 0, ran.stderr + JSON.stringify(ran.report));
+  assert.deepEqual([instanceRecords(world)[0]?.ended, instanceRecords(world)[0]?.jobs], ["drained", 2]);
+  assert.deepEqual((await provider.state()).pods, []);
+  for (const asset of ["lantern-0", "lantern-1"]) {
+    assert.equal(recordOf(world, asset, "trellis-2-seed-1")?.state, "checked");
+    assert.equal(recordOf(world, asset, "direct3d-v3-seed-1"), undefined);
+  }
+});

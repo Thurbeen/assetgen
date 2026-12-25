@@ -78,7 +78,7 @@ test("an output that never arrives whole fails the job, adopts nothing, and the 
   assert.equal(run.code, 1);
   assert.match(
     run.report.failed[0]?.error ?? "",
-    /the output made\.txt did not come back whole from the instance after 3 transfers: its sha256 was [0-9a-f]{64}/,
+    /the output made\.txt did not come back whole from the machine after 3 transfers: it arrived as [0-9a-f]{64}/,
   );
   assert.equal(shapeOf(world, "anvil")?.state, "failed");
   assert.deepEqual(filesUnder(join(world.store, "anvil", "shape")), []);

@@ -93,7 +93,7 @@ One run of 12 jobs with both models was measured, on one A40 at resolution 1536 
 
 The projection for that run is 5100 s, 632 s above what was billed. The 350 s alone are below the 372 s billed per job; the 900 s to start cover the difference. A batch with TRELLIS.2 alone has not been measured. After a run, `measurement.json` and `thurcast rentals` have its own numbers.
 
-One job may take 2700 s, because the first job of each model also downloads its files, 25.5 GB in all for both. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, such as ten pictures with two seeds and both models, needs a second run for the rest.
+One job may take 1200 s, twice the longest one measured (557 s), rounded up. That holds for the first job of each model too, which also downloads its files, 25.5 GB in all for both: in two runs the first jobs took 215 to 361 s. Past 1200 s the machine is deleted, and the next `run` tries the job again on another. The [budget guard](rental.md#what-the-runner-does) holds as for every rented batch. A batch that needs more than `rentals.maxInstanceSeconds`, 4 hours when absent, such as ten pictures with two seeds and both models, needs a second run for the rest.
 
 ## Models and licences
 

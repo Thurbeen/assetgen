@@ -32,6 +32,12 @@ export type FakeBehaviour = {
   lost_post_answers: number;
   silent_questions: number;
   silent_outputs: number;
+  silent_inputs: number;
+  reset_inputs: number;
+  mute_worker: boolean;
+  input_bytes_per_ms: number | null;
+  output_ms_per_byte: number;
+  phase: string | null;
   never_finish: boolean;
   tell_secrets: boolean;
   refuse_secret_delete: boolean;
@@ -125,6 +131,12 @@ const behaviour: FakeBehaviour = {
   lost_post_answers: 0,
   silent_questions: 0,
   silent_outputs: 0,
+  silent_inputs: 0,
+  reset_inputs: 0,
+  mute_worker: false,
+  input_bytes_per_ms: null,
+  output_ms_per_byte: 0,
+  phase: null,
   never_finish: false,
   tell_secrets: false,
   refuse_secret_delete: false,
@@ -142,12 +154,25 @@ const state: Omit<FakeState, "pods" | "secrets"> = {
   inputs: [],
 };
 
-const bytesOf = (request: IncomingMessage): Promise<Buffer> =>
-  new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => resolve(Buffer.concat(chunks)));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function bytesOf(request: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    chunks.push(chunk);
+    if (behaviour.input_bytes_per_ms) await pause(chunk.length / behaviour.input_bytes_per_ms);
+  }
+  return Buffer.concat(chunks);
+}
+
+function stopReadingEarly(request: IncomingMessage) {
+  const early = Number(request.headers["content-length"] ?? 0) / 20;
+  let read = 0;
+  request.on("data", (chunk: Buffer) => {
+    read += chunk.length;
+    if (read >= early) request.pause();
   });
+}
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -224,6 +249,14 @@ function finishJob(pod: Pod, job: FakeJob): object {
   return { ...common, status: "ok", outputs };
 }
 
+async function sendByteByByte(response: ServerResponse, bytes: Buffer, msPerByte: number) {
+  for (const byte of bytes) {
+    response.write(Buffer.of(byte));
+    await pause(msPerByte);
+  }
+  response.end();
+}
+
 function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: string) {
   const bytes = pod.outputs.get(`${jobKey}/${decodeURIComponent(file)}`);
   if (!bytes) return send(response, 404, { error: "no such output" });
@@ -236,6 +269,7 @@ function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: st
   const whole = state.transfers.filter((transfer) => !transfer.whole).length >= behaviour.cut_transfers;
   state.transfers.push({ pod: pod.id, job_key: jobKey, file, whole });
   response.writeHead(200, { "content-type": "application/octet-stream" });
+  if (behaviour.output_ms_per_byte > 0) return sendByteByByte(response, bytes, behaviour.output_ms_per_byte);
   response.end(whole ? bytes : bytes.subarray(0, bytes.length / 2));
 }
 
@@ -246,6 +280,15 @@ async function receiveInput(
   jobKey: string,
   name: string,
 ) {
+  if (behaviour.silent_inputs > 0) {
+    behaviour.silent_inputs -= 1;
+    state.inputs.push({ pod: pod.id, job_key: jobKey, name, whole: false });
+    return stopReadingEarly(request);
+  }
+  if (behaviour.reset_inputs > 0) {
+    behaviour.reset_inputs -= 1;
+    return request.socket.destroy();
+  }
   const bytes = await bytesOf(request);
   const whole = state.inputs.filter((input) => !input.whole).length >= behaviour.cut_input_transfers;
   const kept = whole ? bytes : bytes.subarray(0, bytes.length / 2);
@@ -255,7 +298,10 @@ async function receiveInput(
 }
 
 function workerOf(pod: Pod): Server {
+  let probed = false;
   return createServer(async (request, response) => {
+    if (behaviour.mute_worker && probed) return;
+    probed = true;
     const input = request.url?.match(/^\/jobs\/([^/]+)\/inputs\/(.+)$/);
     if (request.method === "PUT" && input)
       return receiveInput(pod, request, response, input[1] ?? "", decodeURIComponent(input[2] ?? ""));
@@ -284,7 +330,11 @@ function workerOf(pod: Pod): Server {
     }
     const known = pod.jobs.get(request.url?.replace("/jobs/", "") ?? "");
     if (!known) return send(response, 404, { error: "no such job" });
-    if (behaviour.never_finish || Date.now() < known.doneAt) return send(response, 202, { job_key: known.job.job_key });
+    if (behaviour.never_finish || Date.now() < known.doneAt)
+      return send(response, 202, {
+        job_key: known.job.job_key,
+        ...(behaviour.phase ? { phase: behaviour.phase } : {}),
+      });
     send(response, 200, finishJob(pod, known.job));
   });
 }
