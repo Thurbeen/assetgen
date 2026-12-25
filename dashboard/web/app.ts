@@ -2560,7 +2560,7 @@ function galleryAssetView(listed: string[]): string {
     .join("");
   const waiting = asset?.status === "to-review" || asset?.status === "partly";
   return shown({
-    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span>`,
+    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc([timeline.kind, ...(timeline.round ? [`round ${timeline.round}`] : [])].join(" · "))}</span>`,
     decide: asset
       ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : `<span><span class="wide-only">Open in </span>Review</span>`}</a>`
       : row?.state === "waiting-for-you" && state.steps?.runner

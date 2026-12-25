@@ -257,6 +257,14 @@ describe("Assets: an opened asset gets the whole window", {
       assert.equal(await browser.evaluate("new URL(location).searchParams.get('asset')"), MIDDLE);
     });
 
+  test("the bar names no round while the asset has none", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(`${assets}?asset=${MIDDLE}`, PICTURE);
+    const kind = "document.querySelector('.asset-bar .meta .note')";
+    await browser.until(kind, "the kind of the asset");
+    assert.equal(await browser.evaluate(`${kind}.textContent`), "poster");
+  });
+
   test("an address that opens no asset leaves the page usable", async () => {
     await browser.viewport(DESKTOP);
     const empty = emptyProject();
