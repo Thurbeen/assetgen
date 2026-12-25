@@ -218,9 +218,17 @@ describe("the animations of a model", {
     await click(labelled("Quarter speed"));
     await click(clipNamed("hop"));
     const ran = await browser.evaluate<{ clip: number; clock: number }>(
-      `new Promise((done) => { const [clip, clock] = [${TIME}, performance.now()]; setTimeout(() => done({ clip: ${TIME} - clip, clock: (performance.now() - clock) / 1000 }), 1200); })`,
+      `new Promise((done) => {
+        const [clip, clock] = [${TIME}, performance.now()];
+        const look = () => {
+          const ran = ${TIME} - clip;
+          if (ran < 0.25) requestAnimationFrame(look);
+          else done({ clip: ran, clock: (performance.now() - clock) / 1000 });
+        };
+        look();
+      })`,
     );
-    assert.ok(ran.clip > 0 && ran.clip < ran.clock * 0.4, JSON.stringify(ran));
+    assert.ok(ran.clip < ran.clock * 0.4, JSON.stringify(ran));
     await click(clipNamed(LOOPS));
     assert.equal(await browser.evaluate(pressed(labelled("Quarter speed"))), true);
   });
