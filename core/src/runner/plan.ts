@@ -397,15 +397,14 @@ function planAsset(
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
       placed ??= placedSteps(manifest);
-      const answering = redo ? redoneStep(placed, definition.stage, decisions, redo.of) : undefined;
+      const answering = redoneStep(placed, definition.stage, decisions, redo?.of);
       const place = placementOf(placed, {
         stage: definition.stage,
         producers: producersOf(placed, identity.inputs),
         isSameRun: ({ record }) => record.run?.batch === batch.name,
         ...answering,
       });
-      const waiting = !redo && place.from !== undefined ? redoneStep(placed, definition.stage, decisions) : undefined;
-      if (waiting) redo = { of: waiting.redone.round, comment: waiting.comment };
+      if (answering) redo ??= { of: answering.redone.round, comment: answering.comment };
       plans.set(definition.stage, {
         ...at,
         kind: "runnable",
@@ -425,8 +424,12 @@ function planAsset(
   return [...plans.values()];
 }
 
+const hasAResult = (record: StageRecord) => isProduced(record) || record.state === "redo";
+
 function redoneStep(placed: PlacedStep[], stage: string, decisions: Reviewed["decisions"], round?: string) {
-  const redone = placed.findLast((step) => step.stage === stage && (round === undefined || step.round === round));
+  const redone = placed.findLast(
+    (step) => step.stage === stage && (round === undefined ? hasAResult(step.record) : step.round === round),
+  );
   const decision = redone && decisions.get(redone.record);
   if (!decision || decision.state !== "redo" || (round === undefined && decision.answeredBy)) return undefined;
   const { comment, requestedAt } = decision;

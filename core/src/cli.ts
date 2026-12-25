@@ -17,7 +17,7 @@ import { pipelineLines } from "./pipeline-cli.ts";
 import { assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { queueBatch, resumeWithForecast, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
-import { batchNamed, batchTitles } from "./runner/titles.ts";
+import { batchNamed, batchTitles, type TitleOf } from "./runner/titles.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
 import { BULK_ROOT_VARIABLE, bulkRootInConfig, projectsConfigFile, useBulkRoot } from "./bulk.ts";
@@ -33,7 +33,8 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   verify             recompute the sha256 of every file a manifest names; exit 1 when a
                      file is missing, differs, or a manifest breaks the contract
   init               mark an empty folder as a store the runner may write
-  queue              list the batches in the queue
+  queue              list the batches in the queue by title; --batch takes that title or
+                     the batch's name
   queue add FILE     check a batch file and put it in the queue
   run [--batch NAME] run every job of the queued batches that can start; a job whose
                      key already has a produced record is skipped
@@ -217,6 +218,15 @@ function readBatchFile(path: string): unknown {
   }
 }
 
+function titleOfBatch(): TitleOf {
+  try {
+    const titles = batchTitles(readQueue(store as string));
+    return (name) => titles.get(name) ?? name;
+  } catch {
+    return (name) => name;
+  }
+}
+
 const batchAsked = (nameOrTitle: string) => batchNamed(readQueue(store as string), nameOrTitle);
 
 async function main(): Promise<number> {
@@ -255,6 +265,7 @@ async function main(): Promise<number> {
   if (command === "stop" && rest.length === 0) {
     if (!values.batch) refuse("stop needs --batch NAME");
     if (!values.reason?.trim()) refuse("stop needs --reason TEXT");
+    assertRunnerStore(store as string);
     const batch = batchAsked(values.batch);
     const stopped = await stopBatch(store as string, batch, values.reason, fleetPublisher() ?? silent);
     print({ stopped: batch, jobs: stopped }, () => [
@@ -298,6 +309,7 @@ async function main(): Promise<number> {
     return watched.ok ? 0 : EXIT_FAILED;
   }
   if (command === "run" && rest.length === 0) {
+    assertRunnerStore(store as string);
     const report = await runLocally(
       store as string,
       values.batch && batchAsked(values.batch),
@@ -307,8 +319,7 @@ async function main(): Promise<number> {
         startedBy: agentNamed(agentTask),
       },
     );
-    const titles = batchTitles(readQueue(store as string));
-    print(report, () => runLines(report, (name) => titles.get(name) ?? name));
+    print(report, () => runLines(report, titleOfBatch()));
     return report.ok ? 0 : EXIT_FAILED;
   }
   if (command === "final" && rest.length === 1 && rest[0] === "queue") {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { queueRerun, queueStageOnly } from "../../src/runner/local.ts";
@@ -65,6 +65,15 @@ test("the core command takes a batch by the title that its queue prints", () => 
     assert.equal(done.code, 0, `${command[0]}: ${done.stderr}`);
   }
   assert.equal(readManifestJson(at, "lantern").rounds.r1?.stages.picture?.state, "checked");
+});
+
+test("a folder that is no runner store is named first, also when a batch in it cannot be read", () => {
+  const at = makeWorld();
+  addBatch(at, batch(at, "b1", ["lantern"], [stage("picture")]));
+  writeFileSync(join(at.store, "_pipeline", "queue", "zz.json"), "{");
+  rmSync(join(at.store, "_pipeline", "store.json"));
+  for (const command of [["run"], ["stop", "--reason", "later"]])
+    assert.match(cli(at, ...command, "--batch", "b1").stderr, /is not a runner store/);
 });
 
 test("a batch that runs one step alone or again is titled by that step, not by the title of its source", () => {

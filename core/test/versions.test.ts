@@ -175,6 +175,30 @@ test("a redo asked after a failed rerun is a version of its own, with its commen
   assert.equal(manifestOf(world).rounds["r1-3"]?.redo_of, "r1");
 });
 
+test("a redo answered with other settings after a failed attempt stays in the version of that redo", () => {
+  const drawn = stage("picture", { params: picture() });
+  const shapeWith = (params: Record<string, unknown>) => [drawn, stage("shape", { needs: ["picture"], params })];
+  const world = ran(shapeWith({}));
+  askToRedo(world, "shape", "too thick");
+  for (const [name, params] of [["b2", { fail: "x" }] as const, ["b3", { seed: 5 }] as const]) {
+    addBatch(world, batch(world, name, ["lantern"], shapeWith(params)));
+    cli(world, "run", "--batch", name);
+  }
+  assert.deepEqual(versions(world).map(shown).slice(1), [
+    { number: 2, from: 1, comment: "too thick", steps: ["picture r1 kept from 1", "shape r1-2"] },
+  ]);
+});
+
+test("a redo of the first step after a failed rerun keeps its comment when other settings answer it", () => {
+  const world = ran([stage("picture")]);
+  rerun(world, "picture", { fail: "x" });
+  askToRedo(world, "picture", "too dark");
+  addBatch(world, batch(world, "b3", ["lantern"], [stage("picture", { params: { seed: 5 } })]));
+  cli(world, "run", "--batch", "b3");
+  const newest = versions(world).at(-1);
+  assert.deepEqual([newest?.number, newest?.from, newest?.comment], [3, 1, "too dark"]);
+});
+
 test("a store written before versions gets them by the same rule, also when a step after a redo went into the first round", () => {
   const world = ran(twoSteps());
   askToRedo(world, "picture", "too dark");
