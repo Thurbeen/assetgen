@@ -199,7 +199,7 @@ GET api/pipeline ─┘                                                        �
 ### Requests of an open page
 
 - An open page has one request in flight for each address: whoever needs the same address shares its answer. A read made after a write is answered, or after a live update that changed the summary, is a new request.
-- A hidden tab closes its event stream and its timers ask nothing. Decisions that wait to be sent are still written. When the tab is shown again, the page connects once and reads what it shows again; the settings pages keep what was typed in them.
+- A hidden tab closes its event stream and its timers ask nothing. Decisions that wait to be sent are still written. When the tab is shown again, the page connects once and reads what it shows again. The Pipeline page does so only when the update says something else than what it shows, and the settings pages do not, to keep what was typed in them.
 - `dashboard/test/one-request-browser.test.ts` counts the requests.
 
 ## Agents and spend

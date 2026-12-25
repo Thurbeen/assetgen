@@ -4228,7 +4228,9 @@ function connect() {
       if (r === "qa" && !cameBack) state.findings = undefined;
       if (r === "review" && !composing && !cameBack) state.review = undefined;
       const readsAgain = cameBack ? !inSettings(r) : ASSET_ROUTES.includes(r) && !(r === "all" && composing);
-      load(readsAgain).catch(() => undefined);
+      load(readsAgain).catch(() => {
+        isAway ||= cameBack;
+      });
     }
     void refreshWorkflow();
     if (state.switcherOpen && changed) toggleSwitcher(true);

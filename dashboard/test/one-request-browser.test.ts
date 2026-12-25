@@ -174,7 +174,7 @@ describe("an open page asks for no more than it needs", {
     assert.equal(timesAsked("/events"), 1);
   });
 
-  test("the images under review stay in view while a tab shown again reads them again", async () => {
+  test("the image review shows no loading text while a tab shown again reads it again", async () => {
     await browser.open(`${project}/review?gate=images`, "document.querySelector('main h1')");
     await until(() => streams.size === 1, "the event stream");
     await sleep(1500);
@@ -187,6 +187,60 @@ describe("an open page asks for no more than it needs", {
     await sleep(300);
     assert.doesNotMatch(await browser.evaluate<string>("document.querySelector('main').textContent"), /Loading/);
     release("/api/review");
+  });
+
+  describe("what a tab shown again could not read", () => {
+    const sameUpdate = () =>
+      browser.evaluate(`window.live.dispatchEvent(new MessageEvent("update", { data: window.lastUpdate }))`);
+
+    beforeEach(async () => {
+      await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `window.EventSource = class extends EventSource {
+          constructor(url) {
+            super(url);
+            window.live = this;
+            this.addEventListener("update", ({ data }) => { window.lastUpdate = data; });
+          }
+        };`,
+      });
+      await browser.open(`${project}/review?gate=images`, "document.querySelector('main h1')");
+      await browser.until("window.lastUpdate", "the first live update", GIVE_UP_MS);
+      await sleep(1500);
+      await turn("hidden");
+      await until(() => streams.size === 0, "the event stream to close");
+      asked.length = 0;
+      await browser.evaluate("window.lastUpdate = undefined");
+    });
+
+    test("is read at the next live update when the read failed", async () => {
+      await browser.evaluate(`{
+        const real = window.fetch;
+        window.fetch = (url, ...more) => {
+          if (!String(url).endsWith("/api/review")) return real(url, ...more);
+          window.fetch = real;
+          window.hasFailed = true;
+          return Promise.resolve(new Response("{}", { status: 500 }));
+        };
+      }`);
+      await turn("visible");
+      await browser.until("window.hasFailed && window.lastUpdate", "the failed read", GIVE_UP_MS);
+      await sleep(500);
+      assert.equal(timesAsked("/api/review"), 0);
+      await sameUpdate();
+      await until(() => timesAsked("/api/review") === 1, "the page to be read again");
+    });
+
+    test("is read once a comment box has lost the focus", async () => {
+      await browser.evaluate(`document.body.append(document.createElement("textarea"))`);
+      await browser.evaluate(`document.querySelector("body > textarea").focus()`);
+      await turn("visible");
+      await browser.until("window.lastUpdate", "the live update", GIVE_UP_MS);
+      await sleep(500);
+      assert.equal(timesAsked("/api/review"), 0);
+      await browser.evaluate(`document.querySelector("body > textarea").blur()`);
+      await sameUpdate();
+      await until(() => timesAsked("/api/review") === 1, "the page to be read again");
+    });
   });
 
   test("a page opened in a hidden tab opens its event stream when it is shown", async () => {
