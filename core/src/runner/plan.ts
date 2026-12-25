@@ -424,11 +424,9 @@ function planAsset(
   return [...plans.values()];
 }
 
-const hasAResult = (record: StageRecord) => isProduced(record) || record.state === "redo";
-
 function redoneStep(placed: PlacedStep[], stage: string, decisions: Reviewed["decisions"], round?: string) {
   const redone = placed.findLast(
-    (step) => step.stage === stage && (round === undefined ? hasAResult(step.record) : step.round === round),
+    (step) => step.stage === stage && (round === undefined ? answers(step.record) : step.round === round),
   );
   const decision = redone && decisions.get(redone.record);
   if (!decision || decision.state !== "redo" || (round === undefined && decision.answeredBy)) return undefined;

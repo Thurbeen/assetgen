@@ -199,6 +199,42 @@ test("a redo of the first step after a failed rerun keeps its comment when other
   assert.deepEqual([newest?.number, newest?.from, newest?.comment], [3, 1, "too dark"]);
 });
 
+test("a redo made from a newer picture says it started from the version of that picture", () => {
+  const world = ran(twoSteps());
+  askToRedo(world, "shape", "too thick");
+  const redrawn = stage("picture", { params: picture(90) });
+  addBatch(world, batch(world, "b2", ["lantern"], [redrawn]));
+  cli(world, "run", "--batch", "b2");
+  addBatch(
+    world,
+    batch(world, "b3", ["lantern"], [redrawn, stage("shape", { needs: ["picture"], params: { seed: 5 } })]),
+  );
+  cli(world, "run", "--batch", "b3");
+  assert.deepEqual(shown(versions(world).at(-1) as AssetVersion), {
+    number: 3,
+    from: 2,
+    comment: "too thick",
+    steps: ["picture r1-2 kept from 2", "shape r1-3"],
+  });
+});
+
+test("an answer that did not pass its checks leaves the redo open for the next one", () => {
+  const drawn = stage("picture", { params: picture() });
+  const shapeWith = (params: Record<string, unknown>) => [drawn, stage("shape", { needs: ["picture"], params })];
+  const world = ran(shapeWith({}));
+  askToRedo(world, "shape", "too thick");
+  cli(world, "run");
+  const path = join(world.store, "lantern", "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const failedCheck = { name: "holes", passed: false, value: 3, limit: 0, message: "3 holes" };
+  Object.assign(manifest.rounds["r1-2"].stages.shape, { state: "produced", checks: [failedCheck] });
+  writeFileSync(path, JSON.stringify(manifest));
+  addBatch(world, batch(world, "b3", ["lantern"], shapeWith({ seed: 5 })));
+  cli(world, "run", "--batch", "b3");
+  const newest = versions(world).at(-1);
+  assert.deepEqual([newest?.number, newest?.from, newest?.comment], [3, 1, "too thick"]);
+});
+
 test("a store written before versions gets them by the same rule, also when a step after a redo went into the first round", () => {
   const world = ran(twoSteps());
   askToRedo(world, "picture", "too dark");

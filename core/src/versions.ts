@@ -129,7 +129,9 @@ export function placementOf(placed: PlacedStep[], job: StepToPlace): Placement {
       timeOf(step) > askedAt &&
       !placed.some((other) => other.version === step.version && other.stage === job.stage),
   );
-  return { version: joined?.version ?? newest + 1, from };
+  if (joined) return { version: joined.version, from };
+  const madeFrom = Math.max(from, ...job.producers.map(({ version }) => version));
+  return { version: newest + 1, from: madeFrom };
 }
 
 const isSameRunAs =
