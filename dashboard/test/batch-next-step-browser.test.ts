@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { readWaits } from "../../core/src/rental/waiting.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import {
   enabled,
@@ -176,8 +177,9 @@ test("a refused start says why on the batch, with one next step", { skip }, asyn
   };
   await open();
   await start();
-  await browser.until(`/Not started/.test(${textOf(ROW)})`, "the refusal");
+  await until(() => readWaits(world.store).some((wait) => wait.ended !== undefined), "the run to be refused");
   await until(() => !isHeld(runnerLockName(world.store)), "the run to end");
+  await browser.until(`/Not started/.test(${textOf(ROW)})`, "the refusal");
   await browser.until(`${ROW}.querySelector(".btn")`, "the next step");
   await rowSays("b1", /RunPod did not have an NVIDIA GeForce RTX 4090 free\. Nothing was charged/, "Try again");
   await shot("refused-no-stock");
