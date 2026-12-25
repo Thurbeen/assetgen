@@ -117,6 +117,8 @@ Proposing again adds rows only for new groups and ungrouped written ideas. An id
 
 A wanted asset that gets made is no longer wanted, whatever made it: the list, `asset create`, `final queue --list`, `batch add` or a picture put in the store. When an asset in the store or the queue has the name of a row, the row reads as created. The asset then comes from the ideas of the row, as a link made by whoever proposed it, and the row cannot be created or changed again.
 
+To keep the tie between ideas and assets when many are queued at once, propose the list with its ideas first, then queue it: `asset propose rows.json`, then `final queue --list` with the same names. `thurcast status` shows what is missing on its `ideas` line, as in `12 ideas, 5 drafts; 3 wanted assets not created; 8 assets come from no idea`. `--json` has the numbers under `ideas`.
+
 An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row, on the page or through a [decision stated in a chat](#decisions-a-person-states-in-a-chat). A dismissed row stays in the file and in `asset proposals`, as dismissed; the page leaves it out. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.
 
 ## Links from existing assets
