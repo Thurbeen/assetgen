@@ -92,13 +92,13 @@ export function modelIn({ versions }: AssetLine, entry: LineEntry, wanted: (stri
   return named[0] ?? tries.find(({ preview }) => preview !== null && preview === owner?.preview) ?? tries[0];
 }
 
-export function pictureIn(entry: LineEntry, wanted: string | null): string | undefined {
+export function pictureIn(entry: LineEntry, wanted: string | null, acceptsRender: boolean): string | undefined {
   const tries = triesOf(entry, "picture");
   const isPreviewHere = entry.results.some((each) =>
     each.tries.some(({ preview, small }) => small !== null && preview === entry.preview),
   );
   const own = (tries.find(({ path }) => path === wanted) ?? tries[0])?.path;
-  return own ?? (isPreviewHere ? (entry.preview ?? undefined) : undefined);
+  return own ?? (acceptsRender && isPreviewHere ? (entry.preview ?? undefined) : undefined);
 }
 
 const STEP_ENDED = { failed: "failed", stopped: "was stopped", "check not passed": "did not pass its checks" };

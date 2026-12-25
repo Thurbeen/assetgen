@@ -949,14 +949,25 @@ async function loadTimeline(force: boolean) {
   render();
 }
 
+let versionsBeingAsked: string | undefined;
+
 async function loadAssetVersions(force: boolean) {
   const wanted = galleryAsset();
-  const pair = comparedPair();
-  if (!pair) forgetComparison();
+  if (!comparedPair()) forgetComparison();
   if (wanted === null) {
+    versionsBeingAsked = undefined;
     forgetLine();
     return forgetVersions();
   }
+  const { href } = location;
+  if (!force && versionsBeingAsked === href) return;
+  versionsBeingAsked = href;
+  await askVersions(wanted, force);
+  if (versionsBeingAsked === href) versionsBeingAsked = undefined;
+}
+
+async function askVersions(wanted: string, force: boolean) {
+  const pair = comparedPair();
   const named = shownNumber(wanted) ?? (Number(filters().get("version")) || undefined);
   const first = shownVersions(wanted) && !isRecorded(wanted, named) ? undefined : named;
   const renderIfOpen = () => {
@@ -977,10 +988,10 @@ async function loadAssetVersions(force: boolean) {
 let loadsInFlight = 0;
 let pageLoaded = false;
 
-async function load(force = false) {
+async function load(force = false, rereadsVersions = force) {
   loadsInFlight++;
   try {
-    await loadPage(force);
+    await loadPage(force, rereadsVersions);
   } finally {
     loadsInFlight--;
     pageLoaded = true;
@@ -1039,10 +1050,10 @@ async function loadWholeRow(id: string) {
   if (filters().get("stage") === id) state.wholeRow = row;
 }
 
-async function loadPage(force: boolean) {
+async function loadPage(force: boolean, rereadsVersions: boolean) {
   const r = route();
   void loadTimeline(force);
-  void loadAssetVersions(force);
+  void loadAssetVersions(rereadsVersions);
   const inspected = galleryAsset();
   if (inspected) {
     void loadOrigin(inspected).catch(() => undefined);
@@ -2711,7 +2722,8 @@ function picturesOfSteps(asset: string, drawn: ShownPicture[]): ShownPicture[] {
 
 function versionPictures(asset: string, drawn: ShownPicture[]): { pictures: ShownPicture[]; first?: ShownPicture } {
   const entry = shownEntry(asset);
-  const path = entry && pictureIn(entry, filters().get("picture"));
+  const model = shownType() === "3d" ? finishedModel(asset) : undefined;
+  const path = entry && pictureIn(entry, filters().get("picture"), model === undefined);
   const known = shownVersions(asset)?.steps.has(entry?.version ?? 0) ? picturesOfSteps(asset, drawn) : drawn;
   if (!path) return { pictures: known };
   const first = known.find((picture) => picture.path === path);
@@ -2732,14 +2744,15 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
   if (filters().has("version") && !lineOf(id) && !lineProblem(id))
     return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
   const entry = shownEntry(id);
-  const problem = lineProblem(id) ?? (shownVersions(id) && versionsOfAsset(id)?.problem);
+  const wasRead = entry !== undefined || shownVersions(id) !== undefined;
+  const problem = wasRead ? (lineProblem(id) ?? versionsOfAsset(id)?.problem) : undefined;
   const outdated = problem
-    ? `<p class="note other-version" role="status">The versions could not be read again: ${esc(problem)}</p>`
+    ? `<p class="note other-version" role="status">The versions could not be read: ${esc(problem)}</p>`
     : "";
   const hero = (stage: string, shownFile?: string) =>
     `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(id)}">${outdated}${stage}${rowOf(id, shownFile)}</div>`;
   const line = lineOf(id);
-  const hasFile = line && entry && (modelIn(line, entry, []) || pictureIn(entry, null));
+  const hasFile = line && entry && (modelIn(line, entry, []) || pictureIn(entry, null, true));
   if (entry && !hasFile) return hero(`<div class="asset-lit no-result"><p>${esc(noResultText(entry))}</p></div>`);
   const { pictures: current, first } = versionPictures(id, drawn);
   lightboxGroups.gallery = current.map((i) => ({
@@ -4527,7 +4540,7 @@ async function startWithTheGrid() {
   const drawn = onRoute().then(picturesInViewDrawn);
   await (startsOnIdeas ? Promise.race([drawn, ideasLeftOrLate()]) : drawn);
   await loadSummary();
-  if (onAssetGrid()) await load(true).catch(() => undefined);
+  if (onAssetGrid()) await load(true, false).catch(() => undefined);
   else if (route() === "ideas") render();
   else onRoute();
   connect();

@@ -5506,7 +5506,9 @@ body:has(.rv-bar) .toasts {
 .version-state.s-blocked::before {
   content: var(--state-blocked-mark);
 }
-.version-state.s-failed,
+.version-state.s-failed {
+  color: var(--state-failed-line);
+}
 .version-fault {
   color: var(--state-failed-line);
 }
@@ -5515,9 +5517,9 @@ body:has(.rv-bar) .toasts {
 }
 .version-older {
   position: sticky;
-  left: 0;
+  left: -2px;
   z-index: 2;
-  display: grid;
+  display: none;
   flex: 0 0 64px;
   place-items: center start;
   margin-right: -66px;
@@ -5714,7 +5716,7 @@ html:has(.asset-view) {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden auto;
+  overflow-y: auto;
 }
 .asset-view .asset-lit,
 .asset-view .turntable-slot {
@@ -5799,6 +5801,9 @@ html:has(.asset-view) {
   .version-reading .version-about,
   .version-reading .version-first:not(.has-tries) {
     display: none;
+  }
+  .version-older:not([hidden]) {
+    display: grid;
   }
   .version-entry {
     flex-basis: 96px;

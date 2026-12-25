@@ -105,8 +105,10 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     run("added-1", "teapot", [stage("game", { origin: outside, params: { copies } })]);
 
     const model = stage("game", { origin: outside, needs: ["picture"], params: { copies: { "model.glb": glb } } });
-    run("bell-1", "bell", [stage("picture", { params: { seed: 8 } }), model]);
-    run("bell-2", "bell", [stage("picture", { params: { seed: 9 } })], { round: "r2" });
+    const drawn = (seed: number) =>
+      stage("picture", { params: { seed, copies: { "front.png": drawing(`bell-${seed}`, seed * 20) } } });
+    run("bell-1", "bell", [drawn(8), model]);
+    run("bell-2", "bell", [drawn(9)], { round: "r2" });
 
     const kettle = [stage("picture", { params: { seed: 4 } }), stage("shape", { needs: ["picture"] })];
     run("kettle-1", "kettle", kettle);
@@ -208,6 +210,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       const isFirst = `${CURRENT} === 'Version 1' && /\\/r1\\//.test(${HERO}) && ${param("version")} === '1'`;
       await browser.until(isFirst, "Version 1");
       await openDetails();
+      await browser.until(FACTS_READY, "the steps of Version 1");
       await click('.step-line [data-stage="concept"]');
       await browser.until(`${MADE}.Seed === '1'`, "the settings of Version 1");
       await browser.open(await browser.evaluate<string>("location.href"), `${FACTS_READY} && ${isFirst}`);

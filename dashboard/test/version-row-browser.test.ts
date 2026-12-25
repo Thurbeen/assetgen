@@ -385,9 +385,9 @@ describe("Assets: the row of versions under the picture", {
   test(`scrolling the whole row asks for each preview once`, async () => {
     await open(LAPTOP, "type=2d&asset=oil-lamp", isShown(MANY));
     await browser.evaluate(`(async () => {
-      const list = document.querySelector('.version-list');
-      for (let left = list.scrollWidth; left > -400; left -= 400) {
-        list.scrollLeft = left;
+      const list = () => document.querySelector('.version-list');
+      for (let left = list().scrollWidth; left > -400; left -= 400) {
+        list().scrollLeft = left;
         await new Promise((done) => setTimeout(done, 60));
       }
     })()`);
