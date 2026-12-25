@@ -94,14 +94,19 @@ export function modelIn({ versions }: AssetLine, entry: LineEntry, wanted: (stri
 
 export function pictureIn(entry: LineEntry, wanted: string | null): string | undefined {
   const tries = triesOf(entry, "picture");
-  return (tries.find(({ path }) => path === wanted) ?? tries[0])?.path ?? entry.preview ?? undefined;
+  const isPreviewHere = entry.results.some((each) =>
+    each.tries.some(({ preview, small }) => small !== null && preview === entry.preview),
+  );
+  const own = (tries.find(({ path }) => path === wanted) ?? tries[0])?.path;
+  return own ?? (isPreviewHere ? (entry.preview ?? undefined) : undefined);
 }
 
 const STEP_ENDED = { failed: "failed", stopped: "was stopped", "check not passed": "did not pass its checks" };
 
 const startsLow = (label: string) => `${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 
-export function noResultText({ version, state, fault }: LineEntry): string {
+export function noResultText({ version, state, fault, results }: LineEntry): string {
+  if (results.length) return `The files of Version ${version} are not on this computer.`;
   if (state === "queued") return `Version ${version} has no result yet. It waits in the queue.`;
   if (state === "running") return `Version ${version} has no result yet. It is running.`;
   const why = fault ? ` The ${startsLow(fault.label)} step ${STEP_ENDED[fault.state]}.` : "";
@@ -119,9 +124,9 @@ const CHIP: Record<VersionState, ChipState> = {
 };
 const plainChip = (state: VersionState) => `<span class="version-state s-${CHIP[state]}">${state}</span>`;
 
-const dayText = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
-const monthText = new Intl.DateTimeFormat("en-GB", { month: "short" });
-const wholeDay = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const dayText = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const monthText = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+const wholeDay = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const listText = new Intl.ListFormat("en-GB");
 const dayOf = ({ at }: LineEntry) => dayText.format(new Date(at));
 const monthOf = ({ at }: LineEntry) => monthText.format(new Date(at));
@@ -294,7 +299,7 @@ function readingRows(entry: LineEntry, view: RowView): [string, string, string?]
   const isFirst = entry === view.line.versions[0];
   const tries = triesText(entry, view);
   const about = [
-    esc(wholeDay.format(new Date(entry.at))),
+    `${esc(wholeDay.format(new Date(entry.at)))} UTC`,
     `${plainChip(entry.state)}${view.waitsForYou && entry.state === "checked" ? ", waits for your review" : ""}`,
     ...(entry.changed ? [`started from Version ${entry.changed.since}`] : []),
   ].join(" · ");
@@ -489,7 +494,7 @@ let placedAt: { asset: string | undefined; shown: string | undefined } | undefin
 function bringIntoView(row: HTMLElement, list: HTMLElement) {
   const { asset, shown } = row.dataset;
   const entry = list.querySelector<HTMLElement>(`.version-entry[data-version="${shown}"]`);
-  if (!entry || list.clientWidth === 0 || (placedAt?.asset === asset && placedAt?.shown === shown)) return;
+  if (!entry || (placedAt?.asset === asset && placedAt?.shown === shown)) return;
   const [left, right] = [entry.offsetLeft, entry.offsetLeft + entry.offsetWidth];
   const isInView = left >= list.scrollLeft + OLDER_WIDTH && right <= list.scrollLeft + list.clientWidth;
   if (placedAt?.asset !== asset || !isInView) list.scrollLeft = left - (list.clientWidth - entry.offsetWidth) / 2;
@@ -501,10 +506,11 @@ export function settleVersionRow() {
   const list = row && listIn(row);
   if (!row || !list) {
     previews?.disconnect();
-    if (!document.querySelector(".asset-view")) placedAt = undefined;
+    placedAt = undefined;
     return;
   }
-  bringIntoView(row, list);
+  if (list.clientWidth === 0) placedAt = undefined;
+  else bringIntoView(row, list);
   fitRow(row, list);
   askForPreviewsInView(list);
 }
@@ -517,6 +523,7 @@ export function initVersionRow(render: () => void) {
     if (versions === "jump") return jump(value);
     if (versions === "older") return pressed.closest(".version-list")?.scrollBy({ left: -window.innerWidth / 2 });
     filtered = value ? { asset, id: value } : undefined;
+    placedAt = undefined;
     render();
   });
   document.addEventListener(

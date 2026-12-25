@@ -263,6 +263,27 @@ test("only the version on show is asked, and one that was read is not asked agai
   assert.deepEqual([...(versionsOfAsset("jug")?.steps.keys() ?? [])], [2, 1]);
 });
 
+test("a refresh that another version replaces leaves no outdated steps behind", async () => {
+  const report = (version: number) => ({ ...reportOf("mug"), version, versions: [heading(1), heading(2, 1)] });
+  await loadVersions(
+    "mug",
+    2,
+    false,
+    answers(() => report(2)),
+  );
+  const slow = heldBack();
+  const refresh = loadVersions("mug", 2, true, slow.read);
+  await loadVersions(
+    "mug",
+    1,
+    false,
+    answers(() => report(1)),
+  );
+  slow.answer("/api/asset-steps?asset=mug&version=2", report(2));
+  await refresh;
+  assert.deepEqual([...(versionsOfAsset("mug")?.steps.keys() ?? [])], [1]);
+});
+
 const DRAWING = { thumb: String, picture: String, blank: "L" };
 const compareShown = (pair: string) =>
   plain(comparisonView("lantern", pair, DRAWING, { open: String, versions: [heading(1), heading(2), heading(3)] }));

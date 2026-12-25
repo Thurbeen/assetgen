@@ -199,6 +199,12 @@ describe("Assets: the row of versions under the picture", {
       assert.equal((await reading()).Changed, "nothing recorded differs from Version 2");
       const [first] = await browser.evaluate<Entry[]>(DRAWN);
       assert.equal(first?.preview, "file not on this computer");
+      await pick(1);
+      await browser.until(isShown(1), "Version 1");
+      assert.equal(
+        await browser.evaluate("document.querySelector('.asset-hero .no-result').textContent"),
+        "The files of Version 1 are not on this computer.",
+      );
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
     });
 
@@ -224,6 +230,28 @@ describe("Assets: the row of versions under the picture", {
       assert.equal(await browser.evaluate(last), true);
     });
   }
+
+  const IN_VIEW = `(() => {
+    const list = document.querySelector('.version-list')?.getBoundingClientRect();
+    const at = document.querySelector('.version-entry[data-version="20"]')?.getBoundingClientRect();
+    return Boolean(list?.width && at.left >= list.left && at.right <= list.right);
+  })()`;
+
+  test("the version on show is in view again after Compare", async () => {
+    await open(LAPTOP, "type=2d&asset=oil-lamp&version=20", `${isShown(20)} && ${STEPS}.length`);
+    await browser.key("c");
+    await browser.until("document.querySelector('.asset-compare .compare-step')", "the comparison");
+    await browser.key("Escape");
+    await browser.until(IN_VIEW, "Version 20 in the row");
+  });
+
+  test("the version on show is in view again after Details on a phone", async () => {
+    await open(PHONE, "type=2d&asset=oil-lamp&version=20", `${isShown(20)} && ${STEPS}.length`);
+    await browser.key("i");
+    await browser.until("document.querySelector('.version-list').clientWidth === 0", "Details in place of the row");
+    await browser.key("i");
+    await browser.until(IN_VIEW, "Version 20 in the row");
+  });
 
   const SEEN_FROM = `[${VIEW}.dataset.azimuth, Number(${VIEW}.dataset.distance).toFixed(3)]`;
   const press = (label: string) =>
@@ -327,9 +355,13 @@ describe("Assets: the row of versions under the picture", {
   const PREVIEW = /\/thumb\/oil-lamp\/.*w=160/;
   const previews = async () => (await asked()).filter(({ url }) => PREVIEW.test(url));
 
-  for (const version of [MANY, 20])
-    test(`${MANY} versions ask for one line and the previews in view, opened at Version ${version}`, async () => {
-      await open(LAPTOP, `type=2d&asset=oil-lamp&version=${version}`, `${isShown(version)} && ${STEPS}.length`);
+  for (const [named, version] of [
+    ["", MANY],
+    [`&version=${MANY}`, MANY],
+    ["&version=20", 20],
+  ] as const)
+    test(`${MANY} versions ask for one line and the previews in view, at "asset=oil-lamp${named}"`, async () => {
+      await open(LAPTOP, `type=2d&asset=oil-lamp${named}`, `${isShown(version)} && ${STEPS}.length`);
       await browser.until("document.querySelector('.version-preview img[src]')?.complete", "a preview");
       await browser.evaluate("new Promise((done) => setTimeout(done, 600))");
       const all = await asked();

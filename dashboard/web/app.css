@@ -5569,6 +5569,15 @@ body:has(.rv-bar) .toasts {
 .asset-lit.no-result {
   cursor: default;
 }
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .version-filters button,
+  .version-reading :is(.version-try, .version-link) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .no-result p {
   max-width: 34ch;
   color: var(--faint);

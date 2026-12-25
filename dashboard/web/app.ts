@@ -2738,8 +2738,9 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
     : "";
   const hero = (stage: string, shownFile?: string) =>
     `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(id)}">${outdated}${stage}${rowOf(id, shownFile)}</div>`;
-  if (entry && !entry.results.length)
-    return hero(`<div class="asset-lit no-result"><p>${esc(noResultText(entry))}</p></div>`);
+  const line = lineOf(id);
+  const hasFile = line && entry && (modelIn(line, entry, []) || pictureIn(entry, null));
+  if (entry && !hasFile) return hero(`<div class="asset-lit no-result"><p>${esc(noResultText(entry))}</p></div>`);
   const { pictures: current, first } = versionPictures(id, drawn);
   lightboxGroups.gallery = current.map((i) => ({
     src: img(i.path),
