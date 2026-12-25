@@ -197,16 +197,54 @@ describe("a decision counts only for the files that were on screen", () => {
           await live.evaluate("window.dispatchEvent(new Event('blur'))");
         });
 
-      test("a redo with its note asks for no other picture", async () => {
-        const shown = await openOne();
-        await live.evaluate(
-          "(() => { const note = document.querySelector('.rv-dock textarea, .step-actions textarea'); note.focus(); note.value = 'a wider base'; note.dispatchEvent(new Event('input', { bubbles: true })); })()",
+      test("Approve on an asset the address names says that nothing was recorded", async () => {
+        const first = await openOne();
+        await live.key("ArrowRight");
+        await live.until(
+          `(${SHOWN}) !== ${JSON.stringify(first)} && location.search.includes("asset=")`,
+          "the next asset",
         );
+        const shown = await live.evaluate<string>(SHOWN);
+        const release = await pressApprove();
         await approvedFromTheChat(shown);
         const before = decided();
-        await live.evaluate("document.querySelector('[data-action=step-redo]').click()");
-        await sleep(300);
+        await release();
+        await live.until(`${ERROR}.includes("moved on from ${shown}.")`, "the refusal");
         await nothingMoreIsRecorded(before);
+      });
+
+      test("a redo confirmed after its picture was drawn again is refused", async () => {
+        const shown = await openOne();
+        const other = await live.evaluate<string>("[...document.querySelectorAll('.inbox-item')].at(-1).dataset.asset");
+        await live.evaluate(
+          "(() => { const note = document.querySelector('.step-actions textarea'); note.value = 'a wider base'; note.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-action=step-redo]').click(); })()",
+        );
+        await live.until("document.querySelector('dialog[open] .approve')", "the estimate");
+        drawAgainInPlace(shown);
+        await approvedFromTheChat(other);
+        const before = decided();
+        await live.evaluate("document.querySelector('dialog[open] .approve').click()");
+        await live.until("document.querySelector('[data-held]')", "the redo to be held");
+        await live.evaluate("window.dispatchEvent(new Event('pagehide'))");
+        await live.until(`/not recorded: .*drawn again/.test(${ERROR})`, "the refusal");
+        assert.deepEqual(decided(), before);
+      });
+
+      test("the grid shows a picture drawn again, and no longer selects it", async () => {
+        await openOne();
+        await live.evaluate("document.querySelector('[data-mode=grid]').click()");
+        await live.until("document.querySelectorAll('.rv-tile').length > 2", "the grid");
+        const [redrawn = "", other = ""] = await live.evaluate<string[]>(
+          "[...document.querySelectorAll('.rv-tile')].slice(0, 2).map((tile) => tile.dataset.asset)",
+        );
+        const tile = `document.querySelector('.rv-tile[data-asset="${redrawn}"]')`;
+        const picture = `${tile}.querySelector('img').getAttribute('src')`;
+        await live.evaluate(`${tile}.click()`);
+        const before = await live.evaluate<string>(picture);
+        drawAgainInPlace(redrawn);
+        await approvedFromTheChat(other);
+        await live.until(`${picture} !== ${JSON.stringify(before)}`, "the new picture on its tile");
+        assert.equal(await live.evaluate(`${tile}.getAttribute("aria-pressed")`), "false");
       });
     });
 

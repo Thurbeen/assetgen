@@ -629,39 +629,38 @@ describe("thurcast dashboard in a browser", {
     await browser.until("document.querySelector('.stepper span').textContent.startsWith('1 of 3')", "the undo");
   });
 
-  const approvals: [string, string, string][] = [["Review", "/review", "[data-action=inbox-approve-images]"]];
-  for (const [page, path, approve] of approvals)
-    test(`an image decided elsewhere during the press on Approve approves no other image on ${page}`, async () => {
-      const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-        source: KEEPS_THE_LIVE_UPDATE,
-      });
-      try {
-        await at(desktop, path);
-        await browser.until(
-          `window.lastUpdate && document.querySelector(${JSON.stringify(`${approve}:not(:disabled)`)})`,
-          "an image to approve",
-        );
-        const name = "document.querySelector('.inbox-detail h2, .review .panel h2')?.textContent";
-        const shown = await browser.evaluate<string>(name);
-        const point = await browser.evaluate<{ x: number; y: number }>(
-          `(() => { const button = document.querySelector(${JSON.stringify(approve)}); button.scrollIntoView({ block: "center" }); const box = button.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`,
-        );
-        const mouse = (type: string) =>
-          browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
-        await mouse("mousePressed");
-        await browser.evaluate(decidedElsewhere(shown));
-        await browser.until("window.answersWithoutIt > 0", "the page to read its list again");
-        await sleep(200);
-        await mouse("mouseReleased");
-        await browser.until(`${name} !== ${JSON.stringify(shown)}`, "the next image");
-        const said = await browser.evaluate<string[]>(
-          "[...document.querySelectorAll('.toast')].map((toast) => toast.textContent)",
-        );
-        assert.deepEqual(said, [`Not recorded: the page had moved on from ${shown}. Look again, then decide.`]);
-      } finally {
-        await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-      }
+  test("drawn views decided elsewhere during the press on Approve approve no other image", async () => {
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: KEEPS_THE_LIVE_UPDATE,
     });
+    try {
+      const approve = "[data-action=inbox-approve-images]";
+      await at(desktop, "/review");
+      await browser.until(
+        `window.lastUpdate && document.querySelector(${JSON.stringify(`${approve}:not(:disabled)`)})`,
+        "an image to approve",
+      );
+      const name = "document.querySelector('.inbox-detail h2')?.textContent";
+      const shown = await browser.evaluate<string>(name);
+      const point = await browser.evaluate<{ x: number; y: number }>(
+        `(() => { const button = document.querySelector(${JSON.stringify(approve)}); button.scrollIntoView({ block: "center" }); const box = button.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`,
+      );
+      const mouse = (type: string) =>
+        browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+      await mouse("mousePressed");
+      await browser.evaluate(decidedElsewhere(shown));
+      await browser.until("window.answersWithoutIt > 0", "the page to read its list again");
+      await sleep(200);
+      await mouse("mouseReleased");
+      await browser.until(`${name} !== ${JSON.stringify(shown)}`, "the next image");
+      const said = await browser.evaluate<string[]>(
+        "[...document.querySelectorAll('.toast')].map((toast) => toast.textContent)",
+      );
+      assert.deepEqual(said, [`Not recorded: the page had moved on from ${shown}. Look again, then decide.`]);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
 
   test("Review approves drawn views on its stage with a stamp, and the same undo as the image review", async () => {
     await at(desktop, "/review");

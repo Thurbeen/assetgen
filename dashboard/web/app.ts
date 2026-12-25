@@ -2966,6 +2966,11 @@ function rememberWhatIsShown() {
   }
 }
 
+function wasDrawnAgain(item: InboxItem): boolean {
+  const seen = onScreen.seen.get(tileKey(item));
+  return seen !== undefined && seen.join() !== shasToDecide(item).join();
+}
+
 function refuseWhatIsNotShown() {
   const shown = onScreen.decides?.split("|")[0] ?? "this image";
   toast(`Not recorded: the page had moved on from ${shown}. Look again, then decide.`, "error");
@@ -2974,8 +2979,8 @@ function refuseWhatIsNotShown() {
 
 function decide(kind: "approve" | "comment") {
   const item = currentItem();
+  if (onScreen.decides !== (item && reviewKey(item))) return refuseWhatIsNotShown();
   if (!item) return;
-  if (onScreen.decides !== reviewKey(item)) return refuseWhatIsNotShown();
   const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
   if (kind === "approve" && (settled || (state.pending?.asset === item.asset && state.pending.round === item.round)))
     return;
@@ -3137,7 +3142,10 @@ function survivesLeaving(): boolean {
 }
 
 function hold(decided: HeldImage[], comment: string, from: Held["from"], search: string): boolean {
-  const images = decided.map((image) => ({ ...image, seen: onScreen.seen.get(tileKey(image.item)) ?? [] }));
+  const images = decided.map((image) => ({
+    ...image,
+    seen: image.seen ?? onScreen.seen.get(tileKey(image.item)) ?? [],
+  }));
   if (bytesOf(images, comment) > MOST_BYTES_SENT_ON_LEAVING) {
     toast("This decision is too large to send at once: select fewer images or shorten the note.", "error");
     return false;
@@ -3289,9 +3297,10 @@ function decideShown(image: Omit<HeldImage, "label">, comment = "") {
 
 async function decideStep(holder: HTMLElement, action: string) {
   const listed = listedInInbox();
-  if (!listed || state.asking) return;
-  if (holder.dataset.asset !== listed.item.asset) return refuseWhatIsNotShown();
+  if (state.asking) return;
+  if (!listed || holder.dataset.asset !== listed.item.asset) return refuseWhatIsNotShown();
   const key = holder.dataset.step ?? "";
+  const seen = onScreen.seen.get(tileKey(listed.item));
   const item = { ...listed.item, round: holder.dataset.round ?? "", stage: holder.dataset.stage ?? "" };
   const comment = (state.stepNotes[key] ?? "").trim();
   if (action !== "step-redo") {
@@ -3310,7 +3319,7 @@ async function decideStep(holder: HTMLElement, action: string) {
     ),
   );
   if (!confirmed) return;
-  if (listedInInbox()?.item.asset === item.asset) return decideShown({ item, decision: "redo" }, comment);
+  if (listedInInbox()?.item.asset === item.asset) return decideShown({ item, decision: "redo", seen }, comment);
   toast(`Not recorded: ${item.asset} no longer waits here.`, "error");
 }
 
@@ -3331,11 +3340,12 @@ function selectedInGrid(): Listed[] {
   return waitingItems().filter(({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)));
 }
 
-function decideSelected(decision: "approved" | "redo", comment = "") {
-  const images = selectedInGrid().map(
+function decideSelected(decision: "approved" | "redo", comment = "", selected = selectedInGrid(), { seen } = onScreen) {
+  const images = selected.map(
     ({ item, label }): HeldImage => ({
       item,
       label,
+      seen: seen.get(tileKey(item)),
       decision: decision === "approved" && item.gate === "qa" ? "qa-passed" : decision,
     }),
   );
@@ -3356,7 +3366,16 @@ async function redoSelected() {
     render();
     return document.getElementById("grid-note")?.focus();
   }
-  if (await askOnce(() => confirmRedo(selectedInGrid(), comment))) decideSelected("redo", comment);
+  const shown = onScreen;
+  const selected = selectedInGrid();
+  if (!(await askOnce(() => confirmRedo(selected, comment)))) return;
+  const waiting = new Set(waitingItems().map(({ item }) => tileKey(item)));
+  decideSelected(
+    "redo",
+    comment,
+    selected.filter(({ item }) => waiting.has(tileKey(item))),
+    shown,
+  );
 }
 
 async function confirmRedo(images: Listed[], comment: string): Promise<boolean> {
@@ -3629,7 +3648,7 @@ document.addEventListener("click", (event) => {
     case "inbox-approve-images":
     case "inbox-redo-images": {
       const listed = listedInInbox();
-      if (listed && onScreen.decides !== tileKey(listed.item)) return refuseWhatIsNotShown();
+      if (onScreen.decides !== (listed && tileKey(listed.item))) return refuseWhatIsNotShown();
       const item = listed && imageItem(listed);
       if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
       if (action === "inbox-approve-images")
@@ -4911,7 +4930,8 @@ function tryPicker(key: string, asset: string, run: Run, step: Step): string {
   const picked = state.stepTries[key] ?? automatic;
   const choices = tries
     .map((entry) => {
-      const silhouette = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`)?.url;
+      const front = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`);
+      const silhouette = front?.url && versioned(front.url, front.sha256);
       return `<label class="seed-choice try-choice"><input type="radio" name="try-${esc(key)}" value="${entry.try}" data-step-try="${esc(key)}" ${picked === entry.try ? "checked" : ""}>${silhouette ? `<img src="${esc(silhouette)}" alt="Front silhouette of try ${entry.try}" width="44" height="44">` : ""} Try ${entry.try} · ${Math.round(entry.score * 100)} % match${entry.try === automatic ? " · automatic" : ""}</label>`;
     })
     .join("");
@@ -5959,7 +5979,10 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   if (!slot) return;
   const queue = waitingInList();
   const items = new Map(queue.map((item) => [tileKey(item), item]));
-  for (const key of state.gridSelected) if (!items.has(key)) state.gridSelected.delete(key);
+  for (const key of state.gridSelected) {
+    const item = items.get(key);
+    if (!item || wasDrawnAgain(item)) state.gridSelected.delete(key);
+  }
   const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
   dockGrid(
     slot,
