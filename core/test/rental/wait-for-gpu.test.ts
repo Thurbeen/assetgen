@@ -268,10 +268,10 @@ test("no run waits while an idle machine cannot be deleted, and one refusal to d
 test("a stop asked for during an attempt that fails for another reason does not reach the next batch", async (t) => {
   const { world, provider, run } = await waiting(t, { gpuRetrySeconds: 1 });
   addBatch(world, rentedBatch("b2", ["barrel"]));
-  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, create_delay_ms: 1000 });
   const before = await asked(provider);
+  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, create_delay_ms: 3000 });
   await until(async () => (await asked(provider)) > before, "the attempt that will fail");
-  cli(world, "rentals", "stop-waiting");
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
   await run.exited;
   assert.ok((await asked(provider)) > before);
   assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);

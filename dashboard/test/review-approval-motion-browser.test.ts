@@ -63,6 +63,7 @@ describe(`Approving one image after another with ${WAITING} waiting and live upd
     const file = join(world.store, "_pipeline", "reviews.json");
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { entries: { asset: string }[] }).entries : [];
   };
+  const decidedHere = assets.slice(0, WAITING);
   const elsewhere = assets.slice(WAITING);
   const stillWaiting = async () => {
     const inbox = (await (await fetch(`${dashboard.base}/p/demo/api/inbox`)).json()) as {
@@ -83,7 +84,7 @@ describe(`Approving one image after another with ${WAITING} waiting and live upd
     const waiting = await browser.evaluate<string[]>(
       "[...document.querySelectorAll('.inbox-item')].map((item) => item.dataset.asset)",
     );
-    return waiting.filter((asset) => assets.indexOf(asset) < WAITING);
+    return waiting.filter((asset) => decidedHere.includes(asset));
   };
   const motion = () => browser.evaluate<Motion>("window.motionSeen");
   const watchFrom = async (view: string, ready: string) => {
