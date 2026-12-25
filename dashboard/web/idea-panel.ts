@@ -191,7 +191,7 @@ export function ideaPanel(idea: Idea, face: string): string {
   const segment = (state: Idea["state"], label: string) =>
     `<button type="button" data-action="idea-state" data-value="${state}" aria-pressed="${idea.state === state}">${label}</button>`;
   return `<aside class="asset-panel idea-panel" data-idea="${esc(idea.id)}" data-keep-scroll="idea" aria-label="Idea ${esc(idea.title)}" tabindex="-1">
-    <header><h2>${KIND_NAMES[idea.kind]}</h2><button type="button" class="btn ghost" data-action="idea-close"><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg> Close</button></header>
+    <header><h2>${KIND_NAMES[idea.kind]}</h2><code class="idea-short">${esc(idea.short)}</code><button type="button" class="btn ghost" data-action="idea-close"><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg> Close</button></header>
     ${idea.kind === "text" ? "" : face}
     <label class="idea-field"><span>Title</span><input id="idea-title" data-idea-field="title" autocomplete="off" maxlength="${text?.title}" value="${textIn(idea, "title")}"></label>${refusal(idea, "title")}
     <label class="idea-field"><span>${idea.kind === "text" ? "The idea" : "What to take from it"}</span><textarea id="idea-note" data-idea-field="note" rows="3" maxlength="${text?.note}">${textIn(idea, "note")}</textarea></label>${refusal(idea, "note")}

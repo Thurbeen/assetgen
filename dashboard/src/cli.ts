@@ -590,10 +590,18 @@ COMMANDS["rental order"] = {
   line: (result: { order: string[] }) => result.order.join(" "),
 };
 
-type EntryLine = { id: string; title: string; kind: string; state: string; group: string; pinned: boolean };
+type EntryLine = {
+  id: string;
+  short: string;
+  title: string;
+  kind: string;
+  state: string;
+  group: string;
+  pinned: boolean;
+};
 
-const entryLine = ({ id, title, kind, state, group, pinned }: EntryLine) =>
-  [id, state, kind, title, ...(group ? [`(${group})`] : []), ...(pinned ? ["pinned"] : [])].join("  ");
+const entryLine = ({ short, title, kind, state, group, pinned }: EntryLine) =>
+  [short, state, kind, title, ...(group ? [`(${group})`] : []), ...(pinned ? ["pinned"] : [])].join("  ");
 
 const described = ({ title, group, note, source, tag, take }: Values) => ({
   ...(title === undefined ? {} : { title }),
@@ -623,8 +631,9 @@ const statedEdit = (verb: string, edit: Record<string, unknown>, does: string) =
     const done: string[] = [];
     try {
       for (const id of args) {
-        entries.push(await ROUTES["POST /api/references/edit"](asThePersonSaid(scope()), { id, ...edit }));
-        done.push(id);
+        const entry = await ROUTES["POST /api/references/edit"](asThePersonSaid(scope()), { id, ...edit });
+        entries.push(entry);
+        done.push(entry.id);
       }
     } catch (error) {
       if (!(error instanceof Refused)) throw error;

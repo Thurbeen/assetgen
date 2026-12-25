@@ -14,6 +14,7 @@ import {
   editIdea,
   type Idea,
   ideaLibrary,
+  ideaNamed,
   ideaOf,
   ideas,
   initIdeaLibrary,
@@ -200,8 +201,17 @@ function markChosenReady() {
   void markReady(drafts, CHOOSE);
 }
 
+function putFullIdInAddress() {
+  const idea = ideaNamed(openIdea());
+  if (!idea || idea.id === openIdea()) return;
+  const params = new URLSearchParams(location.search);
+  params.set("idea", idea.id);
+  history.replaceState(null, "", `${location.pathname}?${params}`);
+}
+
 export async function loadIdeasPage(): Promise<boolean> {
   const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
   const failed = loads.find((load) => load.status === "rejected");
   if (failed) throw failed.reason;
@@ -422,13 +432,13 @@ function face(idea: Idea): string {
 }
 
 function card(idea: Idea): string {
-  const { id, title, kind, state, takes } = idea;
+  const { id, short, title, kind, state, takes } = idea;
   const chip = state === "ready" ? ["done", "Ready"] : ["queued", "Draft"];
   const body = `${face(idea)}<span class="idea-title">${esc(title)}</span><span class="idea-facts"><span class="badge state-chip s-${chip[0]}" data-state="${state}">${chip[1]}</span>${idea.added_by === PERSON ? "" : `<span class="idea-agent" title="Added by ${esc(idea.added_by)}">agent</span>`}</span>${kind === "text" ? "" : `<span class="idea-takes">${esc(takes.join(" · ") || "nothing to take yet")}</span>`}`;
   const control = choosing
     ? `<button type="button" class="idea-open" data-action="ideas-pick" aria-pressed="${chosen.has(id)}">${body}</button>`
     : `<a class="idea-open" data-nav href="${page}?idea=${encodeURIComponent(id)}"${openIdea() === id ? ` aria-current="true"` : ""}>${body}</a>`;
-  return `<li class="idea-card is-${state}${addedNow.has(id) ? " is-new" : ""}" data-idea="${esc(id)}">${control}</li>`;
+  return `<li class="idea-card is-${state}${addedNow.has(id) ? " is-new" : ""}" data-idea="${esc(id)}">${control}<code class="idea-short">${esc(short)}</code></li>`;
 }
 
 const newestFirst = (a: Idea, b: Idea) => b.added_at.localeCompare(a.added_at);
