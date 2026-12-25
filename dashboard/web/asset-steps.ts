@@ -86,23 +86,31 @@ type Answered = { problem?: string };
 
 function latestAnswer<Answer extends Answered>() {
   let opened: string | undefined;
-  let held: Answer | undefined;
+  let held: { key: string; answer: Answer } | undefined;
   let turns = 0;
+  const of = (key: string) => (key === held?.key ? held.answer : undefined);
   return {
-    of: (key: string) => (key === opened ? held : undefined),
+    of,
+    last: () => held?.answer,
+    forget() {
+      opened = undefined;
+      held = undefined;
+      turns += 1;
+    },
     async load(key: string, force: boolean, ask: () => Promise<Answer>, unread: Answer) {
-      if (key !== opened) held = undefined;
+      const known = of(key);
+      if (key === opened && known && !known.problem && !force) return;
       opened = key;
-      if (held && !held.problem && !force) return;
       const turn = ++turns;
-      const answer = await ask().catch((error: Error) => ({ ...(held ?? unread), problem: error.message }));
-      if (turn === turns) held = answer;
+      const answer = await ask().catch((error: Error) => ({ ...(of(key) ?? unread), problem: error.message }));
+      if (turn === turns) held = { key, answer };
     },
   };
 }
 
 const openedVersions = latestAnswer<AssetVersions>();
 export const versionsOfAsset = openedVersions.of;
+export const forgetVersions = openedVersions.forget;
 
 async function readVersions(asset: string, read: Read): Promise<AssetVersions> {
   const query = `/api/asset-steps?asset=${encodeURIComponent(asset)}`;
@@ -120,6 +128,7 @@ const PAIR = /^([1-9]\d*)-([1-9]\d*)$/;
 export const pairText = (a: number | string, b: number | string) => `${a}-${b}`;
 
 const openedComparison = latestAnswer<Answered & { found?: Comparison }>();
+export const forgetComparison = openedComparison.forget;
 const comparisonKey = (asset: string, pair: string) => `${asset}/${pair}`;
 
 async function readComparison(asset: string, pair: string, read: Read) {
@@ -189,9 +198,18 @@ const DID_NOT_FINISH = ["failed", "stopped"];
 const recordedChip = (state: string): ChipState =>
   DID_NOT_FINISH.includes(state) ? "failed" : state === "queued" || state === "running" ? state : "done";
 
-const UNFINISHED: ChipState[] = ["queued", "running", "blocked", "waiting-for-you"];
-const isUnfinished = ({ state }: StripStep) => UNFINISHED.includes(state);
-const hasStep = (steps: StepFacts[], stage: string) => steps.some(({ step, kept }) => step === stage && !kept);
+const TO_COME: ChipState[] = ["queued", "running", "blocked"];
+const isToCome = ({ state }: StripStep) => TO_COME.includes(state);
+const isUnfinished = (now: StripStep) => isToCome(now) || now.state === "waiting-for-you";
+
+function versionOfLiveState({ versions, steps }: AssetVersions, now: StripStep): number | undefined {
+  const newest = versions.at(-1)?.version;
+  const holds = (version: number | undefined, isMade = false) =>
+    steps.get(version ?? 0)?.some(({ step, kept }) => step === now.step && !(isMade && kept));
+  if (holds(newest) || isToCome(now)) return newest;
+  const made = versions.findLast(({ version }) => holds(version, true))?.version;
+  return made === undefined || now.state === "waiting-for-you" ? (made ?? newest) : undefined;
+}
 
 function recordedStation(facts: StepFacts, now: StripStep | undefined): Station {
   const recorded = recordedChip(facts.state);
@@ -208,17 +226,16 @@ export function stationsOf(
   next: string | undefined,
 ): Station[] {
   const steps = (version !== undefined && found?.steps.get(version)) || [];
-  const newest = found?.versions.at(-1)?.version;
-  if (version !== newest) return steps.map((facts) => recordedStation(facts, undefined));
+  const live = found ? strip.filter((now) => versionOfLiveState(found, now) === version) : strip;
   const recorded = steps.map((facts, index) => {
     const isLast = !steps.slice(index + 1).some(({ step }) => step === facts.step);
-    return recordedStation(facts, isLast ? strip.find(({ step }) => step === facts.step) : undefined);
+    return recordedStation(facts, isLast ? live.find(({ step }) => step === facts.step) : undefined);
   });
-  const wasRecorded = (stage: string) => [...(found?.steps.values() ?? [])].some((made) => hasStep(made, stage));
-  const toCome = strip
-    .filter((each) => !steps.some(({ step }) => step === each.step) && (isUnfinished(each) || !wasRecorded(each.step)))
+  const notRecorded = live
+    .filter((now) => !steps.some(({ step }) => step === now.step))
     .map(({ step, state, reason }) => ({ stage: step, label: labelOf(step), chip: state, reason }));
-  return [...recorded, ...toCome, ...(next ? [{ stage: next, label: labelOf(next) }] : [])];
+  const isNewest = version === found?.versions.at(-1)?.version;
+  return [...recorded, ...notRecorded, ...(next && isNewest ? [{ stage: next, label: labelOf(next) }] : [])];
 }
 
 const REVISION_LENGTH = 7;
@@ -488,12 +505,14 @@ type ComparisonLinks = {
   versions: VersionHeading[];
 };
 
-function versionPicker(side: "a" | "b", shown: VersionHeading, versions: VersionHeading[]): string {
+function versionPicker(side: "a" | "b", pair: string, versions: VersionHeading[]): string {
   if (versions.length < 3) return "";
-  const options = versions.map(
-    ({ version }) =>
-      `<option value="${version}"${version === shown.version ? " selected" : ""}>Version ${version}</option>`,
-  );
+  const [first, second] = pair.split("-");
+  const [picked, other] = side === "a" ? [first, second] : [second, first];
+  const options = versions.map(({ version }) => {
+    const mark = String(version) === picked ? " selected" : String(version) === other ? " disabled" : "";
+    return `<option value="${version}"${mark}>Version ${version}</option>`;
+  });
   return `<select id="compare-${side}" aria-label="${side === "a" ? "First" : "Second"} version to compare">${options.join("")}</select>`;
 }
 
@@ -503,7 +522,9 @@ export function comparisonView(
   drawing: Drawing,
   { open, versions }: ComparisonLinks,
 ): string {
-  const { found, problem } = openedComparison.of(comparisonKey(asset, pair)) ?? {};
+  const last = openedComparison.last();
+  const shown = openedComparison.of(comparisonKey(asset, pair)) ?? (last?.found?.asset === asset ? last : undefined);
+  const { found, problem } = shown ?? {};
   if (problem && !found) return `<div class="empty" role="alert"><p>${esc(problem)}</p></div>`;
   if (!found) return `<p class="muted" role="status">Loading the two versions…</p>`;
   const result = (side: "a" | "b") => {
@@ -515,7 +536,7 @@ export function comparisonView(
     const shown = picture
       ? `<img decoding="async" width="640" height="640" src="${esc(drawing.picture(picture.path))}" alt="${name}">`
       : `<span class="pic-blank" aria-hidden="true">${drawing.blank}</span>`;
-    return `<section class="compare-result" aria-label="${name}"><div class="compare-picture">${shown}</div>${versionInFull(heading)}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, heading, versions)}<a class="btn ghost" data-nav href="${esc(open(heading.version))}">Open ${name}</a></div></section>`;
+    return `<section class="compare-result" aria-label="${name}"><div class="compare-picture">${shown}</div>${versionInFull(heading)}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, pair, versions)}<a class="btn ghost" data-nav href="${esc(open(heading.version))}">Open ${name}</a></div></section>`;
   };
   return `<div class="compare-results">${result("a")}${result("b")}</div>${found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("")}`;
 }

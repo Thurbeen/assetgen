@@ -44,6 +44,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
   let browser: Browser;
   let dashboard: { server: ChildProcess; base: string };
   let assets: string;
+  let run: (name: string, asset: string, stages: Parameters<typeof batch>[3], more?: object) => void;
 
   const open = async (viewport: Viewport, query: string, ready: string) => {
     await browser.viewport(viewport);
@@ -59,7 +60,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     const folder = scratchFolder();
     const drawing = (name: string, level: number) => writePng(folder, name, 48, 48, () => [level, 120, 60, 255]);
     const glb = await writeGlb(folder, "cube", [cube()]);
-    const run = (name: string, asset: string, stages: Parameters<typeof batch>[3], more = {}) => {
+    run = (name, asset, stages, more = {}) => {
       answer(at, "batch", "add", fileOf("b.json", batch(at.world, name, [asset], stages, more)));
       answer(at, "batch", "run", name);
     };
@@ -103,10 +104,16 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     const copies = { "model.glb": glb, "still.png": drawing("still", 150) };
     run("added-1", "teapot", [stage("game", { origin: outside, params: { copies } })]);
 
+    const model = stage("game", { origin: outside, needs: ["picture"], params: { copies: { "model.glb": glb } } });
+    run("bell-1", "bell", [stage("picture", { params: { seed: 8 } }), model]);
+    run("bell-2", "bell", [stage("picture", { params: { seed: 9 } })], { round: "r2" });
+
     const kettle = [stage("picture", { params: { seed: 4 } }), stage("shape", { needs: ["picture"] })];
     run("kettle-1", "kettle", kettle);
     answer(at, "batch", "rerun", "kettle", "shape", "--set", "steps=2");
     answer(at, "batch", "run");
+
+    run("drum-1", "drum", [stage("picture", { params: { seed: 1 } })]);
 
     const painted = [stage("picture", { params: { seed: 5 } }), stage("texture", { needs: ["picture"] })];
     run("whistle-1", "whistle", painted);
@@ -237,6 +244,12 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
         "[...document.querySelectorAll('.asset-view [aria-label], .asset-view [title]')].flatMap((e) => [e.ariaLabel ?? '', e.title])",
       );
       assert.doesNotMatch(labels.join("\n"), ROUND_NAMES);
+      await click('.asset-stage [data-action="rerun"]');
+      await browser.until("document.querySelector('dialog[open] .rerun-params')", "the question before a rerun");
+      const question = await browser.evaluate<string>("document.querySelector('dialog[open]').innerText");
+      assert.match(question, /Version 2 stays as it is/);
+      assert.doesNotMatch(question, ROUND_NAMES);
+      await browser.key("Escape");
       await open(viewport, "asset=lantern&compare=1-2", COMPARING);
       assert.doesNotMatch(await browser.evaluate("document.querySelector('.asset-view').innerText"), ROUND_NAMES);
       await open(viewport, "asset=lantern", `${VERSIONS}.length === 2 && document.querySelector('.asset-lit img')`);
@@ -332,6 +345,29 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     assert.equal(await browser.evaluate(`${MADE}.Seed`), "5");
   });
 
+  test("picking a step keeps the model of an older version on the page, with its version", async () => {
+    const model = "document.querySelector('.asset-hero .turntable-slot')";
+    const note = "document.querySelector('.asset-hero .other-version')?.textContent";
+    await open(LAPTOP, "type=3d&asset=bell", `${FACTS_READY} && ${model} && ${CURRENT} === 'Version 2'`);
+    await openDetails();
+    await click('.step-line [data-stage="picture"]');
+    await browser.until(`${param("stage")} === 'picture'`, "the picked step");
+    assert.equal(await browser.evaluate(`Boolean(${model})`), true);
+    assert.match(await browser.evaluate<string>(note), /the one of Version 1/);
+  });
+
+  test("an asset opened again from the list shows the version made meanwhile", async () => {
+    await open(LAPTOP, "", "document.querySelector('a[href*=\"asset=drum\"]')");
+    const opened = "document.querySelector('a[href*=\"asset=drum\"]').click()";
+    await browser.evaluate(opened);
+    await browser.until(`${FACTS_READY} && ${VERSIONS}.length === 0`, "its only version");
+    await browser.key("Escape");
+    await browser.until("!document.querySelector('.asset-view')", "the list");
+    run("drum-2", "drum", [stage("picture", { params: { seed: 2 } })], { round: "r2" });
+    await browser.evaluate(opened);
+    await browser.until(`${VERSIONS}.length === 2`, "the new version");
+  });
+
   test("Escape leaves the comparison from the list that picks a version", async () => {
     await open(LAPTOP, "asset=whistle&compare=2-3", `${COMPARING} && document.querySelector('#compare-a')`);
     await browser.evaluate(`(() => {
@@ -342,6 +378,8 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     })()`);
     await browser.until(`${param("compare")} === '1-3' && ${COMPARING}`, "Version 1 beside Version 3");
     assert.equal(await browser.evaluate("document.activeElement.id"), "compare-a");
+    const sameVersion = "[...document.querySelectorAll('.asset-compare option:disabled')].map((o) => o.value)";
+    assert.deepEqual(await browser.evaluate(sameVersion), ["3", "1"]);
     await browser.key("Escape");
     await browser.until(`!${COMPARING} && document.querySelector('.asset-hero')`, "the asset again");
   });

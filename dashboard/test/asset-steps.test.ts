@@ -5,6 +5,8 @@ import {
   chosenVersion,
   comparisonView,
   factLines,
+  forgetComparison,
+  forgetVersions,
   loadComparison,
   loadVersions,
   pairToCompare,
@@ -160,6 +162,20 @@ test("a step only an older version finished is not a step of the newest", () => 
   assert.deepEqual(chips(found, 2, strip, undefined), [["picture", "done"]]);
 });
 
+test("a step that waits for a person is shown on the version that made it", () => {
+  const picture = shape({ step: "picture", label: "Picture" });
+  const found = twoVersions([picture, shape()], [{ ...picture, round: "r2" }]);
+  const strip = [
+    { step: "picture", state: "done" as const },
+    { step: "shape", state: "waiting-for-you" as const },
+  ];
+  assert.deepEqual(chips(found, 1, strip, undefined), [
+    ["picture", "done"],
+    ["shape", "waiting-for-you"],
+  ]);
+  assert.deepEqual(chips(found, 2, strip, undefined), [["picture", "done"]]);
+});
+
 test("a failed step that is queued or runs again says so, and else stays failed", () => {
   const found = twoVersions([shape()], [shape({ state: "failed", error: "out of memory" })]);
   const now = (state: "queued" | "running" | "failed") =>
@@ -197,7 +213,8 @@ test("a late answer for another asset does not replace the versions of the opene
   );
   slow.answer("/api/asset-steps?asset=teapot", reportOf("teapot"));
   await teapot;
-  assert.equal(versionsOfAsset("anvil")?.versions.length, 1);
+  assert.equal(versionsOfAsset("anvil")?.asset, "anvil");
+  assert.equal(versionsOfAsset("teapot"), undefined);
 });
 
 test("a refresh that fails keeps the versions that were read, and names the problem until one succeeds", async () => {
@@ -234,6 +251,11 @@ test("the comparison asked for last is the one shown, and one that failed is ask
   slow.answer("/api/asset-compare?asset=lantern&a=1&b=2", compared(1, 2));
   await first;
   assert.match(compareShown("1-3"), /Open Version 3/);
+  const next = loadComparison("lantern", "1-2", false, slow.read);
+  assert.match(compareShown("1-2"), /Open Version 3/, "the last comparison stays until the next one arrives");
+  slow.answer("/api/asset-compare?asset=lantern&a=1&b=2", compared(1, 2));
+  await next;
+  assert.match(compareShown("1-2"), /Open Version 2/);
   await loadComparison("lantern", "2-3", false, () => Promise.reject(new Error("the store is away")));
   assert.match(compareShown("2-3"), /the store is away/);
   await loadComparison(
@@ -243,4 +265,34 @@ test("the comparison asked for last is the one shown, and one that failed is ask
     answers(() => compared(2, 3)),
   );
   assert.match(compareShown("2-3"), /Open Version 3/);
+});
+
+test("an asset and a comparison that are opened again are read again", async () => {
+  const later = { ...reportOf("bell"), version: 2, versions: [heading(1), heading(2, 1)] };
+  await loadVersions(
+    "bell",
+    false,
+    answers(() => reportOf("bell")),
+  );
+  forgetVersions();
+  await loadVersions(
+    "bell",
+    false,
+    answers(() => later),
+  );
+  assert.equal(versionsOfAsset("bell")?.versions.length, 2);
+  await loadComparison(
+    "lantern",
+    "1-2",
+    false,
+    answers(() => compared(1, 2)),
+  );
+  forgetComparison();
+  await loadComparison(
+    "lantern",
+    "1-2",
+    false,
+    answers(() => compared(1, 3)),
+  );
+  assert.match(compareShown("1-2"), /Open Version 3/);
 });

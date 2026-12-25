@@ -13,6 +13,8 @@ import {
   type AssetVersions,
   chosenVersion,
   comparisonView,
+  forgetComparison,
+  forgetVersions,
   type Drawing,
   loadComparison,
   loadVersions,
@@ -890,8 +892,9 @@ async function loadTimeline(force: boolean) {
 
 async function loadAssetVersions(force: boolean) {
   const wanted = galleryAsset();
-  if (wanted === null) return;
   const pair = comparedPair();
+  if (!pair) forgetComparison();
+  if (wanted === null) return forgetVersions();
   await Promise.all([loadVersions(wanted, force, getJson), pair && loadComparison(wanted, pair, force, getJson)]);
   if (galleryAsset() === wanted) render();
 }
@@ -2457,7 +2460,6 @@ function finishedModel(asset: string): ModelFile | undefined {
   const newest = boardRow(asset)?.model?.model;
   const ofVersion = asked === null ? resultModel(stepsShown(asset), newest) : undefined;
   if (ofVersion) return { ...ofVersion, url: fileUrl(ofVersion.path) };
-  if (asked === null && filters().has("version")) return undefined;
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
   const made = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
   const models: ModelFile[] = [
@@ -2559,11 +2561,6 @@ function compareLink(asset: string): string {
 function pickedPair(): string | undefined {
   const [a, b] = document.querySelectorAll<HTMLSelectElement>("#compare-a, #compare-b");
   return a && b ? pairText(a.value, b.value) : undefined;
-}
-
-async function comparePicked(asset: string, pair: string) {
-  await loadComparison(asset, pair, false, getJson);
-  if (galleryAsset() === asset && pickedPair() === pair) navigate(hrefHere({ compare: pair }));
 }
 
 function comparedVersions(asset: string, pair: string): string {
@@ -3680,9 +3677,8 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
   if (editsPipeline(route()) && handlePipelineChange(target)) return;
-  const asset = galleryAsset();
   const pair = target.matches("#compare-a, #compare-b") && pickedPair();
-  if (asset !== null && pair) return void comparePicked(asset, pair);
+  if (pair) return navigate(hrefHere({ compare: pair }));
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
 });
@@ -6099,6 +6095,11 @@ function editedParams(form: HTMLFormElement, params: Record<string, unknown>): R
   );
 }
 
+function versionThatMade(asset: string, stage: string, round: string): number | undefined {
+  const isIt = (step: StepFacts) => !step.kept && step.step === stage && step.round === round;
+  return [...(shownVersions(asset)?.steps ?? [])].find(([, steps]) => steps.some(isIt))?.[0];
+}
+
 async function rerunFromHere(button: HTMLElement) {
   const asset = button.dataset.asset ?? "";
   const stage = button.dataset.stage ?? "";
@@ -6114,18 +6115,21 @@ async function rerunFromHere(button: HTMLElement) {
     return;
   }
   const { params, round } = source;
+  const version = galleryAsset() === asset ? versionThatMade(asset, stage, round) : undefined;
+  const kind = version ? "version" : "round";
+  const rerun = version ? `Version ${version}` : `round ${round}`;
   const fields = Object.entries(params).flatMap(([name, value]) => (isScalar(value) ? [paramField(name, value)] : []));
   const form = await askWithEstimate(
     { asset, stage, alone: "true" },
-    `Rerun ${stage} of ${asset} from round ${round}?`,
+    `Rerun ${stage} of ${asset} from ${rerun}?`,
     "Queue the rerun",
-    `<p class="note">It runs as a new round; round ${esc(round)} stays as it is. Change at least one param, such as the seed: the same params give the job already produced.</p><div class="rerun-params">${fields.join("") || `<p class="note">This stage records no param to change.</p>`}</div>`,
+    `<p class="note">It runs as a new ${kind}; ${esc(rerun)} stays as it is. Change at least one param, such as the seed: the same params give the job already produced.</p><div class="rerun-params">${fields.join("") || `<p class="note">This step records no param to change.</p>`}</div>`,
   );
   if (!form) return;
   await sendRunAction(
     "stages/rerun",
     { asset, stage, round, params: editedParams(form, params) },
-    `${stage} of ${asset} queued again as a new round`,
+    `${stage} of ${asset} queued again as a new ${kind}`,
   );
 }
 
