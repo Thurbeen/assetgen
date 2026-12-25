@@ -333,7 +333,7 @@ type AssetBoard = {
     next?: string;
     types: ResultType[];
     picture?: string;
-    model?: { model: string; still?: string; made_from?: string };
+    model?: { model: string; still?: string; made_from?: string; animations: string[] };
   }[];
 };
 type ModelVersion = { round: string; stage: string; name: string; path: string };
@@ -2264,6 +2264,7 @@ function assetTile(t: Tile): string {
   const path = type === "3d" ? row?.model?.still : (t.image ?? row?.picture);
   const blank = type === "3d" ? icon("prop") : esc(t.asset.charAt(0).toUpperCase());
   const open = galleryAsset() === t.asset;
+  const clips = type === "3d" ? (row?.model?.animations.length ?? 0) : 0;
   const other = otherType(type);
   const otherSide = typesOf(t.asset).includes(other)
     ? `<a class="chip other-side" data-nav href="${esc(typeHref(other, t.asset))}" aria-label="${esc(t.asset)}: open its ${TYPE_LABEL[other]} side">${TYPE_LABEL[other]} too</a>`
@@ -2271,7 +2272,7 @@ function assetTile(t: Tile): string {
   return `<div class="asset-cell"><a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
       <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">` : `<span class="pic-blank" aria-hidden="true">${blank}</span>`}</span>
       <span class="asset-name">${esc(t.asset)}</span>
-      <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}</span>
+      <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}${clips ? `<span class="chip">${clips} ${clips === 1 ? "animation" : "animations"}</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>${otherSide}</div>`;
 }
 
@@ -3765,7 +3766,7 @@ document.addEventListener("change", (event) => {
 document.addEventListener("keydown", (event) => {
   const typing =
     event.target instanceof HTMLTextAreaElement ||
-    event.target instanceof HTMLInputElement ||
+    (event.target instanceof HTMLInputElement && !event.target.closest(".mv-moment")) ||
     event.target instanceof HTMLSelectElement;
   if (state.switcherOpen && event.key === "Escape") {
     toggleSwitcher(false);
@@ -3859,6 +3860,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
     r: () => gridBar.querySelector<HTMLElement>("[data-action=grid-redo]")?.click(),
     Escape: clearSelection,
   };
+  const zoom = document.querySelector<HTMLElement>(".rv-zoom");
   const oneByOne: Record<string, () => void> = {
     a: () => press("[data-action=step-approve], [data-action=step-qa], [data-action=inbox-approve-images]"),
     r: () => {
@@ -3867,7 +3869,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
       else press("[data-action=inbox-redo-images]");
     },
     c: compareWhileHeld,
-    " ": () => document.querySelector<HTMLElement>(".rv-zoom")?.click(),
+    ...(zoom ? { " ": () => zoom.click() } : {}),
     ArrowRight: () => stepInboxItem(1),
     ArrowLeft: () => stepInboxItem(-1),
   };

@@ -32,6 +32,6 @@ Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`, 
 ## More detail
 
 - `thurcast run list` lists every asset with its runs, steps, preview rounds and designs.
-- `thurcast run show ASSET` gives one asset's runs with the state of each step, its rounds, designs, 3D models by round and reviews, also before its first run.
+- `thurcast run show ASSET` gives one asset's runs with the state of each step, its rounds, designs, 3D models by round with the names of their animations, and reviews, also before its first run.
 - `thurcast board show --text` prints one block per path, the batches that share a step: its steps with their counts and where they run, its batches and where each stands, and the step the pipeline suggests next. `thurcast run list --text` says where each asset is.
 - `thurcast batch list --text` lists the queue.

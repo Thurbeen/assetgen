@@ -163,13 +163,13 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     assert.notDeepEqual(await seen(), before, "the bones are drawn");
     await click("Skeleton");
     assert.equal(await browser.evaluate(`${VIEW}.dataset.drawing`), "false", "nothing is drawn while nothing moves");
-    await click(`Play ${CLIP}`);
+    await click(CLIP);
     await browser.until(`${VIEW}.dataset.drawing === "true"`, "the clip to play");
-    await click(`Pause ${CLIP}`);
+    await click("Pause");
     await browser.until(`${VIEW}.dataset.drawing === "false"`, "the clip to stop");
     await inspect(PLAIN);
     await click("Parts and more");
-    assert.equal(await browser.evaluate(`Boolean(${press("Skeleton")} || document.querySelector('.mv-clip'))`), false);
+    assert.equal(await browser.evaluate(`Boolean(${press("Skeleton")} || document.querySelector('.mv-clips'))`), false);
   });
 
   test("one press gives a view, and the buttons and keys zoom, move and reset", async () => {

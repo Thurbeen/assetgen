@@ -6739,6 +6739,71 @@ body:has(.rv-bar) .toasts {
   align-items: center;
   gap: 6px 10px;
 }
+.mv-animations {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.mv-clips {
+  flex: 0 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.mv-playback,
+.mv-moment,
+.mv-pace {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.mv-moment {
+  flex: 1;
+  gap: 8px;
+}
+@container (max-width: 560px) {
+  .mv-moment {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .mv-playback {
+    flex: 1 0 auto;
+  }
+  .mv-pace .segmented button {
+    padding-inline: 9px;
+  }
+}
+.mv-moment input {
+  flex: 1;
+  min-width: 60px;
+  height: 36px;
+  accent-color: var(--text);
+}
+.mv-seconds {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mv-animations [data-clip]:has(.ic) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--g2);
+  color: var(--text);
+  cursor: pointer;
+}
+.mv-animations [data-clip]:has(.ic)[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--g0);
+}
 .mv-facts,
 .mv-hint {
   margin: 0;
@@ -6979,6 +7044,9 @@ html:has(.asset-view) {
   max-height: 40dvh;
   overflow-y: auto;
 }
+.asset-view .mv-animations {
+  flex: 1 0 100%;
+}
 .asset-view .mv-more {
   margin: 0;
 }
@@ -7039,6 +7107,13 @@ html:has(.asset-view) {
     max-width: 100%;
     overflow-x: auto;
   }
+  .asset-view .mv-animations ~ .mv-facts {
+    position: absolute;
+    top: 10px;
+    left: 14px;
+    max-width: calc(100% - 28px);
+    pointer-events: none;
+  }
   .asset-view .mv-views .chip {
     flex: none;
   }
@@ -7057,6 +7132,9 @@ html:has(.asset-view) {
   .asset-view .mv-tools {
     align-content: start;
     max-height: none;
+  }
+  .asset-view .mv-animations ~ .mv-facts {
+    max-width: calc(100% - min(300px, 40vw) - 38px);
   }
   .asset-view .mv-surface {
     flex-wrap: wrap;
@@ -8575,7 +8653,8 @@ html:has(.asset-view) {
   }
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
-  .mv-stage-tools button {
+  .mv-stage-tools button,
+  .mv-animations [data-clip]:has(.ic) {
     width: 44px;
     height: 44px;
   }

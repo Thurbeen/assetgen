@@ -1,6 +1,8 @@
 import type * as Three from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { type ClipPlayer, clipPlayer } from "./clip-player.ts";
+import { clipTools } from "./clip-tools.ts";
 import { dressModel, type Look, readModel } from "./model-look.ts";
 import { lookOfKey, MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
 import { isTyping } from "./typing.ts";
@@ -62,16 +64,16 @@ let docked: Viewer | undefined;
 const SLOT = "[data-turntable][data-model]";
 export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
 
-type Held = { focused: HTMLElement | undefined; partsScrolled: number };
+type Held = { focused: HTMLElement | undefined; scrolled: number[] };
 
-const partsOf = (viewer: Viewer | undefined) => viewer?.root.querySelector(".mv-parts");
+const scrollersOf = (viewer: Viewer | undefined) => [...(viewer?.root.querySelectorAll(".mv-tools, .mv-parts") ?? [])];
 
 export const heldInTurntable = (): Held => ({
   focused: docked?.root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined,
-  partsScrolled: partsOf(docked)?.scrollTop ?? 0,
+  scrolled: scrollersOf(docked).map(({ scrollTop }) => scrollTop),
 });
 
-export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled }: Held) {
+export function dockTurntable(slot: HTMLElement | null, { focused, scrolled }: Held) {
   const url = slot?.dataset.model;
   if (!slot || !url) {
     docked?.close();
@@ -85,7 +87,7 @@ export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled
     docked = openViewer(url, label, pose);
   }
   if (!docked.window.open && docked.root.parentElement !== slot) slot.replaceChildren(docked.root);
-  partsOf(docked)?.scrollTo(0, partsScrolled);
+  for (const [index, scroller] of scrollersOf(docked).entries()) scroller.scrollTo(0, scrolled[index] ?? 0);
   if (focused?.isConnected) focused.focus({ preventScroll: true });
 }
 
@@ -122,6 +124,9 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
     if (event.altKey || event.ctrlKey || event.metaKey || !VIEWER_KEYS.has(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
+  });
+  root.addEventListener("mousedown", (event) => {
+    if ((event.target as Element).closest("button")) event.preventDefault();
   });
   root.addEventListener("touchstart", (event) => event.stopPropagation(), { passive: true });
   const closers: (() => void)[] = [];
@@ -186,8 +191,8 @@ async function show(
   const centre = new three.Vector3();
   let distance = 1;
   let radius = 1;
-  let mixer: Three.AnimationMixer | undefined;
-  let playing: number | undefined;
+  let player: ClipPlayer | undefined;
+  let showMoment = () => {};
 
   const draw = () => renderer.render(scene, camera);
   const framing = () => {
@@ -223,16 +228,20 @@ async function show(
   let frame = 0;
   let before = 0;
   const tick = (now: number) => {
-    if (playing !== undefined) mixer?.update((now - before) / 1000);
+    if (player?.moment().isPlaying) {
+      player.advance((now - before) / 1000);
+      showMoment();
+    }
     before = now;
     controls.update();
     draw();
     frame = requestAnimationFrame(tick);
+    pace();
   };
   const pace = () => {
     const isReady = onScreen && el.dataset.loaded === "true";
     const isTurning = isReady && !isHeld && !reducedMotion.matches;
-    const isDrawing = isTurning || (isReady && playing !== undefined);
+    const isDrawing = isTurning || (isReady && Boolean(player?.moment().isPlaying));
     controls.autoRotate = isTurning;
     el.dataset.turning = String(isTurning);
     el.dataset.drawing = String(isDrawing);
@@ -269,7 +278,7 @@ async function show(
   };
   const reset = () => {
     lookFrom(MODEL_VIEWS["Three-quarter"]);
-    isHeld = false;
+    isHeld = Boolean(player?.moment().isPlaying);
     pace();
     settle();
   };
@@ -333,10 +342,11 @@ async function show(
   if (!isOpen()) return disposeAll(model, three);
   const textures = await loaded.parser.getDependencies("texture");
   if (!isOpen()) return disposeAll(model, three);
+  const clipsInFile: { name?: string }[] = loaded.parser.json.animations ?? [];
   const { meshes, facts, bounds } = readModel(three, model, {
     unreadTextures: textures.filter((texture) => !texture).length,
     bytes: file.byteLength,
-    clips: loaded.animations.map(({ name }, index) => name || `clip ${index + 1}`),
+    clips: clipsInFile.map(({ name }, index) => name || `clip ${index + 1}`),
     materialInFile: (material) => loaded.parser.associations.get(material)?.materials,
   });
   const dress = dressModel(three, model, meshes, facts);
@@ -355,7 +365,6 @@ async function show(
 
   const hidden = new Set<number>();
   let isMoving = false;
-  if (loaded.animations.length) mixer = new three.AnimationMixer(model);
 
   const change = (changed: Partial<Look>) => {
     look = { ...look, ...changed };
@@ -381,17 +390,6 @@ async function show(
       if (!hidden.delete(index)) hidden.add(index);
       refresh();
     },
-    play(clip) {
-      const isPaused = playing !== clip;
-      const animation = loaded.animations[clip];
-      if (isPaused && animation) {
-        for (const other of loaded.animations) if (other !== animation) mixer?.clipAction(other).stop();
-        mixer?.clipAction(animation).play();
-      }
-      playing = isPaused ? clip : undefined;
-      pace();
-      refresh();
-    },
   });
   const steer = () => {
     controls.touches.ONE = isMoving ? three.TOUCH.PAN : three.TOUCH.ROTATE;
@@ -402,8 +400,47 @@ async function show(
   };
   const refresh = () => {
     dress.apply(look, hidden);
-    tools.show({ look, facts, parts: dress.parts(hidden), isMoving, isFull: fullWindow.open, playing });
+    tools.show({ look, facts, parts: dress.parts(hidden), isMoving, isFull: fullWindow.open });
     draw();
+  };
+  const offerClips = () => {
+    const clips = clipPlayer(three, model, loaded.animations);
+    player = clips;
+    const then = (act: () => void) => {
+      act();
+      hold();
+      showMoment();
+      draw();
+    };
+    const bar = clipTools(facts.clips, {
+      play: (clip) => then(() => clips.play(clip)),
+      toggle: () => then(clips.toggle),
+      seek: (seconds) => then(() => clips.seek(seconds)),
+      step: (frames) => then(() => clips.step(frames)),
+      toggleLoop: () => then(clips.toggleLoop),
+      setSpeed: (speed) => then(() => clips.setSpeed(speed)),
+    });
+    showMoment = () => bar.show(clips.moment());
+    showMoment();
+    tools.below.prepend(bar.element);
+    const keys: Record<string, () => void> = {
+      " ": () => then(clips.toggle),
+      ",": () => then(() => clips.step(-1)),
+      ".": () => then(() => clips.step(1)),
+    };
+    const onClipKey = (event: KeyboardEvent) => {
+      const run = keys[event.key];
+      const pressesAControl =
+        event.key === " " && (event.target as Element).closest("button, a, summary, [type=checkbox]");
+      if (!run || pressesAControl || event.defaultPrevented || isTyping(event.target)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key !== " " || !event.repeat) run();
+    };
+    root.addEventListener("keydown", onClipKey);
+    document.addEventListener("keydown", onClipKey);
+    return () => document.removeEventListener("keydown", onClipKey);
   };
   const onLookKey = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return;
@@ -412,6 +449,7 @@ async function show(
   };
   document.addEventListener("keydown", onLookKey);
   closers.push(() => document.removeEventListener("keydown", onLookKey));
+  if (loaded.animations.length) closers.push(offerClips());
   const settleIn = () => {
     steer();
     refresh();

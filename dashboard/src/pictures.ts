@@ -107,7 +107,12 @@ export function timelineLines({
   models,
 }: ReturnType<typeof locatedTimeline>): string {
   const drawn = stepLines({ assets: [{ id: asset, kind, runs, previews }] }, factLines).split("\n");
-  const files = [...rounds.flatMap(({ images }) => images), ...models].map(({ file }) => `  ${file}`);
+  const files = [
+    ...rounds.flatMap(({ images }) => images.map(({ file }) => `  ${file}`)),
+    ...models.map(
+      ({ file, animations }) => `  ${file}${animations.length ? `  animations: ${animations.join(", ")}` : ""}`,
+    ),
+  ];
   return [...drawn, ...[...new Set(files)].filter((line) => !drawn.includes(line))].join("\n");
 }
 

@@ -16,7 +16,6 @@ export type ToolState = {
   parts: Part[];
   isMoving: boolean;
   isFull: boolean;
-  playing: number | undefined;
 };
 export type ToolActions = {
   view(name: ModelView): void;
@@ -26,7 +25,6 @@ export type ToolActions = {
   toggleFull(): void;
   change(look: Partial<Look>): void;
   togglePart(index: number): void;
-  play(clip: number): void;
 };
 
 const SURFACES: Record<Surface, { key: string; label: string; shows: string }> = {
@@ -91,17 +89,12 @@ function surfaceGroup({ look, facts }: ToolState): string {
 const partRow = ({ name, triangles, hidden }: Part, index: number) =>
   `<label class="mv-part"><input type="checkbox" data-mv="part" value="${index}"${hidden ? "" : " checked"}> <span class="mono">${esc(name)}</span> <span class="count">${triangles.toLocaleString("en-US")}</span></label>`;
 
-function moreFold({ look, facts, parts, playing }: ToolState): string {
+function moreFold({ look, facts, parts }: ToolState): string {
   const toggle = (name: "bones" | "backFaces", label: string) =>
     `<button type="button" class="chip" data-mv="${name}" ${pressed(look[name])}>${label}</button>`;
-  const clips = facts.clips.map((clip, index) => {
-    const isPlaying = playing === index;
-    return `<button type="button" class="chip mv-clip" data-mv="clip" value="${index}" ${pressed(isPlaying)}>${isPlaying ? "Pause" : "Play"} ${esc(clip)}</button>`;
-  });
   const switches = [
     ...(facts.bones ? [toggle("bones", "Skeleton")] : []),
     ...(facts.hidesBackFaces ? [toggle("backFaces", "Back faces")] : []),
-    ...clips,
   ].join("");
   return `<summary aria-label="Parts and more">Parts and more</summary>${switches ? `<div class="mv-switches">${switches}</div>` : ""}<div class="mv-parts" role="group" aria-label="Parts, with their triangles">${parts.map(partRow).join("")}</div>`;
 }
@@ -149,7 +142,6 @@ export function modelTools(actions: ToolActions) {
     bones: () => actions.change({ bones: !shown?.look.bones }),
     backFaces: () => actions.change({ backFaces: !shown?.look.backFaces }),
     part: (value) => actions.togglePart(Number(value)),
-    clip: (value) => actions.play(Number(value)),
   };
   let shown: ToolState | undefined;
   const pressedOn = (event: Event) => {
