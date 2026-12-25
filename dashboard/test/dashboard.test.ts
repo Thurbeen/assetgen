@@ -895,7 +895,7 @@ describe("thurcast dashboard", () => {
     const thumb = await fetch(`${base}/thumb/robot/work/r1/concept.png?w=160`);
     assert.equal(thumb.status, 200);
     assert.equal(thumb.headers.get("content-type"), "image/png");
-    assert.match(thumb.headers.get("cache-control") ?? "", /max-age=\d+/);
+    assert.equal(thumb.headers.get("cache-control"), "no-cache");
     assert.equal(Buffer.from(await thumb.arrayBuffer()).toString("latin1"), PNG.toString("latin1"));
     assert.equal((await fetch(`${base}/thumb/..%2Fqa%2Ffindings.json?w=160`)).status, 404);
     assert.equal((await fetch(`${base}/thumb/robot/work/r1/concept.png?w=99999`)).status, 400);

@@ -16,10 +16,10 @@ export const countTypes = (all: ResultType[]): TypeCounts => ({
   "3d": all.filter((type) => type === "3d").length,
 });
 
-export const typeTabs = (shown: ResultType, counts: TypeCounts, href: (type: ResultType) => string) =>
+export const typeTabs = (shown: ResultType, counts: Partial<TypeCounts>, href: (type: ResultType) => string) =>
   `<nav class="segmented asset-types" aria-label="2D or 3D">${RESULT_TYPES.map(
     (type) =>
-      `<a data-nav data-type="${type}" href="${esc(href(type))}"${type === shown ? ` aria-current="true"` : ""}>${TYPE_LABEL[type]} <span class="count">${counts[type]}</span></a>`,
+      `<a data-nav data-type="${type}" href="${esc(href(type))}"${type === shown ? ` aria-current="true"` : ""}>${TYPE_LABEL[type]} <span class="count">${counts[type] ?? "…"}</span></a>`,
   ).join("")}</nav>`;
 
 export const typeSwitch = (shown: ResultType | undefined, counts: TypeCounts) => {

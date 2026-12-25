@@ -186,6 +186,21 @@ describe("starting a project", {
     assert.equal(await browser.evaluate(`${STRIP} === null`), true);
   });
 
+  const GONE_TEXT = "document.querySelector('main').textContent";
+
+  test("Settings, where a lost store folder is changed, opens directly and from another page", async () => {
+    const inSettings = `location.pathname.includes("/settings") && document.querySelector('main h1')?.textContent.includes("Settings") && !${GONE_TEXT}.includes("Loading…")`;
+    await browser.open(`${base}/p/gone/settings`, inSettings);
+    await browser.open(`${base}/p/gone/ideas`, "document.querySelector('main .action-reason')");
+    await browser.evaluate(`document.querySelector('#side a[href$="/settings"]').click()`);
+    await browser.until(inSettings, "Settings");
+  });
+
+  test("Assets of a lost store folder says it cannot be read, not that it is empty", async () => {
+    await browser.open(`${base}/p/gone/assets`, `/could not be read|No assets yet/.test(${GONE_TEXT})`);
+    assert.doesNotMatch(await browser.evaluate<string>(GONE_TEXT), /No assets yet/);
+  });
+
   for (const name of ["desktop", "phone-390"])
     test(`the steps fit and can be touched at ${name} size`, async () => {
       await browser.viewport(sized(name));
