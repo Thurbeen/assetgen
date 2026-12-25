@@ -125,9 +125,9 @@ describe("the Ideas board shows which assets come from an idea", {
     assert.equal(await browser.evaluate("location.pathname + location.search"), "/p/demo/assets?type=2d&asset=lantern");
     await openBoard();
     await browser.evaluate(`${tile("buoy")}.querySelector('a').click()`);
-    await browser.until("document.querySelector('.asset-list')", "the asset list");
+    await browser.until("document.querySelector('.asset-list')", "the opened family");
     const row = "document.querySelector(location.hash)";
-    assert.equal(await browser.evaluate(`${row}.querySelector('[name="name"]').value`), "buoy");
+    assert.equal(await browser.evaluate(`${row}.querySelector('.list-name').textContent`), "buoy");
     await browser.until(`${row}.getBoundingClientRect().top < innerHeight`, "the row on the screen");
   });
 

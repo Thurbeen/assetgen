@@ -1,24 +1,23 @@
-import type { ResultType } from "./asset-types.ts";
-import { emptyState } from "./empty-state.ts";
+import { type ResultType, TYPE_LABEL } from "./asset-types.ts";
 import { choose } from "./ask.ts";
+import { copyText } from "./clipboard.ts";
+import { emptyState } from "./empty-state.ts";
 import { directionInForce } from "./idea-direction.ts";
 import {
   blockedBy,
   changesSoFar,
   type Idea,
-  ideaLibrary,
   ideaOf,
   ideas,
   loadIdeas,
   redraw,
+  UNAUTHORISED,
   write,
 } from "./idea-library.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
-import { nameFrom } from "./names.ts";
-import { cannotCreate, pickIdeas, poseName, usualPoseOf } from "./new-asset.ts";
+import { cannotCreate, poseName, usualPoseOf } from "./new-asset.ts";
 
-type Field = "name" | "kind" | "prompt";
 export type ListRow = {
   id: string;
   state: "proposed" | "created" | "dismissed";
@@ -37,35 +36,34 @@ type Row = ListRow;
 type Undo = { label: string; run: () => void };
 
 const LOST_ANSWER =
-  "The dashboard gave no answer. The assets may exist already: look at the rows before you try again.";
+  "The dashboard gave no answer. The assets may exist already: look at the list and on Assets before you try again.";
 const NOTHING_READY = "The list is proposed from ready ideas. Mark at least one idea ready on the board first.";
-const FACES = 3;
-const FIELDS = ["name", "kind", "prompt", "entries", "subject", "pose", "state"];
 const PERSON = "owner";
+const NO_FAMILY = "";
+const CREATE = '[data-action="list-create"]';
+const PROPOSE = '[data-action="list-propose"]';
 
 let base = "";
 let notify: (message: string, tone?: string, action?: Undo) => void = () => {};
 let rows: Row[] | undefined;
+let rowsOnScreen: Row[] = [];
+let familiesOnScreen: Family[] = [];
 let unreadable = "";
 let working = false;
 let asking = false;
-let saves: Promise<unknown> = Promise.resolve();
+let query = "";
 const tickedIds = new Set<string>();
-const typed = new Map<string, string>();
-const refusals = new Map<string, string>();
+const openedFamilies = new Set<string>();
+const foldedInSearch = new Set<string>();
 const notCreated = new Map<string, { why: string; cause: string }>();
 
-const shownRows = () => (rows ?? []).filter(({ state }) => state !== "dismissed");
 export const waitingRows = () => (rows ?? []).filter(({ state }) => state === "proposed");
+const createdRows = () => (rows ?? []).filter(({ state }) => state === "created");
 const ticked = () => waitingRows().filter(({ id }) => tickedIds.has(id));
-const rowAt = (target: Element) => {
-  const id = target.closest<HTMLElement>("[data-row]")?.dataset.row;
-  return rows?.find((row) => row.id === id);
-};
-const isKnown = (id: string) => ideaOf(id) !== undefined;
 const isReady = (id: string) => ideaOf(id)?.state === "ready";
 const causeOf = (row: Row) => JSON.stringify([row, row.entries.map(isReady)]);
 const counted = (n: number) => `${n} ${n === 1 ? "asset" : "assets"}`;
+const knownIdeas = ({ entries }: Row) => entries.map(ideaOf).filter((idea) => idea !== undefined);
 
 export const listTabMark = () => `<span class="tab-mark">${waitingRows().length}</span>`;
 
@@ -85,66 +83,82 @@ function put(row: Row) {
   rows = rows?.map((before) => (before.id === row.id ? row : before));
 }
 
-function forget(id: string) {
-  notCreated.delete(id);
-  for (const kept of [typed, refusals]) for (const key of kept.keys()) if (key.startsWith(`${id} `)) kept.delete(key);
+const ROW_ANCHOR = "row-";
+export const rowAnchor = (id: string) => `${ROW_ANCHOR}${id}`;
+const isAskedFor = ({ id }: Row) => location.hash === `#${rowAnchor(id)}`;
+
+function dropTheAnchor() {
+  if (location.hash.startsWith(`#${ROW_ANCHOR}`))
+    history.replaceState(history.state, "", `${location.pathname}${location.search}`);
 }
 
-async function saved(id: string, edit: Partial<Row>): Promise<boolean> {
-  const { body, why } = await write<Row>("/api/proposals/edit", { id, ...edit });
-  if (body) put(body);
-  for (const [field, value] of Object.entries(edit)) {
-    const key = `${id} ${field}`;
-    if (!body) refusals.set(key, why);
-    else if ((typed.get(key) ?? value) === value) {
-      typed.delete(key);
-      refusals.delete(key);
-    }
+const familyOf = ({ family = NO_FAMILY }: Row) => family;
+const searched = () => query.trim().toLowerCase();
+
+function isFound(row: Row): boolean {
+  const ideaWords = knownIdeas(row).flatMap(({ short, title }) => [short, title]);
+  return [row.name, familyOf(row), ...ideaWords].some((text) => text.toLowerCase().includes(searched()));
+}
+
+const listedRows = () => waitingRows().filter((row) => isFound(row) || isAskedFor(row));
+
+type Family = { name: string; members: Row[] };
+
+function families(): Family[] {
+  const listed = listedRows();
+  return [...new Set(listed.map(familyOf))]
+    .map((name) => ({ name, members: listed.filter((row) => familyOf(row) === name) }))
+    .sort(
+      (a, b) =>
+        Number(a.name === NO_FAMILY) - Number(b.name === NO_FAMILY) ||
+        a.name.localeCompare(b.name, undefined, { numeric: true }),
+    );
+}
+
+const isOpen = ({ name, members }: Family) =>
+  openedFamilies.has(name) || (searched() !== "" && !foldedInSearch.has(name)) || members.some(isAskedFor);
+
+const rowSelector = (id: string) => `.list-row[data-row="${CSS.escape(id)}"]`;
+const focusOn = (...selectors: string[]) =>
+  selectors
+    .map((selector) => document.querySelector<HTMLElement>(selector))
+    .find((found) => found !== null)
+    ?.focus({ preventScroll: true });
+
+function focusIfDropped(...selectors: string[]) {
+  if (document.activeElement === document.body) focusOn(...selectors);
+}
+
+function show(shown: Row[]) {
+  if (!shown.every(isFound)) query = "";
+  for (const row of shown) openedFamilies.add(familyOf(row));
+}
+
+function fold(family: Family) {
+  if (isOpen(family)) {
+    openedFamilies.delete(family.name);
+    foldedInSearch.add(family.name);
+    if (family.members.some(isAskedFor)) dropTheAnchor();
+  } else {
+    openedFamilies.add(family.name);
+    foldedInSearch.delete(family.name);
   }
   redraw();
-  if (!body) notify(why, "error");
-  return body !== undefined;
 }
-
-function save(id: string, edit: Partial<Row>): Promise<boolean> {
-  const turn = saves.catch(() => undefined).then(() => saved(id, edit));
-  saves = turn;
-  return turn;
-}
-
-const cleaned = (field: string, text: string) => (field === "name" ? nameFrom(text) : text.trim());
-const EMPTY: Record<string, string> = {
-  name: "Give the asset a name with letters or digits.",
-  prompt: "Say what the asset is.",
-};
-
-function saveField(row: Row, field: Field, text: string) {
-  const key = `${row.id} ${field}`;
-  const value = cleaned(field, text);
-  if (!value) {
-    refusals.set(key, EMPTY[field] ?? "");
-    notify(EMPTY[field] ?? "", "error");
-    setTimeout(redraw);
-    return;
-  }
-  if (typed.has(key)) typed.set(key, value);
-  void save(row.id, { [field]: value });
-}
-
-export const rowAnchor = (id: string) => `row-${id}`;
-const rowSelector = (id: string) => `.list-row[data-row="${CSS.escape(id)}"]`;
-const focusOn = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 
 async function propose() {
   working = true;
   redraw();
   const { body, why } = await write<{ added: Row[] }>("/api/proposals", {});
   working = false;
-  if (body) rows = [...(rows ?? []), ...body.added];
+  if (body) {
+    rows = [...(rows ?? []), ...body.added];
+    show(body.added);
+  }
   redraw();
   if (!body) return notify(why, "error");
   const [first] = body.added;
-  focusOn(first ? `${rowSelector(first.id)} [name="name"]` : '[data-action="list-propose"]');
+  focusIfDropped(first ? `${rowSelector(first.id)} [name="tick"]` : PROPOSE);
   notify(
     first
       ? `${counted(body.added.length)} proposed. Nothing is created yet.`
@@ -152,25 +166,99 @@ async function propose() {
   );
 }
 
-async function dismiss(row: Row) {
-  const next = shownRows()[shownRows().indexOf(row) + 1];
-  if (!(await save(row.id, { state: "dismissed" }))) return;
-  forget(row.id);
-  redraw();
-  focusOn(next ? `${rowSelector(next.id)} [name="name"]` : '[data-action="list-propose"]');
-  notify(`${row.name} dismissed.`, "", { label: "Undo", run: () => void save(row.id, { state: "proposed" }) });
+type Decided = { done: Row[]; left: Row[]; unsure: Row[]; why: string };
+
+async function decide(asked: Row[], state: "proposed" | "dismissed"): Promise<Decided> {
+  const done: Row[] = [];
+  const left: Row[] = [];
+  const unsure: Row[] = [];
+  let why = "";
+  for (const [at, row] of asked.entries()) {
+    const answer = await write<Row>("/api/proposals/edit", { id: row.id, state });
+    if (answer.body) {
+      put(answer.body);
+      done.push(row);
+      continue;
+    }
+    why ||= answer.why;
+    left.push(row);
+    if (answer.status === 0) unsure.push(row);
+    if (answer.status === 0 || answer.status === UNAUTHORISED) {
+      left.push(...asked.slice(at + 1));
+      break;
+    }
+  }
+  if (left.length)
+    void loadList().then(
+      (changed) => changed && redraw(),
+      () => undefined,
+    );
+  return { done, left, unsure, why };
 }
 
-async function changeIdeas(row: Row) {
-  const { entries, subject, kind, pose } = row;
-  const drawn = await pickIdeas({
-    id: row.name,
-    kind,
-    entries: entries.filter(isKnown),
-    ...(subject && isKnown(subject) ? { subject } : {}),
-    ...(pose ? { pose } : {}),
-  });
-  if (drawn) await save(row.id, { subject: "", ...drawn });
+const named = (some: Row[]) => (some.length === 1 ? (some[0]?.name ?? "") : counted(some.length));
+
+async function wantAgain(dismissed: Row[]) {
+  const { left, why } = await decide(dismissed, "proposed");
+  redraw();
+  if (left.length)
+    notify(`${named(left)} ${left.length === 1 ? "stays" : "stay"} dismissed. ${why}`, "error", {
+      label: "Undo",
+      run: () => void wantAgain(left),
+    });
+}
+
+async function dismiss(asked: Row[], what: string, pressed: string, focusAfter: string) {
+  working = true;
+  redraw();
+  const { done, left, unsure, why } = await decide(asked, "dismissed");
+  working = false;
+  redraw();
+  focusIfDropped(done.length ? focusAfter : pressed, PROPOSE);
+  const undo = { label: "Undo", run: () => void wantAgain([...done, ...unsure]) };
+  if (done.length) notify(`${left.length ? `${done.length} of ${counted(asked.length)}` : what} dismissed.`, "", undo);
+  if (unsure.length)
+    notify(
+      `The dashboard gave no answer: ${named(unsure)} may be dismissed already. Look at the list before you try again.`,
+      "error",
+      done.length ? undefined : undo,
+    );
+  else if (left.length) notify(`${named(left)} not dismissed. ${why}`, "error");
+}
+
+const familyKey = (name: string) => `family-${encodeURIComponent(name)}`;
+const dismissButton = (key: string) => `#${CSS.escape(`dismiss-${key}`)}`;
+
+function besideFamily(name: string): string {
+  const at = familiesOnScreen.findIndex((family) => family.name === name);
+  const beside = familiesOnScreen[at + 1] ?? familiesOnScreen[at - 1];
+  return beside ? `.list-family[data-family="${CSS.escape(beside.name)}"] .list-fold` : PROPOSE;
+}
+
+function dismissRow(row: Row) {
+  const members = familiesOnScreen.find(({ name }) => name === familyOf(row))?.members ?? [];
+  const at = members.findIndex(({ id }) => id === row.id);
+  const next = members[at + 1] ?? members[at - 1];
+  void dismiss(
+    [row],
+    row.name,
+    dismissButton(row.id),
+    next ? `${rowSelector(next.id)} [name="tick"]` : besideFamily(familyOf(row)),
+  );
+}
+
+const dismissFamily = ({ name, members }: Family) =>
+  void dismiss(
+    members,
+    `${counted(members.length)} of ${name || "no family"}`,
+    dismissButton(familyKey(name)),
+    besideFamily(name),
+  );
+
+async function copyForTheChat({ id, name }: Row) {
+  if (await copyText(`Wanted asset ${name} (row ${id}): `))
+    notify("Copied: paste it in the chat and finish the sentence");
+  else notify("The browser refused the copy", "error");
 }
 
 function question(asked: Shown[]): string {
@@ -183,81 +271,47 @@ function question(asked: Shown[]): string {
 type Made = { created: Row[]; refused: { id: string; error: string }[] };
 
 function outcome({ created, refused }: Made): string {
+  const onARow = refused.filter(({ id }) => notCreated.has(id));
+  const gone = refused.filter(({ id }) => !notCreated.has(id));
   const made = created.length
     ? `${counted(created.length)} created. ${created.length === 1 ? "Its previews are" : "Their previews are"} queued.`
     : "";
-  return [made, refused.length ? `${counted(refused.length)} not created: the row says why.` : ""]
-    .filter(Boolean)
-    .join(" ");
+  const refusedOnARow = onARow.length ? `${counted(onARow.length)} not created: the row says why.` : "";
+  const refusedAndGone = gone.length ? `${counted(gone.length)} not created: ${gone[0]?.error}.` : "";
+  return [made, refusedOnARow, refusedAndGone].filter(Boolean).join(" ");
 }
 
-type Shown = Pick<Row, "id" | Field | "entries" | "subject" | "pose">;
+type Shown = Pick<Row, "id" | "name" | "kind" | "prompt" | "entries" | "subject" | "pose">;
 
-function onScreen({ id }: Row): Shown | undefined {
-  const row = document.querySelector<HTMLElement>(rowSelector(id));
-  if (!row) return undefined;
-  const now = (field: Field) => cleaned(field, row.querySelector<HTMLInputElement>(`[name="${field}"]`)?.value ?? "");
-  const entries = row.dataset.entries?.split(" ").filter(Boolean) ?? [];
-  const { subject, pose } = row.dataset;
-  return {
-    id,
-    name: now("name"),
-    kind: now("kind"),
-    prompt: now("prompt"),
-    entries,
-    ...(subject ? { subject } : {}),
-    ...(pose ? { pose } : {}),
-  };
-}
-
-const WRITTEN = ["name", "prompt"] as const;
-const isUnsaved = (row: Shown) => WRITTEN.some((field) => !row[field] || typed.has(`${row.id} ${field}`));
-
-async function saveWhatIsTyped(shown: Shown[]) {
-  await saves.catch(() => undefined);
-  for (const row of shown)
-    for (const field of WRITTEN)
-      if (row[field] && typed.has(`${row.id} ${field}`)) {
-        typed.set(`${row.id} ${field}`, row[field]);
-        void save(row.id, { [field]: row[field] });
-      }
-  await saves.catch(() => undefined);
-}
+const asShown = ({ id, name, kind, prompt, entries, subject, pose }: Row): Shown => ({
+  id,
+  name,
+  kind,
+  prompt,
+  entries,
+  ...(subject ? { subject } : {}),
+  ...(pose ? { pose } : {}),
+});
 
 async function askAndCreate() {
   notCreated.clear();
-  const shown = ticked()
-    .map(onScreen)
-    .filter((row) => row !== undefined);
-  working = true;
+  const shown = rowsOnScreen.filter(({ id }) => tickedIds.has(id)).map(asShown);
   redraw();
-  await saveWhatIsTyped(shown);
-  working = false;
-  if (shown.some(isUnsaved)) {
-    redraw();
-    focusOn('[data-action="list-create"]');
-    return notify("Correct the marked rows first, or untick them.", "error");
-  }
-  for (const { id } of shown) forget(id);
-  redraw();
-  focusOn('[data-action="list-create"]');
   if (!shown.length || !(await choose(question(shown), "Create"))) return;
   working = true;
   redraw();
   const { body, status, why } = await write<Made>("/api/proposals/create", { rows: shown });
   working = false;
-  for (const row of body?.created ?? []) {
-    put(row);
-    forget(row.id);
-  }
+  for (const row of body?.created ?? []) put(row);
   if (!body || body.refused.length) await Promise.allSettled([loadIdeas(), loadList()]);
-  for (const { id, error } of body?.refused ?? []) {
-    const row = rows?.find((one) => one.id === id);
+  const refusedRows = (body?.refused ?? []).flatMap(({ id, error }) => {
+    const row = waitingRows().find((one) => one.id === id);
     if (row) notCreated.set(id, { why: error, cause: causeOf(row) });
-  }
+    return row ?? [];
+  });
+  show(refusedRows);
   redraw();
-  const [first] = body?.created ?? [];
-  focusOn(first ? `${rowSelector(first.id)} .list-state a` : '[data-action="list-create"]');
+  focusIfDropped(body?.created.length ? ".list-created a" : CREATE);
   if (body) return notify(outcome(body), body.refused.length ? "error" : "");
   notify(status === 0 ? LOST_ANSWER : why, "error");
 }
@@ -272,88 +326,92 @@ async function create() {
   }
 }
 
+const rowAt = (target: Element) => {
+  const id = target.closest<HTMLElement>("[data-row]")?.dataset.row;
+  return waitingRows().find((row) => row.id === id);
+};
+const familyAt = (target: Element) => {
+  const name = target.closest<HTMLElement>("[data-family]")?.dataset.family;
+  return familiesOnScreen.find((family) => family.name === name);
+};
+
+function tick(members: Row[], on: boolean) {
+  for (const { id } of members)
+    if (on) tickedIds.add(id);
+    else tickedIds.delete(id);
+  redraw();
+}
+
 export function initIdeaList(options: { base: string; toast: typeof notify }) {
   ({ base, toast: notify } = options);
-  const fieldOf = (target: EventTarget | null) => {
-    const field = target instanceof Element && target.matches(".list-row [name]") ? target : null;
-    const row = field && rowAt(field);
-    return row ? { row, field: field as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement } : undefined;
-  };
   document.addEventListener("input", ({ target }) => {
-    const at = fieldOf(target);
-    if (!at || at.field.name === "tick") return;
-    const key = `${at.row.id} ${at.field.name}`;
-    if (at.field.value === at.row[at.field.name as Field]) typed.delete(key);
-    else typed.set(key, at.field.value);
+    if (!(target instanceof HTMLInputElement) || target.id !== "list-search") return;
+    query = target.value;
+    foldedInSearch.clear();
+    dropTheAnchor();
+    redraw();
   });
   document.addEventListener("change", ({ target }) => {
-    const at = fieldOf(target);
-    if (!at) return;
-    if (at.field.name !== "tick") return saveField(at.row, at.field.name as Field, at.field.value);
-    if (!tickedIds.delete(at.row.id)) tickedIds.add(at.row.id);
-    redraw();
+    if (!(target instanceof HTMLInputElement) || !target.closest(".list-family")) return;
+    const row = rowAt(target);
+    tick(row ? [row] : (familyAt(target)?.members ?? []), target.checked);
   });
 }
 
 export function handleListAction(action: string | undefined, target: HTMLElement): boolean {
   const row = rowAt(target);
+  const family = familyAt(target);
   if (action === "list-propose") void propose();
   else if (action === "list-create") void create();
-  else if (action === "list-dismiss" && row) void dismiss(row);
-  else if (action === "list-ideas" && row) void changeIdeas(row);
+  else if (action === "list-fold" && family) fold(family);
+  else if (action === "list-dismiss-family" && family) dismissFamily(family);
+  else if (action === "list-dismiss" && row) dismissRow(row);
+  else if (action === "list-copy" && row) void copyForTheChat(row);
   else return false;
   return true;
 }
 
-function smallFace({ kind, title, url = "", still_urls: [still = url] = [] }: Idea): string {
-  return kind === "text"
-    ? `<span aria-hidden="true">${esc(title.slice(0, 1).toUpperCase())}</span>`
-    : `<img loading="lazy" decoding="async" src="${esc(still)}" alt="">`;
-}
+const icon = (key: "close" | "copy" | "next" | "search") =>
+  `<svg class="ic sm" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
 
-function from({ entries, subject, kind, pose, state, name }: Row, off: string): string {
-  const known = entries.map(ideaOf).filter((idea) => idea !== undefined);
-  const faces = known
-    .slice(0, FACES)
-    .map(
-      (idea) =>
-        `<a data-nav href="${base}/ideas?idea=${encodeURIComponent(idea.id)}" title="${esc(idea.title)}" aria-label="From ${esc(idea.title)}">${smallFace(idea)}</a>`,
-    )
-    .join("");
-  const more = known.length > FACES ? `<span class="muted">+${known.length - FACES}</span>` : "";
-  const drafts = state === "proposed" ? known.filter(({ id }) => !isReady(id)).length : 0;
-  const lost = state === "proposed" ? entries.length - known.length : 0;
-  const change =
-    state === "proposed"
-      ? `<button type="button" class="btn ghost" data-action="list-ideas" aria-label="Change the ideas of ${esc(name)}"${off}>Change</button>`
-      : "";
+const ideaLink = ({ id, short, title }: Idea) =>
+  `<a class="mono" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}" title="${esc(title)}" aria-label="From ${esc(title)}, ${esc(short)}">${esc(short)}</a>`;
+
+function from(row: Row): string {
+  const { entries, subject, kind, pose, name } = row;
+  const known = knownIdeas(row);
+  const drafts = known.filter(({ state }) => state === "draft").length;
+  const lost = entries.length - known.length;
   const kept = subject && ideaOf(subject)?.title;
   const stands = poseName(pose ?? usualPoseOf({ id: name, kind }));
-  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}</p>` : ""}${drafts ? `<p class="muted">${drafts} of its ideas ${drafts === 1 ? "is a draft: mark it" : "are drafts: mark them"} ready before you create the asset.</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer on the board.</p>` : ""}</div>`;
+  const notes = [
+    kept ? `Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}` : "",
+    drafts
+      ? `${drafts} of its ideas ${drafts === 1 ? "is a draft: mark it" : "are drafts: mark them"} ready before you create the asset.`
+      : "",
+    lost ? `${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer on the board.` : "",
+  ].filter(Boolean);
+  return `<div class="list-from">${known.map(ideaLink).join("") || (entries.length ? "" : `<span class="muted">no idea</span>`)}${notes.map((note) => `<p class="muted">${note}</p>`).join("")}</div>`;
 }
 
-function listRow(row: Row): string {
-  const { id, name, kind, prompt, state, asset, proposed_by } = row;
-  const made = state === "created";
-  const off = made || working || blockedBy() ? " disabled" : "";
-  const now = (field: Field, saved: string) => esc(typed.get(`${id} ${field}`) ?? saved);
-  const kinds = [...new Set([...(ideaLibrary()?.kinds ?? []), kind])];
-  const limits = ideaLibrary()?.limits.text;
+function listRow(row: Row, off: string): string {
+  const { id, name, kind, prompt, ends_as: type, proposed_by: by } = row;
   const refusal = notCreated.get(id);
-  const why = [
-    ...new Set([
-      ...FIELDS.flatMap((field) => refusals.get(`${id} ${field}`) ?? []),
-      ...(refusal?.cause === causeOf(row) ? [refusal.why] : []),
-    ]),
-  ].join(" ");
-  const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
-  return `<li class="list-row" id="${rowAnchor(esc(id))}" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && tickedIds.has(id) ? " checked" : ""}${off}>
-    <label class="list-name"><span class="list-label">Name</span><input class="mono" id="name-${esc(id)}" name="name" autocomplete="off" spellcheck="false" maxlength="${limits?.assetName}" value="${now("name", name)}"${off}></label>
-    <label class="list-kind"><span class="list-label">Kind</span><select id="kind-${esc(id)}" name="kind"${off}>${kinds.map((one) => `<option${one === kind ? " selected" : ""}>${esc(one)}</option>`).join("")}</select></label>
-    <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>
-    ${from(row, off)}
-    <div class="list-state"><span class="badge state-chip s-${chip[0]}">${chip[1]}</span>${asset ? `<a data-nav href="${base}/assets?asset=${encodeURIComponent(asset)}">Open</a>` : ""}</div>
-    ${made ? "" : `<button type="button" class="btn ghost icon list-dismiss" data-action="list-dismiss" aria-label="Dismiss ${esc(name)}"${off}><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg></button>`}${why ? `<p class="list-why">${esc(why)}</p>` : ""}</li>`;
+  const why = refusal?.cause === causeOf(row) ? refusal.why : "";
+  return `<li class="list-row${isAskedFor(row) ? " is-asked-for" : ""}" id="${rowAnchor(esc(id))}" data-row="${esc(id)}"><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${tickedIds.has(id) ? " checked" : ""}${off}>
+    <div class="list-what"><span class="list-name mono">${esc(name)}</span><span class="list-facts muted">${type ? `<span class="list-type">${TYPE_LABEL[type]}</span>` : ""}<span class="list-kind">${esc(kind)}</span></span></div>
+    <div class="list-about"><p class="list-prompt">${esc(prompt)}</p><span class="muted">${by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(by)}`}</span></div>
+    ${from(row)}
+    <div class="list-acts"><button type="button" class="btn ghost icon" id="copy-${esc(id)}" data-action="list-copy" aria-label="Copy ${esc(name)} for the chat" title="Copy for the chat">${icon("copy")}</button><button type="button" class="btn ghost icon" id="dismiss-${esc(id)}" data-action="list-dismiss" aria-label="Dismiss ${esc(name)}" title="Dismiss"${off}>${icon("close")}</button></div>${why ? `<p class="list-why">${esc(why)}</p>` : ""}</li>`;
+}
+
+function familyHtml(family: Family, off: string): string {
+  const { name, members } = family;
+  const open = isOpen(family);
+  const label = esc(name || "no family");
+  const on = members.filter(({ id }) => tickedIds.has(id)).length;
+  const key = familyKey(name);
+  return `<section class="list-family" data-family="${esc(name)}"><header><input type="checkbox" id="tick-${key}" name="tick-family" aria-label="Tick the ${counted(members.length)} of ${label}"${on === members.length ? " checked" : ""}${off}><button type="button" class="list-fold" id="fold-${key}" data-action="list-fold" aria-expanded="${open}">${icon("next")}<span class="list-family-name">${label}</span><span class="list-count mono muted">${members.length}${on ? `, ${on} ticked` : ""}</span></button><button type="button" class="btn ghost icon" id="dismiss-${key}" data-action="list-dismiss-family" aria-label="Dismiss the ${counted(members.length)} of ${label}" title="Dismiss the family"${off}>${icon("close")}</button></header>${open ? `<ul class="asset-list">${members.map((row) => listRow(row, off)).join("")}</ul>` : ""}</section>`;
 }
 
 const reason = (html: string) => `<p id="list-off" class="action-reason muted">${html}</p>`;
@@ -366,10 +424,19 @@ function createTool(): string {
   return `<button type="button" class="btn approve main-action" data-action="list-create"${why || working ? " disabled" : ""}${why ? ` aria-describedby="list-off"` : ""}>${working ? "Working…" : count ? `Create ${counted(count)}` : "Create assets"}</button>${why ? reason(why) : ""}`;
 }
 
+const search = () =>
+  `<label class="search list-search">${icon("search")}<input type="search" id="list-search" aria-label="Search the wanted assets" placeholder="Search by name, family or idea" enterkeyhint="search" value="${esc(query)}"></label>`;
+
+const createdLine = (count: number) =>
+  `<p class="list-created muted">${counted(count)} of this list ${count === 1 ? "is" : "are"} created. <a data-nav href="${base}/assets">Open Assets</a></p>`;
+
 export function listTab(page: string, loading: string): { tools: string; body: string } {
   if (unreadable) return { tools: "", body: reason(esc(`The list could not be read: ${unreadable}`)) };
   if (!rows) return { tools: "", body: loading };
-  if (!shownRows().length) {
+  rowsOnScreen = waitingRows();
+  familiesOnScreen = families();
+  const created = createdRows().length;
+  if (!rowsOnScreen.length && !created) {
     const ready = ideas().some(({ state }) => state === "ready");
     const why = blockedBy() ? esc(blockedBy()) : "";
     return {
@@ -377,9 +444,7 @@ export function listTab(page: string, loading: string): { tools: string; body: s
       body: emptyState(
         "gallery",
         "No asset proposed yet",
-        ready
-          ? "Propose one asset per group and one per written idea, edit the list, then create what you ticked."
-          : NOTHING_READY,
+        ready ? "Propose one asset per group and one per written idea, then create the ones you tick." : NOTHING_READY,
         { label: "Propose a list", action: "list-propose", off: !ready || why !== "" || working },
         why ? reason(why) : ready ? "" : `<a data-nav href="${page}">Go to the board</a>`,
       ),
@@ -389,9 +454,13 @@ export function listTab(page: string, loading: string): { tools: string; body: s
   const banner = directionInForce()
     ? ""
     : `<p class="list-banner">No direction is confirmed. Assets created now are drawn with the project's own style text. <a data-nav href="${page}?tab=direction">Open Direction</a></p>`;
+  const listed = familiesOnScreen.map((family) => familyHtml(family, off)).join("");
+  const waiting = rowsOnScreen.length
+    ? `${search()}<div class="list-families">${listed || `<p class="muted">No wanted asset matches. Clear the search.</p>`}</div>`
+    : "";
   return {
     tools: createTool(),
-    body: `${banner}<div class="list-head" aria-hidden="true"><span></span><span>Name</span><span>Kind</span><span>What it is</span><span>From these ideas</span><span>State</span><span></span></div><ul class="asset-list">${shownRows().map(listRow).join("")}</ul>
+    body: `${banner}${waiting}${created ? createdLine(created) : ""}
     <div class="list-more"><button type="button" class="btn" data-action="new-asset"${off}>Add an asset</button><button type="button" class="btn ghost" data-action="list-propose"${off}>Propose from new ready ideas</button></div>`,
   };
 }
