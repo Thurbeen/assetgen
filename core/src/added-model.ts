@@ -1,18 +1,14 @@
-import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
-import { newFileIn } from "./bulk.ts";
 import { parseBatch } from "./documents.ts";
 import { inspectImage } from "./references/images.ts";
-import { sha256Of } from "./references/library.ts";
-import { writeFileAtomic } from "./runner/files.ts";
+import { bytesOf, copied, keepCopies, type Pinned, pinsOf } from "./pinned-copies.ts";
 import { ADDED_MODEL_STAGE } from "./result-type.ts";
 import { loadManifest } from "./runner/plan.ts";
 import { assertRunnerStore, nextBatchName, readQueue, Refusal } from "./runner/queue.ts";
 import type { Batch, BatchState } from "./runner/schema.ts";
-import { NAME_PATTERN } from "./schema/common.ts";
+import { assertAssetName } from "./runner/names.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
-const ASSET_NAME = new RegExp(NAME_PATTERN);
 const WORKER = "added-model";
 const PICTURES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
@@ -46,23 +42,6 @@ export function modelProblem(bytes: Buffer): string | undefined {
   return packed ? `is packed with ${packed}, which the viewer cannot open: export it without` : undefined;
 }
 
-function bytesOf(path: string): Buffer {
-  try {
-    return readFileSync(path);
-  } catch (error) {
-    throw new Refusal(`cannot read the file ${path}: ${(error as Error).message}`);
-  }
-}
-
-type Copy = { file: string; bytes: Buffer };
-type Pinned = { pin: PinnedFile; copies: Copy[] };
-
-function copied(path: string, bytes: Buffer): Pinned {
-  const sha256 = sha256Of(bytes);
-  const file = `references/${sha256.slice(0, 16)}${extname(path).toLowerCase()}`;
-  return { pin: { file, sha256 }, copies: [{ file, bytes }] };
-}
-
 function modelAt(path: string): Pinned {
   const bytes = bytesOf(path);
   const problem = extname(path).toLowerCase() === ".glb" ? modelProblem(bytes) : "is not a .glb model";
@@ -88,7 +67,7 @@ async function linkedPicture(picture: string | PinnedFile): Promise<Record<strin
   return { [`picture${extension}`]: isInStore ? { pin: picture, copies: [] } : await pictureAt(picture) };
 }
 
-const WILL_RUN = new Set<BatchState>(["queued", "running", "waiting"]);
+export const WILL_RUN = new Set<BatchState>(["queued", "running", "waiting"]);
 
 function refuseTheSameFiles(store: string, asset: string, given: Record<string, Pinned>) {
   const added = Object.entries(given).filter(([input]) => !input.startsWith("picture."));
@@ -122,10 +101,7 @@ export async function addedModelBatch(
   { asset, kind, project, model, still, picture, madeWith, licence }: FinishedModel,
 ): Promise<{ batch: Batch; keepFiles: () => void }> {
   assertRunnerStore(store);
-  if (!ASSET_NAME.test(asset))
-    throw new Refusal(
-      `${asset} is not an asset name: use letters, digits, ".", "_", "+" and "-", and start with a letter or a digit`,
-    );
+  assertAssetName(asset);
   const given: Record<string, Pinned> = {
     "model.glb": modelAt(model),
     [`still${extname(still).toLowerCase()}`]: await pictureAt(still),
@@ -163,17 +139,11 @@ export async function addedModelBatch(
           id: asset,
           kind,
           params: {},
-          inputs: {
-            [ADDED_MODEL_STAGE]: Object.fromEntries(Object.entries(given).map(([input, { pin }]) => [input, pin])),
-          },
+          inputs: { [ADDED_MODEL_STAGE]: pinsOf(given) },
         },
       ],
     },
     "the finished model",
   );
-  const keepFiles = () => {
-    for (const { file, bytes } of Object.values(given).flatMap(({ copies }) => copies))
-      writeFileAtomic(newFileIn(store, `${asset}/${file}`), bytes);
-  };
-  return { batch, keepFiles };
+  return { batch, keepFiles: () => keepCopies(store, asset, given) };
 }

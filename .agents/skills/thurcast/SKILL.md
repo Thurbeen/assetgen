@@ -36,5 +36,5 @@ Read the one file that fits the request, not all of them.
 | add ideas, set the art direction, plan the list of assets | [references/direct.md](references/direct.md) |
 | draw previews or final concept images, pick a lead, redo one | [references/images.md](references/images.md) |
 | approve, redo or pass a stage at a gate | [references/review.md](references/review.md) |
-| run, rerun or tune the 3D stages, list the 3D models, add a model made elsewhere, or make one in a work folder | [references/stages.md](references/stages.md) |
+| run, rerun or tune the 3D stages, list the 3D models, run a tool of your own as a step, add a model made elsewhere, or make one in a work folder | [references/stages.md](references/stages.md) |
 | use rented GPUs, see spend, read an estimate | [references/rent.md](references/rent.md) |

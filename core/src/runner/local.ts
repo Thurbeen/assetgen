@@ -7,6 +7,7 @@ import type { Rentals } from "../rental/provisioner.ts";
 import { fleetPublisher, silent } from "./events.ts";
 import { nvidiaSmiProbe } from "./gpu.ts";
 import { GPU_LOCK_NAME } from "./lock.ts";
+import type { StageRecord } from "../documents.ts";
 import { own } from "./files.ts";
 import { canonicalJson } from "./key.ts";
 import { applyReviews, isProduced, loadManifest, loadManifests, planBatch, readReviews } from "./plan.ts";
@@ -100,17 +101,35 @@ function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
   return batch.stages.filter((definition) => needed.has(definition.stage));
 }
 
-function sourceBatch(queue: QueueEntry[], { asset, stage }: StageOnly): Batch {
+function couldHaveMade(batch: Batch, { asset, stage }: StageOnly, { tool, image, inputs }: StageRecord): boolean {
+  const definition = batch.stages.find((candidate) => candidate.stage === stage);
+  const worker = own(batch.workers, definition?.worker ?? "");
+  const pins = own(batch.assets.find((spec) => spec.id === asset)?.inputs ?? {}, stage) ?? {};
+  return (
+    worker?.image === image &&
+    canonicalJson(worker.tool) === canonicalJson(tool) &&
+    Object.entries(pins).every(([name, { sha256 }]) => own(inputs, name) === sha256) &&
+    (definition?.needs.length !== 0 || Object.keys(inputs).every((name) => own(pins, name)))
+  );
+}
+
+const startedRound = (batch: Batch, round: string) => round === batch.round || round.startsWith(`${batch.round}-`);
+
+function sourceBatch(queue: QueueEntry[], request: StageOnly, made?: { round: string; record: StageRecord }): Batch {
+  const { asset, stage } = request;
   const alone = `.${asset}.${stage}`;
-  const source = queue.findLast(
+  const sources = queue.filter(
     (entry) =>
       !entry.batch.name.endsWith(alone) &&
       !entry.batch.name.includes(`${alone}${RERUN}`) &&
       entry.batch.assets.some((spec) => spec.id === asset) &&
       entry.batch.stages.some((definition) => definition.stage === stage),
-  )?.batch;
+  );
+  const makers = made ? sources.filter(({ batch }) => couldHaveMade(batch, request, made.record)) : [];
+  const source =
+    makers.findLast(({ batch }) => made && startedRound(batch, made.round)) ?? makers.at(-1) ?? sources.at(-1);
   if (!source) throw new Refusal(`no batch in the queue runs ${stage} for ${asset}`);
-  return source;
+  return source.batch;
 }
 
 function aloneBatch(source: Batch, { asset, stage }: StageOnly, name: string, params?: Record<string, unknown>): Batch {
@@ -118,7 +137,9 @@ function aloneBatch(source: Batch, { asset, stage }: StageOnly, name: string, pa
   return {
     ...rest,
     name,
-    stages: stagesUpTo(source, stage),
+    stages: stagesUpTo(source, stage).map((definition) =>
+      params && definition.stage === stage ? { ...definition, params: {} } : definition,
+    ),
     assets: source.assets
       .filter((spec) => spec.id === asset)
       .map((spec) => (params ? { ...spec, params: { ...spec.params, [stage]: params } } : spec)),
@@ -160,7 +181,7 @@ export function queueStageOnly(store: string, request: StageOnly, agentTask: str
 
 const ASSET_NAME = /^[A-Za-z0-9][\w.-]*$/;
 
-function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
+export function newestProduced(store: string, { asset, stage, round }: RerunSource) {
   if (!ASSET_NAME.test(asset) || asset.includes("..")) throw new Refusal(`${asset} is not an asset name`);
   const rounds = Object.entries(loadManifest(store, asset)?.rounds ?? {})
     .filter(([name]) => round === undefined || name === round)
@@ -169,8 +190,13 @@ function rerunRecord(store: string, { asset, stage, round }: RerunSource) {
     .sort((a, b) => b.created - a.created);
   const found = rounds[0];
   if (!found?.record) throw new Refusal(`${asset} has no produced ${stage}${round ? ` in round ${round}` : ""}`);
-  const { redo_comments: _comments, ...params } = found.record.params;
-  return { round: found.name, record: found.record, params };
+  return { round: found.name, record: found.record };
+}
+
+function rerunRecord(store: string, request: RerunSource) {
+  const { round, record } = newestProduced(store, request);
+  const { redo_comments: _comments, ...params } = record.params;
+  return { round, record, params };
 }
 
 export function rerunSource(store: string, request: RerunSource) {
@@ -178,10 +204,15 @@ export function rerunSource(store: string, request: RerunSource) {
   return { asset: request.asset, stage: request.stage, round, params };
 }
 
+export function batchToRerun(store: string, request: RerunSource): Batch {
+  const { round, record } = newestProduced(store, request);
+  return sourceBatch(readQueue(store), request, { round, record });
+}
+
 export function rerunBatch(store: string, request: Rerun): Batch {
   const { round, record, params } = rerunRecord(store, request);
   const queue = readQueue(store);
-  const source = sourceBatch(queue, request);
+  const source = sourceBatch(queue, request, { round, record });
   const prefix = `${source.name}.${request.asset}.${request.stage}${RERUN}`;
   const earlier = queue.filter((queued) => queued.batch.name.startsWith(prefix)).length;
   const batch = aloneBatch(source, request, `${prefix}${earlier + 1}`, { ...params, ...request.params });

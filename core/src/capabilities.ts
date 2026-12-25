@@ -337,6 +337,12 @@ export const CAPABILITIES: Capability[] = [
     commands: ["asset add-model ASSET MODEL.glb --still RENDER.png"],
     limit: "the files are copied, nothing is rented, and the result waits for a person like any other",
   }),
+  entry("assets.own-step", "assets", "Run a program of your own as a recorded step of an asset, to review and repeat", {
+    pages: ["/assets"],
+    file: "ASSET/STEP/",
+    commands: ["step run ASSET NAME --tool NAME@VERSION -- COMMAND"],
+    limit: "it runs on this computer and never rents; a GPU step waits for the one GPU",
+  }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",

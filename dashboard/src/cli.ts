@@ -10,6 +10,7 @@ import { queueOnHold } from "../../core/src/runner/hold.ts";
 import { estimateLine, forecastLines, type RunEstimate, type StartForecast } from "../../core/src/estimate.ts";
 import type { Starter } from "../../core/src/rental/allowance.ts";
 import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "../../core/src/run-starter.ts";
+import { rerunsAnOwnStep } from "../../core/src/own-step.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
@@ -27,13 +28,14 @@ import { CORE_COMMANDS } from "./core-commands.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
-import { jsonFile } from "./input.ts";
+import { edits, jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
 import { isKnownPerson } from "./access.ts";
 import { Refused } from "./review.ts";
 import { gateLines, gatesWaiting, locatedSteps, locatedTimeline, stepLines, timelineLines } from "./pictures.ts";
 import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
+import { STEP_COMMANDS } from "./step-commands.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { recordStated } from "./stated.ts";
 import { pathLines, type Status, statusLines } from "./status.ts";
@@ -93,6 +95,10 @@ export const OPTIONS = {
   revision: { type: "string" },
   version: { type: "string" },
   "as-written": { type: "boolean" },
+  tool: { type: "string" },
+  from: { type: "string" },
+  input: { type: "string", multiple: true },
+  placement: { type: "string" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -105,7 +111,7 @@ const TAKEN_BY: Record<string, string[]> = {
   hold: ["batch add", "final queue"],
   list: ["final queue"],
   asset: ["final queue"],
-  gpu: ["final queue"],
+  gpu: ["final queue", "step run"],
   "any-gpu": ["final queue"],
   "max-price": ["final queue"],
   "max-cost": ["final queue"],
@@ -118,6 +124,10 @@ const TAKEN_BY: Record<string, string[]> = {
   revision: ["final queue"],
   version: ["asset steps"],
   "as-written": ["final queue"],
+  tool: ["step run"],
+  from: ["step run"],
+  input: ["step run"],
+  placement: ["step run"],
 };
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
@@ -136,7 +146,10 @@ export type Command = {
 };
 
 const arity = (usage: string) => {
-  const words = usage.split(" ").slice(2);
+  const words = usage
+    .split(" ")
+    .slice(2)
+    .filter((word) => word !== "--");
   const fewest = words.filter((word) => !word.startsWith("[")).length;
   return [fewest, words.some((word) => /\.\.\.\]?$/.test(word)) ? Infinity : words.length] as const;
 };
@@ -155,21 +168,6 @@ const onRoute = <Name extends Route>(route: Name, run: (operation: (typeof ROUTE
   route,
   run: (call: Call) => run(ROUTES[route], call),
 });
-
-function edits(sets: string[]): Record<string, unknown> {
-  return Object.fromEntries(
-    sets.map((set) => {
-      const at = set.indexOf("=");
-      if (at < 1) throw new Usage(`--set ${set}: write KEY=VALUE`);
-      const value = set.slice(at + 1);
-      try {
-        return [set.slice(0, at), JSON.parse(value)];
-      } catch {
-        return [set.slice(0, at), value];
-      }
-    }),
-  );
-}
 
 const DESIGN = /^(?:design-)?([1-9][0-9]*)(?:\.png)?$/;
 
@@ -368,9 +366,11 @@ export const COMMANDS: Record<string, Command> = {
   "batch rerun": {
     usage: "batch rerun ASSET STAGE [ROUND]",
     help: "queue STAGE of ASSET again, as a new round, with the params of batch rerun-params and each --set KEY=VALUE (a JSON value, else text) laid over them; nothing earlier is overwritten, and the same params are refused",
-    ...onRoute("POST /api/stages/rerun", (operation, { args: [asset, stage, round], values, scope }) =>
-      operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }), params: edits(values.set ?? []) }),
-    ),
+    ...onRoute("POST /api/stages/rerun", (operation, { args: [asset = "", stage = "", round], values, scope }) => {
+      const source = { asset, stage, ...(round === undefined ? {} : { round }) };
+      const asTyped = () => rerunsAnOwnStep(scope().config.store, source);
+      return operation(scope(), { ...source, params: edits(values.set ?? [], { asTyped }) });
+    }),
     line: batchQueued,
   },
   "pipeline show": {
@@ -850,7 +850,7 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS, ASSET_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
+Object.assign(COMMANDS, CORE_COMMANDS, ASSET_COMMANDS, STEP_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 
@@ -859,6 +859,16 @@ function currentWords([noun = "", ...rest]: string[]): string[] {
   if (!current) return noun ? [noun, ...rest] : [];
   console.error(`${NAME}: ${NAME} ${noun} is deprecated, use ${NAME} ${current}`);
   return [current, ...rest];
+}
+
+const THIS_COMPUTERS_GPU = "--gpu=local";
+
+function withAGpuSwitch(argv: string[]): string[] {
+  const { positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: false });
+  if (positionals[0] !== "step") return argv;
+  const commandAt = argv.indexOf("--");
+  const isAFlag = (at: number) => commandAt === -1 || at < commandAt;
+  return argv.map((word, at) => (word === "--gpu" && isAFlag(at) ? THIS_COMPUTERS_GPU : word));
 }
 
 const NOUNS = [...new Set(Object.keys(COMMANDS).map((name) => name.split(" ")[0]))];
@@ -934,7 +944,7 @@ export async function main(argv: string[]): Promise<number> {
   const startedOnThePageBy = takeRunStarter(process.env);
   let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
-    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+    parsed = parseArgs({ args: withAGpuSwitch(argv), options: OPTIONS, allowPositionals: true });
   } catch (error) {
     return fail(
       argv.includes("--json") || (!argv.includes("--text") && !process.stdout.isTTY),

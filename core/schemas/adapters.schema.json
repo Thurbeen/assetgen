@@ -292,6 +292,11 @@
                       "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
                       "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
                     },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "the name shown for the stage; absent: its id"
+                    },
                     "worker": {
                       "type": "string"
                     },

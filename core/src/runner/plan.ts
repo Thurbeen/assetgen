@@ -215,9 +215,10 @@ export type StagePlan = { batch: Batch; asset: string; stage: string } & (
 );
 
 function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
-  for (const [round, { stages }] of Object.entries(manifest?.rounds ?? {}))
-    for (const record of Object.values(stages)) if (record.job_key === key) return { record, round };
-  return undefined;
+  const ran = Object.entries(manifest?.rounds ?? {}).flatMap(([round, { stages }]) =>
+    Object.values(stages).flatMap((record) => (record.job_key === key ? [{ record, round }] : [])),
+  );
+  return ran.find(({ record }) => isProduced(record) || record.state === "redo") ?? ran[0];
 }
 
 function ranWithAnotherAdapter(
