@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
 import { batch, stage, tempDir } from "../../core/test/runner/support.ts";
-import { cube, scratchFolder, writeGlb } from "../../core/test/mesh/shapes.ts";
-import type { ModelPreview } from "../src/model-previews.ts";
+import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
+import type { Config } from "../src/config.ts";
+import { type ModelPreview, previewsInStore } from "../src/model-previews.ts";
 import { answer, emptyProject, fileOf, lines, type Side, snapshot } from "./command-support.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 import {
@@ -121,7 +124,11 @@ describe("every 3D asset has a preview of its model", () => {
   });
 
   test("a model that cannot be drawn says why, and is not tried again", async () => {
-    await imageAt((await previewOf(BROKEN)).address);
+    const waiting = await previewOf(BROKEN);
+    const { tag } = await imageAt(waiting.address);
+    assert.equal(tag, waiting.tag);
+    const again = await fetch(`${dashboard.base}${waiting.address}`, { headers: { "If-None-Match": tag ?? "" } });
+    assert.equal(again.status, 304, "a picture sent as it is is not sent twice");
     await until(async () => (await previewOf(BROKEN)).says !== NOT_YET, "the reason");
     const { shows, address, says } = await previewOf(BROKEN);
     assert.equal(shows, "picture");
@@ -183,4 +190,47 @@ test(`a list of ${MODELS} models with no still answers without drawing one`, asy
   } finally {
     server.kill();
   }
+});
+
+describe("a model in a store of version 1 records", () => {
+  const SHA = "c".repeat(64);
+  const stageOf = (files: string[]) => ({
+    status: "done",
+    prompt: "a made-up prop",
+    seed: 1,
+    model: "fixture-model",
+    model_revision: null,
+    params: {},
+    metrics: {},
+    assetgen_commit: null,
+    files: Object.fromEntries(files.map((file) => [file, SHA])),
+  });
+  const previewOf = (asset: string, game: string[]) => {
+    const store = tempDir("version-1");
+    const files = { concept: [`concept/first/concept.png`], game: game.map((name) => `game/first/${name}`) };
+    const picture = readFileSync(writePng(scratchFolder(), "picture", 8, 8, () => [9, 9, 200, 255]));
+    for (const file of Object.values(files).flat()) {
+      mkdirSync(dirname(join(store, asset, file)), { recursive: true });
+      writeFileSync(join(store, asset, file), picture);
+    }
+    const stages = Object.fromEntries(Object.entries(files).map(([stage, made]) => [stage, stageOf(made)]));
+    const rounds = { first: { label: "first", user_prompt: "", profile: "generic", stages } };
+    writeFileSync(
+      join(store, asset, "manifest.json"),
+      JSON.stringify({ project: "Fixture", id: asset, kind: "prop", rounds }),
+    );
+    return previewsInStore({ id: "demo", name: "Demo", store } as Config, [])(`${asset}/game/first/mesh.glb`);
+  };
+
+  test("keeps the render recorded with it", () => {
+    const { shows, address, says } = previewOf("lantern", ["mesh.glb", "preview_front.png"]);
+    assert.deepEqual([shows, says], ["model", null]);
+    assert.match(address ?? "", /lantern\/game\/first\/preview_front\.png/);
+  });
+
+  test("shows the picture of its round while it has no render", () => {
+    const { shows, address } = previewOf("anvil", ["mesh.glb"]);
+    assert.equal(shows, "picture");
+    assert.match(address ?? "", /from=anvil%2Fconcept%2Ffirst%2Fconcept\.png$/);
+  });
 });

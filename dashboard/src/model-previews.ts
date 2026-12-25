@@ -1,5 +1,5 @@
-import { extname } from "node:path";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { extname, join } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import type { Manifest } from "../../core/src/documents.ts";
@@ -12,10 +12,9 @@ import {
   stillFolder,
   whyNothingCanDraw,
 } from "../../core/src/model-still.ts";
-import { loadManifest } from "../../core/src/runner/plan.ts";
-import { Refusal } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
-import { modelsIn, type PinnedInputs, type RecordedModel } from "../../core/src/version-line.ts";
+import { readManifest } from "../../core/src/store.ts";
+import { modelsIn, modelsInLiveRecord, type PinnedInputs, type RecordedModel } from "../../core/src/version-line.ts";
 import type { Config } from "./config.ts";
 import { pictureTag, storedPicture, versionOf } from "./small-pictures.ts";
 
@@ -99,33 +98,33 @@ export function previewsOf(config: Config, manifest: Manifest, entries: QueueEnt
   return (path) => previewOfModel(config, path, models.get(path));
 }
 
-function manifestOf(store: string, asset: string): Manifest | undefined {
+function modelsOf(store: string, asset: string, pinned: PinnedInputs[]): Map<string, RecordedModel> {
+  if (!existsSync(join(store, asset, "manifest.json"))) return new Map();
   try {
-    return loadManifest(store, asset);
+    const stored = readManifest(store, asset);
+    return stored.contract === "v1" ? modelsInLiveRecord(stored.manifest) : modelsIn(stored.manifest, pinned);
   } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError) return undefined;
+    if (error instanceof ContractError) return new Map();
     throw error;
   }
 }
 
 export function previewsInStore(config: Config, entries: QueueEntry[]): PreviewOf {
-  const byAsset = new Map<string, PreviewOf>();
+  const byAsset = new Map<string, Map<string, RecordedModel>>();
   return (path) => {
     const [asset = ""] = path.split("/");
     let known = byAsset.get(asset);
     if (!known) {
-      const manifest = manifestOf(config.store, asset);
-      known = manifest ? previewsOf(config, manifest, entries) : (model) => previewOfModel(config, model, undefined);
+      known = modelsOf(config.store, asset, pinsOfAsset(entries, asset));
       byAsset.set(asset, known);
     }
-    return known(path);
+    return previewOfModel(config, path, known.get(path));
   };
 }
 
 export function recordedModel({ store }: Config, path: string): RecordedModel | undefined {
-  const manifest = manifestOf(store, path.split("/")[0] ?? "");
-  return manifest && modelsIn(manifest).get(path);
+  return modelsOf(store, path.split("/")[0] ?? "", []).get(path);
 }
 
 export const stillsMark = (): string =>
-  String(statSync(stillFolder(), { throwIfNoEntry: false, bigint: true })?.mtimeNs ?? "");
+  `${statSync(stillFolder(), { throwIfNoEntry: false, bigint: true })?.mtimeNs ?? ""} ${whyNothingCanDraw() ?? ""}`;

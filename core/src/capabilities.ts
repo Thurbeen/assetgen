@@ -321,12 +321,17 @@ export const CAPABILITIES: Capability[] = [
     commands: ["asset add-model ASSET MODEL.glb --still RENDER.png"],
     limit: "the files are copied, nothing is rented, and the result waits for a person like any other",
   }),
-  entry("assets.stills", "assets", "Make the preview of every 3D model that has none, ahead of the page", {
-    pages: ["/assets", "/review", "/ideas"],
-    file: "model-stills/ in the cache of this computer, never in the store",
-    commands: ["asset stills [ASSET...]"],
-    limit: "one at a time, on the processor and never on the GPU; it needs Blender on this computer",
-  }),
+  entry(
+    "assets.stills",
+    "assets",
+    "Make the preview of the current 3D model of every asset that has none, ahead of the page",
+    {
+      pages: ["/assets", "/review", "/ideas"],
+      file: "model-stills/ in the cache of this computer, never in the store",
+      commands: ["asset stills [ASSET...]"],
+      limit: "one at a time, on the processor and never on the GPU; it needs Blender on this computer",
+    },
+  ),
   entry("assets.own-step", "assets", "Run a program of your own as a recorded step of an asset, to review and repeat", {
     pages: ["/assets"],
     file: "ASSET/STEP/",

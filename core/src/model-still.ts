@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { cacheRoot, NAME } from "./compat.ts";
 import type { Job } from "./documents.ts";
 import { lock } from "./runner/lock.ts";
 import type { Worker } from "./runner/schema.ts";
-import { JOB_FILE, runOnWorker } from "./runner/transport.ts";
+import { JOB_FILE, runOnWorker, stopLeftWorker, WorkerToldToStop } from "./runner/transport.ts";
 import { blenderWorker, findBlender, STAGE_OF_OPERATION } from "./workers/blender/index.ts";
 
 export type ModelFile = { sha256: string; file: string };
@@ -99,8 +99,16 @@ async function keepInFolder(path: string, write: (temporary: string) => Promise<
   await rename(temporary, path);
 }
 
-async function draw({ sha256, file }: ModelFile): Promise<void> {
+async function clearWhatAKilledProcessLeft() {
   await mkdir(jobFolders(), { recursive: true });
+  for (const name of await readdir(jobFolders())) {
+    const dir = join(jobFolders(), name);
+    await stopLeftWorker(dir);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function draw({ sha256, file }: ModelFile): Promise<void> {
   const dir = await mkdtemp(join(jobFolders(), "job-"));
   const stopped = new AbortController();
   const stop = () => stopped.abort();
@@ -144,11 +152,13 @@ export async function makeStill(model: ModelFile): Promise<string | undefined> {
     const known = failureOf(model) ?? whyNothingCanDraw();
     if (known) return known;
     const mark = markOf(model.file);
+    await clearWhatAKilledProcessLeft();
     try {
       await draw(model);
       await forgetFailure(model.sha256);
       return undefined;
     } catch (error) {
+      if (error instanceof WorkerToldToStop) return "the drawing was stopped before it ended";
       const why = reasonOf(error);
       await keepInFolder(failureFile(model.sha256), (path) => writeFile(path, JSON.stringify({ why, model: mark })));
       return why;

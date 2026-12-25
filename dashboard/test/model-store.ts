@@ -73,10 +73,10 @@ export async function storeOfModels(blender: StandInBlender): Promise<Side> {
     writeFileSync(file, Buffer.concat([start, Buffer.from(name)]));
     return file;
   };
-  const withConcept = (id: string, mesh: string) => ({
+  const withConcept = (id: string, mesh: string, name = "concept.png") => ({
     id,
     kind: "prop",
-    params: { concept: { copies: { "concept.png": picture } }, dense: { copies: { "mesh.glb": mesh } } },
+    params: { concept: { copies: { [name]: picture } }, dense: { copies: { "mesh.glb": mesh } } },
   });
   const run = (name: string, assets: Parameters<typeof batch>[2], stages: Parameters<typeof batch>[3]) => {
     answer(at, "batch", "add", fileOf(`${name}.json`, batch(at.world, name, assets, stages)));
@@ -87,7 +87,7 @@ export async function storeOfModels(blender: StandInBlender): Promise<Side> {
     [
       withConcept(DENSE, variant(DENSE)),
       withConcept(SECOND, variant(SECOND)),
-      withConcept(BROKEN, variant(BROKEN, Buffer.from(BAD_MODEL))),
+      withConcept(BROKEN, variant(BROKEN, Buffer.from(BAD_MODEL)), "concept.webp"),
       withConcept(LOST, variant(LOST)),
     ],
     [stage("concept"), stage("dense", { needs: ["concept"], gate: "owner" })],

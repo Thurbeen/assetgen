@@ -1,4 +1,4 @@
-import type { Manifest, Review, StageRecord } from "./documents.ts";
+import type { Manifest, ManifestV1, Review, StageRecord } from "./documents.ts";
 import { RENDER, isFavouriteRender } from "./result-type.ts";
 import { own } from "./runner/files.ts";
 import { checksNotPassed, fileWithinRound } from "./runner/plan.ts";
@@ -369,6 +369,29 @@ export function modelsIn(manifest: Manifest, pinned: PinnedInputs[] = []): Map<s
         const path = `${manifest.id}/${file}`;
         const still = stills.get(path) ?? (stills.has(path) ? null : inStore(renderOf(each.images)));
         return [path, { sha256: each.step.record.outputs[file] ?? "", still, source, lighter }];
+      });
+    }),
+  );
+}
+
+export function modelsInLiveRecord({ id, rounds }: ManifestV1): Map<string, RecordedModel> {
+  const inStore = (path: string | undefined) => (path === undefined ? null : `${id}/${path}`);
+  return new Map(
+    Object.values(rounds).flatMap(({ stages }) => {
+      const made = Object.values(stages).map(({ files }) => {
+        const named = (media: string) => Object.keys(files).filter((path) => mediaOf(path) === media);
+        return { files, models: named("model"), images: named("image") };
+      });
+      const pictures = made.flatMap(({ models, images }) =>
+        models.length ? [] : images.filter((path) => !isRender(path)),
+      );
+      return made.flatMap(({ files, models, images }) => {
+        const lighter = inStore(models.find((path) => fileWithinRound(path) === LIGHTER_MODEL));
+        const recorded = { still: inStore(renderOf(images)), source: inStore(frontOf(pictures)), lighter };
+        return models.map((path): [string, RecordedModel] => [
+          `${id}/${path}`,
+          { sha256: files[path] ?? "", ...recorded },
+        ]);
       });
     }),
   );

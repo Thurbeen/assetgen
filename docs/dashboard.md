@@ -118,7 +118,7 @@ placeholder that says why
 - The line draws one model at a time with the [Blender worker](blender-worker.md#render), at the lowest priority and on the CPU, so it never takes the GPU from a stage. A request never waits for it: it gets the picture, and open pages receive a `still` event on `/events` once the still is made.
 - A still is made once for each model file, by its sha256. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
 - A card that keeps the picture says why: the model file is not on this computer, it is too large, Blender is missing, or Blender's own error. A model Blender could not draw is not tried again until its file changes.
-- `thurcast asset stills [ASSET...]` makes them ahead, and `--again` retries those that failed.
+- `thurcast asset stills [ASSET...]` makes the one of each asset's current model ahead, and `--again` retries those that failed.
 
 The files are in `~/.cache/thurcast/model-stills` (under `$XDG_CACHE_HOME` when it is set), outside the store. See [derived files](store-contract.md#derived-files).
 

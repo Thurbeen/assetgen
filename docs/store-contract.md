@@ -93,7 +93,7 @@ Some pictures are made from the store and kept outside it, in `~/.cache/thurcast
 | --- | --- |
 | `thumbnails/` | the small sizes of pictures |
 | `model-stills/` | `<sha256 of the model file>.png`, the [preview](dashboard.md#preview-of-a-3d-model) of a model that has no recorded render, or `<sha256>.json` with the reason it could not be drawn |
-| `model-still-jobs/` | the work folder of the still being drawn, removed when it ends |
+| `model-still-jobs/` | the work folder of the still being drawn, removed when it ends; one that a killed process left is removed before the next drawing |
 
 ## Layout
 

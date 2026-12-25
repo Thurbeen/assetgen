@@ -12,7 +12,7 @@
 - Each step records its model, place, time and cost by itself, and `thurcast asset steps ASSET [--version N] --text` shows what made an asset, step by step; never write these facts yourself, and report `not recorded` as it is.
 - `thurcast asset versions ASSET --text` lists every version, oldest first: what changed, why, the fault of a failed one, and the path of each result and preview. A `why` that is not recorded stays so: do not offer the fault of the version before as the reason.
 - `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model and the names of its animations; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
-- The page draws the preview of a 3D model that has none when a card asks for it. `thurcast asset stills [ASSET...]` makes them all ahead, one at a time on the processor, and says why a model has none; `--again` retries one that failed. It writes nothing in the store.
+- The page draws the preview of a 3D model that has none when a card asks for it. `thurcast asset stills [ASSET...]` makes the one of each asset's current model ahead, one at a time on the processor, and says why a model has none; `--again` retries one that failed. It writes nothing in the store.
 
 ## Add a model made elsewhere
 

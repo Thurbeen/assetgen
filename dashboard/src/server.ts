@@ -39,6 +39,7 @@ import { bulkReviewsWritten } from "./bulk-review.ts";
 import { smallPicture, storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
 import { drawingOf, previewsInStore, recordedModel } from "./model-previews.ts";
 import { putInLine } from "./still-line.ts";
+import { isStillMade } from "../../core/src/model-still.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { askReport, askText, startOfEveryProject, storeWritten, type Told } from "./reports.ts";
 import type { ReportName } from "./report-answers.ts";
@@ -165,6 +166,17 @@ async function sendSmall(req: IncomingMessage, res: ServerResponse, path: string
   send(res, 200, "image/png", await smallPicture(path, width, version), headers);
 }
 
+function sendAsItIs(
+  req: IncomingMessage,
+  res: ServerResponse,
+  { path, type }: { path: string; type: string },
+  width: number,
+) {
+  const headers = { ETag: pictureTag(versionOf(path, width)), "Cache-Control": "no-cache" };
+  if (req.headers["if-none-match"] === headers.ETag) return void res.writeHead(304, headers).end();
+  send(res, 200, type, readFileSync(path), headers);
+}
+
 const TRANSPARENT_PIXEL = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
   "base64",
@@ -187,8 +199,7 @@ async function sendModelThumbnail(
   const source = storedPicture(config.store, from);
   if (source) return await sendSmall(req, res, source, width);
   const file = storeFile(config, from);
-  if (file?.type.startsWith("image/"))
-    return send(res, 200, file.type, readFileSync(file.path), { "Cache-Control": "no-cache" });
+  if (file?.type.startsWith("image/")) return sendAsItIs(req, res, file, width);
   send(res, 200, "image/png", TRANSPARENT_PIXEL, { "Cache-Control": "no-store" });
 }
 
@@ -198,7 +209,9 @@ const liveStreams = new Map<ServerResponse, string>();
 function tellOfStill(config: Config, model: string) {
   const open = [...liveStreams].filter(([, project]) => project === config.id);
   if (!open.length) return;
-  const preview = previewsInStore(config, readQueue(config.store))(model);
+  const recorded = recordedModel(config, model);
+  const needsItsSource = !recorded || !isStillMade(recorded.sha256);
+  const preview = previewsInStore(config, needsItsSource ? readQueue(config.store) : [])(model);
   for (const [res] of open) res.write(`event: still\ndata: ${JSON.stringify({ model, preview })}\n\n`);
 }
 

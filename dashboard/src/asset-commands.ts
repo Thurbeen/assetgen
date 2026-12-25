@@ -272,7 +272,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset stills": {
     usage: "asset stills [ASSET...]",
-    help: "make the preview of every 3D model that has none, or of each ASSET, ahead of the page that asks for them: one at a time, on the processor of this computer and never on its GPU; the previews are kept in the cache and nothing is written in the store; a model that could not be drawn is left alone until its file changes, or tried once more with --again",
+    help: "make the preview of the current 3D model of every asset that has none, or of each ASSET, ahead of the page that asks for them: one at a time, on the processor of this computer and never on its GPU; the previews are kept in the cache and nothing is written in the store; a model that could not be drawn is left alone until its file changes, or tried once more with --again",
     run: ({ args, values, scope }) => {
       storeOf(scope());
       return fillStills(scope(), args, values.again ?? false);
