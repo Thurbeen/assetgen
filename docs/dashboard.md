@@ -172,7 +172,7 @@ GET api/pipeline ─┘                                                │
 - **A line of steps** per [path](pipeline.md#paths), in the order of their `needs`. With several paths each line has its label above it, and `no approval asked` beside the label when none of its steps has an owner gate. A step shows up to three assets, where its jobs ran, its counts, why it is blocked and since when a rented machine gives no answer. A step with an owner gate is marked as a gate and counts what waits for you. A step is dim when it is blocked and none of its jobs ran.
 - **Your next decision**: the first asset of the Review queue with its picture, and the button that opens Review.
 - **Finished**, **Failed** and **Blocked**. Failed counts the failed jobs, as the steps and `thurcast status` do, and says which job failed, why and what happens next. A batch that was refused is counted beside it as Refused. Blocked gives each step's reason.
-- **The stage panel**: a step that a stage of the saved pipeline covers opens that stage's settings. Its save is the next version of the pipeline.
+- **The stage panel**: a step that a stage of the saved pipeline covers opens that stage's settings. Its save is the next version of the pipeline, which [no run reads](pipeline.md).
 
 Edit stages opens Settings › Pipeline. On a phone in portrait the steps are stacked.
 
