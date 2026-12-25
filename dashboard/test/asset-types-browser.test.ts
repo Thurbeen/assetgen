@@ -18,6 +18,7 @@ const MODEL_ONLY = "tin-robot";
 
 const TILES = `[...document.querySelectorAll('.asset-tile')].map((tile) => tile.dataset.asset)`;
 const TABS = `[...document.querySelectorAll('.asset-types [data-type]')].map((tab) => [tab.textContent.trim(), tab.getAttribute('aria-current') === 'true'])`;
+const COUNTED = `document.querySelector('.asset-types')?.textContent.includes("…") === false`;
 const REVIEW_TYPES = `[...document.querySelectorAll('.rv-types button')].map((b) => [b.textContent.trim(), b.getAttribute('aria-pressed') === 'true'])`;
 const FILM = `[...document.querySelectorAll('.rv-film .inbox-item')].map((b) => b.dataset.asset).sort()`;
 const MODEL = "document.querySelector('.asset-panel [data-turntable] canvas')";
@@ -65,7 +66,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
 
   test("with no model, the 3D side says so and names the next step", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(assets, "document.querySelector('.asset-tile')");
+    await browser.open(assets, `document.querySelector('.asset-tile') && ${COUNTED}`);
     assert.deepEqual(await browser.evaluate(TABS), [
       ["2D 3", true],
       ["3D 0", false],
@@ -82,13 +83,13 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
   for (const viewport of [DESKTOP, PHONE])
     test(`each side lists its own assets with a count, at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
-      await browser.open(assets, "document.querySelectorAll('.asset-tile').length === 3");
+      await browser.open(assets, `document.querySelectorAll('.asset-tile').length === 3 && ${COUNTED}`);
       assert.deepEqual(await browser.evaluate(TABS), [
         ["2D 3", true],
         ["3D 3", false],
       ]);
       assert.deepEqual(await browser.evaluate(TILES), Object.keys(KINDS));
-      await browser.open(`${assets}?type=3d`, "document.querySelectorAll('.asset-tile').length === 3");
+      await browser.open(`${assets}?type=3d`, `document.querySelectorAll('.asset-tile').length === 3 && ${COUNTED}`);
       assert.deepEqual(await browser.evaluate(TILES), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
       assert.equal(await browser.evaluate("document.getElementById('asset-search').placeholder"), "Search 3 assets");
       const pictures = await browser.evaluate<string[]>(PICTURES);
@@ -101,7 +102,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
 
   test("the kind narrows both sides and stays in the address", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(`${assets}?kind=item`, "document.querySelectorAll('.asset-tile').length === 2");
+    await browser.open(`${assets}?kind=item`, `document.querySelectorAll('.asset-tile').length === 2 && ${COUNTED}`);
     assert.deepEqual(await browser.evaluate(TABS), [
       ["2D 2", true],
       ["3D 2", false],

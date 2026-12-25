@@ -118,7 +118,10 @@ describe("Assets: an asset shows the steps of its own runs", {
 
   test("a failed step says why, and what to do next", async () => {
     await browser.viewport(VIEWPORTS[0]);
-    await browser.open(`${page}?asset=mug`, "document.querySelector('.asset-step[data-step=\"glaze\"] .muted')");
+    await browser.open(
+      `${page}?asset=mug`,
+      `document.querySelector('.asset-step[data-step="glaze"] .muted') && document.querySelector('.asset-stage [data-failed-next] code')`,
+    );
     const says = await browser.evaluate<string>("document.querySelector('.asset-stage').textContent");
     assert.match(says, /failed\s+the kiln is cold/);
     assert.doesNotMatch(says, /has not run/);
