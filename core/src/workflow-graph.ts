@@ -31,6 +31,7 @@ export type GraphNode = {
   assets: GraphAsset[];
   percent?: number;
   slots?: number;
+  silent_since?: string;
 };
 export type GraphEdge = { from: string; to: string };
 export type WorkflowGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
@@ -140,6 +141,13 @@ function percentOf(step: Step): number | undefined {
     : undefined;
 }
 
+export function silentSince(steps: Step[]): { silent_since?: string } {
+  const [earliest] = steps
+    .flatMap(({ state, progress }) => (state === "running" && progress?.silent_since ? [progress.silent_since] : []))
+    .sort();
+  return earliest === undefined ? {} : { silent_since: earliest };
+}
+
 const percentField = (percent: number | undefined) => (percent === undefined ? {} : { percent });
 
 const mean = (values: number[]) =>
@@ -155,7 +163,7 @@ function slotsField(found: ReturnType<typeof placed>): { slots?: number } {
 
 function describe(
   found: ReturnType<typeof placed>,
-): Pick<GraphNode, "counts" | "blocked" | "assets" | "percent" | "slots"> {
+): Pick<GraphNode, "counts" | "blocked" | "assets" | "percent" | "slots" | "silent_since"> {
   const counts: NodeCounts = {
     queued: 0,
     running: 0,
@@ -183,7 +191,14 @@ function describe(
     )
     .sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset));
   const percent = mean(assets.flatMap((asset) => (asset.percent === undefined ? [] : [asset.percent])));
-  return { counts, blocked, assets, ...percentField(percent), ...slotsField(found) };
+  return {
+    counts,
+    blocked,
+    assets,
+    ...percentField(percent),
+    ...slotsField(found),
+    ...silentSince(found.map(({ step }) => step)),
+  };
 }
 
 function stagesUsed(report: StepsReport): string[] {

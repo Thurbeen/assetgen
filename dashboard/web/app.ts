@@ -377,6 +377,8 @@ type Step = {
     total?: number;
     unit?: string;
     message?: string;
+    since?: string;
+    silent_since?: string;
     gpu_memory_mib?: number;
     series: Record<string, [number, number][]>;
     samples: StepFile[];
@@ -4629,7 +4631,7 @@ function progressBlock(step: Step, group: string): string {
   const share = p.step !== undefined && p.total ? Math.min(100, (p.step / p.total) * 100) : undefined;
   return `<div class="progress-block">
     ${share !== undefined ? `<div class="bar" role="progressbar" aria-valuenow="${Math.round(share)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(step.label)} progress"><i style="width:${share}%;background:var(--arcane)"></i></div>` : ""}
-    <div class="mono note">${[p.step !== undefined ? `${p.unit ?? "step"} ${p.step}${p.total ? ` of ${p.total}` : ""}` : "", p.gpu_memory_mib !== undefined ? `GPU memory ${p.gpu_memory_mib} MiB` : "", p.message ?? ""].filter(Boolean).map(esc).join(" · ")}</div>
+    <div class="mono note">${[p.step !== undefined ? `${p.unit ?? "step"} ${p.step}${p.total ? ` of ${p.total}` : ""}` : "", p.gpu_memory_mib !== undefined ? `GPU memory ${p.gpu_memory_mib} MiB` : "", p.message && (p.silent_since ?? p.since) ? `${p.message} since ${clock(p.silent_since ?? p.since)}` : (p.message ?? "")].filter(Boolean).map(esc).join(" · ")}</div>
     ${Object.entries(p.series)
       .map(([name, points]) => seriesChart(name, points))
       .join("")}
@@ -5089,6 +5091,7 @@ function stageRow(row: StageRow, picked: string | undefined): string {
   const running = row.nodes.flatMap((node) => (node.percent === undefined ? [] : [node.percent]));
   const percent = running.length ? Math.round(running.reduce((a, b) => a + b, 0) / running.length) : undefined;
   const reasons = [...new Set(row.nodes.flatMap((node) => node.blocked))];
+  const [silentSince] = row.nodes.flatMap((node) => node.silent_since ?? []).sort();
   const slots = Math.max(0, ...row.nodes.map((node) => node.slots ?? 0));
   const capped = slots > 0 && count("running") + count("queued") > 0;
   const counts: [ChipState, string][] = states.map((name) => [
@@ -5113,6 +5116,7 @@ function stageRow(row: StageRow, picked: string | undefined): string {
     <span class="row-counts">${counts.length ? counts.map(([name, text]) => `<span class="station-count s-${name}" data-state="${name}">${esc(text)}</span>`).join("") : `<span class="station-count">planned</span>`}</span>
     </${tag}>
     ${reasons.length ? `<span class="row-reason">${icon("alert", "sm")} Blocked: ${esc(reasons.join("; "))}</span>` : ""}
+    ${silentSince ? `<span class="row-reason">${icon("alert", "sm")} No answer from the machine since ${esc(time(Date.parse(silentSince)))}</span>` : ""}
   </li>`;
 }
 

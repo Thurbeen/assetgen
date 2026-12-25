@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from thurcast_klein.contract_check import Contract
-from thurcast_klein.gpu import Probe, Sampler, no_gpu, nvidia_smi
+from thurcast_klein.gpu import Probe, no_gpu, nvidia_smi
 from thurcast_klein.server import SCHEMAS, STAND_IN, Worker, handler_for
 
 from .comfy import comfyui, fetch_source
@@ -27,7 +27,7 @@ class DenseWorker(Worker):
     def draw(self, jobs: list[Job]) -> None:
         for job in jobs:
             key = job["job_key"]
-            sampler = Sampler(self._probe, self._sample_seconds)
+            sampler = self.sampler()
             sampler.start(key, "load")
             try:
                 result = run_job(job, self._jobs_dir / key, self._contract, self._machine, sampler)

@@ -49,6 +49,7 @@ class Worker:
         self._probe = probe
         self._device = None if probe is no_gpu else only_kind_of_card()
         self._sample_seconds = sample_seconds
+        self._sampler: Sampler | None = None
         self._guard = threading.Lock()
         self._results: dict[str, JobResult | None] = {}
         self._latest: dict[str, Job] = {}
@@ -81,6 +82,14 @@ class Worker:
     def result_of(self, key: str) -> tuple[bool, JobResult | None]:
         with self._guard:
             return key in self._results, self._results.get(key)
+
+    def running(self, key: str) -> dict[str, str]:
+        phase = self._sampler.phase_of(key) if self._sampler else None
+        return {"job_key": key, **({"phase": phase} if phase else {})}
+
+    def sampler(self) -> Sampler:
+        self._sampler = Sampler(self._probe, self._sample_seconds)
+        return self._sampler
 
     def output_of(self, key: str, name: str) -> Path | None:
         with self._guard:
@@ -164,7 +173,7 @@ class KleinWorker(Worker):
 
     def draw(self, jobs: list[Job]) -> None:
         before = self._model.loads()
-        sampler = Sampler(self._probe, self._sample_seconds)
+        sampler = self.sampler()
 
         posted = {job["job_key"]: job for job in jobs}
 
@@ -280,7 +289,7 @@ def handler_for(worker: Worker) -> type[BaseHTTPRequestHandler]:
             if not known:
                 return self._answer(HTTPStatus.NOT_FOUND, {"error": "no such job"})
             if result is None:
-                return self._answer(HTTPStatus.ACCEPTED, {"job_key": key})
+                return self._answer(HTTPStatus.ACCEPTED, worker.running(key))
             self._answer(HTTPStatus.OK, result)
 
     return Handler

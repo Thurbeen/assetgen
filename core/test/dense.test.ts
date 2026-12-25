@@ -94,7 +94,7 @@ test("dense queue holds a batch of both models for each picture and seed, and a 
   assert.deepEqual(readFileSync(join(world.store, "lantern-0", file)), bytes);
   const rental = entry?.batch.workers.dense?.rental;
   assert.deepEqual(rental?.secrets, undefined);
-  assert.ok((rental?.max_job_seconds ?? 0) > (rental?.startup_seconds ?? 0));
+  assert.equal(rental?.max_job_seconds, 1200);
   assert.match(rental?.command?.at(-1) ?? "", new RegExp(REVISION));
 
   const dry = cliJson<DryRun>(world, "run", "--dry-run", "--batch", "dense-1");

@@ -72,7 +72,7 @@ export function endGroup(child: ChildProcess) {
 
 export async function denseWorld(
   t: TestContext,
-  { pictures = 1, seeds = "1", price = 0.59, standIn = [] as string[] } = {},
+  { pictures = 1, seeds = "1", models = "trellis-2,direct3d-v3", price = 0.59, standIn = [] as string[] } = {},
 ) {
   const world = makeWorld();
   world.env.RUNPOD_API_KEY = "test-key";
@@ -104,6 +104,8 @@ export async function denseWorld(
     REVISION,
     "--seeds",
     seeds,
+    "--models",
+    models,
     "--hold",
   );
   assert.equal(queued.code, 0, queued.stderr);

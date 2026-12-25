@@ -30,6 +30,7 @@ export type GraphNodeData = {
   assets: GraphAsset[];
   percent?: number;
   slots?: number;
+  silent_since?: string;
   estimate?: RunEstimate;
   links: { review: string; runs: string; gate?: string };
 };
