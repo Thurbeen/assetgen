@@ -1,6 +1,6 @@
 import { ICONS, type IconKey } from "./icons.ts";
 import { esc } from "./labels.ts";
-import { type Look, type ModelFacts, type Part, type Surface, shownSurface, type Triangles } from "./model-look.ts";
+import { type Look, type ModelFacts, type Part, type Surface, shownSurface } from "./model-look.ts";
 
 export const MODEL_VIEWS = {
   Front: [0, 0, 1],
@@ -29,51 +29,64 @@ export type ToolActions = {
   play(clip: number): void;
 };
 
-const SURFACE_LABEL: Record<Surface, string> = { texture: "Texture", colours: "Colours", plain: "No texture" };
-const TRIANGLES_LABEL: Record<Triangles, [short: string, whole: string]> = {
-  off: ["Off", "No triangles"],
-  over: ["Over", "Triangles over the surface"],
-  only: ["Only", "Triangles only"],
+const SURFACES: Record<Surface, { key: string; label: string; shows: string }> = {
+  texture: { key: "1", label: "Texture", shows: "The surface with its texture" },
+  colours: { key: "2", label: "Colours", shows: "The surface in the flat colours of its materials" },
+  plain: { key: "3", label: "No texture", shows: "The bare surface in one grey" },
+  mesh: { key: "4", label: "Mesh only", shows: "The lines of the mesh alone, with no surface" },
 };
+const LINES_KEY = "5";
+
+export function lookOfKey(key: string, look: Look): Partial<Look> | undefined {
+  if (key === LINES_KEY) return look.surface === "mesh" ? undefined : { triangleLines: !look.triangleLines };
+  const surface = (Object.keys(SURFACES) as Surface[]).find((each) => SURFACES[each].key === key);
+  return surface && { surface };
+}
 
 const ic = (key: IconKey) => `<svg class="ic" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
 const counted = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const pressed = (on: boolean) => `aria-pressed="${on}"`;
 
-export const factsLine = ({ triangles, meshes, materials, texture, bones, clips }: ModelFacts): string =>
-  [
-    counted(triangles, "triangle"),
-    counted(meshes, "mesh", "meshes"),
-    counted(materials, "material"),
-    texture ? `texture ${texture.width} × ${texture.height}` : "no texture",
-    ...(bones ? [counted(bones, "bone")] : []),
-    ...(clips.length ? [counted(clips.length, "clip")] : []),
-  ].join(" · ");
+const listed = (n: number, one: string, many = `${one}s`) => (n ? counted(n, one, many) : `No ${many}`);
+const metres = (length: number) => length.toLocaleString("en-US", { maximumSignificantDigits: 3 });
+const KILOBYTE = 1000;
+const MEGABYTE = 1_000_000;
+const fileSize = (bytes: number) =>
+  bytes < MEGABYTE ? `${(bytes / KILOBYTE).toFixed(1)} kB` : `${(bytes / MEGABYTE).toFixed(1)} MB`;
+
+function texturesFact({ textures, unreadTextures }: ModelFacts): string {
+  if (unreadTextures) return `${counted(unreadTextures, "texture")} that cannot be read`;
+  const sizes = new Set(textures.map(({ width, height }) => `${width} × ${height}`));
+  return [listed(textures.length, "texture"), ...(sizes.size ? [`${[...sizes].join(" and ")} px`] : [])].join(", ");
+}
+
+export const factsOf = (facts: ModelFacts): string[] => [
+  counted(facts.triangles, "triangle"),
+  counted(facts.vertices, "vertex", "vertices"),
+  counted(facts.meshes, "mesh", "meshes"),
+  listed(facts.materials, "material"),
+  texturesFact(facts),
+  listed(facts.bones, "bone"),
+  listed(facts.clips.length, "animation"),
+  `${metres(facts.size.width)} × ${metres(facts.size.height)} × ${metres(facts.size.depth)} m, wide × high × deep`,
+  `File of ${fileSize(facts.bytes)}`,
+];
 
 function surfaceGroup({ look, facts }: ToolState): string {
   const offered: Surface[] = [
-    ...(facts.texture ? (["texture"] as const) : []),
+    ...(facts.isTextured ? (["texture"] as const) : []),
     ...(facts.hasColours ? (["colours"] as const) : []),
     "plain",
+    "mesh",
   ];
   const shown = shownSurface(look, facts);
-  const buttons = offered.map(
-    (surface) =>
-      `<button type="button" data-mv="surface" value="${surface}" ${pressed(surface === shown)}>${SURFACE_LABEL[surface]}</button>`,
-  );
-  const missing = facts.texture ? "" : `<span class="note">This model has no texture.</span>`;
-  return `<div class="mv-surface" role="group" aria-label="Surface">${offered.length > 1 ? `<div class="segmented">${buttons.join("")}</div>` : ""}${missing}</div>`;
+  const buttons = offered.map((surface) => {
+    const { key, label, shows } = SURFACES[surface];
+    return `<button type="button" data-mv="surface" value="${surface}" title="${shows} (${key})" aria-keyshortcuts="${key}" ${pressed(surface === shown)}>${label}</button>`;
+  });
+  const isMesh = shown === "mesh";
+  return `<div class="mv-surface segmented" role="group" aria-label="What to show">${buttons.join("")}</div><button type="button" class="chip" data-mv="triangleLines" title="The lines of the triangles over the surface (${LINES_KEY})" aria-keyshortcuts="${LINES_KEY}" ${pressed(look.triangleLines && !isMesh)}${isMesh ? " disabled" : ""}>Triangle lines</button>`;
 }
-
-const trianglesGroup = ({ look }: ToolState) =>
-  `<div class="mv-triangles" role="group" aria-label="Triangles"><span class="note">Triangles</span><div class="segmented">${(
-    Object.keys(TRIANGLES_LABEL) as Triangles[]
-  )
-    .map((shown) => {
-      const [short, whole] = TRIANGLES_LABEL[shown];
-      return `<button type="button" data-mv="triangles" value="${shown}" aria-label="${whole}" ${pressed(look.triangles === shown)}>${short}</button>`;
-    })
-    .join("")}</div></div>`;
 
 const partRow = ({ name, triangles, hidden }: Part, index: number) =>
   `<label class="mv-part"><input type="checkbox" data-mv="part" value="${index}"${hidden ? "" : " checked"}> <span class="mono">${esc(name)}</span> <span class="count">${triangles.toLocaleString("en-US")}</span></label>`;
@@ -120,7 +133,7 @@ export function modelTools(actions: ToolActions) {
   onStage.className = "mv-stage-tools";
   const below = document.createElement("div");
   below.className = "mv-tools";
-  below.innerHTML = `<div class="mv-views" role="group" aria-label="Views">${viewButtons}</div><div class="mv-looks"></div><p class="mv-facts mono"></p><details class="fold mv-more"></details><p class="mv-hint note">${hint()}</p>`;
+  below.innerHTML = `<div class="mv-views" role="group" aria-label="Views">${viewButtons}</div><div class="mv-looks"></div><ul class="mv-facts" aria-label="What the model holds"></ul><details class="fold mv-more"></details><p class="mv-hint note">${hint()}</p>`;
   const looks = below.querySelector(".mv-looks") as HTMLElement;
   const facts = below.querySelector(".mv-facts") as HTMLElement;
   const more = below.querySelector(".mv-more") as HTMLDetailsElement;
@@ -132,7 +145,7 @@ export function modelTools(actions: ToolActions) {
     move: () => actions.toggleMove(),
     full: () => actions.toggleFull(),
     surface: (value) => actions.change({ surface: value as Surface }),
-    triangles: (value) => actions.change({ triangles: value as Triangles }),
+    triangleLines: () => actions.change({ triangleLines: !shown?.look.triangleLines }),
     bones: () => actions.change({ bones: !shown?.look.bones }),
     backFaces: () => actions.change({ backFaces: !shown?.look.backFaces }),
     part: (value) => actions.togglePart(Number(value)),
@@ -162,11 +175,13 @@ export function modelTools(actions: ToolActions) {
     show(state: ToolState) {
       shown = state;
       redraw(onStage, stageButtons(state));
-      redraw(looks, `${surfaceGroup(state)}${trianglesGroup(state)}`);
+      redraw(looks, surfaceGroup(state));
       const scrolled = more.querySelector(".mv-parts")?.scrollTop ?? 0;
       redraw(more, moreFold(state));
       more.querySelector(".mv-parts")?.scrollTo(0, scrolled);
-      facts.textContent = factsLine(state.facts);
+      facts.innerHTML = factsOf(state.facts)
+        .map((fact) => `<li>${fact}</li>`)
+        .join("");
     },
   };
 }

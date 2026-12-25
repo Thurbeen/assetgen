@@ -94,13 +94,21 @@ export function locatedTimeline(config: Config, timeline: Timeline, { assets }: 
       ...round,
       images: round.images.map((image) => ({ ...image, file: absolute(config, image.path) })),
     })),
+    models: timeline.models.map((model) => ({ ...model, file: absolute(config, model.path) })),
   };
 }
 
-export function timelineLines({ asset, kind, runs, previews, rounds }: ReturnType<typeof locatedTimeline>): string {
+export function timelineLines({
+  asset,
+  kind,
+  runs,
+  previews,
+  rounds,
+  models,
+}: ReturnType<typeof locatedTimeline>): string {
   const drawn = stepLines({ assets: [{ id: asset, kind, runs, previews }] }, factLines).split("\n");
-  const views = new Set(rounds.flatMap((round) => round.images.map(({ file }) => `  ${file}`)));
-  return [...drawn, ...[...views].filter((view) => !drawn.includes(view))].join("\n");
+  const files = [...rounds.flatMap(({ images }) => images), ...models].map(({ file }) => `  ${file}`);
+  return [...drawn, ...[...new Set(files)].filter((line) => !drawn.includes(line))].join("\n");
 }
 
 type WaitingAsset = Waiting & { asset: string };

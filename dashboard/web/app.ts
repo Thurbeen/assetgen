@@ -91,6 +91,7 @@ import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { NEXT_IN_RECIPE, shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
+import { isTyping } from "./typing.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
@@ -335,8 +336,10 @@ type AssetBoard = {
     model?: { model: string; still?: string; made_from?: string };
   }[];
 };
+type ModelVersion = { round: string; stage: string; name: string; path: string };
 type Timeline = {
   asset: string;
+  models: ModelVersion[];
   kind: string;
   round?: string;
   current: { view: string; path: string; round: string }[];
@@ -645,6 +648,7 @@ const state = {
   announcedStandings: undefined as Map<string, string> | undefined,
   styleEditOpen: false,
   openFolds: new Set<string>(),
+  assetDetails: undefined as boolean | undefined,
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
@@ -829,15 +833,60 @@ const sheetWindow = matchMedia("(max-width: 760px) and (min-height: 501px)");
 
 const onGrid = () => onAssetGrid() || route() === "ideas";
 
+type HistoryMark = { openedFromList?: true } | null;
+
+function goTo(path: string, wasOpen: string | null) {
+  const target = new URL(path, location.href);
+  const { pathname, searchParams } = target;
+  const isReview = searchParams.get("filter") === "all";
+  const opens = pathname === location.pathname && searchParams.has("asset") && !isReview;
+  if (wasOpen !== null && opens) return history.replaceState(history.state, "", path);
+  const mark: HistoryMark = opens && onAssetGrid() ? { openedFromList: true } : null;
+  history.pushState(mark, "", path);
+}
+
 function navigate(path: string) {
   const fromGrid = onGrid() && new URL(path, location.href).pathname === location.pathname;
-  history.pushState(null, "", path);
+  const wasOpen = galleryAsset();
+  if (!fromGrid || wasOpen === null) state.assetDetails = undefined;
+  goTo(path, wasOpen);
   const inspecting = fromGrid && onGrid();
   if (!inspecting) scrollTo(0, 0);
   hashToShow = takeHash();
   onRoute();
   const panel = inspecting ? document.querySelector<HTMLElement>(".asset-panel") : null;
+  if ((panel ?? regions.main.querySelector(".asset-tile:focus"))?.contains(document.activeElement)) return;
   (panel ?? regions.main).focus({ preventScroll: true });
+}
+
+let isGoingBack = false;
+
+function closeAsset() {
+  if (isGoingBack) return;
+  if (!(history.state as HistoryMark)?.openedFromList) return navigate(assetHref(undefined, "gallery"));
+  isGoingBack = true;
+  history.back();
+}
+
+let shownAsset: string | null = null;
+
+function followFocus() {
+  const left = shownAsset;
+  const opened = document.querySelector<HTMLElement>(".asset-view");
+  shownAsset = opened && galleryAsset();
+  if (opened && left === null) return opened.focus({ preventScroll: true });
+  if (left === null || opened || !onAssetGrid()) return;
+  const tile = document.querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(left)}"]`);
+  (tile ?? regions.main).focus({ preventScroll: true });
+}
+
+function coverList() {
+  const isOpen = regions.main.querySelector(".asset-view") !== null;
+  regions.side.inert = isOpen;
+  regions.bar.inert = isOpen;
+  if (!onAssetGrid()) return;
+  for (const part of regions.main.children)
+    if (part instanceof HTMLElement) part.inert = isOpen && !part.matches(".asset-view");
 }
 
 async function getJson<T>(path: string): Promise<T> {
@@ -1246,6 +1295,7 @@ const FOCUS_KEYS = [
 function focusSelector(el: Element): string | undefined {
   if (el.id) return `#${CSS.escape(el.id)}`;
   const quoted = (value: string) => value.replace(/["\\]/g, "\\$&");
+  if (el instanceof HTMLElement && el.dataset.go) return `[data-go="${el.dataset.go}"]`;
   const keys = FOCUS_KEYS.filter((k) => el.hasAttribute(k));
   return keys.length
     ? el.tagName.toLowerCase() + keys.map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("")
@@ -1470,6 +1520,8 @@ function render() {
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
   const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
   patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
+  coverList();
+  followFocus();
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
@@ -1840,7 +1892,7 @@ function withPresetStatus(params: URLSearchParams): URLSearchParams {
 function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
   const params = withPresetStatus(filters());
   if (asset) params.set("asset", asset);
-  else params.delete("asset");
+  else for (const opened of ["asset", "stage", "model"]) params.delete(opened);
   return routeHref(page, Object.fromEntries(params));
 }
 
@@ -2271,7 +2323,7 @@ function galleryView(): string {
     : nothingOfType(type, counts);
   const panel =
     galleryAsset() !== null
-      ? `<aside id="asset-panel" class="asset-panel" aria-label="Asset" tabindex="-1">${galleryAssetView()}</aside>`
+      ? `<section id="asset-panel" class="asset-panel asset-view" role="dialog" aria-modal="true" aria-label="Asset ${esc(galleryAsset())}" tabindex="-1">${galleryAssetView(tiles.map(({ asset }) => asset))}</section>`
       : "";
   const reviewsFromPanel =
     panel !== "" &&
@@ -2281,7 +2333,7 @@ function galleryView(): string {
   return `${head(`<span class="sr-only" role="status">${state.review ? `${tiles.length} of ${total} assets shown` : "Loading the rest of the assets"}</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
   ${typeTabs(type, state.review ? counts : { "3d": counts["3d"] }, typeHref)}
   ${assetFilters(allAssets(), total)}
-  <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
+  <div class="assets-grid">${grid}</div>${panel}`;
 }
 
 function stageStepOf(asset: string, stage: string): Step | undefined {
@@ -2310,6 +2362,9 @@ function chosenStep(asset: string): string | undefined {
     ?.step;
 }
 
+const gateLink = (asset: string) =>
+  `<a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} <span><span class="wide-only">Open in </span>Review</span></a>`;
+
 function assetStages(asset: string): string {
   const row = boardRow(asset);
   if (!row) return "";
@@ -2332,7 +2387,7 @@ function assetStages(asset: string): string {
   <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
     ${now?.reason ? why(now.state, now.reason) : ""}${now?.state === "failed" ? failureNext(asset, chosen) : ""}
     ${stepBlock(asset, chosen)}
-    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} Open in Review</a></div>` : ""}
+    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions">${gateLink(asset)}</div>` : ""}
   </section>`;
 }
 
@@ -2370,12 +2425,40 @@ function modelLink(asset: string, { name, path }: StepFile): string {
   return `<a class="stage-model" data-nav href="${esc(href)}">Show ${esc(name)} in 3D</a>`;
 }
 
-function finishedModel(asset: string): StepFile | undefined {
+type ModelFile = Pick<StepFile, "name" | "path" | "url">;
+
+const recordedModels = (asset: string): ModelVersion[] =>
+  state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.models : [];
+
+function versionsOf(asset: string, path: string): ModelVersion[] {
+  const recorded = recordedModels(asset);
+  const shown = recorded.find((model) => model.path === path);
+  return recorded.filter(({ stage, name }) => stage === shown?.stage && name === shown.name);
+}
+
+function versionLinks(asset: string, shown: ModelFile): string {
+  const versions = versionsOf(asset, shown.path);
+  if (versions.length < 2) return "";
+  const links = versions.map(({ round, path }) => {
+    const params = filters();
+    params.set("model", path);
+    return `<a class="chip" data-nav href="${esc(`${location.pathname}?${params}`)}"${path === shown.path ? ` aria-current="true"` : ""}>${esc(round)}</a>`;
+  });
+  return `<div class="gallery-views model-versions" role="group" aria-label="Versions of the model"><span class="note">Version</span>${links.join("")}</div>`;
+}
+
+function finishedModel(asset: string): ModelFile | undefined {
   const asked = filters().get("model");
   const path = boardRow(asset)?.model?.model;
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
-  const models = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
-  return models.findLast((file) => file.path === asked) ?? models.findLast((file) => file.path === path);
+  const made = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
+  const models: ModelFile[] = [
+    ...recordedModels(asset).map(({ name, path }) => ({ name, path, url: fileUrl(path) })),
+    ...made,
+  ];
+  const found = models.findLast((file) => file.path === asked);
+  if (!found && asked && state.timelineOf !== asset) return undefined;
+  return found ?? models.findLast((file) => file.path === path);
 }
 
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
@@ -2391,7 +2474,7 @@ function assetHero(id: string, current: { view: string; path: string; round: str
   const shown = current[index];
   const path = shown?.path ?? boardRow(id)?.picture;
   const picture = path
-    ? `<img decoding="async" width="640" height="640" src="${small(path, 640)}" srcset="${small(path, 320)} 320w, ${small(path, 640)} 640w" sizes="(max-width: 760px) 92vw, 400px" alt="">`
+    ? `<img decoding="async" width="640" height="640" src="${esc(img(path))}" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
   const stage = showsModel
     ? turntableSlot(model.url, id, "turntable-slot")
@@ -2410,23 +2493,58 @@ function assetHero(id: string, current: { view: string; path: string; round: str
         ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
         : "";
   const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
-  return `<div class="asset-hero">${stage}${views}</div>`;
+  return `<div class="asset-hero">${showsModel ? versionLinks(id, model) : ""}${stage}${views}</div>`;
 }
 
-function galleryAssetView(): string {
+const showsAssetDetails = () => state.assetDetails ?? filters().has("stage");
+
+function neighbourLinks(id: string, listed: string[]): string {
+  const at = listed.indexOf(id);
+  if (at < 0) return "";
+  const step = (to: string | undefined, way: "next" | "previous", label: string, key: string, face: IconKey) =>
+    to
+      ? `<a class="btn ghost" data-nav data-go="${way}" href="${esc(typeHref(shownType(), to))}" aria-label="${label}: ${esc(to)}" title="${label} (${key})">${icon(face)}</a>`
+      : `<button type="button" class="btn ghost" data-go="${way}" aria-label="${label}" disabled>${icon(face)}</button>`;
+  return `<nav class="asset-neighbours" aria-label="Assets of the list">${step(listed[at - 1], "previous", "Previous asset", "K", "prev")}<span class="note">${at + 1} of ${listed.length}</span>${step(listed[at + 1], "next", "Next asset", "J", "next")}</nav>`;
+}
+
+type OpenedAsset = { meta?: string; decide?: string; hero: string; details?: string };
+
+function assetWindow(id: string, listed: string[], { meta = "", decide = "", hero, details }: OpenedAsset): string {
+  const isOpen = showsAssetDetails();
+  const toggle =
+    details === undefined
+      ? ""
+      : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Stages, rounds, prompt and commands (I)">${icon("advanced")}<span class="wide-only">Details</span></button>`;
+  return `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${neighbourLinks(id, listed)}${toggle}<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div></header>
+  <article class="gallery-asset">${hero}${details === undefined ? "" : `<div id="asset-details" class="asset-details" data-keep-scroll="asset-details"${isOpen ? "" : " hidden"}>${details}</div>`}</article>`;
+}
+
+function galleryAssetView(listed: string[]): string {
   const id = galleryAsset() ?? "";
-  const back = `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}">${icon("close")} Close</a></div>`;
+  const row = boardRow(id);
+  const shown = (opened: OpenedAsset) => assetWindow(id, listed, opened);
   const timeline = state.timelineOf === id ? state.timeline : undefined;
   if (timeline === "failed")
-    return `${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
+    return shown({
+      hero: `<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`,
+    });
   if (timeline === "missing")
-    return boardRow(id)
-      ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${cameFrom(id)}${assetStages(id)}${assetAgents(id)}</article>`
-      : `${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
+    return shown(
+      row
+        ? {
+            meta: stateChip(row.state),
+            hero: assetHero(id, []),
+            details: `${cameFrom(id)}${assetStages(id)}${assetAgents(id)}`,
+          }
+        : { hero: `<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>` },
+    );
   if (!timeline)
-    return boardRow(id)
-      ? `<article class="gallery-asset">${assetHero(id, [])}${back}${waitingFor("gallery", "Loading the asset…")}</article>`
-      : `${back}${waitingFor("gallery", "Loading the asset…")}`;
+    return shown(
+      row
+        ? { meta: stateChip(row.state), hero: assetHero(id, []), details: waitingFor("gallery", "Loading the asset…") }
+        : { hero: waitingFor("gallery", "Loading the asset…") },
+    );
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
@@ -2440,19 +2558,19 @@ function galleryAssetView(): string {
         <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
-  const row = boardRow(id);
   const waiting = asset?.status === "to-review" || asset?.status === "partly";
-  return `<article class="gallery-asset">
-    ${assetHero(id, current)}${back}
-    <div class="gallery-head">
-      <div><h2>${esc(id)}</h2>
-      <div class="meta">${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span></div></div>
-      ${asset ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
-    </div>
-    ${cameFrom(id)}${assetStages(id)}
+  return shown({
+    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc([timeline.kind, ...(timeline.round ? [`round ${timeline.round}`] : [])].join(" · "))}</span>`,
+    decide: asset
+      ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : `<span><span class="wide-only">Open in </span>Review</span>`}</a>`
+      : row?.state === "waiting-for-you" && state.steps?.runner
+        ? gateLink(id)
+        : "",
+    hero: assetHero(id, current),
+    details: `${cameFrom(id)}${assetStages(id)}
     <details class="fold asset-rounds" data-keep-open="rounds:${esc(id)}"${state.openFolds.has(`rounds:${id}`) ? " open" : ""}><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
-    ${assetAgents(id)}
-  </article>`;
+    ${assetAgents(id)}`,
+  });
 }
 
 const pipelineLink = () =>
@@ -3335,7 +3453,11 @@ document.addEventListener("click", (event) => {
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
-    if (nav.matches(".stage-model")) heroView = undefined;
+    if (nav.matches(".asset-view .crumb a")) return closeAsset();
+    if (nav.matches(".stage-model")) {
+      heroView = undefined;
+      if (narrowWindow.matches) state.assetDetails = false;
+    }
     navigate(nav.getAttribute("href") ?? "/");
     return;
   }
@@ -3483,6 +3605,9 @@ document.addEventListener("click", (event) => {
       return void redoSelected();
     case "more-assets":
       assetsShown += ASSET_PAGE;
+      return render();
+    case "asset-details":
+      state.assetDetails = !showsAssetDetails();
       return render();
     case "hero-view":
       heroView = {
@@ -3663,14 +3788,7 @@ document.addEventListener("keydown", (event) => {
     handleIdeasAction("idea-close", document.body);
     return;
   }
-  if (galleryAsset() !== null && event.key === "Escape" && !typing) {
-    const open = galleryAsset() ?? "";
-    navigate(assetHref(undefined, "gallery"));
-    document
-      .querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(open)}"]`)
-      ?.focus({ preventScroll: true });
-    return;
-  }
+  if (galleryAsset() !== null && !isTyping(event.target)) return assetKey(event);
   if (route() === "inbox") return inboxKey(event, typing);
   if (!reviewing()) return;
   if (typing) {
@@ -3704,6 +3822,20 @@ document.addEventListener("keydown", (event) => {
     run();
   }
 });
+
+function assetKey(event: KeyboardEvent) {
+  if (event.key === "Escape") return closeAsset();
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const press = (selector: string) => document.querySelector<HTMLElement>(`.asset-view ${selector}`)?.click();
+  const next = () => press("[data-go=next]");
+  const previous = () => press("[data-go=previous]");
+  const keys: Record<string, () => void> = { j: next, k: previous, i: () => press("[data-action=asset-details]") };
+  const pictureKeys = { ArrowRight: next, ArrowLeft: previous };
+  const run = (turntableSlotOnPage() ? keys : { ...keys, ...pictureKeys })[event.key];
+  if (!run) return;
+  event.preventDefault();
+  run();
+}
 
 function inboxKey(event: KeyboardEvent, typing: boolean) {
   const target = event.target as HTMLElement;
@@ -3749,31 +3881,32 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
 
 const SWIPE_MIN_PX = 50;
 const SWIPE_SIDEWAYS_RATIO = 1.5;
-let swipe: { x: number; y: number; target: string } | undefined;
+type Point = { x: number; y: number };
+const pointOf = ({ clientX, clientY }: Touch): Point => ({ x: clientX, y: clientY });
+
+function finishSwipe(zone: string, from: Point, to: Point) {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
+  const step = dx < 0 ? 1 : -1;
+  if (zone === "inbox") stepInboxView(step);
+  else if (zone !== "lightbox") stepView(step);
+  else if (!state.lightbox?.zoomed) stepLightbox(step);
+}
+
+let forgetSwipe = new AbortController();
 document.addEventListener(
   "touchstart",
-  (event) => {
-    const zone = (event.target as HTMLElement).closest<HTMLElement>("[data-swipe]");
-    swipe =
-      zone && event.touches.length === 1
-        ? { x: event.touches[0].clientX, y: event.touches[0].clientY, target: zone.dataset.swipe ?? "" }
-        : undefined;
-  },
-  { passive: true },
-);
-document.addEventListener(
-  "touchend",
-  (event) => {
-    if (!swipe) return;
-    const dx = event.changedTouches[0].clientX - swipe.x;
-    const dy = event.changedTouches[0].clientY - swipe.y;
-    const target = swipe.target;
-    swipe = undefined;
-    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
-    if (target === "lightbox") {
-      if (!state.lightbox?.zoomed) stepLightbox(dx < 0 ? 1 : -1);
-    } else if (target === "inbox") stepInboxView(dx < 0 ? 1 : -1);
-    else stepView(dx < 0 ? 1 : -1);
+  ({ target, touches }) => {
+    forgetSwipe.abort();
+    const zone = (target as HTMLElement).closest<HTMLElement>("[data-swipe]")?.dataset.swipe;
+    if (zone === undefined || touches.length !== 1) return;
+    const from = pointOf(touches[0]);
+    forgetSwipe = new AbortController();
+    target?.addEventListener(
+      "touchend",
+      (event) => finishSwipe(zone, from, pointOf((event as TouchEvent).changedTouches[0])),
+      { passive: true, once: true, signal: forgetSwipe.signal },
+    );
   },
   { passive: true },
 );
@@ -3825,7 +3958,10 @@ function followComposer() {
 document.addEventListener("focusin", () => setTimeout(followComposer));
 document.addEventListener("focusout", () => setTimeout(followComposer));
 
-window.addEventListener("popstate", onRoute);
+window.addEventListener("popstate", () => {
+  isGoingBack = false;
+  void onRoute();
+});
 window.addEventListener("pagehide", flushPending);
 window.addEventListener("pagehide", () => void writeHeld());
 document.addEventListener("visibilitychange", () => {

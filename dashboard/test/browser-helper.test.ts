@@ -29,7 +29,7 @@ describe("the browser helper", {
       return send(method, params);
     };
     try {
-      await browser.until("document.body.textContent === 'second'", "the second page");
+      await browser.until("document.body?.textContent === 'second'", "the second page");
     } finally {
       browser.send = send;
     }

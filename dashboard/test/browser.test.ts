@@ -597,6 +597,23 @@ describe("thurcast dashboard in a browser", {
     assert.equal(await browser.evaluate(asset), first);
   });
 
+  test("a swipe still counts when the page redraws under the finger", async () => {
+    await at(phones[0], "/review?gate=images");
+    const view = "document.querySelector('.view[aria-pressed=true]').dataset.view";
+    const { x, y } = await browser.evaluate<{ x: number; y: number }>(
+      "(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()",
+    );
+    const touch = (type: string, touchPoints: { x: number; y: number }[]) =>
+      browser.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [{ x: x + 100, y }]);
+    await browser.evaluate(
+      "(() => { const main = document.getElementById('main'); main.innerHTML = main.innerHTML; })()",
+    );
+    await touch("touchMove", [{ x: x - 100, y }]);
+    await touch("touchEnd", []);
+    await browser.until(`${view} === "back"`, "the swipe to show the back view");
+  });
+
   test("a decision leaves the keyboard on the page, not on the next asset's Approve button", async () => {
     await at(desktop, "/review?gate=images");
     await browser.evaluate(
@@ -993,18 +1010,21 @@ describe("thurcast dashboard in a browser", {
       );
       await browser.key("Escape");
       assert.equal(
-        await browser.evaluate(
-          "document.querySelector('.gallery-asset [data-action=approve], .gallery-asset textarea')",
-        ),
+        await browser.evaluate("document.querySelector('.asset-view [data-action=approve], .asset-view textarea')"),
         null,
         "the gallery only shows",
       );
-      await press(".gallery-asset a.to-review");
+      await press(".asset-view a.to-review");
       await browser.until(ASSET_READY, "the review page of the asset");
       assert.deepEqual(
         await browser.evaluate(`[location.pathname, ${shownAsset}]`),
         ["/p/default/assets", "round_table"],
         viewport.name,
+      );
+      await browser.evaluate("history.back()");
+      await browser.until(
+        "document.querySelector('.asset-view h2')?.textContent === 'round_table'",
+        "Back to the asset",
       );
     }
   });
