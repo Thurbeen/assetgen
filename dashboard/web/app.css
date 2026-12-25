@@ -6553,6 +6553,9 @@ body:has(.rv-bar) .toasts {
   margin: 0;
   font-size: 13px;
 }
+.assets-bar > select {
+  min-height: 40px;
+}
 .assets-bar .segmented button {
   flex: none;
   gap: 6px;
