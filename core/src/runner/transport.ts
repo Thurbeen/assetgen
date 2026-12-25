@@ -16,6 +16,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { ContractError } from "../contract.ts";
 import { type Job, type JobResult, parseJobResult } from "../documents.ts";
 import { readJson } from "../store.ts";
@@ -128,16 +129,29 @@ const PROGRESS_FILE = "progress.json";
 const NO_ANSWER = "no answer from the machine";
 const SILENCES_SHOWN_PER_LIMIT = 3;
 
-type Progress = { message: string; step?: number; total?: number; unit?: "inputs" | "outputs" };
+type Progress = {
+  message: string;
+  step?: number;
+  total?: number;
+  unit?: "inputs" | "outputs";
+  last_sign_at?: string;
+};
 
 export type Answers = {
   say: (progress: Progress) => void;
   heard: () => void;
   allowLonger: (extraMs: number) => void;
+  keepLog: (log: string) => void;
+  lastSeen: () => string;
   end: () => void;
 };
 
-export function followAnswers(dir: string, pollMs: number): Answers {
+const SAME_SIGN_WITHIN_MS = 1000;
+
+const isSameSign = (one: string | undefined, other: string | undefined) =>
+  one !== undefined && other !== undefined && Math.abs(Date.parse(one) - Date.parse(other)) < SAME_SIGN_WITHIN_MS;
+
+export function followAnswers(dir: string, pollMs: number, masked: (text: string) => string): Answers {
   let doing: (Progress & { since: string }) | undefined;
   let heardAt = new Date();
   let isSilent = false;
@@ -163,9 +177,28 @@ export function followAnswers(dir: string, pollMs: number): Answers {
   allowLonger(0);
   return {
     say(progress) {
-      if (progress.message === doing?.message) return;
-      doing = { ...progress, since: new Date().toISOString() };
+      const message = masked(progress.message);
+      const since = message === doing?.message ? doing.since : new Date().toISOString();
+      const now = { ...progress, message, since };
+      if (doing?.last_sign_at && isSameSign(doing.last_sign_at, now.last_sign_at))
+        now.last_sign_at = doing.last_sign_at;
+      if (isDeepStrictEqual(now, doing)) return;
+      doing = now;
       show();
+    },
+    keepLog(log) {
+      try {
+        writeFileSync(join(dir, WORKER_LOG_FILE), masked(log));
+      } catch {
+        return;
+      }
+    },
+    lastSeen() {
+      if (!doing?.last_sign_at) return "";
+      const { message, step, total, last_sign_at } = doing;
+      const quiet = Math.round((Date.now() - Date.parse(last_sign_at)) / 1000);
+      const far = total === undefined ? "" : `, ${step} of ${total}`;
+      return `; it was ${message}${far}, with its last sign of life ${quiet} s before`;
     },
     heard() {
       heardAt = new Date();
@@ -187,13 +220,36 @@ const MESSAGE_OF_PHASE: Record<string, string> = {
   io: "writing the files on the machine",
 };
 
-function messageOf(running: string): string {
+type Running = {
+  phase?: unknown;
+  step?: unknown;
+  done?: unknown;
+  of?: unknown;
+  quiet_seconds?: unknown;
+  log?: unknown;
+};
+
+function runningOf(body: string): Running {
   try {
-    const { phase } = JSON.parse(running) as { phase?: unknown };
-    return (typeof phase === "string" && own(MESSAGE_OF_PHASE, phase)) || WORKS_ON_THE_JOB;
+    const running: unknown = JSON.parse(body);
+    return typeof running === "object" && running !== null ? running : {};
   } catch {
-    return WORKS_ON_THE_JOB;
+    return {};
   }
+}
+
+function lastSignAt(quietSeconds: number): { last_sign_at?: string } {
+  const at = new Date(Date.now() - quietSeconds * 1000);
+  return Number.isNaN(at.getTime()) ? {} : { last_sign_at: at.toISOString() };
+}
+
+function progressOf({ phase, step, done, of, quiet_seconds }: Running): Progress {
+  const doing = (typeof phase === "string" && own(MESSAGE_OF_PHASE, phase)) || WORKS_ON_THE_JOB;
+  return {
+    message: typeof step === "string" && step ? `${doing}: ${step}` : doing,
+    ...(typeof done === "number" && typeof of === "number" ? { step: done, total: of } : {}),
+    ...(typeof quiet_seconds === "number" ? lastSignAt(quiet_seconds) : {}),
+  };
 }
 
 type Sending = Pick<JobRun, "signal" | "sentOnlyHere" | "answers">;
@@ -261,7 +317,9 @@ async function pollHttp(
       }
     }
     if (polled.status !== 202) throw new JobFailure(`GET ${resultUrl} answered ${polled.status}: ${tail(polled.body)}`);
-    answers?.say({ message: messageOf(polled.body) });
+    const running = runningOf(polled.body);
+    answers?.say(progressOf(running));
+    if (typeof running.log === "string" && running.log) answers?.keepLog(running.log);
     if (Date.now() >= overdueAt) throw new JobOverdue(`the job did not end within ${longestSeconds} s`);
     await sleep(pollMs, undefined, signal ? { signal } : {}).catch(() => undefined);
   }

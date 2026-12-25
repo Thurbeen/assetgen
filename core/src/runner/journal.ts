@@ -1,4 +1,4 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { currentName } from "../compat.ts";
 import { PIPELINE } from "./queue.ts";
@@ -38,6 +38,8 @@ export function keepWorkerLog(store: string, jobDir: string, jobKey: string) {
   mkdirSync(logsDir(store), { recursive: true });
   copyFileSync(log, logPath(store, jobKey));
 }
+
+export const forgetWorkerLog = (store: string, jobKey: string) => rmSync(logPath(store, jobKey), { force: true });
 
 export function readLogTail(store: string, jobKey: string): string | undefined {
   const path = logPath(store, jobKey);

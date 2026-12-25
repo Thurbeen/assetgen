@@ -12,6 +12,7 @@ from PIL import Image, ImageOps
 from thurcast_klein.contract_check import Contract
 from thurcast_klein.gpu import Sampler
 
+from .activity import Activity
 from .comfy import Comfy, ComfyFailed, Command, Folders, OutOfGpuMemory, Ran, started
 from .contract.dense_params import DenseJobParams
 from .contract.job import Job
@@ -89,6 +90,10 @@ def plan(job: Job, folder: Path, contract: Contract) -> Planned:
     return Planned(job, folder, params, picture, coarse)
 
 
+def folders_of(job_folder: Path) -> Folders:
+    return Folders((job_folder / "comfyui").resolve())
+
+
 def place_inputs(planned: Planned, folders: Folders) -> bool:
     with Image.open(planned.picture) as opened:
         picture = ImageOps.exif_transpose(opened).convert("RGBA")
@@ -115,23 +120,27 @@ def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peak_mi
     }
 
 
-def draw(planned: Planned, machine: Machine, sampler: Sampler) -> JobResult:
+def draw(planned: Planned, machine: Machine, sampler: Sampler, activity: Activity) -> JobResult:
     job, params = planned.job, planned.params
     key = job["job_key"]
     began = time.monotonic()
     sampler.at(key, "load")
-    machine.fetch(files_of(params["model"], params["resolution"]))
-    folders = Folders((planned.folder / "comfyui").resolve())
+    for needed in files_of(params["model"], params["resolution"]):
+        activity.show(f"fetching {needed.name}")
+        machine.fetch([needed])
+    folders = folders_of(planned.folder)
     folders.prepare()
     folders.models.rmdir()
     folders.models.symlink_to(machine.models.resolve(), target_is_directory=True)
     cut_out = place_inputs(planned, folders)
     flow = workflow_of(Asked(params["model"], params["seed"], params["resolution"], params["triangles"], cut_out))
+    activity.show("starting ComfyUI")
     with started(machine.command(), folders) as comfy:
         loaded = time.monotonic()
         sampler.at(key, "compute")
-        ran = run_or_say_why(comfy, flow, params)
+        ran = run_or_say_why(comfy, flow, params, activity)
     sampler.at(key, "io")
+    activity.show("")
     out = planned.folder / job["output_dir"]
     out.mkdir(parents=True, exist_ok=True)
     for name, file in ran.files.items():
@@ -160,9 +169,9 @@ def draw(planned: Planned, machine: Machine, sampler: Sampler) -> JobResult:
     }
 
 
-def run_or_say_why(comfy: Comfy, flow: Any, params: DenseJobParams) -> Ran:
+def run_or_say_why(comfy: Comfy, flow: Any, params: DenseJobParams, activity: Activity) -> Ran:
     try:
-        return comfy.run(flow)
+        return comfy.run(flow, activity)
     except OutOfGpuMemory as full:
         raise ComfyFailed(
             f"the GPU ran out of memory at resolution {params['resolution']} in the step {full}; "
@@ -183,12 +192,14 @@ def failed(job: Job, error: str) -> JobResult:
     }
 
 
-def run_job(job: Job, folder: Path, contract: Contract, machine: Machine, sampler: Sampler) -> JobResult:
+def run_job(
+    job: Job, folder: Path, contract: Contract, machine: Machine, sampler: Sampler, activity: Activity
+) -> JobResult:
     try:
-        return draw(plan(job, folder, contract), machine, sampler)
+        return draw(plan(job, folder, contract), machine, sampler, activity)
     except JobRefused as refusal:
         return failed(job, str(refusal))
     except FAULTS as fault:
         return failed(job, str(fault) if isinstance(fault, ComfyFailed) else f"{type(fault).__name__}: {fault}")
     finally:
-        shutil.rmtree(folder / "comfyui", ignore_errors=True)
+        shutil.rmtree(folders_of(folder).root, ignore_errors=True)

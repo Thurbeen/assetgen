@@ -22,7 +22,7 @@ import { copyFileAtomic, own, writeFileAtomic, writeJsonAtomic } from "./files.t
 import { busyUsers, type Card, type GpuProbe } from "./gpu.ts";
 import { lock, type Lock, runnerLockName, tryLock } from "./lock.ts";
 import { openFinding } from "./findings.ts";
-import { keepWorkerLog, recordEvent } from "./journal.ts";
+import { forgetWorkerLog, keepWorkerLog, recordEvent } from "./journal.ts";
 import {
   applyReviews,
   checksNotPassed,
@@ -556,6 +556,15 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
 
   let plans: StagePlan[] = [];
 
+  const endFolder = (job: PlannedJob, dir: string) => {
+    try {
+      keepWorkerLog(store, dir, job.key);
+    } catch (error) {
+      warn(`the log of job ${job.key} is not kept: ${(error as Error).message}`);
+    }
+    rmSync(dir, { recursive: true, force: true });
+  };
+
   const attemptRented = async (job: PlannedJob, group: RentedGroup): Promise<Outcome> => {
     const dir = join(jobsDir(store), job.key);
     const outcome = await (async (): Promise<Outcome> => {
@@ -565,6 +574,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if ("held" in placed) return { state: "held", reason: placed.held };
       const document = jobDocument(job, commit);
       prepareFolder(store, job, document, dir);
+      forgetWorkerLog(store, job.key);
       const machine = rentals.machineOf(group);
       await start(job, machine ? onAMachine(machine) : {});
       const onTheInstance: Worker = {
@@ -579,7 +589,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const fetched: Transferred = { files: 0, bytes: 0, retries: 0 };
       const { max_job_seconds: longestSeconds } = group.spec;
       const longest = longestSeconds === undefined ? {} : { longestSeconds };
-      const answers = followAnswers(dir, placed.pollMs ?? DEFAULT_POLL_MS);
+      const answers = followAnswers(dir, placed.pollMs ?? DEFAULT_POLL_MS, rentals.masked);
       const result = await rentals
         .onTheInstance(group, async (signal) => {
           const run = {
@@ -605,8 +615,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           return result;
         })
         .catch(async (error: unknown) => {
-          const lost = error instanceof JobFailure ? await rentals.lost(group, whyUnusable(error)) : undefined;
-          throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
+          if (!(error instanceof JobFailure)) throw error;
+          const said = `${error.message}${answers.lastSeen()}`;
+          const lost = await rentals.lost(group, whyUnusable(error));
+          throw new JobFailure(lost === undefined ? said : `${lost}: ${said}`);
         })
         .finally(answers.end);
       rentals.observe(group, result.gpu_samples ?? []);
@@ -615,7 +627,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
       return fail(job, rentals.masked(error.message));
     });
-    if (outcome.state !== "held") rmSync(dir, { recursive: true, force: true });
+    if (outcome.state !== "held") endFolder(job, dir);
     return outcome;
   };
 
@@ -758,12 +770,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         outcome.state === "held" ||
         (outcome.state === "failed" && own(job.batch.workers, workerNameOf(job))?.transport.kind === "http");
       if (workerMayStillHoldIt) continue;
-      try {
-        keepWorkerLog(store, dirOf(job), job.key);
-      } catch (error) {
-        warn(`the log of job ${job.key} is not kept: ${(error as Error).message}`);
-      }
-      rmSync(dirOf(job), { recursive: true, force: true });
+      endFolder(job, dirOf(job));
     }
     return outcomes;
   };

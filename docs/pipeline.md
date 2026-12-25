@@ -179,7 +179,7 @@ To show progress while it runs, the worker writes `progress.json` in its job fol
 }
 ```
 
-`series` holds named curves of `[x, y]` points; `samples` holds paths inside the job folder. For a job on a rented machine the runner writes the file; `silent_since` in it is the time of the last answer, there only while the machine gives none.
+`series` holds named curves of `[x, y]` points; `samples` holds paths inside the job folder. For a job on a rented machine the runner writes the file; `silent_since` in it is the time of the last answer, there only while the machine gives none. `last_sign_at` is the time the worker's step last moved, when the worker reports it.
 
 To show more once it is done, put it in the result's `metrics`: a scalar shows as text, `series` as above, `verdict` as the verdict, `evaluation` maps each measure to `{ "baseline": …, "candidate": … }`, and `dataset.files` lists `{ "path", "sha256", "held_out" }`.
 

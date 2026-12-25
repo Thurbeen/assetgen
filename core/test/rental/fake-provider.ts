@@ -37,7 +37,7 @@ export type FakeBehaviour = {
   mute_worker: boolean;
   input_bytes_per_ms: number | null;
   output_ms_per_byte: number;
-  phase: string | null;
+  running: { phase?: string; step?: string; done?: number; of?: number; quiet_seconds?: number; log?: string };
   never_finish: boolean;
   tell_secrets: boolean;
   refuse_secret_delete: boolean;
@@ -136,7 +136,7 @@ const behaviour: FakeBehaviour = {
   mute_worker: false,
   input_bytes_per_ms: null,
   output_ms_per_byte: 0,
-  phase: null,
+  running: {},
   never_finish: false,
   tell_secrets: false,
   refuse_secret_delete: false,
@@ -333,7 +333,7 @@ function workerOf(pod: Pod): Server {
     if (behaviour.never_finish || Date.now() < known.doneAt)
       return send(response, 202, {
         job_key: known.job.job_key,
-        ...(behaviour.phase ? { phase: behaviour.phase } : {}),
+        ...behaviour.running,
       });
     send(response, 200, finishJob(pod, known.job));
   });

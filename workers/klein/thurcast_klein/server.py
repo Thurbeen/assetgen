@@ -83,7 +83,7 @@ class Worker:
         with self._guard:
             return key in self._results, self._results.get(key)
 
-    def running(self, key: str) -> dict[str, str]:
+    def running(self, key: str) -> dict[str, Any]:
         phase = self._sampler.phase_of(key) if self._sampler else None
         return {"job_key": key, **({"phase": phase} if phase else {})}
 

@@ -36,6 +36,7 @@ export type RunningStage = {
   doing?: string;
   doing_since?: string;
   silent_since?: string;
+  last_sign_at?: string;
 };
 
 export type FailedStage = { batch: string; asset: string; stage: string; error: string; next: string };
@@ -117,6 +118,7 @@ function runningStage({ asset, run, step }: Placed): RunningStage {
       : {}),
     ...(progress?.since && progress.message ? { doing: progress.message, doing_since: progress.since } : {}),
     ...(progress?.silent_since ? { silent_since: progress.silent_since } : {}),
+    ...(progress?.last_sign_at ? { last_sign_at: progress.last_sign_at } : {}),
   };
 }
 
@@ -223,10 +225,11 @@ function runningRow(each: RunningStage, now: Date, titleOf: TitleOf): string {
   const progress = each.progress ? `, ${each.progress}` : "";
   const doingSince = each.silent_since ?? each.doing_since;
   const doing = each.doing && doingSince ? `, ${each.doing} since ${clock(doingSince, now)}` : "";
+  const sign = each.last_sign_at ? `, last sign of life ${clock(each.last_sign_at, now)}` : "";
   const cost = each.cost === undefined ? "" : `, ${usd(each.cost)} so far`;
   return row(
     "running",
-    `${titleOf(each.batch)}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${doing}${cost}`,
+    `${titleOf(each.batch)}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${doing}${sign}${cost}`,
   );
 }
 

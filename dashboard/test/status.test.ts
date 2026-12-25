@@ -440,4 +440,23 @@ describe("thurcast status keeps what the provider answered", () => {
       await runner.exited;
     }
   });
+
+  test("a run on a machine that reports its step says how far it is and when it last moved", async (t) => {
+    const at = rentalProject();
+    const reported = { phase: "compute", step: "shape", done: 3, of: 12, quiet_seconds: 600 };
+    const provider = await startProvider(t, { never_finish: true, running: reported });
+    writeSettings(at.world, enabled(provider));
+    addBatch(at.world, rentedBatch("b1", ["anvil"]));
+    const runner = cliStartWith(at.world, {}, "run");
+    try {
+      await until(() => statusOf(at).running[0]?.last_sign_at !== undefined, "the step to show");
+      assert.match(
+        linesOf(at),
+        /3 of 12, drawing on the machine: shape since \d\d:\d\d, last sign of life \d\d:\d\d, /,
+      );
+    } finally {
+      await provider.behave({ never_finish: false });
+      await runner.exited;
+    }
+  });
 });
