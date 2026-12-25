@@ -3913,19 +3913,27 @@ document.addEventListener("mousedown", (event) => {
   if ((event.target as Element).closest?.("[data-tag]")) event.preventDefault();
 });
 
+function rememberFold(fold: HTMLDetailsElement, isOpen: boolean) {
+  const { fold: name, batch = "", keepOpen } = fold.dataset;
+  if (name === "doneRowsOpen") state.doneRowsOpen = isOpen;
+  if (name === "stageCountsOpen") state.stageCountsOpen = isOpen;
+  if (name === "fullAnswer") state.fullAnswersOpen[isOpen ? "add" : "delete"](batch);
+  if (name === "styleEditOpen") state.styleEditOpen = isOpen;
+  if (keepOpen) state.openFolds[isOpen ? "add" : "delete"](keepOpen);
+}
+
+document.addEventListener(
+  "click",
+  ({ target }) => {
+    const fold = target instanceof Element ? target.closest("summary")?.parentElement : undefined;
+    if (fold instanceof HTMLDetailsElement) rememberFold(fold, !fold.open);
+  },
+  true,
+);
 document.addEventListener(
   "toggle",
-  (event) => {
-    const fold = event.target;
-    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "doneRowsOpen") state.doneRowsOpen = fold.open;
-    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "stageCountsOpen")
-      state.stageCountsOpen = fold.open;
-    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "fullAnswer")
-      state.fullAnswersOpen[fold.open ? "add" : "delete"](fold.dataset.batch ?? "");
-    if (fold instanceof HTMLDetailsElement && fold.dataset.fold === "styleEditOpen") state.styleEditOpen = fold.open;
-    const kept = fold instanceof HTMLDetailsElement ? fold.dataset.keepOpen : undefined;
-    if (kept && fold instanceof HTMLDetailsElement)
-      fold.open ? state.openFolds.add(kept) : state.openFolds.delete(kept);
+  ({ target }) => {
+    if (target instanceof HTMLDetailsElement) rememberFold(target, target.open);
   },
   true,
 );

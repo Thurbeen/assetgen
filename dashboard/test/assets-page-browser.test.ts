@@ -335,6 +335,16 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     assert.equal(await browser.evaluate(`${rounds}.open`), false);
   });
 
+  test("a Rounds list opened just before the page redraws stays open", async () => {
+    const rounds = "document.querySelector('.asset-panel .asset-rounds')";
+    const backView = `document.querySelector('.asset-hero [data-view="back"]')`;
+    await browser.viewport(DESKTOP);
+    await browser.open(`${page}?asset=${TWO_VIEWS}`, `${rounds} && ${backView}`);
+    await browser.evaluate(`${rounds}.querySelector("summary").click(); ${backView}.click()`);
+    await browser.until(`${backView}.getAttribute("aria-pressed") === "true"`, "the page to redraw with the back view");
+    assert.equal(await browser.evaluate(`${rounds}.open`), true);
+  });
+
   test("a project with no asset shows only New asset and the drawn empty state", async () => {
     const config = join(tempDir("dashboard-assets-empty"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "bare", name: "Bare", store: makeWorld().store }] }));

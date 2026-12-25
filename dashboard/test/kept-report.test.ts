@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { mock, test } from "node:test";
+import { Worker } from "node:worker_threads";
 import { lock, runnerLockName } from "../../core/src/runner/lock.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import type { Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { answerReport, keptFor } from "../src/report-answers.ts";
+import { askReport, type ReportQuestion } from "../src/reports.ts";
+import { handler } from "../src/server.ts";
 
 function projectOver(store: string): Scope & { outside: string; bulk: string } {
   const outside = tempDir("kept-report");
@@ -117,5 +122,41 @@ test("a report grows old with the clock only while a machine is up", () => {
     assert.ok(keptAMinuteLater());
   } finally {
     mock.timers.reset();
+  }
+});
+
+test("a write through the server drops the kept report before it is answered", async () => {
+  const scope = projectOver(drawnStore().store);
+  const asked = mock.method(Worker.prototype, "postMessage", () => {});
+  const writesKnown = () => {
+    void askReport("summary", scope);
+    const question = asked.mock.calls.at(-1)?.arguments[0] as ReportQuestion | undefined;
+    return question?.writes ?? 0;
+  };
+  let whenAnswered: number | undefined;
+  const server = createServer((req, res) => {
+    const end = res.end.bind(res) as (body: string) => typeof res;
+    res.end = ((body: string) => {
+      whenAnswered = writesKnown();
+      return end(body);
+    }) as typeof res.end;
+    const { port } = server.address() as AddressInfo;
+    void handler(scope.dashboard, new Set(["127.0.0.1"]), port)(req, res);
+  });
+  server.listen(0, "127.0.0.1");
+  try {
+    await new Promise((listening) => server.once("listening", listening));
+    const before = writesKnown();
+    const { port } = server.address() as AddressInfo;
+    const answer = await fetch(`http://127.0.0.1:${port}/p/${scope.config.id}/api/pipeline/check`, {
+      method: "POST",
+      body: "{}",
+    });
+    assert.notEqual(answer.status, 421);
+    await answer.text();
+    assert.equal(whenAnswered, before + 1);
+  } finally {
+    asked.mock.restore();
+    server.close();
   }
 });

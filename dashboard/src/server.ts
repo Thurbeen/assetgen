@@ -522,6 +522,14 @@ export function serve(load: () => Dashboard | undefined, configFile: string, nam
   };
 }
 
+function beforeAnswering(res: ServerResponse, act: () => void) {
+  const writeHead = res.writeHead.bind(res) as (...head: unknown[]) => ServerResponse;
+  res.writeHead = (...head: unknown[]) => {
+    act();
+    return writeHead(...head);
+  };
+}
+
 const PROJECT_PATH = /^\/p\/([^/]+)(\/.*)?$/;
 
 export function handler(dashboard: Dashboard, names: Set<string>, port: number) {
@@ -535,7 +543,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
     const config = scoped ? dashboard.projects.find((project) => project.id === scoped[1]) : first;
     if (!config) return send(res, 404, "text/plain", "no such project");
     const path = scoped ? (scoped[2] ?? "/") : url.pathname;
-    if (req.method === "POST") res.once("finish", () => storeWritten(config));
+    if (req.method === "POST") beforeAnswering(res, () => storeWritten(config));
     const scope: Scope = { dashboard, config, env: process.env, agentTask: agentTaskOf(req) };
     const report = (name: ReportName, headers?: Record<string, string>) =>
       sendReport(req, res, (known) => askReport(name, scope, { known }), headers);
