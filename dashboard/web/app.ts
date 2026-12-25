@@ -2403,7 +2403,9 @@ function finishedModel(asset: string): ModelFile | undefined {
     ...recordedModels(asset).map(({ name, path }) => ({ name, path, url: fileUrl(path) })),
     ...made,
   ];
-  return models.findLast((file) => file.path === asked) ?? models.findLast((file) => file.path === path);
+  const found = models.findLast((file) => file.path === asked);
+  if (!found && asked && state.timelineOf !== asset) return undefined;
+  return found ?? models.findLast((file) => file.path === path);
 }
 
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
@@ -2438,7 +2440,7 @@ function assetHero(id: string, current: { view: string; path: string; round: str
         ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
         : "";
   const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
-  return `<div class="asset-hero">${stage}${showsModel ? versionLinks(id, model) : ""}${views}</div>`;
+  return `<div class="asset-hero">${showsModel ? versionLinks(id, model) : ""}${stage}${views}</div>`;
 }
 
 function galleryAssetView(): string {

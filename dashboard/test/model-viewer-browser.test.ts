@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { after, before, describe, test } from "node:test";
 import { cube, grid, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
@@ -19,6 +20,7 @@ const RIGGED = "desk-robot";
 const PLAIN = "grey-crate";
 const DENSE = "fine-net";
 const DENSE_CELLS = 340;
+const TURN_FOR_MS = 4000;
 const REDONE = "old-lamp";
 const FILLS = `(() => { const r = document.querySelector('.model-viewer')?.getBoundingClientRect(); return r?.width === innerWidth && r.height === innerHeight; })()`;
 
@@ -379,5 +381,48 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     assert.deepEqual((await browser.evaluate<[string, string | null][]>(versions)).map(([, on]) => on), ["true", null]);
     await inspect(PLAIN);
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.model-versions'))"), false);
+  });
+
+  const pressVersion = (index: number) => `document.querySelectorAll('.model-versions a')[${index}].click()`;
+  const motion = (value: "reduce" | "no-preference") =>
+    browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+
+  test("a turning model keeps turning from the same side in its other version", async () => {
+    await motion("no-preference");
+    try {
+      await inspect(REDONE);
+      const start = await browser.evaluate<number>(AZIMUTH);
+      await setTimeout(TURN_FOR_MS);
+      await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}`);
+      await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the other version");
+      const opened = await browser.evaluate<number>(AZIMUTH);
+      assert.ok(Math.abs(opened - start) > 10, `opened at ${opened}, not back at ${start}`);
+      await browser.until(`${VIEW}.dataset.turning === "true"`, "the model to go on turning");
+    } finally {
+      await motion("reduce");
+    }
+  });
+
+  test("a second press before the version has loaded keeps the side", async () => {
+    await inspect(REDONE);
+    await click("Side");
+    await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}; ${pressVersion(1)}`);
+    await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the newest version again");
+    assert.equal(await browser.evaluate(AZIMUTH), 90);
+  });
+
+  test("going back to an asset opens the version of the address, and loads no other", async () => {
+    await inspect(REDONE);
+    await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}`);
+    await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the older version");
+    const asked = await browser.evaluate("new URL(location).searchParams.get('model')");
+    await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${PLAIN}"]').click()`);
+    await browser.until(`${VIEW}?.getAttribute('aria-label').startsWith('${PLAIN}') && ${LOADED}`, "another asset");
+    await browser.evaluate(
+      "(() => { window.docked = new Set(); new MutationObserver(() => { const slot = document.querySelector('[data-turntable][data-model]'); if (slot) window.docked.add(decodeURIComponent(slot.dataset.model)); }).observe(document.body, { childList: true, subtree: true }); history.back(); })()",
+    );
+    await browser.until(`${VIEW}?.getAttribute('aria-label').startsWith('${REDONE}') && ${LOADED}`, "the asset again");
+    const opened = await browser.evaluate<string[]>("[...window.docked]");
+    assert.deepEqual(opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(String(asked))), [true]);
   });
 });

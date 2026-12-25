@@ -6,8 +6,8 @@ import { MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
 
 type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
-type Pose = { from: Three.Vector3; aim: Three.Vector3 };
-type Viewer = { url: string; label: string; root: HTMLElement; window: HTMLDialogElement; pose?: () => Pose | undefined; close(): void };
+type Pose = { from: Three.Vector3; aim: Three.Vector3; isHeld: boolean };
+type Viewer = { url: string; label: string; root: HTMLElement; window: HTMLDialogElement; pose(): Pose | undefined; close(): void };
 
 const TURN_SPEED = 1.2;
 const FIELD_OF_VIEW = 32;
@@ -72,7 +72,7 @@ export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled
   }
   if (docked?.url !== url) {
     const label = slot.dataset.label ?? "3D model";
-    const pose = docked?.label === label ? docked.pose?.() : undefined;
+    const pose = docked?.label === label ? docked.pose() : undefined;
     docked?.close();
     docked = openViewer(url, label, pose);
   }
@@ -121,6 +121,7 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
   const viewer: Viewer = {
     url,
     label,
+    pose: () => pose,
     root,
     window: fullWindow,
     close() {
@@ -404,15 +405,13 @@ async function show(
   });
   root.addEventListener("keydown", onKey);
 
-  viewer.pose = () =>
-    isHeld
-      ? {
-          from: camera.position.clone().sub(controls.target).divideScalar(distance),
-          aim: controls.target.clone().sub(centre).divideScalar(radius),
-        }
-      : undefined;
+  viewer.pose = () => ({
+    from: camera.position.clone().sub(controls.target).divideScalar(distance),
+    aim: controls.target.clone().sub(centre).divideScalar(radius),
+    isHeld,
+  });
   if (pose) {
-    hold();
+    isHeld = pose.isHeld;
     controls.target.copy(centre).addScaledVector(pose.aim, radius);
     camera.position.copy(controls.target).addScaledVector(pose.from, distance);
     controls.update();
