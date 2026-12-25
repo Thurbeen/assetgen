@@ -48,6 +48,7 @@ import {
   stepsAndBatches,
   stopAfter,
   workflow,
+  readingTheStoreOnce,
 } from "./steps.ts";
 
 export type Scope = {
@@ -78,7 +79,10 @@ function directionsWaiting(config: Config): number {
   }
 }
 
-export function summary(dashboard: Dashboard, config: Config) {
+export const summary = (dashboard: Dashboard, config: Config) =>
+  readingTheStoreOnce(() => summaryOf(dashboard, config));
+
+function summaryOf(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
   const status = projectStates(config);
