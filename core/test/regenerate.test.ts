@@ -5,6 +5,7 @@ import { test } from "node:test";
 import type { Manifest } from "../src/documents.ts";
 import { type Asked, planRegenerate, regenerateBatches } from "../src/regenerate.ts";
 import { queueRerun, queueStageOnly } from "../src/runner/local.ts";
+import { planBatch } from "../src/runner/plan.ts";
 import { addToQueue } from "../src/runner/queue.ts";
 import type { Batch } from "../src/runner/schema.ts";
 import { changed } from "../src/setting-changes.ts";
@@ -215,4 +216,49 @@ test("the pick of a shape try is not repeated, since it starts the one texture o
       ["winner", "cannot"],
     ],
   );
+});
+
+test("the one texture of an asset with shape tries is not repeated, and one without tries is", () => {
+  const [shape, winner, texture] = ["shape", "winner", "texture"].map((name, at) =>
+    stage(name, { ...drawn(at + 1), needs: name === "shape" ? [] : ["shape"] }),
+  ) as [Batch["stages"][number], Batch["stages"][number], Batch["stages"][number]];
+  const last = (world: World) => planRegenerate(world.store, "lantern", { ...NEW_SEED, from: "texture" }).steps.at(-1);
+
+  assert.throws(() => last(made([shape, winner, texture])), /Texture: .*one texture job/);
+  assert.equal(last(made([shape, texture]))?.does, "runs");
+});
+
+test("a kept step whose batch put no gate on it gets none, and still starts nothing once sent to redo", () => {
+  const world = made(twoSteps().slice(0, 1));
+  const [file = "", sha256 = ""] = Object.entries(manifestOf(world).rounds.r1?.stages.picture?.outputs ?? {})[0] ?? [];
+  const repair = stage("repair", drawn(2));
+  queue(world, "b2", [repair], { inputs: { repair: { "broken.txt": { file, sha256 } } } });
+  assert.equal(run(world, "b2").code, 0);
+  const manifest = manifestOf(world);
+  Object.assign(manifest.rounds.r1?.stages.picture ?? {}, { state: "produced" });
+  writeFileSync(join(world.store, "lantern", "manifest.json"), JSON.stringify(manifest));
+  const plan = () => planRegenerate(world.store, "lantern", { ...NEW_SEED, from: "repair" });
+
+  assert.equal(plan().part.spec.approved, undefined);
+  decide(world, "r1", "redo");
+  assert.throws(plan, /Picture of lantern is kept and it is redo/);
+});
+
+test("a step that takes thousands of files by the names they had is planned at once", () => {
+  const files = Array.from({ length: 4000 }, (_, index) => `${index}.png`);
+  const world = makeWorld();
+  const names = Object.fromEntries(files.map((file) => [`old/${file}`, file]));
+  const stages = [stage("sheets"), stage("series", { needs: ["sheets"], takes: { sheets: names } })];
+  const spec = batch(world, "b1", ["lantern"], stages);
+  assert.equal(addBatch(world, spec).code, 0);
+  assert.equal(run(world, "b1").code, 0);
+  const manifest = manifestOf(world);
+  Object.assign(manifest.rounds.r1?.stages.sheets ?? {}, {
+    outputs: Object.fromEntries(files.map((file, index) => [`sheets/r1/${file}`, hashOf(index)])),
+  });
+  const started = performance.now();
+  const series = planBatch(world.store, spec, new Map([["lantern", manifest]]), new Map()).at(-1);
+  const took = performance.now() - started;
+  assert.equal(series?.kind === "runnable" && series.inputs.length, files.length);
+  assert.ok(took < 300, `planning took ${Math.round(took)} ms`);
 });

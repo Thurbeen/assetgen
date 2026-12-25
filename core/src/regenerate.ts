@@ -160,6 +160,8 @@ const BATCH_IS_GONE = "the batch that defined this step is no longer in the queu
 
 const PICKED_ONCE = "its pick starts the texture, and one texture job runs per asset: compare the shape tries instead";
 
+const TEXTURED_ONCE = "an asset with shape tries gets one texture job, and it already ran";
+
 type Outcome = { does: Does; reason?: string };
 
 function outcomeOf(
@@ -189,6 +191,8 @@ function outcomeOf(
     };
   if (choice) return { does: "waits", reason: `waits for your choice at ${choice.label}, which starts it` };
   if (step.id === WINNER_STAGE) return { does: "cannot", reason: PICKED_ONCE };
+  if (step.id === TEXTURE_STAGE && isTextured && earlier.some(({ id }) => id === WINNER_STAGE))
+    return { does: "cannot", reason: TEXTURED_ONCE };
   if (!step.definition) return { does: "cannot", reason: BATCH_IS_GONE };
   const lost = step.inputs.find(({ origin }) => origin === "unknown");
   if (lost) return { does: "cannot", reason: `no record of the asset holds its input ${lost.name}` };
@@ -248,24 +252,24 @@ function refuseTheSameJob(ofEveryVersion: VersionStep[], asset: string, step: St
     );
 }
 
-const OPEN_TO_ALL: Gate = "checks";
-
-const strictest = (gates: Gate[]): Gate =>
-  gates.reduce((most, gate) => (RANK[GATE_NEEDS[gate]] > RANK[GATE_NEEDS[most]] ? gate : most), OPEN_TO_ALL);
+const strictest = (first: Gate, others: (Gate | undefined)[]): Gate =>
+  others.reduce<Gate>((most, gate) => (gate && RANK[GATE_NEEDS[gate]] > RANK[GATE_NEEDS[most]] ? gate : most), first);
 
 const approvalsIn = ({ source }: Read, asset: string): Approval[] =>
   source?.assets.find(({ id }) => id === asset)?.approved ?? [];
 
-function gateBefore(asset: string, consumer: Step, producer: Read): Gate {
+function gateBefore(asset: string, consumer: Step, producer: Read): Gate | undefined {
   const { source, definition } = consumer;
   const isNeeded = definition?.needs.includes(producer.id);
   const needed = isNeeded ? source?.stages.find(({ stage }) => stage === producer.id)?.gate : undefined;
   const approved = approvalsIn(consumer, asset).filter(({ stage }) => stage === producer.id);
-  return strictest([...(needed ? [needed] : []), ...approved.map(({ gate }) => gate ?? "owner")]);
+  const [first, ...others] = [needed ?? [], approved.map(({ gate }) => gate ?? "owner")].flat();
+  return first && strictest(first, others);
 }
 
 function refuseAClosedGate(asset: string, consumer: Step, kept: Step) {
-  const needs = GATE_NEEDS[gateBefore(asset, consumer, kept)];
+  const gate = gateBefore(asset, consumer, kept);
+  const needs = gate ? GATE_NEEDS[gate] : "produced";
   const { state } = kept.recorded.record;
   if (RANK[state] < RANK[needs])
     throw new Refusal(
@@ -338,22 +342,25 @@ function approvalsToKeep(asset: string, running: Step[]): Approval[] {
   const runs = new Set(running.map(({ id }) => id));
   const add = ({ stage, round, gate = "owner" }: Approval) => {
     const key = `${stage}/${round}`;
-    const both = strictest([gate, ...(kept.has(key) ? [kept.get(key)?.gate ?? "owner"] : [])]);
+    const both = strictest(gate, kept.has(key) ? [kept.get(key)?.gate ?? "owner"] : []);
     kept.set(key, { stage, round, ...(both === "owner" ? {} : { gate: both }) });
   };
   for (const step of running) {
     for (const approval of approvalsIn(step, asset)) if (!runs.has(approval.stage)) add(approval);
-    for (const producer of step.producers)
-      if (producer.does === "kept")
-        add({ stage: producer.id, round: producer.recorded.round, gate: gateBefore(asset, step, producer) });
+    for (const producer of step.producers) {
+      const gate = gateBefore(asset, step, producer);
+      if (producer.does === "kept" && gate) add({ stage: producer.id, round: producer.recorded.round, gate });
+    }
   }
   return [...kept.values()];
 }
 
 function gateOf(asset: string, step: Step, running: Step[]): Gate {
   const consumers = running.filter(({ producers }) => producers.some(({ id }) => id === step.id));
-  const own = step.definition?.gate ?? OPEN_TO_ALL;
-  return strictest([own, ...consumers.map((consumer) => gateBefore(asset, consumer, step))]);
+  return strictest(
+    step.definition?.gate ?? "checks",
+    consumers.map((consumer) => gateBefore(asset, consumer, step)),
+  );
 }
 
 function partOf(manifest: Manifest, asset: string, steps: Step[]): Part {

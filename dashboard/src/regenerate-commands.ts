@@ -104,14 +104,14 @@ const openIn = (scope: Scope) => readRequests(storeOf(scope)).filter(({ state })
 export const REGENERATE_COMMANDS: Record<string, Command> = {
   "asset regenerate": {
     usage: "asset regenerate [ASSET...]",
-    help: "make a new version of each ASSET: the steps of its newest version, or of --version N, run again with their recorded settings, and the old version stays. --comment TEXT says what is wrong and is recorded, never read as a setting; --set STEP.KEY=VALUE (repeats; a JSON value, else text) changes a setting, --set STEP.KEY+=TEXT adds to a recorded text, --new-seed gives every recorded seed the smallest one not used yet; --from STEP keeps the steps before it. A new version that rents is queued on hold with its cost, any other one is run; --dry-run says the plan and the cost and queues nothing; --request ID answers a request of the page, with its assets, comment, step and version. It approves nothing",
+    help: "make a new version of each ASSET: the steps of its newest version, or of --version N, run again with their recorded settings, and the old version stays. --comment TEXT says what is wrong and is recorded, never read as a setting; --set STEP.KEY=VALUE (repeats; a JSON value, else text) changes a setting, --set STEP.KEY+=TEXT adds to a recorded text, --new-seed gives every recorded seed the smallest one not used yet; --from STEP keeps the steps before it. A new version that rents is queued on hold with its cost, any other one is run; --dry-run says the plan and the cost and queues nothing; --request ID answers a request a person recorded, with its assets, comment, step and version. It approves nothing",
     run: regenerate,
     line: (result: Regenerated, titleOf: TitleOf) => regeneratedLines(result, titleOf),
     failed: ({ batches }: Regenerated) => batches.some(({ state }) => state === "failed"),
   },
   "asset requests": {
     usage: "asset requests",
-    help: "the open requests a person recorded on the page: what is wrong with which assets, for an agent to answer with asset regenerate --request ID; a request approves nothing, not even its cost",
+    help: "the open requests people recorded: what is wrong with which assets, for an agent to answer with asset regenerate --request ID; a request approves nothing, not even its cost",
     run: ({ scope }) => ({ requests: openIn(scope()) }),
     line: ({ requests }: { requests: RegenerateRequest[] }) =>
       requests.map(requestLine).join("\n") || "no open request",

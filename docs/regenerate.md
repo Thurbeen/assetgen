@@ -35,12 +35,12 @@ A new version is a batch like any other: the same holds, limits, agent cap and s
 
 Regenerating approves nothing. Each new result waits for its review as its gate says. When two batches put a gate on the same step, the stricter one holds. A kept step must stay past its gate: sending it to redo holds the new version.
 
-One texture job runs per asset. When the texture of an asset with shape tries already ran, no other cutout seed or shape try can be picked, so its new version stops before that pick. `--dry-run` says so before anything runs.
+An asset with shape tries gets one texture job. Once it ran, no other cutout seed or shape try can be picked and the texture is not repeated, so a new version stops before that pick. `--dry-run` says so before anything runs.
 
 Several assets take one comment and share one title. Assets with the same steps go in one batch, the others in a batch each.
 
 ## Requests
 
-A person records a request on the page with `POST /api/regenerate` and `"mode": "agent"`. It runs nothing. `thurcast status` and `thurcast asset requests` list the open ones. An agent answers with `thurcast asset regenerate --request ID`, plus the settings the words call for, or closes it with `thurcast asset request-dismiss ID --reason TEXT`. The modes `new-seed` and `settings` queue the new version directly. An agent's call to this route is refused. `GET /api/regenerate/plan?assets=ASSET` gives the plan with every recorded setting.
+A person records a request with `POST /api/regenerate` and `"mode": "agent"`. The dashboard has the route and no form for it yet. It runs nothing. `thurcast status` and `thurcast asset requests` list the open ones. An agent answers with `thurcast asset regenerate --request ID`, plus the settings the words call for, or closes it with `thurcast asset request-dismiss ID --reason TEXT`. The modes `new-seed` and `settings` queue the new version directly. An agent's call to this route is refused. `GET /api/regenerate/plan?assets=ASSET` gives the plan with every recorded setting.
 
 Requests are in `_pipeline/regenerate-requests.json` ([store contract](store-contract.md)).

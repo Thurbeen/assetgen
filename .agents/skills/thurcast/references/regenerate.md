@@ -30,9 +30,9 @@ What it answers, step by step:
 
 A version that rents is queued on hold. After the person agreed to the cost, type the two commands of the answer: `thurcast batch resume BATCH`, then `thurcast batch run BATCH`. A refusal for the agent cap, a ceiling or a switch is for the person to settle ([rent.md](rent.md)).
 
-## Requests from the page
+## Requests
 
-`thurcast status` and `thurcast asset requests --text` list what a person asked for on the page. A request holds the person's words, the assets, the step and the version. It is not an approval, and not a yes to a cost: follow the same steps with it.
+`thurcast status` and `thurcast asset requests --text` list what people asked for. A request holds the person's words, the assets, the step and the version. It is not an approval, and not a yes to a cost: follow the same steps with it.
 
 - Answer one: `thurcast asset regenerate --request ID --set STEP.KEY=VALUE`, or with `--new-seed`. It marks the request done.
 - Close one without running: `thurcast asset request-dismiss ID --reason "TEXT"`.

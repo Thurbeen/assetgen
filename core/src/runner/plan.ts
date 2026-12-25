@@ -284,9 +284,6 @@ function takenFrom({ takes }: Batch["stages"][number], need: string): Taken[] | 
   return taken && Object.entries(taken).map(([name, output]) => ({ name, output }));
 }
 
-const namesOf = (taken: Taken[], output: string) =>
-  taken.filter((each) => each.output === output).map(({ name }) => name);
-
 type Pin = [name: string, pinned: { file: string; sha256: string }];
 
 function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
@@ -354,14 +351,16 @@ function planAsset(
           sha256,
         }));
         const taken = takenFrom(definition, need);
-        const absent = taken?.find(({ output }) => !produced.some((file) => file.output === output))?.output;
+        const byOutput = new Map(produced.map((file) => [file.output, file]));
+        const absent = taken?.find(({ output }) => !byOutput.has(output))?.output;
         if (absent !== undefined) {
           blockedBy ??= `${need} has no output ${absent}`;
           blockedByFailure = true;
         }
-        for (const { output, file, sha256 } of produced)
-          for (const name of taken ? namesOf(taken, output) : [`${need}/${output}`])
-            inputs.push({ name, file, sha256 });
+        for (const { name, output } of taken ?? produced.map(({ output }) => ({ name: `${need}/${output}`, output }))) {
+          const made = byOutput.get(output);
+          if (made) inputs.push({ name, file: made.file, sha256: made.sha256 });
+        }
       }
     }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
