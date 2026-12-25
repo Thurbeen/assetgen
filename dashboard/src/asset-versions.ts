@@ -7,6 +7,7 @@ import { modelOf as reportedModel } from "../../core/src/models.ts";
 import { canonicalJson } from "../../core/src/runner/key.ts";
 import { fileWithinRound, reviewedManifest } from "../../core/src/runner/plan.ts";
 import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
+import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import { batchTitles, dayOf, stepLabel } from "../../core/src/runner/titles.ts";
 import { mediaOf, type StepFile } from "../../core/src/steps.ts";
 import {
@@ -129,16 +130,29 @@ function outsideOf({ run, tool }: StageRecord): StepFacts["made_outside"] {
   return { with: run?.origin?.with ?? null, licence: run?.origin?.licence ?? null };
 }
 
-type Reading = { store: string; asset: string; titles: Map<string, string> };
+type Reading = {
+  store: string;
+  asset: string;
+  titles: Map<string, string>;
+  labelOf: (stage: string, batch: string) => string | undefined;
+};
 
-function factsOf({ store, asset, titles }: Reading, step: VersionStep): StepFacts {
+const labelKey = (batch: string, stage: string) => `${batch}/${stage}`;
+const batchLabels = (entries: QueueEntry[]) =>
+  new Map(
+    entries.flatMap(({ batch }) =>
+      batch.stages.flatMap(({ stage, label }) => (label ? [[labelKey(batch.name, stage), label] as const] : [])),
+    ),
+  );
+
+function factsOf({ store, asset, titles, labelOf }: Reading, step: VersionStep): StepFacts {
   const { stage, round, record, version, kept, comment } = step;
   const { redo_comments: _answered, ...settings } = record.params;
   const run = record.run ?? {};
   const outside = outsideOf(record);
   return {
     step: stage,
-    label: stepLabel(stage, outside ? { made: "outside" } : undefined),
+    label: labelOf(stage, run.batch ?? "") ?? stepLabel(stage, outside ? { made: "outside" } : undefined),
     state: record.state,
     kept: kept ? { version, round } : null,
     round,
@@ -176,7 +190,11 @@ function readVersions(scope: Scope, asset: string): { reading: Reading; versions
     throw new Refused(404, `no asset ${asset} in this project: ${commandIn(scope, "run list")} shows every asset`);
   try {
     const versions = versionsOf(reviewedManifest(store, asset));
-    return { reading: { store, asset, titles: batchTitles(readQueue(store)) }, versions };
+    const entries = readQueue(store);
+    const labels = batchLabels(entries);
+    const labelOf = (stage: string, batch: string) =>
+      scope.config.steps.labels[stage] ?? labels.get(labelKey(batch, stage));
+    return { reading: { store, asset, titles: batchTitles(entries), labelOf }, versions };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;

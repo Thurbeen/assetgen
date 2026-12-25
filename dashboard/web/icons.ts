@@ -80,6 +80,7 @@ export const ICONS = {
   nextFrame: "step-forward",
   loop: "repeat",
   advanced: "sliders-horizontal",
+  compare: "columns-2",
 } as const;
 
 export type IconKey = keyof typeof ICONS;

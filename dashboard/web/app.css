@@ -5426,24 +5426,6 @@ body:has(.rv-bar) .toasts {
   border-style: dashed;
   opacity: 0.6;
 }
-.asset-stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0;
-}
-.stage-pick {
-  display: grid;
-  min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  color: inherit;
-  text-decoration: none;
-}
-.stage-pick[aria-current="step"] {
-  outline: 2px solid var(--ember-2);
-}
 .asset-stage {
   display: grid;
   gap: 12px;
@@ -6238,10 +6220,48 @@ body:has(.rv-bar) .toasts {
   right: 10px;
 }
 .model-versions {
-  align-items: center;
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+.asset-hero .model-versions .gallery-views {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .model-versions .chip {
+  flex: none;
+  max-width: min(340px, 74vw);
   text-decoration: none;
+}
+.model-versions .chip b,
+.model-versions .version-day {
+  flex: none;
+}
+.model-versions q {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-versions .chip[data-comment]:is(:hover, :focus-visible)::after {
+  content: attr(data-comment);
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 3;
+  max-width: min(420px, 100%);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--g3);
+  color: var(--text);
+  white-space: normal;
+}
+.other-version {
+  flex: none;
+  margin: 0;
+}
+.asset-bar .meta .note {
+  overflow-wrap: anywhere;
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .model-versions .chip {
@@ -6286,8 +6306,11 @@ body:has(.rv-bar) .toasts {
   gap: 6px;
 }
 .asset-panel .asset-stage {
+  padding: 16px 0;
   border: 0;
-  background: var(--g2);
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
 }
 @media (max-width: 760px) and (min-height: 501px) {
   .asset-panel {
@@ -6427,6 +6450,13 @@ html:has(.asset-view) {
   }
   .asset-neighbours {
     flex: 1;
+    gap: 0;
+  }
+  .asset-bar :is(.asset-neighbours, .compare-versions, [data-action="asset-details"]).btn,
+  .asset-neighbours .btn {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
   }
 }
 @media (max-width: 760px) {
@@ -6488,37 +6518,213 @@ html:has(.asset-view) {
     overflow: visible;
   }
 }
-.asset-panel .asset-stages {
-  gap: 4px;
-  margin: 14px 0;
-}
-.asset-panel .stage-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--g2);
-  font-size: 12.5px;
-}
 .asset-why {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.asset-panel .stage-pick.is-next {
-  border: 1px dashed var(--line-2);
+.not-recorded {
+  color: var(--faint);
+  font-style: italic;
+}
+.version-full {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.version-full q {
+  display: block;
   color: var(--muted);
 }
-.asset-panel .stage-pick[aria-current="step"]:not(:focus-visible) {
-  outline: 0;
+.version-day {
+  color: var(--muted);
+}
+.step-line {
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.line-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12px 52px minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: start;
+  min-height: 44px;
+  padding: 8px 0 14px;
+  color: inherit;
+  text-decoration: none;
+}
+.line-step .pic {
+  width: 52px;
+  height: 52px;
+}
+.line-node {
+  position: relative;
+  align-self: stretch;
+}
+.line-node::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  bottom: -28px;
+  left: 5px;
+  width: 2px;
   background: var(--g3);
+}
+.step-line li:last-child .line-node::before {
+  display: none;
+}
+.line-node::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  background: var(--g0);
+}
+.line-step[aria-current="step"] .line-node::after {
+  border-color: var(--text);
+  background: var(--text);
+}
+.line-says {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.line-says b {
+  font-size: 15px;
+}
+.line-step[aria-current="step"] b,
+a.line-step:hover b {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.line-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.line-beside,
+.line-says small,
+.asset-compare small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.line-step.is-next {
+  opacity: 0.7;
+}
+.made-it {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 10px 0;
+  font-size: 13.5px;
+}
+.made-it dt {
+  max-width: 92px;
+  color: var(--muted);
+}
+.made-it dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.made-settings {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.made-settings .mono,
+.compare-step .mono {
+  color: var(--muted);
+}
+.asset-compare {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.compare-results,
+.compare-step {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.compare-result {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.compare-picture {
+  display: grid;
+  place-items: center;
+  height: min(46dvh, 460px);
+}
+.compare-picture img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  min-width: min(100%, 160px);
+  object-fit: contain;
+}
+.compare-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.compare-step {
+  padding: 16px 0 12px;
+}
+.compare-step h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.compare-cell {
+  display: grid;
+  align-content: start;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+.compare-cell > small,
+.compare-step.is-kept .compare-cell {
+  grid-column: 1 / -1;
+}
+.compare-cell .pic {
+  width: 52px;
+  height: 52px;
+}
+.compare-cell small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.compare-cell small.diff {
+  color: var(--text);
   font-weight: 600;
 }
-@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
-  .asset-panel .stage-pick {
-    min-height: 44px;
+@media (max-width: 760px) {
+  .compare-results,
+  .compare-step {
+    gap: 8px 12px;
+  }
+  .compare-picture {
+    height: 34dvh;
+  }
+  .compare-cell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
 }
 .set-page {

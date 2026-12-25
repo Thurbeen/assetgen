@@ -109,7 +109,14 @@ On Assets, an asset opens over the whole window: its picture, or its finished mo
 | --- | --- | --- |
 | Close | `Escape` | Returns to the list at the same place, as the browser's Back button does, however many assets were seen since. |
 | Previous and next | `K` and `J`, or the left and right arrows on a picture | Goes through the list as it is filtered. |
-| Details | `I` | Shows or hides the stages with their files and prompt, the rounds, where the asset came from and the commands: beside the asset, or in its place on a phone. An address with `stage=` opens with them shown. |
+| Details | `I` | Shows or hides the steps of the shown version, the pictures of every version, where the asset came from and the commands: beside the asset, or in its place on a phone. An address with `stage=` opens with them shown. |
+| Compare versions | | Puts two versions side by side. Shown when the asset has two versions or more. |
+
+**Steps.** Details starts with one line of the steps that made the shown version, in the order they ran, whatever a saved pipeline says. Each step has its picture, its name, its state and three facts: the model and its short revision (or the tool and its version), where it ran with its GPU, and its time and cost. A fact no record holds reads "not recorded". A step made elsewhere reads "made outside Thurcast", and a step the version took over reads "kept from Version N". On the newest version, the steps that wait to run follow. Pressing a step shows what made it under the line: the full revision, the licence, every recorded setting, the machine and the memory used, what the cost counts, who started it and when, and the comment it answers, then its files, its log, Rerun from here and Run only this step. A step with many files shows how many there are and the first six, and one press shows the rest. A step you ran with `thurcast step run` has the name you gave it.
+
+**Versions.** With two versions or more, a row above the asset lists each one with its date and the comment that led to it. Pressing one changes the picture, the model and the steps together, and `version=N` in the address keeps it. An address with only `model=` or `stage=` opens the newest version that holds that file or that step. When a version has no picture or model of its own, the page shows another version's and says so. Rounds keep their stored names in addresses and files; the page names versions and batch titles instead.
+
+**Compare.** `compare=1-2` in the address shows the results of the two versions side by side, as pictures (a 3D model shows its render), and under them each step with what differs: settings old → new, model, place, time and cost. A step with nothing changed reads "same settings", and a kept step appears once. With three versions or more, a list on each side picks the version. `Escape` and Close return to the asset. The page reads `GET /api/asset-steps` and `GET /api/asset-compare`, the same reports as `thurcast asset steps` and `thurcast asset compare`.
 
 ### 3D viewer
 
@@ -126,7 +133,7 @@ One viewer (`dashboard/web/turntable.ts`) shows every model: an opened 3D asset,
 | Play or pause (`Space`), previous and next frame (`,` and `.`), the time bar | Stops at any moment and goes frame by frame, at the rate the file's keys fit: 24, 25, 30 or 60 a second, else 30. With the bar focused, the arrows step by a frame. |
 | Loop, speed | Loop starts as the file says, in `extras.loop` of the animation, else on. With it off the clip stays at its end. Half and quarter speed stay for the next clip. |
 
-The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions of its model lists them by round above the stage. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
+The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions lists them above the model. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
 
 A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves. A clip never plays by itself, and playing one holds the camera still.
 

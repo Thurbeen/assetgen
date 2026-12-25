@@ -350,12 +350,14 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/asset?id=ASSET"],
   }),
   entry("assets.steps", "assets", "See what made an asset: its versions, and each step of one with its facts", {
+    pages: ["/assets"],
     file: "ASSET/manifest.json",
     commands: ["asset steps ASSET [--version N]"],
     routes: ["GET /api/asset-steps?asset=ASSET&version=N"],
-    limit: "a fact a record does not hold reads not recorded; the page for it does not exist yet",
+    limit: "a fact a record does not hold reads not recorded",
   }),
   entry("assets.compare", "assets", "Compare two versions of an asset step by step, with one sheet of their pictures", {
+    pages: ["/assets"],
     file: "ASSET/manifest.json",
     commands: ["asset compare ASSET [N] [M]"],
     routes: ["GET /api/asset-compare?asset=ASSET&a=N&b=M"],
