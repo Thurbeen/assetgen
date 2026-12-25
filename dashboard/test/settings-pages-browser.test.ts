@@ -19,13 +19,13 @@ const writeJson = (path: string, data: unknown) => {
 type Stage = Record<string, unknown> & { id: string };
 type Saved = { version: number; pipeline: { stages: Stage[] } };
 
-const MENU = ["Pipeline", "Style", "GPU rental", "Projects and storage", "Agents and access"];
+const MENU = ["Pipeline", "Style", "GPU rental", "Projects and storage", "Access and limits"];
 const MENU_PATHS = [
   "/settings/pipeline",
   "/settings/style",
   "/settings/rental",
   "/settings/projects",
-  "/settings/agents",
+  "/settings/access",
 ];
 const COLUMNS = [
   { old: "/settings/step-kinds", column: "fields-step-kinds", head: "Kind" },

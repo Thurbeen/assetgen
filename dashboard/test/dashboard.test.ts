@@ -223,63 +223,8 @@ function buildQa(root: string): string {
 }
 
 function buildFleet(root: string): string {
-  writeJson(join(root, "tasks.json"), [
-    {
-      metadata: {
-        name: "concept-images",
-        labels: { "example/request": "concept images", "example/project": "default" },
-      },
-      status: {
-        phase: "Briefed",
-        declared: [
-          { kind: "Question", id: "gate-palette-g14" },
-          { kind: "Question", id: "gate-style-g3" },
-          { kind: "ChangeRequest", url: "https://example.test/o/r/pull/1", name: "cr-open" },
-          { kind: "Artifact", id: "plan", title: "Batch plan", revision: 2 },
-        ],
-        answered: { "gate-style-g3": {} },
-        conditions: [{ type: "Paused", status: "True" }],
-        result: { generation: 14, outcome: "stuck" },
-      },
-    },
-    {
-      metadata: {
-        name: "gem-review",
-        labels: {
-          "example/project": "default",
-          "example/role": "review",
-          "example/step": "qa",
-          "example/asset": "gem, rock",
-          "example/run": "b7",
-        },
-      },
-      status: {
-        phase: "Running",
-        declared: [
-          { kind: "Question", id: "gate-qa-g1", text: "Keep the glow?" },
-          { kind: "Finding", id: "seam", title: "Seam on the back", severity: "minor" },
-        ],
-      },
-    },
-    {
-      metadata: { name: "other-project-task", labels: { "example/project": "elsewhere" } },
-      status: { phase: "Running" },
-    },
-    {
-      metadata: { name: "shared-task", labels: { "example/project": "default" } },
-      status: { phase: "Running", declared: [{ kind: "Decision" }] },
-    },
-    { metadata: { name: "machine-task" }, status: { phase: "Running" } },
-    { metadata: { name: "blank-project-task", labels: { "example/project": "" } }, status: { phase: "Running" } },
-  ]);
-  writeJson(join(root, "crs.json"), [
-    { metadata: { name: "cr-open" }, status: { conditions: [{ type: "Settled", status: "False" }] } },
-  ]);
   const fleet = join(root, "fleet");
-  writeFileSync(
-    fleet,
-    `#!/bin/sh\ncase "$1 $2" in 'list task') cat '${join(root, "tasks.json")}';; 'list changerequest') cat '${join(root, "crs.json")}';; send*) printf '%s\\0' "$@" >> '${join(root, "sent")}';; esac\n`,
-  );
+  writeFileSync(fleet, `#!/bin/sh\nprintf '%s\\0' "$@" >> '${join(root, "sent")}'\n`);
   chmodSync(fleet, 0o755);
   return fleet;
 }
@@ -342,17 +287,6 @@ describe("thurcast dashboard", () => {
           { name: "qa", command: [fleet, "send", "concept-qa"] },
         ],
       },
-      fleet: {
-        command: [fleet],
-        request_label: "example/request",
-        labels: {
-          project: "example/project",
-          role: "example/role",
-          step: "example/step",
-          asset: "example/asset",
-          run: "example/run",
-        },
-      },
     });
     ({ server, base } = await startDashboard(["--config", config, "--store", store]));
   });
@@ -363,7 +297,7 @@ describe("thurcast dashboard", () => {
   });
 
   test("every section is a page of its own", async () => {
-    for (const path of ["/", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved", "/fleet"]) {
+    for (const path of ["/", "/monitor", "/monitor/qa", "/review", "/review/waiting", "/review/approved"]) {
       const res = await fetch(base + path);
       assert.equal(res.status, 200, path);
       assert.match(await res.text(), /<script type="module" src="\/app.js">/);
@@ -412,51 +346,6 @@ describe("thurcast dashboard", () => {
     assert.equal(f2.image, undefined);
     assert.equal(items[0].redraw, undefined);
     assert.equal(items[3].redraw?.image, "robot/work/r1/concept_left.png");
-  });
-
-  test("fleet shows open questions, pauses, results and open changes", async () => {
-    const { tasks } = await get<{
-      tasks: {
-        questions: { id: string; text: string }[];
-        paused: boolean;
-        request: string;
-        result: { outcome: string };
-        changes: string[];
-      }[];
-    }>("/api/fleet");
-    assert.deepEqual(tasks[0].questions, [{ id: "gate-palette-g14", text: "" }]);
-    assert.equal(tasks[0].paused, true);
-    assert.equal(tasks[0].request, "concept images");
-    assert.equal(tasks[0].result.outcome, "stuck");
-    assert.deepEqual(tasks[0].changes, ["https://example.test/o/r/pull/1"]);
-  });
-
-  test("the agent view shows the project's Tasks with role, step, Questions, Findings, assets and runs", async () => {
-    const { tasks } = await get<{
-      tasks: {
-        name: string;
-        role: string;
-        step: string;
-        questions: { id: string; text: string }[];
-        findings: { id: string; title: string; severity: string }[];
-        assets: string[];
-        runs: string[];
-      }[];
-    }>("/api/fleet");
-    assert.deepEqual(
-      tasks.map((t) => t.name),
-      ["concept-images", "gem-review", "shared-task"],
-      "a Task without this project's label is never shown",
-    );
-    assert.equal(tasks[2].step, "", "a declaration with no title, text or id names no step");
-    const review = tasks[1];
-    assert.equal(review.role, "review");
-    assert.equal(review.step, "qa");
-    assert.deepEqual(review.questions, [{ id: "gate-qa-g1", text: "Keep the glow?" }]);
-    assert.deepEqual(review.findings, [{ id: "seam", title: "Seam on the back", severity: "minor" }]);
-    assert.deepEqual(review.assets, ["gem", "rock"]);
-    assert.deepEqual(review.runs, ["b7"]);
-    assert.equal(tasks[0].step, "Artifact: Batch plan r2", "with no step label, the latest Artifact is the step");
   });
 
   test("the review queue holds only assets QA passed, with all their current views", async () => {

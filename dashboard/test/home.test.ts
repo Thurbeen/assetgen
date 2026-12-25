@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -23,27 +23,6 @@ const step = (more: Partial<Step>): Step => ({
   ...more,
 });
 
-type TaskOf = HomeInput["fleet"]["tasks"][number];
-
-const task = (more: Partial<TaskOf>): TaskOf => ({
-  name: "lantern-agent",
-  phase: "Running",
-  request: "",
-  role: "builder",
-  step: "",
-  assets: [],
-  runs: [],
-  questions: [],
-  findings: [],
-  paused: false,
-  needsAttention: false,
-  agentState: "",
-  sessionState: "",
-  result: undefined,
-  changes: [],
-  ...more,
-});
-
 const input = (more: Partial<HomeInput> = {}): HomeInput => ({
   projectId: "lantern",
   projects: [{ id: "lantern", title: "Lantern" }],
@@ -51,7 +30,6 @@ const input = (more: Partial<HomeInput> = {}): HomeInput => ({
   rentalsEnabled: true,
   gates: [],
   positions: [],
-  fleet: { configured: false, tasks: [] },
   ...more,
 });
 
@@ -92,84 +70,6 @@ describe("home", () => {
       input({ assets: [asset("barrel", run("b1", [step({ state: "running", placement: "rented" })]))] }),
     );
     assert.equal(running[0]?.text, "Concept images for 1 asset on a rented GPU");
-  });
-
-  test("Fleet Tasks that work are running; ones that need attention wait for you", () => {
-    const { running, waiting } = home(
-      input({
-        fleet: {
-          configured: true,
-          tasks: [
-            task({ name: "wick", role: "builder", agentState: "working", sessionState: "Running" }),
-            task({ name: "glass", role: "review", agentState: "attention", sessionState: "Running" }),
-            task({ name: "idle", agentState: "idle" }),
-          ],
-        },
-      }),
-    );
-    assert.deepEqual(running, [{ text: "Agent wick (builder) is working", who: "agent wick" }]);
-    assert.deepEqual(waiting, [
-      {
-        text: "Agent glass (review) waits for you in its terminal",
-        who: "you",
-        action: { label: "Open Agents", href: "/p/lantern/agents" },
-      },
-    ]);
-  });
-
-  test("a Task whose session is not running is neither running nor waiting in its terminal", () => {
-    const { running, waiting } = home(
-      input({
-        fleet: {
-          configured: true,
-          tasks: [
-            task({ name: "wick", agentState: "working", sessionState: "Lost" }),
-            task({ name: "glass", agentState: "attention", sessionState: "Lost" }),
-          ],
-        },
-      }),
-    );
-    assert.deepEqual([running, waiting], [[], []]);
-  });
-
-  test("a Task with an open question waits once, not twice", () => {
-    const { waiting } = home(
-      input({
-        fleet: {
-          configured: true,
-          tasks: [
-            task({
-              name: "glass",
-              agentState: "attention",
-              sessionState: "Running",
-              questions: [{ id: "q1", text: "Keep the glow?" }],
-            }),
-          ],
-        },
-      }),
-    );
-    assert.deepEqual(
-      waiting.map((item) => item.text),
-      ["Agent glass asks: Keep the glow?"],
-    );
-  });
-
-  test("open Fleet Questions wait for you, with their text and not their id", () => {
-    const { waiting } = home(
-      input({
-        fleet: {
-          configured: true,
-          tasks: [task({ name: "wick", questions: [{ id: "gate-glow-g1", text: "Keep the glow?" }] })],
-        },
-      }),
-    );
-    assert.deepEqual(waiting, [
-      {
-        text: "Agent wick asks: Keep the glow?",
-        who: "you",
-        action: { label: "Answer in Agents", href: "/p/lantern/agents" },
-      },
-    ]);
   });
 
   test("gates that wait for a design pick or an approval give a count and a link", () => {
@@ -284,26 +184,6 @@ describe("home", () => {
     assert.equal(recent[0]?.who, "the runner");
   });
 
-  test("Fleet results keep their own room in recent, after the latest 7 jobs", () => {
-    const done = (at: string) => step({ state: "done", ended_at: at });
-    const many = Array.from({ length: 10 }, (_, i) =>
-      asset(`asset-${i}`, run(`b${i}`, [done(`2026-01-01T10:${String(i).padStart(2, "0")}:00Z`)])),
-    );
-    const { recent } = home(
-      input({
-        assets: many,
-        fleet: {
-          configured: true,
-          tasks: [task({ name: "wick", result: { outcome: "done", generation: 2, summary: "Glow kept." } })],
-        },
-      }),
-    );
-    assert.equal(recent.length, 8);
-    assert.equal(recent[0]?.since, "2026-01-01T10:09:00Z");
-    assert.equal(recent[6]?.since, "2026-01-01T10:03:00Z");
-    assert.deepEqual([recent[7]?.text, recent[7]?.who], ["Agent wick finished: Glow kept.", "agent wick"]);
-  });
-
   test("a failed job says it failed", () => {
     const { recent } = home(
       input({ assets: [asset("barrel", run("b1", [step({ state: "failed", ended_at: "2026-01-01T10:00:00Z" })]))] }),
@@ -333,34 +213,7 @@ describe("GET /api/home", () => {
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "thurcast-home-"));
     mkdirSync(join(root, "store"));
-    writeJson(join(root, "tasks.json"), [
-      {
-        metadata: { name: "wick", labels: { "thurcast.dev/project": "lantern", "thurcast.dev/role": "builder" } },
-        status: {
-          agentState: "working",
-          sessionState: "Running",
-          declared: [{ kind: "Question", id: "q1", text: "Keep the glow?" }],
-        },
-      },
-      {
-        metadata: {
-          name: "oldwick",
-          labels: { "assetsmith.dev/project": "lantern", "assetsmith.dev/role": "builder" },
-        },
-        status: { agentState: "working", sessionState: "Running" },
-      },
-      {
-        metadata: { name: "neighbour", labels: { "thurcast.dev/project": "meadow" } },
-        status: { agentState: "working", sessionState: "Running" },
-      },
-    ]);
-    writeFileSync(
-      join(root, "fleet"),
-      `#!/bin/sh\ncase "$*" in "list task --json") cat '${join(root, "tasks.json")}';; *) echo '[]';; esac\n`,
-    );
-    chmodSync(join(root, "fleet"), 0o755);
     writeJson(join(root, "dashboard.json"), {
-      fleet: { command: [join(root, "fleet")] },
       projects: [
         { id: "lantern", name: "Lantern", store: join(root, "store") },
         { id: "meadow", name: "Meadow", store: join(root, "store") },
@@ -383,15 +236,7 @@ describe("GET /api/home", () => {
       { id: "lantern", title: "Lantern" },
       { id: "meadow", title: "Meadow" },
     ]);
-    assert.deepEqual(
-      body.running?.map((item) => item.text),
-      ["Agent wick (builder) is working", "Agent oldwick (builder) is working"],
-    );
-    assert.deepEqual(
-      body.waiting?.map((item) => item.text),
-      ["Agent wick asks: Keep the glow?"],
-    );
-    assert.deepEqual([body.blocked, body.recent], [[], []]);
+    assert.deepEqual([body.running, body.waiting, body.blocked, body.recent], [[], [], [], []]);
   });
 
   test("the root, the old Start and the old Home land on Pipeline", async () => {

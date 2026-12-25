@@ -10,8 +10,8 @@ import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { MARKER, Refusal } from "../../core/src/runner/queue.ts";
 import { type DryRunReport, dryRunOf } from "./dry-run.ts";
-import type { Config, Dashboard, FleetControl } from "./config.ts";
-import { audit, throttle } from "./orchestrate.ts";
+import type { Config, Dashboard, AccessControl } from "./config.ts";
+import { audit, throttle } from "./access.ts";
 import { Refused } from "./review.ts";
 import { stepsAndBatches } from "./steps.ts";
 
@@ -178,7 +178,7 @@ async function startDetached(dashboard: Dashboard, config: Config, who: string):
 export async function startRun(
   dashboard: Dashboard,
   config: Config,
-  control: FleetControl,
+  control: AccessControl,
   who: string,
   body: unknown,
   agentTask: string | undefined,

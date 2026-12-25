@@ -1,5 +1,5 @@
 import { type Doors, doorsPanel } from "./capabilities.ts";
-import { choose, controlled } from "./fleet-control.ts";
+import { choose, controlled } from "./ask.ts";
 
 type KeyState = "stored" | "absent" | "unavailable" | "unknown";
 

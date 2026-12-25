@@ -1,4 +1,4 @@
-import { choose, controlled } from "./fleet-control.ts";
+import { choose, controlled } from "./ask.ts";
 
 export type SettingsState = {
   configFile: string | null;

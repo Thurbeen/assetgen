@@ -65,11 +65,6 @@ describe("the onboarding wizard in a browser", {
       const bin = join(root, "bin");
       mkdirSync(join(home, ".config", "thurcast"), { recursive: true });
       mkdirSync(bin);
-      stub(
-        bin,
-        "fleet",
-        'case "$1" in --version) echo "fleet 9.9.9";; doctor) echo "warn  version  fleet  restart the service"; exit 0;; esac',
-      );
       stub(bin, "claude", 'case "$1" in --version) echo "1.0.0 (Claude Code)";; auth) exit 1;; esac');
       const { server, base } = await startDashboard([], {
         env: { HOME: home, PATH: bin, THURCAST_APP_TOKEN: TOKEN },
@@ -79,14 +74,8 @@ describe("the onboarding wizard in a browser", {
         await browser.viewport(viewport);
         await browser.open(`${base}/`, shown("Open this page from the desktop app"));
         await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(TOKEN)})`);
-        await browser.open(`${base}/welcome`, shown("fleet 9.9.9"));
-        assert.ok(await browser.evaluate<boolean>(shown("restart the service")), "doctor's warning is shown");
-        assert.ok(await fitsTheWidth(), "the Fleet step fits the width");
+        await browser.open(`${base}/welcome`, shown("Not signed in"));
         assert.deepEqual(await smallTargets(), []);
-        await snapshot(viewport, "1-fleet");
-
-        await click('[data-action="next"]');
-        await browser.until(shown("Not signed in"), "the harness step");
         assert.ok(await browser.evaluate<boolean>(shown("claude auth login")), "the sign-in command is shown");
         assert.ok(
           await browser.evaluate<boolean>(`document.querySelector('[data-copy="claude auth login"]') !== null`),
@@ -95,7 +84,7 @@ describe("the onboarding wizard in a browser", {
           (await browser.evaluate<boolean>(shown("Codex"))) && (await browser.evaluate<boolean>(shown("Not found"))),
         );
         assert.ok(await fitsTheWidth(), "the harness step fits the width");
-        await snapshot(viewport, "2-harness");
+        await snapshot(viewport, "1-harness");
 
         await click('[data-action="skip"]');
         await browser.until(`document.querySelector('[name="name"]')`, "the project form");
@@ -120,7 +109,7 @@ describe("the onboarding wizard in a browser", {
         await fill("store", join(root, "synced", "lantern-grove"));
         assert.ok(await fitsTheWidth(), "the project step fits the width");
         assert.deepEqual(await smallTargets(), []);
-        await snapshot(viewport, "3-project");
+        await snapshot(viewport, "2-project");
         await click('.wizard-form [type="submit"]');
         await browser.until(
           `location.pathname === "/p/lantern-grove/ideas" && document.querySelector(".start-steps")`,
@@ -130,7 +119,7 @@ describe("the onboarding wizard in a browser", {
         await browser.type("A lamp on a mooring post");
         await browser.evaluate("document.querySelector('#idea-save').click()");
         await browser.until("document.querySelector('.idea-card')", "the first idea, saved with the launch token");
-        await snapshot(viewport, "4-ideas");
+        await snapshot(viewport, "3-ideas");
 
         const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));
         assert.deepEqual(config.projects, [

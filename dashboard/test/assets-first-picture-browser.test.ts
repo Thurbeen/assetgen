@@ -187,7 +187,7 @@ describe("Assets draws its list from the board, without waiting for the other an
   test("another page opened before the summary is there says it is loading, not that something is missing", async () => {
     held.add("/api/summary");
     await browser.open(page, PICTURE);
-    for (const place of ["/agents", "/settings"]) {
+    for (const place of ["/activity", "/settings"]) {
       await browser.evaluate(`document.querySelector('#side a[href$="${place}"]').click()`);
       await browser.until(`location.pathname.includes("${place}")`, place);
       assert.match(await browser.evaluate<string>(TEXT), /Loading…$/, place);

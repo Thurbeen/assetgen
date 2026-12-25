@@ -109,7 +109,7 @@ describe("pop-up menus close and the focus stays where the person works", {
     await browser.evaluate(`document.querySelector('#bar .switcher summary').click()`);
     await browser.until(`document.querySelector('#bar .switcher[open] .switcher-list a')`, "the sheet");
     const dot = await browser.evaluate<string>(`(() => {
-      const r = document.querySelector('.machine-pulse i').getBoundingClientRect();
+      const r = document.querySelector('#bar .machine-pulse i').getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return hit?.closest('.machine-pulse') ? "seen" : hit?.outerHTML.slice(0, 80) ?? "nothing";
     })()`);
@@ -130,41 +130,6 @@ describe("pop-up menus close and the focus stays where the person works", {
     assert.ok(bar.scrolled >= 1000, `the page scrolled ${bar.scrolled}px`);
     assert.equal(bar.top, 0, "the top bar stays at the top");
     assert.ok(bar.height > 40);
-  });
-
-  const showMore = async (area: string, strip: boolean) => {
-    await browser.open(
-      `${base}/p/demo/capabilities`,
-      `document.querySelector('.cap-group[data-area="${area}"] > summary')`,
-    );
-    await browser.evaluate(`(() => {
-      const group = document.querySelector('.cap-group[data-area="${area}"]');
-      if (!group.open) group.querySelector(':scope > summary').click();
-    })()`);
-    await browser.until(`document.querySelector('.cap-group[data-area="${area}"]').open`, "the area to open");
-    const first = await browser.evaluate<string>(`(() => {
-      const row = document.querySelector('.cap-group[data-area="${area}"] .cap-row[hidden]');
-      if (${strip}) for (const control of row.querySelectorAll('a, button')) control.replaceWith(control.textContent);
-      const more = document.querySelector('.cap-group[data-area="${area}"] [data-action="capability-more"]');
-      more.focus();
-      more.click();
-      return row.dataset.capability;
-    })()`);
-    await browser.until(
-      `document.activeElement?.closest('.cap-row')?.dataset.capability === ${JSON.stringify(first)}`,
-      `the focus on ${first}, the first row shown`,
-    );
-  };
-
-  test("Show more on Capabilities puts the focus on the first row it shows", async () => {
-    await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}/p/demo/capabilities`, "document.querySelector('.cap-group')");
-    const areas = await browser.evaluate<string[]>(
-      `[...document.querySelectorAll('.cap-group')].filter((g) => g.querySelector('[data-action="capability-more"]')).map((g) => g.dataset.area)`,
-    );
-    assert.ok(areas.length >= 2, `areas with more rows: ${areas.join()}`);
-    await showMore(areas[0] as string, false);
-    await showMore(areas[1] as string, true);
   });
 
   test("Escape leaves an open row menu alone while the focus is in a field elsewhere", async () => {

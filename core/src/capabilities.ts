@@ -40,7 +40,6 @@ export const NOTES: Note[] = [
 const PIPELINE_FILE = "_pipeline/pipeline.json (a save appends a version)";
 const REVIEWS_FILE = "_pipeline/reviews.json";
 const PIPELINE_PAGES = ["/settings/pipeline"];
-const FLEET = "needs fleet.control in the dashboard config, the page's x-thurcast-fleet header and an allowed login";
 const PERSON = "a person only: the page's x-thurcast-fleet header and an allowed login";
 const AGENT_CAP =
   "an agent's answer carries a warning when its run would be refused a machine: the agent cap is checked when a machine is rented";
@@ -389,32 +388,11 @@ export const CAPABILITIES: Capability[] = [
   entry("assets.ui", "assets", "Start the single-asset web interface", {
     commands: ["ui"],
   }),
-  entry("agents.list", "agents", "List the agents of this project and what each may do", {
-    pages: ["/agents"],
-    routes: ["GET /api/fleet"],
-    limit: "needs fleet in the dashboard config",
-  }),
-  entry("agents.spawn", "agents", "Spawn an agent from a template and give it its work", {
-    pages: ["/agents"],
-    routes: ["GET /api/fleet/templates", "POST /api/fleet/start", "POST /api/fleet/dispatch"],
-    limit: FLEET,
-  }),
-  entry("agents.control", "agents", "Message, answer, pause, wake or cancel an agent", {
-    pages: ["/agents"],
-    routes: ["POST /api/fleet/send", "POST /api/fleet/pause", "POST /api/fleet/wake", "POST /api/fleet/cancel"],
-    limit: FLEET,
-  }),
-  entry("agents.terminal", "agents", "Watch an agent's terminal and type in it", {
-    pages: ["/agents"],
-    routes: ["GET /api/fleet/terminal?task=TASK", "POST /api/fleet/terminal/input"],
-    limit: "needs fleet.control.terminal, and terminal input to type",
-  }),
-  entry("agents.access", "agents", "Switch what the Agents page may do through Fleet, and see who may act", {
-    pages: ["/settings/agents"],
-    file: "the dashboard config: fleet (backed up before each change)",
+  entry("agents.access", "agents", "See who may act on the page, and what an agent may spend", {
+    pages: ["/settings/access"],
+    file: "the dashboard config: fleet.access, fleet.audit, fleet.actions_per_minute",
     commands: ["settings get"],
-    routes: ["POST /api/settings/fleet"],
-    limit: PERSON,
+    routes: ["GET /api/settings"],
   }),
   entry("rental.switch", "rental", "Turn GPU rental on or off and set its spending ceiling", {
     pages: ["/settings/rental"],
@@ -539,7 +517,7 @@ export const CAPABILITIES: Capability[] = [
     "projects",
     "List everything the tool can do, with its page, file, command and route",
     {
-      pages: ["/agents?tab=capabilities"],
+      pages: [],
       commands: ["capabilities"],
       core: ["capabilities"],
       routes: ["GET /api/capabilities"],
@@ -582,13 +560,6 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/decisions":
     '{"asset":"ASSET","round":"ROUND","decision":"approve|comment","comment?":"TEXT","view_comments?":{"VIEW":"TEXT"},"text?":"TEXT"}',
   "POST /api/designs/pick": '{"asset":"ASSET","round":"ROUND","design":1,"replace?":true,"restore?":true}',
-  "POST /api/fleet/cancel": '{"id":"ID"}',
-  "POST /api/fleet/dispatch": '{"id":"ID"}',
-  "POST /api/fleet/pause": '{"task":"TASK"}',
-  "POST /api/fleet/send": '{"task":"TASK","text":"TEXT","answers?":"ID"}',
-  "POST /api/fleet/start": '{"template":"TEMPLATE","variables":{"name":"TASK","stage":"STAGE","assets":"ASSET"}}',
-  "POST /api/fleet/terminal/input": '{"id":"ID","input?":"TEXT","paste?":"TEXT","resize?":{"rows":40,"cols":120}}',
-  "POST /api/fleet/wake": '{"task":"TASK"}',
   "POST /api/onboarding/project": '{"id":"ID","name":"NAME","profile":"PROFILE","store":"PATH","bulk?":"PATH"}',
   "POST /api/palette/proposals":
     '{"changes":[{"op":"add|remove|adjust|accent|reassign","role?":"ROLE","name?":"NAME","hex?":"#rrggbb"}],"note?":"TEXT"}',
@@ -598,7 +569,6 @@ export const POST_BODIES: Record<string, string> = {
     '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
   "POST /api/runs/start": '{"dry_run?":true}',
   "POST /api/runs/stop-waiting": "{}",
-  "POST /api/settings/fleet": '{"name":"orchestration|terminal_view|terminal_input","on":true}',
   "POST /api/settings/rental/accounts":
     '{"id":"ID","provider":"PROVIDER","label?":"TEXT","baseUrl?":"URL","ceiling?":25}',
   "POST /api/settings/rental/accounts/ID/ceiling": '{"ceiling?":25}',

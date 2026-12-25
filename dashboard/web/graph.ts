@@ -16,7 +16,6 @@ export type GraphAsset = {
   percent?: number;
   ahead?: number;
 };
-export type GraphAgent = { name: string; role: string; agentState: string; phase: string };
 export type GraphNodeData = {
   id: string;
   label: string;
@@ -31,7 +30,6 @@ export type GraphNodeData = {
   assets: GraphAsset[];
   percent?: number;
   slots?: number;
-  agents: GraphAgent[];
   estimate?: RunEstimate;
   links: { review: string; runs: string; gate?: string };
 };
@@ -79,19 +77,17 @@ function pillsOf(node: GraphNodeData): Pill[][] {
 }
 
 const heightOf = (node: GraphNodeData) =>
-  MIN_NODE_H - 10 + pillsOf(node).length * ROW_H + (node.agents.length ? ROW_H : 0) + (node.estimate ? ROW_H : 0) + 10;
+  MIN_NODE_H - 10 + pillsOf(node).length * ROW_H + (node.estimate ? ROW_H : 0) + 10;
 
 function describe(node: GraphNodeData): string {
   const counts = CHIP_ORDER.filter((state) => node.counts[state] > 0).map((state) =>
     chipText(state, node.counts[state], node.percent),
   );
-  const agents = node.agents.length ? `${node.agents.length} ${node.agents.length === 1 ? "agent" : "agents"}.` : "";
   const blocked = node.blocked.length ? `Blocked: ${node.blocked.join("; ")}.` : "";
   return [
     `${node.label}, ${node.planned ? "planned, " : ""}${KIND_LABEL[node.kind]}, runs ${node.runs === "rental" ? "on a rental" : "locally"}:`,
     `${counts.length ? counts.join(", ") : node.planned ? "no batch runs it yet" : "nothing yet"}.`,
     blocked,
-    agents,
     node.estimate ? `Estimate: ${estimateText(node.estimate)}.` : "",
   ]
     .filter(Boolean)
@@ -148,22 +144,7 @@ function nodeMarkup(node: GraphNodeData, box: Box, selected: boolean): string {
         .join("");
     })
     .join("");
-  const chips = node.agents.length
-    ? (() => {
-        let x = 14;
-        const y = MIN_NODE_H - 12 + rows.length * ROW_H;
-        const shown = node.agents.slice(0, 2).map((agent) => {
-          const text = `◆ ${clip(agent.name, 12)}`;
-          const w = textWidth(text) + 14;
-          const at = x;
-          x += w + PILL_GAP;
-          return `<g class="agent-chip a-${esc(agent.agentState || "idle")}" data-agent="${esc(agent.name)}" transform="translate(${at} ${y})"><title>${esc(`${agent.name}: ${agent.role || "agent"}, ${agent.agentState || agent.phase || "idle"}`)}</title><rect width="${w}" height="${PILL_H}" rx="4"/><text x="7" y="14">${esc(text)}</text></g>`;
-        });
-        const more = node.agents.length - 2;
-        return shown.join("") + (more > 0 ? `<text class="agent-more" x="${x}" y="${y + 14}">+${more}</text>` : "");
-      })()
-    : "";
-  const estimateY = MIN_NODE_H + 2 + (rows.length + (node.agents.length ? 1 : 0)) * ROW_H;
+  const estimateY = MIN_NODE_H + 2 + rows.length * ROW_H;
   const estimate = node.estimate
     ? `<text class="node-estimate" data-estimate x="14" y="${estimateY}"><title>${esc(estimateText(node.estimate))}</title>${esc(clip(estimateText(node.estimate), 36))}</text>`
     : "";
@@ -176,7 +157,7 @@ function nodeMarkup(node: GraphNodeData, box: Box, selected: boolean): string {
     <text class="node-label" x="14" y="24">${esc(clip(node.label, 22))}</text>
     <g class="where" transform="translate(${NODE_W - 14 - whereW} 9)"><rect width="${whereW}" height="${PILL_H}" rx="10"/><text x="${whereW / 2}" y="14" text-anchor="middle">${where}</text></g>
     <text class="node-kind" x="14" y="44">${node.planned ? "planned · " : ""}${KIND_LABEL[node.kind]}</text>${reason}
-    ${pills}${chips}${estimate}
+    ${pills}${estimate}
   </g>`;
 }
 

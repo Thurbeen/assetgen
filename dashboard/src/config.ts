@@ -28,7 +28,7 @@ export type Config = {
   };
   qa: { findings?: string; reviewed?: string };
   review: { decisions?: string; notify: Notify[]; views: Record<string, string[]> };
-  fleet?: { command: string[]; requestLabel?: string; labels: FleetLabels; control: FleetControl; spawn: FleetSpawn };
+  control?: AccessControl;
   palette?: Palette;
   device?: { proc: string; sys: string; nvidiaSmi: string[]; sampleSeconds: number };
   steps: StepLabels;
@@ -64,17 +64,9 @@ type Raw = {
     notify?: { name: string; command: string[]; intro?: string }[];
   };
   fleet?: {
-    command?: string[];
-    request_label?: string;
-    labels?: Record<string, string>;
-    orchestration?: boolean;
-    terminal_view?: boolean;
-    terminal_input?: boolean;
-    templates?: Record<string, string>;
     access?: { secret_file?: string; tailnet_logins?: string[] };
     audit?: string;
     actions_per_minute?: number;
-    spawn?: { harness?: string; workspace?: string[] };
   };
   device?: { proc?: string; sys?: string; nvidia_smi?: string[]; sample_seconds?: number };
   steps?: { labels?: Record<string, string>; gates?: Record<string, string>; order?: string[] };
@@ -89,11 +81,7 @@ type Raw = {
 
 const expandHome = (path: string) => (path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
 
-export type FleetControl = {
-  orchestration: boolean;
-  terminal: boolean;
-  terminalInput: boolean;
-  templates: Record<string, string>;
+export type AccessControl = {
   secretFile?: string;
   appToken?: string;
   logins: string[];
@@ -101,32 +89,12 @@ export type FleetControl = {
   actionsPerMinute: number;
 };
 
-export type FleetSpawn = { harness?: string; workspace: string[] };
-
-const texts = (value: unknown) =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "") : [];
-
-const fleetSpawn = (spawn: NonNullable<Raw["fleet"]>["spawn"]): FleetSpawn => ({
-  harness: typeof spawn?.harness === "string" && spawn.harness ? spawn.harness : undefined,
-  workspace: texts(spawn?.workspace),
-});
-
-export type FleetLabels = { project: string; role: string; step?: string; asset?: string; run?: string };
-
-export const DEFAULT_FLEET_LABELS = { project: "thurcast.dev/project", role: "thurcast.dev/role" };
-
 const DEFAULT_ACTIONS_PER_MINUTE = 20;
 
-function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
+function accessControl(fleet: NonNullable<Raw["fleet"]>): AccessControl {
   const path = (value: unknown) => (typeof value === "string" && value ? expandHome(value) : undefined);
   const logins = fleet.access?.tailnet_logins;
   return {
-    orchestration: fleet.orchestration === true,
-    terminal: fleet.terminal_view === true,
-    terminalInput: fleet.terminal_input === true,
-    templates: Object.fromEntries(
-      Object.entries(textMap(fleet.templates)).map(([name, file]) => [name, expandHome(file)]),
-    ),
     secretFile: path(fleet.access?.secret_file),
     appToken: envVar(process.env, "APP_TOKEN"),
     logins: Array.isArray(logins) ? logins.filter((login) => typeof login === "string" && login) : [],
@@ -138,18 +106,14 @@ function fleetControl(fleet: NonNullable<Raw["fleet"]>): FleetControl {
   };
 }
 
-export const appOnly = (env: NodeJS.ProcessEnv): FleetControl => ({
-  orchestration: false,
-  terminal: false,
-  terminalInput: false,
-  templates: {},
+export const appOnly = (env: NodeJS.ProcessEnv): AccessControl => ({
   appToken: envVar(env, "APP_TOKEN"),
   logins: [],
   actionsPerMinute: DEFAULT_ACTIONS_PER_MINUTE,
 });
 
-export const controlOf = (config: Config): FleetControl => config.fleet?.control ?? appOnly(process.env);
-export const letsSomeoneIn = ({ logins, secretFile, appToken }: FleetControl): boolean =>
+export const controlOf = (config: Config): AccessControl => config.control ?? appOnly(process.env);
+export const letsSomeoneIn = ({ logins, secretFile, appToken }: AccessControl): boolean =>
   Boolean(logins.length || secretFile || appToken);
 
 export type Dashboard = { title: string; projects: Config[]; configFile?: string; storeFromOutside?: boolean };
@@ -266,15 +230,7 @@ function loadProject(raw: Raw): Config {
       views: raw.review?.views ?? {},
       notify: (raw.review?.notify ?? []).map((n) => ({ name: n.name, command: n.command, intro: n.intro ?? "" })),
     },
-    fleet: raw.fleet?.command?.length
-      ? {
-          command: raw.fleet.command,
-          requestLabel: raw.fleet.request_label,
-          labels: { ...DEFAULT_FLEET_LABELS, ...textMap(raw.fleet.labels) },
-          control: fleetControl(raw.fleet),
-          spawn: fleetSpawn(raw.fleet.spawn),
-        }
-      : undefined,
+    ...(raw.fleet ? { control: accessControl(raw.fleet) } : {}),
     steps: {
       labels: textMap(steps?.labels),
       gates: textMap(steps?.gates),

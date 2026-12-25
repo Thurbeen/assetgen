@@ -39,7 +39,6 @@ const asApp = { "X-Thurcast-Fleet": "1", "X-Thurcast-Secret": TOKEN };
 
 type Detection = {
   title: string;
-  fleet: { found: boolean; path?: string; version?: string; doctor?: { ok: boolean }; install: { command: string } };
   harnesses: { id: string; name: string; found: boolean; signedIn?: boolean; login: string }[];
   project: { profiles: string[]; bulkRoot: string | null };
 };
@@ -92,11 +91,9 @@ describe("onboarding on a machine with nothing set up", () => {
     assert.equal((await fetch(`${base}/api/onboarding`, { headers: { "X-Thurcast-Secret": TOKEN } })).status, 403);
   });
 
-  test("Fleet and every harness report not found, with the instructions, then check again passes once they exist", async () => {
+  test("every harness reports not found, with the instructions, then check again passes once they exist", async () => {
     const before = await detect(base);
     assert.equal(before.title, "Thurcast");
-    assert.equal(before.fleet.found, false);
-    assert.match(before.fleet.install.command, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/Thurbeen\/thurbox\//);
     assert.deepEqual(
       before.harnesses.map((h) => [h.id, h.found]),
       [
@@ -111,17 +108,12 @@ describe("onboarding on a machine with nothing set up", () => {
 
     stub(
       join(home, ".local", "bin"),
-      "fleet",
-      'case "$1" in --version) echo "fleet 9.9.9";; doctor) echo "ok    store";; esac',
+      "claude",
+      'case "$1" in --version) echo "1.0.0 (Claude Code)";; auth) exit 0;; esac',
     );
-    stub(bin, "claude", 'case "$1" in --version) echo "1.0.0 (Claude Code)";; auth) exit 0;; esac');
     stub(bin, "codex", 'case "$1" in --version) echo "codex-cli 1.0.0";; login) echo "Not logged in"; exit 1;; esac');
 
     const again = await detect(base);
-    assert.equal(again.fleet.found, true);
-    assert.equal(again.fleet.path, join(home, ".local", "bin", "fleet"));
-    assert.equal(again.fleet.version, "fleet 9.9.9");
-    assert.equal(again.fleet.doctor?.ok, true);
     const [claude, codex] = again.harnesses;
     assert.deepEqual([claude?.found, claude?.signedIn], [true, true]);
     assert.deepEqual([codex?.found, codex?.signedIn], [true, false]);
@@ -153,12 +145,23 @@ describe("creating the first project through the wizard", () => {
   });
 
   test("progress is kept, so a skipped step can be resumed", async () => {
-    const saved = await post(base, "/api/onboarding/progress", { step: "project", skipped: ["fleet"] });
+    const saved = await post(base, "/api/onboarding/progress", { step: "project", skipped: ["harness"] });
     assert.equal(saved.status, 200);
     const { progress } = (await (await fetch(`${base}/api/onboarding`, { headers: asApp })).json()) as {
       progress: unknown;
     };
-    assert.deepEqual(progress, { step: "project", skipped: ["fleet"] });
+    assert.deepEqual(progress, { step: "project", skipped: ["harness"] });
+  });
+
+  test("progress saved by a release with a Fleet step resumes at the first step", async () => {
+    writeFileSync(
+      join(home, ".config", "thurcast", "onboarding.json"),
+      JSON.stringify({ step: "fleet", skipped: ["fleet", "harness"] }),
+    );
+    const { progress } = (await (await fetch(`${base}/api/onboarding`, { headers: asApp })).json()) as {
+      progress: unknown;
+    };
+    assert.deepEqual(progress, { step: "harness", skipped: ["harness"] });
   });
 
   test("writes the store marker and the projects list, and the new project's Ideas page answers", async () => {

@@ -46,7 +46,6 @@ import {
 } from "../../core/src/workflow-graph.ts";
 import { batchStandings, heldIn, stagesAnAgentDecides } from "./standing.ts";
 import type { Config } from "./config.ts";
-import { fleetTasks } from "./fleet.ts";
 import { newestPicture, Refused } from "./review.ts";
 
 const FILE_TYPES: Record<string, string> = {
@@ -249,7 +248,7 @@ function stageToRun(report: StepsReport, node: GraphNode): StageToRun {
 const nodeEstimate = (report: StepsReport, history: History, node: GraphNode) =>
   wouldRun(node) ? { estimate: estimate(history, [stageToRun(report, node)], 1) } : {};
 
-export async function workflowGraph(config: Config) {
+export function workflowGraph(config: Config) {
   const base = `/p/${config.id}`;
   const runUrl = (asset: string, batch: string) => `${base}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   const flow = workflow(config);
@@ -257,7 +256,6 @@ export async function workflowGraph(config: Config) {
   const report = reportOf(config);
   const graph = graphOf(report, pipelineSpec(config));
   const history = readHistory(config.store);
-  const { tasks } = await fleetTasks(config);
   const agentGates = new Set(
     pipelineOf(config.store, config.project)
       .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
@@ -271,10 +269,6 @@ export async function workflowGraph(config: Config) {
   const pictureOf = (asset: string) => {
     if (!pictures.has(asset)) pictures.set(asset, newestPicture(config, asset));
     return pictures.get(asset);
-  };
-  const named = (node: GraphNode) => {
-    const wanted = new Set([node.id, node.stage, node.label].filter((name): name is string => Boolean(name)));
-    return tasks.filter((task) => wanted.has(task.step));
   };
   return {
     ...graph,
@@ -295,12 +289,6 @@ export async function workflowGraph(config: Config) {
           const picture = pictureOf(asset.asset);
           return { ...asset, url: runUrl(asset.asset, asset.batch), ...(picture ? { picture } : {}) };
         }),
-        agents: named({ ...node, label }).map(({ name, role, agentState, phase }) => ({
-          name,
-          role,
-          agentState,
-          phase,
-        })),
         lane: lane && {
           id: lane.id,
           label: lane.label,

@@ -8,7 +8,6 @@ import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
-import { fleetControlSummary } from "./orchestrate.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
 import {
   addEntry,
@@ -92,8 +91,6 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     ...projects(dashboard),
     project: projectOf(config),
     kinds: config.kinds,
-    fleet: Boolean(config.fleet),
-    fleetControl: fleetControlSummary(config),
     palette: Boolean(config.palette),
     device: Boolean(config.device),
     rentals: status.rentals,

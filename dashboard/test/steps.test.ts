@@ -794,15 +794,15 @@ describe("every step of every run, through the dashboard", () => {
       );
       assert.equal(await browser.evaluate<string>(`${flag}.textContent.trim()`), "2 forgotten");
       await browser.viewport(VIEWPORTS.find((v) => v.name === "phone-360") as (typeof VIEWPORTS)[number]);
-      const countShown = `(() => { const span = document.querySelector('#side .machine-pulse span'); return span.getBoundingClientRect().width > 0 && span.textContent === "2 forgotten"; })()`;
+      const countShown = `(() => { const span = document.querySelector('.appbar > .machine-pulse span'); return span.getBoundingClientRect().width > 0 && span.textContent === "2 forgotten"; })()`;
       assert.ok(await browser.evaluate<boolean>(countShown), "the count shows on a phone");
       assert.ok(
         await browser.evaluate<boolean>(
-          `(() => { document.querySelector('#side .machine-pulse').classList.replace("is-hot", "is-down"); return ${countShown}; })()`,
+          `(() => { document.querySelector('.appbar > .machine-pulse').classList.replace("is-hot", "is-down"); return ${countShown}; })()`,
         ),
         "the count shows on a phone while the runner reconnects",
       );
-      await browser.evaluate(`${flag.replace(".is-hot", "")}.click()`);
+      await browser.evaluate(`document.querySelector('.appbar > .machine-pulse').click()`);
       await browser.until(`document.querySelector('main .rental.forgotten')`, "the forgotten GPU's row");
     } finally {
       await browser.close();

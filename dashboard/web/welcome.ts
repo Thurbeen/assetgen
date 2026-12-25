@@ -1,11 +1,7 @@
 import { PITCH, stageStrip } from "./labels.ts";
 
-type Step = "fleet" | "harness" | "project" | "done";
+type Step = "harness" | "project" | "done";
 type Progress = { step: Step; skipped: Step[] };
-type Install = { command: string; docs: string; afterwards: string };
-type Fleet =
-  | { found: false; install: Install }
-  | { found: true; path: string; version: string; doctor: { ok: boolean; problems: string[] }; install: Install };
 type Harness = {
   id: string;
   name: string;
@@ -19,15 +15,13 @@ type Detection = {
   title: string;
   configFile: string;
   progress: Progress;
-  fleet: Fleet;
   harnesses: Harness[];
   hasProject: boolean;
   project: { profiles: string[]; bulkRoot: string | null };
 };
 
 const STEPS: { id: Step; label: string }[] = [
-  { id: "fleet", label: "Fleet" },
-  { id: "harness", label: "Agent harness" },
+  { id: "harness", label: "Coding agent" },
   { id: "project", label: "First project" },
   { id: "done", label: "Done" },
 ];
@@ -37,7 +31,7 @@ const esc = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (c) => `
 const root = document.getElementById("wizard") as HTMLElement;
 
 let detection: Detection | undefined;
-let progress: Progress = { step: "fleet", skipped: [] };
+let progress: Progress = { step: "harness", skipped: [] };
 let checking = false;
 let problem: string | undefined;
 let form = { name: "", id: "", idEdited: false, profile: "", store: "", bulk: "", bulkEdited: false };
@@ -122,25 +116,6 @@ const checkAgain = () =>
 const state = (ok: boolean, text: string) =>
   `<span class="wizard-state ${ok ? "is-ok" : "is-missing"}">${esc(text)}</span>`;
 
-function fleetStep(fleet: Fleet): string {
-  if (!fleet.found)
-    return `<p>${state(false, "Not found")} Fleet is not on the PATH or in the usual install places.</p>
-  <p>Install it in a terminal with the official installer, then run <code>${esc(fleet.install.afterwards)}</code>. This app does not download or run it for you.</p>
-  ${command(fleet.install.command, "the Fleet install command")}
-  <p>Fleet's install instructions, to open in a browser:</p>
-  ${command(fleet.install.docs, "the address of Fleet's install instructions")}
-  <div class="wizard-actions">${checkAgain()}</div>`;
-  const problems = fleet.doctor.problems.length
-    ? `<ul class="wizard-problems">${fleet.doctor.problems.map((p) => `<li class="mono">${esc(p)}</li>`).join("")}</ul>`
-    : "";
-  return `<dl class="settings-facts">
-    <dt>Found</dt><dd>${state(true, "Found")} <span class="mono">${esc(fleet.path)}</span></dd>
-    <dt>Version</dt><dd>${esc(fleet.version || "unknown")}</dd>
-    <dt>fleet doctor</dt><dd>${state(fleet.doctor.ok, fleet.doctor.ok ? "Passed" : "Failed")}</dd>
-  </dl>${problems}
-  <div class="wizard-actions">${checkAgain()}</div>`;
-}
-
 function harnessCard(harness: Harness): string {
   if (!harness.found)
     return `<li class="wizard-card"><h3>${esc(harness.name)}</h3><p>${state(false, "Not found")} <code>${esc(harness.id)}</code> is not on the PATH or in the usual install places.</p></li>`;
@@ -153,7 +128,7 @@ function harnessCard(harness: Harness): string {
 }
 
 function harnessStep(harnesses: Harness[]): string {
-  return `<p>Agents run through a supported harness. One signed-in harness is enough.</p>
+  return `<p>You talk to a coding agent in its own program, and it runs Thurcast for you. One signed-in agent is enough.</p>
   <ul class="wizard-cards">${harnesses.map(harnessCard).join("")}</ul>
   <div class="wizard-actions">${checkAgain()}</div>`;
 }
@@ -207,7 +182,6 @@ function stepper(): string {
 }
 
 function body(d: Detection): string {
-  if (progress.step === "fleet") return fleetStep(d.fleet);
   if (progress.step === "harness") return harnessStep(d.harnesses);
   if (progress.step === "project") return projectStep(d.project);
   return doneStep(d.hasProject);

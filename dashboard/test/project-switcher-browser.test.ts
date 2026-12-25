@@ -90,7 +90,7 @@ describe("the project switcher, and each project's state kept apart", {
     const top = await browser.evaluate<{ first: string; name: string; chip: string }>(
       `({ first: [...document.querySelector('#bar').children].map((e) => e.className).join(" "), name: document.querySelector('${switcher} summary b').textContent, chip: getComputedStyle(document.querySelector('${switcher} summary .project-chip')).backgroundColor })`,
     );
-    assert.match(top.first, /^project-mark switcher$/);
+    assert.match(top.first, /^project-mark switcher machine-pulse/);
     assert.equal(top.name, "Meadow");
     assert.notEqual(top.chip, "rgba(0, 0, 0, 0)");
     await browser.evaluate(`document.querySelector('${switcher} summary').focus()`);
@@ -175,7 +175,7 @@ describe("the project switcher, and each project's state kept apart", {
     assert.equal(groups[0]?.[0], "This project · Meadow");
     assert.deepEqual(groups[0]?.[1], ["Pipeline", "Style"]);
     assert.equal(groups[1]?.[0], "All projects");
-    assert.deepEqual(groups[1]?.[1], ["GPU rental", "Projects and storage", "Agents and access"]);
+    assert.deepEqual(groups[1]?.[1], ["GPU rental", "Projects and storage", "Access and limits"]);
   });
 
   const places = async () => {
