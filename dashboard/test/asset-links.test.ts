@@ -90,7 +90,7 @@ describe("links from existing assets to ideas", () => {
   test("unlink takes away the named ideas, or all of them, and refuses one that is not linked", async () => {
     const { at, glass, rope } = harbour();
     answer(at, "asset", "link", "lantern", glass, rope);
-    answer(at, "asset", "unlink", "lantern", glass);
+    answer(at, "asset", "unlink", "lantern", "--use", glass);
     assert.deepEqual(linksIn(at), [["created", "lantern", [rope]]]);
     assert.match(refusal(at, "asset", "unlink", "lantern", glass).error, new RegExp(glass));
     answer(at, "asset", "unlink", "lantern");
@@ -145,5 +145,7 @@ describe("the list of wanted assets", () => {
     assert.match(refusal(at, "asset", "propose", fileOf("more.json", rows)).error, /at most 500 assets that wait/);
     const wrong = [{ ...rows[0], ends_as: "4d" }];
     assert.match(refusal(at, "asset", "propose", fileOf("wrong.json", wrong)).error, /ends_as/);
+    const typo = [{ name: "bell", kind: "prop", promt: "A bell", entries: [] }];
+    assert.match(refusal(at, "asset", "propose", fileOf("typo.json", typo)).error, /prompt.*ignored.*promt/);
   });
 });

@@ -308,7 +308,8 @@ export const CAPABILITIES: Capability[] = [
       "asset proposals",
       "asset propose [FILE]",
       "asset edit-proposal ID --name NAME --prompt TEXT",
-      "asset create-listed [ID...]",
+      "asset create-listed ID",
+      "asset create-listed --all",
     ],
     routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
     limit:

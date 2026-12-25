@@ -169,7 +169,7 @@ export const Proposal = Type.Object(
           "the asset created from it; a created row with an empty prompt only links an existing asset to its ideas",
       }),
     ),
-    proposed_by: Type.String({ description: "who proposed the row, or who last linked its asset to these ideas" }),
+    proposed_by: Type.String({ description: "who proposed the row, or who made the link" }),
     proposed_at: Timestamp,
   },
   closed,

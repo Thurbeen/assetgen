@@ -72,7 +72,9 @@ export function originOf(store: string, asset: string): Origin | null {
     .flatMap(({ batch }) => batch.assets)
     .find(({ id, brief: found }) => id === asset && found)?.brief;
   const drawnFrom = brief?.entries ?? [];
-  const linked = linksIn(store).filter((link) => link.asset === asset && !drawnFrom.includes(link.entry));
+  const linked = linksIn(store)
+    .filter((link) => link.asset === asset && !drawnFrom.includes(link.entry))
+    .filter(({ entry }, at, links) => links.findIndex((link) => link.entry === entry) === at);
   if (!brief && !linked.length) return null;
   const library = readLibrary(store);
   return {

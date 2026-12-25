@@ -75,7 +75,7 @@
           },
           "proposed_by": {
             "type": "string",
-            "description": "who proposed the row, or who last linked its asset to these ideas"
+            "description": "who proposed the row, or who made the link"
           },
           "proposed_at": {
             "$ref": "common.schema.json#/$defs/timestamp"

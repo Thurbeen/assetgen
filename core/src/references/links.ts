@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readQueue, Refusal } from "../runner/queue.ts";
-import type { AssetLink, Proposal } from "../schema/references.ts";
+import { NAME_PATTERN } from "../schema/common.ts";
+import { type AssetLink, LIMITS, type Proposal } from "../schema/references.ts";
 import { listAssets, readManifest } from "../store.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 import { isOnlyALink, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./proposals-file.ts";
 
 const UNKNOWN_KIND = "unknown";
+const FITS_A_ROW = new RegExp(`(?=^.{1,${LIMITS.assetName}}$)${NAME_PATTERN}`);
 
 export type Linked = { asset: string; entries: string[] };
 
@@ -31,9 +33,15 @@ function refuseWhatCannotBeLinked(store: string, links: AssetLink[], queued: Map
     new Set(readLibrary(store).map(({ id }) => id)),
   );
   const twice = repeated(names);
+  const unfit = names.filter((name) => !assets.includes(name) && !FITS_A_ROW.test(name));
   const reasons = [
     ...(assets.length ? [`no asset ${assets.join(", ")} in the store`] : []),
     ...(ideas.length ? [`no idea ${ideas.join(", ")} in the library`] : []),
+    ...(unfit.length
+      ? [
+          `${unfit.join(", ")} cannot be linked: the name takes at most ${LIMITS.assetName} letters, digits, dots, underscores, pluses and hyphens, a letter or digit first`,
+        ]
+      : []),
     ...(twice.length ? [`${twice.join(", ")} named twice`] : []),
   ];
   if (reasons.length) throw new Refusal(`${reasons.join("; ")}: nothing was linked`, { code: "not-found" });
@@ -44,25 +52,29 @@ export const linkAssets = (store: string, links: AssetLink[], by: string): Promi
     const queued = queuedKinds(store);
     refuseWhatCannotBeLinked(store, links, queued);
     const linked = links.map(({ asset, entries }) => ({ asset, entries: [...new Set(entries)] }));
-    const rows = new Map(readProposals(store).map((row) => [row.id, row]));
-    for (const { asset, entries } of linked) {
-      const earlier = [...rows.values()].filter((row) => row.asset === asset);
-      const created = earlier.filter((row) => !isOnlyALink(row));
-      const [link] = earlier.filter(isOnlyALink);
-      const made = { entries, proposed_by: by, proposed_at: new Date().toISOString() };
-      const fresh: Proposal = {
-        id: link?.id ?? randomBytes(PROPOSAL_ID_BYTES).toString("hex"),
-        state: "created",
-        name: asset,
-        kind: queued.get(asset) ?? manifestKind(store, asset) ?? UNKNOWN_KIND,
-        prompt: "",
-        asset,
-        ...made,
-      };
-      if (created.length && link) rows.delete(link.id);
-      for (const row of created.length ? created : [fresh]) rows.set(row.id, { ...row, ...made });
-    }
-    saveProposals(store, [...rows.values()]);
+    const proposals = readProposals(store);
+    const earlier = new Map(proposals.filter(isOnlyALink).map((row) => [row.asset, row.id]));
+    const rows = new Map(
+      linked.map(({ asset, entries }): [string, Proposal] => {
+        const id = earlier.get(asset) ?? randomBytes(PROPOSAL_ID_BYTES).toString("hex");
+        const kind = queued.get(asset) ?? manifestKind(store, asset) ?? UNKNOWN_KIND;
+        return [
+          id,
+          {
+            id,
+            state: "created",
+            name: asset,
+            kind,
+            prompt: "",
+            entries,
+            asset,
+            proposed_by: by,
+            proposed_at: new Date().toISOString(),
+          },
+        ];
+      }),
+    );
+    saveProposals(store, [...new Map([...proposals.map((row) => [row.id, row] as const), ...rows]).values()]);
     return { linked };
   });
 

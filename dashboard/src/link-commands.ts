@@ -28,8 +28,11 @@ export const LINK_COMMANDS: Record<string, Command> = {
     usage: "asset unlink ASSET [ID...]",
     help: "take ideas away from an asset's links, or all of them with no ID; the ideas its images were drawn from stay in their record",
     route: "POST /api/asset/unlink",
-    run: ({ args: [asset, ...entries], scope }) => ROUTES["POST /api/asset/unlink"](scope(), { asset, entries }),
+    run: ({ args: [asset, ...ids], values, scope }) =>
+      ROUTES["POST /api/asset/unlink"](scope(), { asset, entries: [...(values.use ?? []), ...ids] }),
     line: ({ asset, entries }: { asset: string; entries: string[] }) =>
-      entries.length ? `${asset} is still linked to ${entries.join(", ")}` : `${asset} is linked to no idea`,
+      entries.length
+        ? `${asset} is still linked to ${entries.join(", ")}`
+        : `${asset} has no linked idea; what its images were drawn from stays in their record`,
   },
 };
