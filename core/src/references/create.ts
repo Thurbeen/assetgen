@@ -133,9 +133,9 @@ export function planned(library: Reference[], ids: string[], subject?: string): 
     return entry;
   });
   const named = entries.find(({ id }) => id === subject);
-  if (named && !isUsable(named))
+  if (named && !named.picture)
     throw new Refusal(`${named.title} (${named.id}) has no picture: only a picture can be the subject`);
-  if (entries.filter(isUsable).length > MAX_STYLE_IMAGES)
+  if (entries.filter(({ picture }) => picture).length > MAX_STYLE_IMAGES)
     throw new Refusal(`an image is drawn from at most ${MAX_STYLE_IMAGES} pictures: choose fewer`);
   return entries;
 }
