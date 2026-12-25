@@ -162,7 +162,7 @@ describe("Assets: an opened asset gets the whole window", {
         return { stages: has('.asset-stages'), rounds: has('.asset-rounds'), commands: has('.agents-fold') };
       })()`);
       assert.deepEqual(held, { stages: true, rounds: true, commands: true });
-      await click("document.querySelector('.asset-details [data-stage=\"batch-a\"]')");
+      await click("document.querySelector('.asset-details [data-stage=\"concept\"]')");
       await browser.until(`${details}.querySelector('.provenance')?.getBoundingClientRect().width`, "the prompt");
       if (viewport === DESKTOP)
         assert.ok(
@@ -241,6 +241,21 @@ describe("Assets: an opened asset gets the whole window", {
   }
 
   const FOCUSED_IN = "Boolean(document.activeElement.closest('.asset-view'))";
+
+  for (const viewport of [DESKTOP, PHONE])
+    test(`an asset that waits for a decision links to it without opening the details, at ${viewport.name}`, async () => {
+      await browser.viewport(viewport);
+      await browser.open(`${assets}?asset=${MIDDLE}`, PICTURE);
+      const link = "document.querySelector('.asset-bar a[href*=review]')";
+      await browser.until(link, "the link to Review");
+      assert.ok(await browser.evaluate(isOnTop(link)));
+      await click(link);
+      await browser.until(
+        "location.pathname.endsWith('/review') && document.querySelector('.rv-decide')",
+        "the decision",
+      );
+      assert.equal(await browser.evaluate("new URL(location).searchParams.get('asset')"), MIDDLE);
+    });
 
   test("an address that opens no asset leaves the page usable", async () => {
     await browser.viewport(DESKTOP);

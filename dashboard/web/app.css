@@ -6916,7 +6916,7 @@ html:has(.asset-view) {
   min-width: 0;
 }
 .asset-bar .gallery-head {
-  flex: 1 1 260px;
+  flex: 1 1 180px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6925,7 +6925,9 @@ html:has(.asset-view) {
   min-width: 0;
   margin: 0;
 }
-.asset-bar h2 {
+.asset-bar .gallery-head h2 {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   margin: 0;
   font-size: 20px;
@@ -6934,6 +6936,9 @@ html:has(.asset-view) {
 }
 .asset-bar .crumb {
   margin: 0;
+}
+.asset-bar .btn {
+  white-space: nowrap;
 }
 .asset-neighbours {
   display: flex;
@@ -7000,7 +7005,10 @@ html:has(.asset-view) {
 }
 @media (max-width: 500px) {
   .asset-bar .gallery-head {
-    flex-basis: 100%;
+    flex-basis: calc(100% - 80px);
+  }
+  .asset-bar > :not(.gallery-head, .crumb) {
+    order: 1;
   }
   .asset-neighbours {
     flex: 1;
@@ -7014,11 +7022,17 @@ html:has(.asset-view) {
     flex: none;
   }
   .asset-bar .meta .note,
-  .asset-bar .btn span {
+  .asset-bar .wide-only {
     display: none;
   }
   .asset-view .mv-tools {
     gap: 6px 10px;
+  }
+  .asset-view .mv-looks {
+    display: contents;
+  }
+  .asset-view :is(.mv-facts, .mv-hint) {
+    order: 1;
   }
   .asset-view .mv-views {
     flex-wrap: nowrap;

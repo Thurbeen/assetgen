@@ -2362,6 +2362,9 @@ function chosenStep(asset: string): string | undefined {
     ?.step;
 }
 
+const gateLink = (asset: string) =>
+  `<a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} <span><span class="wide-only">Open in </span>Review</span></a>`;
+
 function assetStages(asset: string): string {
   const row = boardRow(asset);
   if (!row) return "";
@@ -2384,7 +2387,7 @@ function assetStages(asset: string): string {
   <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
     ${now?.reason ? why(now.state, now.reason) : ""}${now?.state === "failed" ? failureNext(asset, chosen) : ""}
     ${stepBlock(asset, chosen)}
-    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} Open in Review</a></div>` : ""}
+    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions">${gateLink(asset)}</div>` : ""}
   </section>`;
 }
 
@@ -2512,8 +2515,8 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
   const toggle =
     details === undefined
       ? ""
-      : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Stages, rounds, prompt and commands (I)">${icon("advanced")}<span>Details</span></button>`;
-  return `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${neighbourLinks(id, listed)}${toggle}<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}" aria-label="Close">${icon("close")}<span>Close</span></a></div></header>
+      : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Stages, rounds, prompt and commands (I)">${icon("advanced")}<span class="wide-only">Details</span></button>`;
+  return `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${neighbourLinks(id, listed)}${toggle}<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div></header>
   <article class="gallery-asset">${hero}${details === undefined ? "" : `<div id="asset-details" class="asset-details" data-keep-scroll="asset-details"${isOpen ? "" : " hidden"}>${details}</div>`}</article>`;
 }
 
@@ -2559,8 +2562,10 @@ function galleryAssetView(listed: string[]): string {
   return shown({
     meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span>`,
     decide: asset
-      ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>`
-      : "",
+      ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : `<span><span class="wide-only">Open in </span>Review</span>`}</a>`
+      : row?.state === "waiting-for-you" && state.steps?.runner
+        ? gateLink(id)
+        : "",
     hero: assetHero(id, current),
     details: `${cameFrom(id)}${assetStages(id)}
     <details class="fold asset-rounds" data-keep-open="rounds:${esc(id)}"${state.openFolds.has(`rounds:${id}`) ? " open" : ""}><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>

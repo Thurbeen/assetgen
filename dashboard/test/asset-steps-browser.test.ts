@@ -74,6 +74,9 @@ describe("Assets: an asset shows the steps of its own runs", {
         await browser.open(`${page}?asset=${asset}`, "document.querySelector('.asset-stages')");
         assert.deepEqual(await browser.evaluate<Cell[]>(STRIP(asset)), cells, `the strip of ${asset}`);
         assert.deepEqual(await browser.evaluate<Cell[]>(TABS), cells, `the tabs of ${asset}`);
+        await browser.evaluate(
+          `document.querySelector('[data-action="asset-details"][aria-expanded="false"]')?.click()`,
+        );
         assert.ok(await browser.evaluate<boolean>(FITS), `every tab of ${asset} is on the screen`);
       }
     });
