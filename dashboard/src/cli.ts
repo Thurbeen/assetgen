@@ -20,6 +20,7 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
 import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
+import { ASSET_COMMANDS } from "./asset-commands.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
@@ -63,6 +64,9 @@ export const OPTIONS = {
   tag: { type: "string", multiple: true },
   take: { type: "string", multiple: true },
   kind: { type: "string" },
+  type: { type: "string" },
+  still: { type: "string" },
+  picture: { type: "string" },
   prompt: { type: "string" },
   use: { type: "string", multiple: true },
   all: { type: "boolean" },
@@ -100,6 +104,9 @@ const TAKEN_BY: Record<string, string[]> = {
   "any-gpu": ["final queue"],
   "max-price": ["final queue"],
   "max-cost": ["final queue"],
+  type: ["asset list"],
+  still: ["asset add-model"],
+  picture: ["asset add-model"],
   hours: ["rental grant"],
   revision: ["final queue"],
   "as-written": ["final queue"],
@@ -815,7 +822,7 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
+Object.assign(COMMANDS, CORE_COMMANDS, ASSET_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 

@@ -36,7 +36,8 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     });
 
   const inspect = async (asset: string, ready: string) => {
-    await browser.open(page, "document.querySelector('.asset-tile')");
+    const side = asset === MODELLED ? "3d" : "2d";
+    await browser.open(`${page}?type=${side}`, "document.querySelector('.asset-tile')");
     await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${asset}"]').click()`);
     await browser.until(ready, `the inspector of ${asset}`, 15000);
   };

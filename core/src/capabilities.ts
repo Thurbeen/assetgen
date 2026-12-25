@@ -322,6 +322,22 @@ export const CAPABILITIES: Capability[] = [
     routes: ["POST /api/asset/link", "POST /api/asset/unlink"],
     limit: "an agent proposes the links and a person corrects them; a link is not a use, so draft ideas may be linked",
   }),
+  entry(
+    "assets.types",
+    "assets",
+    "See the 2D pictures and the 3D models apart, with a count each, and filter by kind",
+    {
+      pages: ["/assets", "/review"],
+      commands: ["asset list --type 3d --kind KIND"],
+      routes: ["GET /api/board"],
+    },
+  ),
+  entry("assets.add-model", "assets", "Add a finished .glb made elsewhere as an asset's 3D result, to review", {
+    pages: ["/assets"],
+    file: "ASSET/references/",
+    commands: ["asset add-model ASSET MODEL.glb --still RENDER.png"],
+    limit: "the files are copied, nothing is rented, and the result waits for a person like any other",
+  }),
   entry("assets.timeline", "assets", "See one asset's rounds, stages and reviews", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",

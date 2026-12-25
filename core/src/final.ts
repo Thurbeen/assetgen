@@ -7,7 +7,7 @@ import { costOf, readInstances } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
 import { refusingInWords } from "./references/create.ts";
 import { loadManifest, readReviews } from "./runner/plan.ts";
-import { readQueue, Refusal } from "./runner/queue.ts";
+import { nextBatchName, readQueue, Refusal } from "./runner/queue.ts";
 import type { Batch } from "./runner/schema.ts";
 import { briefOf as previewBriefOf, kleinAssetOf } from "./workers/klein/designs.ts";
 import { canvasOf, KLEIN_VARIANTS, type KleinAsset, kleinWorker } from "./workers/klein/index.ts";
@@ -286,11 +286,6 @@ function finalRental(model: FinalModel, assets: Batch["assets"], asWritten: bool
   return spec;
 }
 
-function nextRound(store: string): string {
-  const taken = new Set(readQueue(store).map((entry) => entry.batch.name));
-  for (let n = 1; ; n += 1) if (!taken.has(`final-${n}`)) return `final-${n}`;
-}
-
 export type FinalRequest = FinalRental & {
   project: ProjectConfig;
   sources: Source[];
@@ -298,7 +293,7 @@ export type FinalRequest = FinalRental & {
 };
 
 export function finalBatch(store: string, { project, sources, asWritten, ...rental }: FinalRequest): Batch {
-  const name = nextRound(store);
+  const name = nextBatchName(store, "final");
   const assets = refusingInWords(() => sources.map((source) => finalAsset(project, source, asWritten)));
   return parseBatch(
     {

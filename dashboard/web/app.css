@@ -460,7 +460,7 @@ span.chip {
   border-radius: 10px;
   background: var(--g1);
 }
-.segmented button {
+.segmented :is(button, a) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -475,7 +475,8 @@ span.chip {
   white-space: nowrap;
   cursor: pointer;
 }
-.segmented button[aria-pressed="true"] {
+.segmented button[aria-pressed="true"],
+.segmented a[aria-current="true"] {
   background: var(--g3);
   color: var(--text);
 }
@@ -2007,7 +2008,8 @@ details.rules ul {
     display: inline-flex;
   }
   .chip:is(button),
-  .segmented button,
+  .chip.other-side,
+  .segmented :is(button, a),
   select,
   .link-row,
   .fold > summary,
@@ -5258,8 +5260,14 @@ body:has(.rv-bar) .toasts {
   margin: 0;
   color: var(--muted);
 }
-.rv-lists {
+.rv-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 14px;
+}
+.rv-types button {
+  gap: 6px;
 }
 .rv-nothing {
   margin: 0;
@@ -5417,7 +5425,7 @@ body:has(.rv-bar) .toasts {
     flex-basis: 100%;
     margin-top: -8px;
   }
-  .rv-lists {
+  .rv-switches {
     margin-bottom: 10px;
   }
   .rv-decide {
@@ -6496,6 +6504,30 @@ body:has(.rv-bar) .toasts {
   }
 }
 
+.asset-types {
+  margin-bottom: 14px;
+}
+.segmented.asset-types a {
+  gap: 8px;
+  min-width: 84px;
+  min-height: 40px;
+  text-decoration: none;
+  font-size: 15px;
+}
+.asset-cell {
+  position: relative;
+  min-width: 0;
+}
+.other-side {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  text-decoration: none;
+}
+.add-model {
+  max-width: 100%;
+  overflow-x: auto;
+}
 .assets-bar {
   display: flex;
   flex-wrap: wrap;
@@ -8143,8 +8175,11 @@ body:has(.rv-bar) .toasts {
   }
 }
 @media (max-width: 760px) {
-  .rv-lists {
+  .rv-switches .segmented {
     width: 100%;
+  }
+  .rv-types button {
+    flex: 1;
   }
   .rv-lists button {
     flex: 1;

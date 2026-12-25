@@ -133,3 +133,8 @@ export function readQueue(store: string): QueueEntry[] {
     .map((file) => parseQueueEntry(readJson(join(queueDir(store), file)), join(queueDir(store), file)))
     .sort((a, b) => a.added_at.localeCompare(b.added_at) || a.batch.name.localeCompare(b.batch.name));
 }
+
+export function nextBatchName(store: string, prefix: string): string {
+  const taken = new Set(readQueue(store).map((entry) => entry.batch.name));
+  for (let n = 1; ; n += 1) if (!taken.has(`${prefix}-${n}`)) return `${prefix}-${n}`;
+}

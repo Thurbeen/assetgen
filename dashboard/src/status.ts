@@ -4,7 +4,9 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
+import type { ResultType } from "../../core/src/result-type.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
+import { assetList, countsByType } from "./asset-list.ts";
 import type { Config } from "./config.ts";
 import { IMAGE_REVIEW, inbox } from "./inbox.ts";
 import {
@@ -48,6 +50,7 @@ export type Status = {
   store: string;
   problems: string[];
   runner: { working: boolean; gpu_busy: boolean };
+  assets: Record<ResultType, number>;
   batches: BatchStanding[];
   running: RunningStage[];
   waiting: Waiting[];
@@ -152,6 +155,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
     store: config.store,
     problems: ["reason" in report ? [report.reason] : [], problems].flat(),
     runner: { working: runnerWorks, gpu_busy: isHeld(envVar(env, "GPU_LOCK") || GPU_LOCK_NAME) },
+    assets: countsByType(assetList(config)),
     batches,
     running: runnerWorks ? rows.filter(({ step }) => step.state === "running").map(runningStage) : [],
     waiting,
@@ -240,6 +244,7 @@ export function statusLines(found: Status, now = new Date()): string[] {
   if (lines.length === 1) lines.push(row("nothing", "runs, waits or failed"));
   if (found.runner.gpu_busy && found.running.length === 0)
     lines.push(row("gpu", "another program holds this machine's GPU"));
+  lines.push(row("assets", `${found.assets["2d"]} in 2D, ${found.assets["3d"]} in 3D`));
   const ceiling = spend.ceiling === null ? "no ceiling" : `ceiling ${usd(spend.ceiling)}`;
   const cap = spend.agent_cap === null ? "agent cap unknown" : `agent cap ${usd(spend.agent_cap)} per machine`;
   lines.push(row("spend", `rentals ${spend.rentals}, ${usd(spend.spent)} spent, ${ceiling}, ${cap}`));
