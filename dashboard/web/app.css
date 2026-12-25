@@ -7556,14 +7556,16 @@ a.line-step:hover b {
   }
   .idea-card .idea-facts {
     flex-wrap: nowrap;
+    gap: 4px;
   }
   .idea-card .state-chip {
-    padding: 0 6px;
+    padding: 0 4px;
   }
   .idea-card .state-chip::before {
     display: none;
   }
   .idea-card .idea-agent {
+    font-size: 10px;
     white-space: nowrap;
   }
   .idea-card :is(.idea-group-name, .idea-takes) {

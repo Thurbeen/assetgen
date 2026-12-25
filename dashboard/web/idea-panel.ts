@@ -33,7 +33,7 @@ const MORE = "idea-more";
 const A_LINK = /^https?:\/\//i;
 
 const refusals = new Map<string, string>();
-let moreOpenFor = "";
+let isMoreOpen = false;
 let close: () => void = () => {};
 let openIdea: () => string | null = () => null;
 let notify: (message: string, tone?: string) => void = () => {};
@@ -57,6 +57,10 @@ async function save(id: string, field: string, edit: IdeaEdit) {
   else refuse(id, field, why);
   redraw();
 }
+
+export const closeMore = () => {
+  isMoreOpen = false;
+};
 
 export function initIdeaPanel(options: {
   base: string;
@@ -89,7 +93,7 @@ export function handleIdeaPanelAction(action: string | undefined, target: HTMLEl
   else if (action === "idea-lead") void save(idea.id, "pinned", { pinned: !idea.pinned });
   else if (action === "idea-remove") void remove(idea);
   else if (action === "idea-more") {
-    moreOpenFor = moreOpenFor === idea.id ? "" : idea.id;
+    isMoreOpen = !isMoreOpen;
     redraw();
   } else return false;
   return true;
@@ -146,13 +150,12 @@ function leading(idea: Idea): string {
 }
 
 function more(idea: Idea): string {
-  const open = moreOpenFor === idea.id;
   const segment = (state: Idea["state"], label: string) =>
     `<button type="button" data-action="idea-state" data-value="${state}" aria-pressed="${idea.state === state}">${label}</button>`;
   const decisions = `<div class="idea-field"><div class="segmented" role="group" aria-label="State">${segment("draft", "Draft")}${segment("ready", "Ready")}</div><span>${idea.state === "draft" ? "New asset and the direction leave a draft out. Mark it ready to let it set the direction and feed new assets." : "The direction and new assets may draw from it."}</span>${refusal(idea, "state")}</div>
     ${leading(idea)}
     <div class="idea-field"><button type="button" class="btn ghost" data-action="idea-remove">Remove</button>${refusal(idea, "remove")}</div>`;
-  return `<button type="button" class="btn idea-more" data-action="idea-more" aria-expanded="${open}" aria-controls="${MORE}">More</button><div id="${MORE}" class="idea-decisions"${open ? "" : " hidden"}>${open ? decisions : ""}</div>`;
+  return `<button type="button" class="btn idea-more" data-action="idea-more" aria-expanded="${isMoreOpen}" aria-controls="${MORE}">More</button><div id="${MORE}" class="idea-decisions"${isMoreOpen ? "" : " hidden"}>${isMoreOpen ? decisions : ""}</div>`;
 }
 
 const standing = ({ kind, state, pinned }: Idea) =>
@@ -160,14 +163,12 @@ const standing = ({ kind, state, pinned }: Idea) =>
     .filter(Boolean)
     .join(" · ");
 
-export function ideaPanel(idea: Idea | undefined, faceOf: (idea: Idea) => string): string {
-  if (moreOpenFor !== idea?.id) moreOpenFor = "";
-  if (!idea) return "";
+export function ideaPanel(idea: Idea, face: string): string {
   return `<aside class="asset-panel idea-panel" data-idea="${esc(idea.id)}" data-keep-scroll="idea" aria-label="Idea ${esc(idea.title)}" tabindex="-1">
     <header><h2>${esc(idea.title)}</h2><code class="idea-short">${esc(idea.short)}</code><button type="button" class="btn ghost" data-action="idea-close"><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg> Close</button></header>
     <p class="idea-standing muted">${standing(idea)}</p>
     ${copyForTheChat()}
-    ${idea.kind === "text" ? "" : faceOf(idea)}
+    ${idea.kind === "text" ? "" : face}
     ${assetsFromIdea(idea)}
     ${told(idea)}
     ${more(idea)}

@@ -380,5 +380,5 @@ function newPage(
       { label: "Copy for the chat", action: "ideas-copy" },
     )}${wantedWithNoIdea("")}`;
   const open = ideaOf(openIdea());
-  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head()}${waitingLine(waiting) || `<p class="place-lead">${lead()}</p>`}${tabs("board")}${reason}<div data-keep="ideas-found">${tools()}${found()}</div></div>${ideaPanel(open, face)}`;
+  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head()}${waitingLine(waiting) || `<p class="place-lead">${lead()}</p>`}${tabs("board")}${reason}<div data-keep="ideas-found">${tools()}${found()}</div></div>${open ? ideaPanel(open, face(open)) : ""}`;
 }

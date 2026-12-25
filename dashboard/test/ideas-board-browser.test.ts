@@ -54,6 +54,13 @@ describe("the Ideas board: see what a project collects and add to it", {
       group: "Lighthouse",
       by: "art-scout",
     });
+    await addReference(few, {
+      ...ready,
+      bytes: await flatPng("#33aa55"),
+      title: "Rope coil",
+      group: "Lighthouse",
+      by: "art-scout",
+    });
     await addReference(few, { title: "Small boats only", note: "Small boats only, nothing with an engine.", by });
     for (let n = 0; n < 15; n++)
       await addReference(many, { title: `Idea ${n}`, note: `Idea number ${n}`, group: "Signs", by });
@@ -110,10 +117,10 @@ describe("the Ideas board: see what a project collects and add to it", {
         places: PLACES,
         here: "Ideas",
         sideways: false,
-        groups: ["Not grouped", "Dock props", "Lighthouse"],
-        head: "No asset yet 3",
-        states: ["Draft", "Ready", "Draft"],
-        agents: 1,
+        groups: ["Not grouped", "Dock props", "Lighthouse", "Lighthouse"],
+        head: "No asset yet 4",
+        states: ["Draft", "Ready", "Ready", "Draft"],
+        agents: 2,
       });
       assert.deepEqual(await browser.evaluate(CORAL), []);
     });
@@ -141,12 +148,15 @@ describe("the Ideas board: see what a project collects and add to it", {
       assert.match(await browser.evaluate<string>(`document.querySelector("#main .action-reason").textContent`), why);
     });
 
-  for (const width of [360, 390])
-    test(`a card an agent added keeps its state, its mark and its short name apart at ${width} px`, async () => {
+  for (const [width, title] of [360, 390].flatMap((each) => [
+    [each, "Lantern loop"] as const,
+    [each, "Rope coil"] as const,
+  ]))
+    test(`a card an agent added keeps its state, its mark and its short name apart at ${width} px: ${title}`, async () => {
       await browser.viewport({ ...PHONE, width });
       await browser.open(page("orchard"), BOARD);
       const drawn = await browser.evaluate<Record<string, boolean>>(`(() => {
-        const one = ${card("Lantern loop")};
+        const one = ${card(title)};
         const at = (part) => one.querySelector(part).getBoundingClientRect();
         const [facts, chip, agent, short] = [".idea-facts", ".state-chip", ".idea-agent", ".idea-short"].map(at);
         return { oneLine: agent.height < 20, inside: agent.right <= facts.right + 0.5, afterChip: agent.left >= chip.right, clear: short.top >= agent.bottom - 1 };

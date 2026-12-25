@@ -282,6 +282,12 @@ describe("the Ideas board: edit and organise", {
     await browser.until(`${PANEL}.querySelector("h2").textContent === "Lantern glass"`, "the first idea again");
     assert.deepEqual(await browser.evaluate(decisions), [], "More is closed again");
     await browser.clickAt(".idea-panel .idea-more");
+    await browser.evaluate(`document.querySelector('.idea-tabs a[href*="tab=direction"]').click()`);
+    await browser.until(`!${PANEL}`, "the Direction tab");
+    await browser.evaluate("history.back()");
+    await browser.until(PANEL, "the idea again");
+    assert.deepEqual(await browser.evaluate(decisions), [], "nor after another tab");
+    await browser.clickAt(".idea-panel .idea-more");
     await browser.clickAt('.idea-panel [data-action="idea-remove"]');
     await browser.confirm("the removal");
     await browser.until(`!${PANEL}`, "the panel to close");

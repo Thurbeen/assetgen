@@ -89,6 +89,7 @@ import {
   replacedText,
 } from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
+import { closeMore } from "./idea-panel.ts";
 import {
   handleRegenerateAction,
   initRegenerate,
@@ -1183,6 +1184,7 @@ let shownRoute: Route | undefined;
 const MACHINE_SECTIONS = ["gpu", "rentals"];
 let shownPath: string | undefined;
 function onRoute() {
+  closeMore();
   if (route() !== "ideas") stopWaitingForIdeas();
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
