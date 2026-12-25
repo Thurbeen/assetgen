@@ -18,16 +18,29 @@ export function keepingHashesOfUnchangedFiles<T>(read: () => T): T {
   }
 }
 
+const SETTLED_AFTER_MS = 2000;
+
+const settled = (file: Stats, at: number) => at - Math.max(file.mtimeMs, file.ctimeMs) > SETTLED_AFTER_MS;
+
+function statOf(path: string): Stats | undefined {
+  try {
+    return statSync(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
 const unchanged = (was: Kept, now: Stats) =>
   was.size === now.size && was.mtimeMs === now.mtimeMs && was.ctimeMs === now.ctimeMs && was.ino === now.ino;
 
 export function sha256OfFileSync(path: string): string | undefined {
-  const now = statSync(path, { throwIfNoEntry: false });
+  const now = statOf(path);
   if (!now) return undefined;
   const was = keeping ? kept.get(path) : undefined;
   if (was && unchanged(was, now)) return was.sha256;
   computed++;
   const sha256 = createHash("sha256").update(readFileSync(path)).digest("hex");
-  if (keeping) kept.set(path, { size: now.size, mtimeMs: now.mtimeMs, ctimeMs: now.ctimeMs, ino: now.ino, sha256 });
+  if (keeping && settled(now, Date.now()))
+    kept.set(path, { size: now.size, mtimeMs: now.mtimeMs, ctimeMs: now.ctimeMs, ino: now.ino, sha256 });
   return sha256;
 }

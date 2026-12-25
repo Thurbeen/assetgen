@@ -1,9 +1,9 @@
-import { keepingHashesOfUnchangedFiles } from "./runner/file-hash.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
+import { keepingHashesOfUnchangedFiles } from "./runner/file-hash.ts";
 import { type RecordedEvent, ranByAnotherBatch, readEvents, readLogTail } from "./runner/journal.ts";
 import {
   applyReviews,
