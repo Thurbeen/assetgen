@@ -202,7 +202,7 @@ test("while a batch runs, the watchdog does not delete its instance through anot
   );
   const runner = cliStart(world, "run");
   t.after(() => runner.child.kill("SIGKILL"));
-  await until(async () => (await shared.state()).posts.length === 1, "the first job to reach the instance");
+  await until(async () => (await shared.state()).posts.length >= 1, "the first job to reach the instance");
 
   const watchdog = cliJson<{ deleted: unknown[] }>(world, "rentals", "watchdog");
 

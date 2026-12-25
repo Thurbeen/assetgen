@@ -2761,6 +2761,9 @@ section[id] {
   justify-self: end;
   margin: 0;
 }
+.rental .paid-time {
+  grid-column: 1 / -1;
+}
 .rental.forgotten b {
   color: #ffb0ba;
 }

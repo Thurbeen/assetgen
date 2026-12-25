@@ -4,11 +4,21 @@ import { legacyAccountId, orderedAccounts } from "./rental/accounts.ts";
 import type { Starter } from "./rental/allowance.ts";
 import { billedSeconds, costOfSeconds } from "./rental/ledger.ts";
 import { readSettings as readRentalSettings } from "./rental/settings.ts";
+import { computeShare, splitOfInstance } from "./rental/utilisation.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { PIPELINE, readQueue } from "./runner/queue.ts";
 import { readJson } from "./store.ts";
 
 export type RentalState = "starting" | "running" | "deleted";
+
+export type PaidTime = {
+  startup: number;
+  model_load: number;
+  compute: number;
+  waiting: number;
+  sending: number;
+  compute_share: number;
+};
 
 export type RentalInstance = {
   name: string;
@@ -30,6 +40,7 @@ export type RentalInstance = {
   jobs: number;
   forgotten: boolean;
   transfers: { files: number; bytes: number; retries: number };
+  paid_time: PaidTime | null;
   started_by?: Starter;
 };
 
@@ -75,6 +86,22 @@ function transfersOf(raw: unknown): RentalInstance["transfers"] {
   };
 }
 
+type Lifetime = Omit<Parameters<typeof splitOfInstance>[0], "sampled">;
+
+function paidTimeOf(raw: Raw, lifetime: Lifetime, seconds: number, now: number): PaidTime | null {
+  if (!isRecord(raw.sampled)) return null;
+  const [model_load, compute, waiting] = [raw.sampled.model_load, raw.sampled.compute, raw.sampled.waiting].map(number);
+  if (!model_load && !compute && !waiting) return null;
+  const sampled = { model_load: model_load ?? 0, compute: compute ?? 0, waiting: waiting ?? 0 };
+  const { idle, ...split } = splitOfInstance({ ...lifetime, sampled }, now);
+  return {
+    ...split,
+    waiting: split.waiting + idle,
+    sending: (isRecord(raw.transfers) ? number(raw.transfers.seconds) : undefined) ?? 0,
+    compute_share: computeShare({ ...split, idle }, seconds) ?? 0,
+  };
+}
+
 function starterOf(raw: unknown): Starter | undefined {
   if (!isRecord(raw)) return undefined;
   const [who, name] = [text(raw.who), text(raw.name)];
@@ -95,7 +122,8 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     return undefined;
   if ([createdAt, runningAt, deletedAt, stopAt ?? null].some((at) => at !== null && Number.isNaN(Date.parse(at))))
     return undefined;
-  const seconds = billedSeconds({ created_at: createdAt, deleted_at: deletedAt, stop_at: stopAt }, now);
+  const billedTime = { created_at: createdAt, deleted_at: deletedAt, stop_at: stopAt };
+  const seconds = billedSeconds(billedTime, now);
   const startedBy = starterOf(raw.started_by);
   const state: RentalState = deletedAt !== null ? "deleted" : runningAt === null ? "starting" : "running";
   return {
@@ -118,6 +146,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     jobs: number(raw.jobs) ?? 0,
     forgotten: state !== "deleted" && !runningBatches.has(batch),
     transfers: transfersOf(raw.transfers),
+    paid_time: paidTimeOf(raw, { ...billedTime, running_at: runningAt }, seconds, now),
     ...(startedBy ? { started_by: startedBy } : {}),
   };
 }

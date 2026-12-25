@@ -203,6 +203,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "inputs sent out and outputs brought back that arrived cut short or changed and were made again"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "how long inputs were sent and outputs brought back, also while the card computed; absent on a record from before this was kept"
         }
       },
       "additionalProperties": false,

@@ -141,6 +141,7 @@ export type Answers = {
   say: (progress: Progress) => void;
   heard: () => void;
   allowLonger: (extraMs: number) => void;
+  rest: () => void;
   keepLog: (log: string) => void;
   lastSeen: () => string;
   end: () => void;
@@ -208,10 +209,12 @@ export function followAnswers(dir: string, pollMs: number, masked: (text: string
       show();
     },
     allowLonger,
+    rest: () => clearTimeout(silence),
     end: () => clearTimeout(silence),
   };
 }
 
+export const WAITS_TO_COME_BACK = "made on the machine; its files wait for another transfer to end";
 export const WORKS_ON_THE_JOB = "the machine has its inputs and works on the job";
 
 const MESSAGE_OF_PHASE: Record<string, string> = {
@@ -406,18 +409,19 @@ export async function sendTogether(url: string, jobs: Job[]): Promise<void> {
   await postJson(batchesUrl(url), { jobs }, () => hasAnyOf(url, jobs));
 }
 
+export const sendToMachine = (url: string, run: JobRun): Promise<void> =>
+  postJson(jobsUrl(url), run.job, () => hasAnyOf(url, [run.job], run), run);
+
 export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): Promise<JobResult> {
   const { transport } = worker;
   if (transport.kind === "in-process") return runInProcess(transport.stage, run);
   if (transport.kind === "subprocess") return runSubprocess(transport.argv, run);
-  const sent = alreadySent
-    ? Promise.resolve()
-    : postJson(jobsUrl(transport.url), run.job, () => hasAnyOf(transport.url, [run.job], run), run);
+  const sent = alreadySent ? Promise.resolve() : sendToMachine(transport.url, run);
   return sent.then(() => resultOverHttp(transport.url, transport.poll_ms ?? DEFAULT_POLL_MS, run.job, run));
 }
 
 export const TRANSFER_ATTEMPTS = 3;
-export type Transferred = { files: number; bytes: number; retries: number };
+export type Transferred = { files: number; bytes: number; retries: number; seconds: number };
 
 type Moved = { sha256: string; bytes: number } | { problem: string };
 type Broken = { broken: string; isSilent: boolean };

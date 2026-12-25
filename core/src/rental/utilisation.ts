@@ -44,7 +44,11 @@ export const splitBilledSeconds = ({
   samples: GpuSample[];
 }): Split => splitOf(billed, startupSeconds, sampledSeconds(samples));
 
-function splitOfInstance(record: RentalInstance, now: number): Split {
+type Used = Pick<RentalInstance, "created_at" | "running_at" | "deleted_at" | "sampled"> & {
+  stop_at?: string | undefined;
+};
+
+export function splitOfInstance(record: Used, now: number): Split {
   const billed = billedSeconds(record, now);
   const startup =
     record.running_at === null
@@ -52,6 +56,9 @@ function splitOfInstance(record: RentalInstance, now: number): Split {
       : Math.min(billed, (Date.parse(record.running_at) - Date.parse(record.created_at)) / 1000);
   return splitOf(billed, startup, record.sampled);
 }
+
+export const computeShare = ({ compute }: Split, billed: number): number | null =>
+  billed > 0 ? Math.min(1, compute / billed) : null;
 
 const batchPath = (store: string, batch: string) => join(rentalsDir(store), "batches", `${batch}.json`);
 
@@ -69,7 +76,8 @@ export function writeBatchRecord(store: string, batch: string, now: number): Ren
     billed_seconds: billed,
     cost: instances.reduce((sum, instance) => sum + costOf(instance, now), 0),
     split,
-    compute_share: billed > 0 ? Math.min(1, split.compute / billed) : null,
+    sending_seconds: instances.reduce((sum, { transfers }) => sum + (transfers?.seconds ?? 0), 0),
+    compute_share: computeShare(split, billed),
   };
   writeJsonAtomic(batchPath(store, batch), parse(RentalBatch, record, batchPath(store, batch)));
   return record;

@@ -158,7 +158,7 @@ async function twoBatches(t: TestContext, more: RentalSettings = {}) {
   addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 1000 }));
   addBatch(world, rentedBatch("b2", ["barrel"], { sleep_ms: 10 }));
   const run = cliStart(world, "run", "--wait-for-gpu");
-  await until(async () => (await provider.state()).posts.length === 1, "the first batch's job");
+  await until(async () => (await provider.state()).posts.length >= 1, "the first batch's job");
   return { world, provider, settings, run };
 }
 

@@ -124,10 +124,12 @@ const willBeQueued = (plan: StagePlan): boolean => plan.kind === "waiting" && !p
 
 function addTransfers(record: RentalInstance, transferred: Transferred) {
   const transfers = record.transfers ?? { files: 0, bytes: 0, retries: 0 };
+  const seconds = (transfers.seconds ?? 0) + transferred.seconds;
   record.transfers = {
     files: transfers.files + transferred.files,
     bytes: transfers.bytes + transferred.bytes,
     retries: transfers.retries + transferred.retries,
+    seconds,
   };
 }
 
@@ -1063,8 +1065,8 @@ export function openRentals({
       try {
         return await run(session.given.signal);
       } catch (error) {
-        if (session.limitReason === undefined) throw error;
-        throw new JobFailure(session.limitReason);
+        const why = session.limitReason ?? endedIn.get(idOf(group));
+        throw why === undefined ? error : new JobFailure(why);
       }
     },
 
@@ -1102,12 +1104,12 @@ export function openRentals({
     },
 
     countTransfers(group: RentedGroup, transferred: Transferred) {
-      if (transferred.files + transferred.retries === 0) return;
       const session = sessions.get(idOf(group));
       const record = session?.record ?? releasedRecords.get(idOf(group));
       if (!record) return;
       addTransfers(record, transferred);
       writeInstance(store, record);
+      if (record.deleted_at !== null) writeBatchRecord(store, record.batch, Date.now());
     },
 
     async lost(group: RentedGroup, whyUnusable?: string): Promise<string | undefined> {
@@ -1119,14 +1121,28 @@ export function openRentals({
       if (session.limitReason !== undefined) return session.limitReason;
       const status = instance === "unreachable" ? "the provider cannot be reached" : (instance?.status ?? "deleted");
       if (status === "running" && whyUnusable === undefined && (await answers(session.url))) return undefined;
-      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${whyUnusable ?? "stopped answering"}` : status}); the next run rents again and repeats only the job it was running`;
-      await release(session, "interrupted", reason);
+      const reason = `the rented instance ${session.id} was interrupted (${status === "running" ? `its worker ${whyUnusable ?? "stopped answering"}` : status}); the next run rents again and makes only what was not home yet`;
       endedIn.set(idOf(group), reason);
+      session.given.abort();
+      await release(session, "interrupted", reason);
       return reason;
     },
 
-    async settle(plans: StagePlan[], held: ReadonlySet<string>) {
+    whyEnded: (group: RentedGroup): string | undefined => endedIn.get(idOf(group)),
+
+    hasRoomFor(group: RentedGroup, jobs: number): boolean {
+      const session = sessions.get(idOf(group));
+      if (!session || stopping) return false;
+      const seconds = jobs * group.spec.seconds_per_job;
+      return (
+        Date.now() + seconds * 1000 <= oldestAt(session.record) &&
+        !overAny(ceilingsOf(group, session.account), costOfSeconds(session.record.price_per_hour, seconds))
+      );
+    },
+
+    async settle(plans: StagePlan[], held: ReadonlySet<string>, working?: RentedGroup) {
       for (const session of [...sessions.values()]) {
+        if (working && idOf(working) === idOf(session.group)) continue;
         const queued = plansOfGroup(session.group, plans).some(
           (plan) => plan.kind === "runnable" && !held.has(plan.key),
         );
@@ -1146,6 +1162,10 @@ export function openRentals({
 
     async closeAll(ended: "drained" | "stopped" = "drained") {
       stopping ||= ended === "stopped";
+      for (const session of sessions.values()) {
+        endedIn.set(idOf(session.group), ended === "stopped" ? "the runner was stopped" : "the run ended");
+        session.given.abort();
+      }
       await renting?.catch(() => undefined);
       await Promise.allSettled([...releasing]);
       const failures: unknown[] = [];

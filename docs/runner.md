@@ -32,7 +32,7 @@ Each takes `--json`. `--store` defaults to `THURCAST_STORE`.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | no job failed; jobs may still wait on an approval or on the GPU, listed under `waiting` |
-| 1 | a job failed, a batch was refused, a rented instance was refused or could not be deleted, or the store is not the runner's |
+| 1 | a job failed, a batch was refused, a rented instance was refused, was lost with work left or could not be deleted, or the store is not the runner's |
 | 2 | wrong usage, or the store is not a folder |
 | 3 | the command itself failed |
 

@@ -547,7 +547,14 @@ describe("rental spend and rental watchdog", () => {
   test("spend is shown against the ceiling, per account and per machine, with the machines not deleted on record", () => {
     const at = emptyProject();
     writeSettings(at.world, { enabled: true, ceiling: 5 });
-    recordInstances(at, [instance("old", { deleted_at: new Date().toISOString() }), instance("up", {})]);
+    recordInstances(at, [
+      instance("old", {
+        deleted_at: new Date().toISOString(),
+        sampled: { model_load: 300, compute: 1800, waiting: 100 },
+        transfers: { files: 4, bytes: 1000, retries: 0, seconds: 900 },
+      }),
+      instance("up", {}),
+    ]);
 
     const spend = answer<{ spent: number; ceiling: number; not_deleted: string[]; accounts: { spent: number }[] }>(
       at,
@@ -560,6 +567,10 @@ describe("rental spend and rental watchdog", () => {
     const said = lines(at, "rental", "spend");
     assert.match(said, /spend\s+rentals on, \$1\.20 spent of \$5\.00, \$3\.80 remains/);
     assert.match(said, /machine\s+old\s+NVIDIA GeForce RTX 4090 for b1, \$0\.60, deleted/);
+    assert.match(
+      said,
+      /old .*the card computed 50 % of 3600 s paid: start-up 100 s, load 300 s, compute 1800 s, waiting 1400 s; files moved for 900 s/,
+    );
     assert.match(said, /not deleted\s+up .*thurcast rental watchdog/);
   });
 

@@ -196,7 +196,7 @@ export function instanceRecords(world: World): {
   price_per_hour: number;
   jobs: number;
   started_by?: Starter;
-  transfers?: { files: number; bytes: number; retries: number };
+  transfers?: { files: number; bytes: number; retries: number; seconds?: number };
 }[] {
   const dir = join(world.store, "_pipeline", "rentals", "instances");
   if (!existsSync(dir)) return [];

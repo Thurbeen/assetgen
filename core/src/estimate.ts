@@ -54,7 +54,7 @@ function durationsOf(store: string): Map<string, number[]> {
   const started = new Map<string, number>();
   const durations = new Map<string, number[]>();
   for (const event of readEvents(store)) {
-    const { job_key: jobKey, batch, stage } = event.data as Record<string, unknown>;
+    const { job_key: jobKey, batch, stage, seconds } = event.data as Record<string, unknown>;
     if (typeof jobKey !== "string" || typeof batch !== "string" || typeof stage !== "string") continue;
     if (event.type === "thurcast.stage.running") started.set(jobKey, Date.parse(event.at));
     if (event.type !== "thurcast.stage.produced" || !started.has(jobKey)) continue;
@@ -63,7 +63,7 @@ function durationsOf(store: string): Map<string, number[]> {
     if (key)
       durations.set(key, [
         ...(durations.get(key) ?? []),
-        (Date.parse(event.at) - (started.get(jobKey) as number)) / 1000,
+        typeof seconds === "number" ? seconds : (Date.parse(event.at) - (started.get(jobKey) as number)) / 1000,
       ]);
     started.delete(jobKey);
   }

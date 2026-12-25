@@ -76,9 +76,9 @@ function withWhatWasReported(run: StepRun, result: JobResult | undefined): StepR
   };
 }
 
-export function ended(run: StepRun, result: JobResult | undefined): StepRun {
+export function ended(run: StepRun, result: JobResult | undefined, endedAt = new Date()): StepRun {
   if (run.started_at === undefined) return run;
-  const ended_at = new Date().toISOString();
+  const ended_at = endedAt.toISOString();
   const seconds = (Date.parse(ended_at) - Date.parse(run.started_at)) / 1000;
   const price = run.cost?.price_per_hour;
   return withWhatWasReported(

@@ -23,12 +23,12 @@ test("the worker keeps an input sent to it in the job's folder and answers its s
     job_key: JOB_KEY,
     inputs: { [NAME]: { path: `inputs/${NAME}`, sha256: createHash("sha256").update(bytes).digest("hex") } },
   } as unknown as Job;
-  const transferred: Transferred = { files: 0, bytes: 0, retries: 0 };
+  const transferred: Transferred = { files: 0, bytes: 0, retries: 0, seconds: 0 };
 
   await transferInputs(worker.url, { dir, job, holdsGpu: false, workers: {} }, 10, transferred);
 
   assert.deepEqual(readFileSync(join(onThePod, JOB_KEY, "inputs", NAME)), bytes);
-  assert.deepEqual(transferred, { files: 1, bytes: bytes.length, retries: 0 });
+  assert.deepEqual(transferred, { files: 1, bytes: bytes.length, retries: 0, seconds: 0 });
 });
 
 test("the worker refuses with 400 an input name that climbs out of the job's folder, holds a NUL or sits under a file", async () => {
