@@ -154,6 +154,9 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
+const USD_ROUNDING = 1e-6;
+const hasRisen = (from: number, to: number) => to - from > USD_ROUNDING;
+
 class OverALimit extends Error {}
 
 export type RentalsOptions = {
@@ -793,10 +796,11 @@ export function openRentals({
         const risen = await priceIn(provider).catch((error: unknown) =>
           error instanceof ProviderError ? pricePerHour : Promise.reject(error),
         );
-        if (risen > pricePerHour) {
+        if (hasRisen(pricePerHour, risen)) {
           const passed = limitPassed(account, group, jobs, name, risen);
           if (passed) throw new OverALimit(passed.why);
           record.price_per_hour = risen;
+          writeInstance(store, record);
           stopAt = stopTime();
         }
       }
@@ -868,10 +872,9 @@ export function openRentals({
       const stopTaken = isNoLaterThan(instance.stopAt, stopAt);
       if (stopTaken) record.stop_at = stopAt;
       save(record);
-      const passed =
-        record.price_per_hour > checkedPrice
-          ? limitPassed(account, group, jobs, name, record.price_per_hour)
-          : undefined;
+      const passed = hasRisen(checkedPrice, record.price_per_hour)
+        ? limitPassed(account, group, jobs, name, record.price_per_hour)
+        : undefined;
       if (passed) {
         const isGone = await removeAndConfirm(record, instance.id);
         return {

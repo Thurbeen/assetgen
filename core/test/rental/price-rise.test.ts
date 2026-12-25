@@ -4,7 +4,7 @@ import { giveGrant, grantState, type Starter } from "../../src/rental/allowance.
 import { storeSecret } from "../../src/rental/keychain.ts";
 import { silent } from "../../src/runner/events.ts";
 import { type RunReport, runQueue } from "../../src/runner/runner.ts";
-import { addBatch, idleGpu, type World } from "../runner/support.ts";
+import { addBatch, idleGpu, until, type World } from "../runner/support.ts";
 import type { FakeBehaviour } from "./fake-provider.ts";
 import {
   creations,
@@ -215,4 +215,37 @@ test("a machine over a limit that stays is said to be still there, and its recor
   assert.match(report.rentals[0]?.reason ?? "", /is not confirmed deleted and may still be billed/);
   assert.equal(instanceRecords(world)[0]?.deleted_at, null);
   assert.deepEqual((await provider.state()).posts, []);
+});
+
+test("a rise within the limits while the secrets are stored is on record, and sets the stop time, before the machine exists", async (t) => {
+  const { world, provider } = await queued(t, {
+    behaviour: { ...risesAt(SECRET, 2), create_delay_ms: 1500 },
+    settings: { ceiling: BETWEEN_THE_PRICES },
+    rental: { secrets: { HF_TOKEN: "huggingface" } },
+  });
+  fakeKeychain(t, world.env);
+  storeSecret(world.env, "huggingface", "Hugging Face token", "made-up-token");
+  const running = runAs(world, person);
+  await until(async () => creations(await provider.state()).length === 1, "the request for a machine");
+  assert.equal((await provider.state()).created.length, 0);
+  const record = present(instanceRecords(world)[0]);
+  assert.equal(record.price_per_hour, 2);
+  assert.equal((await running).ok, true);
+  const stopAt = Date.parse(String((await provider.state()).created[0]?.["stopAt"]));
+  const halfAnHour = 1_800_000;
+  assert.ok(
+    Math.abs(stopAt - Date.parse(record.created_at) - halfAnHour) < 10_000,
+    "1 USD lasts half an hour at 2 USD",
+  );
+});
+
+test("a total the provider rounds is not a rise", async (t) => {
+  const price = 0.7;
+  assert.ok(price * 3 < 2.1, "the product is a little under the rounded total");
+  const { world } = await queued(t, {
+    behaviour: { prices: { [RTX_4090]: { secure: price, community: price } } },
+    rental: { gpu_count: 3, max_price_per_hour: price },
+  });
+  const report = await runAs(world, person);
+  assert.equal(report.ok, true, JSON.stringify(report.rentals));
 });

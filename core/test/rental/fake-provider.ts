@@ -321,7 +321,7 @@ function addPod(body: Record<string, unknown>): Pod {
     status: "PROVISIONING",
     image: body["image"] as string,
     gpu: { id: gpu.id, count },
-    cost: (behaviour.prices[gpu.id]?.[cloud] ?? 0) * count,
+    cost: Number(((behaviour.prices[gpu.id]?.[cloud] ?? 0) * count).toFixed(4)),
     body,
     createdAt: new Date().toISOString(),
     startedAt: null,
