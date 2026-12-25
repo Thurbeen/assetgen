@@ -32,7 +32,8 @@ type Directions = {
   versions: Version[];
   project_style: string;
 };
-type Edited = { from: number; style: string; palette: Rules["palette"]; do: string; dont: string };
+type Fields = { style: string; palette: Rules["palette"]; do: string; dont: string };
+type Edited = Fields & { from: number; start: Rules };
 type Part = "references" | "style" | "palette" | "do" | "dont";
 
 const NEW_COLOUR = { name: "new colour", hex: "#808080" };
@@ -78,7 +79,7 @@ const linesOf = (text: string) =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-const rulesOf = ({ style, palette, do: wanted, dont }: Edited): Rules => ({
+const rulesOf = ({ style, palette, do: wanted, dont }: Fields): Rules => ({
   style: style.trim(),
   palette: palette.map(({ name, hex }) => ({ name: name.trim(), hex })),
   do: linesOf(wanted),
@@ -87,13 +88,13 @@ const rulesOf = ({ style, palette, do: wanted, dont }: Edited): Rules => ({
 
 function startEditing({ version, rules }: Version) {
   refused = "";
-  edited = {
-    from: version,
+  const fields = {
     style: rules.style,
     palette: rules.palette.map((colour) => ({ ...colour })),
     do: rules.do.join("\n"),
     dont: rules.dont.join("\n"),
   };
+  edited = { ...fields, from: version, start: rulesOf(fields) };
 }
 
 function problemWith(rules: Rules): string {
@@ -154,10 +155,7 @@ function changedRules(): Rules | undefined {
   return same ? undefined : rules;
 }
 
-function hasTyped(): boolean {
-  const start = found?.versions.find(({ version }) => version === edited?.from);
-  return edited !== undefined && JSON.stringify(rulesOf(edited)) !== JSON.stringify(start?.rules);
-}
+const hasTyped = () => edited !== undefined && JSON.stringify(rulesOf(edited)) !== JSON.stringify(edited.start);
 
 async function confirm(version: number) {
   const rules = changedRules();
