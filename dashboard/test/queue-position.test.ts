@@ -68,22 +68,24 @@ describe("the queue position and the running count", () => {
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";
 
-  test("the lane row shows n of m running, a queued step its place, and the sidebar counts it and opens History", {
+  test("the step of a path counts what runs and what is queued, a queued step its place, and the sidebar counts it and opens History", {
     skip,
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
       await browser.viewport(VIEWPORTS[0]);
-      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('[data-row=\"previews\"]')");
-      assert.match(
-        await browser.evaluate<string>(`document.querySelector('[data-row="previews"] .row-counts').textContent`),
-        /1 of 1 running/,
+      await browser.open(`${base}/p/demo/workflow`, "document.querySelector('[data-step-name=\"preview\"]')");
+      assert.deepEqual(
+        await browser.evaluate<string[]>(
+          `[...document.querySelectorAll('[data-step-name="preview"] .state-chip')].map((chip) => chip.textContent)`,
+        ),
+        ["1 running", "2 queued"],
       );
-      const counter = await browser.evaluate<string>(
-        `document.querySelector('.machine-pulse').getAttribute('aria-label')`,
+      await browser.until(
+        `/1 running/.test(document.querySelector('.machine-pulse').getAttribute('aria-label'))`,
+        "the runner's count",
       );
-      assert.match(counter, /1 running/);
-      assert.match(await browser.evaluate<string>("document.title"), /^\(1 running\) /);
+      await browser.until("/^\\(1 running\\) /.test(document.title)", "the running count in the title");
 
       await browser.evaluate(`document.querySelector('#side a[href="/p/demo/activity"]').click()`);
       await browser.until(

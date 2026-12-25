@@ -152,16 +152,6 @@ describe("the left menu, its seven places and the Review inbox", {
         "document.querySelector('main h1') && !/Loading/.test(document.querySelector('main').innerText)",
       );
       assert.deepEqual(await browser.evaluate<string[]>(words), [], path);
-      if (path !== "/pipeline") continue;
-      assert.ok(await browser.evaluate<boolean>(`!!document.querySelector('[data-action="workflow-steps"]')`));
-      await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
-      await browser.until("document.querySelector('.graph-node')", "the step view");
-      await browser.evaluate(
-        `document.querySelector('.graph-node').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      await browser.until("document.querySelector('.graph-panel')", "a step's details");
-      assert.deepEqual(await browser.evaluate<string[]>(words), [], `${path}, a step's details`);
-      await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]').click()`);
     }
   });
 

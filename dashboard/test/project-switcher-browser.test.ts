@@ -144,25 +144,6 @@ describe("the project switcher, and each project's state kept apart", {
     );
   });
 
-  test("a view chosen in one project does not follow you to another", async () => {
-    const toggle = "document.querySelector('#workflow-toggle')";
-    await browser.open(`${dashboard.base}/p/harbor/pipeline`, toggle);
-    await browser.evaluate(`localStorage.clear(); localStorage.setItem("workflow-view", "steps")`);
-    await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('.graph-node')");
-    assert.equal(await browser.evaluate<string | null>(`localStorage.getItem("workflow-view")`), null);
-    await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]').click()`);
-    await browser.open(`${dashboard.base}/p/meadow/pipeline`, toggle);
-    await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
-    await browser.until("document.querySelector('.graph-node')", "Meadow shows its steps");
-    await browser.open(`${dashboard.base}/p/harbor/pipeline`, toggle);
-    assert.equal(
-      await browser.evaluate<string>(`${toggle}.dataset.action`),
-      "workflow-steps",
-      "Harbor opens on stages",
-    );
-    await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('.graph-node')");
-  });
-
   test("Settings says which sections are this project's and which every project shares", async () => {
     await browser.open(`${dashboard.base}/p/meadow/settings#compute`, "document.querySelector('.settings-nav')");
     await browser.until(
@@ -185,7 +166,7 @@ describe("the project switcher, and each project's state kept apart", {
     );
   };
 
-  test("one count of what waits: the switcher, the Review badge, the next decision and the tab title agree", async () => {
+  test("one count of what waits: the switcher, the Review badge, the Waiting for you tile and the tab title agree", async () => {
     await browser.viewport(DESKTOP);
     const start = (await (await fetch(`${dashboard.base}/p/meadow/api/start`)).json()) as {
       projects: { id: string; states: Record<string, number> }[];
@@ -194,12 +175,12 @@ describe("the project switcher, and each project's state kept apart", {
     await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('#side .side-nav a')");
     await browser.evaluate("localStorage.clear()");
     await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('#side .side-nav a')");
-    await browser.until("document.querySelector('.next-decision .btn')", "the next decision", 20000);
-    const shown = await browser.evaluate<{ badge: string; next: string; title: string }>(
-      `({ badge: document.querySelector('#side .side-nav a[href$="/review"] .count')?.textContent ?? "", next: document.querySelector('.next-decision .btn').textContent.trim(), title: document.title })`,
+    await browser.until("document.querySelector('[data-tile=\"waiting\"]')", "the Waiting for you tile", 20000);
+    const shown = await browser.evaluate<{ badge: string; tile: string; title: string }>(
+      `({ badge: document.querySelector('#side .side-nav a[href$="/review"] .count')?.textContent ?? "", tile: document.querySelector('[data-tile="waiting"] b').textContent.trim(), title: document.title })`,
     );
     assert.equal(shown.badge, "4");
-    assert.equal(shown.next, "Review 4");
+    assert.equal(shown.tile, "4");
     assert.match(shown.title, /^\(4 waiting for you\) /);
     await browser.evaluate(`document.querySelector('${switcher} summary').click()`);
     await browser.until(

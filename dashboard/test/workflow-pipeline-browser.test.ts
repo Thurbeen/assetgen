@@ -16,7 +16,7 @@ const writeJson = (path: string, data: unknown) => {
 };
 
 type Stage = { id: string; label: string; kind: string; step_kind?: string; board?: boolean };
-type Drawn = { label: string; icon: string; gate: boolean };
+type Drawn = { label: string; icon: string };
 
 const ICONS: Record<string, string> = {
   "image-generator": "image",
@@ -35,13 +35,11 @@ const expected = (stages: Stage[]): Drawn[] =>
     .map((stage) => ({
       label: stage.label,
       icon: stage.kind === "gate" ? "shield-check" : stage.step_kind ? (ICONS[stage.step_kind] as string) : "workflow",
-      gate: stage.kind === "gate",
     }));
 
-const drawn = (cells: string, label: string) => `[...document.querySelectorAll('${cells}')].map((cell) => ({
-  label: (cell.querySelector('${label}')?.textContent ?? '').trim(),
+const DRAWN = `[...document.querySelectorAll('.recipe li')].map((cell) => ({
+  label: (cell.querySelector('b')?.textContent ?? '').trim(),
   icon: (cell.querySelector('svg.stage-ic use')?.getAttribute('href') ?? '').split('#')[1] ?? '',
-  gate: cell.classList.contains('is-gate'),
 }))`;
 
 describe("every page draws the configured pipeline", {
@@ -70,7 +68,7 @@ describe("every page draws the configured pipeline", {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("a stage added, renamed, re-kinded and a gate moved in Settings show the same on the Pipeline page", async () => {
+  test("a stage added, renamed, re-kinded and a gate moved in Settings show the same in the recipe of the Pipeline page", async () => {
     await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
     const edit = (stage: string, field: string, value: string) =>
       browser.evaluate(`(() => {
@@ -105,16 +103,22 @@ describe("every page draws the configured pipeline", {
     assert.equal(want[0]?.label, "Quick sketches");
     assert.ok(want.some((stage) => stage.label === "Texture generator"));
 
-    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple [data-row]')");
-    assert.deepEqual(await browser.evaluate<Drawn[]>(drawn(".workflow-simple [data-row]", ".row-label")), want);
+    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.recipe li')");
+    assert.deepEqual(await browser.evaluate<Drawn[]>(DRAWN), want);
   });
 
-  test("the workflow page names each stage's compute, gate and storage", async () => {
-    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple [data-row]')");
-    const meta = await browser.evaluate<Record<string, string>>(
-      `Object.fromEntries([...document.querySelectorAll('.workflow-simple [data-row]')].map((row) => [row.dataset.row, row.querySelector('.row-meta')?.textContent ?? '']))`,
+  test("the recipe names who decides each gate and where each stage runs", async () => {
+    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.recipe li')");
+    const stages = await browser.evaluate<string[]>(
+      `[...document.querySelectorAll('.recipe li')].map((stage) => stage.textContent)`,
     );
-    assert.match(meta["gate-1"] ?? "", /owner/);
-    assert.match(meta["batch-a"] ?? "", /rented GPU/);
+    assert.ok(
+      stages.some((stage) => /^\s*Gate 1.*the owner decides/.test(stage)),
+      stages.join(" | "),
+    );
+    assert.ok(
+      stages.some((stage) => /^\s*Batch A.*rented GPU/.test(stage)),
+      stages.join(" | "),
+    );
   });
 });

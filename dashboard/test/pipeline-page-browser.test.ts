@@ -12,7 +12,7 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 const ASSETS = ["kettle", "stool", "anvil", "bucket", "easel"];
-const STATIONS = "document.querySelector('.station [data-action=\"stage-pick\"]')";
+type Coral = { control: boolean; tile: string; text: string };
 
 const VISIBLE = `(e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none" && !e.closest("[hidden]") && !e.closest(".sr-only") && !e.closest("details:not([open]) > :not(summary)"); }`;
 const CORAL = `(() => {
@@ -26,10 +26,10 @@ const CORAL = `(() => {
   const wears = (e) => { const s = getComputedStyle(e); return s.backgroundColor === tone || (s.color === tone && ownText(e)) || (s.borderTopColor === tone && parseFloat(s.borderTopWidth) > 0); };
   const coral = [...document.querySelectorAll("body *")].filter(visible).filter(wears);
   return coral.filter((e) => !coral.some((outer) => outer !== e && outer.contains(e)))
-    .map((e) => ({ control: e.matches("a, button, summary, input"), card: Boolean(e.closest(".next-decision")), text: e.textContent.trim() }));
+    .map((e) => ({ control: e.matches("a, button, summary, input"), tile: e.dataset.tile ?? "", text: e.textContent.trim() }));
 })()`;
 
-describe("the Pipeline page: stations with pictures, one next decision and the stage panel", {
+describe("the Pipeline page: one main action, and the stages edited in Settings", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let browser: Browser;
@@ -68,96 +68,61 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
     dashboard?.server.kill();
   });
 
-  test("every station that holds assets shows their pictures", async () => {
-    await browser.viewport(DESKTOP);
-    await browser.open(page, "document.querySelector('.station img')");
-    const stations = await browser.evaluate<{ assets: number; pictures: number }[]>(
-      `[...document.querySelectorAll('.station')].map((s) => ({ assets: Number(s.dataset.assets), pictures: s.querySelectorAll('.station-pics .pic').length }))`,
-    );
-    assert.ok(stations.length >= 2, JSON.stringify(stations));
-    assert.ok(
-      stations.some((s) => s.assets > 0),
-      JSON.stringify(stations),
-    );
-    for (const s of stations) assert.equal(s.pictures > 0, s.assets > 0, JSON.stringify(stations));
-  });
-
-  test("the one coral control is the next decision's, and the header holds no filled button", async () => {
+  test("the Waiting for you tile is the one coral control while something waits", async () => {
     for (const viewport of [DESKTOP, PHONE]) {
       await browser.viewport(viewport);
-      await browser.open(page, "document.querySelector('.next-decision .pic img')");
-      const coral = await browser.evaluate<{ control: boolean; card: boolean; text: string }[]>(CORAL);
-      assert.equal(coral.length, 1, `${viewport.name}: ${JSON.stringify(coral)}`);
-      assert.ok(coral[0]?.control && coral[0].card, `${viewport.name}: ${JSON.stringify(coral)}`);
-      assert.match(coral[0]?.text ?? "", /^Review 5/);
-      assert.match(
-        await browser.evaluate<string>(`document.querySelector('.next-decision h2').textContent`),
-        new RegExp(`^(${ASSETS.join("|")})$`),
+      await browser.open(page, "document.querySelector('.path-batch')");
+      const coral = await browser.evaluate<Coral[]>(CORAL);
+      assert.deepEqual(
+        coral.map(({ control, tile }) => [control, tile]),
+        [[true, "waiting"]],
+        viewport.name,
       );
     }
   });
 
   test("with nothing waiting, Start a run is the one coral control", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(
-      `${dashboard.base}/p/quiet/pipeline`,
-      "document.querySelector('.next-decision.is-quiet')?.textContent.includes('Nothing waits')",
-    );
-    const coral = await browser.evaluate<{ control: boolean; card: boolean; text: string }[]>(CORAL);
+    await browser.open(`${dashboard.base}/p/quiet/pipeline`, "document.querySelector('.path-tiles')");
+    const coral = await browser.evaluate<Coral[]>(CORAL);
     assert.deepEqual(
-      coral.map((c) => [c.control, c.text]),
+      coral.map(({ control, text }) => [control, text]),
       [[true, "Start a run"]],
     );
   });
 
-  test("Start a run, Show steps and Edit stages stay reachable from the header", async () => {
+  test("Start a run and Edit stages are in the header, and the removed controls are gone", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page, STATIONS);
-    const reachable = await browser.evaluate<string[]>(
-      `['[data-action="start-run"]', '#workflow-toggle', 'a[href$="/settings/pipeline"]'].filter((s) => document.querySelector(s))`,
-    );
-    assert.equal(reachable.length, 3, JSON.stringify(reachable));
+    await browser.open(page, "document.querySelector('.path-batch')");
+    const tools = await browser.evaluate<string>(`document.querySelector('.workflow-tools').innerText`);
+    assert.match(tools, /Edit stages/);
+    assert.match(tools, /Start a run/);
+    const text = await browser.evaluate<string>(`document.querySelector('main').innerText`);
+    assert.doesNotMatch(text, /Show steps|Your next decision|Finished/);
   });
 
-  for (const viewport of [DESKTOP, PHONE])
-    test(`a selected station opens the stage panel on the first screen at ${viewport.name} size`, async () => {
-      await browser.viewport(viewport);
-      await browser.open(page, STATIONS);
-      assert.equal(await browser.evaluate<number>(`document.querySelectorAll('.stage-panel').length`), 0);
-      await browser.evaluate(
-        `document.querySelector('.station[data-assets]:not([data-assets="0"]) [data-action="stage-pick"]').click()`,
-      );
-      await browser.until(`document.querySelector('.stage-panel')`, "the stage panel");
-      const panel = await browser.evaluate<{
-        top: number;
-        answers: string[];
-        here: number;
-        folds: string[];
-        save: string;
-        url: string;
-      }>(`(() => {
-        const panel = document.querySelector('.stage-panel');
-        return {
-          top: panel.getBoundingClientRect().top,
-          answers: [...panel.querySelectorAll('[data-card] .stage-answer-q')].map((q) => q.textContent.trim()),
-          here: panel.querySelectorAll('.stage-here a[href*="/activity?run="] .pic img').length,
-          folds: [...panel.querySelectorAll('details > summary')].map((s) => s.textContent.trim()),
-          save: panel.querySelector('.stage-save button')?.textContent.trim() ?? '',
-          url: location.search,
-        };
-      })()`);
-      assert.ok(panel.top < viewport.height - 120, `the panel starts at ${panel.top}px`);
-      assert.deepEqual(panel.answers, ["What it does", "Where it runs", "Who decides", "Where it lands"]);
-      assert.ok(panel.here > 0, "here now shows pictures");
-      assert.deepEqual(panel.folds, ["Limits and routing", "For agents: file, command, route"]);
-      assert.equal(panel.save, "Nothing to save yet");
-      assert.match(panel.url, /[?&]stage=/);
-      await browser.evaluate(`document.querySelector('.stage-panel [data-action="stage-close"]').click()`);
-      await browser.until(
-        `!document.querySelector('.stage-panel') && !location.search.includes('stage=')`,
-        "a closed panel",
-      );
+  test("a version saved elsewhere while the Pipeline page is open is the one Settings edits", async () => {
+    const api = `${dashboard.base}/p/quiet/api/pipeline`;
+    await browser.viewport(DESKTOP);
+    await browser.open(`${dashboard.base}/p/quiet/pipeline`, "document.querySelector('.recipe')");
+    const saved = (await (await fetch(api)).json()) as { version: number; pipeline: { stages: { label: string }[] } };
+    const [first] = saved.pipeline.stages;
+    assert.ok(first);
+    first.label = "Quick sketches";
+    const res = await fetch(api, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: dashboard.base },
+      body: JSON.stringify({ pipeline: saved.pipeline, base: saved.version }),
     });
+    assert.equal(res.status, 200, await res.text());
+    await browser.until(
+      `document.querySelector('.recipe').textContent.includes("Quick sketches")`,
+      "the version saved elsewhere",
+      20_000,
+    );
+    await browser.evaluate(`document.querySelector('.workflow-tools a[href$="/settings/pipeline"]').click()`);
+    await browser.until(`document.querySelector('.pl-name b')?.textContent.includes("Quick sketches")`, "its editor");
+  });
 
   test("removing a stage in Settings goes through a row menu named after the stage", async () => {
     await browser.viewport(DESKTOP);

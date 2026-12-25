@@ -177,7 +177,10 @@ export const ProjectConfig = Type.Object(
             ),
           ),
         },
-        { ...closed, description: "the stages and user gates the dashboard's Pipeline page shows" },
+        {
+          ...closed,
+          description: "the stages and user gates of a project without `pipeline`, which become its recipe",
+        },
       ),
     ),
   },

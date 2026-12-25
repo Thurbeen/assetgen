@@ -108,8 +108,7 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
             "every film thumbnail stays a 44 px touch target",
           );
         }
-        if (path === "/pipeline")
-          await browser.until("document.querySelectorAll('.next-minis .pic').length > 1", "the next decision's views");
+        if (path === "/pipeline") await browser.until("document.querySelector('.path-batch')", "the batches of a path");
         await browser.until("document.querySelector('.machine-pulse')", "the machine dot");
         for (const item of await browser.evaluate<string[]>(pastTheRightEdge(phone.width)))
           cut.push(`${path}: ${item}`);

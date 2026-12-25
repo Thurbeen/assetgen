@@ -288,15 +288,18 @@ describe("the Agents page", {
     rmSync(settings);
   });
 
-  test("an agent chip on its pipeline stage links to the Agents page", async () => {
-    await browser.open(
-      `${readOnly.base}/pipeline`,
-      `document.querySelector('.stage-row[data-row="batch-a"] .agent-chip')`,
-    );
-    const href = await browser.evaluate<string>(
-      `document.querySelector('.stage-row[data-row="batch-a"] .agent-chip').getAttribute("href")`,
-    );
-    assert.match(href, /\/agents\?task=views-fixer$/);
+  test("an agent at work on a stage of the recipe is named there, with a link to the Agents page", async () => {
+    const chip = `document.querySelector('.recipe .agent-chip[href$="task=views-fixer"]')`;
+    await browser.open(`${readOnly.base}/pipeline`, chip);
+    assert.equal(await browser.evaluate<string>(`${chip}.textContent.trim()`), "by views-fixer");
+    assert.match(await browser.evaluate<string>(`${chip}.getAttribute("href")`), /\/agents\?task=views-fixer$/);
+  });
+
+  test("the stage on an agent's card opens the recipe at that stage", async () => {
+    const link = `document.querySelector('a[href*="/pipeline#stage-"]')`;
+    await browser.open(`${readOnly.base}/agents?task=views-fixer`, link);
+    await browser.evaluate(`${link}.click()`);
+    await browser.until(`document.querySelector('.recipe[open] [id="' + location.hash.slice(1) + '"]')`, "the stage");
   });
 
   test("with terminal_input on, a line typed in the field reaches the session", async () => {
