@@ -122,6 +122,8 @@ function singleViewOf(round: string): string | undefined {
 
 type View = { round: string; path: string; sha: string };
 
+const WHOLE_SUBJECT_FILES = ["concept.png", "final.png"];
+
 function roundCandidates(
   config: Config,
   asset: string,
@@ -138,7 +140,7 @@ function roundCandidates(
     const view = viewOfFile(basename(file));
     if (view && (!single || view === single)) add(view, file);
   }
-  for (const file of onDisk.filter((f) => basename(f) === "concept.png")) add(single ?? "front", file);
+  for (const file of onDisk.filter((f) => WHOLE_SUBJECT_FILES.includes(basename(f)))) add(single ?? "front", file);
   return candidates;
 }
 
