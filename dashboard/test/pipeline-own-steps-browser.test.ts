@@ -76,8 +76,8 @@ describe("steps the project's pipeline does not list, in a browser", {
     browser = await Browser.launch(chromium as string);
   });
 
-  after(() => {
-    browser?.close();
+  after(async () => {
+    await browser?.close();
     server?.kill();
   });
 
@@ -99,7 +99,7 @@ describe("steps the project's pipeline does not list, in a browser", {
       assert.deepEqual(
         rows.slice(0, 4).map((row) => row.label),
         ["final", "carve-seed-1", "mould-seed-1", "Previews"],
-        "the steps that ran come before the stages that are only planned",
+        "the steps the pipeline does not list come first",
       );
       const page = await browser.evaluate<string>("document.body.innerText");
       assert.doesNotMatch(page, /outside the pipeline/i);

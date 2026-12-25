@@ -276,4 +276,15 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     assert.deepEqual([preview?.counts.running, preview?.percent], [1, 75]);
     assert.equal(node("preview")?.percent, undefined);
   });
+
+  test("a stage no lane names runs on a rental when its batch places it there", () => {
+    const report = stepsReport(world.store);
+    const unlisted = { lanes: [], gates: [] };
+    const at = () => workflowGraph(report, unlisted).nodes.find((n) => n.id === "preview");
+    assert.deepEqual([at()?.kind, at()?.runs, at()?.lane], ["stage", "local", null]);
+    const step = report.assets.find((a) => a.id === "kettle")?.runs[0]?.steps.find((s) => s.stage === "preview");
+    assert.ok(step);
+    Object.assign(step, { placement: "rented" });
+    assert.deepEqual([at()?.kind, at()?.runs], ["rented batch", "rental"]);
+  });
 });

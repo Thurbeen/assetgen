@@ -4868,7 +4868,7 @@ function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
   for (const node of report.nodes) {
     const own = node.kind === "user gate" ? node.gate : node.lane?.id;
     const stage = own ? visibleAtOrBefore(own) : undefined;
-    const key = stage?.id ?? `outside:${node.lane?.id ?? node.id}`;
+    const key = stage?.id ?? (node.lane ? `outside:${node.lane.id}` : `outside:step:${node.id}`);
     const row = rows.get(key) ?? {
       stage: {
         id: key,
@@ -4890,7 +4890,8 @@ function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
   const drawn = [...rows.values()].filter(
     (row) => shown.includes(row.stage) || row.nodes.some((node) => !node.planned),
   );
-  return [...drawn.filter((row) => !shown.includes(row.stage)), ...drawn.filter((row) => shown.includes(row.stage))];
+  const ownStep = (row: StageRow) => row.stage.id.startsWith("outside:step:");
+  return [...drawn.filter(ownStep), ...drawn.filter((row) => !ownStep(row))];
 }
 
 const countsOf = (row: StageRow) =>
