@@ -1,6 +1,6 @@
 import { ICONS, type IconKey } from "./icons.ts";
 import { esc } from "./labels.ts";
-import { type Look, type ModelFacts, type Part, type PixelSize, type Surface, shownSurface } from "./model-look.ts";
+import { type Look, type ModelFacts, type Part, type Surface, shownSurface } from "./model-look.ts";
 
 export const MODEL_VIEWS = {
   Front: [0, 0, 1],
@@ -38,7 +38,7 @@ const SURFACES: Record<Surface, { key: string; label: string; shows: string }> =
 const LINES_KEY = "5";
 
 export function lookOfKey(key: string, look: Look): Partial<Look> | undefined {
-  if (key === LINES_KEY) return { triangleLines: !look.triangleLines };
+  if (key === LINES_KEY) return look.surface === "mesh" ? undefined : { triangleLines: !look.triangleLines };
   const surface = (Object.keys(SURFACES) as Surface[]).find((each) => SURFACES[each].key === key);
   return surface && { surface };
 }
@@ -54,7 +54,8 @@ const MEGABYTE = 1_000_000;
 const fileSize = (bytes: number) =>
   bytes < MEGABYTE ? `${(bytes / KILOBYTE).toFixed(1)} kB` : `${(bytes / MEGABYTE).toFixed(1)} MB`;
 
-function texturesFact(textures: PixelSize[]): string {
+function texturesFact({ textures, unreadTextures }: ModelFacts): string {
+  if (unreadTextures) return `${counted(unreadTextures, "texture")} that cannot be read`;
   const sizes = new Set(textures.map(({ width, height }) => `${width} × ${height}`));
   return [listed(textures.length, "texture"), ...(sizes.size ? [`${[...sizes].join(" and ")} px`] : [])].join(", ");
 }
@@ -64,7 +65,7 @@ export const factsOf = (facts: ModelFacts): string[] => [
   counted(facts.vertices, "vertex", "vertices"),
   counted(facts.meshes, "mesh", "meshes"),
   listed(facts.materials, "material"),
-  texturesFact(facts.textures),
+  texturesFact(facts),
   listed(facts.bones, "bone"),
   listed(facts.clips.length, "animation"),
   `${metres(facts.size.width)} × ${metres(facts.size.height)} × ${metres(facts.size.depth)} m, wide × high × deep`,

@@ -11,6 +11,7 @@ export type PixelSize = { width: number; height: number };
 export type ModelFile = {
   bytes: number;
   clips: string[];
+  unreadTextures: number;
   materialInFile(material: Three.Material): number | undefined;
 };
 export type ModelFacts = {
@@ -19,6 +20,7 @@ export type ModelFacts = {
   meshes: number;
   materials: number;
   textures: PixelSize[];
+  unreadTextures: number;
   bones: number;
   clips: string[];
   size: { width: number; height: number; depth: number };
@@ -39,11 +41,20 @@ const listOf = <Item>(items: Item | Item[]) => (Array.isArray(items) ? items : [
 const isMesh = (node: Three.Object3D): node is Three.Mesh => (node as Three.Mesh).isMesh;
 const isSkinned = (mesh: Three.Mesh): mesh is Three.SkinnedMesh => (mesh as Three.SkinnedMesh).isSkinnedMesh;
 
-const copiesOf = (mesh: Three.Mesh) =>
-  (mesh as Three.InstancedMesh).isInstancedMesh ? (mesh as Three.InstancedMesh).count : 1;
+const isInstanced = (mesh: Three.Mesh): mesh is Three.InstancedMesh => (mesh as Three.InstancedMesh).isInstancedMesh;
+
+const copiesOf = (mesh: Three.Mesh) => (isInstanced(mesh) ? mesh.count : 1);
 const trianglesOf = (mesh: Three.Mesh) =>
   (copiesOf(mesh) * (mesh.geometry.index ?? mesh.geometry.getAttribute("position")).count) / 3;
-const verticesOf = (mesh: Three.Mesh) => copiesOf(mesh) * mesh.geometry.getAttribute("position").count;
+
+function verticesOf(mesh: Three.Mesh): number {
+  const { index } = mesh.geometry;
+  const stored = mesh.geometry.getAttribute("position").count;
+  if (!index) return copiesOf(mesh) * stored;
+  const isDrawn = new Uint8Array(stored);
+  for (let corner = 0; corner < index.count; corner += 1) isDrawn[index.getX(corner)] = 1;
+  return copiesOf(mesh) * isDrawn.reduce((sum, drawn) => sum + drawn, 0);
+}
 
 function texturesOf(three: ThreeModule, materials: Three.Material[]): PixelSize[] {
   const used = materials.flatMap((material) =>
@@ -69,6 +80,7 @@ export function readModel(three: ThreeModule, root: Three.Object3D, file: ModelF
     meshes: meshes.reduce((sum, mesh) => sum + copiesOf(mesh), 0),
     materials: new Set(inFile).size,
     textures: texturesOf(three, materials),
+    unreadTextures: file.unreadTextures,
     bones: new Set(meshes.flatMap((mesh) => (isSkinned(mesh) ? mesh.skeleton.bones : []))).size,
     clips: file.clips,
     size: { width, height, depth },
@@ -133,10 +145,21 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
     return overlay;
   };
 
+  const instancedLines = (mesh: Three.InstancedMesh) => {
+    const overlay = new three.InstancedMesh(mesh.geometry, lines, mesh.count);
+    overlay.instanceMatrix = mesh.instanceMatrix;
+    return overlay;
+  };
+
+  const linesOf = (mesh: Three.Mesh) => {
+    if (isSkinned(mesh)) return skinnedLines(mesh);
+    return isInstanced(mesh) ? instancedLines(mesh) : new three.Mesh(mesh.geometry, lines);
+  };
+
   const overlayOf = (mesh: Three.Mesh) => {
     const known = overlays.get(mesh);
     if (known) return known;
-    const overlay = isSkinned(mesh) ? skinnedLines(mesh) : new three.Mesh(mesh.geometry, lines);
+    const overlay = linesOf(mesh);
     overlay.morphTargetInfluences = mesh.morphTargetInfluences;
     overlay.renderOrder = 1;
     mesh.add(overlay);

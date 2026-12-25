@@ -4,7 +4,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { writeCubeUsedTwice, writeRiggedModel } from "../../core/test/mesh/rigged.ts";
-import { scratchFolder, writePng } from "../../core/test/mesh/shapes.ts";
+import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { answer, emptyProject, fileOf } from "./command-support.ts";
@@ -18,6 +18,7 @@ const PICTURES = Array.from({ length: 30 }, (_, n) => `poster-${String(n).padSta
 const MIDDLE = PICTURES[20] as string;
 const RIGGED = "desk-robot";
 const TWICE = "twin-crates";
+const SPOILT = "worn-crate";
 
 const ASSET = "document.querySelector('.asset-view')";
 const TILE = "document.querySelector('.asset-tile img')";
@@ -44,7 +45,11 @@ describe("Assets: an opened asset gets the whole window", {
     const at = emptyProject();
     const folder = scratchFolder();
     const still = writePng(folder, "still", 64, 48, (x, y) => [200, x * 4, y * 4, 255]);
-    const files = { [RIGGED]: await writeRiggedModel(folder), [TWICE]: await writeCubeUsedTwice(folder) };
+    const files = {
+      [RIGGED]: await writeRiggedModel(folder),
+      [TWICE]: await writeCubeUsedTwice(folder),
+      [SPOILT]: await writeGlb(folder, "spoilt", [{ ...cube(), baseColourPng: new Uint8Array(64) }]),
+    };
     const models = Object.entries(files).map(([id, model]) => ({
       id,
       kind: "prop",
@@ -234,4 +239,73 @@ describe("Assets: an opened asset gets the whole window", {
       await browser.key("1");
     });
   }
+
+  const FOCUSED_IN = "Boolean(document.activeElement.closest('.asset-view'))";
+
+  test("an address that opens no asset leaves the page usable", async () => {
+    await browser.viewport(DESKTOP);
+    const empty = emptyProject();
+    const other = await startDashboard(["--config", empty.config]);
+    try {
+      await browser.open(`${other.base}/p/demo/assets?asset=nothing`, "document.querySelector('.main .empty-state')");
+      assert.equal(await browser.evaluate("document.querySelectorAll('[inert]').length"), 0);
+    } finally {
+      other.server.kill();
+    }
+  });
+
+  test("the keys go on after a part is hidden, and key 5 leaves the switch alone while only the mesh shows", async () => {
+    await browser.open(`${assets}?type=3d&asset=${RIGGED}`, LOADED);
+    const lines = "document.querySelector('[data-mv=triangleLines]')";
+    await browser.key("4");
+    await browser.key("5");
+    await browser.key("1");
+    assert.equal(await browser.evaluate(`${lines}.getAttribute('aria-pressed')`), "false");
+    await click("document.querySelector('.mv-more summary')");
+    await browser.evaluate(
+      "(() => { const part = document.querySelector('.mv-part input'); part.focus(); part.click(); })()",
+    );
+    await browser.key("j");
+    await browser.until(`${NAME} === "${TWICE}"`, "the next asset");
+    await browser.evaluate("document.querySelector('.mv-more summary')?.click()");
+  });
+
+  test("the focus is in the asset after a direct link, and stays on Next after it is pressed", async () => {
+    await browser.open(`${assets}?asset=${PICTURES[0]}`, PICTURE);
+    assert.ok(await browser.evaluate(FOCUSED_IN), "after a direct link");
+    await browser.evaluate(`${labelled("Next asset")}.focus()`);
+    await browser.key("Enter");
+    await browser.until(`${NAME} === "${PICTURES[1]}"`, "the next asset");
+    assert.equal(await browser.evaluate("document.activeElement.dataset.go"), "next");
+  });
+
+  test("closing twice at once goes back to the list only", async () => {
+    await browser.open(`${dashboard.base}/p/demo/pipeline`, "document.querySelector('#side a[href$=\"/assets\"]')");
+    await click("document.querySelector('#side a[href$=\"/assets\"]')");
+    await browser.until(TILE, "the list");
+    await click(`document.querySelector('.asset-tile[data-asset="${PICTURES[0]}"]')`);
+    await browser.until(PICTURE, "the asset");
+    await browser.evaluate(
+      "(() => { const close = document.querySelector('.asset-view .crumb a'); close.click(); close.click(); })()",
+    );
+    await browser.until(`!${ASSET}`, "the list again");
+    await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+    assert.ok(await browser.evaluate("location.pathname.endsWith('/assets')"));
+  });
+
+  test("a texture that cannot be read is said, not left out", async () => {
+    await browser.open(`${assets}?type=3d&asset=${SPOILT}`, LOADED);
+    assert.equal((await browser.evaluate<string[]>(FACTS))[4], "1 texture that cannot be read");
+  });
+
+  test("on a phone held sideways every view has its whole name", async () => {
+    await browser.viewport(viewportOf("landscape-667"));
+    await browser.open(`${assets}?type=3d&asset=${RIGGED}`, LOADED);
+    assert.ok(
+      await browser.evaluate(
+        "[...document.querySelectorAll('.mv-surface button')].every((view) => view.getBoundingClientRect().right <= document.querySelector('.mv-tools').getBoundingClientRect().right)",
+      ),
+    );
+    await browser.viewport(DESKTOP);
+  });
 });

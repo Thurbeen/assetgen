@@ -6989,7 +6989,7 @@ html:has(.asset-view) {
 .asset-view .asset-details[hidden] {
   display: none;
 }
-@media (min-width: 761px) {
+@media (min-width: 761px) and (min-height: 501px) {
   .asset-view .mv-facts {
     position: absolute;
     top: 14px;
@@ -7043,6 +7043,10 @@ html:has(.asset-view) {
   .asset-view .mv-tools {
     align-content: start;
     max-height: none;
+  }
+  .asset-view .mv-surface {
+    flex-wrap: wrap;
+    overflow: visible;
   }
 }
 .asset-panel .asset-stages {

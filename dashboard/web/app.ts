@@ -91,6 +91,7 @@ import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { NEXT_IN_RECIPE, shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
+import { isTyping } from "./typing.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
@@ -836,7 +837,9 @@ type HistoryMark = { openedFromList?: true } | null;
 
 function goTo(path: string, wasOpen: string | null) {
   const target = new URL(path, location.href);
-  const opens = target.pathname === location.pathname && target.searchParams.has("asset");
+  const { pathname, searchParams } = target;
+  const isReview = searchParams.get("filter") === "all";
+  const opens = pathname === location.pathname && searchParams.has("asset") && !isReview;
   if (wasOpen !== null && opens) return history.replaceState(history.state, "", path);
   const mark: HistoryMark = opens && onAssetGrid() ? { openedFromList: true } : null;
   history.pushState(mark, "", path);
@@ -856,22 +859,29 @@ function navigate(path: string) {
   (panel ?? regions.main).focus({ preventScroll: true });
 }
 
+let isGoingBack = false;
+
 function closeAsset() {
-  if ((history.state as HistoryMark)?.openedFromList) history.back();
-  else navigate(assetHref(undefined, "gallery"));
+  if (isGoingBack) return;
+  if (!(history.state as HistoryMark)?.openedFromList) return navigate(assetHref(undefined, "gallery"));
+  isGoingBack = true;
+  history.back();
 }
 
 let shownAsset: string | null = null;
 
-function backOnTile() {
+function followFocus() {
   const left = shownAsset;
-  shownAsset = galleryAsset();
-  if (left === null || shownAsset !== null || !onAssetGrid()) return;
-  document.querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(left)}"]`)?.focus({ preventScroll: true });
+  const opened = document.querySelector<HTMLElement>(".asset-view");
+  shownAsset = opened && galleryAsset();
+  if (opened && left === null) return opened.focus({ preventScroll: true });
+  if (left === null || opened || !onAssetGrid()) return;
+  const tile = document.querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(left)}"]`);
+  (tile ?? regions.main).focus({ preventScroll: true });
 }
 
 function coverList() {
-  const isOpen = galleryAsset() !== null;
+  const isOpen = regions.main.querySelector(".asset-view") !== null;
   regions.side.inert = isOpen;
   regions.bar.inert = isOpen;
   if (!onAssetGrid()) return;
@@ -1077,7 +1087,6 @@ function onRoute() {
   }
   const loaded = load().catch((error) => toast(String(error), "error"));
   render();
-  backOnTile();
   return loaded;
 }
 
@@ -1286,6 +1295,7 @@ const FOCUS_KEYS = [
 function focusSelector(el: Element): string | undefined {
   if (el.id) return `#${CSS.escape(el.id)}`;
   const quoted = (value: string) => value.replace(/["\\]/g, "\\$&");
+  if (el instanceof HTMLElement && el.dataset.go) return `[data-go="${el.dataset.go}"]`;
   const keys = FOCUS_KEYS.filter((k) => el.hasAttribute(k));
   return keys.length
     ? el.tagName.toLowerCase() + keys.map((k) => `[${k}="${quoted(el.getAttribute(k) ?? "")}"]`).join("")
@@ -1511,6 +1521,7 @@ function render() {
   const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
   patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
   coverList();
+  followFocus();
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
@@ -3772,7 +3783,7 @@ document.addEventListener("keydown", (event) => {
     handleIdeasAction("idea-close", document.body);
     return;
   }
-  if (galleryAsset() !== null && !typing) return assetKey(event);
+  if (galleryAsset() !== null && !isTyping(event.target)) return assetKey(event);
   if (route() === "inbox") return inboxKey(event, typing);
   if (!reviewing()) return;
   if (typing) {
@@ -3941,7 +3952,10 @@ function followComposer() {
 document.addEventListener("focusin", () => setTimeout(followComposer));
 document.addEventListener("focusout", () => setTimeout(followComposer));
 
-window.addEventListener("popstate", onRoute);
+window.addEventListener("popstate", () => {
+  isGoingBack = false;
+  void onRoute();
+});
 window.addEventListener("pagehide", flushPending);
 window.addEventListener("pagehide", () => void writeHeld());
 document.addEventListener("visibilitychange", () => {

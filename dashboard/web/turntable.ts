@@ -3,6 +3,7 @@ import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dressModel, type Look, readModel } from "./model-look.ts";
 import { lookOfKey, MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
+import { isTyping } from "./typing.ts";
 
 type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
@@ -54,9 +55,6 @@ function keepLook() {
     console.warn("The look of the 3D viewer is not kept.", error);
   }
 }
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && Boolean(target.closest("textarea, select, input:not([type=checkbox])"));
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer | undefined;
@@ -333,7 +331,10 @@ async function show(
   const loaded = await new GLTFLoader().parseAsync(file, three.LoaderUtils.extractUrlBase(viewer.url));
   const model = loaded.scene;
   if (!isOpen()) return disposeAll(model, three);
+  const textures = await loaded.parser.getDependencies("texture");
+  if (!isOpen()) return disposeAll(model, three);
   const { meshes, facts, bounds } = readModel(three, model, {
+    unreadTextures: textures.filter((texture) => !texture).length,
     bytes: file.byteLength,
     clips: loaded.animations.map(({ name }, index) => name || `clip ${index + 1}`),
     materialInFile: (material) => loaded.parser.associations.get(material)?.materials,

@@ -192,6 +192,18 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       assert.deepEqual(await browser.evaluate<string[]>(TILE_BOXES), before);
     });
 
+  test("closing an asset whose tile is not drawn yet leaves the focus in the page", async () => {
+    await browser.viewport(DESKTOP);
+    await browser.open(page, TILE);
+    await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[59]}"]').click()`);
+    await browser.until(PANEL, "the last drawn asset");
+    await browser.key("j");
+    await browser.until(`document.querySelector('.asset-view h2').textContent === "${ASSETS[60]}"`, "the next one");
+    await browser.key("Escape");
+    await browser.until("!document.querySelector('.asset-view')", "the list");
+    assert.equal(await browser.evaluate("document.activeElement.id"), "main");
+  });
+
   test("leaving the inspector for Review starts the Review page at the top", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page, TILE);

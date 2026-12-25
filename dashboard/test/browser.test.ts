@@ -993,18 +993,21 @@ describe("thurcast dashboard in a browser", {
       );
       await browser.key("Escape");
       assert.equal(
-        await browser.evaluate(
-          "document.querySelector('.gallery-asset [data-action=approve], .gallery-asset textarea')",
-        ),
+        await browser.evaluate("document.querySelector('.asset-view [data-action=approve], .asset-view textarea')"),
         null,
         "the gallery only shows",
       );
-      await press(".gallery-asset a.to-review");
+      await press(".asset-view a.to-review");
       await browser.until(ASSET_READY, "the review page of the asset");
       assert.deepEqual(
         await browser.evaluate(`[location.pathname, ${shownAsset}]`),
         ["/p/default/assets", "round_table"],
         viewport.name,
+      );
+      await browser.evaluate("history.back()");
+      await browser.until(
+        "document.querySelector('.asset-view h2')?.textContent === 'round_table'",
+        "Back to the asset",
       );
     }
   });
