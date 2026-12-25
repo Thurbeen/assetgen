@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import type { Server, ServerResponse } from "node:http";
+import { after, afterEach, before, beforeEach, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { batch, stage } from "../../core/test/runner/support.ts";
+import { Browser, findChromium } from "./browser.ts";
+import { answer, emptyProject, fileOf } from "./command-support.ts";
+import { startDashboard } from "./dashboard-server.ts";
+import { holdingBack } from "./holding-back.ts";
+
+const chromium = findChromium();
+const GIVE_UP_MS = 15_000;
+const TWO_REFRESHES_MS = 11_000;
+const COUNT_WHAT_THE_PAGE_ASKS = `{
+  const real = window.fetch;
+  window.asks = [];
+  window.fetch = (url, ...more) => {
+    window.asks.push(new URL(url, location).pathname);
+    return real(url, ...more);
+  };
+}`;
+const PAGES: [string, string, string][] = [
+  ["Activity", "activity", "/api/steps"],
+  ["Ideas", "ideas", "/api/references"],
+];
+
+describe("an open page asks for no more than it needs", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let server: ChildProcess;
+  let front: Server;
+  let project: string;
+  let release: (path: string) => void;
+  let store: ReturnType<typeof emptyProject>;
+  const held = new Set<string>();
+  const streams = new Set<ServerResponse>();
+  const asked: string[] = [];
+  const timesAsked = (path: string) => asked.filter((each) => each === path).length;
+
+  async function until(isTrue: () => boolean, what: string) {
+    for (const end = Date.now() + GIVE_UP_MS; !isTrue(); await sleep(50))
+      assert.ok(Date.now() < end, `gave up waiting for ${what}: ${asked.join(" ")}`);
+  }
+
+  const turn = (state: "hidden" | "visible") =>
+    browser.evaluate(`{
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "${state}" });
+      Object.defineProperty(document, "hidden", { configurable: true, value: ${state === "hidden"} });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }`);
+
+  before(async () => {
+    store = emptyProject();
+    answer(store, "batch", "add", fileOf("mugs.json", batch(store.world, "mugs", ["mug"], [stage("concept")])));
+    answer(store, "idea", "add", "--title", "Lantern", "--note", "Brass");
+    const dashboard = await startDashboard(["--config", store.config]);
+    server = dashboard.server;
+    const proxied = await holdingBack(dashboard.port, held, asked, streams);
+    ({ front, release } = proxied);
+    project = `${proxied.base}/p/demo`;
+  });
+
+  beforeEach(async () => {
+    held.clear();
+    asked.length = 0;
+    browser = await Browser.launch(chromium as string);
+  });
+
+  afterEach(() => browser?.close());
+
+  after(() => {
+    front?.closeAllConnections();
+    front?.close();
+    server?.kill();
+  });
+
+  for (const [name, page, address] of PAGES)
+    test(`${name} does not ask again before the last answer came`, async () => {
+      await browser.open(`${project}/${page}`, "document.querySelector('main h1')");
+      await until(() => streams.size === 1, "the event stream");
+      held.add(address);
+      await browser.evaluate(COUNT_WHAT_THE_PAGE_ASKS);
+      const asks = () => browser.evaluate<number>(`window.asks.filter((path) => path.endsWith("${address}")).length`);
+      await browser.until(`window.asks.some((path) => path.endsWith("${address}"))`, "the next refresh", GIVE_UP_MS);
+      await sleep(TWO_REFRESHES_MS);
+      assert.equal(await asks(), 1);
+      release(address);
+      await browser.until(
+        `window.asks.filter((path) => path.endsWith("${address}")).length > 1`,
+        "a refresh once the answer came",
+        GIVE_UP_MS,
+      );
+    });
+
+  test("a hidden tab closes its event stream and asks nothing, and catches up when it is shown", async () => {
+    const shown = "document.querySelector('main').textContent";
+    await browser.open(`${project}/activity`, `${shown}.includes("mug")`);
+    await until(() => streams.size === 1, "the event stream");
+    await turn("hidden");
+    await until(() => streams.size === 0, "the event stream to close");
+    await sleep(500);
+    asked.length = 0;
+    answer(store, "batch", "add", fileOf("jugs.json", batch(store.world, "jugs", ["jug"], [stage("concept")])));
+    await sleep(TWO_REFRESHES_MS);
+    assert.deepEqual(asked, []);
+    await turn("visible");
+    await browser.until(`${shown}.includes("jug")`, "the asset added meanwhile", GIVE_UP_MS);
+    assert.equal(timesAsked("/events"), 1);
+    assert.equal(streams.size, 1);
+  });
+});

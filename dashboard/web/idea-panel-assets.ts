@@ -4,6 +4,7 @@ import { assetsOf, isWanted, PERSON, type Tile } from "./idea-assets.ts";
 import { blockedBy, type Idea, ideaOf, ideas, loadIdeas, redraw, write } from "./idea-library.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
+import { readShared } from "./requests.ts";
 
 export type Notify = (message: string, tone?: string, action?: { label: string; run: () => void }) => void;
 
@@ -23,7 +24,7 @@ const projectId = () => decodeURIComponent(base.slice("/p/".length));
 
 export async function loadProjectName(): Promise<boolean> {
   if (projectName !== undefined) return false;
-  const res = await fetch(`${base}/api/projects`);
+  const res = await readShared(`${base}/api/projects`);
   if (!res.ok) return false;
   const { projects } = (await res.json()) as { projects: { id: string; name: string }[] };
   projectName = projects.find(({ id }) => id === projectId())?.name;

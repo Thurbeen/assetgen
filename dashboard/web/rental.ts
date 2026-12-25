@@ -1,5 +1,6 @@
 import { type Doors, doorsPanel } from "./capabilities.ts";
 import { choose, controlled } from "./ask.ts";
+import { readShared } from "./requests.ts";
 
 type KeyState = "stored" | "absent" | "unavailable" | "unknown";
 
@@ -53,7 +54,7 @@ export function initRental(options: {
 
 export async function loadRental(force: boolean) {
   if (loaded && !force) return;
-  const res = await fetch(`${base}/api/settings/rental`);
+  const res = await readShared(`${base}/api/settings/rental`);
   if (res.ok) loaded = (await res.json()) as RentalPageState;
 }
 

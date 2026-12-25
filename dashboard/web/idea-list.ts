@@ -17,6 +17,7 @@ import {
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 import { cannotCreate, poseName, usualPoseOf } from "./new-asset.ts";
+import { readShared } from "./requests.ts";
 
 export type ListRow = {
   id: string;
@@ -69,7 +70,7 @@ export const listTabMark = () => `<span class="tab-mark">${waitingRows().length}
 
 export async function loadList(): Promise<boolean> {
   const asked = changesSoFar();
-  const res = await fetch(`${base}/api/proposals`);
+  const res = await readShared(`${base}/api/proposals`);
   const answer = (await res.json().catch(() => ({}))) as { proposals?: Row[]; error?: string };
   if (asked !== changesSoFar()) return false;
   const reason = res.ok ? "" : (answer.error ?? `the dashboard answered ${res.status}`);

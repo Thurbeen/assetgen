@@ -5,6 +5,7 @@ import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 import { type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { CHIP_ORDER, type ChipState, stateChip } from "./states.ts";
+import { readShared } from "./requests.ts";
 
 type BoardRow = {
   asset: string;
@@ -44,7 +45,7 @@ export function initIdeaAssets(options: { base: string; thumbnailOf: (path: stri
 }
 
 export async function loadAssetStates() {
-  const res = await fetch(`${base}/api/board`);
+  const res = await readShared(`${base}/api/board`);
   if (!res.ok) return;
   const text = await res.text();
   if (text === boardText) return;
