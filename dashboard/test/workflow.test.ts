@@ -323,7 +323,8 @@ describe("the workflow view", () => {
         simple.rows.includes("Previews") && simple.rows.includes("Batch A: concept and views"),
         simple.rows.join(),
       );
-      assert.ok(simple.rows.includes("Adapter loop"), `steps outside the pipeline keep a row: ${simple.rows.join()}`);
+      assert.ok(simple.rows.includes("Adapter loop"), `the adapter loop keeps a row: ${simple.rows.join()}`);
+      assert.ok(simple.rows.includes("polish"), `a step the pipeline does not list keeps a row: ${simple.rows.join()}`);
       assert.match(simple.reason, /waits for a rental/);
       const row = await browser.evaluate<[string, string]>(chipOf('[data-row="gate-1"]'));
       const second = await browser.evaluate<[string, string]>(chipOf('[data-row="gate-2"]'));

@@ -4868,14 +4868,18 @@ function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
   for (const node of report.nodes) {
     const own = node.kind === "user gate" ? node.gate : node.lane?.id;
     const stage = own ? visibleAtOrBefore(own) : undefined;
-    const key = stage?.id ?? `outside:${node.lane?.id ?? "pipeline"}`;
+    const key = stage?.id ?? (node.lane ? `outside:${node.lane.id}` : `outside:step:${node.id}`);
     const row = rows.get(key) ?? {
       stage: {
         id: key,
-        label: node.lane?.label ?? "Steps outside the pipeline",
+        label: node.lane?.label ?? node.label,
         kind: "run",
         steps: [],
-        ...(node.lane ? { place: PLACE_OF_LANE[node.lane.place] } : {}),
+        ...(node.lane
+          ? { place: PLACE_OF_LANE[node.lane.place] }
+          : node.runs === "rental"
+            ? { place: "rented-gpu" as const }
+            : {}),
       },
       nodes: [],
     };
@@ -4883,7 +4887,11 @@ function stageRows(report: WorkflowGraph, pipeline: PipelineState): StageRow[] {
     if (!stage && node.stage && !row.stage.steps.includes(node.stage)) row.stage.steps.push(node.stage);
     rows.set(key, row);
   }
-  return [...rows.values()].filter((row) => shown.includes(row.stage) || row.nodes.some((node) => !node.planned));
+  const drawn = [...rows.values()].filter(
+    (row) => shown.includes(row.stage) || row.nodes.some((node) => !node.planned),
+  );
+  const ownStep = (row: StageRow) => row.stage.id.startsWith("outside:step:");
+  return [...drawn.filter(ownStep), ...drawn.filter((row) => !ownStep(row))];
 }
 
 const countsOf = (row: StageRow) =>
