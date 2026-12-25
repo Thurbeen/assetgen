@@ -115,9 +115,15 @@ export function queueableBatch(store: string, document: unknown, source = "the b
   return batch;
 }
 
+export const placedLocallyWhenLeftOut = (batch: Batch): Batch => ({
+  ...batch,
+  stages: batch.stages.map((definition) => ({ ...definition, placement: definition.placement ?? "local" })),
+});
+
 export function addToQueue(store: string, document: unknown, source?: string, stop?: Stop): QueueEntry {
-  const batch = queueableBatch(store, document, source);
+  const asked = queueableBatch(store, document, source);
   carryOverWhenPossible(store);
+  const batch = waitsForCarryOver(store) ? placedLocallyWhenLeftOut(asked) : asked;
   mkdirSync(queueDir(store), { recursive: true });
   const entry: QueueEntry = {
     version: 2,
@@ -140,7 +146,7 @@ export function carryOverSavedPipeline(store: string): void {
   markCarriedOver(store);
 }
 
-const CANNOT_BE_WRITTEN = new Set(["EACCES", "EPERM", "EROFS"]);
+const CANNOT_BE_WRITTEN = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC", "EDQUOT"]);
 
 function carryOverWhenPossible(store: string): void {
   if (!waitsForCarryOver(store) || isHeld(runnerLockName(store))) return;
@@ -168,8 +174,9 @@ const entryIn = (file: string): QueueEntry => parseQueueEntry(readJson(file), fi
 
 export function readQueue(store: string): QueueEntry[] {
   carryOverWhenPossible(store);
+  const isPending = waitsForCarryOver(store);
   const entries = queueFiles(store).map(entryIn);
-  return (waitsForCarryOver(store) ? entries.map(withSavedSettings(store)) : entries).sort(
+  return (isPending ? entries.map(withSavedSettings(store)) : entries).sort(
     (a, b) => a.added_at.localeCompare(b.added_at) || a.batch.name.localeCompare(b.batch.name),
   );
 }

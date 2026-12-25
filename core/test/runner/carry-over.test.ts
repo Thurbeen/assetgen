@@ -174,6 +174,17 @@ test("a store with no saved pipeline gets no mark", async () => {
   assert.equal(existsSync(inStore(world, "pipeline-carried-over.json")), false);
 });
 
+test("a batch added with no placement while another runner works runs local, also after the carry-over", async () => {
+  const world = storeOfTheReleaseBefore(RENTED);
+  const lock = await tryLock(runnerLockName(world.store), "the runner of the release before");
+  assert.ok("release" in lock);
+  addToQueue(world.store, batch(world, "b2", ["anvil"], [unplaced("shape")]));
+  await lock.release();
+  readQueue(world.store);
+  assert.equal(stageInFile(world).placement, "rented");
+  assert.equal(stageInFile(world, "b2").placement, "local");
+});
+
 test("a store that cannot be written is still read, with the settings of its saved pipeline", () => {
   const world = storeOfTheReleaseBefore(RENTED);
   const folders = [inStore(world, "queue"), inStore(world)];

@@ -42,6 +42,7 @@ import {
   assertRunnerStore,
   carryOverSavedPipeline,
   PIPELINE,
+  placedLocallyWhenLeftOut,
   readQueue,
   Refusal,
   stagesHeldAfter,
@@ -51,7 +52,7 @@ import {
 import type { Batch, BatchState, QueueEntry, RunnerEvent, StorageRoot, Worker } from "./schema.ts";
 import { clearWaits } from "../rental/waiting.ts";
 import { ended, foundEnded, notStarted, onAMachine, onThisComputer, started, type StepRun } from "./step-run.ts";
-import { batchAsRun, writesTo } from "./stage-settings.ts";
+import { writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
   followAnswers,
@@ -356,7 +357,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   if (waitsForCarryOver(store)) carryOverSavedPipeline(store);
   const batchInFile = new Map<QueueEntry, Batch>();
   const queue = readQueue(store).map((entry) => {
-    const asRun = { ...entry, batch: batchAsRun(entry.batch) };
+    const asRun = { ...entry, batch: placedLocallyWhenLeftOut(entry.batch) };
     batchInFile.set(asRun, entry.batch);
     return asRun;
   });
