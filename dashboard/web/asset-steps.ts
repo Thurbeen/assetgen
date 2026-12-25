@@ -153,11 +153,16 @@ export function chosenVersion({ versions, steps }: AssetVersions, { version, mod
 
 export type Owner = { version: number; batch: string | null };
 
-export function ownersOfFiles({ steps }: AssetVersions): Map<string, Owner> {
+const ownersKnown = new WeakMap<AssetVersions, Map<string, Owner>>();
+
+export function ownersOfFiles(found: AssetVersions): Map<string, Owner> {
+  const known = ownersKnown.get(found);
+  if (known) return known;
   const owners = new Map<string, Owner>();
-  for (const [version, made] of steps)
+  for (const [version, made] of found.steps)
     for (const { kept, files, batch } of made)
       if (!kept) for (const { path } of files) owners.set(path, { version, batch: batch?.title ?? null });
+  ownersKnown.set(found, owners);
   return owners;
 }
 
@@ -407,14 +412,29 @@ function startedText({ started_at, started_by, batch }: StepFacts): string {
   return joined(orNotRecorded("when", at), orNotRecorded("by whom", by), ...(batch ? [esc(batch.title)] : []));
 }
 
+const FIRST_FILES = 6;
+
+function filesText({ files }: StepFacts): string {
+  if (files.length > FIRST_FILES) return `${files.length} files`;
+  return files.map(({ name }) => name).join(", ") || "no file";
+}
+
+type FileFold = { key: string; isOpen: boolean };
+
+export function fileList(rows: string[], { key, isOpen }: FileFold): string {
+  const list = (some: string[]) => `<ul class="stage-files">${some.map((row) => `<li>${row}</li>`).join("")}</ul>`;
+  const more = rows.slice(FIRST_FILES);
+  if (!more.length) return list(rows);
+  return `${list(rows.slice(0, FIRST_FILES))}<details class="fold more-files" data-keep-open="${esc(key)}"${isOpen ? " open" : ""}><summary>${more.length} more of ${rows.length} files</summary>${list(more)}</details>`;
+}
+
 export function whatMadeIt(step: StepFacts, cost: CostBasis): string {
   const outside = step.made_outside;
   const seconds = secondsOf(step);
   const isWorkOnly = step.seconds === null && seconds !== null;
   const time = `${orMissing(seconds === null ? null : secondsText(seconds))}${isWorkOnly ? " of work, as its worker counted" : ""}`;
-  const files = step.files.map(({ name }) => name).join(", ");
   const rows: [string, string][] = [
-    ["Did", esc(`${step.label}: ${files || "no file"}`)],
+    ["Did", esc(`${step.label}: ${filesText(step)}`)],
     ...(outside
       ? ([
           ["Made", MADE_OUTSIDE],

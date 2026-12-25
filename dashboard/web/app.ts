@@ -13,6 +13,7 @@ import {
   type AssetVersions,
   chosenVersion,
   comparisonView,
+  fileList,
   forgetComparison,
   forgetVersions,
   type Drawing,
@@ -2326,9 +2327,16 @@ function shownVersion(asset: string): VersionHeading | undefined {
 const stepsShown = (asset: string): StepFacts[] =>
   shownVersions(asset)?.steps.get(shownVersion(asset)?.version ?? 0) ?? [];
 
+function givenLabel(asset: string, stage: string): string | undefined {
+  const label = stageStepOf(asset, stage)?.label;
+  return label === stage ? undefined : label;
+}
+
 function assetStations(asset: string): Station[] {
   const { strip = [], next } = boardRow(asset) ?? {};
-  return stationsOf(shownVersions(asset), shownVersion(asset)?.version, strip, next);
+  return stationsOf(shownVersions(asset), shownVersion(asset)?.version, strip, next).map((station) =>
+    station.facts ? station : { ...station, label: givenLabel(asset, station.stage) ?? station.label },
+  );
 }
 
 function chosenStation(asset: string): Station | undefined {
@@ -2408,8 +2416,11 @@ function stepBlock(asset: string, station: Station): string {
         : `<p class="muted" role="status">Loading the steps…</p>`,
     );
   const outputs: StepFile[] = facts?.files.map((file) => ({ ...file, url: fileUrl(file.path) })) ?? ran?.outputs ?? [];
+  const fold = `files:${asset}:${name}:${station.round ?? ""}`;
+  const fileLink = (file: StepFile) =>
+    `<a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}`;
   const files = outputs.length
-    ? `<ul class="stage-files">${outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}</li>`).join("")}</ul>`
+    ? fileList(outputs.map(fileLink), { key: fold, isOpen: state.openFolds.has(fold) })
     : `<p class="muted">No file yet.</p>`;
   const log = ran?.log ? `<details class="log"><summary>Log</summary><pre>${esc(ran.log)}</pre></details>` : "";
   const source = outputs.find((file) => file.media === "image")?.path ?? outputs[0]?.path;
@@ -2472,6 +2483,8 @@ function finishedModel(asset: string): ModelFile | undefined {
   return found ?? models.findLast((file) => file.path === newest);
 }
 
+const MOST_PICTURES = 12;
+
 type ShownPicture = { view: string; path: string };
 
 function versionPictures(asset: string, current: ShownPicture[]): ShownPicture[] {
@@ -2479,10 +2492,10 @@ function versionPictures(asset: string, current: ShownPicture[]): ShownPicture[]
   const isOfThisVersion = current.some(({ path }) => made.some((file) => file.path === path));
   if (isOfThisVersion || !made.length) return current;
   const rounds = state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.rounds : [];
-  const known = rounds.flatMap(({ images }) => images);
-  return made.map(({ path, name }) => ({
+  const views = new Map(rounds.flatMap(({ images }) => images.map(({ path, view }) => [path, view] as const)));
+  return made.slice(0, MOST_PICTURES).map(({ path, name }) => ({
     path,
-    view: known.find((image) => image.path === path)?.view ?? name.replace(/\.[^.]+$/, ""),
+    view: views.get(path) ?? name.replace(/\.[^.]+$/, ""),
   }));
 }
 
