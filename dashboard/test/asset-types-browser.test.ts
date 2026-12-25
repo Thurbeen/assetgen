@@ -164,4 +164,24 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
       ["3D 3", true],
     ]);
   });
+
+  test("a model made by a step the pipeline does not name is the model of the asset", async () => {
+    const at = emptyProject();
+    const sculpt = stage("sculpt", { params: { files: ["vase.glb"] } });
+    answer(at, "batch", "add", fileOf("sculpt.json", batch(at.world, "sculpt-1", ["vase"], [sculpt])));
+    answer(at, "batch", "run", "sculpt-1");
+    const other = await startDashboard(["--config", at.config]);
+    try {
+      for (const viewport of [DESKTOP, PHONE]) {
+        await browser.viewport(viewport);
+        await browser.open(`${other.base}/p/demo/assets?asset=vase`, "document.querySelector('.asset-hero')");
+        await browser.until(
+          `document.querySelector('.asset-hero [data-model]')?.dataset.model.endsWith("/sculpt/r1/vase.glb")`,
+          `the model in the hero at ${viewport.name}`,
+        );
+      }
+    } finally {
+      other.server.kill();
+    }
+  });
 });
