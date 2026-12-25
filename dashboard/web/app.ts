@@ -2239,7 +2239,7 @@ function galleryAssetView(): string {
       ${asset ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
     </div>
     ${cameFrom(id)}${assetStages(id)}
-    <details class="fold asset-rounds"><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
+    <details class="fold asset-rounds" data-keep-open="rounds:${esc(id)}"${state.openFolds.has(`rounds:${id}`) ? " open" : ""}><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
     ${assetAgents(id)}
   </article>`;
 }
