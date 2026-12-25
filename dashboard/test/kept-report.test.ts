@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { mock, test } from "node:test";
@@ -12,6 +13,7 @@ import { loadDashboard } from "../src/config.ts";
 import { answerReport, keptFor } from "../src/report-answers.ts";
 import { askReport, type ReportQuestion } from "../src/reports.ts";
 import { handler } from "../src/server.ts";
+import { signatureOf } from "../src/store-signature.ts";
 
 function projectOver(store: string): Scope & { outside: string; bulk: string } {
   const outside = tempDir("kept-report");
@@ -125,7 +127,7 @@ test("a report grows old with the clock only while a machine is up", () => {
   }
 });
 
-test("a write through the server drops the kept report before it is answered", async () => {
+test("a write through the server drops the kept report once it is written and before it is answered", async () => {
   const scope = projectOver(drawnStore().store);
   const asked = mock.method(Worker.prototype, "postMessage", () => {});
   const writesKnown = () => {
@@ -133,11 +135,12 @@ test("a write through the server drops the kept report before it is answered", a
     const question = asked.mock.calls.at(-1)?.arguments[0] as ReportQuestion | undefined;
     return question?.writes ?? 0;
   };
-  let whenAnswered: number | undefined;
+  const filesBefore = signatureOf(scope.config);
+  let whenAnswered: { writes: number; isWritten: boolean } | undefined;
   const server = createServer((req, res) => {
     const end = res.end.bind(res) as (body: string) => typeof res;
     res.end = ((body: string) => {
-      whenAnswered = writesKnown();
+      whenAnswered = { writes: writesKnown(), isWritten: signatureOf(scope.config) !== filesBefore };
       return end(body);
     }) as typeof res.end;
     const { port } = server.address() as AddressInfo;
@@ -145,18 +148,29 @@ test("a write through the server drops the kept report before it is answered", a
   });
   server.listen(0, "127.0.0.1");
   try {
-    await new Promise((listening) => server.once("listening", listening));
+    await once(server, "listening");
     const before = writesKnown();
-    const { port } = server.address() as AddressInfo;
-    const answer = await fetch(`http://127.0.0.1:${port}/p/${scope.config.id}/api/pipeline/check`, {
+    const decision = JSON.stringify({ asset: "anvil", round: "r1", stage: "concept", decision: "approved" });
+    const sent = request({
+      port: (server.address() as AddressInfo).port,
+      host: "127.0.0.1",
+      path: `/p/${scope.config.id}/api/stage-reviews`,
       method: "POST",
-      body: "{}",
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(decision) },
     });
-    assert.notEqual(answer.status, 421);
-    await answer.text();
-    assert.equal(whenAnswered, before + 1);
+    const arrived = once(server, "request");
+    const answered = once(sent, "response") as Promise<[IncomingMessage]>;
+    sent.write(decision.slice(0, 10));
+    await arrived;
+    assert.equal(writesKnown(), before);
+    sent.end(decision.slice(10));
+    const [answer] = await answered;
+    answer.resume();
+    assert.equal(answer.statusCode, 200);
+    assert.deepEqual(whenAnswered, { writes: before + 1, isWritten: true });
   } finally {
     asked.mock.restore();
     server.close();
+    server.closeAllConnections();
   }
 });
